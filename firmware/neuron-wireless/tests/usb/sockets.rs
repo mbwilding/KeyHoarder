@@ -1,3 +1,5 @@
+mod startup;
+
 use super::typing;
 use defy_core::wired::Port;
 use defy_protocol::{HAS_KEYS, Side};

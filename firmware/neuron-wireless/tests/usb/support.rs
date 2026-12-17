@@ -2,6 +2,7 @@ use embassy_usb::driver::{
     Bus, ControlPipe, Direction, Driver, Endpoint, EndpointAddress, EndpointAllocError,
     EndpointError, EndpointIn, EndpointInfo, EndpointOut, EndpointType, Event, Unsupported,
 };
+use neuron_wireless::vbus::{PowerEvents, PowerStatus};
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
@@ -27,7 +28,12 @@ struct Channel {
 #[derive(Default)]
 struct State {
     vbus: bool,
+    regulator_ready: bool,
+    peripheral_ready: bool,
+    pullup: bool,
+    connections: usize,
     pulse_on_poll: bool,
+    reconnect_on_poll: bool,
     power_available: bool,
     control_packets: Option<usize>,
     requests: VecDeque<Request>,
@@ -56,8 +62,49 @@ impl Io {
         self.0.borrow_mut().pulse_on_poll = true;
     }
 
+    pub fn reconnect_on_poll(&self) {
+        assert!(!self.vbus());
+        self.0.borrow_mut().reconnect_on_poll = true;
+    }
+
     pub fn set_vbus(&self, present: bool) {
-        self.0.borrow_mut().vbus = present;
+        let mut state = self.0.borrow_mut();
+        state.vbus = present;
+        state.peripheral_ready = present;
+        state.regulator_ready = present;
+    }
+
+    pub fn power_irq(&self, flags: PowerEvents, present: bool, output_ready: bool) {
+        let status = flags.handle(
+            self.removed(),
+            |_| {},
+            || PowerStatus::new(present, output_ready),
+        );
+        if let Some(status) = status {
+            let mut state = self.0.borrow_mut();
+            state.vbus = status.present;
+            state.regulator_ready = status.ready;
+        }
+    }
+
+    pub fn peripheral_ready(&self) {
+        self.0.borrow_mut().peripheral_ready = true;
+    }
+
+    pub fn pullup(&self) -> bool {
+        self.0.borrow().pullup
+    }
+
+    pub fn connections(&self) -> usize {
+        self.0.borrow().connections
+    }
+
+    fn reset_endpoints(&self) {
+        let mut state = self.0.borrow_mut();
+        state.suspended = false;
+        for channel in state.channels.values_mut() {
+            *channel = Channel::default();
+        }
     }
 
     pub fn vbus(&self) -> bool {
@@ -69,6 +116,7 @@ impl Io {
     }
 
     pub fn event(&self, event: Event) {
+        assert!(self.pullup());
         assert!(!matches!(event, Event::PowerDetected | Event::PowerRemoved));
         self.0
             .borrow_mut()
@@ -77,6 +125,7 @@ impl Io {
     }
 
     pub fn setup(&self, setup: [u8; 8], payload: &[u8]) {
+        assert!(self.pullup());
         self.0
             .borrow_mut()
             .requests
@@ -203,20 +252,52 @@ impl<'a> Driver<'a> for MockDriver {
 }
 
 impl Bus for Io {
-    async fn enable(&mut self) {}
+    async fn enable(&mut self) {
+        poll_fn(|_| {
+            if self.0.borrow().peripheral_ready {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+        poll_fn(|_| {
+            let mut state = self.0.borrow_mut();
+            if state.regulator_ready {
+                state.pullup = true;
+                state.connections += 1;
+                Poll::Ready(())
+            } else if !state.vbus {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+    }
 
     async fn disable(&mut self) {
+        self.reset_endpoints();
         let mut state = self.0.borrow_mut();
-        state.suspended = false;
-        for channel in state.channels.values_mut() {
-            *channel = Channel::default();
-        }
+        state.pullup = false;
+        state.peripheral_ready = false;
     }
 
     async fn poll(&mut self) -> Event {
         let event = poll_fn(|_| {
             if std::mem::take(&mut self.0.borrow_mut().pulse_on_poll) {
                 self.pulse();
+            }
+            if std::mem::take(&mut self.0.borrow_mut().reconnect_on_poll) {
+                self.power_irq(
+                    PowerEvents {
+                        removed: false,
+                        detected: true,
+                        ready: true,
+                    },
+                    true,
+                    true,
+                );
             }
             let mut state = self.0.borrow_mut();
             if let Some(Request::Event(event)) = state.requests.front() {
@@ -236,7 +317,7 @@ impl Bus for Io {
         })
         .await;
         match event {
-            Event::Reset => self.disable().await,
+            Event::Reset => self.reset_endpoints(),
             Event::Suspend => self.0.borrow_mut().suspended = true,
             Event::Resume => self.0.borrow_mut().suspended = false,
             _ => {}

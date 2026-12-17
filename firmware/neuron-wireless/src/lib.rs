@@ -142,15 +142,13 @@ impl Events {
     }
 }
 
-struct Bus<'a>(&'a Events);
-
-impl Handler for Bus<'_> {
+impl Handler for &Events {
     fn configured(&mut self, configured: bool) {
-        self.0.configured.set(configured);
-        self.0.suspended.set(false);
-        self.0.leds.set(0);
-        self.0.raw.set(None);
-        self.0.transition();
+        self.configured.set(configured);
+        self.suspended.set(false);
+        self.leds.set(0);
+        self.raw.set(None);
+        self.transition();
     }
 
     fn reset(&mut self) {
@@ -164,8 +162,8 @@ impl Handler for Bus<'_> {
     }
 
     fn suspended(&mut self, suspended: bool) {
-        self.0.suspended.set(suspended);
-        self.0.transition();
+        self.suspended.set(suspended);
+        self.transition();
     }
 }
 
@@ -197,7 +195,7 @@ pub struct Usb<'a> {
     descriptors: [u8; 128],
     bos: [u8; 64],
     buf: [u8; 128],
-    bus: Bus<'a>,
+    bus: &'a Events,
     control: cdc::Control,
     handler: Outputs<'a>,
     state: hid::State<'a>,
@@ -210,7 +208,7 @@ impl<'a> Usb<'a> {
             descriptors: [0; 128],
             bos: [0; 64],
             buf: [0; 128],
-            bus: Bus(events),
+            bus: events,
             control: cdc::Control::default(),
             handler: Outputs(events),
             state: hid::State::new(),
@@ -218,7 +216,7 @@ impl<'a> Usb<'a> {
     }
 
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
-        let events = self.bus.0;
+        let events = self.bus;
         let mut config = Config::new(0x35ef, 0x0012);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = 0x0100;

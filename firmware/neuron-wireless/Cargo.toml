@@ -26,3 +26,7 @@ defy-core = { path = "../../crates/defy-core" }
 embassy-usb = { version = "0.6", default-features = false }
 embassy-sync = "0.8"
 embassy-futures = "0.1"
+
+[[example]]
+name = "spis-replay"
+required-features = ["device"]

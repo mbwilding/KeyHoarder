@@ -50,7 +50,7 @@ The RF README prohibits initialising the gateway after enabling S140 and prohibi
 
 * The RF header places the API table at `0x27200`. The tagged `rf_host_device_api.c` supplies clock, PPI and millisecond callbacks. `RF_manager/Radio_manager.cpp` initialises and enables the gateway and opens pipes. Reserve RADIO, TIMER3 and SWI5. Validate the callback ABI and lifetime before calling the table.
 * BLE `01ea9aba:Ble_composite_dev.c` lines 154 to 164 request SoftDevice enablement and configure BLE RAM. Confirm the required RAM start does not exceed the RF allocation base `0x20005978`.
-* The SDK S140 headers `nrf_nvic.h` and `nrf_soc.h` reserve priorities 0, 1 and 4, several peripherals including POWER_CLOCK, RADIO, RTC0 and TIMER0, PPI channels 17 through 31 and groups 4 and 5. The current USB prototype assumes S140 is disabled. Before enabling it, replace unrestricted PRIMASK critical sections with SoftDevice compatible exclusion and review NVIC ownership. Replace direct POWER access in `usb/vbus_detect.rs` with `SoftwareVbusDetect` driven by SoftDevice power events or shut down USB first.
+* The SDK S140 headers `nrf_nvic.h` and `nrf_soc.h` reserve priorities 0, 1 and 4, several peripherals including POWER_CLOCK, RADIO, RTC0 and TIMER0, PPI channels 17 through 31 and groups 4 and 5. The current USB prototype assumes S140 is disabled. Before enabling it, replace unrestricted PRIMASK critical sections with SoftDevice compatible exclusion and review NVIC ownership. Replace direct POWER access in both `usb/vbus_detect.rs` and the [housekeeping loop](../firmware/neuron-wireless/src/main.rs) with `SoftwareVbusDetect` driven by SoftDevice power events or shut down USB first.
 
 ## Checks before a trial
 

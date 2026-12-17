@@ -119,3 +119,15 @@ At `4e4543a` the [staggered replay](spis-timing.md#staggered-arrivals-and-usb-co
 | Static RAM | `0x20009400..0x2000A750`, 88,240 bytes remaining below initial SP |
 | Application byte SHA256 | `789dbc6029ecbf2b86a848ff9337637f2594674ba8bb3e543fab81bafd612300` |
 | Simulated combined byte SHA256 | `c9ca65169ef116ac5fcf4b564d3e46ffc1776ca324605ad7880ae6ddb0b9a156` |
+
+### Stage 4 VBUS sampling
+
+At `4729741` the [independent VBUS sample](spis-timing.md#usb-power-loss-with-both-sockets-active) adds 72 load bytes. Static RAM and page counts are unchanged. The offline verifier and all four simulated uploads passed. The installed erase behaviour remains unknown.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x33E90`, 24,208 bytes |
+| Smallest application page span | `0x2E000..0x34000`, six pages |
+| Static RAM | `0x20009400..0x2000A750`, 88,240 bytes remaining below initial SP |
+| Application byte SHA256 | `71542770724fdfb2ad53cfabdef3016674619515250210cd4983742c85061ec7` |
+| Simulated combined byte SHA256 | `45d020478d29b0b9582a103db676bbd421cc7f59d143033cb30e7f69243cfe6c` |

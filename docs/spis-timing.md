@@ -93,6 +93,23 @@ The [socket tests](../firmware/neuron-wireless/tests/usb/sockets.rs) exercise si
 
 Run `cargo test --locked --test usb sockets::` to repeat. These are host checks of the Embassy futures. The QEMU counts exclude these cases. USB bus reset leaves the Neuron running. Power loss during a pending packet, interrupt timing and physical DMA completion remain unverified.
 
+### USB power loss with both sockets active
+
+The [host tests](../firmware/neuron-wireless/tests/usb/sockets.rs) assume that the MCU and both halves keep running when VBUS falls. Board power retention is unverified. The [mock](../firmware/neuron-wireless/tests/usb/support.rs) separates the physical level from the last level sampled by the USB bus. It blocks normal endpoint traffic while power is absent and uses manual executor polls. It does not simulate power circuitry or IRQ latency.
+
+In the locked `embassy-nrf` 0.11.0 driver, `usb/vbus_detect.rs` clears USBREMOVED and wakes the bus and power waiters. In `usb/mod.rs` lines 233 to 288, the bus checks reset before comparing VBUS with its cached level. Lines 645 to 711 check packet completion, reset and SETUP during EP0 data, without reading VBUS. IN wakes itself while waiting. OUT waits for an EP0 wake. In `embassy-usb` 0.6.0, `run_until_suspend` awaits the control handler before polling the bus again. Even repeated polls can therefore miss an entire outage.
+
+| Replay | Result |
+| --- | --- |
+| Power loss between requests | The bus notices removal and the application goes offline. Restoring power still requires configuration. |
+| Six pending packets without an independent sample | The bus retains its old level and the application stays online. Restoring power alone leaves EP0 pending. A host reset breaks the wait and permits reconfiguration. |
+| Missed outage followed by SETUP without reset | A synthetic host using the old endpoints receives a queued P tap and completes the old Focus command. This negative test deliberately omits the low sample. It does not predict normal host enumeration. |
+| Six interruption points with each of reset and replacement SETUP after a low sample | All 12 cases keep both sockets armed. After fresh addressing and configuration, the four release reports precede held Ctrl. The P taps disappear, Focus starts fresh, a full descriptor read and LED write succeed and releasing Ctrl reaches the host. |
+
+At `4729741`, [housekeeping](../firmware/neuron-wireless/src/main.rs) reads `POWER.USBREGSTATUS.VBUSDETECT` before each bridge tick. The loop waits 1 ms between iterations. A low sample while configured clears the [application session](../firmware/neuron-wireless/src/lib.rs), including queued input, LED and raw output state. The transport drops its pending writes and partial Focus command. A high sample cannot restore the session. A fresh configuration can. Packets already submitted to hardware cannot be recalled.
+
+The safeguard leaves EP0 and SPI transfers intact. A pending EP0 packet still needs completion, reset or SETUP. Short outages between samples and stalls inside synchronous DMA remain unresolved. The replay does not establish whether hardware will deliver a reset after power returns. The QEMU timing example omits the housekeeping loop. Run `cargo test --locked --test usb sockets::` for these host checks.
+
 ## Repeat the instruction count
 
 Use the project Rust shell with LLVM objcopy and QEMU available. This run used LLVM 21.1.8 and QEMU 11.1.2. No production dependency was added. The example uses the firmware link layout, so copy its vector table to the emulator's reset address. Only run this example in the emulator. It requests a system reset on termination. The success marker distinguishes completion from panic.

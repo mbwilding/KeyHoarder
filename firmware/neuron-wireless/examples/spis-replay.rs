@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+#[path = "spis-replay/contention.rs"]
+mod contention;
 use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
@@ -102,6 +104,11 @@ fn replay(command: u8, payload: &[u8], count: usize) {
     let events = Events::new();
     (&events).configured(true);
     let bridge = Bridge::new(&events);
+    connect(&bridge);
+    measure(&bridge, command, payload, count);
+}
+
+fn connect(bridge: &Bridge) {
     bridge.tick(0, [true; 2]);
     for (port, id) in [(Port::One, 1), (Port::Two, 2)] {
         for cmd in [1, 2] {
@@ -120,6 +127,9 @@ fn replay(command: u8, payload: &[u8], count: usize) {
             bridge.transfer(port, 0, &[0xff; 34]).unwrap();
         }
     }
+}
+
+fn measure(bridge: &Bridge, command: u8, payload: &[u8], count: usize) {
     let one = Mock::new();
     let two = Mock::new();
     let mut sockets = pin!(bridge.run(&one, &two, || 1));
@@ -156,6 +166,7 @@ fn main() -> ! {
     replay(HAS_KEYS, &[1, 0, 0, 0, 0], 4);
     replay(42, &[0xaa; 28], 4);
     replay(HAS_KEYS, &[0xff; 5], 4);
+    contention::run();
     success();
     cortex_m::peripheral::SCB::sys_reset()
 }

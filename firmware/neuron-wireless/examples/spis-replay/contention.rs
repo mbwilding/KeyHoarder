@@ -1,0 +1,110 @@
+#[path = "usb.rs"]
+mod usb;
+
+use super::*;
+use embassy_futures::join::join;
+use neuron_wireless::Usb;
+use usb::{DriverMock, Traffic};
+
+#[inline(never)]
+fn arrival() {
+    black_box(6);
+}
+#[inline(never)]
+fn rearmed() {
+    black_box(7);
+}
+
+struct Late {
+    skip: Cell<Option<usize>>,
+    received: Cell<bool>,
+    data: [u8; MAX_TRANSFER],
+}
+
+impl Socket for &Late {
+    async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
+        if self.received.take() {
+            rearmed();
+            assert_eq!(black_box(tx), [2, 0x80]);
+        }
+        poll_fn(|cx| match self.skip.get() {
+            None => Poll::Pending,
+            Some(0) => {
+                self.skip.set(None);
+                self.received.set(true);
+                rx[..34].copy_from_slice(&self.data[..34]);
+                Poll::Ready(Some(34))
+            }
+            Some(n) => {
+                self.skip.set(Some(n - 1));
+                if n == 1 {
+                    arrival();
+                    cx.waker().wake_by_ref();
+                }
+                Poll::Pending
+            }
+        })
+        .await
+    }
+}
+
+fn scenario(reverse: bool, dense: bool, skip: usize, commands: bool, blocked: bool) {
+    let events = Events::new();
+    (&events).configured(true);
+    let bridge = Bridge::new(&events);
+    super::connect(&bridge);
+    let traffic = Traffic::default();
+    let mut usb = Usb::new([0; 2], &events);
+    let mut transport = pin!(usb.run(DriverMock {
+        traffic: &traffic,
+        next_in: 0
+    }));
+    let mut cx = Context::from_waker(Waker::noop());
+    for _ in 0..5 {
+        assert!(transport.as_mut().poll(&mut cx).is_pending());
+    }
+    assert_eq!(traffic.reports.take(), 4);
+    for port in [Port::One, Port::Two] {
+        bridge.transfer(port, 1, &[2, 1]).unwrap();
+    }
+    let early = Mock::new();
+    let late = Late {
+        skip: Cell::new(None),
+        received: Cell::new(false),
+        data: frame(if reverse { 1 } else { 2 }, HAS_KEYS, &[0, 4, 0, 0, 0], 1),
+    };
+    let sockets = async {
+        if reverse {
+            bridge.run(&late, &early, || 2).await
+        } else {
+            bridge.run(&early, &late, || 2).await
+        }
+    };
+    let mut runtime = pin!(join(sockets, transport));
+    let mut poll = || assert!(runtime.as_mut().poll(&mut cx).is_pending());
+    poll();
+    let down = if dense { [0xff; 5] } else { [1, 0, 0, 0, 0] };
+    early.send(&frame(if reverse { 2 } else { 1 }, HAS_KEYS, &down, 4));
+    late.skip.set(Some(skip));
+    traffic.commands.set(commands);
+    traffic.blocked.set(blocked);
+    poll();
+    poll();
+    assert!(late.skip.get().is_none() && !late.received.get());
+    assert_eq!(traffic.reports.get() == 0, blocked);
+    if commands {
+        assert!(traffic.replies.get() > 0);
+    }
+}
+
+pub fn run() {
+    for reverse in [false, true] {
+        for dense in [false, true] {
+            for skip in 1..=5 {
+                scenario(reverse, dense, skip, false, false);
+            }
+            scenario(reverse, dense, 5, true, false);
+            scenario(reverse, dense, 5, true, true);
+        }
+    }
+}

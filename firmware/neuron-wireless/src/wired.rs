@@ -3,9 +3,13 @@ use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
     pin::pin,
+    task::Poll,
 };
 use defy_core::{controller::Controller, wired::Port};
-use defy_protocol::{Error, Side, spi::MAX_TRANSFER};
+use defy_protocol::{
+    Error, Side,
+    spi::{MAX_TRANSFER, SLOTS},
+};
 use embassy_futures::{join::join, yield_now};
 
 pub trait Socket {
@@ -57,20 +61,30 @@ impl<'a> Bridge<'a> {
             self.serve(Port::One, one, &now_ms, &completed[0]),
             self.serve(Port::Two, two, &now_ms, &completed[1]),
         ));
+        let mut order = [Port::One, Port::Two];
         poll_fn(|cx| {
-            let result = sockets.as_mut().poll(cx);
-            for port in [Port::One, Port::Two] {
-                if completed[port.index()].replace(false) {
-                    let _ = self
-                        .controller
-                        .borrow_mut()
-                        .dispatch(port, |matrix| self.events.scan(matrix));
+            // Check both buses between slots, but bound the work before USB gets a turn.
+            for _ in 0..2 * SLOTS {
+                let _ = sockets.as_mut().poll(cx);
+                let mut controller = self.controller.borrow_mut();
+                if completed[0].replace(false) | completed[1].replace(false) {
+                    self.events.scan(controller.matrix());
                 }
+                let Some(port) = order
+                    .into_iter()
+                    .find(|&port| controller.dispatch_next(port).is_some())
+                else {
+                    return Poll::Pending;
+                };
+                if port == order[0] {
+                    order.swap(0, 1);
+                }
+                self.events.scan(controller.matrix());
             }
-            result
+            cx.waker().wake_by_ref();
+            Poll::Pending
         })
         .await
-        .0
     }
 
     async fn serve(

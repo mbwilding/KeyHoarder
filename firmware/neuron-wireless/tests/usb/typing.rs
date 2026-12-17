@@ -44,7 +44,7 @@ fn read(bridge: &Bridge, port: Port, ms: u32, command: u8) -> Vec<u8> {
     packet.payload.to_vec()
 }
 
-fn connect(bridge: &Bridge, port: Port, ms: u32) -> Vec<u8> {
+pub(super) fn connect(bridge: &Bridge, port: Port, ms: u32) -> Vec<u8> {
     send(bridge, port, ms, 1, &[&[]]);
     read(bridge, port, ms, 1);
     send(bridge, port, ms, 2, &[&[]]);
@@ -53,7 +53,7 @@ fn connect(bridge: &Bridge, port: Port, ms: u32) -> Vec<u8> {
     read(bridge, port, ms, 52)
 }
 
-fn reports(io: &Io, poll: &mut dyn FnMut(), keys: &[(u8, u8)]) {
+pub(super) fn reports(io: &Io, poll: &mut dyn FnMut(), keys: &[(u8, u8)]) {
     poll();
     for &(modifier, key_bits) in keys {
         let mut expected = [0; 30];

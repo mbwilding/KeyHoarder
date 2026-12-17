@@ -1,7 +1,7 @@
 use crate::SLOT_SIZE;
 
 const HEADER: usize = 2;
-const SLOTS: usize = 4;
+pub const SLOTS: usize = 4;
 pub const MAX_TRANSFER: usize = HEADER + SLOTS * SLOT_SIZE;
 
 const SEND_START: u8 = 0x01;

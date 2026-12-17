@@ -55,10 +55,16 @@ impl Controller {
         port: Port,
         now_ms: u32,
         rx: &[u8],
-        scan: impl FnMut(&Matrix),
+        mut scan: impl FnMut(&Matrix),
     ) -> Result<(), Error> {
         self.finish_link(port, now_ms, rx)?;
-        self.dispatch(port, scan)
+        scan(self.matrix());
+        let mut result = Ok(());
+        while let Some(received) = self.dispatch_next(port) {
+            result = result.and(received);
+            scan(self.matrix());
+        }
+        result
     }
 
     /// Prepare the next wire reply. Dispatch buffered slots after rearming both ports.
@@ -77,16 +83,8 @@ impl Controller {
         Ok(())
     }
 
-    pub fn dispatch(&mut self, port: Port, mut scan: impl FnMut(&Matrix)) -> Result<(), Error> {
-        scan(self.matrix());
-        let link = &mut self.links[port.index()];
-        let mut result = Ok(());
-        while let Some(slot) = link.pop() {
-            let received = Packet::from_spi_slot(&slot)
-                .and_then(|packet| self.wired.receive_slot(port, packet));
-            result = result.and(received);
-            scan(self.wired.matrix());
-        }
-        result
+    pub fn dispatch_next(&mut self, port: Port) -> Option<Result<(), Error>> {
+        let slot = self.links[port.index()].pop()?;
+        Some(Packet::from_spi_slot(&slot).and_then(|packet| self.wired.receive_slot(port, packet)))
     }
 }

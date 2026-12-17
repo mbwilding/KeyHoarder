@@ -11,6 +11,7 @@ use std::{
 struct Half {
     armed: RefCell<Vec<u8>>,
     request: Cell<Option<Vec<u8>>>,
+    follow_up: Cell<Option<Vec<u8>>>,
 }
 
 impl Socket for &Half {
@@ -21,6 +22,7 @@ impl Socket for &Half {
                 return Poll::Pending;
             };
             self.armed.take();
+            self.request.set(self.follow_up.take());
             Poll::Ready(rx.get_mut(..data.len()).map(|buf| {
                 buf.copy_from_slice(&data);
                 data.len()
@@ -200,4 +202,108 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
             assert_eq!(io.recv(0x83), None);
         });
     }
+}
+
+struct Acquiring<'a> {
+    acquired: &'a Cell<bool>,
+    half: &'a Half,
+}
+
+impl Socket for Acquiring<'_> {
+    async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
+        poll_fn(|_| {
+            if self.acquired.get() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+        self.half.exchange(tx, rx).await
+    }
+}
+
+#[test]
+fn first_pending_can_precede_either_ready_buffer() {
+    for first in [0, 1] {
+        super::session(|_, events, _| {
+            let bridge = Bridge::new(events);
+            let halves = [Half::default(), Half::default()];
+            let acquired = [Cell::new(false), Cell::new(false)];
+            let bus = |i: usize| Acquiring {
+                half: &halves[i],
+                acquired: &acquired[i],
+            };
+            let mut sockets = pin!(bridge.run(bus(0), bus(1), || 0));
+            let mut poll = || {
+                assert!(
+                    sockets
+                        .as_mut()
+                        .poll(&mut Context::from_waker(Waker::noop()))
+                        .is_pending()
+                );
+                halves
+                    .each_ref()
+                    .map(|half| *half.armed.borrow() == [2, 0x82])
+            };
+            assert_eq!(poll(), [false; 2]);
+            acquired[first].set(true);
+            assert_eq!(poll(), [first == 0, first == 1]);
+            assert_eq!(poll(), [first == 0, first == 1]);
+            acquired[1 - first].set(true);
+            assert_eq!(poll(), [true; 2]);
+        });
+    }
+}
+
+#[test]
+fn coincident_batches_preserve_both_hands_and_service_the_next_poll_between_slots() {
+    super::session(|io, events, usb| {
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [true; 2]);
+        super::typing::connect(&bridge, Port::One, 0);
+        super::typing::connect(&bridge, Port::Two, 0);
+        let halves = [Half::default(), Half::default()];
+        let mut sockets = pin!(bridge.run(&halves[0], &halves[1], || 1));
+        let mut poll = || {
+            assert!(
+                sockets
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending()
+            )
+        };
+        poll();
+        for half in &halves {
+            half.request.set(Some(vec![2, 1]));
+        }
+        poll();
+        for (half, device, down) in [
+            (&halves[0], 2, [0, 4, 0, 0, 0]),
+            (&halves[1], 1, [0, 0, 0, 0, 1]),
+        ] {
+            let mut batch = vec![130, 3];
+            for (i, payload) in [down, [0; 5], down, [0; 5]].iter().enumerate() {
+                batch.extend(
+                    defy_protocol::Packet {
+                        command: 10,
+                        device,
+                        more: i != 3,
+                        payload,
+                    }
+                    .to_spi_slot()
+                    .unwrap(),
+                );
+            }
+            half.request.set(Some(batch));
+            half.follow_up.set(Some(POLL.to_vec()));
+        }
+        poll();
+        for half in &halves {
+            assert!(half.request.take().is_none());
+            assert!(half.follow_up.take().is_none());
+            assert!(matches!(half.armed.borrow()[1], 0x82 | 0x85));
+        }
+        super::typing::reports(io, usb, &[(0, 8), (1, 8), (1, 0), (0, 0)].repeat(2));
+    });
 }

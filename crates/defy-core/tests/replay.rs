@@ -270,3 +270,30 @@ fn expired_send_grant_rejects_late_data_and_allows_a_clean_retry() {
     send(&mut c, p, 1006, &keys(1, 1));
     assert_eq!(c.matrix().rows()[0], 1);
 }
+
+#[test]
+fn reboot_between_request_and_grant_can_keep_the_half_waiting() {
+    let p = Port::One;
+    let mut c = setup();
+    connect(&mut c, p, 0, Side::Left);
+    c.transfer(p, 1, SEND).unwrap();
+    assert_eq!(c.response(p), [2, 0x80]);
+
+    // Model the half's state 5 after losing the prepared OK on Neuron reset.
+    c = setup();
+    let mut last_valid = 1;
+    for ms in (101..=1501).step_by(100) {
+        let status = c.response(p)[1];
+        c.transfer(p, ms, POLL).unwrap();
+        match status {
+            0x80 => panic!("grant without a new send request"),
+            0x81 | 0x84 => panic!("half left the grant wait for status processing"),
+            0 | 0xff => {}
+            _ => last_valid = ms,
+        }
+        assert!(ms - last_valid < 400);
+        assert_eq!(c.connected(p), None);
+    }
+    assert_eq!(last_valid, 1501);
+    connect(&mut c, p, 1502, Side::Left);
+}

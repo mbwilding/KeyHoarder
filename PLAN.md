@@ -22,7 +22,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Model SPI packet slots, RF frames and the 2.6.0 key matrix. Test with synthetic vectors derived from the official code.
 * [x] Replay two simulated SPI peers through discovery, retry, handshake, key input and reconnect. Both socket orders pass.
 * [x] Generate keyboard and volume reports from both default layouts. Replay a batched tap and a chord across halves through the report generator.
-* [ ] Confirm the declared key length, bus timing and response ordering with stock traffic when a capture is available.
+* [x] Confirm the five byte key length in the released half binary.
+* [ ] Measure actual clock rate, first CS, minimum CS gap and response ordering if a capture becomes available.
 * [x] Replay both halves through Embassy USB on a simulated host. Check descriptors, Ctrl+P during a disconnect, LED and raw output, Focus queries, suspend and reconnect.
 * [ ] Track the two [USB descriptor differences](docs/defy-2.6.0.md#embassy-usb-comparison) through host compatibility testing.
 * [x] Audit the pinned RF handoff, restore MSP in Rust, check ELF bounds and rebuild the stock package in memory. Verify the candidate preserves the RF prefix.
@@ -31,7 +32,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Add [Rust flash plans](docs/neuron-flash.md) for stock and Rust applications with optional RF inclusion. Test serial sequencing against a synthetic peer and pointer selection with synthetic words.
 * [x] Check stock USB descriptors, CDC binding, release files and private backup copies passively. Rehearse all four uploads against simulated flash.
 * [x] Connect both [Embassy SPIS ports](docs/spis.md) to USB, run independent timeouts and check the linked interrupt vectors. Exercise the asynchronous socket loops and USB reports with simulated peers.
-* [ ] **Next stage 4 task** Compare startup and reconnect handling with the stock half master code. Determine minimum transfer gaps, retry behaviour and tolerance of a stale first reply. Keep work offline.
+* [x] Trace [stock half startup and reconnect](docs/stock-half.md). Replay fresh discovery with stale DMA replies, rapid half restarts, late data and a Neuron restart while the half is online.
+* [ ] **Next stage 4 task** Resolve the simulated grant wait after a Neuron reboot. Evaluate reset sequencing and the timing margin for rearming both sockets offline. Leave reset pins as inputs pending PCB verification.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.

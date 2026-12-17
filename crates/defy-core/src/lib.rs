@@ -25,3 +25,5 @@ impl Matrix {
         core::array::from_fn(|i| u16::from_le_bytes([self.left[i], self.right[i].reverse_bits()]))
     }
 }
+
+pub mod wired;

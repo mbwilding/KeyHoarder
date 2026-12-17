@@ -1,0 +1,143 @@
+use defy_core::wired::{
+    Port::{self, One, Two},
+    Wired,
+};
+use defy_protocol::{Error, Packet, Side};
+
+fn packet(device: u8, command: u8, payload: &[u8]) -> Packet<'_> {
+    Packet {
+        device,
+        command,
+        payload,
+        more: false,
+    }
+}
+
+fn connect(wired: &mut Wired, port: Port, device: u8, ms: u32) {
+    wired.receive(port, ms, packet(device, 1, &[])).unwrap();
+    assert_eq!(wired.pop(port), Some(packet(5, 1, &[])));
+    wired.receive(port, ms, packet(device, 2, &[])).unwrap();
+}
+
+#[test]
+fn probes_retry_from_dispatch_and_accept_late_replies() {
+    let mut wired = Wired::default();
+    wired.receive(One, 0, packet(2, 2, &[])).unwrap();
+    assert_eq!(wired.bound(One), Some(Side::Right));
+    assert_eq!(wired.connected(One), None);
+    wired.tick(240);
+    assert_eq!(wired.peek(One), Some(packet(5, 1, &[])));
+    assert_eq!(wired.pop(One), Some(packet(5, 1, &[])));
+    assert_eq!(wired.pop(One), None);
+    wired.tick(339);
+    assert_eq!(wired.pop(One), None);
+    wired.tick(340);
+    assert_eq!(wired.pop(One), Some(packet(5, 1, &[])));
+    wired.receive(One, 440, packet(2, 2, &[])).unwrap();
+    assert_eq!(wired.connected(One), Some(Side::Right));
+    assert_eq!(
+        wired.pop(One),
+        Some(Packet {
+            more: true,
+            ..packet(5, 2, &[])
+        })
+    );
+}
+
+#[test]
+fn connection_ack_is_local_then_configuration_and_status_are_broadcast() {
+    let mut wired = Wired::default();
+    wired.set_host_connected(true);
+    connect(&mut wired, One, 2, 0);
+    for _ in 0..3 {
+        wired.pop(One).unwrap();
+    }
+    connect(&mut wired, Two, 1, 1);
+    assert_eq!(
+        wired.pop(Two),
+        Some(Packet {
+            more: true,
+            ..packet(5, 2, &[])
+        })
+    );
+    for port in [One, Two] {
+        assert_eq!(
+            wired.pop(port),
+            Some(Packet {
+                more: true,
+                ..packet(5, 51, &[0])
+            })
+        );
+        assert_eq!(wired.pop(port), Some(packet(5, 52, &[1, 0, 0, 0])));
+        assert_eq!(wired.pop(port), None);
+    }
+    wired.set_both_wired(true);
+    assert_eq!(wired.pop(One), Some(packet(5, 52, &[1, 0, 1, 0])));
+    wired.set_host_connected(false);
+    for _ in 0..100 {
+        wired.receive(Two, 2, packet(1, 53, &[0])).unwrap();
+    }
+    for port in [One, Two] {
+        assert_eq!(wired.pop(port), Some(packet(5, 52, &[0, 0, 1, 0])));
+        assert_eq!(wired.pop(port), None);
+    }
+    wired.receive(Two, 3, packet(1, 53, &[0])).unwrap();
+    assert_eq!(wired.pop(One), Some(packet(5, 52, &[0, 0, 1, 0])));
+}
+
+#[test]
+fn polling_keeps_one_port_alive_across_timer_wrap() {
+    let mut wired = Wired::default();
+    let start = u32::MAX - 99;
+    connect(&mut wired, One, 2, start);
+    connect(&mut wired, Two, 1, start);
+    wired.receive(One, start, packet(2, 10, &[1; 5])).unwrap();
+    wired.receive(Two, start, packet(1, 10, &[2; 5])).unwrap();
+    wired.activity(Two, 899);
+    assert_eq!(wired.matrix().rows(), [0x8002; 5]);
+    wired.tick(900);
+    assert_eq!(wired.bound(One), None);
+    assert_eq!(wired.pop(One), None);
+    assert_eq!(wired.matrix().rows(), [2; 5]);
+    wired.receive(One, 901, packet(2, 10, &[1; 5])).unwrap();
+    assert_eq!(wired.matrix().rows(), [2; 5]);
+    assert_eq!(wired.connected(One), None);
+}
+
+#[test]
+fn restart_releases_keys_and_cancels_pending_actions() {
+    let mut wired = Wired::default();
+    connect(&mut wired, One, 1, 0);
+    wired.receive(One, 1, packet(1, 10, &[1; 5])).unwrap();
+    wired.receive(One, 2, packet(1, 1, &[])).unwrap();
+    assert_eq!(wired.matrix().rows(), [0; 5]);
+    assert_eq!(wired.connected(One), None);
+    assert_eq!(wired.pop(One), Some(packet(5, 1, &[])));
+    assert_eq!(wired.pop(One), None);
+    wired.receive(One, 3, packet(1, 2, &[])).unwrap();
+    assert_eq!(wired.connected(One), Some(Side::Left));
+}
+
+#[test]
+fn invalid_sources_and_short_reports_cannot_inject_keys() {
+    let mut wired = Wired::default();
+    connect(&mut wired, One, 1, 0);
+    for device in [1, 3, 4, 5, 9, 10] {
+        assert_eq!(
+            wired.receive(Two, 1, packet(device, 10, &[1; 5])),
+            Err(Error::UnexpectedDevice)
+        );
+    }
+    assert_eq!(wired.bound(Two), None);
+    assert_eq!(
+        wired.receive(One, 2, packet(1, 10, &[1; 4])),
+        Err(Error::InvalidLength)
+    );
+    assert_eq!(wired.connected(One), Some(Side::Left));
+    assert_eq!(
+        wired.receive(One, 3, packet(2, 10, &[1; 5])),
+        Err(Error::UnexpectedDevice)
+    );
+    assert_eq!(wired.bound(One), None);
+    assert_eq!(wired.matrix().rows(), [0; 5]);
+}

@@ -1,0 +1,214 @@
+use crate::Matrix;
+use defy_protocol::{Error, HAS_KEYS, Packet, Side};
+
+const PROBE_MS: u32 = 100;
+const DISCONNECT_MS: u32 = 1000;
+const NEURON: u8 = 5;
+const IS_ALIVE: u8 = 1;
+const CONNECTED: u8 = 2;
+const DISCONNECTED: u8 = 3;
+const CONFIGURATION: u8 = 51;
+const HOST_CONNECTION: u8 = 52;
+const HOST_CONNECTION_STATUS: u8 = 53;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Port {
+    One,
+    Two,
+}
+
+impl Port {
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+enum Phase {
+    Waiting { sent_ms: Option<u32> },
+    Connected(Option<Reply>),
+}
+
+// Each earlier reply implies all later replies, so repeated requests coalesce.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Reply {
+    Ack,
+    Configuration,
+    HostStatus,
+}
+
+struct Peer {
+    side: Side,
+    activity_ms: u32,
+    phase: Phase,
+}
+
+impl Peer {
+    fn new(side: Side, now_ms: u32) -> Self {
+        Self {
+            side,
+            activity_ms: now_ms,
+            phase: Phase::Waiting { sent_ms: None },
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Wired {
+    now_ms: u32,
+    ports: [Option<Peer>; 2],
+    matrix: Matrix,
+    host_connected: bool,
+    both_wired: bool,
+}
+
+impl Wired {
+    pub fn matrix(&self) -> &Matrix {
+        &self.matrix
+    }
+
+    pub fn bound(&self, port: Port) -> Option<Side> {
+        self.ports[port.index()].as_ref().map(|p| p.side)
+    }
+
+    pub fn connected(&self, port: Port) -> Option<Side> {
+        let peer = self.ports[port.index()].as_ref()?;
+        matches!(peer.phase, Phase::Connected(_)).then_some(peer.side)
+    }
+
+    pub fn set_host_connected(&mut self, connected: bool) {
+        if self.host_connected != connected {
+            self.host_connected = connected;
+            self.broadcast(Reply::HostStatus);
+        }
+    }
+
+    /// True when both side reset inputs are high.
+    pub fn set_both_wired(&mut self, wired: bool) {
+        if self.both_wired != wired {
+            self.both_wired = wired;
+            self.broadcast(Reply::HostStatus);
+        }
+    }
+
+    fn broadcast(&mut self, reply: Reply) {
+        for peer in self.ports.iter_mut().flatten() {
+            if let Phase::Connected(next) = &mut peer.phase {
+                *next = Some(reply.min(next.unwrap_or(reply)));
+            }
+        }
+    }
+
+    pub fn disconnect(&mut self, port: Port) {
+        if let Some(peer) = self.ports[port.index()].take() {
+            self.matrix.release(peer.side);
+        }
+    }
+
+    pub fn tick(&mut self, now_ms: u32) {
+        self.now_ms = now_ms;
+        for port in [Port::One, Port::Two] {
+            let Some(peer) = &mut self.ports[port.index()] else {
+                continue;
+            };
+            if now_ms.wrapping_sub(peer.activity_ms) >= DISCONNECT_MS {
+                self.disconnect(port);
+            }
+        }
+    }
+
+    pub fn activity(&mut self, port: Port, now_ms: u32) {
+        self.tick(now_ms);
+        if let Some(peer) = &mut self.ports[port.index()] {
+            peer.activity_ms = now_ms;
+        }
+    }
+
+    pub fn receive(&mut self, port: Port, now_ms: u32, packet: Packet<'_>) -> Result<(), Error> {
+        self.activity(port, now_ms);
+        let side = match packet.device {
+            1 => Side::Left,
+            2 => Side::Right,
+            _ => return Err(Error::UnexpectedDevice),
+        };
+        let keys = if packet.command == HAS_KEYS {
+            Some(packet.key_state()?.1)
+        } else {
+            None
+        };
+        let Some(peer) = &mut self.ports[port.index()] else {
+            if self.ports.iter().flatten().any(|peer| peer.side == side) {
+                return Err(Error::UnexpectedDevice);
+            }
+            if packet.command != DISCONNECTED {
+                self.ports[port.index()] = Some(Peer::new(side, now_ms));
+            }
+            return Ok(());
+        };
+        if side != peer.side {
+            self.disconnect(port);
+            return Err(Error::UnexpectedDevice);
+        }
+        match (&peer.phase, packet.command) {
+            (_, DISCONNECTED) => self.disconnect(port),
+            (Phase::Waiting { sent_ms: Some(_) }, CONNECTED) => {
+                peer.phase = Phase::Connected(Some(Reply::Ack));
+                self.broadcast(Reply::Configuration);
+            }
+            (Phase::Connected(_), IS_ALIVE) => {
+                self.matrix.release(side);
+                *peer = Peer::new(side, now_ms);
+            }
+            (Phase::Connected(_), HOST_CONNECTION_STATUS) => self.broadcast(Reply::HostStatus),
+            (Phase::Connected(_), _) => {
+                if let Some(rows) = keys {
+                    self.matrix.update(side, rows);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub fn peek(&self, port: Port) -> Option<Packet<'static>> {
+        const STATUS: [[[u8; 4]; 2]; 2] =
+            [[[0, 0, 0, 0], [0, 0, 1, 0]], [[1, 0, 0, 0], [1, 0, 1, 0]]];
+        let peer = self.ports[port.index()].as_ref()?;
+        let (command, payload, more): (u8, &[u8], bool) = match peer.phase {
+            Phase::Waiting { sent_ms }
+                if sent_ms.is_none_or(|t| self.now_ms.wrapping_sub(t) >= PROBE_MS) =>
+            {
+                (IS_ALIVE, &[], false)
+            }
+            Phase::Connected(Some(Reply::Ack)) => (CONNECTED, &[], true),
+            Phase::Connected(Some(Reply::Configuration)) => (CONFIGURATION, &[0], true),
+            Phase::Connected(Some(Reply::HostStatus)) => (
+                HOST_CONNECTION,
+                &STATUS[self.host_connected as usize][self.both_wired as usize],
+                false,
+            ),
+            _ => return None,
+        };
+        Some(Packet {
+            command,
+            device: NEURON,
+            more,
+            payload,
+        })
+    }
+
+    pub fn pop(&mut self, port: Port) -> Option<Packet<'static>> {
+        let packet = self.peek(port)?;
+        let peer = self.ports[port.index()].as_mut()?;
+        match &mut peer.phase {
+            Phase::Waiting { sent_ms } => *sent_ms = Some(self.now_ms),
+            Phase::Connected(next) => {
+                *next = match next {
+                    Some(Reply::Ack) => Some(Reply::Configuration),
+                    Some(Reply::Configuration) => Some(Reply::HostStatus),
+                    _ => None,
+                };
+            }
+        }
+        Some(packet)
+    }
+}

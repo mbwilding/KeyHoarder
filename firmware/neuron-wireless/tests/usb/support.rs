@@ -32,7 +32,9 @@ struct State {
     failure: EnableFailure,
     peripheral_ready: bool,
     pullup: bool,
-    connections: usize,
+    powered_writes: usize,
+    pullup_writes: usize,
+    loss_before_pullup: Option<bool>,
     pulse_on_poll: bool,
     reconnect_on_poll: bool,
     power_available: bool,
@@ -96,8 +98,16 @@ impl Io {
         self.0.borrow().pullup
     }
 
-    pub fn connections(&self) -> usize {
-        self.0.borrow().connections
+    pub fn lose_power_before_pullup(&self, reconnect: bool) {
+        self.0.borrow_mut().loss_before_pullup = Some(reconnect);
+    }
+
+    pub fn pullup_writes(&self) -> usize {
+        self.0.borrow().pullup_writes
+    }
+
+    pub fn powered_writes(&self) -> usize {
+        self.0.borrow().powered_writes
     }
 
     fn reset_endpoints(&self) {
@@ -265,8 +275,24 @@ impl Bus for Io {
         poll_fn(|_| {
             let mut state = self.0.borrow_mut();
             if state.regulator_ready {
+                if let Some(reconnect) = state.loss_before_pullup.take() {
+                    drop(state);
+                    self.power_irq(
+                        PowerEvents {
+                            removed: true,
+                            detected: reconnect,
+                            ready: false,
+                        },
+                        reconnect,
+                        false,
+                    );
+                    state = self.0.borrow_mut();
+                }
+                state.pullup_writes += 1;
                 state.pullup = true;
-                state.connections += 1;
+                if state.vbus && state.regulator_ready {
+                    state.powered_writes += 1;
+                }
                 Poll::Ready(())
             } else if !state.vbus {
                 state.failure.record();

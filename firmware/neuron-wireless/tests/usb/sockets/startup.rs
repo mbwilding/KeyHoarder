@@ -51,7 +51,7 @@ fn startup(test: impl FnOnce(&Io, &mut dyn FnMut(usize))) {
     };
     test(&io, &mut input);
     assert!(io.pullup());
-    assert_eq!(io.connections(), 1);
+    assert_eq!(io.powered_writes(), 1);
     assert!(!events.online());
     io.event(Event::Reset);
     address_and_configure(&io, &mut poll);
@@ -105,7 +105,7 @@ fn combined_removal_and_ready_abort_enable_at_either_wait() {
                 input(0);
             }
             assert!(!io.power_available());
-            assert_eq!(io.connections(), 0);
+            assert_eq!(io.powered_writes(), 0);
             io.power_irq(ALL, true, true);
             input(1);
             assert!(!io.pullup());
@@ -143,9 +143,61 @@ fn reconnect_after_failed_regulator_wait_restarts_without_another_detach() {
         assert!(io.vbus() && io.power_available());
         io.power_irq(READY, true, true);
         input(0);
-        assert_eq!(io.connections(), 0);
+        assert_eq!(io.powered_writes(), 0);
         assert!(!io.pullup());
         io.peripheral_ready();
         input(1);
     });
+}
+
+#[test]
+fn missing_ready_keeps_both_sockets_live_until_a_late_flag_without_a_wake() {
+    startup(|io, input| {
+        io.power_irq(DETECTED, true, true);
+        for turn in 0..128 {
+            match turn {
+                32 => io.power_irq(ALL, false, false),
+                64 => io.power_irq(ALL, true, false),
+                96 => io.power_irq(READY, true, true),
+                _ => {}
+            }
+            input(turn % 2);
+            assert!(io.power_available());
+            assert_eq!(io.pullup_writes(), 0);
+            assert!(!io.pullup());
+        }
+        io.peripheral_ready();
+        input(0);
+        assert_eq!(io.pullup_writes(), 1);
+    });
+}
+
+#[test]
+fn loss_after_regulator_success_can_leave_a_stale_pullup_until_detach() {
+    for reconnect in [false, true] {
+        startup(|io, input| {
+            io.power_irq(DETECTED, true, false);
+            io.peripheral_ready();
+            input(0);
+            io.lose_power_before_pullup(reconnect);
+            io.power_irq(READY, true, true);
+            input(1);
+            assert_eq!(io.pullup_writes(), 1);
+            assert_eq!(io.powered_writes(), 0);
+            assert_eq!(io.pullup(), reconnect);
+            assert_eq!(io.power_available(), reconnect);
+            if reconnect {
+                io.power_irq(READY, true, true);
+                input(0);
+                assert_eq!(io.pullup_writes(), 1);
+                io.power_irq(ALL, false, false);
+                input(1);
+                assert!(!io.pullup());
+            }
+            io.power_irq(DETECTED, true, true);
+            io.peripheral_ready();
+            input(0);
+            assert_eq!(io.pullup_writes(), 2);
+        });
+    }
 }

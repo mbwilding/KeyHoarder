@@ -48,6 +48,10 @@ impl Socket for &Late {
     }
 }
 
+fn boundary(dense: bool) -> usize {
+    if dense { 9 } else { 5 }
+}
+
 fn scenario(reverse: bool, dense: bool, skip: usize, commands: bool, blocked: bool) {
     let events = Events::new();
     (&events).configured(true);
@@ -89,22 +93,29 @@ fn scenario(reverse: bool, dense: bool, skip: usize, commands: bool, blocked: bo
     traffic.commands.set(commands);
     traffic.blocked.set(blocked);
     poll();
+    let after_first = (late.skip.get(), traffic.replies.get());
     poll();
+    assert_eq!(
+        after_first,
+        (
+            (skip == boundary(dense)).then_some(0),
+            usize::from(commands)
+        )
+    );
     assert!(late.skip.get().is_none() && !late.received.get());
     assert_eq!(traffic.reports.get() == 0, blocked);
-    if commands {
-        assert!(traffic.replies.get() > 0);
-    }
+    assert_eq!(traffic.replies.get(), 2 * usize::from(commands));
 }
 
 pub fn run() {
     for reverse in [false, true] {
         for dense in [false, true] {
-            for skip in 1..=5 {
+            let boundary = boundary(dense);
+            for skip in 1..=boundary {
                 scenario(reverse, dense, skip, false, false);
             }
-            scenario(reverse, dense, 5, true, false);
-            scenario(reverse, dense, 5, true, true);
+            scenario(reverse, dense, boundary, true, false);
+            scenario(reverse, dense, boundary, true, true);
         }
     }
 }

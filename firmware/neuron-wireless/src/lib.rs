@@ -103,7 +103,10 @@ impl Events {
     }
 
     pub fn scan(&self, matrix: &Matrix) {
-        let rows = matrix.rows();
+        self.scan_rows(matrix.rows(), &mut || {});
+    }
+
+    fn scan_rows(&self, rows: [u16; defy_protocol::ROWS], service: &mut dyn FnMut()) {
         if !self.online() || self.scanned.get() == Some(rows) {
             return;
         }
@@ -113,7 +116,7 @@ impl Events {
         }
         self.keyboard
             .borrow_mut()
-            .scan(matrix, |out| self.output(out));
+            .scan_rows(rows, service, |out| self.output(out));
         self.scanned.set(Some(rows));
     }
 

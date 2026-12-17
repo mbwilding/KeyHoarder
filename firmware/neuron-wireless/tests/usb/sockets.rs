@@ -15,6 +15,7 @@ struct Half {
     request: Cell<Option<Vec<u8>>>,
     follow_up: Cell<Option<Vec<u8>>>,
     delay: Cell<u8>,
+    follow_up_delay: Cell<u8>,
 }
 
 impl Socket for &Half {
@@ -31,6 +32,7 @@ impl Socket for &Half {
             };
             self.armed.take();
             self.request.set(self.follow_up.take());
+            self.delay.set(self.follow_up_delay.take());
             Poll::Ready(rx.get_mut(..data.len()).map(|buf| {
                 buf.copy_from_slice(&data);
                 data.len()
@@ -381,4 +383,35 @@ fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
     typing::reports(&io, &mut poll, &[(0, 8)]);
     bridge.tick(ms.get() + 1000, [false; 2]);
     typing::reports(&io, &mut poll, &[(0, 0)]);
+}
+
+#[test]
+fn late_status_after_eighth_slot_is_serviced_before_usb_gets_a_turn() {
+    super::session(|io, events, usb| {
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [true; 2]);
+        for port in [Port::One, Port::Two] {
+            typing::connect(&bridge, port, 0);
+        }
+        for port in [Port::One, Port::Two] {
+            bridge.transfer(port, 1, &[2, 1]).unwrap();
+        }
+        let halves = [Half::default(), Half::default()];
+        let mut sockets = pin!(bridge.run(&halves[0], &halves[1], || 2));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        for (i, port) in [Port::One, Port::Two].into_iter().enumerate() {
+            halves[i]
+                .request
+                .set(Some(typing::frame(port, HAS_KEYS, &[&[0; 5][..]; 4])));
+            halves[i].follow_up.set(Some(POLL.to_vec()));
+            halves[i].follow_up_delay.set(8);
+        }
+        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        for half in &halves {
+            assert!(half.request.take().is_none());
+            assert!(matches!(half.armed.borrow()[1], 0x82 | 0x85));
+        }
+        typing::reports(io, usb, &[]);
+    });
 }

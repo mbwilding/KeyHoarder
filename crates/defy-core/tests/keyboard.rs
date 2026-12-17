@@ -94,3 +94,25 @@ fn rollover_and_reconnect_ignore_unused_positions() {
     );
     assert_eq!(scan(&mut k, &m), [seven]);
 }
+
+#[test]
+fn dense_scan_services_each_group_without_emitting_partial_keyboard_reports() {
+    let mut matrix = Matrix::default();
+    matrix.update(Left, [0xff; 5]);
+    matrix.update(Right, [0xff; 5]);
+    let mut k = Keyboard::default();
+    let mut emitted = Vec::new();
+    let checks = core::cell::Cell::new(0);
+    k.scan_rows(
+        matrix.rows(),
+        || checks.set(checks.get() + 1),
+        |report| {
+            if matches!(report, Output::Keyboard(_) | Output::Consumer(_)) {
+                assert_eq!(checks.get(), 5);
+            }
+            emitted.push(report);
+        },
+    );
+    assert_eq!(checks.get(), 5);
+    assert_eq!(emitted, scan(&mut Keyboard::default(), &matrix));
+}

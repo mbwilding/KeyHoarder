@@ -64,22 +64,33 @@ impl<'a> Bridge<'a> {
         let mut order = [Port::One, Port::Two];
         poll_fn(|cx| {
             // Check both buses between slots, but bound the work before USB gets a turn.
-            for _ in 0..2 * SLOTS {
+            for round in 0..=2 * SLOTS {
                 let _ = sockets.as_mut().poll(cx);
                 let mut controller = self.controller.borrow_mut();
-                if completed[0].replace(false) | completed[1].replace(false) {
+                let progress = completed[0].replace(false) | completed[1].replace(false);
+                if progress {
                     self.events.scan(controller.matrix());
+                }
+                if round == 2 * SLOTS {
+                    break;
                 }
                 let Some(port) = order
                     .into_iter()
                     .find(|&port| controller.dispatch_next(port).is_some())
                 else {
+                    if progress {
+                        continue;
+                    }
                     return Poll::Pending;
                 };
                 if port == order[0] {
                     order.swap(0, 1);
                 }
-                self.events.scan(controller.matrix());
+                let rows = controller.matrix().rows();
+                drop(controller);
+                self.events.scan_rows(rows, &mut || {
+                    let _ = sockets.as_mut().poll(cx);
+                });
             }
             cx.waker().wake_by_ref();
             Poll::Pending
@@ -99,7 +110,7 @@ impl<'a> Bridge<'a> {
         loop {
             let len = self.response(port, &mut tx);
             let count = socket.exchange(&tx[..len], &mut rx).await;
-            if completed.get() {
+            while completed.get() {
                 yield_now().await;
             }
             let received = count.and_then(|n| rx.get(..n)).unwrap_or_default();

@@ -29,11 +29,21 @@ impl Keyboard {
         self.layer
     }
 
-    pub fn scan(&mut self, matrix: &Matrix, mut emit: impl FnMut(Output)) {
-        let rows = matrix.rows();
+    pub fn scan(&mut self, matrix: &Matrix, emit: impl FnMut(Output)) {
+        self.scan_rows(matrix.rows(), || {}, emit);
+    }
+
+    /// Service other work every 16 held positions without splitting a matrix report.
+    pub fn scan_rows(
+        &mut self,
+        rows: [u16; ROWS],
+        mut service: impl FnMut(),
+        mut emit: impl FnMut(Output),
+    ) {
         let mut keys = [0; 29];
         let mut consumer = [0; 4];
         let mut media = consumer.iter_mut();
+        let mut processed = 0;
         for (row, mut bits) in rows.into_iter().enumerate() {
             while bits != 0 {
                 let column = bits.trailing_zeros() as usize;
@@ -59,6 +69,11 @@ impl Keyboard {
                         }
                     }
                     _ => {}
+                }
+                processed += 1;
+                if processed == 16 {
+                    service();
+                    processed = 0;
                 }
             }
         }

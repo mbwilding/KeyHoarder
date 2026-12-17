@@ -40,7 +40,7 @@ fn hex(image: &[u8]) -> Result<String> {
     Ok(ihex::create_object_file_representation(&records)?)
 }
 
-pub fn verify(release: &str, rf: &str, candidate: &[u8]) -> Result<()> {
+pub fn build_image(release: &str, rf: &str, candidate: Option<&[u8]>) -> Result<Vec<u8>> {
     let stock = pinned(release, RELEASE_HASH, elf::LIMIT)?;
     let radio = pinned(rf, RADIO_HASH, APP)?;
     let app = stock.get(APP - RF..).ok_or("missing stock application")?;
@@ -52,6 +52,9 @@ pub fn verify(release: &str, rf: &str, candidate: &[u8]) -> Result<()> {
         "Both pinned hashes match. Rebuilt {} stock bytes from RF, padding and extracted application.",
         stock.len()
     );
+    let Some(candidate) = candidate else {
+        return Ok(rebuilt);
+    };
     let image = elf::inspect(candidate)?;
     let combined = combine(&radio, &image)?;
     let decoded = decode(&hex(&combined)?, elf::LIMIT)?;
@@ -64,6 +67,11 @@ pub fn verify(release: &str, rf: &str, candidate: &[u8]) -> Result<()> {
         RF + combined.len(),
         Sha256::digest(&combined)
     );
+    Ok(combined)
+}
+
+pub fn verify(release: &str, rf: &str, candidate: &[u8]) -> Result<()> {
+    build_image(release, rf, Some(candidate))?;
     println!("No file generated. Trial blocked pending installed erase and recovery evidence.");
     Ok(())
 }

@@ -1,0 +1,109 @@
+use super::*;
+use std::io;
+
+#[derive(Default)]
+struct Mock {
+    sent: Vec<u8>,
+    reads: Vec<usize>,
+    fault: Option<(usize, &'static [u8])>,
+}
+
+impl io::Write for Mock {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.sent.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl io::Read for Mock {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.reads.push(self.sent.len());
+        let reply = match self.fault {
+            Some((at, reply)) if at == self.reads.len() => reply,
+            _ => b"A",
+        };
+        if reply.is_empty() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        buf[..reply.len()].copy_from_slice(reply);
+        Ok(reply.len())
+    }
+}
+
+impl Link for Mock {
+    fn timeout(&mut self, _: Duration) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn partial_last_page_rounds_only_the_erase() -> Result<()> {
+    let mut image = [0xab; 4096 + 4];
+    image[4096..].copy_from_slice(&[0, 0xff, b'#', b'A']);
+    let plan = Plan::new(APP, &image)?;
+    let mut link = Mock::default();
+    program(&mut link, &plan)?;
+
+    let mut expected = b"E0002e000,00002000#U00001000#".to_vec();
+    expected.extend_from_slice(&image[..4096]);
+    expected.extend_from_slice(b"W0002e000,00001000#U00000004#");
+    expected.extend_from_slice(&image[4096..]);
+    expected.extend_from_slice(b"W0002f000,00000004#S#");
+    assert_eq!(link.sent, expected);
+    assert_eq!(link.reads, [19, 29, 4144, 4154, 4177]);
+    Ok(())
+}
+
+#[test]
+fn bad_reply_stops_before_any_further_write() -> Result<()> {
+    let plan = Plan::new(APP, b"test")?;
+    let expected = b"E0002e000,00001000#U00000004#testW0002e000,00000004#";
+    for (index, end) in [19, 29, expected.len()].into_iter().enumerate() {
+        for reply in [b"N".as_slice(), b"", b"AA"] {
+            let mut link = Mock {
+                fault: Some((index + 1, reply)),
+                ..Mock::default()
+            };
+            assert!(program(&mut link, &plan).is_err());
+            assert_eq!(link.sent, expected[..end]);
+            assert_eq!(link.reads.len(), index + 1);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn approval_covers_exact_bytes_and_reviewed_layouts() -> Result<()> {
+    let data = vec![0x44; APP - RF + 4];
+    let app = Plan::new(APP, &data[APP - RF..])?;
+    let combined = Plan::new(RF, &data)?;
+    let digest = app.digest();
+    app.authorise(&digest, 0x75000)?;
+    app.authorise(&digest, 0x77000)?;
+    assert!(app.authorise(&digest, 0x76000).is_err());
+    assert!(combined.authorise(&digest, 0x75000).is_err());
+    assert!(
+        Plan::new(APP, b"edit")?
+            .authorise(&digest, 0x75000)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn rejects_unaligned_empty_and_reserved_writes() -> Result<()> {
+    assert!(Plan::new(APP, &[]).is_err());
+    assert!(Plan::new(APP, &[1, 2, 3]).is_err());
+    assert!(Plan::new(APP - 4, &[0; 8]).is_err());
+    assert!(Plan::new(RF, &vec![0; APP - RF]).is_err());
+    assert!(Plan::new(APP, &vec![0; LIMIT - APP + 4]).is_err());
+    let data = vec![0; LIMIT - RF];
+    let plan = Plan::new(RF, &data)?;
+    assert_eq!(plan.erase_end, LIMIT);
+    plan.authorise(&plan.digest(), 0x75000)?;
+    Ok(())
+}

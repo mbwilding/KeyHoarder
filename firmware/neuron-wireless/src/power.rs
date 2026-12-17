@@ -43,8 +43,13 @@ impl typelevel::Handler<typelevel::CLOCK_POWER> for InterruptHandler {
     }
 }
 
-pub fn pullup_ready() -> bool {
-    read_status().ready && pac::POWER.events_usbremoved().read() == 0
+pub fn live_power() -> PowerStatus {
+    let status = read_status();
+    if pac::POWER.events_usbremoved().read() == 0 {
+        status
+    } else {
+        PowerStatus::default()
+    }
 }
 
 fn read_status() -> PowerStatus {

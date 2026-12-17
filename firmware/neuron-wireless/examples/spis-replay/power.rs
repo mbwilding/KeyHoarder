@@ -65,7 +65,7 @@ pub fn run() {
 fn reconnect(cx: &mut Context<'_>) {
     let detector = SoftwareVbusDetect::new(true, false);
     let removed = AtomicBool::new(false);
-    let mut bus = StartupVbus::new(&detector, &removed, || true);
+    let mut bus = StartupVbus::new(&detector, &removed, || PowerStatus::new(true, true));
     for _ in 0..2 {
         assert!(bus.is_usb_detected());
         {
@@ -80,6 +80,7 @@ fn reconnect(cx: &mut Context<'_>) {
         {
             let mut wait = pin!(bus.wait_power_ready());
             assert!(wait.as_mut().poll(cx).is_pending());
+            assert!(wait.as_mut().poll(cx).is_pending());
             PowerStatus::new(true, true).publish(&detector);
             assert_eq!(wait.as_mut().poll(cx), Poll::Ready(Ok(())));
         }
@@ -92,20 +93,32 @@ fn pullup(cx: &mut Context<'_>) {
     let detector = SoftwareVbusDetect::new(true, true);
     let removed = AtomicBool::new(false);
     let live = core::cell::Cell::new(false);
-    let mut bus = StartupVbus::new(&detector, &removed, || live.get());
+    let mut bus = StartupVbus::new(&detector, &removed, || {
+        PowerStatus::new(live.get(), live.get())
+    });
     assert!(bus.is_usb_detected());
     assert_eq!(pin!(bus.wait_power_ready()).poll(cx), Poll::Ready(Err(())));
+    for _ in 0..64 {
+        assert!(!bus.is_usb_detected());
+    }
     live.set(true);
-    assert!(!bus.is_usb_detected());
     assert!(bus.is_usb_detected());
     for edge in [false, true] {
-        assert_eq!(pin!(bus.wait_power_ready()).poll(cx), Poll::Ready(Ok(())));
+        retry(&mut bus, cx);
         live.set(edge);
         removed.store(edge, Ordering::Relaxed);
         assert!(!bus.is_usb_detected());
         live.set(true);
         assert!(bus.is_usb_detected());
     }
-    assert_eq!(pin!(bus.wait_power_ready()).poll(cx), Poll::Ready(Ok(())));
+    retry(&mut bus, cx);
     assert!(bus.is_usb_detected());
+}
+
+fn retry(bus: &mut impl VbusDetect, cx: &mut Context<'_>) {
+    let mut wait = pin!(bus.wait_power_ready());
+    WOKEN.store(false, Ordering::Relaxed);
+    assert!(wait.as_mut().poll(cx).is_pending());
+    assert!(WOKEN.load(Ordering::Relaxed));
+    assert_eq!(wait.as_mut().poll(cx), Poll::Ready(Ok(())));
 }

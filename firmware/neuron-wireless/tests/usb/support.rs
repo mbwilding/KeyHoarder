@@ -50,6 +50,16 @@ struct State {
     suspended: bool,
 }
 
+impl State {
+    fn live_power(&self) -> PowerStatus {
+        if self.pending.removed {
+            PowerStatus::default()
+        } else {
+            self.live
+        }
+    }
+}
+
 // Tests poll the device explicitly after each host action.
 #[derive(Clone, Default)]
 pub struct Io(Rc<RefCell<State>>, Rc<AtomicBool>);
@@ -314,6 +324,9 @@ impl Bus for Io {
             }
         })
         .await;
+        if self.0.borrow().guard.retrying() {
+            embassy_futures::yield_now().await;
+        }
         poll_fn(|_| {
             let mut state = self.0.borrow_mut();
             if !state.detector.ready && state.detector.present {
@@ -325,9 +338,10 @@ impl Bus for Io {
                 state.live = PowerStatus::default();
                 state.detector = state.live;
             }
-            if state.guard.finish(regulator_ok, &state.pullup_removed, || {
-                state.live.ready && !state.pending.removed
-            }) {
+            if state
+                .guard
+                .finish(regulator_ok, &state.pullup_removed, || state.live_power())
+            {
                 if let Some(reconnect) = state.loss_before_pullup.take() {
                     drop(state);
                     self.power_irq(
@@ -383,7 +397,7 @@ impl Bus for Io {
             } else if state
                 .guard
                 .bus_present(state.detector.present, &state.pullup_removed, || {
-                    state.live.ready && !state.pending.removed
+                    state.live_power()
                 })
                 != state.power_available
             {

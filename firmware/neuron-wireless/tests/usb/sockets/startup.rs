@@ -226,7 +226,7 @@ fn loss_on_live_recheck_prevents_a_stale_pullup_write() {
 }
 
 #[test]
-fn delayed_removal_can_exhaust_immediate_retries_on_stale_power() {
+fn delayed_removal_blocks_immediate_retries_on_stale_power() {
     let peak = startup(|io, input| {
         io.power_irq(DETECTED, true, true);
         input(0);
@@ -234,12 +234,80 @@ fn delayed_removal_can_exhaust_immediate_retries_on_stale_power() {
         io.immediate_enables(64);
         io.peripheral_ready();
         input(1);
-        assert_eq!(io.enables(), 66);
+        assert_eq!(io.enables(), 1);
         assert_eq!(io.pullup_writes(), 0);
         io.defer_power(DETECTED, true, true);
         io.deliver_power();
         io.peripheral_ready();
         input(0);
     });
-    assert_eq!(peak, 65);
+    assert_eq!(peak, 1);
+}
+
+#[test]
+fn repeated_outages_hold_retries_until_pending_removal_is_delivered() {
+    let peak = startup(|io, input| {
+        io.defer_power(DETECTED, true, true);
+        input(0);
+        assert_eq!(io.enables(), 0);
+        io.deliver_power();
+        input(1);
+        for round in 0..32 {
+            let enabled = round + 1;
+            io.defer_power(
+                PowerEvents {
+                    removed: true,
+                    ..Default::default()
+                },
+                false,
+                false,
+            );
+            io.peripheral_ready();
+            input(round % 2);
+            assert!(!io.power_available());
+            assert_eq!(io.enables(), enabled);
+            for late in [0, 1] {
+                io.defer_power(DETECTED, true, false);
+                io.defer_power(READY, true, true);
+                input(late);
+                assert_eq!(io.enables(), enabled);
+                assert_eq!(io.pullup_writes(), 0);
+                io.defer_power(ALL, false, false);
+            }
+            if round % 2 == 0 {
+                io.deliver_power();
+                input(0);
+                assert!(!io.power_available());
+            }
+            io.defer_power(DETECTED, true, true);
+            input(1);
+            assert_eq!(io.enables(), enabled);
+            io.deliver_power();
+            input(0);
+            assert_eq!(io.enables(), enabled + 1);
+            assert!(io.power_available());
+        }
+        io.peripheral_ready();
+        input(1);
+        assert_eq!(io.pullup_writes(), 1);
+    });
+    assert_eq!(peak, 1);
+}
+
+#[test]
+fn stale_regulator_readiness_yields_between_immediate_retries() {
+    let peak = startup(|io, input| {
+        io.power_irq(DETECTED, true, true);
+        input(0);
+        io.defer_power(READY, true, false);
+        io.immediate_enables(32);
+        io.peripheral_ready();
+        input(1);
+        assert_eq!(io.enables(), 34);
+        assert_eq!(io.pullup_writes(), 0);
+        io.power_irq(READY, true, true);
+        io.peripheral_ready();
+        input(0);
+    });
+    assert_eq!(peak, 1);
 }

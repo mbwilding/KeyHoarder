@@ -31,11 +31,7 @@ async fn main(_spawner: Spawner) {
     let p = embassy_nrf::init(config);
 
     interrupt::USBD.set_priority(Priority::P2);
-    let vbus = StartupVbus::new(
-        power::init(Irqs),
-        &power::PULLUP_REMOVED,
-        power::pullup_ready,
-    );
+    let vbus = StartupVbus::new(power::init(Irqs), &power::PULLUP_REMOVED, power::live_power);
     let driver = usb::Driver::new(p.USBD, Irqs, vbus);
     let device_id = [pac::FICR.deviceid(0).read(), pac::FICR.deviceid(1).read()];
     let events = Events::new();

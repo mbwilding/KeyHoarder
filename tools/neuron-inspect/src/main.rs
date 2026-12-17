@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
+mod elf;
 use ihex::Record;
+use sha2::{Digest, Sha256};
 use std::{env, error::Error, fs};
 
 const RF: usize = 0x27000;
@@ -77,9 +79,17 @@ fn check_hid(app: &[u8]) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [flag, path] = args.as_slice()
+        && flag == "--elf"
+    {
+        let image = elf::inspect(&fs::read(path)?)?;
+        println!("Application SHA256 {:x}", Sha256::digest(&image));
+        println!("Offline layout only. Installed bootloader and erase range unknown.");
+        return Ok(());
+    }
     if !(2..=3).contains(&args.len()) {
         return Err(
-            "usage: cargo inspect-neuron <release.hex> <rf_host_device.hex> [flash.bin]".into(),
+            "usage: cargo inspect-neuron <release.hex> <rf_host_device.hex> [flash.bin] or cargo inspect-neuron --elf <application.elf>".into(),
         );
     }
     let image = decode(&fs::read_to_string(&args[0])?, RELEASE_END_LIMIT)?;

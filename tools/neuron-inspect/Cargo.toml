@@ -6,3 +6,5 @@ publish.workspace = true
 
 [dependencies]
 ihex = "3"
+object = { version = "0.39", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
+sha2 = { version = "0.10", default-features = false }

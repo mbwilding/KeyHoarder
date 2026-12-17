@@ -25,6 +25,8 @@ struct Channel {
 
 #[derive(Default)]
 struct State {
+    vbus: bool,
+    power_available: bool,
     control_packets: Option<usize>,
     requests: VecDeque<Request>,
     replies: VecDeque<Result<Vec<u8>, ()>>,
@@ -37,7 +39,16 @@ struct State {
 pub struct Io(Rc<RefCell<State>>);
 
 impl Io {
+    pub fn set_vbus(&self, present: bool) {
+        self.0.borrow_mut().vbus = present;
+    }
+
+    pub fn power_available(&self) -> bool {
+        self.0.borrow().power_available
+    }
+
     pub fn event(&self, event: Event) {
+        assert!(!matches!(event, Event::PowerDetected | Event::PowerRemoved));
         self.0
             .borrow_mut()
             .requests
@@ -67,6 +78,7 @@ impl Io {
     pub fn send(&self, addr: u8, data: &[u8]) {
         assert!(EndpointAddress::from(addr).is_out());
         let mut state = self.0.borrow_mut();
+        assert!(state.vbus);
         let channel = state.channels.get_mut(&addr).unwrap();
         assert!(channel.enabled && !channel.stalled);
         channel.packets.push_back(data.to_vec());
@@ -187,6 +199,13 @@ impl Bus for Io {
                 let event = *event;
                 state.requests.pop_front();
                 Poll::Ready(event)
+            } else if state.vbus != state.power_available {
+                state.power_available = state.vbus;
+                Poll::Ready(if state.vbus {
+                    Event::PowerDetected
+                } else {
+                    Event::PowerRemoved
+                })
             } else {
                 Poll::Pending
             }
@@ -344,7 +363,7 @@ impl MockEndpoint {
     ) -> Result<T, EndpointError> {
         poll_fn(|_| {
             let mut state = self.io.0.borrow_mut();
-            if state.suspended {
+            if state.suspended || !state.vbus {
                 return Poll::Pending;
             }
             let channel = state.channels.get_mut(&u8::from(self.info.addr)).unwrap();

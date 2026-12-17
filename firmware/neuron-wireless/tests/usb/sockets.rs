@@ -683,3 +683,135 @@ fn immediate_reconfiguration_invalidates_blocked_writes_on_both_interfaces() {
         assert_eq!(io.recv(0x82), None);
     });
 }
+
+fn verify_reconnected(
+    io: &super::Io,
+    events: &super::Events,
+    bridge: &Bridge,
+    halves: &[Half; 2],
+    poll: &mut dyn FnMut(),
+) {
+    assert!(events.online());
+    assert_eq!(events.leds(), 0);
+    assert_eq!(events.take_raw(), None);
+    assert_eq!(bridge.connected(Port::One), Some(Side::Right));
+    assert_eq!(bridge.connected(Port::Two), Some(Side::Left));
+    io.setup([0x81, 6, 0, 0x22, 2, 0, 255, 0], &[]);
+    io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 3]);
+    io.send(1, b"version\n");
+    bridge.tick(1, [true; 2]);
+    typing::reports(io, poll, &[(1, 0)]);
+    assert_eq!(
+        io.control().unwrap().unwrap(),
+        include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin")
+    );
+    assert_eq!(io.control(), Some(Ok(vec![])));
+    assert_eq!(io.control(), None);
+    assert_eq!(events.leds(), 3);
+    assert_eq!(
+        io.recv(0x82).unwrap(),
+        concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
+    );
+    assert_eq!(io.recv(0x82), None);
+    staggered_keys(halves, poll, &[&[0; 5]], &[&[0; 5]], 1);
+    typing::reports(io, poll, &[(0, 0)]);
+}
+
+#[test]
+fn power_loss_between_requests_disables_usb_until_reenumeration() {
+    staggered_session(|io, events, bridge, halves, poll| {
+        io.send(1, b"hardware.");
+        poll();
+        io.set_vbus(false);
+        poll();
+        assert!(!io.power_available());
+        assert!(!events.online());
+        staggered_keys(
+            halves,
+            poll,
+            &[&[0, 4, 0, 0, 0], &[0; 5]],
+            &[&[0, 0, 0, 0, 1]],
+            0,
+        );
+        io.set_vbus(true);
+        poll();
+        assert!(io.power_available());
+        assert!(!events.online());
+        io.event(super::Event::Reset);
+        super::address_and_configure(io, poll);
+        verify_reconnected(io, events, bridge, halves, poll);
+    });
+}
+
+#[test]
+fn pending_packet_masks_vbus_loss_until_host_reset() {
+    for interrupted in Interrupted::CASES {
+        staggered_session(|io, events, bridge, halves, poll| {
+            io.limit_in(0x83, 0);
+            io.send(1, b"hardware.");
+            interrupted.pause(io, poll);
+            io.set_vbus(false);
+            poll();
+            let p = &[0, 4, 0, 0, 0];
+            let up = &[0; 5];
+            let ctrl = &[0, 0, 0, 0, 1];
+            for late in [0, 1] {
+                staggered_keys(halves, poll, &[p, up], &[ctrl], late);
+                bridge.tick(1, [true; 2]);
+                poll();
+                assert!(io.power_available());
+                assert!(events.online());
+                assert!(io.control_paused());
+                assert_eq!(io.control(), None);
+                assert_eq!(io.recv(0x83), None);
+            }
+            io.set_vbus(true);
+            poll();
+            assert!(io.control_paused());
+            assert!(events.online());
+            io.event(super::Event::Reset);
+            poll();
+            assert!(!events.online());
+            assert!(!io.control_paused());
+            assert_eq!(io.control(), None);
+            super::address_and_configure(io, poll);
+            verify_reconnected(io, events, bridge, halves, poll);
+        });
+    }
+}
+
+#[test]
+fn setup_without_reset_after_missed_power_loss_preserves_old_session() {
+    staggered_session(|io, events, bridge, halves, poll| {
+        io.limit_in(0x83, 0);
+        io.send(1, b"hardware.");
+        Interrupted::Descriptor(1).pause(io, poll);
+        io.set_vbus(false);
+        staggered_keys(
+            halves,
+            poll,
+            &[&[0, 4, 0, 0, 0], &[0; 5]],
+            &[&[0, 0, 0, 0, 1]],
+            0,
+        );
+        assert!(io.control_paused());
+        io.set_vbus(true);
+        io.setup([0x80, 6, 0, 1, 0, 0, 18, 0], &[]);
+        poll();
+        assert_eq!(
+            io.control().unwrap().unwrap(),
+            &include_bytes!("../../../../fixtures/defy-usb/descriptors.bin")[..18]
+        );
+        assert_eq!(io.control(), None);
+        assert!(!io.control_paused());
+        assert!(events.online());
+        io.send(1, b"version\n");
+        io.limit_in(0x83, 16);
+        typing::reports(io, poll, &[(1, 0), (1, 8), (1, 0)]);
+        assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+
+        io.event(super::Event::Reset);
+        super::address_and_configure(io, poll);
+        verify_reconnected(io, events, bridge, halves, poll);
+    });
+}

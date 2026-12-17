@@ -49,7 +49,9 @@ fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
 }
 
 fn configure(io: &Io, poll: &mut dyn FnMut()) {
-    io.event(Event::PowerDetected);
+    io.set_vbus(true);
+    poll();
+    assert!(io.power_available());
     io.event(Event::Reset);
     address_and_configure(io, poll);
 }
@@ -166,7 +168,7 @@ fn suspend_and_unplug_drop_stale_input_and_partial_focus_commands() {
         released(io);
         io.send(1, b"hardware.");
         poll();
-        io.event(Event::PowerRemoved);
+        io.set_vbus(false);
         poll();
         assert!(!events.online());
         configure(io, poll);

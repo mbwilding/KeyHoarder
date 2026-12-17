@@ -25,8 +25,8 @@ The tool verifies both stock file hashes and reconstructs the stock bytes. With 
 | --- | --- | --- | ---: |
 | Stock application | `0x2E000..0x52758` | `0x2E000..0x53000` | 37 |
 | Stock combined | `0x27000..0x52758` | `0x27000..0x53000` | 44 |
-| Rust application at `51abb96` | `0x2E000..0x3219C` | `0x2E000..0x33000` | 5 |
-| Rust combined at `51abb96` | `0x27000..0x3219C` | `0x27000..0x33000` | 12 |
+| Rust application at `47f7296` | `0x2E000..0x33AE8` | `0x2E000..0x34000` | 6 |
+| Rust combined at `47f7296` | `0x27000..0x33AE8` | `0x27000..0x34000` | 13 |
 
 The default preserves the installed radio region if the bootloader honours the requested range. Confirm that the installed RF component matches and that the bootloader accepts an application start at `0x2E000`. A shorter replacement leaves old bytes beyond the last requested page. Confirm boot validation and any requirements for clearing trailing pages. The `--combined` option deliberately includes the pinned RF host and padding. An interrupted combined write risks losing the RF entry point. Neither mode includes a half image, MBR, SoftDevice, bootloader or user settings.
 

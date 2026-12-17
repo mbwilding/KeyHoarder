@@ -30,11 +30,13 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Trace the [packaged Bazecor uploaders](docs/installed-uploader.md) and standalone Dygma flasher. Document the stock software entry erase and the N-2 layout correction.
 * [x] Add [Rust flash plans](docs/neuron-flash.md) for stock and Rust applications with optional RF inclusion. Test serial sequencing against a synthetic peer and pointer selection with synthetic words.
 * [x] Check stock USB descriptors, CDC binding, release files and private backup copies passively. Rehearse all four uploads against simulated flash.
-* [ ] **Next session** Keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
+* [x] Connect both [Embassy SPIS ports](docs/spis.md) to USB, run independent timeouts and check the linked interrupt vectors. Exercise the asynchronous socket loops and USB reports with simulated peers.
+* [ ] **Next stage 4 task** Compare startup and reconnect handling with the stock half master code. Determine minimum transfer gaps, retry behaviour and tolerance of a stale first reply. Keep work offline.
+* [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
 
-The current ARM application starts composite USB with no physical matrix producer. Stage 4 connects the SPIS peripherals. No prototype has run on the keyboard.
+The ARM application now connects both SPIS peripherals to composite USB. Physical timing and reset sequencing remain unverified. No prototype has run on the keyboard.
 
 ## 1. Reproduce the half protocol on the host
 
@@ -54,7 +56,7 @@ The current ARM application starts composite USB with no physical matrix produce
 
 ## 3. Establish safe startup and recovery
 
-**Hardware trial blocked.** Read the [startup audit](docs/startup.md), [memory checks](docs/memory.md#repeat-the-offline-check) and [recovery checklist](docs/recovery.md#approval-and-rollback-checklist). The RF host calls Reset directly, so retain `set-sp` and preserve RF interrupt forwarding. The current application fits five flash pages. Software bootloader entry requests an EEPROM erase before USB detach. Bazecor defaults to an unsized erase. Its sized alternative ends at `0x72000` regardless of image size and could overlap two storage pages if the bootloader starts at `0x75000`.
+**Hardware trial blocked.** Read the [startup audit](docs/startup.md), [memory checks](docs/memory.md#repeat-the-offline-check) and [recovery checklist](docs/recovery.md#approval-and-rollback-checklist). The RF host calls Reset directly, so retain `set-sp` and preserve RF interrupt forwarding. The current application fits six flash pages. Software bootloader entry requests an EEPROM erase before USB detach. Bazecor defaults to an unsized erase. Its sized alternative ends at `0x72000` regardless of image size and could overlap two storage pages if the bootloader starts at `0x75000`.
 
 * Verify PCB revision, power, reset polarity, external clocks and the installed bootloader's writable range. Resolve the storage boundary discrepancy in the baseline. Audit Embassy initialisation for UICR writes. Leave voltage, reset, NFC and debug configuration untouched until verified.
 * Trace boot from the MBR through S140 and the RF component to the application. Check the vector table, initial stack, interrupt forwarding, FPU, watchdog, clocks, PPI allocation and critical sections. Establish who owns each interrupt in USB, RF and BLE modes. The scaffold's single core critical section requires review before S140 runs.
@@ -65,6 +67,8 @@ The current ARM application starts composite USB with no physical matrix produce
 **Pass when** the memory layout, rollback steps, candidate contents, validation method and intended write range are documented and reviewed. Obtain explicit approval for a device trial. Never use an erase or unlock to obtain a backup.
 
 ## 4. Run the wired path on the wireless Neuron
+
+**Offline integration built.** See the [pin map and validation notes](docs/spis.md) and [image measurements](docs/memory.md#stage-4-build-on-17-december-2026). Complete stage 3 recovery checks before any hardware trial. The current firmware leaves both half reset lines as inputs and has no watchdog service.
 
 1. Bring up the verified clock, watchdog and USB path first. Confirm safe reboot, host enumeration, Focus access and recovery with no halves attached.
 2. Connect the shared code to two Embassy SPIS instances with bounded buffers. Measure response timing against stock transactions. Avoid blocking the USB task or starving the watchdog.

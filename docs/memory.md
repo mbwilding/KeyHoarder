@@ -65,13 +65,13 @@ cargo inspect-neuron "$release" "$radio"
 cargo inspect-neuron --verify "$release" "$radio" "$elf"
 ```
 
-The ELF check reads the program headers and validates each load and runtime range, contiguous physical bytes, permissions, RAM initialisers, vectors, entry point and the specific [stack switch](startup.md#stack-handoff) emitted by the locked runtime. It checks that CLOCK_POWER and USBD have distinct executable handlers separate from Reset and NMI. It cannot prove interrupt delivery or execution. Review any new runtime instruction sequence before changing these checks.
+The ELF check reads the program headers and validates each load and runtime range, contiguous physical bytes, permissions, RAM initialisers, vectors, entry point and the specific [stack switch](startup.md#stack-handoff) emitted by the locked runtime. The stage 4 check requires CLOCK_POWER, TWISPI1, RTC1, SPI2 and USBD to have executable handlers unique across the vector table. Earlier USB builds lack these bindings. It cannot prove interrupt delivery or execution. Review any new runtime instruction sequence before changing these checks.
 
 The combined check pins both input file hashes, extracts the stock application and reconstructs the package with the separate RF component and explicit padding. This reproduces the merge in libraries revision `10edd2a:tools/fw_package_builder.py` using Rust. It compares all 178,008 decoded bytes after an in-memory Intel HEX round trip. It then checks the Rust application with the same prefix. It produces no upload file. HEX start records, formatting and line endings are outside the decoded data comparison. This checks packaging only. The application bytes come from the pinned release.
 
 ### Observed build on 17 December 2026
 
-The build with `set-sp` at firmware commit `51abb96` passed. The previous ELF failed the stack switch check.
+The build with `set-sp` at firmware commit `51abb96` passed the stage 3 checks. The previous ELF failed the stack switch check.
 
 | Measurement | Result |
 | --- | --- |
@@ -83,3 +83,15 @@ The build with `set-sp` at firmware commit `51abb96` passed. The previous ELF fa
 | Simulated combined byte SHA256 | `dcbd6d4a92e70c82b930a2ff98d7beb79c34ba69fd9bee2b84bfead9aa171bbe` |
 
 These are image measurements. The actual erase operation may extend much further. In particular, review the [host erase requests](recovery.md#why-the-updater-is-still-blocked) before choosing a method.
+
+### Stage 4 build on 17 December 2026
+
+The [wired build](spis.md) at `47f7296` passed the expanded vector checks. SP and Reset are unchanged.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x33AE8`, 23,272 bytes |
+| Smallest application page span | `0x2E000..0x34000`, six pages |
+| Static RAM | `0x20009400..0x2000A6C8`, 88,376 bytes remaining below initial SP |
+| Application byte SHA256 | `2f9b141cbe41bd3a9dbd5cf794dbcf319f7873c0210f4255cc5bced024ff0276` |
+| Simulated combined byte SHA256 | `bbb9628959926d0f2c828d1f4e93b173aa30b930ef7f67b501da345484a84753` |

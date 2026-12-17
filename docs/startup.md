@@ -29,17 +29,18 @@ Each RF external vector is at `0x27000 + 4 × (16 + IRQ)`. The following words i
 | POWER_CLOCK | 0 | 0x27040 | 0x285E7 | [0x2E040] |
 | RADIO | 1 | 0x27044 | 0x28779 | RF |
 | SPIS1 | 4 | 0x27050 | 0x285FF | [0x2E050] |
+| RTC1 | 17 | 0x27084 | 0x28669 | [0x2E084] |
 | SWI5 / EGU5 | 25 | 0x270A4 | 0x28781 | RF |
 | TIMER3 | 26 | 0x270A8 | 0x2877D | RF |
 | SPIS2 | 35 | 0x270CC | 0x286F5 | [0x2E0CC] |
 | USBD | 39 | 0x270DC | 0x2871D | [0x2E0DC] |
 
-Keep `set-vtor` disabled. Pointing VTOR or the SoftDevice forwarding address directly at Rust could bypass the RF handlers. Check the effective route from the installed MBR and S140 through these stubs, including USBD and CLOCK_POWER handler addresses in the linked application.
+Keep `set-vtor` disabled. Pointing VTOR or the SoftDevice forwarding address directly at Rust could bypass the RF handlers. Check the effective route from the installed MBR and S140 through these stubs, including both SPIS handlers, RTC1, USBD and CLOCK_POWER in the linked application.
 
 ## Clock, power and pin configuration
 
 * Arduino `56f19f0:cores/nRF5/main.cpp` and `wiring.c` initialise clocks, power and timers before setup. The tagged configuration uses LF RC. TinyUSB `492de6f` requests the external HF oscillator in `src/portable/nordic/nrf5x/dcd_nrf5x.c`. Its Arduino nRF port selects USBD priority 2. The SDK configuration selects CLOCK_POWER priority 6.
-* [Rust startup](../firmware/neuron-wireless/src/main.rs) requests the external HF crystal and keeps LF RC. Embassy nRF 0.11.0 waits for the oscillator. Check crystal startup and any inherited watchdog timeout on both cold and warm entry. The stock `Watchdog_timer/Watchdog_timer.cpp` enables the SDK default watchdog when configured. The USB prototype has no watchdog service.
+* [Rust startup](../firmware/neuron-wireless/src/main.rs) requests the external HF crystal and keeps LF RC. Embassy nRF 0.11.0 waits for the oscillator. Check crystal startup and any inherited watchdog timeout on both cold and warm entry. The stock `Watchdog_timer/Watchdog_timer.cpp` enables the SDK default watchdog when configured. The wired prototype has no watchdog service.
 * Tagged `build/Makefile` lines 138 to 139 enable GPIO use of NFC pins and leave pin reset configuration commented out. Nordic `modules/nrfx/mdk/system_nrf52.c` can program NFCPINS. Tagged `src/mainDefy.cpp` sets REGOUT0 to 3.3 V and resets if a change is required. Confirm P0.09 and P0.10 LED use, P0.18 button routing, P0.15 boot input and P0.28 and P0.29 side resets before driving pins.
 * In `embassy-nrf/src/lib.rs`, `uicr_write_masked` skips equal values and rejects changes requiring a zero bit to become one. With `reset-pin-as-gpio` enabled and `nfc-pins-as-gpio` absent, the requested PSELRESET words and NFCPINS bit are all ones. These paths cannot program a cleared bit. Debug is `NotConfigured` and REGOUT0 has no override. Existing routing and supply settings therefore matter. Recheck the resolved feature set after dependency changes. Do not erase or rewrite UICR to reconcile a mismatch.
 

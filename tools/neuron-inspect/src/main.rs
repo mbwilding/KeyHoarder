@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod elf;
+mod package;
 use ihex::Record;
 use sha2::{Digest, Sha256};
 use std::{env, error::Error, fs};
@@ -25,7 +26,7 @@ fn decode(text: &str, limit: usize) -> Result<Vec<u8>> {
             Record::StartSegmentAddress { .. } | Record::StartLinearAddress(_) => {}
             Record::Data { offset, value } => {
                 let addr = base + usize::from(offset);
-                if addr != RF + bytes.len() || addr + value.len() > limit {
+                if addr != RF + bytes.len() || addr > limit || value.len() > limit - addr {
                     return Err(format!("non-contiguous or out of range data at {addr:#x}").into());
                 }
                 bytes.extend(value);
@@ -79,6 +80,15 @@ fn check_hid(app: &[u8]) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [flag, release, rf, elf] = args.as_slice()
+        && flag == "--verify"
+    {
+        return package::verify(
+            &fs::read_to_string(release)?,
+            &fs::read_to_string(rf)?,
+            &fs::read(elf)?,
+        );
+    }
     if let [flag, path] = args.as_slice()
         && flag == "--elf"
     {
@@ -87,9 +97,9 @@ fn main() -> Result<()> {
         println!("Offline layout only. Installed bootloader and erase range unknown.");
         return Ok(());
     }
-    if !(2..=3).contains(&args.len()) {
+    if !(2..=3).contains(&args.len()) || args[0].to_string_lossy().starts_with("--") {
         return Err(
-            "usage: cargo inspect-neuron <release.hex> <rf_host_device.hex> [flash.bin] or cargo inspect-neuron --elf <application.elf>".into(),
+            "usage: cargo inspect-neuron <release.hex> <rf_host_device.hex> [flash.bin] or --elf <application.elf> or --verify <release.hex> <radio.hex> <application.elf>".into(),
         );
     }
     let image = decode(&fs::read_to_string(&args[0])?, RELEASE_END_LIMIT)?;

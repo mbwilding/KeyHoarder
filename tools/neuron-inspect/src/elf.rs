@@ -32,6 +32,11 @@ fn vectors(image: &[u8], entry: u32, code: &[Range<usize>]) -> Result<()> {
             );
         }
     }
+    let words = table.as_chunks::<4>().0;
+    let handlers = [words[16], words[55]];
+    if handlers[0] == handlers[1] || handlers.contains(&words[2]) || handlers.contains(&words[1]) {
+        return Err("CLOCK_POWER or USBD shares the reset, NMI or other USB handler".into());
+    }
     let reset = (entry & !1) as usize - APP;
     // The RF host calls Reset without loading MSP. Check cortex-m-rt's LDR and MSR.
     let Some(&[imm, 0x48, 0x80, 0xf3, 0x08, 0x88]) = image.get(reset..reset + 6) else {
@@ -188,6 +193,8 @@ mod tests {
         for i in 1..64 {
             word(&mut data, OFFSET + i * 4, APP + VECTORS + 1);
         }
+        word(&mut data, OFFSET + 16 * 4, APP + VECTORS + 7);
+        word(&mut data, OFFSET + 55 * 4, APP + VECTORS + 9);
         data[TEXT..TEXT + 6].copy_from_slice(&[1, 0x48, 0x80, 0xf3, 8, 0x88]);
         word(&mut data, TEXT + 8, RAM.end);
         word(&mut data, OFFSET + LEN, 0x12345678);
@@ -239,6 +246,7 @@ mod tests {
             (OFFSET, RAM.start),
             (OFFSET + 4, APP + VECTORS),
             (OFFSET + 16 * 4, 0),
+            (OFFSET + 16 * 4, APP + VECTORS + 1),
             (OFFSET + 55 * 4, APP + LEN + 1),
             (FLASH_HEADER + 24, 4),
             (TEXT, 0xff52f002),

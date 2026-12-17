@@ -116,13 +116,18 @@ impl Wired {
         })
     }
 
-    pub fn activity(&mut self, port: Port, now_ms: u32) {
-        self.tick(now_ms);
+    pub fn activity(&mut self, port: Port, now_ms: u32) -> [bool; 2] {
+        let expired = self.tick(now_ms);
         self.activity_ms[port.index()] = Some(now_ms);
+        expired
     }
 
     pub fn receive(&mut self, port: Port, now_ms: u32, packet: Packet<'_>) -> Result<(), Error> {
         self.activity(port, now_ms);
+        self.receive_slot(port, packet)
+    }
+
+    pub(crate) fn receive_slot(&mut self, port: Port, packet: Packet<'_>) -> Result<(), Error> {
         let side = match packet.device {
             1 => Side::Left,
             2 => Side::Right,

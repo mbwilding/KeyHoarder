@@ -11,7 +11,6 @@ use core::{
 };
 use defy_core::wired::Port;
 use defy_protocol::{HAS_KEYS, Packet, SLOT_SIZE, spi::MAX_TRANSFER};
-use embassy_futures::join::join;
 use embassy_nrf as _;
 use embassy_usb::Handler;
 use neuron_wireless::{
@@ -115,10 +114,7 @@ fn replay(command: u8, payload: &[u8], count: usize) {
     }
     let one = Mock::new();
     let two = Mock::new();
-    let mut sockets = pin!(join(
-        bridge.serve(Port::One, &one, || 1),
-        bridge.serve(Port::Two, &two, || 1)
-    ));
+    let mut sockets = pin!(bridge.run(&one, &two, || 1));
     let mut poll = || {
         assert!(
             sockets

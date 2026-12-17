@@ -28,7 +28,12 @@ impl Controller {
     }
 
     pub fn tick(&mut self, now_ms: u32) {
-        for (link, expired) in self.links.iter_mut().zip(self.wired.tick(now_ms)) {
+        let expired = self.wired.tick(now_ms);
+        self.reset_expired(expired);
+    }
+
+    fn reset_expired(&mut self, expired: [bool; 2]) {
+        for (link, expired) in self.links.iter_mut().zip(expired) {
             if expired {
                 *link = Link::default();
             }
@@ -50,11 +55,16 @@ impl Controller {
         port: Port,
         now_ms: u32,
         rx: &[u8],
-        mut scan: impl FnMut(&Matrix),
+        scan: impl FnMut(&Matrix),
     ) -> Result<(), Error> {
-        self.tick(now_ms);
-        scan(self.matrix());
-        self.wired.activity(port, now_ms);
+        self.finish_link(port, now_ms, rx)?;
+        self.dispatch(port, scan)
+    }
+
+    /// Prepare the next wire reply. Dispatch buffered slots after rearming both ports.
+    pub fn finish_link(&mut self, port: Port, now_ms: u32, rx: &[u8]) -> Result<(), Error> {
+        let expired = self.wired.activity(port, now_ms);
+        self.reset_expired(expired);
         let link = &mut self.links[port.index()];
         let reply = self.wired.peek(port);
         link.replace_tx(reply.map(|packet| packet.to_spi_slot()).transpose()?);
@@ -64,10 +74,16 @@ impl Controller {
             self.wired.pop(port);
         }
 
+        Ok(())
+    }
+
+    pub fn dispatch(&mut self, port: Port, mut scan: impl FnMut(&Matrix)) -> Result<(), Error> {
+        scan(self.matrix());
+        let link = &mut self.links[port.index()];
         let mut result = Ok(());
         while let Some(slot) = link.pop() {
             let received = Packet::from_spi_slot(&slot)
-                .and_then(|packet| self.wired.receive(port, now_ms, packet));
+                .and_then(|packet| self.wired.receive_slot(port, packet));
             result = result.and(received);
             scan(self.wired.matrix());
         }

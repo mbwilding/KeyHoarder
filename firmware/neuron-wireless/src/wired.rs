@@ -1,7 +1,12 @@
 use crate::Events;
-use core::cell::RefCell;
+use core::{
+    cell::{Cell, RefCell},
+    future::poll_fn,
+    pin::pin,
+};
 use defy_core::{controller::Controller, wired::Port};
 use defy_protocol::{Error, Side, spi::MAX_TRANSFER};
+use embassy_futures::{join::join, yield_now};
 
 pub trait Socket {
     /// Resolve only when DMA has released both buffers. Discard overflowed transfers.
@@ -46,17 +51,48 @@ impl<'a> Bridge<'a> {
         controller.transfer_each(port, now_ms, rx, |matrix| self.events.scan(matrix))
     }
 
-    pub async fn serve(&self, port: Port, mut socket: impl Socket, now_ms: impl Fn() -> u32) -> ! {
+    pub async fn run(&self, one: impl Socket, two: impl Socket, now_ms: impl Fn() -> u32) -> ! {
+        let completed = [Cell::new(false), Cell::new(false)];
+        let mut sockets = pin!(join(
+            self.serve(Port::One, one, &now_ms, &completed[0]),
+            self.serve(Port::Two, two, &now_ms, &completed[1]),
+        ));
+        poll_fn(|cx| {
+            let result = sockets.as_mut().poll(cx);
+            for port in [Port::One, Port::Two] {
+                if completed[port.index()].replace(false) {
+                    let _ = self
+                        .controller
+                        .borrow_mut()
+                        .dispatch(port, |matrix| self.events.scan(matrix));
+                }
+            }
+            result
+        })
+        .await
+        .0
+    }
+
+    async fn serve(
+        &self,
+        port: Port,
+        mut socket: impl Socket,
+        now_ms: impl Fn() -> u32,
+        completed: &Cell<bool>,
+    ) -> ! {
         let mut rx = [0; MAX_TRANSFER];
         let mut tx = [0; MAX_TRANSFER];
         loop {
             let len = self.response(port, &mut tx);
             let count = socket.exchange(&tx[..len], &mut rx).await;
-            let received = count.and_then(|n| rx.get(..n));
-            let _ = self.transfer(port, now_ms(), received.unwrap_or_default());
-            if received.is_none() {
-                embassy_futures::yield_now().await;
+            if completed.get() {
+                yield_now().await;
             }
+            let received = count.and_then(|n| rx.get(..n)).unwrap_or_default();
+            let mut controller = self.controller.borrow_mut();
+            controller.set_host_connected(self.events.online());
+            let _ = controller.finish_link(port, now_ms(), received);
+            completed.set(true);
         }
     }
 }

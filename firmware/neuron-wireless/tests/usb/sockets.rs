@@ -1,5 +1,4 @@
 use defy_core::wired::Port;
-use embassy_futures::join::join;
 use neuron_wireless::wired::{Bridge, Socket};
 use std::{
     cell::{Cell, RefCell},
@@ -38,10 +37,7 @@ fn concurrent_sockets_rearm_independently_after_short_and_overflowed_requests() 
         let one = Half::default();
         let two = Half::default();
         let ms = Cell::new(u32::MAX - 500);
-        let mut sockets = pin!(join(
-            bridge.serve(Port::One, &one, || ms.get()),
-            bridge.serve(Port::Two, &two, || ms.get()),
-        ));
+        let mut sockets = pin!(bridge.run(&one, &two, || ms.get()));
         let mut poll = || {
             assert!(
                 sockets
@@ -151,7 +147,8 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
             let half = Half::default();
             let ms = Cell::new(0);
             bridge.tick(0, [true; 2]);
-            let mut socket = pin!(bridge.serve(Port::One, &half, || ms.get()));
+            let idle = Half::default();
+            let mut socket = pin!(bridge.run(&half, &idle, || ms.get()));
             let mut poll = || {
                 assert!(
                     socket

@@ -1,0 +1,81 @@
+# Wireless Neuron memory and erase limits
+
+**A hardware trial remains blocked.** The release fits both candidate layouts. The updater can erase beyond the image. All ranges below exclude their end address. Flash pages are 4096 bytes.
+
+## Build limits
+
+The [tagged linker script](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/build/init/device/nRF52833_QIAA/flash.ld) and RF host README at `983721e` specify the following reservations. The [offline release check](defy-2.6.0.md#repeat-the-release-check) confirms only the bytes from `0x27000..0x52758`.
+
+| Range | Use |
+| --- | --- |
+| `0x00000..0x01000` | Nordic master boot record (MBR) |
+| `0x01000..0x27000` | S140 SoftDevice |
+| `0x27000..0x2E000` | RF host, including 4912 bytes of `0xFF` from `0x2CCD0` |
+| `0x2E000..0x52758` | Stock 2.6.0 application, final page ends at `0x53000` |
+| `0x20000000..0x20005978` | Lower RAM reserved for the system |
+| `0x20005978..0x20009400` | RF host RAM |
+| `0x20009400..0x20020000` | Application RAM, 91 KiB including stack |
+
+The RF vector pair is `0x20009400`, `0x287F5`. The stock application pair is `0x20020000`, `0x4C935`. The first word is the initial descending stack pointer. The second contains the Thumb bit. These values establish image locations only. Interrupt forwarding and startup state still need verification.
+
+[The Rust linker](../firmware/neuron-wireless/memory.x) limits the application to `0x2E000..0x6E000` (256 KiB). This leaves seven pages below the lower bootloader candidate, covering the larger storage budget seen in revision `c6ee25a`. Keep every ELF load byte there, including initialisers copied to RAM. Check runtime RAM extents including zeroed data, then measure worst case stack use separately. A successful link gives no guarantee of stack headroom.
+
+## Storage follows the installed bootloader
+
+The [tagged Makefile](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/build/Makefile) defines `SOFTDEVICE_PRESENT` and selects Nordic SDK `17.1.0_ddde560`. In its `components` tree, `libraries/util/app_util.h` and `softdevice/s140/headers/nrf52/nrf_mbr.h` resolve the bootloader base `B` from the word at `0xFF8`. If erased, they use `UICR.NRFFW[0]` at `0x10001014`. The MBR parameter page pointer uses `0xFFC` and `UICR.NRFFW[1]` in the same order.
+
+* In libraries revision `10edd2a`, `EEPROM/EEPROM.cpp` computes the first address as `B - 0x2000` and the inclusive last address as `B - 1`.
+* [The tagged SDK configuration](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/src/sdk_config.h) assigns Flash Data Storage (FDS) three pages of 1024 words each. In `libraries/fds/fds_internal_defs.h` and `libraries/fds/fds.c`, the two reserved pages skip the EEPROM area. FDS occupies the preceding three pages.
+* If both bootloader words are erased, both calculations substitute the flash capacity from FICR. This fallback provides no evidence of the installed recovery layout.
+
+| Basis for B | FDS | EEPROM |
+| --- | --- | --- |
+| EEPROM comment, `0x75000` | `0x70000..0x73000` | `0x73000..0x75000` |
+| Linker reserves nine final pages, `0x77000` | `0x72000..0x75000` | `0x75000..0x77000` |
+| No configured address, `0x80000` fallback | `0x7B000..0x7E000` | `0x7E000..0x80000` |
+
+The tagged linker permits `0x2E000 + 0x44000 = 0x72000` as the application end. Under the first interpretation its last two pages overlap FDS. The release omits all of these storage pages and both bootloader address sources.
+
+## Erase risk and trial requirements
+
+[Dygma's flasher](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L184-L265) defaults to a start address alone. The bootloader determines the upper limit. The optional sized erase uses `0x72000` minus the first image address. For the stock HEX this requests `0x4B000` bytes from `0x27000`, including `0x70000..0x72000` even though the image ends well before FDS. Changing just the image start to `0x2E000` leaves the same erase end.
+
+Before any trial, complete [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery).
+
+1. Establish the actual address words, page geometry, bootloader version, protected regions and storage layout through authorised read access or matching manufacturing evidence. Stop if read protection blocks access. Never unlock or erase for a backup.
+2. Confirm the installed updater's allowed starts, size units, rounding, implicit erases and settings writes. Record exact affected pages for both update and rollback. Prefer only application pages from `0x2E000` to the rounded image end. If the updater requires the RF prefix, verify it byte for byte and review the expanded range separately.
+3. Preserve stock files and private settings backups. Account for bonds separately. Verify a physical recovery route independent of application USB and demonstrate restoration on spare hardware where possible. Keep dumps and identifiers outside Git.
+4. Obtain explicit approval before disruptive access, bootloader entry or flashing. No device memory was read or modified for this analysis.
+
+## Repeat the offline check
+
+Run from the repository root with the two files described in the [release check](defy-2.6.0.md#repeat-the-release-check).
+
+```sh
+cargo neuron
+elf=target/thumbv7em-none-eabihf/release/neuron-wireless
+release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
+radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
+cargo inspect-neuron --elf "$elf"
+cargo inspect-neuron "$release" "$radio"
+cargo inspect-neuron --verify "$release" "$radio" "$elf"
+```
+
+The ELF check reads the program headers and validates each load and runtime range, contiguous physical bytes, permissions, RAM initialisers, vectors, entry point and the specific [stack switch](startup.md#stack-handoff) emitted by the locked runtime. It checks that CLOCK_POWER and USBD have distinct executable handlers separate from Reset and NMI. It cannot prove interrupt delivery or execution. Review any new runtime instruction sequence before changing these checks.
+
+The combined check pins both input file hashes, extracts the stock application and reconstructs the package with the separate RF component and explicit padding. This reproduces the merge in libraries revision `10edd2a:tools/fw_package_builder.py` using Rust. It compares all 178,008 decoded bytes after an in-memory Intel HEX round trip. It then checks the Rust application with the same prefix. It produces no upload file. HEX start records, formatting and line endings are outside the decoded data comparison. This checks packaging only. The application bytes come from the pinned release.
+
+### Observed build on 17 December 2026
+
+The build with `set-sp` at firmware commit `51abb96` passed. The previous ELF failed the stack switch check.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x3219C`, 16,796 bytes |
+| Smallest application page span | `0x2E000..0x33000`, five pages |
+| Static RAM | `0x20009400..0x2000A038`, 90,056 bytes remaining below initial SP |
+| Initial SP and Reset | `0x20020000` and `0x2E101` |
+| Application byte SHA256 | `1a7ca244c3253c7657b1bf1eb51251f98393ec787f3aa7d7a7fece318da3ac17` |
+| Simulated combined byte SHA256 | `dcbd6d4a92e70c82b930a2ff98d7beb79c34ba69fd9bee2b84bfead9aa171bbe` |
+
+These are image measurements. The actual erase operation may extend much further. In particular, review the [host erase requests](recovery.md#why-the-updater-is-still-blocked) before choosing a method.

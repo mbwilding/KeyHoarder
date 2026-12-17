@@ -1,0 +1,58 @@
+# Wireless Neuron startup audit
+
+This is an offline review of the [pinned Defy 2.6.0 sources and release comparison](defy-2.6.0.md) and the Rust dependencies in Cargo.lock. No on-device startup trace or flash readback exists. Address ranges below exclude the upper bound.
+
+## Entry path
+
+The release starts at `0x27000`. Its RF prefix matches JayLabs `983721e:bin/rf_host_device.hex`. The corresponding README places the MBR at zero, S140 at `0x1000`, the RF host at `0x27000` and the application at `0x2E000`. The tagged application targets S140 7.2.0. The release cannot establish the installed MBR, SoftDevice or bootloader versions.
+
+The local SDK 17.1.0 example in `components/libraries/bootloader/nrf_bootloader_app_start.c` clears and disables external IRQs, configures MBR forwarding and starts the image at `MBR_SIZE`. In `nrf_bootloader_app_start_final.c` lines 80 to 91, it clears CONTROL, PRIMASK, BASEPRI and FAULTMASK before loading that image's MSP and branching. This describes a possible path through S140. The actual bootloader and register state on entry to Rust remain unknown.
+
+### Stack handoff
+
+Decoding the little endian Thumb instructions in the pinned RF image gives the following sequence.
+
+1. The first two words are `0x20009400` and `0x287F5`. At `0x287F4` the RF reset code copies initial data from `0x2CC44` into `0x20005978..0x20005A08`, calls `0x28468` and enters `0x27258`.
+2. At `0x27258` it loads the literal `0x20009400` from `0x272B8` and sets SP at `0x27260`. At `0x272A2` it calls `0x28590`.
+3. At `0x28590` the bytes `08 B5 4F F4 38 33 5B 68 98 47 FE E7` push r3 and LR, load the handler from `[0x2E004]`, call it via BLX and loop if it returns. This skips the application stack word at `0x2E000`. With the RF stack restored before the call, the application enters with SP at `0x200093F8`, inside RF RAM.
+
+The [application](../firmware/neuron-wireless/Cargo.toml) enables `cortex-m-rt` 0.7.7 feature `set-sp`. Check the linked Reset handler starts with a load of `_stack_start` (`0x20020000`) followed by `msr msp, r0` before stack use. The runtime initialises .data, .bss and hard float access. Confirm the load image stays in `0x2E000..0x6E000` and all application RAM accesses stay in `0x20009400..0x20020000`. The [linker bounds](../firmware/neuron-wireless/memory.x) are provisional.
+
+The final RF call does not unmask interrupts. Neither does the Rust Reset sequence. A masked entry could stall USB indefinitely. Verify privileged Thread mode, MSP selection, interrupt masks, pending interrupts and watchdog state before relying on this path. Avoid unconditional interrupt enabling during initialisation.
+
+## Interrupt routing
+
+Each RF external vector is at `0x27000 + 4 × (16 + IRQ)`. The following words include the Thumb bit. The forwarding stubs load a handler from the same offset in the application table and branch to it.
+
+| Peripheral | IRQ | RF vector address | Word | Destination |
+| --- | ---: | --- | --- | --- |
+| POWER_CLOCK | 0 | 0x27040 | 0x285E7 | [0x2E040] |
+| RADIO | 1 | 0x27044 | 0x28779 | RF |
+| SPIS1 | 4 | 0x27050 | 0x285FF | [0x2E050] |
+| SWI5 / EGU5 | 25 | 0x270A4 | 0x28781 | RF |
+| TIMER3 | 26 | 0x270A8 | 0x2877D | RF |
+| SPIS2 | 35 | 0x270CC | 0x286F5 | [0x2E0CC] |
+| USBD | 39 | 0x270DC | 0x2871D | [0x2E0DC] |
+
+Keep `set-vtor` disabled. Pointing VTOR or the SoftDevice forwarding address directly at Rust could bypass the RF handlers. Check the effective route from the installed MBR and S140 through these stubs, including USBD and CLOCK_POWER handler addresses in the linked application.
+
+## Clock, power and pin configuration
+
+* Arduino `56f19f0:cores/nRF5/main.cpp` and `wiring.c` initialise clocks, power and timers before setup. The tagged configuration uses LF RC. TinyUSB `492de6f` requests the external HF oscillator in `src/portable/nordic/nrf5x/dcd_nrf5x.c`. Its Arduino nRF port selects USBD priority 2. The SDK configuration selects CLOCK_POWER priority 6.
+* [Rust startup](../firmware/neuron-wireless/src/main.rs) requests the external HF crystal and keeps LF RC. Embassy nRF 0.11.0 waits for the oscillator. Check crystal startup and any inherited watchdog timeout on both cold and warm entry. The stock `Watchdog_timer/Watchdog_timer.cpp` enables the SDK default watchdog when configured. The USB prototype has no watchdog service.
+* Tagged `build/Makefile` lines 138 to 139 enable GPIO use of NFC pins and leave pin reset configuration commented out. Nordic `modules/nrfx/mdk/system_nrf52.c` can program NFCPINS. Tagged `src/mainDefy.cpp` sets REGOUT0 to 3.3 V and resets if a change is required. Confirm P0.09 and P0.10 LED use, P0.18 button routing, P0.15 boot input and P0.28 and P0.29 side resets before driving pins.
+* In `embassy-nrf/src/lib.rs`, `uicr_write_masked` skips equal values and rejects changes requiring a zero bit to become one. With `reset-pin-as-gpio` enabled and `nfc-pins-as-gpio` absent, the requested PSELRESET words and NFCPINS bit are all ones. These paths cannot program a cleared bit. Debug is `NotConfigured` and REGOUT0 has no override. Existing routing and supply settings therefore matter. Recheck the resolved feature set after dependency changes. Do not erase or rewrite UICR to reconcile a mismatch.
+
+## RF and BLE ownership
+
+The RF README prohibits initialising the gateway after enabling S140 and prohibits enabling S140 after gateway initialisation. Switching from the gateway to BLE requires a chip reset. Passing through S140 at boot does not establish that the SoftDevice is enabled.
+
+* The RF header places the API table at `0x27200`. The tagged `rf_host_device_api.c` supplies clock, PPI and millisecond callbacks. `RF_manager/Radio_manager.cpp` initialises and enables the gateway and opens pipes. Reserve RADIO, TIMER3 and SWI5. Validate the callback ABI and lifetime before calling the table.
+* BLE `01ea9aba:Ble_composite_dev.c` lines 154 to 164 request SoftDevice enablement and configure BLE RAM. Confirm the required RAM start does not exceed the RF allocation base `0x20005978`.
+* The SDK S140 headers `nrf_nvic.h` and `nrf_soc.h` reserve priorities 0, 1 and 4, several peripherals including POWER_CLOCK, RADIO, RTC0 and TIMER0, PPI channels 17 through 31 and groups 4 and 5. The current USB prototype assumes S140 is disabled. Before enabling it, replace unrestricted PRIMASK critical sections with SoftDevice compatible exclusion and review NVIC ownership. Replace direct POWER access in `usb/vbus_detect.rs` with `SoftwareVbusDetect` driven by SoftDevice power events or shut down USB first.
+
+## Checks before a trial
+
+1. Inspect each linked build for the stack switch, handler addresses, segment bounds and resolved runtime features. Preserve the exact RF prefix for any candidate combined image.
+2. Establish the installed boot path, storage boundaries, settings backup and a tested recovery route on a spare unit. The pinned TinyUSB nRF port has a commented out DFU hook. Do not assume a serial reset will recover a failed application.
+3. Only with explicit approval and available debug access, observe the stock reset and application entry state on cold and warm boots. Record masks, VTOR, MSP, pending IRQs, clocks, watchdog, power and UICR configuration. Stop if access is protected. Keep identifiers and private settings out of Git.

@@ -25,6 +25,7 @@ struct Channel {
 
 #[derive(Default)]
 struct State {
+    control_packets: Option<usize>,
     requests: VecDeque<Request>,
     replies: VecDeque<Result<Vec<u8>, ()>>,
     channels: HashMap<u8, Channel>,
@@ -48,6 +49,10 @@ impl Io {
             .borrow_mut()
             .requests
             .push_back(Request::Setup(setup, payload.to_vec()));
+    }
+
+    pub fn allow_control_packets(&self, count: usize) {
+        self.0.borrow_mut().control_packets = Some(count);
     }
 
     pub fn control(&self) -> Option<Result<Vec<u8>, ()>> {
@@ -254,6 +259,16 @@ impl ControlPipe for MockControl {
 
     async fn data_in(&mut self, data: &[u8], _: bool, last: bool) -> Result<(), EndpointError> {
         assert!(data.len() <= self.size);
+        poll_fn(|_| {
+            if let Some(left) = self.io.0.borrow_mut().control_packets.as_mut() {
+                if *left == 0 {
+                    return Poll::Pending;
+                }
+                *left -= 1;
+            }
+            Poll::Ready(())
+        })
+        .await;
         self.data.extend_from_slice(data);
         if last {
             self.io

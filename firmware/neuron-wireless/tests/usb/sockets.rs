@@ -415,3 +415,112 @@ fn late_status_after_eighth_slot_is_serviced_before_usb_gets_a_turn() {
         typing::reports(io, usb, &[]);
     });
 }
+
+fn staggered_session(
+    test: impl FnOnce(&super::Io, &super::Events, &Bridge, &[Half; 2], &mut dyn FnMut()),
+) {
+    use super::{Events, MockDriver, Usb};
+    use embassy_futures::join::join;
+
+    let driver = MockDriver::default();
+    let io = driver.io();
+    let events = Events::new();
+    let mut device = Usb::new([0; 2], &events);
+    let bridge = Bridge::new(&events);
+    let halves = [Half::default(), Half::default()];
+    let mut task = pin!(join(
+        bridge.run(&halves[0], &halves[1], || 1),
+        device.run(driver)
+    ));
+    let mut poll = || super::drain(task.as_mut());
+    super::configure(&io, &mut poll);
+    bridge.tick(0, [true; 2]);
+    for port in [Port::One, Port::Two] {
+        typing::connect(&bridge, port, 0);
+    }
+    test(&io, &events, &bridge, &halves, &mut poll);
+}
+
+fn staggered_keys(
+    halves: &[Half; 2],
+    poll: &mut dyn FnMut(),
+    right: &[&[u8]],
+    left: &[&[u8]],
+    late: usize,
+) {
+    for half in halves {
+        half.request.set(Some(vec![2, 1]));
+    }
+    poll();
+    for (i, port, keys) in [(0, Port::One, right), (1, Port::Two, left)] {
+        assert_eq!(*halves[i].armed.borrow(), [2, 0x80]);
+        halves[i]
+            .request
+            .set(Some(typing::frame(port, HAS_KEYS, keys)));
+    }
+    halves[late].delay.set(2);
+    poll();
+    for half in halves {
+        assert!(half.request.take().is_none());
+        assert_eq!(*half.armed.borrow(), [2, 0x80]);
+    }
+}
+
+#[test]
+fn paused_control_read_allows_staggered_keys_and_focus() {
+    staggered_session(|io, events, _, halves, poll| {
+        io.allow_control_packets(1);
+        io.setup([0x81, 6, 0, 0x22, 2, 0, 255, 0], &[]);
+        io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
+        poll();
+        io.send(1, b"hardware.version\n");
+        staggered_keys(halves, poll, &[&[0, 4, 0, 0, 0]], &[&[0, 0, 0, 0, 1]], 0);
+        typing::reports(io, poll, &[(1, 0), (1, 8)]);
+        assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+        assert_eq!(io.control(), None);
+        assert_eq!(events.leds(), 0);
+        io.allow_control_packets(2);
+        poll();
+        assert_eq!(io.control(), None);
+        io.allow_control_packets(1);
+        poll();
+        assert_eq!(
+            io.control().unwrap().unwrap(),
+            include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin")
+        );
+        assert_eq!(io.control(), Some(Ok(vec![])));
+        assert_eq!(events.leds(), 7);
+    });
+}
+
+#[test]
+fn suspend_drops_blocked_hid_and_resumes_only_still_held_keys() {
+    use super::Event;
+    staggered_session(|io, events, bridge, halves, poll| {
+        io.limit_in(0x83, 0);
+        io.send(1, b"hardware.");
+        let p = &[0, 4, 0, 0, 0];
+        let ctrl = &[0, 0, 0, 0, 1];
+        let up = &[0; 5];
+        staggered_keys(halves, poll, &[p], &[ctrl], 1);
+        io.event(Event::Suspend);
+        poll();
+        assert!(!events.online());
+        io.limit_in(0x83, 16);
+        staggered_keys(halves, poll, &[up, p, up], &[ctrl], 0);
+        assert_eq!(io.recv(0x83), None);
+        io.event(Event::Resume);
+        poll();
+        assert!(events.online());
+        super::released(io);
+        bridge.tick(2, [true; 2]);
+        io.send(1, b"version\n");
+        typing::reports(io, poll, &[(1, 0)]);
+        assert_eq!(
+            io.recv(0x82).unwrap(),
+            concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
+        );
+        staggered_keys(halves, poll, &[up], &[up], 1);
+        typing::reports(io, poll, &[(0, 0)]);
+    });
+}

@@ -52,7 +52,14 @@ fn boundary(dense: bool) -> usize {
     if dense { 9 } else { 5 }
 }
 
-fn scenario(reverse: bool, dense: bool, skip: usize, commands: bool, blocked: bool) {
+fn scenario(
+    reverse: bool,
+    dense: bool,
+    skip: usize,
+    commands: bool,
+    blocked: bool,
+    descriptors: usize,
+) {
     let events = Events::new();
     (&events).configured(true);
     let bridge = Bridge::new(&events);
@@ -91,8 +98,13 @@ fn scenario(reverse: bool, dense: bool, skip: usize, commands: bool, blocked: bo
     early.send(&frame(if reverse { 2 } else { 1 }, HAS_KEYS, &down, 4));
     late.skip.set(Some(skip));
     traffic.commands.set(commands);
+    traffic.descriptors.set(descriptors);
     traffic.blocked.set(blocked);
     poll();
+    assert_eq!(
+        traffic.bytes.get(),
+        descriptors * include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin").len()
+    );
     let after_first = (late.skip.get(), traffic.replies.get());
     poll();
     assert_eq!(
@@ -112,10 +124,13 @@ pub fn run() {
         for dense in [false, true] {
             let boundary = boundary(dense);
             for skip in 1..=boundary {
-                scenario(reverse, dense, skip, false, false);
+                scenario(reverse, dense, skip, false, false, 0);
             }
-            scenario(reverse, dense, boundary, true, false);
-            scenario(reverse, dense, boundary, true, true);
+            scenario(reverse, dense, boundary, true, false, 0);
+            scenario(reverse, dense, boundary, true, true, 0);
+            for count in [1, 8] {
+                scenario(reverse, dense, boundary, true, false, count);
+            }
         }
     }
 }

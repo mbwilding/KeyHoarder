@@ -6,6 +6,8 @@ use embassy_usb::driver::{
 
 #[derive(Default)]
 pub struct Traffic {
+    pub descriptors: Cell<usize>,
+    pub bytes: Cell<usize>,
     pub commands: Cell<bool>,
     pub blocked: Cell<bool>,
     pub replies: Cell<usize>,
@@ -17,7 +19,7 @@ pub struct DriverMock<'a> {
     pub next_in: usize,
 }
 
-pub struct Pipe;
+pub struct Pipe<'a>(&'a Traffic);
 pub struct Ep<'a> {
     info: EndpointInfo,
     traffic: &'a Traffic,
@@ -26,8 +28,8 @@ pub struct Ep<'a> {
 impl<'a> Driver<'a> for DriverMock<'a> {
     type EndpointOut = Ep<'a>;
     type EndpointIn = Ep<'a>;
-    type Bus = Pipe;
-    type ControlPipe = Pipe;
+    type Bus = Pipe<'a>;
+    type ControlPipe = Pipe<'a>;
 
     fn alloc_endpoint_out(
         &mut self,
@@ -64,12 +66,12 @@ impl<'a> Driver<'a> for DriverMock<'a> {
             traffic: self.traffic,
         })
     }
-    fn start(self, _: u16) -> (Pipe, Pipe) {
-        (Pipe, Pipe)
+    fn start(self, _: u16) -> (Pipe<'a>, Pipe<'a>) {
+        (Pipe(self.traffic), Pipe(self.traffic))
     }
 }
 
-impl Bus for Pipe {
+impl Bus for Pipe<'_> {
     async fn enable(&mut self) {}
     async fn disable(&mut self) {}
     async fn poll(&mut self) -> Event {
@@ -85,18 +87,26 @@ impl Bus for Pipe {
     }
 }
 
-impl ControlPipe for Pipe {
+impl ControlPipe for Pipe<'_> {
     fn max_packet_size(&self) -> usize {
         64
     }
     async fn setup(&mut self) -> [u8; 8] {
-        pending().await
+        core::future::poll_fn(|_| match self.0.descriptors.get().checked_sub(1) {
+            Some(count) => {
+                self.0.descriptors.set(count);
+                core::task::Poll::Ready([0x81, 6, 0, 0x22, 2, 0, 255, 0])
+            }
+            None => core::task::Poll::Pending,
+        })
+        .await
     }
     async fn data_out(&mut self, _: &mut [u8], _: bool, _: bool) -> Result<usize, EndpointError> {
         unreachable!()
     }
-    async fn data_in(&mut self, _: &[u8], _: bool, _: bool) -> Result<(), EndpointError> {
-        unreachable!()
+    async fn data_in(&mut self, data: &[u8], _: bool, _: bool) -> Result<(), EndpointError> {
+        self.0.bytes.set(self.0.bytes.get() + black_box(data).len());
+        Ok(())
     }
     async fn accept(&mut self) {
         unreachable!()

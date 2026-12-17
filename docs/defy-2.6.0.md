@@ -45,7 +45,7 @@ radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/r
 cargo inspect-neuron "$release" "$radio"
 ```
 
-The tool reads files only. An optional third argument accepts a private 512 KiB flash dump starting at address zero and compares just the released bytes. Keep any dump outside Git. The RF image uses extended segment addresses and the release uses extended linear addresses. Compare decoded bytes at their addresses.
+The tool reads files only. An optional third argument accepts a private 512 KiB flash dump starting at address zero and compares the released bytes. It also reads the MBR bootloader pointer at `0xFF8` to model tagged storage and flags an overlap with the sized erase. An erased pointer leaves the layout unresolved because UICR lies outside the dump. Keep any dump outside Git. The RF image uses extended segment addresses and the release uses extended linear addresses. Compare decoded bytes at their addresses.
 
 The release spans `0x27000..0x52758` (178,008 bytes). Its RF prefix matches all 23,760 bytes of the RF component followed by 4,912 bytes of `0xFF`. RF vectors give SP `0x20009400` and reset `0x287F5`. Application vectors give SP `0x20020000` and reset `0x4C935`.
 

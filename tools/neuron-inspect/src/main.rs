@@ -61,6 +61,21 @@ fn compare_flash(image: &[u8], flash: &[u8]) -> Result<()> {
     Ok(())
 }
 
+fn storage_start(flash: &[u8]) -> Result<Option<usize>> {
+    let pointer = flash
+        .get(0xff8..0xffc)
+        .ok_or("missing MBR bootloader pointer")?;
+    let base = u32::from_le_bytes(pointer.try_into()?);
+    if base == u32::MAX {
+        return Ok(None);
+    }
+    let base = base as usize;
+    if !(APP + 5 * 4096..FLASH_SIZE).contains(&base) || !base.is_multiple_of(4096) {
+        return Err("unexpected MBR bootloader address".into());
+    }
+    Ok(Some(base - 5 * 4096))
+}
+
 fn check_hid(app: &[u8]) -> Result<()> {
     let descriptor = include_bytes!("../../../fixtures/defy-usb/report_descriptor.bin");
     let (common, raw_usb) = descriptor.split_at(200);
@@ -124,8 +139,20 @@ fn main() -> Result<()> {
     check_vectors(app, APP, 0x20020000)?;
     check_hid(app)?;
     if let Some(path) = args.get(2) {
-        compare_flash(&image, &fs::read(path)?)?;
+        let flash = fs::read(path)?;
+        compare_flash(&image, &flash)?;
         println!("All release bytes match the supplied flash dump");
+        if let Some(start) = storage_start(&flash)? {
+            println!("Tagged five page storage model starts at {start:#07x} from MBR pointer");
+            if start < RELEASE_END_LIMIT {
+                return Err("sized updater erase to 0x72000 would overlap modelled storage".into());
+            }
+            println!("Installed bootloader erase behaviour still requires verification");
+        } else {
+            println!(
+                "MBR pointer erased. UICR.NRFFW[0] lies outside the flash dump. Layout unresolved."
+            );
+        }
     }
     Ok(())
 }
@@ -181,5 +208,19 @@ mod tests {
         compare_flash(&[1, 2, 3], &flash).unwrap();
         assert!(compare_flash(&[1, 2, 3], &flash[1..]).is_err());
         assert!(compare_flash(&[1, 2, 4], &flash).is_err());
+    }
+
+    #[test]
+    fn bootloader_pointer_distinguishes_storage_layouts_and_erased_fallback() {
+        let mut flash = [0xff; 4096];
+        assert_eq!(storage_start(&flash).unwrap(), None);
+        for (base, start) in [(0x75000_u32, 0x70000), (0x77000, 0x72000)] {
+            flash[0xff8..0xffc].copy_from_slice(&base.to_le_bytes());
+            assert_eq!(storage_start(&flash).unwrap(), Some(start));
+        }
+        for invalid in [0_u32, 0x75001, 0x80000] {
+            flash[0xff8..0xffc].copy_from_slice(&invalid.to_le_bytes());
+            assert!(storage_start(&flash).is_err());
+        }
     }
 }

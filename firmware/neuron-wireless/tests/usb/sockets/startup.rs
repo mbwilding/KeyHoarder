@@ -132,7 +132,7 @@ fn reconnect_during_peripheral_wait_discards_old_regulator_readiness() {
 }
 
 #[test]
-fn reconnect_after_failed_regulator_wait_can_leave_pullup_off_until_next_detach() {
+fn reconnect_after_failed_regulator_wait_restarts_without_another_detach() {
     startup(|io, input| {
         io.power_irq(DETECTED, true, false);
         io.peripheral_ready();
@@ -145,12 +145,7 @@ fn reconnect_after_failed_regulator_wait_can_leave_pullup_off_until_next_detach(
         input(0);
         assert_eq!(io.connections(), 0);
         assert!(!io.pullup());
-
-        io.power_irq(ALL, false, false);
-        input(1);
-        assert!(!io.power_available());
-        io.power_irq(DETECTED, true, true);
         io.peripheral_ready();
-        input(0);
+        input(1);
     });
 }

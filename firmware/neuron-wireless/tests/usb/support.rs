@@ -2,7 +2,7 @@ use embassy_usb::driver::{
     Bus, ControlPipe, Direction, Driver, Endpoint, EndpointAddress, EndpointAllocError,
     EndpointError, EndpointIn, EndpointInfo, EndpointOut, EndpointType, Event, Unsupported,
 };
-use neuron_wireless::vbus::{PowerEvents, PowerStatus};
+use neuron_wireless::vbus::{EnableFailure, PowerEvents, PowerStatus};
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
@@ -29,6 +29,7 @@ struct Channel {
 struct State {
     vbus: bool,
     regulator_ready: bool,
+    failure: EnableFailure,
     peripheral_ready: bool,
     pullup: bool,
     connections: usize,
@@ -268,6 +269,7 @@ impl Bus for Io {
                 state.connections += 1;
                 Poll::Ready(())
             } else if !state.vbus {
+                state.failure.record();
                 Poll::Ready(())
             } else {
                 Poll::Pending
@@ -304,9 +306,9 @@ impl Bus for Io {
                 let event = *event;
                 state.requests.pop_front();
                 Poll::Ready(event)
-            } else if state.vbus != state.power_available {
-                state.power_available = state.vbus;
-                Poll::Ready(if state.vbus {
+            } else if state.failure.bus_present(state.vbus) != state.power_available {
+                state.power_available = !state.power_available;
+                Poll::Ready(if state.power_available {
                     Event::PowerDetected
                 } else {
                     Event::PowerRemoved

@@ -4,7 +4,7 @@ use core::{
     task::{Context, Poll, RawWaker, RawWakerVTable, Waker},
 };
 use embassy_nrf::usb::vbus_detect::{SoftwareVbusDetect, VbusDetect};
-use neuron_wireless::vbus::{PowerEvents, PowerStatus};
+use neuron_wireless::vbus::{PowerEvents, PowerStatus, StartupVbus};
 
 static WOKEN: AtomicBool = AtomicBool::new(false);
 
@@ -21,6 +21,7 @@ pub fn run() {
     // No pointer is dereferenced. All clones signal the same static flag.
     let waker = unsafe { Waker::from_raw(RAW) };
     let mut cx = Context::from_waker(&waker);
+    reconnect(&mut cx);
     for bits in 0..8 {
         let flags = PowerEvents {
             removed: bits & 1 != 0,
@@ -57,5 +58,30 @@ pub fn run() {
                 assert_eq!(wait.as_mut().poll(&mut cx), expected);
             }
         }
+    }
+}
+
+fn reconnect(cx: &mut Context<'_>) {
+    let detector = SoftwareVbusDetect::new(true, false);
+    let mut bus = StartupVbus::new(&detector);
+    for _ in 0..2 {
+        assert!(bus.is_usb_detected());
+        {
+            let mut wait = pin!(bus.wait_power_ready());
+            assert!(wait.as_mut().poll(cx).is_pending());
+            PowerStatus::new(false, true).publish(&detector);
+            assert_eq!(wait.as_mut().poll(cx), Poll::Ready(Err(())));
+        }
+        PowerStatus::new(true, false).publish(&detector);
+        assert!(!bus.is_usb_detected());
+        assert!(bus.is_usb_detected());
+        {
+            let mut wait = pin!(bus.wait_power_ready());
+            assert!(wait.as_mut().poll(cx).is_pending());
+            PowerStatus::new(true, true).publish(&detector);
+            assert_eq!(wait.as_mut().poll(cx), Poll::Ready(Ok(())));
+        }
+        assert!(bus.is_usb_detected());
+        PowerStatus::new(true, false).publish(&detector);
     }
 }

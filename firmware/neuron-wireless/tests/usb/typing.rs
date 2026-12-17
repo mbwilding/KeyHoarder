@@ -1,70 +1,151 @@
-use defy_core::{controller::Controller, wired::Port};
-use defy_protocol::{HAS_KEYS, Packet, Side};
+use super::Io;
+use defy_core::wired::Port;
+use defy_protocol::{HAS_KEYS, Packet, SLOT_SIZE, Side, spi::MAX_TRANSFER};
+use embassy_usb::driver::Event;
+use neuron_wireless::wired::Bridge;
 
 const HID_IN: u8 = 0x83;
 const LEFT: Port = Port::Two;
 const RIGHT: Port = Port::One;
+const CTRL: &[u8] = &[0, 0, 0, 0, 1];
+const P: &[u8] = &[0, 4, 0, 0, 0];
+const UP: &[u8] = &[0; 5];
 
-fn send(controller: &mut Controller, port: Port, ms: u32, command: u8, payload: &[u8]) {
-    let packet = Packet {
-        command,
-        device: if port == LEFT { 1 } else { 2 },
-        more: false,
-        payload,
-    };
-    let mut frame = [0; 34];
-    frame[..2].copy_from_slice(&[34, 3]);
-    frame[2..].copy_from_slice(&packet.to_spi_slot().unwrap());
-    controller.transfer(port, ms, &[2, 1]).unwrap();
-    controller.transfer(port, ms, &frame).unwrap();
+fn response(bridge: &Bridge, port: Port) -> Vec<u8> {
+    let mut tx = [0; MAX_TRANSFER];
+    let len = bridge.response(port, &mut tx);
+    tx[..len].to_vec()
 }
 
-fn read(controller: &mut Controller, port: Port, command: u8) {
-    controller.transfer(port, 0, &[2, 2]).unwrap();
-    assert_eq!(&controller.response(port)[..3], &[34, 3, command]);
-    controller.transfer(port, 0, &[0; 34]).unwrap();
-}
-
-fn connect(controller: &mut Controller, port: Port) {
-    send(controller, port, 0, 1, &[]);
-    read(controller, port, 1);
-    send(controller, port, 0, 2, &[]);
-    for command in [2, 51, 52] {
-        read(controller, port, command);
+fn send(bridge: &Bridge, port: Port, ms: u32, command: u8, payloads: &[&[u8]]) {
+    let mut frame = vec![(2 + SLOT_SIZE * payloads.len()) as u8, 3];
+    for (i, payload) in payloads.iter().enumerate() {
+        let packet = Packet {
+            command,
+            device: if port == LEFT { 1 } else { 2 },
+            more: i + 1 < payloads.len(),
+            payload,
+        };
+        frame.extend(packet.to_spi_slot().unwrap());
     }
+    bridge.transfer(port, ms, &[2, 1]).unwrap();
+    assert_eq!(response(bridge, port), [2, 0x80]);
+    bridge.transfer(port, ms, &frame).unwrap();
+    assert_eq!(response(bridge, port), [2, 0x80]);
+}
+
+fn read(bridge: &Bridge, port: Port, ms: u32, command: u8) -> Vec<u8> {
+    bridge.transfer(port, ms, &[2, 2]).unwrap();
+    let reply = response(bridge, port);
+    assert_eq!(&reply[..2], &[34, 3]);
+    let packet = Packet::from_spi_slot(reply[2..].try_into().unwrap()).unwrap();
+    assert_eq!((packet.device, packet.command), (5, command));
+    bridge.transfer(port, ms, &[0; 34]).unwrap();
+    packet.payload.to_vec()
+}
+
+fn connect(bridge: &Bridge, port: Port, ms: u32) -> Vec<u8> {
+    send(bridge, port, ms, 1, &[&[]]);
+    read(bridge, port, ms, 1);
+    send(bridge, port, ms, 2, &[&[]]);
+    read(bridge, port, ms, 2);
+    read(bridge, port, ms, 51);
+    read(bridge, port, ms, 52)
+}
+
+fn reports(io: &Io, poll: &mut dyn FnMut(), keys: &[(u8, u8)]) {
+    poll();
+    for &(modifier, key_bits) in keys {
+        let mut expected = [0; 30];
+        expected[0] = 1;
+        expected[1] = modifier;
+        expected[4] = key_bits;
+        assert_eq!(io.recv(HID_IN).unwrap(), expected);
+    }
+    assert_eq!(io.recv(HID_IN), None);
 }
 
 #[test]
 fn disconnect_during_ctrl_p_releases_only_the_missing_half_on_usb() {
     super::session(|io, events, poll| {
-        let mut controller = Controller::default();
-        controller.set_host_connected(true);
-        controller.set_both_wired(true);
-        connect(&mut controller, LEFT);
-        connect(&mut controller, RIGHT);
-        read(&mut controller, LEFT, 51);
-        read(&mut controller, LEFT, 52);
-        let mut check = |controller: &Controller, modifier, key_bits| {
-            events.scan(controller.matrix());
-            poll();
-            let mut expected = [0; 30];
-            expected[0] = 1;
-            expected[1] = modifier;
-            expected[4] = key_bits;
-            assert_eq!(io.recv(HID_IN).unwrap(), expected);
-            assert_eq!(io.recv(HID_IN), None);
-        };
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [true; 2]);
+        assert_eq!(connect(&bridge, LEFT, 0), [1, 0, 1, 0]);
+        assert_eq!(connect(&bridge, RIGHT, 0), [1, 0, 1, 0]);
+        read(&bridge, LEFT, 0, 51);
+        read(&bridge, LEFT, 0, 52);
 
-        send(&mut controller, LEFT, 1, HAS_KEYS, &[0, 0, 0, 0, 1]);
-        check(&controller, 1, 0);
-        send(&mut controller, RIGHT, 101, HAS_KEYS, &[0, 4, 0, 0, 0]);
-        check(&controller, 1, 8);
+        send(&bridge, LEFT, 1, HAS_KEYS, &[CTRL]);
+        reports(io, poll, &[(1, 0)]);
+        send(&bridge, RIGHT, 101, HAS_KEYS, &[P]);
+        reports(io, poll, &[(1, 8)]);
 
-        controller.tick(1001);
-        assert_eq!(controller.connected(LEFT), None);
-        assert_eq!(controller.connected(RIGHT), Some(Side::Right));
-        check(&controller, 0, 8);
-        send(&mut controller, RIGHT, 1002, HAS_KEYS, &[0; 5]);
-        check(&controller, 0, 0);
+        bridge.tick(1001, [true, false]);
+        assert_eq!(bridge.connected(LEFT), None);
+        assert_eq!(bridge.connected(RIGHT), Some(Side::Right));
+        reports(io, poll, &[(0, 8)]);
+        assert_eq!(read(&bridge, RIGHT, 1001, 52), [1, 0, 0, 0]);
+        send(&bridge, RIGHT, 1002, HAS_KEYS, &[UP]);
+        reports(io, poll, &[(0, 0)]);
+    });
+}
+
+#[test]
+fn full_transfer_preserves_two_short_taps_in_order() {
+    super::session(|io, events, poll| {
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [true, false]);
+        connect(&bridge, RIGHT, 0);
+        send(&bridge, RIGHT, 1, HAS_KEYS, &[P, UP, P, UP]);
+        reports(io, poll, &[(0, 8), (0, 0), (0, 8), (0, 0)]);
+    });
+}
+
+#[test]
+fn timeout_discards_logical_reply_and_requires_a_new_handshake() {
+    super::session(|io, events, poll| {
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [false, true]);
+        connect(&bridge, LEFT, 0);
+        send(&bridge, LEFT, 1, HAS_KEYS, &[CTRL]);
+        reports(io, poll, &[(1, 0)]);
+
+        send(&bridge, LEFT, 2, 53, &[&[0]]);
+        bridge.transfer(LEFT, 2, &[2, 2]).unwrap();
+        assert_eq!(&response(&bridge, LEFT)[..3], &[34, 3, 52]);
+        bridge.tick(1001, [false, true]);
+        assert_eq!(bridge.connected(LEFT), Some(Side::Left));
+        reports(io, poll, &[]);
+        bridge.tick(1002, [false, true]);
+        assert_eq!(response(&bridge, LEFT), [2, 0x82]);
+        reports(io, poll, &[(0, 0)]);
+
+        send(&bridge, LEFT, 1003, HAS_KEYS, &[CTRL]);
+        reports(io, poll, &[]);
+        connect(&bridge, LEFT, 1004);
+        send(&bridge, LEFT, 1005, HAS_KEYS, &[CTRL, UP]);
+        reports(io, poll, &[(1, 0), (0, 0)]);
+    });
+}
+
+#[test]
+fn usb_suspend_and_resume_update_the_half_without_replaying_a_tap() {
+    super::session(|io, events, poll| {
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [true, false]);
+        assert_eq!(connect(&bridge, RIGHT, 0), [1, 0, 0, 0]);
+        io.event(Event::Suspend);
+        poll();
+        bridge.tick(1, [true, false]);
+        assert_eq!(read(&bridge, RIGHT, 1, 52), [0; 4]);
+        send(&bridge, RIGHT, 2, HAS_KEYS, &[P, UP]);
+        reports(io, poll, &[]);
+
+        io.event(Event::Resume);
+        poll();
+        super::released(io);
+        bridge.tick(3, [true, false]);
+        assert_eq!(read(&bridge, RIGHT, 3, 52), [1, 0, 0, 0]);
+        reports(io, poll, &[]);
     });
 }

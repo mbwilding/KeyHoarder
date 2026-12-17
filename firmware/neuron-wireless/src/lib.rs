@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod cdc;
+pub mod wired;
 
 use core::cell::{Cell, RefCell};
 use defy_core::{

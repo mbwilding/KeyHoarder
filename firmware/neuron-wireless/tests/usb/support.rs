@@ -27,8 +27,11 @@ struct Channel {
 
 #[derive(Default)]
 struct State {
-    vbus: bool,
-    regulator_ready: bool,
+    live: PowerStatus,
+    detector: PowerStatus,
+    pending: PowerEvents,
+    enables: usize,
+    immediate: usize,
     guard: EnableGuard,
     pullup_removed: AtomicBool,
     peripheral_ready: bool,
@@ -74,28 +77,47 @@ impl Io {
 
     pub fn set_vbus(&self, present: bool) {
         let mut state = self.0.borrow_mut();
-        state.vbus = present;
+        state.live = PowerStatus::new(present, present);
         state.peripheral_ready = present;
-        state.regulator_ready = present;
+        state.detector = state.live;
     }
 
     pub fn power_irq(&self, flags: PowerEvents, present: bool, output_ready: bool) {
+        self.defer_power(flags, present, output_ready);
+        self.deliver_power();
+    }
+
+    pub fn defer_power(&self, flags: PowerEvents, present: bool, output_ready: bool) {
+        let mut state = self.0.borrow_mut();
+        state.live = PowerStatus::new(present, output_ready);
+        state.pending.removed |= flags.removed;
+        state.pending.detected |= flags.detected;
+        state.pending.ready |= flags.ready;
+    }
+
+    pub fn deliver_power(&self) {
+        let mut state = self.0.borrow_mut();
+        let flags = std::mem::take(&mut state.pending);
         let status = flags.handle(
             self.removed(),
-            |_| {},
-            || PowerStatus::new(present, output_ready),
+            |seen| {
+                if seen.removed {
+                    state.pullup_removed.store(true, Ordering::Relaxed);
+                }
+            },
+            || state.live,
         );
         if let Some(status) = status {
-            if flags.removed {
-                self.0
-                    .borrow()
-                    .pullup_removed
-                    .store(true, Ordering::Relaxed);
-            }
-            let mut state = self.0.borrow_mut();
-            state.vbus = status.present;
-            state.regulator_ready = status.ready;
+            state.detector = status;
         }
+    }
+
+    pub fn immediate_enables(&self, count: usize) {
+        self.0.borrow_mut().immediate = count;
+    }
+
+    pub fn enables(&self) -> usize {
+        self.0.borrow().enables
     }
 
     pub fn peripheral_ready(&self) {
@@ -131,7 +153,7 @@ impl Io {
     }
 
     pub fn vbus(&self) -> bool {
-        self.0.borrow().vbus
+        self.0.borrow().live.present
     }
 
     pub fn power_available(&self) -> bool {
@@ -171,7 +193,7 @@ impl Io {
     pub fn send(&self, addr: u8, data: &[u8]) {
         assert!(EndpointAddress::from(addr).is_out());
         let mut state = self.0.borrow_mut();
-        assert!(state.vbus);
+        assert!(state.live.present);
         let channel = state.channels.get_mut(&addr).unwrap();
         assert!(channel.enabled && !channel.stalled);
         channel.packets.push_back(data.to_vec());
@@ -276,6 +298,14 @@ impl<'a> Driver<'a> for MockDriver {
 
 impl Bus for Io {
     async fn enable(&mut self) {
+        {
+            let mut state = self.0.borrow_mut();
+            state.enables += 1;
+            if state.immediate > 0 {
+                state.immediate -= 1;
+                state.peripheral_ready = true;
+            }
+        }
         poll_fn(|_| {
             if self.0.borrow().peripheral_ready {
                 Poll::Ready(())
@@ -286,17 +316,17 @@ impl Bus for Io {
         .await;
         poll_fn(|_| {
             let mut state = self.0.borrow_mut();
-            if !state.regulator_ready && state.vbus {
+            if !state.detector.ready && state.detector.present {
                 return Poll::Pending;
             }
-            let regulator_ok = state.regulator_ready;
+            let regulator_ok = state.detector.ready;
             if std::mem::take(&mut state.loss_on_recheck) {
                 assert!(regulator_ok);
-                state.vbus = false;
-                state.regulator_ready = false;
+                state.live = PowerStatus::default();
+                state.detector = state.live;
             }
             if state.guard.finish(regulator_ok, &state.pullup_removed, || {
-                state.vbus && state.regulator_ready
+                state.live.ready && !state.pending.removed
             }) {
                 if let Some(reconnect) = state.loss_before_pullup.take() {
                     drop(state);
@@ -313,7 +343,7 @@ impl Bus for Io {
                 }
                 state.pullup_writes += 1;
                 state.pullup = true;
-                if state.vbus && state.regulator_ready {
+                if state.live.ready {
                     state.powered_writes += 1;
                 }
             }
@@ -352,8 +382,8 @@ impl Bus for Io {
                 Poll::Ready(event)
             } else if state
                 .guard
-                .bus_present(state.vbus, &state.pullup_removed, || {
-                    state.vbus && state.regulator_ready
+                .bus_present(state.detector.present, &state.pullup_removed, || {
+                    state.live.ready && !state.pending.removed
                 })
                 != state.power_available
             {
@@ -520,7 +550,7 @@ impl MockEndpoint {
     ) -> Result<T, EndpointError> {
         poll_fn(|_| {
             let mut state = self.io.0.borrow_mut();
-            if state.suspended || !state.vbus {
+            if state.suspended || !state.live.present {
                 return Poll::Pending;
             }
             let channel = state.channels.get_mut(&u8::from(self.info.addr)).unwrap();

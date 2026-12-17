@@ -21,7 +21,7 @@ const ALL: PowerEvents = PowerEvents {
     ready: true,
 };
 
-fn startup(test: impl FnOnce(&Io, &mut dyn FnMut(usize))) {
+fn startup(test: impl FnOnce(&Io, &mut dyn FnMut(usize))) -> usize {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
@@ -32,10 +32,17 @@ fn startup(test: impl FnOnce(&Io, &mut dyn FnMut(usize))) {
     for port in [Port::One, Port::Two] {
         assert_eq!(typing::connect(&bridge, port, 0), [0, 0, 1, 0]);
     }
-    let mut task = pin!(join(
+    let mut runtime = pin!(join(
         bridge.run(&halves[0], &halves[1], || 1),
         device.run(driver)
     ));
+    let peak = std::cell::Cell::new(0);
+    let mut task = pin!(std::future::poll_fn(|cx| {
+        let before = io.enables();
+        let result = runtime.as_mut().poll(cx);
+        peak.set(peak.get().max(io.enables() - before));
+        result
+    }));
     let mut poll = || drain(task.as_mut());
     poll();
     let mut input = |late| {
@@ -57,6 +64,7 @@ fn startup(test: impl FnOnce(&Io, &mut dyn FnMut(usize))) {
     address_and_configure(&io, &mut poll);
     assert!(io.pullup());
     verify_reconnected(&io, &events, &bridge, &halves, &mut poll);
+    peak.get()
 }
 
 #[test]
@@ -215,4 +223,23 @@ fn loss_on_live_recheck_prevents_a_stale_pullup_write() {
         input(0);
         assert_eq!(io.pullup_writes(), 1);
     });
+}
+
+#[test]
+fn delayed_removal_can_exhaust_immediate_retries_on_stale_power() {
+    let peak = startup(|io, input| {
+        io.power_irq(DETECTED, true, true);
+        input(0);
+        io.defer_power(ALL, false, false);
+        io.immediate_enables(64);
+        io.peripheral_ready();
+        input(1);
+        assert_eq!(io.enables(), 66);
+        assert_eq!(io.pullup_writes(), 0);
+        io.defer_power(DETECTED, true, true);
+        io.deliver_power();
+        io.peripheral_ready();
+        input(0);
+    });
+    assert_eq!(peak, 65);
 }

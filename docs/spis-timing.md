@@ -114,7 +114,7 @@ The safeguard leaves EP0 and SPI transfers intact. A pending EP0 packet still ne
 
 At `112a29d` the [CLOCK_POWER handler](../firmware/neuron-wireless/src/power.rs) owns the three USB power flags at priority 6. Chaining an observer ahead of Embassy's hardware detector would leave a window where removal could arrive after the observer read and before Embassy cleared the event. The single handler stores a boolean before clearing USBREMOVED and clears only the USB flags it observed. Repeated removals can coalesce. The boolean carries no other data.
 
-The handler samples USBREGSTATUS after acknowledging the flags. It calls `SoftwareVbusDetect::detected` with the current level, then `ready` only when both VBUSDETECT and OUTPUTRDY are high. In the locked driver, `detected` wakes the bus and power waiters even when power has already returned. The bridge, housekeeping and USB share an executor task. The release ELF at `0087d30` has CLOCK_POWER at `0x2E160`, the latch store at `0x2E17E` and the removal clear at `0x2E182`. Inspect with `llvm-objdump -d --disassemble-symbols=CLOCK_POWER target/thumbv7em-none-eabihf/release/neuron-wireless`. The installed interrupt route remains unverified. Keep S140 disabled.
+The handler samples USBREGSTATUS after acknowledging the flags. It calls `SoftwareVbusDetect::detected` with the current level, then `ready` only when both VBUSDETECT and OUTPUTRDY are high. In the locked driver, `detected` wakes the bus and power waiters even when power has already returned. The bridge, housekeeping and USB share an executor task. The release ELF at `4e899f4` has CLOCK_POWER at `0x2E160`, the application and pullup stores at `0x2E17E` and `0x2E188`, then the removal clear at `0x2E18C`. Inspect with `llvm-objdump -d --disassemble-symbols=CLOCK_POWER target/thumbv7em-none-eabihf/release/neuron-wireless`. The installed interrupt route remains unverified. Keep S140 disabled.
 
 The [USB task](../firmware/neuron-wireless/src/lib.rs) takes the latch before polling the device and again before CDC and HID run. This catches removals both before and during a control poll. A configuration callback clears older removals so a delayed housekeeping tick cannot invalidate that new session. Another removal after that callback invalidates it again. The existing level sample still handles sustained loss.
 
@@ -128,7 +128,7 @@ In the locked `embassy-nrf` 0.11.0 driver, `usb/mod.rs` lines 189 to 226 wait fi
 
 The [ARM power replay](../firmware/neuron-wireless/examples/spis-replay/power.rs) crosses all eight combinations of USBDETECTED, USBREMOVED and USBPWRRDY with four level combinations. It uses the real `SoftwareVbusDetect` and a registered waker. No flags leave the waiter asleep. Every nonempty combination wakes it. Absent VBUS returns an error even if OUTPUTRDY is high. Present VBUS without regulator readiness stays pending. Both high complete the wait. The replay also repeats the rapid reconnect sequence twice. These assertions run before the QEMU success marker and add no timing rows.
 
-The [host startup tests](../firmware/neuron-wireless/tests/usb/sockets/startup.rs) run Embassy USB with a simulated bus and both SPI sockets. Both halves initially receive host status `[0, 0, 1, 0]`. Each run alternates the leading socket during startup. No HID input appears before configuration. The pullup connects once. After reset and configuration, the four release reports precede held Ctrl. Earlier P taps disappear. Descriptor reads, LED writes, Focus and the final release succeed.
+The [host startup tests](../firmware/neuron-wireless/tests/usb/sockets/startup.rs) run Embassy USB with a simulated bus and both SPI sockets. Both halves initially receive host status `[0, 0, 1, 0]`. Each run alternates the leading socket during startup. No HID input appears before configuration. The mock records one pullup write with stable power. After reset and configuration, the four release reports precede held Ctrl. Earlier P taps disappear. Descriptor reads, LED writes, Focus and the final release succeed.
 
 | Simulated ordering | Result |
 | --- | --- |
@@ -138,9 +138,27 @@ The [host startup tests](../firmware/neuron-wireless/tests/usb/sockets/startup.r
 | Removal and return during the USBD wait | The latest regulator state replaces stale readiness. |
 | Power returns after the regulator wait fails but before the bus checks VBUS | At `185f5aa` the cached and live levels both read high. The pullup stayed off until another detach. At `0087d30` the next bus poll sees the missed removal and the following poll sees the fresh attachment. |
 
-`StartupVbus` records a failed wait in the USB task. It reports absence exactly once, independently of the application removal latch. This relies on the locked driver's sole `is_usb_detected` call in `Bus::poll` at line 278. Recheck that call order on upgrades. The host mock uses manual polls. QEMU checks the regulator waker separately. Neither exercises physical interrupts, the regulator, the pullup or actual time delays. A missing USBD READY and removal after regulator success but before the pullup write remain open.
+`StartupVbus` records a failed wait in the USB task. It reports absence exactly once, independently of the application removal latch. This relies on the locked driver's sole `is_usb_detected` call in `Bus::poll` at line 278. Recheck that call order on upgrades. The host mock uses manual polls. QEMU checks the regulator waker separately. Neither exercises physical interrupts, the regulator, the pullup or actual time delays.
 
 Repeat with `cargo test --locked --test usb sockets::startup` and the ARM replay below.
+
+### Missing READY and pullup power loss
+
+In `embassy-nrf` 0.11.0, `usb/mod.rs` lines 56 to 68 clear the aggregate USBEVENT interrupt and wake the bus task. Lines 192 to 211 check the separate EVENTCAUSE.READY flag on every enable poll. A lost wake can therefore recover when SPI or housekeeping polls the joined task. If the flag never appears, USB startup waits indefinitely. The [host replay](../firmware/neuron-wireless/tests/usb/sockets/startup.rs) withheld READY for 128 staggered batches, including removal, return and regulator readiness. Both sockets rearmed with no pullup writes. Setting READY without a USB wake let the next manual input poll finish startup. The test uses synthetic input batches without a time measurement.
+
+Keep the enable future alive. Lines 846 to 867 bracket the wait with the nRF52833 erratum 187 workaround. The driver writes 3 to `0x4006ED14` before enabling USBD and restores 0 after READY. Dropping the future on timeout would skip that restoration. The driver's disable path only clears ENABLE. No automatic recovery from a permanently missing READY has been verified.
+
+At `3f60241` the mock injected removal after regulator success in the same poll as the pullup write. A quick return could leave the cached bus level high and prevent another enable. At `4e899f4` the [startup guard](../firmware/neuron-wireless/src/vbus.rs) uses a separate [interrupt latch](../firmware/neuron-wireless/src/power.rs) so application session handling cannot consume that evidence.
+
+| Removal timing | Replay outcome |
+| --- | --- |
+| Live check after the regulator reports success | Low power prevents the write. The next attachment starts a fresh enable. |
+| After the final check with power staying low | One stale write is possible. The next bus level check reports removal. |
+| After the final check with power returning immediately or before the next poll | The latch preserves the outage even when the live level is high again. A fresh enable waits for READY and stable power without another unplug. |
+
+In the release ELF, the driver path checks USBREGSTATUS at `0x2E6AE`, pending USBREMOVED at `0x2E6B8` and the latch at `0x2E6BE`. The conditional pullup write follows at `0x2E6D6`. The first subsequent bus level check repeats those reads at `0x2F572`, `0x2F57C` and `0x2F582`. The checks cannot make the write atomic. The mock distinguishes write attempts from writes with stable power. Physical line state remains unknown.
+
+The [ARM replay](../firmware/neuron-wireless/examples/spis-replay/power.rs) also checks stale software readiness, a low level after success, a latched removal with power already back and a clean retry. The host tests verify enumeration and typing after recovery. Neither replay exercises physical USB registers.
 
 ## Repeat the instruction count
 

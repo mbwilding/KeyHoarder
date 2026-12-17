@@ -155,3 +155,15 @@ At `0087d30` the [USB startup changes](spis-timing.md#usb-startup-and-regulator-
 | Static RAM | `0x20009400..0x2000A778`, 88,200 bytes remaining below initial SP |
 | Application byte SHA256 | `85321ebea5ad02b315751eeeb57a32a01d5ad58d160339d6fae91225d6daeed1` |
 | Simulated combined byte SHA256 | `2e9c6a35af1dc107d8ae3220c327996a6ae9ac359368aa7d3f45b47272de5f61` |
+
+### Stage 4 pullup checks
+
+At `4e899f4` the [pullup checks](spis-timing.md#missing-ready-and-pullup-power-loss) add 144 load bytes and 16 bytes of static RAM compared with `0087d30`. Only 48 bytes remain in the sixth page. Crossing that boundary changes the proposed erase range. Recalculate the page count and rehearse all four uploads after firmware changes. The offline checks passed. Actual erase behaviour remains unknown.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x33FD0`, 24,528 bytes |
+| Smallest application page span | `0x2E000..0x34000`, six pages |
+| Static RAM | `0x20009400..0x2000A788`, 88,184 bytes remaining below initial SP |
+| Application byte SHA256 | `3dea83b53c813e3275f26fcb8c440ef6638cdeba29a1a911213e20a72249f9fc` |
+| Simulated combined byte SHA256 | `26676abd4db3d9eceb15a9357be32c173b2dec60985d40bf68081d217fc9c982` |

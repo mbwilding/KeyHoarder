@@ -8,18 +8,24 @@ use std::ops::Range;
 pub const LIMIT: usize = 0x6e000;
 const RAM: Range<usize> = 0x20009400..0x20020000;
 const VECTORS: usize = 64 * 4;
+// CLOCK_POWER, TWISPI1, RTC1, SPI2, USBD
+const REQUIRED_IRQS: [usize; 5] = [16, 20, 33, 51, 55];
 
 fn vectors(image: &[u8], entry: u32, code: &[Range<usize>]) -> Result<()> {
     check_vectors(image, APP, RAM.end as u32)?;
     let table = image
         .get(..VECTORS)
         .ok_or("incomplete nRF52833 vector table")?;
-    for (index, bytes) in table.as_chunks::<4>().0.iter().enumerate().skip(1) {
+    let words = table.as_chunks::<4>().0;
+    for (index, bytes) in words.iter().enumerate().skip(1) {
         let target = u32::from_le_bytes(*bytes);
         if index == 1 && target != entry {
             return Err("ELF entry differs from reset vector".into());
         }
-        if target == 0 && !matches!(index, 1..=6 | 11 | 12 | 14..=16 | 55) {
+        if target == 0
+            && !matches!(index, 1..=6 | 11 | 12 | 14 | 15)
+            && !REQUIRED_IRQS.contains(&index)
+        {
             continue;
         }
         let addr = (target & !1) as usize;
@@ -32,10 +38,12 @@ fn vectors(image: &[u8], entry: u32, code: &[Range<usize>]) -> Result<()> {
             );
         }
     }
-    let words = table.as_chunks::<4>().0;
-    let handlers = [words[16], words[55]];
-    if handlers[0] == handlers[1] || handlers.contains(&words[2]) || handlers.contains(&words[1]) {
-        return Err("CLOCK_POWER or USBD shares the reset, NMI or other USB handler".into());
+    for index in REQUIRED_IRQS {
+        if let Some(other) = (1..words.len()).find(|&i| i != index && words[i] == words[index]) {
+            return Err(
+                format!("required vector {index} shares its handler with vector {other}").into(),
+            );
+        }
     }
     let reset = (entry & !1) as usize - APP;
     // The RF host calls Reset without loading MSP. Check cortex-m-rt's LDR and MSR.
@@ -150,7 +158,7 @@ mod tests {
     const BSS_HEADER: usize = 116;
     const OFFSET: usize = 148;
     const TEXT: usize = OFFSET + VECTORS;
-    const LEN: usize = VECTORS + 12;
+    const LEN: usize = VECTORS + 24;
 
     fn word(data: &mut [u8], pos: usize, value: usize) {
         data[pos..pos + 4].copy_from_slice(&(value as u32).to_le_bytes());
@@ -190,11 +198,14 @@ mod tests {
             }
         }
         word(&mut data, OFFSET, RAM.end);
-        for i in 1..64 {
-            word(&mut data, OFFSET + i * 4, APP + VECTORS + 1);
+        word(&mut data, OFFSET + 4, APP + VECTORS + 1);
+        word(&mut data, OFFSET + 8, APP + VECTORS + 23);
+        for i in 3..64 {
+            word(&mut data, OFFSET + i * 4, APP + VECTORS + 7);
         }
-        word(&mut data, OFFSET + 16 * 4, APP + VECTORS + 7);
-        word(&mut data, OFFSET + 55 * 4, APP + VECTORS + 9);
+        for (i, vector) in REQUIRED_IRQS.into_iter().enumerate() {
+            word(&mut data, OFFSET + vector * 4, APP + VECTORS + 13 + 2 * i);
+        }
         data[TEXT..TEXT + 6].copy_from_slice(&[1, 0x48, 0x80, 0xf3, 8, 0x88]);
         word(&mut data, TEXT + 8, RAM.end);
         word(&mut data, OFFSET + LEN, 0x12345678);
@@ -238,6 +249,21 @@ mod tests {
     }
 
     #[test]
+    fn requires_dedicated_handlers_for_clock_spi_timer_and_usb() {
+        for vector in [16, 20, 33, 51, 55] {
+            let pos = OFFSET + vector * 4;
+            reject(&[
+                (pos, 0),
+                (pos, APP + VECTORS + 1),
+                (pos, APP + VECTORS + 7),
+                (pos, APP + VECTORS + 23),
+                (pos, APP + LEN + 1),
+            ]);
+        }
+        reject(&[(OFFSET + 51 * 4, APP + VECTORS + 15)]);
+    }
+
+    #[test]
     fn rejects_wrong_abi_vectors_and_missing_stack_switch() {
         reject(&[
             (16, 0),
@@ -245,9 +271,6 @@ mod tests {
             (24, APP + VECTORS + 3),
             (OFFSET, RAM.start),
             (OFFSET + 4, APP + VECTORS),
-            (OFFSET + 16 * 4, 0),
-            (OFFSET + 16 * 4, APP + VECTORS + 1),
-            (OFFSET + 55 * 4, APP + LEN + 1),
             (FLASH_HEADER + 24, 4),
             (TEXT, 0xff52f002),
             (TEXT + 8, RAM.start),

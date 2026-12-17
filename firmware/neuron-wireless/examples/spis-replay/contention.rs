@@ -2,6 +2,7 @@
 mod usb;
 
 use super::*;
+use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_futures::join::join;
 use neuron_wireless::Usb;
 use usb::{DriverMock, Traffic};
@@ -65,8 +66,8 @@ fn scenario(
     let bridge = Bridge::new(&events);
     super::connect(&bridge);
     let traffic = Traffic::default();
-    let removed = core::sync::atomic::AtomicBool::new(false);
-    let mut usb = Usb::new([0; 2], &events, &removed);
+    let power = Power::default();
+    let mut usb = Usb::new([0; 2], &events, &power);
     let mut transport = pin!(usb.run(DriverMock {
         traffic: &traffic,
         next_in: 0
@@ -133,5 +134,24 @@ pub fn run() {
                 scenario(reverse, dense, boundary, true, false, count);
             }
         }
+    }
+}
+
+#[derive(Default)]
+struct Power {
+    removed: AtomicBool,
+    pending: Cell<bool>,
+}
+
+impl neuron_wireless::vbus::SessionPower for Power {
+    fn begin_session(&self) -> bool {
+        self.pending.set(false);
+        self.removed.store(false, Ordering::Relaxed);
+        true
+    }
+
+    fn take_removal(&self) -> bool {
+        let pending = black_box(self.pending.get());
+        self.removed.swap(false, Ordering::Relaxed) || pending
     }
 }

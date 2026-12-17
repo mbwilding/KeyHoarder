@@ -25,7 +25,7 @@ fn startup(test: impl FnOnce(&Io, &mut dyn FnMut(usize))) -> usize {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
-    let mut device = Usb::new([0; 2], &events, io.removed());
+    let mut device = Usb::new([0; 2], &events, &io);
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     bridge.tick(0, [true; 2]);

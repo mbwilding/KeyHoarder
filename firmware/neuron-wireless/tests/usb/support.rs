@@ -30,6 +30,7 @@ struct State {
     live: PowerStatus,
     detector: PowerStatus,
     pending: PowerEvents,
+    on_accept: Option<fn(&Io)>,
     enables: usize,
     immediate: usize,
     guard: EnableGuard,
@@ -95,6 +96,10 @@ impl Io {
     pub fn power_irq(&self, flags: PowerEvents, present: bool, output_ready: bool) {
         self.defer_power(flags, present, output_ready);
         self.deliver_power();
+    }
+
+    pub fn on_next_accept(&self, hook: fn(&Io)) {
+        self.0.borrow_mut().on_accept = Some(hook);
     }
 
     pub fn defer_power(&self, flags: PowerEvents, present: bool, output_ready: bool) {
@@ -531,6 +536,10 @@ impl ControlPipe for MockControl {
     }
 
     async fn accept(&mut self) {
+        let hook = self.io.0.borrow_mut().on_accept.take();
+        if let Some(hook) = hook {
+            hook(&self.io);
+        }
         self.io.0.borrow_mut().replies.push_back(Ok(Vec::new()));
     }
 
@@ -619,5 +628,18 @@ impl EndpointOut for MockEndpoint {
             Poll::Ready(Ok(packet.len()))
         })
         .await
+    }
+}
+
+impl neuron_wireless::vbus::SessionPower for Io {
+    fn begin_session(&self) -> bool {
+        self.deliver_power();
+        self.removed().store(false, Ordering::Relaxed);
+        self.0.borrow().live_power().present
+    }
+
+    fn take_removal(&self) -> bool {
+        let pending = self.0.borrow().pending.removed;
+        self.removed().swap(false, Ordering::Relaxed) || pending
     }
 }

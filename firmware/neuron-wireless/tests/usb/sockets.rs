@@ -317,7 +317,7 @@ fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
-    let mut device = Usb::new([0; 2], &events, io.removed());
+    let mut device = Usb::new([0; 2], &events, &io);
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let ms = Cell::new(0);
@@ -428,7 +428,7 @@ fn staggered_session(
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
-    let mut device = Usb::new([0; 2], &events, io.removed());
+    let mut device = Usb::new([0; 2], &events, &io);
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let mut task = pin!(join(

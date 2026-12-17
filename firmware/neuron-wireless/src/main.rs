@@ -35,7 +35,7 @@ async fn main(_spawner: Spawner) {
     let driver = usb::Driver::new(p.USBD, Irqs, vbus);
     let device_id = [pac::FICR.deviceid(0).read(), pac::FICR.deviceid(1).read()];
     let events = Events::new();
-    let mut usb = Usb::new(device_id, &events, &power::REMOVED);
+    let mut usb = Usb::new(device_id, &events, &power::Session);
     let bridge = Bridge::new(&events);
     let reset_one = Input::new(p.P0_28, Pull::None);
     let reset_two = Input::new(p.P0_29, Pull::None);

@@ -5,9 +5,9 @@ use embassy_nrf::{
     usb::vbus_detect::SoftwareVbusDetect,
 };
 use embassy_sync::once_lock::OnceLock;
-use neuron_wireless::vbus::{PowerEvents, PowerStatus};
+use neuron_wireless::vbus::{PowerEvents, PowerStatus, SessionPower};
 
-pub static REMOVED: AtomicBool = AtomicBool::new(false);
+static REMOVED: AtomicBool = AtomicBool::new(false);
 pub static PULLUP_REMOVED: AtomicBool = AtomicBool::new(false);
 static VBUS: OnceLock<SoftwareVbusDetect> = OnceLock::new();
 
@@ -15,31 +15,35 @@ pub struct InterruptHandler;
 
 impl typelevel::Handler<typelevel::CLOCK_POWER> for InterruptHandler {
     unsafe fn on_interrupt() {
-        let regs = pac::POWER;
-        let events = PowerEvents {
-            removed: regs.events_usbremoved().read() != 0,
-            detected: regs.events_usbdetected().read() != 0,
-            ready: regs.events_usbpwrrdy().read() != 0,
-        };
-        let status = events.handle(
-            &REMOVED,
-            |flags| {
-                if flags.removed {
-                    PULLUP_REMOVED.store(true, Ordering::Relaxed);
-                    regs.events_usbremoved().write_value(0);
-                }
-                if flags.detected {
-                    regs.events_usbdetected().write_value(0);
-                }
-                if flags.ready {
-                    regs.events_usbpwrrdy().write_value(0);
-                }
-            },
-            read_status,
-        );
-        if let (Some(status), Some(vbus)) = (status, VBUS.try_get()) {
-            status.publish(vbus);
-        }
+        service_events();
+    }
+}
+
+fn service_events() {
+    let regs = pac::POWER;
+    let events = PowerEvents {
+        removed: regs.events_usbremoved().read() != 0,
+        detected: regs.events_usbdetected().read() != 0,
+        ready: regs.events_usbpwrrdy().read() != 0,
+    };
+    let status = events.handle(
+        &REMOVED,
+        |flags| {
+            if flags.removed {
+                PULLUP_REMOVED.store(true, Ordering::Relaxed);
+                regs.events_usbremoved().write_value(0);
+            }
+            if flags.detected {
+                regs.events_usbdetected().write_value(0);
+            }
+            if flags.ready {
+                regs.events_usbpwrrdy().write_value(0);
+            }
+        },
+        read_status,
+    );
+    if let (Some(status), Some(vbus)) = (status, VBUS.try_get()) {
+        status.publish(vbus);
     }
 }
 
@@ -73,4 +77,21 @@ pub fn init(
     // The detector is initialised and the binding installs our sole event owner.
     unsafe { interrupt::CLOCK_POWER.enable() };
     vbus
+}
+
+pub struct Session;
+
+impl SessionPower for Session {
+    fn begin_session(&self) -> bool {
+        cortex_m::interrupt::free(|_| {
+            service_events();
+            REMOVED.store(false, Ordering::Relaxed);
+            live_power().present
+        })
+    }
+
+    fn take_removal(&self) -> bool {
+        let pending = pac::POWER.events_usbremoved().read() != 0;
+        REMOVED.swap(false, Ordering::Relaxed) || pending
+    }
 }

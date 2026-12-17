@@ -9,7 +9,6 @@ use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
     pin::pin,
-    sync::atomic::{AtomicBool, Ordering},
 };
 use defy_core::{
     Matrix,
@@ -25,6 +24,7 @@ use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::
 use embassy_usb::{
     Builder, Config, Handler, UsbVersion, class::hid, control::OutResponse, driver::Driver,
 };
+use vbus::SessionPower;
 
 enum Report {
     Keyboard([u8; 30]),
@@ -175,15 +175,13 @@ impl Events {
 
 struct Session<'a> {
     events: &'a Events,
-    removed: &'a AtomicBool,
+    power: &'a dyn SessionPower,
 }
 
 impl Handler for Session<'_> {
     fn configured(&mut self, configured: bool) {
-        if configured {
-            self.removed.store(false, Ordering::Relaxed);
-        }
-        self.events.set_configured(configured);
+        self.events
+            .set_configured(configured && self.power.begin_session());
     }
 
     fn reset(&mut self) {
@@ -237,13 +235,13 @@ pub struct Usb<'a> {
 }
 
 impl<'a> Usb<'a> {
-    pub fn new(id: [u32; 2], events: &'a Events, removed: &'a AtomicBool) -> Self {
+    pub fn new(id: [u32; 2], events: &'a Events, power: &'a dyn SessionPower) -> Self {
         Self {
             serial: serial(id),
             descriptors: [0; 128],
             bos: [0; 64],
             buf: [0; 128],
-            bus: Session { events, removed },
+            bus: Session { events, power },
             control: cdc::Control::default(),
             handler: Outputs(events),
             state: hid::State::new(),
@@ -251,7 +249,7 @@ impl<'a> Usb<'a> {
     }
 
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
-        let Session { events, removed } = self.bus;
+        let Session { events, power } = self.bus;
         let mut config = Config::new(0x35ef, 0x0012);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = 0x0100;
@@ -312,7 +310,7 @@ impl<'a> Usb<'a> {
         let mut control = pin!(device.run());
         let bus = poll_fn(|cx| {
             let check = || {
-                if removed.swap(false, Ordering::Relaxed) {
+                if power.take_removal() {
                     events.sample_vbus(false);
                 }
             };

@@ -11,7 +11,7 @@ fn writes(io: &Io, capacity: usize) {
     io.limit_in(0x83, capacity);
 }
 
-fn block_old_session(io: &Io, halves: &[Half; 2], poll: &mut dyn FnMut(), late: usize) {
+fn block_writes(io: &Io, halves: &[Half; 2], poll: &mut dyn FnMut(), late: usize) {
     writes(io, 0);
     io.send(1, b"hardware.version\n");
     staggered_keys(halves, poll, &[P], &[CTRL], late);
@@ -40,11 +40,11 @@ fn defer_outage(io: &Io) {
 }
 
 #[test]
-fn delayed_removal_after_configuration_drops_fresh_writes() {
+fn delayed_removal_across_reset_and_configuration_preserves_fresh_writes() {
     for late in [0, 1] {
         for after_config in [false, true] {
             staggered_session(|io, events, bridge, halves, poll| {
-                block_old_session(io, halves, poll, late);
+                block_writes(io, halves, poll, late);
                 defer_outage(io);
                 io.event(Event::Reset);
                 poll();
@@ -68,13 +68,6 @@ fn delayed_removal_after_configuration_drops_fresh_writes() {
                 }
                 writes(io, 16);
                 poll();
-                if after_config {
-                    assert!(!events.online());
-                    assert_eq!(events.leds(), 0);
-                    assert_eq!(io.recv(0x82), None);
-                    assert_eq!(io.recv(0x83), None);
-                    return;
-                }
                 assert!(events.online());
                 assert_eq!(events.leds(), 3);
                 assert_eq!(
@@ -91,17 +84,69 @@ fn delayed_removal_after_configuration_drops_fresh_writes() {
 }
 
 #[test]
-fn pending_removal_before_interrupt_can_release_stale_writes() {
+fn pending_removal_prevents_stale_writes_before_interrupt_delivery() {
     staggered_session(|io, events, _, halves, poll| {
-        block_old_session(io, halves, poll, 0);
+        block_writes(io, halves, poll, 0);
         defer_outage(io);
         writes(io, 16);
         staggered_keys(halves, poll, &[UP], &[UP], 1);
-        assert!(events.online());
-        assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
-        assert!(io.recv(0x83).is_some());
+        assert!(!events.online());
+        assert_eq!(io.recv(0x82), None);
+        assert_eq!(io.recv(0x83), None);
         io.deliver_power();
         poll();
         assert!(!events.online());
     });
+}
+
+#[test]
+fn new_outage_on_configuration_ack_prevents_initial_reports() {
+    for late in [0, 1] {
+        staggered_session(|io, events, _, halves, poll| {
+            block_writes(io, halves, poll, late);
+            defer_outage(io);
+            io.event(Event::Reset);
+            io.setup([0, 5, 1, 0, 0, 0, 0, 0], &[]);
+            poll();
+            assert_eq!(io.control(), Some(Ok(vec![])));
+            io.on_next_accept(defer_outage);
+            io.setup([0, 9, 1, 0, 0, 0, 0, 0], &[]);
+            poll();
+            assert_eq!(io.control(), Some(Ok(vec![])));
+            assert!(!events.online());
+            staggered_keys(halves, poll, &[UP], &[UP], 1 - late);
+            assert_eq!(io.recv(0x82), None);
+            assert_eq!(io.recv(0x83), None);
+            io.deliver_power();
+            io.event(Event::Reset);
+            address_and_configure(io, poll);
+            assert!(events.online());
+        });
+    }
+}
+
+#[test]
+fn first_interrupt_after_configuration_still_cancels_writes_for_new_outage() {
+    for late in [0, 1] {
+        staggered_session(|io, events, bridge, halves, poll| {
+            block_writes(io, halves, poll, late);
+            defer_outage(io);
+            io.event(Event::Reset);
+            address_and_configure(io, poll);
+            assert!(events.online());
+            bridge.tick(1, [true; 2]);
+            block_writes(io, halves, poll, 1 - late);
+            defer_outage(io);
+            io.deliver_power();
+            writes(io, 16);
+            poll();
+            assert!(!events.online());
+            assert_eq!(io.recv(0x82), None);
+            assert_eq!(io.recv(0x83), None);
+            io.event(Event::Reset);
+            address_and_configure(io, poll);
+            assert!(events.online());
+            assert_eq!(io.recv(0x82), None);
+        });
+    }
 }

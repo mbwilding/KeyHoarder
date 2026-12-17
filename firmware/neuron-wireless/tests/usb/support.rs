@@ -7,6 +7,7 @@ use std::{
     collections::{HashMap, VecDeque},
     future::poll_fn,
     rc::Rc,
+    sync::atomic::{AtomicBool, Ordering},
     task::Poll,
 };
 
@@ -26,6 +27,7 @@ struct Channel {
 #[derive(Default)]
 struct State {
     vbus: bool,
+    pulse_on_poll: bool,
     power_available: bool,
     control_packets: Option<usize>,
     requests: VecDeque<Request>,
@@ -36,9 +38,24 @@ struct State {
 
 // Tests poll the device explicitly after each host action.
 #[derive(Clone, Default)]
-pub struct Io(Rc<RefCell<State>>);
+pub struct Io(Rc<RefCell<State>>, Rc<AtomicBool>);
 
 impl Io {
+    pub fn removed(&self) -> &AtomicBool {
+        &self.1
+    }
+
+    pub fn pulse(&self) {
+        assert!(self.vbus());
+        self.set_vbus(false);
+        self.1.store(true, Ordering::Relaxed);
+        self.set_vbus(true);
+    }
+
+    pub fn pulse_on_poll(&self) {
+        self.0.borrow_mut().pulse_on_poll = true;
+    }
+
     pub fn set_vbus(&self, present: bool) {
         self.0.borrow_mut().vbus = present;
     }
@@ -198,6 +215,9 @@ impl Bus for Io {
 
     async fn poll(&mut self) -> Event {
         let event = poll_fn(|_| {
+            if std::mem::take(&mut self.0.borrow_mut().pulse_on_poll) {
+                self.pulse();
+            }
             let mut state = self.0.borrow_mut();
             if let Some(Request::Event(event)) = state.requests.front() {
                 let event = *event;

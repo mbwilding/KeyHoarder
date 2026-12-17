@@ -4,7 +4,12 @@
 mod cdc;
 pub mod wired;
 
-use core::cell::{Cell, RefCell};
+use core::{
+    cell::{Cell, RefCell},
+    future::poll_fn,
+    pin::pin,
+    sync::atomic::{AtomicBool, Ordering},
+};
 use defy_core::{
     Matrix,
     hid::{OutputReport, SystemControl, mouse_report, raw_report},
@@ -158,7 +163,7 @@ impl Events {
         }
     }
 
-    fn set_configured(&self, configured: bool) {
+    pub fn set_configured(&self, configured: bool) {
         self.configured.set(configured);
         self.suspended.set(false);
         self.leds.set(0);
@@ -167,9 +172,17 @@ impl Events {
     }
 }
 
-impl Handler for &Events {
+struct Session<'a> {
+    events: &'a Events,
+    removed: &'a AtomicBool,
+}
+
+impl Handler for Session<'_> {
     fn configured(&mut self, configured: bool) {
-        self.set_configured(configured);
+        if configured {
+            self.removed.store(false, Ordering::Relaxed);
+        }
+        self.events.set_configured(configured);
     }
 
     fn reset(&mut self) {
@@ -183,8 +196,8 @@ impl Handler for &Events {
     }
 
     fn suspended(&mut self, suspended: bool) {
-        self.suspended.set(suspended);
-        self.transition();
+        self.events.suspended.set(suspended);
+        self.events.transition();
     }
 }
 
@@ -216,20 +229,20 @@ pub struct Usb<'a> {
     descriptors: [u8; 128],
     bos: [u8; 64],
     buf: [u8; 128],
-    bus: &'a Events,
+    bus: Session<'a>,
     control: cdc::Control,
     handler: Outputs<'a>,
     state: hid::State<'a>,
 }
 
 impl<'a> Usb<'a> {
-    pub fn new(id: [u32; 2], events: &'a Events) -> Self {
+    pub fn new(id: [u32; 2], events: &'a Events, removed: &'a AtomicBool) -> Self {
         Self {
             serial: serial(id),
             descriptors: [0; 128],
             bos: [0; 64],
             buf: [0; 128],
-            bus: events,
+            bus: Session { events, removed },
             control: cdc::Control::default(),
             handler: Outputs(events),
             state: hid::State::new(),
@@ -237,7 +250,7 @@ impl<'a> Usb<'a> {
     }
 
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
-        let events = self.bus;
+        let Session { events, removed } = self.bus;
         let mut config = Config::new(0x35ef, 0x0012);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = 0x0100;
@@ -295,6 +308,18 @@ impl<'a> Usb<'a> {
                 select(events.changed.wait(), join(cdc.run(), send)).await;
             }
         };
-        join(device.run(), transport).await;
+        let mut control = pin!(device.run());
+        let bus = poll_fn(|cx| {
+            let check = || {
+                if removed.swap(false, Ordering::Relaxed) {
+                    events.sample_vbus(false);
+                }
+            };
+            check();
+            let result = control.as_mut().poll(cx);
+            check();
+            result
+        });
+        join(bus, transport).await;
     }
 }

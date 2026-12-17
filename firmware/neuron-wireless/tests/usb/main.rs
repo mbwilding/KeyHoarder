@@ -41,7 +41,7 @@ fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
-    let mut device = Usb::new([0x89abcdef, 0x1234567], &events);
+    let mut device = Usb::new([0x89abcdef, 0x1234567], &events, io.removed());
     let mut usb = pin!(device.run(driver));
     let mut poll = || drain(usb.as_mut());
     configure(&io, &mut poll);
@@ -210,7 +210,7 @@ fn cdc_flood_and_hid_make_progress_one_reply_per_turn() {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
-    let mut device = Usb::new([0; 2], &events);
+    let mut device = Usb::new([0; 2], &events, io.removed());
     let mut usb = pin!(device.run(driver));
     configure(&io, &mut || drain(usb.as_mut()));
 

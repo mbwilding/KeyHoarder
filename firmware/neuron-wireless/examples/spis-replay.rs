@@ -14,7 +14,6 @@ use core::{
 use defy_core::wired::Port;
 use defy_protocol::{HAS_KEYS, Packet, SLOT_SIZE, spi::MAX_TRANSFER};
 use embassy_nrf as _;
-use embassy_usb::Handler;
 use neuron_wireless::{
     Events,
     wired::{Bridge, Socket},
@@ -102,7 +101,7 @@ fn frame(device: u8, command: u8, payload: &[u8], count: usize) -> [u8; MAX_TRAN
 
 fn replay(command: u8, payload: &[u8], count: usize) {
     let events = Events::new();
-    (&events).configured(true);
+    events.set_configured(true);
     let bridge = Bridge::new(&events);
     connect(&bridge);
     measure(&bridge, command, payload, count);

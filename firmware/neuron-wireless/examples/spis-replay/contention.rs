@@ -61,11 +61,12 @@ fn scenario(
     descriptors: usize,
 ) {
     let events = Events::new();
-    (&events).configured(true);
+    events.set_configured(true);
     let bridge = Bridge::new(&events);
     super::connect(&bridge);
     let traffic = Traffic::default();
-    let mut usb = Usb::new([0; 2], &events);
+    let removed = core::sync::atomic::AtomicBool::new(false);
+    let mut usb = Usb::new([0; 2], &events, &removed);
     let mut transport = pin!(usb.run(DriverMock {
         traffic: &traffic,
         next_in: 0

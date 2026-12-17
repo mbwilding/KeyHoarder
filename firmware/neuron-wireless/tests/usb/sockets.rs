@@ -314,7 +314,7 @@ fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
-    let mut device = Usb::new([0; 2], &events);
+    let mut device = Usb::new([0; 2], &events, io.removed());
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let ms = Cell::new(0);
@@ -425,7 +425,7 @@ fn staggered_session(
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
-    let mut device = Usb::new([0; 2], &events);
+    let mut device = Usb::new([0; 2], &events, io.removed());
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let mut task = pin!(join(
@@ -870,5 +870,109 @@ fn sampled_power_loss_invalidates_transport_while_control_is_pending() {
                 verify_reconnected(io, events, bridge, halves, poll);
             });
         }
+    }
+}
+
+#[test]
+fn latched_removal_drops_stale_keys_before_replacement_setup() {
+    for interrupted in Interrupted::CASES {
+        staggered_session(|io, events, bridge, halves, poll| {
+            io.limit_in(0x83, 0);
+            io.send(1, b"hardware.");
+            interrupted.pause(io, poll);
+            let up = &[0; 5];
+            let p = &[0, 4, 0, 0, 0];
+            let ctrl = &[0, 0, 0, 0, 1];
+            staggered_keys(halves, poll, &[p, up], &[ctrl], 0);
+            events.sample_vbus(io.vbus());
+            io.pulse();
+            io.pulse();
+            io.limit_in(0x83, 16);
+            io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
+            staggered_keys(halves, poll, &[up], &[ctrl], 1);
+            assert_eq!(io.control(), Some(Err(())));
+            assert_eq!(io.control(), None);
+            assert_eq!(events.leds(), 0);
+            assert!(!events.online());
+            assert_eq!(io.recv(0x83), None);
+            events.sample_vbus(io.vbus());
+            assert!(!events.online());
+            super::address_and_configure(io, poll);
+            verify_reconnected(io, events, bridge, halves, poll);
+        });
+    }
+}
+
+#[test]
+fn removal_during_bus_poll_precedes_blocked_hid_and_cdc_writes() {
+    staggered_session(|io, events, bridge, halves, poll| {
+        io.limit_in(0x83, 0);
+        io.limit_in(0x82, 0);
+        io.send(1, b"hardware.version\n");
+        staggered_keys(
+            halves,
+            poll,
+            &[&[0, 4, 0, 0, 0], &[0; 5]],
+            &[&[0, 0, 0, 0, 1]],
+            0,
+        );
+        io.limit_in(0x83, 16);
+        io.limit_in(0x82, 16);
+        io.pulse_on_poll();
+        poll();
+        assert!(!events.online());
+        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x82), None);
+        io.event(super::Event::Reset);
+        super::address_and_configure(io, poll);
+        verify_reconnected(io, events, bridge, halves, poll);
+    });
+}
+
+#[test]
+fn immediate_configuration_supersedes_only_earlier_removals() {
+    staggered_session(|io, events, bridge, halves, poll| {
+        let ctrl = &[0, 0, 0, 0, 1];
+        let up = &[0; 5];
+        for late in [0, 1] {
+            io.limit_in(0x83, 0);
+            staggered_keys(halves, poll, &[up], &[ctrl], late);
+            io.pulse_on_poll();
+            io.event(super::Event::Reset);
+            super::address_and_configure(io, poll);
+            events.sample_vbus(io.vbus());
+            poll();
+            verify_reconnected(io, events, bridge, halves, poll);
+            io.pulse();
+            poll();
+            assert!(!events.online());
+            super::address_and_configure(io, poll);
+        }
+    });
+}
+
+#[test]
+fn brief_outage_invalidates_session_even_when_ep0_stays_pending() {
+    for interrupted in Interrupted::CASES {
+        staggered_session(|io, events, bridge, halves, poll| {
+            io.send(1, b"hardware.");
+            interrupted.pause(io, poll);
+            events.sample_vbus(io.vbus());
+            io.pulse();
+            let ctrl = &[0, 0, 0, 0, 1];
+            let up = &[0; 5];
+            for late in [0, 1] {
+                staggered_keys(halves, poll, &[&[0, 4, 0, 0, 0], up], &[ctrl], late);
+                assert!(io.control_paused());
+                assert!(io.power_available());
+                assert!(!events.online());
+                assert_eq!(io.recv(0x83), None);
+            }
+            events.sample_vbus(io.vbus());
+            assert!(!events.online());
+            io.event(super::Event::Reset);
+            super::address_and_configure(io, poll);
+            verify_reconnected(io, events, bridge, halves, poll);
+        });
     }
 }

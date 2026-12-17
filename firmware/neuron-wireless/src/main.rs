@@ -1,6 +1,7 @@
 #![no_std]
 #![no_main]
 
+mod power;
 mod spis;
 
 use core::panic::PanicInfo;
@@ -11,15 +12,14 @@ use embassy_nrf::{
     config::{Config, Debug, HfclkSource},
     gpio::{Input, Pull},
     interrupt::{self, InterruptExt, Priority},
-    pac, peripherals,
-    usb::{self, vbus_detect},
+    pac, peripherals, usb,
 };
 use embassy_time::{Instant, Timer};
 use neuron_wireless::{Events, Usb, wired::Bridge};
 
 bind_interrupts!(struct Irqs {
     USBD => usb::InterruptHandler<peripherals::USBD>;
-    CLOCK_POWER => vbus_detect::InterruptHandler;
+    CLOCK_POWER => power::InterruptHandler;
 });
 
 #[embassy_executor::main]
@@ -31,12 +31,11 @@ async fn main(_spawner: Spawner) {
     let p = embassy_nrf::init(config);
 
     interrupt::USBD.set_priority(Priority::P2);
-    interrupt::CLOCK_POWER.set_priority(Priority::P6);
-    let vbus = vbus_detect::HardwareVbusDetect::new(Irqs);
+    let vbus = power::init(Irqs);
     let driver = usb::Driver::new(p.USBD, Irqs, vbus);
     let device_id = [pac::FICR.deviceid(0).read(), pac::FICR.deviceid(1).read()];
     let events = Events::new();
-    let mut usb = Usb::new(device_id, &events);
+    let mut usb = Usb::new(device_id, &events, &power::REMOVED);
     let bridge = Bridge::new(&events);
     let reset_one = Input::new(p.P0_28, Pull::None);
     let reset_two = Input::new(p.P0_29, Pull::None);

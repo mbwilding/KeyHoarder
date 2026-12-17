@@ -150,15 +150,26 @@ impl Events {
         }
         self.changed.signal(());
     }
-}
 
-impl Handler for &Events {
-    fn configured(&mut self, configured: bool) {
+    pub fn sample_vbus(&self, present: bool) {
+        // A pending EP0 packet can prevent Embassy from polling the bus.
+        if !present && self.configured.get() {
+            self.set_configured(false);
+        }
+    }
+
+    fn set_configured(&self, configured: bool) {
         self.configured.set(configured);
         self.suspended.set(false);
         self.leds.set(0);
         self.raw.set(None);
         self.transition();
+    }
+}
+
+impl Handler for &Events {
+    fn configured(&mut self, configured: bool) {
+        self.set_configured(configured);
     }
 
     fn reset(&mut self) {

@@ -43,6 +43,10 @@ impl Io {
         self.0.borrow_mut().vbus = present;
     }
 
+    pub fn vbus(&self) -> bool {
+        self.0.borrow().vbus
+    }
+
     pub fn power_available(&self) -> bool {
         self.0.borrow().power_available
     }

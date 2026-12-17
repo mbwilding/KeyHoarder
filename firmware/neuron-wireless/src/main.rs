@@ -45,6 +45,7 @@ async fn main(_spawner: Spawner) {
     let now_ms = || Instant::now().as_millis() as u32;
     let housekeeping = async {
         loop {
+            events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
             bridge.tick(now_ms(), [reset_one.is_high(), reset_two.is_high()]);
             Timer::after_millis(1).await;
         }

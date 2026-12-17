@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod cdc;
+pub mod vbus;
 pub mod wired;
 
 use core::{

@@ -3,6 +3,8 @@
 
 #[path = "spis-replay/contention.rs"]
 mod contention;
+#[path = "spis-replay/power.rs"]
+mod power;
 use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
@@ -166,6 +168,7 @@ fn main() -> ! {
     replay(42, &[0xaa; 28], 4);
     replay(HAS_KEYS, &[0xff; 5], 4);
     contention::run();
+    power::run();
     success();
     cortex_m::peripheral::SCB::sys_reset()
 }

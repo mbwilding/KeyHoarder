@@ -6,10 +6,36 @@ use defy_core::hid::SystemControl;
 use embassy_usb::driver::Event;
 use neuron_wireless::{Events, Usb};
 use std::{
-    pin::pin,
-    task::{Context, Waker},
+    pin::{Pin, pin},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Wake, Waker},
 };
 use support::{Io, MockDriver};
+
+#[derive(Default)]
+struct Ready(AtomicBool);
+
+impl Wake for Ready {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+fn drain(mut task: Pin<&mut impl Future>) {
+    let ready = Arc::new(Ready::default());
+    let waker = Waker::from(ready.clone());
+    let mut cx = Context::from_waker(&waker);
+    for _ in 0..128 {
+        assert!(task.as_mut().poll(&mut cx).is_pending());
+        if !ready.0.swap(false, Ordering::Relaxed) {
+            return;
+        }
+    }
+    panic!("executor did not quiesce");
+}
 
 fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
     let driver = MockDriver::default();
@@ -17,10 +43,7 @@ fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
     let events = Events::new();
     let mut device = Usb::new([0x89abcdef, 0x1234567], &events);
     let mut usb = pin!(device.run(driver));
-    let mut poll = || {
-        let mut cx = Context::from_waker(Waker::noop());
-        assert!(usb.as_mut().poll(&mut cx).is_pending());
-    };
+    let mut poll = || drain(usb.as_mut());
     configure(&io, &mut poll);
     test(&io, &events, &mut poll);
 }
@@ -174,4 +197,34 @@ fn saturated_queue_releases_before_resending_held_volume() {
         assert_eq!(io.recv(0x83).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(io.recv(0x83), None);
     });
+}
+
+#[test]
+fn cdc_flood_and_hid_make_progress_one_reply_per_turn() {
+    let driver = MockDriver::default();
+    let io = driver.io();
+    let events = Events::new();
+    let mut device = Usb::new([0; 2], &events);
+    let mut usb = pin!(device.run(driver));
+    configure(&io, &mut || drain(usb.as_mut()));
+
+    io.send(1, &[b'\n'; 64]);
+    for n in 1..=4 {
+        assert!(events.mouse(0, n, 0, 0, 0));
+    }
+    let ready = Arc::new(Ready::default());
+    let waker = Waker::from(ready.clone());
+    let mut cx = Context::from_waker(&waker);
+    for n in 1..=64 {
+        assert!(usb.as_mut().poll(&mut cx).is_pending());
+        if n < 64 {
+            assert!(ready.0.swap(false, Ordering::Relaxed));
+        }
+        assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+        assert_eq!(io.recv(0x82), None);
+        if n <= 4 {
+            assert_eq!(io.recv(0x83).unwrap(), [2, 0, n, 0, 0, 0]);
+        }
+        assert_eq!(io.recv(0x83), None);
+    }
 }

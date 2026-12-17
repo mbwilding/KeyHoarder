@@ -17,7 +17,7 @@ fn response(bridge: &Bridge, port: Port) -> Vec<u8> {
     tx[..len].to_vec()
 }
 
-fn send(bridge: &Bridge, port: Port, ms: u32, command: u8, payloads: &[&[u8]]) {
+pub(super) fn frame(port: Port, command: u8, payloads: &[&[u8]]) -> Vec<u8> {
     let mut frame = vec![(2 + SLOT_SIZE * payloads.len()) as u8, 3];
     for (i, payload) in payloads.iter().enumerate() {
         let packet = Packet {
@@ -28,6 +28,11 @@ fn send(bridge: &Bridge, port: Port, ms: u32, command: u8, payloads: &[&[u8]]) {
         };
         frame.extend(packet.to_spi_slot().unwrap());
     }
+    frame
+}
+
+fn send(bridge: &Bridge, port: Port, ms: u32, command: u8, payloads: &[&[u8]]) {
+    let frame = frame(port, command, payloads);
     bridge.transfer(port, ms, &[2, 1]).unwrap();
     assert_eq!(response(bridge, port), [2, 0x80]);
     bridge.transfer(port, ms, &frame).unwrap();

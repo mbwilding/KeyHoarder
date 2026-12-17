@@ -10,7 +10,11 @@ use defy_core::{
     hid::{OutputReport, SystemControl, mouse_report, raw_report},
     keyboard::{Keyboard, Output},
 };
-use embassy_futures::{join::join, select::select};
+use embassy_futures::{
+    join::join,
+    select::{Either, select},
+    yield_now,
+};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::Signal};
 use embassy_usb::{
     Builder, Config, Handler, UsbVersion, class::hid, control::OutResponse, driver::Driver,
@@ -40,6 +44,7 @@ pub struct Events {
     configured: Cell<bool>,
     suspended: Cell<bool>,
     changed: Signal<NoopRawMutex, ()>,
+    invalidate_hid: Signal<NoopRawMutex, ()>,
     keyboard: RefCell<Keyboard>,
     scanned: Cell<Option<[u16; defy_protocol::ROWS]>>,
     reports: Channel<NoopRawMutex, Report, 16>,
@@ -53,6 +58,7 @@ impl Default for Events {
             configured: Cell::new(false),
             suspended: Cell::new(false),
             changed: Signal::new(),
+            invalidate_hid: Signal::new(),
             keyboard: RefCell::default(),
             scanned: Cell::new(None),
             reports: Channel::new(),
@@ -88,6 +94,7 @@ impl Events {
     }
 
     fn release(&self) {
+        self.invalidate_hid.signal(());
         self.scanned.set(None);
         self.reports.clear();
         self.keyboard.borrow_mut().reconnect(|out| self.output(out));
@@ -261,9 +268,14 @@ impl<'a> Usb<'a> {
                 let send = async {
                     loop {
                         let report = events.reports.receive().await;
-                        if writer.write(report.bytes()).await.is_err() {
+                        events.invalidate_hid.reset();
+                        let sent =
+                            select(events.invalidate_hid.wait(), writer.write(report.bytes()))
+                                .await;
+                        if matches!(sent, Either::Second(Err(_))) {
                             break;
                         }
+                        yield_now().await;
                     }
                 };
                 select(events.changed.wait(), join(cdc.run(), send)).await;

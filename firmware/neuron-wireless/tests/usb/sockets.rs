@@ -1,4 +1,6 @@
+use super::typing;
 use defy_core::wired::Port;
+use defy_protocol::{HAS_KEYS, Side};
 use neuron_wireless::wired::{Bridge, Socket};
 use std::{
     cell::{Cell, RefCell},
@@ -12,12 +14,18 @@ struct Half {
     armed: RefCell<Vec<u8>>,
     request: Cell<Option<Vec<u8>>>,
     follow_up: Cell<Option<Vec<u8>>>,
+    delay: Cell<u8>,
 }
 
 impl Socket for &Half {
     async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
         assert!(self.armed.replace(tx.to_vec()).is_empty());
-        poll_fn(|_| {
+        poll_fn(|cx| {
+            if let Some(remaining) = self.delay.get().checked_sub(1) {
+                self.delay.set(remaining);
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
             let Some(data) = self.request.take() else {
                 return Poll::Pending;
             };
@@ -261,8 +269,8 @@ fn coincident_batches_preserve_both_hands_and_service_the_next_poll_between_slot
     super::session(|io, events, usb| {
         let bridge = Bridge::new(events);
         bridge.tick(0, [true; 2]);
-        super::typing::connect(&bridge, Port::One, 0);
-        super::typing::connect(&bridge, Port::Two, 0);
+        typing::connect(&bridge, Port::One, 0);
+        typing::connect(&bridge, Port::Two, 0);
         let halves = [Half::default(), Half::default()];
         let mut sockets = pin!(bridge.run(&halves[0], &halves[1], || 1));
         let mut poll = || {
@@ -278,24 +286,12 @@ fn coincident_batches_preserve_both_hands_and_service_the_next_poll_between_slot
             half.request.set(Some(vec![2, 1]));
         }
         poll();
-        for (half, device, down) in [
-            (&halves[0], 2, [0, 4, 0, 0, 0]),
-            (&halves[1], 1, [0, 0, 0, 0, 1]),
+        for (half, port, down) in [
+            (&halves[0], Port::One, [0, 4, 0, 0, 0]),
+            (&halves[1], Port::Two, [0, 0, 0, 0, 1]),
         ] {
-            let mut batch = vec![130, 3];
-            for (i, payload) in [down, [0; 5], down, [0; 5]].iter().enumerate() {
-                batch.extend(
-                    defy_protocol::Packet {
-                        command: 10,
-                        device,
-                        more: i != 3,
-                        payload,
-                    }
-                    .to_spi_slot()
-                    .unwrap(),
-                );
-            }
-            half.request.set(Some(batch));
+            let taps: [&[u8]; 4] = [&down, &[0; 5], &down, &[0; 5]];
+            half.request.set(Some(typing::frame(port, HAS_KEYS, &taps)));
             half.follow_up.set(Some(POLL.to_vec()));
         }
         poll();
@@ -304,6 +300,85 @@ fn coincident_batches_preserve_both_hands_and_service_the_next_poll_between_slot
             assert!(half.follow_up.take().is_none());
             assert!(matches!(half.armed.borrow()[1], 0x82 | 0x85));
         }
-        super::typing::reports(io, usb, &[(0, 8), (1, 8), (1, 0), (0, 0)].repeat(2));
+        typing::reports(io, usb, &[(0, 8), (1, 8), (1, 0), (0, 0)].repeat(2));
     });
+}
+
+#[test]
+fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
+    use super::{Events, MockDriver, Usb};
+    use embassy_futures::join::join;
+
+    let driver = MockDriver::default();
+    let io = driver.io();
+    let events = Events::new();
+    let mut device = Usb::new([0; 2], &events);
+    let bridge = Bridge::new(&events);
+    let halves = [Half::default(), Half::default()];
+    let ms = Cell::new(0);
+    let mut task = pin!(join(
+        bridge.run(&halves[0], &halves[1], || ms.get()),
+        device.run(driver)
+    ));
+    let mut poll = || super::drain(task.as_mut());
+    super::configure(&io, &mut poll);
+    bridge.tick(0, [true; 2]);
+    typing::connect(&bridge, Port::One, 0);
+    typing::connect(&bridge, Port::Two, 0);
+
+    io.limit_in(0x83, 0);
+    let mut step = |query: &[u8]| {
+        ms.set(ms.get() + 1);
+        io.send(1, query);
+        poll();
+        assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+        assert_eq!(io.recv(0x82), None);
+        assert_eq!(io.recv(0x83), None);
+        for half in &halves {
+            assert!(half.request.take().is_none());
+            assert_eq!(*half.armed.borrow(), [2, 0x80]);
+        }
+    };
+
+    for round in 0..=6 {
+        for half in &halves {
+            half.request.set(Some(vec![2, 1]));
+        }
+        step(b"hardware.version\nhardware.");
+        for (i, port, down) in [
+            (0, Port::One, [0, 4, 0, 0, 0]),
+            (1, Port::Two, [0, 0, 0, 0, 1]),
+        ] {
+            let taps: [&[u8]; 4] = [&down, &[0; 5], &down, &[0; 5]];
+            let count = if round == 6 { 1 } else { 4 };
+            halves[i]
+                .request
+                .set(Some(typing::frame(port, HAS_KEYS, &taps[..count])));
+        }
+        halves[1 - round % 2].delay.set(1 + (round % 3) as u8);
+        step(b"version\n");
+    }
+    io.limit_in(0x83, 1);
+    let mut keys = Vec::new();
+    // One pending write, sixteen queued reports and a final empty poll.
+    for _ in 0..18 {
+        poll();
+        let Some(packet) = io.recv(0x83) else { break };
+        assert_eq!(io.recv(0x83), None);
+        if packet[0] == 1 {
+            keys.push((packet[1], packet[4]));
+        }
+    }
+    assert_eq!(keys.first(), Some(&(0, 0)));
+    assert_eq!(keys.last(), Some(&(1, 8)));
+
+    halves[0].request.set(Some(POLL.to_vec()));
+    ms.set(ms.get() + 500);
+    poll();
+    bridge.tick(ms.get() + 500, [true, false]);
+    assert_eq!(bridge.connected(Port::Two), None);
+    assert_eq!(bridge.connected(Port::One), Some(Side::Right));
+    typing::reports(&io, &mut poll, &[(0, 8)]);
+    bridge.tick(ms.get() + 1000, [false; 2]);
+    typing::reports(&io, &mut poll, &[(0, 0)]);
 }

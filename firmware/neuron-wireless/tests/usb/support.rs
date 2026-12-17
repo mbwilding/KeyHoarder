@@ -19,6 +19,7 @@ enum Request {
 struct Channel {
     enabled: bool,
     stalled: bool,
+    in_capacity: Option<usize>,
     packets: VecDeque<Vec<u8>>,
 }
 
@@ -70,6 +71,16 @@ impl Io {
             .unwrap()
             .packets
             .pop_front()
+    }
+
+    pub fn limit_in(&self, addr: u8, capacity: usize) {
+        assert!(EndpointAddress::from(addr).is_in());
+        self.0
+            .borrow_mut()
+            .channels
+            .get_mut(&addr)
+            .unwrap()
+            .in_capacity = Some(capacity);
     }
 }
 
@@ -303,7 +314,11 @@ impl MockEndpoint {
             let channel = state.channels.get_mut(&u8::from(self.info.addr)).unwrap();
             if !channel.enabled {
                 Poll::Ready(Err(EndpointError::Disabled))
-            } else if channel.stalled {
+            } else if channel.stalled
+                || channel
+                    .in_capacity
+                    .is_some_and(|n| channel.packets.len() >= n)
+            {
                 Poll::Pending
             } else {
                 f(&mut channel.packets)

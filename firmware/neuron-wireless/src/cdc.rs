@@ -1,4 +1,5 @@
 use defy_core::focus::Focus;
+use embassy_futures::yield_now;
 use embassy_usb::{
     Builder, Handler,
     control::{InResponse, OutResponse, Recipient, Request, RequestType},
@@ -112,11 +113,15 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
             let n = self.rx.read(&mut buf).await?;
-            for &byte in &buf[..n] {
+            for (i, &byte) in buf[..n].iter().enumerate() {
                 if let Some(reply) = focus.push(byte) {
                     self.tx.write_transfer(reply, true).await?;
+                    if i + 1 < n {
+                        yield_now().await;
+                    }
                 }
             }
+            yield_now().await;
         }
     }
 }

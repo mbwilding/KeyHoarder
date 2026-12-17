@@ -26,4 +26,5 @@ impl Matrix {
     }
 }
 
+pub mod controller;
 pub mod wired;

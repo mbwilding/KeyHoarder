@@ -1,0 +1,143 @@
+use defy_core::{controller::Controller, wired::Port};
+use defy_protocol::{Error, Packet, SLOT_SIZE, Side};
+
+const POLL: &[u8] = &[0, 0];
+const SEND: &[u8] = &[2, 1];
+const READ: &[u8] = &[2, 2];
+const PROBE: &[u8] = &[1, 5, 0, 0xd6];
+const ACK: &[u8] = &[2, 5, 0x80, 0x5a];
+const CONFIG: &[u8] = &[51, 5, 0x81, 0xde, 0];
+const STATUS: &[u8] = &[52, 5, 4, 0x18, 1, 0, 1, 0];
+
+fn data(prefix: &[u8]) -> [u8; 34] {
+    let mut frame = [0; 34];
+    frame[..2].copy_from_slice(&[34, 3]);
+    frame[2..2 + prefix.len()].copy_from_slice(prefix);
+    frame
+}
+
+fn send(c: &mut Controller, p: Port, t: u32, prefix: &[u8]) {
+    c.transfer(p, t, SEND).unwrap();
+    assert_eq!(c.response(p), [2, 0x80]);
+    c.transfer(p, t, &data(prefix)).unwrap();
+    assert_eq!(c.response(p), [2, 0x80]);
+}
+
+fn read(c: &mut Controller, p: Port, t: u32, expected: &[u8]) {
+    c.transfer(p, t, POLL).unwrap();
+    assert_eq!(c.response(p), [2, 0x85]);
+    c.transfer(p, t, READ).unwrap();
+    assert_eq!(c.response(p), data(expected));
+    c.transfer(p, t, &[0; 34]).unwrap();
+}
+
+fn connect(c: &mut Controller, p: Port, t: u32, side: Side) {
+    let (alive, connected) = match side {
+        Side::Left => ([1, 1, 0, 0x7d], [2, 1, 0, 0x47]),
+        Side::Right => ([1, 2, 0, 0xc0], [2, 2, 0, 0xfa]),
+    };
+    send(c, p, t, &alive);
+    read(c, p, t, PROBE);
+    send(c, p, t, &connected);
+    for reply in [ACK, CONFIG, STATUS] {
+        read(c, p, t, reply);
+    }
+    assert_eq!(c.connected(p), Some(side));
+}
+
+fn setup() -> Controller {
+    let mut c = Controller::default();
+    c.set_host_connected(true);
+    c.set_both_wired(true);
+    c
+}
+
+fn keys(device: u8, row: u8) -> [u8; SLOT_SIZE] {
+    Packet {
+        command: 10,
+        device,
+        more: false,
+        payload: &[row, 0, 0, 0, 0],
+    }
+    .to_spi_slot()
+    .unwrap()
+}
+
+#[test]
+fn stock_handshake_and_chord_on_either_socket() {
+    for (left, right) in [(Port::One, Port::Two), (Port::Two, Port::One)] {
+        let mut c = setup();
+        connect(&mut c, left, 0, Side::Left);
+        connect(&mut c, right, 1, Side::Right);
+        read(&mut c, left, 2, CONFIG);
+        read(&mut c, left, 2, STATUS);
+        send(&mut c, left, 5, &keys(1, 1));
+        send(&mut c, right, 6, &keys(2, 1));
+        assert_eq!(c.matrix().rows()[0], 0x8001);
+        c.transfer(right, 800, POLL).unwrap();
+        c.tick(1005);
+        assert_eq!(c.matrix().rows()[0], 0x8000);
+        assert_eq!(c.connected(left), None);
+        connect(&mut c, left, 1006, Side::Left);
+        send(&mut c, left, 1007, &keys(1, 2));
+        assert_eq!(c.matrix().rows()[0], 0x8002);
+    }
+}
+
+#[test]
+fn corrupt_slot_does_not_hide_valid_neighbour() {
+    let mut c = setup();
+    let port = Port::One;
+    connect(&mut c, port, 0, Side::Left);
+    let mut frame = vec![66, 3];
+    frame.extend(keys(1, 1));
+    frame[5] ^= 1;
+    frame.extend(keys(1, 2));
+    c.transfer(port, 2, SEND).unwrap();
+    assert_eq!(c.transfer(port, 2, &frame), Err(Error::InvalidCrc));
+    assert_eq!(c.matrix().rows()[0], 2);
+    c.transfer(port, 3, SEND).unwrap();
+    c.transfer(port, 3, &frame[..34]).unwrap();
+    assert_eq!(c.response(port), [2, 0x81]);
+    assert_eq!(c.matrix().rows()[0], 2);
+}
+
+#[test]
+fn timeout_cancels_prepared_response_and_partial_input() {
+    let mut c = setup();
+    let port = Port::Two;
+    connect(&mut c, port, 0, Side::Right);
+    c.set_host_connected(false);
+    c.transfer(port, 10, READ).unwrap();
+    assert_eq!(c.response(port)[0], 34);
+    c.tick(1010);
+    assert_eq!(c.response(port), [2, 0x82]);
+    c.set_host_connected(true);
+    connect(&mut c, port, 1011, Side::Left);
+    c.transfer(port, 1012, SEND).unwrap();
+    c.transfer(port, 2012, &data(&keys(1, 1))).unwrap();
+    assert_eq!(c.response(port), [2, 0x81]);
+    assert_eq!(c.matrix().rows(), [0; 5]);
+}
+
+#[test]
+fn polls_do_not_consume_probes_and_late_acks_cancel_retries() {
+    let mut c = setup();
+    let p = Port::One;
+    send(&mut c, p, 0, &[1, 1, 0, 0x7d]);
+    for t in [1, 50, 100] {
+        c.transfer(p, t, POLL).unwrap();
+        assert_eq!(c.response(p), [2, 0x85]);
+    }
+    read(&mut c, p, 101, PROBE);
+    c.transfer(p, 200, POLL).unwrap();
+    assert_eq!(c.response(p), [2, 0x82]);
+    c.transfer(p, 201, POLL).unwrap();
+    assert_eq!(c.response(p), [2, 0x85]);
+    send(&mut c, p, 202, &[2, 1, 0, 0x47]);
+    read(&mut c, p, 203, ACK);
+    send(&mut c, p, 204, &[1, 1, 0, 0x7d]);
+    read(&mut c, p, 205, PROBE);
+    send(&mut c, p, 206, &keys(1, 1));
+    assert_eq!(c.matrix().rows(), [0; 5]);
+}

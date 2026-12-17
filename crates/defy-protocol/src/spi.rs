@@ -73,8 +73,8 @@ impl Link {
         self.pending.is_none()
     }
 
-    pub fn clear_tx(&mut self) {
-        self.pending = None;
+    pub fn replace_tx(&mut self, slot: Option<Slot>) {
+        self.pending = slot;
     }
 
     pub fn queue(&mut self, slot: Slot) -> Result<(), Slot> {

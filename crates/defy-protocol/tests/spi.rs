@@ -44,14 +44,14 @@ fn replies_are_prepared_one_transaction_ahead() {
 }
 
 #[test]
-fn clear_tx_preserves_armed_response_and_unread_input() {
+fn replacing_tx_preserves_armed_response_and_unread_input() {
     let mut link = Link::default();
     link.transfer(SEND);
     link.transfer(&data(&[1]));
     link.queue([2; SLOT_SIZE]).unwrap();
     link.transfer(READ);
     link.queue([3; SLOT_SIZE]).unwrap();
-    link.clear_tx();
+    link.replace_tx(None);
     assert!(link.can_queue());
     assert_eq!(link.response(), data(&[2]));
     assert_eq!(link.pop(), Some([1; SLOT_SIZE]));

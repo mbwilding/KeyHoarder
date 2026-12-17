@@ -1,0 +1,164 @@
+use crate::SLOT_SIZE;
+
+const HEADER: usize = 2;
+const SLOTS: usize = 4;
+pub const MAX_TRANSFER: usize = HEADER + SLOTS * SLOT_SIZE;
+
+const SEND_START: u8 = 0x01;
+const RECV_START: u8 = 0x02;
+const DATA: u8 = 0x03;
+const OK: u8 = 0x80;
+const ERR: u8 = 0x81;
+const READY: u8 = 0x82;
+const OK_BUSY: u8 = 0x83;
+const BUSY: u8 = 0x84;
+const DATA_READY: u8 = 0x85;
+
+type Slot = [u8; SLOT_SIZE];
+
+#[derive(Default)]
+struct Batch {
+    slots: [Slot; SLOTS],
+    next: usize,
+    count: usize,
+}
+
+impl Batch {
+    fn empty(&self) -> bool {
+        self.next == self.count
+    }
+
+    fn load(&mut self, slots: &[Slot]) {
+        self.slots[..slots.len()].copy_from_slice(slots);
+        self.next = 0;
+        self.count = slots.len();
+    }
+}
+
+enum State {
+    Listening,
+    Receiving,
+    Saturated,
+}
+
+pub struct Link {
+    state: State,
+    reply: [u8; HEADER + SLOT_SIZE],
+    pending: Option<Slot>,
+    input: Batch,
+    cache: Batch,
+}
+
+impl Default for Link {
+    fn default() -> Self {
+        let mut link = Self {
+            state: State::Listening,
+            reply: [0; HEADER + SLOT_SIZE],
+            pending: None,
+            input: Batch::default(),
+            cache: Batch::default(),
+        };
+        link.status(READY);
+        link
+    }
+}
+
+impl Link {
+    /// The bytes to arm before the half asserts chip select.
+    pub fn response(&self) -> &[u8] {
+        &self.reply[..usize::from(self.reply[0])]
+    }
+
+    pub fn can_queue(&self) -> bool {
+        self.pending.is_none()
+    }
+
+    pub fn clear_tx(&mut self) {
+        self.pending = None;
+    }
+
+    pub fn queue(&mut self, slot: Slot) -> Result<(), Slot> {
+        if !self.can_queue() {
+            return Err(slot);
+        }
+        self.pending = Some(slot);
+        Ok(())
+    }
+
+    /// Raw slot. Validate with Packet::from_spi_slot before dispatch.
+    pub fn pop(&mut self) -> Option<Slot> {
+        if self.input.empty() {
+            return None;
+        }
+        let slot = self.input.slots[self.input.next];
+        self.input.next += 1;
+        if self.input.empty() {
+            core::mem::swap(&mut self.input, &mut self.cache);
+        }
+        Some(slot)
+    }
+
+    /// Complete one transaction and prepare the reply for the next one.
+    pub fn transfer(&mut self, rx: &[u8]) {
+        if matches!(self.state, State::Saturated) {
+            // The receiver was disabled when this transaction was armed.
+            self.status(BUSY);
+            return;
+        }
+        if !(HEADER..=MAX_TRANSFER).contains(&rx.len()) {
+            self.status(ERR);
+            return;
+        }
+
+        let len = usize::from(rx[0]);
+        match rx[1] {
+            SEND_START | RECV_START if len != HEADER => self.status(ERR),
+            SEND_START => self.receive_start(),
+            RECV_START => self.send(),
+            DATA if matches!(self.state, State::Receiving) => self.receive(rx.get(HEADER..len)),
+            DATA => self.status(ERR),
+            _ if matches!(self.state, State::Receiving) => self.receive_start(),
+            _ if self.pending.is_some() => self.status(DATA_READY),
+            _ => self.status(READY),
+        }
+    }
+
+    fn status(&mut self, code: u8) {
+        self.reply[..HEADER].copy_from_slice(&[HEADER as u8, code]);
+        self.state = if self.cache.empty() {
+            State::Listening
+        } else {
+            State::Saturated
+        };
+    }
+
+    fn receive_start(&mut self) {
+        self.status(OK);
+        self.state = State::Receiving;
+    }
+
+    fn receive(&mut self, bytes: Option<&[u8]>) {
+        let Some(bytes) = bytes else {
+            self.status(ERR);
+            return;
+        };
+        let (slots, remainder) = bytes.as_chunks::<SLOT_SIZE>();
+        if slots.is_empty() || !remainder.is_empty() {
+            self.status(ERR);
+        } else if self.input.empty() {
+            self.input.load(slots);
+            self.status(OK);
+        } else {
+            self.cache.load(slots);
+            self.status(OK_BUSY);
+        }
+    }
+
+    fn send(&mut self) {
+        self.status(DATA);
+        if let Some(slot) = self.pending.take() {
+            self.reply[0] = self.reply.len() as u8;
+            self.reply[HEADER..].copy_from_slice(&slot);
+        }
+    }
+}

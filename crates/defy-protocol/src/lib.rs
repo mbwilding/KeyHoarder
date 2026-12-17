@@ -1,6 +1,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod spi;
+
 const HEADER: usize = 4;
 const MORE: u8 = 0x80;
 const DELIMITER: [u8; 2] = 0x5044_u16.to_le_bytes();

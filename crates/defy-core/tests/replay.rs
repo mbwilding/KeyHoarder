@@ -249,3 +249,24 @@ fn rapid_half_restart_releases_keys_without_waiting_for_link_expiry() {
     read(&mut c, p, 405, ACK);
     assert_eq!(c.connected(p), Some(Side::Left));
 }
+
+#[test]
+fn expired_send_grant_rejects_late_data_and_allows_a_clean_retry() {
+    let mut c = setup();
+    let p = Port::One;
+    connect(&mut c, p, 0, Side::Left);
+    c.transfer(p, 1, SEND).unwrap();
+    let armed = c.response(p).to_vec();
+    c.tick(1001);
+    assert_eq!(armed, [2, 0x80]);
+    c.transfer(p, 1002, POLL).unwrap();
+    assert_eq!(c.response(p), [2, 0x82]);
+    c.transfer(p, 1003, &data(&keys(1, 1))).unwrap();
+    assert_eq!(c.response(p), [2, 0x81]);
+    c.transfer(p, 1004, POLL).unwrap();
+    assert_eq!(c.response(p), [2, 0x82]);
+    assert_eq!(c.matrix().rows(), [0; 5]);
+    connect(&mut c, p, 1005, Side::Left);
+    send(&mut c, p, 1006, &keys(1, 1));
+    assert_eq!(c.matrix().rows()[0], 1);
+}

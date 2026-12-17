@@ -95,3 +95,15 @@ The [wired build](spis.md) at `47f7296` passed the expanded vector checks. SP an
 | Static RAM | `0x20009400..0x2000A6C8`, 88,376 bytes remaining below initial SP |
 | Application byte SHA256 | `2f9b141cbe41bd3a9dbd5cf794dbcf319f7873c0210f4255cc5bced024ff0276` |
 | Simulated combined byte SHA256 | `bbb9628959926d0f2c828d1f4e93b173aa30b930ef7f67b501da345484a84753` |
+
+### Stage 4 socket scheduling update
+
+At `0bed547` the [linker](../firmware/neuron-wireless/memory.x) includes the alignment padding before the eight byte aligned RAM initialisers. The inspector caught a four byte gap after the layout changed. It still requires contiguous flash loads. Both the stock comparison and the four offline upload rehearsals passed. The [timing replay](spis-timing.md) is a separate emulator example and must never be uploaded.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x33BA8`, 23,464 bytes |
+| Smallest application page span | `0x2E000..0x34000`, six pages |
+| Static RAM | `0x20009400..0x2000A730`, 88,272 bytes remaining below initial SP |
+| Application byte SHA256 | `ae4fc573d312b421b7e43e610cc141cb9c73462d05e8e7eb50cdb436d4752b5f` |
+| Simulated combined byte SHA256 | `84b89c97248a89f65521283d917d3c9c1507ecb587211fa2a919e7b31e59d2ae` |

@@ -54,20 +54,28 @@ At `4e4543a`, [Bridge::run](../firmware/neuron-wireless/src/wired.rs) checks bot
 
 The [staggered replay](../firmware/neuron-wireless/examples/spis-replay/contention.rs) runs the real bridge and Embassy USB futures in order on one simulated executor. Both halves have a send grant. The leading half sends four alternating press and release slots. A second half with a single key slot becomes ready immediately after one of its checks. Count from the arrival marker before returning Pending to the next exchange on that socket. This includes the remainder of the scan or USB turn, unlike measuring from the time software notices completion. The timestamps are synthetic and the executor is manually polled.
 
-Each socket leads in turn. Sweep all five checks for one bit pressed or all nine for a full half matrix. At the last check repeat with a burst of 64 newline commands in one CDC packet and with the same burst while HID IN cannot accept reports. The [mock endpoints](../firmware/neuron-wireless/examples/spis-replay/usb.rs) accept other transfers immediately. The mock starts configured and leaves the control pipe idle.
+Each socket leads in turn. Sweep all five checks for one bit pressed or all nine for a full half matrix. At the last check repeat with a burst of 64 newline commands in one CDC packet and with the same burst while HID IN cannot accept reports. The [mock endpoints](../firmware/neuron-wireless/examples/spis-replay/usb.rs) accept other transfers immediately. The mock starts with the application configured. At `43ce5ba` two more cases combine CDC and writable HID with one or eight immediately ready HID report descriptor reads on endpoint zero (EP0).
 
-| Leading socket | Matrix | Largest wait during scanning | Before USB, HID only | Before USB, CDC and HID | Before USB, CDC with HID blocked |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 1 | One bit | 2,835 | 1,588 | 1,783 | 1,766 |
-| 1 | Full half | 4,680 | 1,588 | 1,783 | 1,766 |
-| 2 | One bit | 3,798 | 1,587 | 1,782 | 1,765 |
-| 2 | Full half | 4,015 | 1,587 | 1,782 | 1,765 |
+| Leading socket | Matrix | Largest wait during scanning | HID only | CDC and HID | CDC with HID blocked | CDC and HID plus one read | CDC and HID plus eight reads |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | One bit | 2,835 | 1,607 | 1,805 | 1,786 | 2,264 | 5,477 |
+| 1 | Full half | 4,680 | 1,607 | 1,805 | 1,786 | 2,264 | 5,477 |
+| 2 | One bit | 3,798 | 1,606 | 1,804 | 1,785 | 2,263 | 5,476 |
+| 2 | Full half | 4,015 | 1,606 | 1,804 | 1,785 | 2,263 | 5,476 |
 
 At `faeeaef` the largest wait across the USB turn was 13,572 instructions. CDC could drain a complete command burst and HID could drain the pending queue before returning. [CDC](../firmware/neuron-wireless/src/cdc.rs) now yields after each reply and at packet boundaries. [HID](../firmware/neuron-wireless/src/lib.rs) yields after each write. This limits immediately ready work in the application. It does not bound control traffic or a synchronous DMA wait. In the locked [nRF USB driver](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/usb/mod.rs.html) lines 500 to 596, waiting for endpoint readiness is asynchronous. Once DMA starts, the driver spins on ENDEPOUT or ENDEPIN. USB priority 2 also precedes SPIS priority 6.
 
 The [combined host test](../firmware/neuron-wireless/tests/usb/sockets.rs) blocks HID while sending 50 staggered transitions and fragmented Focus queries. Previously an obsolete P press could still be waiting outside the cleared queue. On saturation the HID sender now invalidates that pending write without discarding the CDC parser. Packets already submitted to USB cannot be withdrawn. Overflow can still lose short taps. The test checks release first, restoration of held Ctrl+P, then independent timeout releases.
 
-**Budget interpretation.** At a hypothetical two cycles per instruction, 4,680 instructions would cost 9,360 cycles, more than the conditional 8,358 cycle window. At one cycle per instruction the same case would leave 3,678 cycles for other costs. Neither assumption establishes actual latency. The maximum across these cases is not a worst case bound.
+### Control transfers and suspend
+
+Embassy USB 0.6.0 loops over bus events and SETUP requests in `run_until_suspend`. An immediately ready control pipe can complete all eight reads in one poll. The replay checks that all 1,888 bytes passed through the mock before the second poll. This is a scheduler stress test. It omits USB transaction spacing and does not predict eight consecutive reads on the nRF.
+
+The [host tests](../firmware/neuron-wireless/tests/usb/sockets.rs) pause the 236 byte descriptor after its first 64 byte packet. Both sockets rearm, Ctrl+P reaches HID and Focus replies while EP0 waits. The final packet completes the descriptor before the queued LED request runs. Another test suspends with a blocked HID write and partial Focus command. A tap during suspend disappears. Resume sends four release reports, then the next scan restores only the held Ctrl. The parser starts fresh.
+
+In `embassy-nrf` 0.11.0, USB driver lines 644 to 713, EP0 IN calls `write_dma` before waiting asynchronously for DATADONE. EP0 OUT waits for DATADONE before `read_dma`. One successful descriptor read needs four IN transfers of 64, 64, 64 and 44 bytes. Each synchronous wait holds the executor until its DMA event, with no software timeout. Pending DATADONE allows socket polling, even though the IN path wakes itself. Keep the active control future intact. A yield between requests cannot shorten an individual spin.
+
+**Budget interpretation.** At a hypothetical two cycles per instruction, 5,477 instructions would cost 10,954 cycles, more than the conditional 8,358 cycle window. At one cycle per instruction the same case would leave 2,881 cycles for other costs. Neither assumption establishes actual latency. The maximum across these cases is not a worst case bound.
 
 The emulator omits real SPI registers, IRQ delivery, the USB driver, RTC reads, DMA contention, flash stalls and peripheral acceptance time. A hardware result needs, per socket, the next falling CS timestamp minus the time the new buffers become available. Record minimum slack over both sockets with staggered and coincident traffic under USB load. Account for setup time and measurement uncertainty. Check external CS counts against successful transfers because an ignored CS can return DEF without an END notification. No such observations exist yet.
 
@@ -113,7 +121,7 @@ awk '
   }
   if ($NF ~ /spis_replay7success$/) ok=1
 }
-END {if (!ok || rows!=5 || late!=36 || arrival) exit 1}' target/half/arm.log
+END {if (!ok || rows!=5 || late!=44 || arrival) exit 1}' target/half/arm.log
 ```
 
-The first five rows follow the coincident table. The 36 late rows use the staggered table order. Each group lists the scan checks, then the last three USB columns. The one bit groups have seven rows each and the full half groups have eleven. The parser relies on unstripped marker symbols and one guest instruction per trace block. Recheck markers after compiler or QEMU changes.
+The first five rows follow the coincident table. The 44 late rows use the staggered table order. Each group lists the scan checks, then the last five USB columns. The one bit groups have nine rows each and the full half groups have thirteen. The parser relies on unstripped marker symbols and one guest instruction per trace block. Recheck markers after compiler or QEMU changes.

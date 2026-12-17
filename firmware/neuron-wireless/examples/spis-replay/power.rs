@@ -23,6 +23,7 @@ pub fn run() {
     let mut cx = Context::from_waker(&waker);
     reconnect(&mut cx);
     pullup(&mut cx);
+    delayed_power(&mut cx);
     for bits in 0..8 {
         let flags = PowerEvents {
             removed: bits & 1 != 0,
@@ -121,4 +122,28 @@ fn retry(bus: &mut impl VbusDetect, cx: &mut Context<'_>) {
     assert!(wait.as_mut().poll(cx).is_pending());
     assert!(WOKEN.load(Ordering::Relaxed));
     assert_eq!(wait.as_mut().poll(cx), Poll::Ready(Ok(())));
+}
+
+fn delayed_power(cx: &mut Context<'_>) {
+    for outage in [false, true] {
+        let detector = SoftwareVbusDetect::new(true, true);
+        let removed = AtomicBool::new(false);
+        let live = core::cell::Cell::new(PowerStatus::new(true, false));
+        let mut bus = StartupVbus::new(&detector, &removed, || live.get());
+        assert!(bus.is_usb_detected());
+        let mut wait = pin!(bus.wait_power_ready());
+        WOKEN.store(false, Ordering::Relaxed);
+        for _ in 0..32 {
+            assert!(wait.as_mut().poll(cx).is_pending());
+        }
+        assert!(!WOKEN.load(Ordering::Relaxed));
+        removed.store(outage, Ordering::Relaxed);
+        live.set(PowerStatus::new(true, true));
+        live.get().publish(&detector);
+        assert!(WOKEN.load(Ordering::Relaxed));
+        assert_eq!(
+            wait.as_mut().poll(cx),
+            Poll::Ready(if outage { Err(()) } else { Ok(()) })
+        );
+    }
 }

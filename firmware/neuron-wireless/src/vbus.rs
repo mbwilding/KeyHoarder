@@ -1,4 +1,5 @@
 use core::sync::atomic::{AtomicBool, Ordering};
+use core::task::Poll;
 #[cfg(target_arch = "arm")]
 use embassy_nrf::usb::vbus_detect::{SoftwareVbusDetect, VbusDetect};
 
@@ -67,19 +68,21 @@ impl EnableGuard {
         matches!(self.0.get(), Phase::Retry)
     }
 
-    pub fn finish(
+    pub fn poll_finish(
         &self,
         success: bool,
         removed: &AtomicBool,
         live: impl FnOnce() -> PowerStatus,
-    ) -> bool {
-        removed.store(false, Ordering::Relaxed);
-        if success && live().ready && !removed.load(Ordering::Relaxed) {
-            self.0.set(Phase::CheckPullup);
-            true
-        } else {
+    ) -> Poll<Result<(), ()>> {
+        let status = live();
+        if !success || !status.present || removed.load(Ordering::Relaxed) {
             self.0.set(Phase::Failed);
-            false
+            Poll::Ready(Err(()))
+        } else if status.ready {
+            self.0.set(Phase::CheckPullup);
+            Poll::Ready(Ok(()))
+        } else {
+            Poll::Pending
         }
     }
 
@@ -105,16 +108,16 @@ impl EnableGuard {
 }
 
 #[cfg(target_arch = "arm")]
-pub struct StartupVbus<'a, D, F> {
-    detector: D,
+pub struct StartupVbus<'a, F> {
+    detector: &'a SoftwareVbusDetect,
     guard: EnableGuard,
     removed: &'a AtomicBool,
     live: F,
 }
 
 #[cfg(target_arch = "arm")]
-impl<'a, D, F> StartupVbus<'a, D, F> {
-    pub fn new(detector: D, removed: &'a AtomicBool, live: F) -> Self {
+impl<'a, F> StartupVbus<'a, F> {
+    pub fn new(detector: &'a SoftwareVbusDetect, removed: &'a AtomicBool, live: F) -> Self {
         Self {
             detector,
             guard: EnableGuard::default(),
@@ -125,7 +128,7 @@ impl<'a, D, F> StartupVbus<'a, D, F> {
 }
 
 #[cfg(target_arch = "arm")]
-impl<D: VbusDetect, F: Fn() -> PowerStatus> VbusDetect for StartupVbus<'_, D, F> {
+impl<F: Fn() -> PowerStatus> VbusDetect for StartupVbus<'_, F> {
     fn is_usb_detected(&self) -> bool {
         // The first bus poll after enable must observe any removal during the pullup write.
         self.guard
@@ -137,9 +140,12 @@ impl<D: VbusDetect, F: Fn() -> PowerStatus> VbusDetect for StartupVbus<'_, D, F>
             embassy_futures::yield_now().await;
         }
         let result = self.detector.wait_power_ready().await;
-        self.guard
-            .finish(result.is_ok(), self.removed, &self.live)
-            .then_some(())
-            .ok_or(())
+        self.removed.store(false, Ordering::Relaxed);
+        // SoftwareVbusDetect retains the registered power waker after success.
+        core::future::poll_fn(|_| {
+            self.guard
+                .poll_finish(result.is_ok(), self.removed, &self.live)
+        })
+        .await
     }
 }

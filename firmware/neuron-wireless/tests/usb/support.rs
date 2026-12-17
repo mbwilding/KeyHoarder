@@ -327,7 +327,7 @@ impl Bus for Io {
         if self.0.borrow().guard.retrying() {
             embassy_futures::yield_now().await;
         }
-        poll_fn(|_| {
+        let regulator_ok = poll_fn(|_| {
             let mut state = self.0.borrow_mut();
             if !state.detector.ready && state.detector.present {
                 return Poll::Pending;
@@ -338,32 +338,41 @@ impl Bus for Io {
                 state.live = PowerStatus::default();
                 state.detector = state.live;
             }
-            if state
-                .guard
-                .finish(regulator_ok, &state.pullup_removed, || state.live_power())
-            {
-                if let Some(reconnect) = state.loss_before_pullup.take() {
-                    drop(state);
-                    self.power_irq(
-                        PowerEvents {
-                            removed: true,
-                            detected: reconnect,
-                            ready: false,
-                        },
-                        reconnect,
-                        false,
-                    );
-                    state = self.0.borrow_mut();
-                }
-                state.pullup_writes += 1;
-                state.pullup = true;
-                if state.live.ready {
-                    state.powered_writes += 1;
-                }
-            }
-            Poll::Ready(())
+            Poll::Ready(regulator_ok)
         })
         .await;
+        self.0
+            .borrow()
+            .pullup_removed
+            .store(false, Ordering::Relaxed);
+        let result = poll_fn(|_| {
+            let state = self.0.borrow();
+            state
+                .guard
+                .poll_finish(regulator_ok, &state.pullup_removed, || state.live_power())
+        })
+        .await;
+        if result.is_ok() {
+            let mut state = self.0.borrow_mut();
+            if let Some(reconnect) = state.loss_before_pullup.take() {
+                drop(state);
+                self.power_irq(
+                    PowerEvents {
+                        removed: true,
+                        detected: reconnect,
+                        ready: false,
+                    },
+                    reconnect,
+                    false,
+                );
+                state = self.0.borrow_mut();
+            }
+            state.pullup_writes += 1;
+            state.pullup = true;
+            if state.live.ready {
+                state.powered_writes += 1;
+            }
+        }
     }
 
     async fn disable(&mut self) {

@@ -295,19 +295,31 @@ fn repeated_outages_hold_retries_until_pending_removal_is_delivered() {
 }
 
 #[test]
-fn stale_regulator_readiness_yields_between_immediate_retries() {
-    let peak = startup(|io, input| {
-        io.power_irq(DETECTED, true, true);
-        input(0);
-        io.defer_power(READY, true, false);
-        io.immediate_enables(32);
-        io.peripheral_ready();
-        input(1);
-        assert_eq!(io.enables(), 34);
-        assert_eq!(io.pullup_writes(), 0);
-        io.power_irq(READY, true, true);
-        io.peripheral_ready();
-        input(0);
-    });
-    assert_eq!(peak, 1);
+fn stale_regulator_readiness_waits_for_live_output_or_removal() {
+    for unplug in [false, true] {
+        let peak = startup(|io, input| {
+            io.power_irq(DETECTED, true, true);
+            input(0);
+            io.defer_power(READY, true, false);
+            io.immediate_enables(32);
+            io.peripheral_ready();
+            for turn in 0..32 {
+                input(turn % 2);
+                assert_eq!(io.enables(), 1);
+                assert_eq!(io.pullup_writes(), 0);
+            }
+            if unplug {
+                io.defer_power(ALL, false, false);
+                input(0);
+                assert!(!io.power_available());
+                io.defer_power(DETECTED, true, true);
+                input(1);
+                assert_eq!(io.enables(), 1);
+            }
+            io.power_irq(READY, true, true);
+            input(0);
+            assert_eq!(io.enables(), if unplug { 2 } else { 1 });
+        });
+        assert_eq!(peak, 1);
+    }
 }

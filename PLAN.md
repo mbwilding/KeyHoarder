@@ -33,7 +33,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Check stock USB descriptors, CDC binding, release files and private backup copies passively. Rehearse all four uploads against simulated flash.
 * [x] Connect both [Embassy SPIS ports](docs/spis.md) to USB, run independent timeouts and check the linked interrupt vectors. Exercise the asynchronous socket loops and USB reports with simulated peers.
 * [x] Trace [stock half startup and reconnect](docs/stock-half.md). Replay fresh discovery with stale DMA replies, rapid half restarts, late data and a Neuron restart while the half is online.
-* [ ] **Next stage 4 task** Resolve the simulated grant wait after a Neuron reboot. Evaluate reset sequencing and the timing margin for rearming both sockets offline. Leave reset pins as inputs pending PCB verification.
+* [ ] **Next stage 4 task** Evaluate reset sequencing and the timing margin for rearming both sockets offline. Leave reset pins as inputs pending PCB verification.
+* [ ] **Deferred bug** Investigate the [SPI stall after a Neuron reboot](docs/stock-half.md#reconnect-limits). If the Neuron restarts between `SEND_START` and its grant, the half may keep polling `READY` indefinitely. Reproduced in [simulation](crates/defy-core/tests/replay.rs#L275) only. Revisit with `cargo test --locked --test replay reboot_between_request_and_grant_can_keep_the_half_waiting`.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.

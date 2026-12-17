@@ -31,6 +31,11 @@ fn finish() {
     black_box(3);
 }
 #[inline(never)]
+fn idle() {
+    black_box(5);
+}
+
+#[inline(never)]
 fn success() {
     black_box(4);
 }
@@ -60,7 +65,10 @@ impl Socket for &Mock {
         black_box(tx);
         armed();
         poll_fn(|_| match self.next.take() {
-            None => Poll::Pending,
+            None => {
+                idle();
+                Poll::Pending
+            }
             Some(n) => {
                 rx[..n].copy_from_slice(&self.data.borrow()[..n]);
                 Poll::Ready(Some(n))
@@ -147,6 +155,7 @@ fn main() -> ! {
     replay(HAS_KEYS, &[1, 0, 0, 0, 0], 1);
     replay(HAS_KEYS, &[1, 0, 0, 0, 0], 4);
     replay(42, &[0xaa; 28], 4);
+    replay(HAS_KEYS, &[0xff; 5], 4);
     success();
     cortex_m::peripheral::SCB::sys_reset()
 }

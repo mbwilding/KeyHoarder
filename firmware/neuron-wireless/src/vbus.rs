@@ -51,46 +51,80 @@ impl PowerEvents {
 }
 
 #[derive(Default)]
-pub struct EnableFailure(core::cell::Cell<bool>);
-
-impl EnableFailure {
-    pub fn record(&self) {
-        self.0.set(true);
-    }
-
-    pub fn bus_present(&self, present: bool) -> bool {
-        !self.0.replace(false) && present
-    }
+enum Phase {
+    #[default]
+    Idle,
+    Failed,
+    CheckPullup,
 }
 
-#[cfg(target_arch = "arm")]
-pub struct StartupVbus<D> {
-    detector: D,
-    failure: EnableFailure,
-}
+#[derive(Default)]
+pub struct EnableGuard(core::cell::Cell<Phase>);
 
-#[cfg(target_arch = "arm")]
-impl<D> StartupVbus<D> {
-    pub fn new(detector: D) -> Self {
-        Self {
-            detector,
-            failure: EnableFailure::default(),
+impl EnableGuard {
+    pub fn finish(
+        &self,
+        success: bool,
+        removed: &AtomicBool,
+        ready: impl FnOnce() -> bool,
+    ) -> bool {
+        removed.store(false, Ordering::Relaxed);
+        if success && ready() && !removed.load(Ordering::Relaxed) {
+            self.0.set(Phase::CheckPullup);
+            true
+        } else {
+            self.0.set(Phase::Failed);
+            false
+        }
+    }
+
+    pub fn bus_present(
+        &self,
+        present: bool,
+        removed: &AtomicBool,
+        ready: impl FnOnce() -> bool,
+    ) -> bool {
+        match self.0.replace(Phase::Idle) {
+            Phase::Idle => present,
+            Phase::Failed => false,
+            Phase::CheckPullup => present && ready() && !removed.load(Ordering::Relaxed),
         }
     }
 }
 
 #[cfg(target_arch = "arm")]
-impl<D: VbusDetect> VbusDetect for StartupVbus<D> {
+pub struct StartupVbus<'a, D, F> {
+    detector: D,
+    guard: EnableGuard,
+    removed: &'a AtomicBool,
+    ready: F,
+}
+
+#[cfg(target_arch = "arm")]
+impl<'a, D, F> StartupVbus<'a, D, F> {
+    pub fn new(detector: D, removed: &'a AtomicBool, ready: F) -> Self {
+        Self {
+            detector,
+            guard: EnableGuard::default(),
+            removed,
+            ready,
+        }
+    }
+}
+
+#[cfg(target_arch = "arm")]
+impl<D: VbusDetect, F: Fn() -> bool> VbusDetect for StartupVbus<'_, D, F> {
     fn is_usb_detected(&self) -> bool {
-        // The next Bus::poll must observe removal even if power has already returned.
-        self.failure.bus_present(self.detector.is_usb_detected())
+        // The first bus poll after enable must observe any removal during the pullup write.
+        self.guard
+            .bus_present(self.detector.is_usb_detected(), self.removed, &self.ready)
     }
 
     async fn wait_power_ready(&mut self) -> Result<(), ()> {
         let result = self.detector.wait_power_ready().await;
-        if result.is_err() {
-            self.failure.record();
-        }
-        result
+        self.guard
+            .finish(result.is_ok(), self.removed, &self.ready)
+            .then_some(())
+            .ok_or(())
     }
 }

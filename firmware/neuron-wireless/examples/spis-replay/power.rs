@@ -22,6 +22,7 @@ pub fn run() {
     let waker = unsafe { Waker::from_raw(RAW) };
     let mut cx = Context::from_waker(&waker);
     reconnect(&mut cx);
+    pullup(&mut cx);
     for bits in 0..8 {
         let flags = PowerEvents {
             removed: bits & 1 != 0,
@@ -63,7 +64,8 @@ pub fn run() {
 
 fn reconnect(cx: &mut Context<'_>) {
     let detector = SoftwareVbusDetect::new(true, false);
-    let mut bus = StartupVbus::new(&detector);
+    let removed = AtomicBool::new(false);
+    let mut bus = StartupVbus::new(&detector, &removed, || true);
     for _ in 0..2 {
         assert!(bus.is_usb_detected());
         {
@@ -84,4 +86,26 @@ fn reconnect(cx: &mut Context<'_>) {
         assert!(bus.is_usb_detected());
         PowerStatus::new(true, false).publish(&detector);
     }
+}
+
+fn pullup(cx: &mut Context<'_>) {
+    let detector = SoftwareVbusDetect::new(true, true);
+    let removed = AtomicBool::new(false);
+    let live = core::cell::Cell::new(false);
+    let mut bus = StartupVbus::new(&detector, &removed, || live.get());
+    assert!(bus.is_usb_detected());
+    assert_eq!(pin!(bus.wait_power_ready()).poll(cx), Poll::Ready(Err(())));
+    live.set(true);
+    assert!(!bus.is_usb_detected());
+    assert!(bus.is_usb_detected());
+    for edge in [false, true] {
+        assert_eq!(pin!(bus.wait_power_ready()).poll(cx), Poll::Ready(Ok(())));
+        live.set(edge);
+        removed.store(edge, Ordering::Relaxed);
+        assert!(!bus.is_usb_detected());
+        live.set(true);
+        assert!(bus.is_usb_detected());
+    }
+    assert_eq!(pin!(bus.wait_power_ready()).poll(cx), Poll::Ready(Ok(())));
+    assert!(bus.is_usb_detected());
 }

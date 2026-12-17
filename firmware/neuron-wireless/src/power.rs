@@ -1,4 +1,4 @@
-use core::sync::atomic::AtomicBool;
+use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_nrf::{
     interrupt::{self, InterruptExt, Priority, typelevel},
     pac,
@@ -8,6 +8,7 @@ use embassy_sync::once_lock::OnceLock;
 use neuron_wireless::vbus::{PowerEvents, PowerStatus};
 
 pub static REMOVED: AtomicBool = AtomicBool::new(false);
+pub static PULLUP_REMOVED: AtomicBool = AtomicBool::new(false);
 static VBUS: OnceLock<SoftwareVbusDetect> = OnceLock::new();
 
 pub struct InterruptHandler;
@@ -24,6 +25,7 @@ impl typelevel::Handler<typelevel::CLOCK_POWER> for InterruptHandler {
             &REMOVED,
             |flags| {
                 if flags.removed {
+                    PULLUP_REMOVED.store(true, Ordering::Relaxed);
                     regs.events_usbremoved().write_value(0);
                 }
                 if flags.detected {
@@ -39,6 +41,10 @@ impl typelevel::Handler<typelevel::CLOCK_POWER> for InterruptHandler {
             status.publish(vbus);
         }
     }
+}
+
+pub fn pullup_ready() -> bool {
+    read_status().ready && pac::POWER.events_usbremoved().read() == 0
 }
 
 fn read_status() -> PowerStatus {

@@ -173,31 +173,46 @@ fn missing_ready_keeps_both_sockets_live_until_a_late_flag_without_a_wake() {
 }
 
 #[test]
-fn loss_after_regulator_success_can_leave_a_stale_pullup_until_detach() {
-    for reconnect in [false, true] {
+fn removal_during_pullup_forces_a_fresh_enable_even_after_rapid_return() {
+    for (immediate, before_poll) in [(false, false), (true, false), (false, true)] {
         startup(|io, input| {
             io.power_irq(DETECTED, true, false);
             io.peripheral_ready();
             input(0);
-            io.lose_power_before_pullup(reconnect);
+            io.lose_power_before_pullup(immediate);
+            if before_poll {
+                io.reconnect_on_poll();
+            }
             io.power_irq(READY, true, true);
             input(1);
             assert_eq!(io.pullup_writes(), 1);
             assert_eq!(io.powered_writes(), 0);
-            assert_eq!(io.pullup(), reconnect);
-            assert_eq!(io.power_available(), reconnect);
-            if reconnect {
-                io.power_irq(READY, true, true);
-                input(0);
-                assert_eq!(io.pullup_writes(), 1);
-                io.power_irq(ALL, false, false);
-                input(1);
-                assert!(!io.pullup());
-            }
+            assert!(!io.pullup());
+            assert_eq!(io.power_available(), immediate || before_poll);
             io.power_irq(DETECTED, true, true);
-            io.peripheral_ready();
             input(0);
+            assert_eq!(io.pullup_writes(), 1);
+            io.peripheral_ready();
+            input(1);
             assert_eq!(io.pullup_writes(), 2);
         });
     }
+}
+
+#[test]
+fn loss_on_live_recheck_prevents_a_stale_pullup_write() {
+    startup(|io, input| {
+        io.power_irq(DETECTED, true, false);
+        io.peripheral_ready();
+        input(0);
+        io.lose_power_on_recheck();
+        io.power_irq(READY, true, true);
+        input(1);
+        assert_eq!(io.pullup_writes(), 0);
+        assert!(!io.power_available());
+        io.power_irq(ALL, true, true);
+        io.peripheral_ready();
+        input(0);
+        assert_eq!(io.pullup_writes(), 1);
+    });
 }

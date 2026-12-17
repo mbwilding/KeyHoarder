@@ -2,7 +2,7 @@ use embassy_usb::driver::{
     Bus, ControlPipe, Direction, Driver, Endpoint, EndpointAddress, EndpointAllocError,
     EndpointError, EndpointIn, EndpointInfo, EndpointOut, EndpointType, Event, Unsupported,
 };
-use neuron_wireless::vbus::{EnableFailure, PowerEvents, PowerStatus};
+use neuron_wireless::vbus::{EnableGuard, PowerEvents, PowerStatus};
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
@@ -29,12 +29,14 @@ struct Channel {
 struct State {
     vbus: bool,
     regulator_ready: bool,
-    failure: EnableFailure,
+    guard: EnableGuard,
+    pullup_removed: AtomicBool,
     peripheral_ready: bool,
     pullup: bool,
     powered_writes: usize,
     pullup_writes: usize,
     loss_before_pullup: Option<bool>,
+    loss_on_recheck: bool,
     pulse_on_poll: bool,
     reconnect_on_poll: bool,
     power_available: bool,
@@ -66,7 +68,7 @@ impl Io {
     }
 
     pub fn reconnect_on_poll(&self) {
-        assert!(!self.vbus());
+        assert!(!self.vbus() || self.0.borrow().loss_before_pullup == Some(false));
         self.0.borrow_mut().reconnect_on_poll = true;
     }
 
@@ -84,6 +86,12 @@ impl Io {
             || PowerStatus::new(present, output_ready),
         );
         if let Some(status) = status {
+            if flags.removed {
+                self.0
+                    .borrow()
+                    .pullup_removed
+                    .store(true, Ordering::Relaxed);
+            }
             let mut state = self.0.borrow_mut();
             state.vbus = status.present;
             state.regulator_ready = status.ready;
@@ -100,6 +108,10 @@ impl Io {
 
     pub fn lose_power_before_pullup(&self, reconnect: bool) {
         self.0.borrow_mut().loss_before_pullup = Some(reconnect);
+    }
+
+    pub fn lose_power_on_recheck(&self) {
+        self.0.borrow_mut().loss_on_recheck = true;
     }
 
     pub fn pullup_writes(&self) -> usize {
@@ -274,7 +286,18 @@ impl Bus for Io {
         .await;
         poll_fn(|_| {
             let mut state = self.0.borrow_mut();
-            if state.regulator_ready {
+            if !state.regulator_ready && state.vbus {
+                return Poll::Pending;
+            }
+            let regulator_ok = state.regulator_ready;
+            if std::mem::take(&mut state.loss_on_recheck) {
+                assert!(regulator_ok);
+                state.vbus = false;
+                state.regulator_ready = false;
+            }
+            if state.guard.finish(regulator_ok, &state.pullup_removed, || {
+                state.vbus && state.regulator_ready
+            }) {
                 if let Some(reconnect) = state.loss_before_pullup.take() {
                     drop(state);
                     self.power_irq(
@@ -293,13 +316,8 @@ impl Bus for Io {
                 if state.vbus && state.regulator_ready {
                     state.powered_writes += 1;
                 }
-                Poll::Ready(())
-            } else if !state.vbus {
-                state.failure.record();
-                Poll::Ready(())
-            } else {
-                Poll::Pending
             }
+            Poll::Ready(())
         })
         .await;
     }
@@ -332,7 +350,13 @@ impl Bus for Io {
                 let event = *event;
                 state.requests.pop_front();
                 Poll::Ready(event)
-            } else if state.failure.bus_present(state.vbus) != state.power_available {
+            } else if state
+                .guard
+                .bus_present(state.vbus, &state.pullup_removed, || {
+                    state.vbus && state.regulator_ready
+                })
+                != state.power_available
+            {
                 state.power_available = !state.power_available;
                 Poll::Ready(if state.power_available {
                     Event::PowerDetected

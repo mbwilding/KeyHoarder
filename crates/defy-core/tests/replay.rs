@@ -166,3 +166,47 @@ fn batched_press_and_release_produce_distinct_usb_reports() {
         [Output::Keyboard(escape), Output::Keyboard(released)]
     );
 }
+
+#[test]
+fn unplugging_the_right_half_releases_shift_but_preserves_q() {
+    use defy_core::keyboard::{Keyboard, Output};
+    let mut c = setup();
+    let mut k = Keyboard::default();
+    let mut reports = Vec::new();
+    connect(&mut c, Port::One, 0, Side::Right);
+    connect(&mut c, Port::Two, 1, Side::Left);
+    for (port, time, device, rows) in [
+        (Port::One, 2, 2, [0, 0, 1, 0, 0]),
+        (Port::Two, 3, 1, [0, 2, 0, 0, 0]),
+    ] {
+        let packet = Packet {
+            command: 10,
+            device,
+            more: false,
+            payload: &rows,
+        };
+        c.transfer(port, time, SEND).unwrap();
+        c.transfer_each(
+            port,
+            time,
+            &data(&packet.to_spi_slot().unwrap()),
+            |matrix| {
+                k.scan(matrix, |report| reports.push(report));
+            },
+        )
+        .unwrap();
+    }
+    for t in [1002, 1003] {
+        c.tick(t);
+        k.scan(c.matrix(), |report| reports.push(report));
+    }
+    let mut idle = [0; 30];
+    idle[0] = 1;
+    let mut shift = idle;
+    shift[1] = 0x20;
+    let mut chord = shift;
+    chord[4] = 0x10;
+    let mut q = chord;
+    q[1] = 0;
+    assert_eq!(reports, [shift, chord, q, idle].map(Output::Keyboard));
+}

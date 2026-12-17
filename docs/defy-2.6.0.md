@@ -83,3 +83,23 @@ The RF host README reserves RADIO, TIMER3 and SWI5. Its API table starts at `0x2
 The connection acknowledgement goes to the initiating half. Configuration and status go to all connected halves. The third status byte comes from the conjunction of the two reset pin levels in tagged `KeyboardManager.cpp`, independent of handshake state.
 
 The maps follow `KEYMAPS` in `src/mainDefy.cpp` and the thumb permutations in `PER_KEY_DATA_STACKED` in `src/keyboard_config.h`. Keyboard report 1 has a modifier byte and 28 bitmap bytes after the ID. The four leading padding bits give ordinary usages their own bit index. Tagged `KeyboardioHID/src/MultiReport/Keyboard.cpp` releases ordinary keys before changing modifiers and adding newly pressed keys. Report 3 carries four little endian 16 bit consumer usages. The Rust model rebuilds these from held positions. Exact behaviour for duplicate usages and simultaneous consumer changes still needs comparison with stock.
+
+## Embassy USB comparison
+
+Run `cargo test --locked -p neuron-wireless --test usb` to exercise the application with a simulated USB controller. These results describe host tests. Physical enumeration, timing and compatibility with Bazecor remain unverified.
+
+| Field | Stock capture | Embassy USB 0.6 |
+| --- | --- | --- |
+| Device descriptor | 18 bytes | Exact match |
+| Configuration | 100 bytes | 108 bytes including an extra HID interface association |
+| HID version | 1.11 | 1.10 |
+| HID report descriptor | 236 bytes | Exact match using the captured bytes |
+| CDC notification | IN 0x81, 8 bytes, 16 ms | Matches |
+| CDC data | OUT 0x01, IN 0x82, 64 bytes | Matches |
+| HID input | IN 0x83, 64 bytes, 1 ms | Matches |
+
+Embassy emits an association for each function when composite associations are enabled. Keeping these enabled groups the CDC interfaces. Its HID writer advertises 1.10. The test checks every configuration byte with those two differences accounted for. The custom CDC function preserves the stock functional descriptors and notification interval. The serial test uses synthetic device ID words.
+
+The simulated host receives a Ctrl+P chord from two synthetic SPI peers. Losing the left peer releases Ctrl while P stays down. Reconfiguration and resume clear queued input and send released keyboard, consumer, mouse and system reports. A full queue can lose intermediate events. The next matrix scan prioritises clearing held state and resending current keys.
+
+The prototype answers `version`, `hardware.version`, `hardware.firmware` and `help`. It identifies its own firmware version. CDC line changes never invoke the bootloader. LED bits and one pending raw output are available to firmware consumers. Lighting, raw commands, device initiated remote wakeup and physical half input remain unwired. Before hardware use, review recovery and startup as described in [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery).

@@ -23,11 +23,13 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Replay two simulated SPI peers through discovery, retry, handshake, key input and reconnect. Both socket orders pass.
 * [x] Generate keyboard and volume reports from both default layouts. Replay a batched tap and a chord across halves through the report generator.
 * [ ] Confirm the declared key length, bus timing and response ordering with stock traffic when a capture is available.
-* [ ] **Next session** Continue stage 2 with USB descriptor tests, LED output and the composite USB implementation. Compare with the captured device before hardware trials.
+* [x] Replay both halves through Embassy USB on a simulated host. Check descriptors, Ctrl+P during a disconnect, LED and raw output, Focus queries, suspend and reconnect.
+* [ ] Track the two [USB descriptor differences](docs/defy-2.6.0.md#embassy-usb-comparison) through host compatibility testing.
+* [ ] **Next session** Start stage 3 offline with ELF range checks and an audit of startup, interrupt ownership and recovery.
 * [ ] Validate startup, recovery and packaging before running on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
 
-The current ELF only idles. The shared libraries build for ARM separately. No prototype has run on the keyboard.
+The current ARM application starts composite USB with no physical matrix producer. Stage 4 connects the SPIS peripherals. No prototype has run on the keyboard.
 
 ## 1. Reproduce the half protocol on the host
 

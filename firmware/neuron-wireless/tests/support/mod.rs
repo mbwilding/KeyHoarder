@@ -1,0 +1,343 @@
+use embassy_usb::driver::{
+    Bus, ControlPipe, Direction, Driver, Endpoint, EndpointAddress, EndpointAllocError,
+    EndpointError, EndpointIn, EndpointInfo, EndpointOut, EndpointType, Event, Unsupported,
+};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, VecDeque},
+    future::poll_fn,
+    rc::Rc,
+    task::Poll,
+};
+
+enum Request {
+    Event(Event),
+    Setup([u8; 8], Vec<u8>),
+}
+
+#[derive(Default)]
+struct Channel {
+    enabled: bool,
+    stalled: bool,
+    packets: VecDeque<Vec<u8>>,
+}
+
+#[derive(Default)]
+struct State {
+    requests: VecDeque<Request>,
+    replies: VecDeque<Result<Vec<u8>, ()>>,
+    channels: HashMap<u8, Channel>,
+    suspended: bool,
+}
+
+// Tests poll the device explicitly after each host action.
+#[derive(Clone, Default)]
+pub struct Io(Rc<RefCell<State>>);
+
+impl Io {
+    pub fn event(&self, event: Event) {
+        self.0
+            .borrow_mut()
+            .requests
+            .push_back(Request::Event(event));
+    }
+
+    pub fn setup(&self, setup: [u8; 8], payload: &[u8]) {
+        self.0
+            .borrow_mut()
+            .requests
+            .push_back(Request::Setup(setup, payload.to_vec()));
+    }
+
+    pub fn control(&self) -> Option<Result<Vec<u8>, ()>> {
+        self.0.borrow_mut().replies.pop_front()
+    }
+
+    pub fn send(&self, addr: u8, data: &[u8]) {
+        assert!(EndpointAddress::from(addr).is_out());
+        let mut state = self.0.borrow_mut();
+        let channel = state.channels.get_mut(&addr).unwrap();
+        assert!(channel.enabled && !channel.stalled);
+        channel.packets.push_back(data.to_vec());
+    }
+
+    pub fn recv(&self, addr: u8) -> Option<Vec<u8>> {
+        assert!(EndpointAddress::from(addr).is_in());
+        self.0
+            .borrow_mut()
+            .channels
+            .get_mut(&addr)
+            .unwrap()
+            .packets
+            .pop_front()
+    }
+}
+
+#[derive(Default)]
+pub struct MockDriver(Io);
+
+impl MockDriver {
+    pub fn io(&self) -> Io {
+        self.0.clone()
+    }
+
+    fn allocate(
+        &self,
+        direction: Direction,
+        ep_type: EndpointType,
+        addr: Option<EndpointAddress>,
+        max_packet_size: u16,
+        interval_ms: u8,
+    ) -> Result<MockEndpoint, EndpointAllocError> {
+        let mut state = self.0.0.borrow_mut();
+        let addr = (1..=15)
+            .map(|index| EndpointAddress::from_parts(index, direction))
+            .find(|candidate| {
+                addr.is_none_or(|a| a == *candidate)
+                    && !state.channels.contains_key(&u8::from(*candidate))
+            })
+            .ok_or(EndpointAllocError)?;
+        state.channels.insert(addr.into(), Channel::default());
+        Ok(MockEndpoint {
+            io: self.io(),
+            info: EndpointInfo {
+                addr,
+                ep_type,
+                max_packet_size,
+                interval_ms,
+            },
+        })
+    }
+}
+
+impl<'a> Driver<'a> for MockDriver {
+    type EndpointOut = MockEndpoint;
+    type EndpointIn = MockEndpoint;
+    type Bus = Io;
+    type ControlPipe = MockControl;
+
+    fn alloc_endpoint_out(
+        &mut self,
+        kind: EndpointType,
+        addr: Option<EndpointAddress>,
+        size: u16,
+        interval: u8,
+    ) -> Result<MockEndpoint, EndpointAllocError> {
+        self.allocate(Direction::Out, kind, addr, size, interval)
+    }
+
+    fn alloc_endpoint_in(
+        &mut self,
+        kind: EndpointType,
+        addr: Option<EndpointAddress>,
+        size: u16,
+        interval: u8,
+    ) -> Result<MockEndpoint, EndpointAllocError> {
+        self.allocate(Direction::In, kind, addr, size, interval)
+    }
+
+    fn start(self, size: u16) -> (Io, MockControl) {
+        (
+            self.io(),
+            MockControl {
+                io: self.0,
+                size: size.into(),
+                data: Vec::new(),
+            },
+        )
+    }
+}
+
+impl Bus for Io {
+    async fn enable(&mut self) {}
+
+    async fn disable(&mut self) {
+        let mut state = self.0.borrow_mut();
+        state.suspended = false;
+        for channel in state.channels.values_mut() {
+            *channel = Channel::default();
+        }
+    }
+
+    async fn poll(&mut self) -> Event {
+        let event = poll_fn(|_| {
+            let mut state = self.0.borrow_mut();
+            if let Some(Request::Event(event)) = state.requests.front() {
+                let event = *event;
+                state.requests.pop_front();
+                Poll::Ready(event)
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+        match event {
+            Event::Reset => self.disable().await,
+            Event::Suspend => self.0.borrow_mut().suspended = true,
+            Event::Resume => self.0.borrow_mut().suspended = false,
+            _ => {}
+        }
+        event
+    }
+
+    fn endpoint_set_enabled(&mut self, addr: EndpointAddress, enabled: bool) {
+        let mut state = self.0.borrow_mut();
+        let channel = state.channels.get_mut(&u8::from(addr)).unwrap();
+        channel.enabled = enabled;
+        if !enabled {
+            channel.packets.clear();
+        }
+    }
+
+    fn endpoint_set_stalled(&mut self, addr: EndpointAddress, stalled: bool) {
+        self.0
+            .borrow_mut()
+            .channels
+            .get_mut(&u8::from(addr))
+            .unwrap()
+            .stalled = stalled;
+    }
+
+    fn endpoint_is_stalled(&mut self, addr: EndpointAddress) -> bool {
+        self.0.borrow().channels[&u8::from(addr)].stalled
+    }
+
+    async fn remote_wakeup(&mut self) -> Result<(), Unsupported> {
+        self.0.borrow_mut().suspended = false;
+        Ok(())
+    }
+}
+
+pub struct MockControl {
+    io: Io,
+    size: usize,
+    data: Vec<u8>,
+}
+
+impl ControlPipe for MockControl {
+    fn max_packet_size(&self) -> usize {
+        self.size
+    }
+
+    async fn setup(&mut self) -> [u8; 8] {
+        poll_fn(|_| {
+            let mut state = self.io.0.borrow_mut();
+            if let Some(Request::Setup(setup, payload)) = state.requests.front_mut() {
+                self.data = std::mem::take(payload);
+                let setup = *setup;
+                state.requests.pop_front();
+                Poll::Ready(setup)
+            } else {
+                Poll::Pending
+            }
+        })
+        .await
+    }
+
+    async fn data_out(&mut self, buf: &mut [u8], _: bool, _: bool) -> Result<usize, EndpointError> {
+        let len = self.data.len().min(buf.len());
+        buf[..len].copy_from_slice(&self.data[..len]);
+        self.data.drain(..len);
+        Ok(len)
+    }
+
+    async fn data_in(&mut self, data: &[u8], _: bool, last: bool) -> Result<(), EndpointError> {
+        assert!(data.len() <= self.size);
+        self.data.extend_from_slice(data);
+        if last {
+            self.io
+                .0
+                .borrow_mut()
+                .replies
+                .push_back(Ok(std::mem::take(&mut self.data)));
+        }
+        Ok(())
+    }
+
+    async fn accept(&mut self) {
+        self.io.0.borrow_mut().replies.push_back(Ok(Vec::new()));
+    }
+
+    async fn reject(&mut self) {
+        self.io.0.borrow_mut().replies.push_back(Err(()));
+    }
+
+    async fn accept_set_address(&mut self, _: u8) {
+        self.accept().await;
+    }
+}
+
+pub struct MockEndpoint {
+    io: Io,
+    info: EndpointInfo,
+}
+
+impl Endpoint for MockEndpoint {
+    fn info(&self) -> &EndpointInfo {
+        &self.info
+    }
+
+    async fn wait_enabled(&mut self) {
+        poll_fn(|_| {
+            let state = self.io.0.borrow();
+            if state.channels[&u8::from(self.info.addr)].enabled {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await
+    }
+}
+
+impl MockEndpoint {
+    async fn transfer<T>(
+        &self,
+        mut f: impl FnMut(&mut VecDeque<Vec<u8>>) -> Poll<Result<T, EndpointError>>,
+    ) -> Result<T, EndpointError> {
+        poll_fn(|_| {
+            let mut state = self.io.0.borrow_mut();
+            if state.suspended {
+                return Poll::Pending;
+            }
+            let channel = state.channels.get_mut(&u8::from(self.info.addr)).unwrap();
+            if !channel.enabled {
+                Poll::Ready(Err(EndpointError::Disabled))
+            } else if channel.stalled {
+                Poll::Pending
+            } else {
+                f(&mut channel.packets)
+            }
+        })
+        .await
+    }
+}
+
+impl EndpointIn for MockEndpoint {
+    async fn write(&mut self, data: &[u8]) -> Result<(), EndpointError> {
+        if data.len() > usize::from(self.info.max_packet_size) {
+            return Err(EndpointError::BufferOverflow);
+        }
+        self.transfer(|packets| {
+            packets.push_back(data.to_vec());
+            Poll::Ready(Ok(()))
+        })
+        .await
+    }
+}
+
+impl EndpointOut for MockEndpoint {
+    async fn read(&mut self, buf: &mut [u8]) -> Result<usize, EndpointError> {
+        self.transfer(|packets| {
+            let Some(packet) = packets.pop_front() else {
+                return Poll::Pending;
+            };
+            if packet.len() > buf.len() || packet.len() > usize::from(self.info.max_packet_size) {
+                return Poll::Ready(Err(EndpointError::BufferOverflow));
+            }
+            buf[..packet.len()].copy_from_slice(&packet);
+            Poll::Ready(Ok(packet.len()))
+        })
+        .await
+    }
+}

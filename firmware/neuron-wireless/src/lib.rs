@@ -1,0 +1,270 @@
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod cdc;
+
+use core::cell::{Cell, RefCell};
+use defy_core::{
+    Matrix,
+    hid::{OutputReport, SystemControl, mouse_report, raw_report},
+    keyboard::{Keyboard, Output},
+};
+use embassy_futures::{join::join, select::select};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::Signal};
+use embassy_usb::{
+    Builder, Config, Handler, UsbVersion, class::hid, control::OutResponse, driver::Driver,
+};
+
+enum Report {
+    Keyboard([u8; 30]),
+    Consumer([u8; 9]),
+    Mouse([u8; 6]),
+    System([u8; 2]),
+    Raw([u8; 64]),
+}
+
+impl Report {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Keyboard(data) => data,
+            Self::Consumer(data) => data,
+            Self::Mouse(data) => data,
+            Self::System(data) => data,
+            Self::Raw(data) => data,
+        }
+    }
+}
+
+pub struct Events {
+    configured: Cell<bool>,
+    suspended: Cell<bool>,
+    changed: Signal<NoopRawMutex, ()>,
+    keyboard: RefCell<Keyboard>,
+    reports: Channel<NoopRawMutex, Report, 16>,
+    leds: Cell<u8>,
+    raw: Cell<Option<[u8; 63]>>,
+}
+
+impl Default for Events {
+    fn default() -> Self {
+        Self {
+            configured: Cell::new(false),
+            suspended: Cell::new(false),
+            changed: Signal::new(),
+            keyboard: RefCell::default(),
+            reports: Channel::new(),
+            leds: Cell::new(0),
+            raw: Cell::new(None),
+        }
+    }
+}
+impl Events {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn online(&self) -> bool {
+        self.configured.get() && !self.suspended.get()
+    }
+
+    pub fn leds(&self) -> u8 {
+        self.leds.get()
+    }
+
+    pub fn take_raw(&self) -> Option<[u8; 63]> {
+        self.raw.take()
+    }
+
+    fn output(&self, output: Output) {
+        let report = match output {
+            Output::Keyboard(data) => Report::Keyboard(data),
+            Output::Consumer(data) => Report::Consumer(data),
+            Output::NextEffect => return,
+        };
+        assert!(self.reports.try_send(report).is_ok());
+    }
+
+    fn release(&self) {
+        self.reports.clear();
+        self.keyboard.borrow_mut().reconnect(|out| self.output(out));
+        self.mouse(0, 0, 0, 0, 0);
+        self.system(SystemControl::Released);
+    }
+
+    pub fn scan(&self, matrix: &Matrix) {
+        if !self.online() {
+            return;
+        }
+        // Reserve three modifier transitions and one consumer report per scan.
+        if self.reports.free_capacity() < 4 {
+            self.release();
+        }
+        self.keyboard
+            .borrow_mut()
+            .scan(matrix, |out| self.output(out));
+    }
+
+    pub fn mouse(&self, buttons: u8, x: i8, y: i8, wheel: i8, pan: i8) -> bool {
+        self.online()
+            && self
+                .reports
+                .try_send(Report::Mouse(mouse_report(buttons, x, y, wheel, pan)))
+                .is_ok()
+    }
+
+    pub fn system(&self, control: SystemControl) -> bool {
+        self.online()
+            && self
+                .reports
+                .try_send(Report::System(control.report()))
+                .is_ok()
+    }
+
+    pub fn raw(&self, payload: &[u8]) -> bool {
+        self.online()
+            && raw_report(payload)
+                .is_some_and(|data| self.reports.try_send(Report::Raw(data)).is_ok())
+    }
+
+    fn transition(&self) {
+        if self.online() {
+            self.release();
+        } else {
+            self.reports.clear();
+        }
+        self.changed.signal(());
+    }
+}
+
+struct Bus<'a>(&'a Events);
+
+impl Handler for Bus<'_> {
+    fn configured(&mut self, configured: bool) {
+        self.0.configured.set(configured);
+        self.0.suspended.set(false);
+        self.0.leds.set(0);
+        self.0.raw.set(None);
+        self.0.transition();
+    }
+
+    fn reset(&mut self) {
+        self.configured(false);
+    }
+
+    fn enabled(&mut self, enabled: bool) {
+        if !enabled {
+            self.reset();
+        }
+    }
+
+    fn suspended(&mut self, suspended: bool) {
+        self.0.suspended.set(suspended);
+        self.0.transition();
+    }
+}
+
+struct Outputs<'a>(&'a Events);
+
+impl hid::RequestHandler for Outputs<'_> {
+    fn set_report(&mut self, id: hid::ReportId, data: &[u8]) -> OutResponse {
+        if !self.0.online() || !matches!(id, hid::ReportId::Out(n) if data.first() == Some(&n)) {
+            return OutResponse::Rejected;
+        }
+        match OutputReport::parse(data) {
+            Some(OutputReport::Leds(bits)) => self.0.leds.set(bits),
+            Some(OutputReport::Raw(data)) if self.0.raw.get().is_none() => {
+                self.0.raw.set(Some(*data))
+            }
+            _ => return OutResponse::Rejected,
+        }
+        OutResponse::Accepted
+    }
+}
+
+fn serial(id: [u32; 2]) -> [u8; 16] {
+    let value = u64::from(id[1]) << 32 | u64::from(id[0]);
+    core::array::from_fn(|i| b"0123456789ABCDEF"[((value >> (60 - i * 4)) & 15) as usize])
+}
+
+pub struct Usb<'a> {
+    serial: [u8; 16],
+    descriptors: [u8; 128],
+    bos: [u8; 64],
+    buf: [u8; 128],
+    bus: Bus<'a>,
+    control: cdc::Control,
+    handler: Outputs<'a>,
+    state: hid::State<'a>,
+}
+
+impl<'a> Usb<'a> {
+    pub fn new(id: [u32; 2], events: &'a Events) -> Self {
+        Self {
+            serial: serial(id),
+            descriptors: [0; 128],
+            bos: [0; 64],
+            buf: [0; 128],
+            bus: Bus(events),
+            control: cdc::Control::default(),
+            handler: Outputs(events),
+            state: hid::State::new(),
+        }
+    }
+
+    pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
+        let events = self.bus.0;
+        let mut config = Config::new(0x35ef, 0x0012);
+        config.bcd_usb = UsbVersion::Two;
+        config.device_release = 0x0100;
+        config.manufacturer = Some("DYGMA");
+        config.product = Some("DEFY");
+        config.serial_number = Some(core::str::from_utf8(&self.serial).unwrap());
+        config.self_powered = true;
+        config.supports_remote_wakeup = true;
+        config.max_power = 500;
+        let mut builder = Builder::new(
+            driver,
+            config,
+            &mut self.descriptors,
+            &mut self.bos,
+            &mut [],
+            &mut self.buf,
+        );
+        builder.handler(&mut self.bus);
+        let mut cdc = cdc::build(&mut builder, &mut self.control);
+        let mut writer = hid::HidWriter::<_, 64>::new(
+            &mut builder,
+            &mut self.state,
+            hid::Config {
+                report_descriptor: include_bytes!(
+                    "../../../fixtures/defy-usb/report_descriptor.bin"
+                ),
+                request_handler: Some(&mut self.handler),
+                poll_ms: 1,
+                max_packet_size: 64,
+                hid_subclass: hid::HidSubclass::No,
+                hid_boot_protocol: hid::HidBootProtocol::None,
+            },
+        );
+        let mut device = builder.build();
+        let transport = async {
+            loop {
+                if !events.online() {
+                    events.changed.wait().await;
+                    continue;
+                }
+                events.changed.reset();
+                let send = async {
+                    loop {
+                        let report = events.reports.receive().await;
+                        if writer.write(report.bytes()).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                select(events.changed.wait(), join(cdc.run(), send)).await;
+            }
+        };
+        join(device.run(), transport).await;
+    }
+}

@@ -141,3 +141,28 @@ fn polls_do_not_consume_probes_and_late_acks_cancel_retries() {
     send(&mut c, p, 206, &keys(1, 1));
     assert_eq!(c.matrix().rows(), [0; 5]);
 }
+
+#[test]
+fn batched_press_and_release_produce_distinct_usb_reports() {
+    use defy_core::keyboard::{Keyboard, Output};
+    let mut c = setup();
+    let mut k = Keyboard::default();
+    let mut reports = Vec::new();
+    connect(&mut c, Port::Two, 0, Side::Left);
+    let mut frame = vec![66, 3];
+    frame.extend(keys(1, 1));
+    frame.extend(keys(1, 0));
+    c.transfer(Port::Two, 1, SEND).unwrap();
+    c.transfer_each(Port::Two, 2, &frame, |matrix| {
+        k.scan(matrix, |report| reports.push(report));
+    })
+    .unwrap();
+    let mut released = [0; 30];
+    released[0] = 1;
+    let mut escape = released;
+    escape[7] = 2;
+    assert_eq!(
+        reports,
+        [Output::Keyboard(escape), Output::Keyboard(released)]
+    );
+}

@@ -27,5 +27,6 @@ impl Matrix {
 }
 
 pub mod controller;
+pub mod keyboard;
 pub mod layout;
 pub mod wired;

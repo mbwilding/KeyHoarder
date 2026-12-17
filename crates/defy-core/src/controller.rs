@@ -44,7 +44,19 @@ impl Controller {
 
     /// Finish one SPI transaction. Valid slots are processed even if a neighbour fails.
     pub fn transfer(&mut self, port: Port, now_ms: u32, rx: &[u8]) -> Result<(), Error> {
+        self.transfer_each(port, now_ms, rx, |_| {})
+    }
+
+    /// Observe timeouts and each slot separately so a short tap survives batching.
+    pub fn transfer_each(
+        &mut self,
+        port: Port,
+        now_ms: u32,
+        rx: &[u8],
+        mut scan: impl FnMut(&Matrix),
+    ) -> Result<(), Error> {
         self.tick(now_ms);
+        scan(self.matrix());
         self.wired.activity(port, now_ms);
         let link = &mut self.links[port.index()];
         let reply = self.wired.peek(port);
@@ -60,6 +72,7 @@ impl Controller {
             let received = Packet::from_spi_slot(&slot)
                 .and_then(|packet| self.wired.receive(port, now_ms, packet));
             result = result.and(received);
+            scan(self.wired.matrix());
         }
         result
     }

@@ -11,7 +11,7 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 | `crates/defy-protocol` | Shared `no_std` packet formats, CRC, SPI link messages, RF framing and versioned payloads. No hardware dependencies. |
 | `crates/defy-core` | Shared `no_std` connection state, matrix, key processing and report generation. Pass timestamps and events in, return actions for the board to perform. |
 | `firmware/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, USB, SPIS, radio and storage adapters. Keep each peripheral under one owner. |
-| `tools/neuron-inspect` | Offline Rust checks of the release HEX, radio image, ARM ELF, combined bytes and optional flash dump. Keep host dependencies out of firmware. |
+| `tools/neuron-inspect` | Offline checks of the HEX, ARM ELF and captured pointers. The separate `neuron-flash` binary shares the validated image builder and defaults to an offline plan. Keep serial dependencies on the host. |
 
 Add `firmware/neuron-wired` and a half firmware target only when those boards are being worked on. Share wire formats across endpoints. Share Neuron behaviour across controllers. Keep linker scripts, board pins and vendor interfaces local to the target.
 
@@ -27,7 +27,9 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [ ] Track the two [USB descriptor differences](docs/defy-2.6.0.md#embassy-usb-comparison) through host compatibility testing.
 * [x] Audit the pinned RF handoff, restore MSP in Rust, check ELF bounds and rebuild the stock package in memory. Verify the candidate preserves the RF prefix.
 * [x] Verify the user supplied Bazecor export against the Neuron ID and secure a separate private copy. Restoration and bond preservation remain untested.
-* [ ] **Next session** Continue stage 3 with evidence of the installed bootloader, actual erase behaviour and PCB revision. Establish physical recovery on matching spare hardware with explicit approval.
+* [x] Trace the [packaged Bazecor uploaders](docs/installed-uploader.md) and standalone Dygma flasher. Document the stock software entry erase and the N-2 layout correction.
+* [x] Add [Rust flash plans](docs/neuron-flash.md) for stock and Rust applications with optional RF inclusion. Test serial sequencing against a synthetic peer and pointer selection with synthetic words.
+* [ ] **Next session** Obtain matching manufacturing evidence or authorised MBR and UICR pointer captures. Verify installed bootloader behaviour, PCB revision and recovery on a matching spare with explicit approval.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
 
@@ -51,7 +53,7 @@ The current ARM application starts composite USB with no physical matrix produce
 
 ## 3. Establish safe startup and recovery
 
-**Hardware trial blocked.** Read the [startup audit](docs/startup.md), [memory checks](docs/memory.md#repeat-the-offline-check) and [recovery checklist](docs/recovery.md#approval-and-rollback-checklist). The RF host calls Reset directly, so retain `set-sp` and preserve RF interrupt forwarding. The tested application fits five flash pages. Bazecor can request erasure through `0x72000` regardless of image size. This could overlap two storage pages if the bootloader starts at `0x75000`.
+**Hardware trial blocked.** Read the [startup audit](docs/startup.md), [memory checks](docs/memory.md#repeat-the-offline-check) and [recovery checklist](docs/recovery.md#approval-and-rollback-checklist). The RF host calls Reset directly, so retain `set-sp` and preserve RF interrupt forwarding. The current application fits five flash pages. Software bootloader entry requests an EEPROM erase before USB detach. Bazecor defaults to an unsized erase. Its sized alternative ends at `0x72000` regardless of image size and could overlap two storage pages if the bootloader starts at `0x75000`.
 
 * Verify PCB revision, power, reset polarity, external clocks and the installed bootloader's writable range. Resolve the storage boundary discrepancy in the baseline. Audit Embassy initialisation for UICR writes. Leave voltage, reset, NFC and debug configuration untouched until verified.
 * Trace boot from the MBR through S140 and the RF component to the application. Check the vector table, initial stack, interrupt forwarding, FPU, watchdog, clocks, PPI allocation and critical sections. Establish who owns each interrupt in USB, RF and BLE modes. The scaffold's single core critical section requires review before S140 runs.

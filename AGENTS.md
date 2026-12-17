@@ -8,7 +8,7 @@ Port the **Defy Wireless Neuron** application to Rust with Embassy. Keep both st
 
 The connected device reported package `v2.6.0`, Neuron `v2.2.1` and nRF52833. Use tag `Defy_v2.6.0` and its pinned libraries. The ignored checkout is on a newer revision with incompatible key data and storage layouts.
 
-On 17 December 2026, formatting, 52 host tests, host and ARM Clippy, the ARM release build, both offline image checks and Nix flake evaluation for all three systems passed. The [simulated host](firmware/neuron-wireless/tests/usb/main.rs) exercises Embassy USB with synthetic half packets. Review the [descriptor differences and limits](docs/defy-2.6.0.md#embassy-usb-comparison). Physical SPIS input comes in stage 4.
+On 17 December 2026, formatting, 58 host tests with the flash feature, host and ARM Clippy, the ARM release build, offline image checks, four flash plans and Nix flake evaluation for all three systems passed. The [simulated host](firmware/neuron-wireless/tests/usb/main.rs) exercises Embassy USB with synthetic half packets. Review the [descriptor differences and limits](docs/defy-2.6.0.md#embassy-usb-comparison). Physical SPIS input comes in stage 4.
 
 **Continue [stage 3](PLAN.md#3-establish-safe-startup-and-recovery). Hardware trial blocked.** Read the [startup audit](docs/startup.md), [memory analysis](docs/memory.md) and [rollback checklist](docs/recovery.md). The RF host skips the application stack word. Keep `cortex-m-rt/set-sp` enabled and leave VTOR forwarding intact. The inspector rejected the old ELF and verified the corrected one. Combined packaging runs entirely in memory.
 
@@ -16,7 +16,9 @@ Establish the installed bootloader revision, address, accepted image start and p
 
 Use `crates/defy-core/tests/replay.rs` and `firmware/neuron-wireless/tests/usb/typing.rs` as integration examples. Arm `Controller::response` before the transaction, process `transfer_each` after it, then call `Events::scan` for each matrix snapshot on the USB executor. Run `tick` and scan during idle periods so disconnects release keys. Supply the host state and both reset pin levels independently. Validate the assumed five byte key size and SPI timing when stock traffic becomes available.
 
-No firmware dump or hardware trial has occurred. Leave the connected keyboard operational. Get explicit permission before a disruptive device trial, bootloader entry, settings restore or flash. Avoid 1200 baud and do not rely on a serial reset. Never erase to read protected flash.
+The [Rust flasher](docs/neuron-flash.md) defaults to a dry run. Keep it offline. Serial ACKs are inferred and only tested with a mock. Use `cargo inspect-neuron --layout` with private captured words from `0xFF8` and, if erased, `0x10001014`. No such measurements exist yet. Local ignored checkouts include `official/Bazecor` at v1.13.0 and `official/firmware-flasher` at `4966327`. See the [package audit](docs/installed-uploader.md). The N-2 overwrite fix supports the lower layout but cannot identify this unit.
+
+No firmware dump or hardware trial has occurred. Leave the connected keyboard operational. Get explicit permission before a disruptive device trial, bootloader entry, settings restore or flash. Avoid 1200 baud and all upgrade commands. Stock software entry requests an EEPROM erase before USB detach and may rewrite the last flash page. Never erase to read protected flash.
 
 ## Development
 
@@ -24,8 +26,8 @@ Use `nix develop` or direnv with `direnv allow` on a new checkout. Run from the 
 
 ```sh
 cargo fmt --all --check
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --features neuron-inspect/flash
+cargo clippy --locked --features neuron-inspect/flash --all-targets -- -D warnings
 cargo clippy --locked -p neuron-wireless --features device --target thumbv7em-none-eabihf -- -D warnings
 cargo neuron
 cargo inspect-neuron --elf target/thumbv7em-none-eabihf/release/neuron-wireless

@@ -1,0 +1,52 @@
+# Wireless Neuron flashing tool
+
+**Experimental. Hardware trials remain blocked.** The Rust host tool builds a plan from pinned files. A dry run never enumerates or opens serial ports. Only synthetic peers have exercised the serial protocol. Read the [recovery checklist](recovery.md#approval-and-rollback-checklist) first.
+
+## Offline plans
+
+Run from the repository root with the [local 2.6.0 files](defy-2.6.0.md#repeat-the-release-check).
+
+```sh
+release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
+radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
+elf=target/thumbv7em-none-eabihf/release/neuron-wireless
+cargo neuron
+cargo flash-neuron "$release" "$radio"
+cargo flash-neuron "$release" "$radio" --combined
+cargo flash-neuron "$release" "$radio" --elf "$elf"
+cargo flash-neuron "$release" "$radio" --elf "$elf" --combined
+```
+
+The tool verifies both stock file hashes and reconstructs the stock bytes. With `--elf` it also runs the [ELF checks](memory.md#repeat-the-offline-check). The selected SHA256 covers only bytes to write. The final partial page is rounded up for the erase request. Each operation below is a proposed range, with the upper bound excluded.
+
+| Selected bytes | Write range | Requested erase | Pages |
+| --- | --- | --- | ---: |
+| Stock application | `0x2E000..0x52758` | `0x2E000..0x53000` | 37 |
+| Stock combined | `0x27000..0x52758` | `0x27000..0x53000` | 44 |
+| Rust application at `51abb96` | `0x2E000..0x3219C` | `0x2E000..0x33000` | 5 |
+| Rust combined at `51abb96` | `0x27000..0x3219C` | `0x27000..0x33000` | 12 |
+
+The default preserves the installed radio region if the bootloader honours the requested range. Confirm that the installed RF component matches and that the bootloader accepts an application start at `0x2E000`. A shorter replacement leaves old bytes beyond the last requested page. Confirm boot validation and any requirements for clearing trailing pages. The `--combined` option deliberately includes the pinned RF host and padding. An interrupted combined write risks losing the RF entry point. Neither mode includes a half image, MBR, SoftDevice, bootloader or user settings.
+
+## Address evidence without flashing
+
+The [tagged firmware](memory.md#storage-follows-the-installed-bootloader) uses the MBR word at `0x00000FF8`. If it equals `0xFFFFFFFF`, the next source is UICR.NRFFW[0] at `0x10001014`. Given authorised captures, supply each as a separate four byte little endian file outside Git.
+
+```sh
+cargo inspect-neuron --layout "$mbr_word"
+cargo inspect-neuron --layout "$mbr_word" "$uicr_word"
+```
+
+The inspector applies Nordic pointer precedence, rejects missing or invalid addresses and reports potential overlap with the vendor sized erase. It reads files only. A pointer can establish the configured base. It cannot establish the bootloader version, code integrity or behaviour. Do not infer a pointer from the release, USB product ID, Bazecor export or EEPROM capacity. Do not substitute synthetic data for measurements. Stop if read protection blocks access.
+
+The [vendor correction](https://github.com/Dygmalab/NeuronWirelessLibs/commit/93fc02a81200489063f5d7311ac461f6e6e148bd) supports `0x75000` as a real N-2 layout. This unit's base remains unknown. The stock Focus implementation supplies no documented address query. `hardware.chip_info` reports FICR information, `eeprom.free` reports logical capacity and `upgrade.keyscanner` concerns the halves. The [standalone flasher](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L54-L105) enters the [destructive update path](recovery.md#software-entry-can-erase-settings) before opening its image. Its [CRC comment](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L182-L194) does not specify a readback interface. The [installed Bazecor uploader](installed-uploader.md) supplies no independent address evidence either.
+
+## Serial implementation and limits
+
+The optional `flash` feature adds the Rust `serialport` crate to the host tool. `cargo flash-neuron --help` describes its argument order. The explicit `--write` path requires a port, the exact planned SHA256 and the measured pointer files. It accepts only the two modelled bases and reserves at least seven pages below the bootloader. The files are operator supplied. The tool cannot bind those measurements to the connected hardware or certify the erase implementation.
+
+The port must already enumerate as Defy Wireless bootloader `35ef:0013`. The tool checks the named port before and after opening at 115200 baud and rejects pending input. It never sends Focus commands or requests a mode change. Opening a serial port can still assert DTR on Linux. USB metadata alone cannot rule out swapping devices.
+
+The [Rust implementation](../tools/neuron-inspect/src/flash.rs) requests a sized erase only. It follows [Bazecor 1.13.0](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/flash/defyFlasher/NRf52833-flasher.ts#L89-L175) for sequencing and follows the standalone uploader's 200 byte transmission chunks within each block of up to 4096 bytes. It expects one ASCII `A` for erase, buffer preparation and each write. The timeout is 20 seconds for erase and one second otherwise. Errors stop further commands without a retry or automatic fallback. After all write acknowledgements it requests application start. Neither a successful reply nor a start request proves a successful flash.
+
+**Before enabling a trial**, confirm the accepted starts, length units, rounding, erase limits, ACK framing, CRC or independent verification method and recovery on matching hardware. The single byte reply is an inference. Neither vendor client demonstrates reliable readback. A mismatch may leave the device erased. Keep a stock rollback plan and the separate Bazecor backup. Obtain explicit approval for the exact operation.

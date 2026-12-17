@@ -131,3 +131,15 @@ At `4729741` the [independent VBUS sample](spis-timing.md#usb-power-loss-with-bo
 | Static RAM | `0x20009400..0x2000A750`, 88,240 bytes remaining below initial SP |
 | Application byte SHA256 | `71542770724fdfb2ad53cfabdef3016674619515250210cd4983742c85061ec7` |
 | Simulated combined byte SHA256 | `45d020478d29b0b9582a103db676bbd421cc7f59d143033cb30e7f69243cfe6c` |
+
+### Stage 4 USB removal interrupt
+
+At `112a29d` the [removal latch](spis-timing.md#brief-outages-between-samples) adds 152 load bytes and 32 bytes of static RAM. The application ends 216 bytes below the next page boundary. The offline image checks and four simulated uploads passed. Installed erase behaviour remains unknown.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x33F28`, 24,360 bytes |
+| Smallest application page span | `0x2E000..0x34000`, six pages |
+| Static RAM | `0x20009400..0x2000A770`, 88,208 bytes remaining below initial SP |
+| Application byte SHA256 | `644e3c13af3c03570da1ddbbd8f078688ed24cb2dcb208843a05a9595b8e17e7` |
+| Simulated combined byte SHA256 | `577ec3cc0ff632cf29abc157217101ee709456c50fdaa93587b9fdfea48eb455` |

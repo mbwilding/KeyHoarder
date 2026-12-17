@@ -58,10 +58,10 @@ Each socket leads in turn. Sweep all five checks for one bit pressed or all nine
 
 | Leading socket | Matrix | Largest wait during scanning | HID only | CDC and HID | CDC with HID blocked | CDC and HID plus one read | CDC and HID plus eight reads |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | One bit | 2,835 | 1,607 | 1,805 | 1,786 | 2,264 | 5,477 |
-| 1 | Full half | 4,680 | 1,607 | 1,805 | 1,786 | 2,264 | 5,477 |
-| 2 | One bit | 3,798 | 1,606 | 1,804 | 1,785 | 2,263 | 5,476 |
-| 2 | Full half | 4,015 | 1,606 | 1,804 | 1,785 | 2,263 | 5,476 |
+| 1 | One bit | 2,835 | 1,624 | 1,822 | 1,803 | 2,281 | 5,494 |
+| 1 | Full half | 4,680 | 1,624 | 1,822 | 1,803 | 2,281 | 5,494 |
+| 2 | One bit | 3,798 | 1,623 | 1,821 | 1,802 | 2,280 | 5,493 |
+| 2 | Full half | 4,015 | 1,623 | 1,821 | 1,802 | 2,280 | 5,493 |
 
 At `faeeaef` the largest wait across the USB turn was 13,572 instructions. CDC could drain a complete command burst and HID could drain the pending queue before returning. [CDC](../firmware/neuron-wireless/src/cdc.rs) now yields after each reply and at packet boundaries. [HID](../firmware/neuron-wireless/src/lib.rs) yields after each write. This limits immediately ready work in the application. It does not bound control traffic or a synchronous DMA wait. In the locked [nRF USB driver](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/usb/mod.rs.html) lines 500 to 596, waiting for endpoint readiness is asynchronous. Once DMA starts, the driver spins on ENDEPOUT or ENDEPIN. USB priority 2 also precedes SPIS priority 6.
 
@@ -75,7 +75,7 @@ The [host tests](../firmware/neuron-wireless/tests/usb/sockets.rs) pause the 236
 
 In `embassy-nrf` 0.11.0, USB driver lines 644 to 713, EP0 IN calls `write_dma` before waiting asynchronously for DATADONE. EP0 OUT waits for DATADONE before `read_dma`. One successful descriptor read needs four IN transfers of 64, 64, 64 and 44 bytes. Each synchronous wait holds the executor until its DMA event, with no software timeout. Pending DATADONE allows socket polling, even though the IN path wakes itself. Keep the active control future intact. A yield between requests cannot shorten an individual spin.
 
-**Budget interpretation.** At a hypothetical two cycles per instruction, 5,477 instructions would cost 10,954 cycles, more than the conditional 8,358 cycle window. At one cycle per instruction the same case would leave 2,881 cycles for other costs. Neither assumption establishes actual latency. The maximum across these cases is not a worst case bound.
+**Budget interpretation.** At a hypothetical two cycles per instruction, 5,494 instructions would cost 10,988 cycles, more than the conditional 8,358 cycle window. At one cycle per instruction the same case would leave 2,864 cycles for other costs. Neither assumption establishes actual latency. The maximum across these cases is not a worst case bound.
 
 The emulator omits real SPI registers, IRQ delivery, the USB driver, RTC reads, DMA contention, flash stalls and peripheral acceptance time. A hardware result needs, per socket, the next falling CS timestamp minus the time the new buffers become available. Record minimum slack over both sockets with staggered and coincident traffic under USB load. Account for setup time and measurement uncertainty. Check external CS counts against successful transfers because an ignored CS can return DEF without an END notification. No such observations exist yet.
 
@@ -97,7 +97,7 @@ Run `cargo test --locked --test usb sockets::` to repeat. These are host checks 
 
 The [host tests](../firmware/neuron-wireless/tests/usb/sockets.rs) assume that the MCU and both halves keep running when VBUS falls. Board power retention is unverified. The [mock](../firmware/neuron-wireless/tests/usb/support.rs) separates the physical level from the last level sampled by the USB bus. It blocks normal endpoint traffic while power is absent and uses manual executor polls. It does not simulate power circuitry or IRQ latency.
 
-In the locked `embassy-nrf` 0.11.0 driver, `usb/vbus_detect.rs` clears USBREMOVED and wakes the bus and power waiters. In `usb/mod.rs` lines 233 to 288, the bus checks reset before comparing VBUS with its cached level. Lines 645 to 711 check packet completion, reset and SETUP during EP0 data, without reading VBUS. IN wakes itself while waiting. OUT waits for an EP0 wake. In `embassy-usb` 0.6.0, `run_until_suspend` awaits the control handler before polling the bus again. Even repeated polls can therefore miss an entire outage.
+The original hardware detector in `embassy-nrf` 0.11.0 (`usb/vbus_detect.rs`) clears USBREMOVED and wakes the bus and power waiters. In `usb/mod.rs` lines 233 to 288, the bus checks reset before comparing VBUS with its cached level. Lines 645 to 711 check packet completion, reset and SETUP during EP0 data, without reading VBUS. IN wakes itself while waiting. OUT waits for an EP0 wake. In `embassy-usb` 0.6.0, `run_until_suspend` awaits the control handler before polling the bus again. Even repeated polls can therefore miss an entire outage.
 
 | Replay | Result |
 | --- | --- |
@@ -108,7 +108,19 @@ In the locked `embassy-nrf` 0.11.0 driver, `usb/vbus_detect.rs` clears USBREMOVE
 
 At `4729741`, [housekeeping](../firmware/neuron-wireless/src/main.rs) reads `POWER.USBREGSTATUS.VBUSDETECT` before each bridge tick. The loop waits 1 ms between iterations. A low sample while configured clears the [application session](../firmware/neuron-wireless/src/lib.rs), including queued input, LED and raw output state. The transport drops its pending writes and partial Focus command. A high sample cannot restore the session. A fresh configuration can. Packets already submitted to hardware cannot be recalled.
 
-The safeguard leaves EP0 and SPI transfers intact. A pending EP0 packet still needs completion, reset or SETUP. Short outages between samples and stalls inside synchronous DMA remain unresolved. The replay does not establish whether hardware will deliver a reset after power returns. The QEMU timing example omits the housekeeping loop. Run `cargo test --locked --test usb sockets::` for these host checks.
+The safeguard leaves EP0 and SPI transfers intact. A pending EP0 packet still needs completion, reset or SETUP. Level sampling alone misses short outages. Synchronous DMA can still stall. The replay does not establish whether hardware will deliver a reset after power returns. The QEMU timing example omits the housekeeping loop. Run `cargo test --locked --test usb sockets::` for these host checks.
+
+### Brief outages between samples
+
+At `112a29d` the [CLOCK_POWER handler](../firmware/neuron-wireless/src/power.rs) owns the three USB power flags at priority 6. Chaining an observer ahead of Embassy's hardware detector would leave a window where removal could arrive after the observer read and before Embassy cleared the event. The single handler stores a boolean before clearing USBREMOVED and clears only the USB flags it observed. Repeated removals can coalesce. The boolean carries no other data.
+
+The handler samples USBREGSTATUS after acknowledging the flags. It calls `SoftwareVbusDetect::detected` with the current level, then `ready` only when both VBUSDETECT and OUTPUTRDY are high. In the locked driver, `detected` wakes the bus and power waiters even when power has already returned. The bridge, housekeeping and USB share an executor task. The release ELF has CLOCK_POWER at `0x2E160`, the latch store at `0x2E17E` and the removal clear at `0x2E184`. Inspect with `llvm-objdump -d --disassemble-symbols=CLOCK_POWER target/thumbv7em-none-eabihf/release/neuron-wireless`. The installed interrupt route remains unverified. Keep S140 disabled.
+
+The [USB task](../firmware/neuron-wireless/src/lib.rs) takes the latch before polling the device and again before CDC and HID run. This catches removals both before and during a control poll. A configuration callback clears older removals so a delayed housekeeping tick cannot invalidate that new session. Another removal after that callback invalidates it again. The existing level sample still handles sustained loss.
+
+The [host replay](../firmware/neuron-wireless/tests/usb/sockets.rs) injects a low then high pulse and sets the same atomic flag. Both sockets rearm. Each of the six EP0 interruption points runs with a pending packet through reset and separately with repeated pulses followed by an immediate LED SETUP. No stale tap or Focus fragment survives. The unconfigured LED write is rejected. Further tests inject a pulse inside bus polling before blocked writes resume and before reset with immediate configuration. A second outage invalidates the fresh session. The missed outage test deliberately omits both detection paths.
+
+These tests assume a powered MCU and halves. They do not exercise the physical interrupt, regulator or wake latency. A removal after the final latch check may overlap a write. No in progress DMA or control transfer is cancelled. EP0 still needs packet completion, reset or SETUP. The QEMU table above was rerun with the latch clear. Each USB column increased by 17 guest instructions. The example omits IRQ execution.
 
 ## Repeat the instruction count
 

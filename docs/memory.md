@@ -167,3 +167,15 @@ At `4e899f4` the [pullup checks](spis-timing.md#missing-ready-and-pullup-power-l
 | Static RAM | `0x20009400..0x2000A788`, 88,184 bytes remaining below initial SP |
 | Application byte SHA256 | `3dea83b53c813e3275f26fcb8c440ef6638cdeba29a1a911213e20a72249f9fc` |
 | Simulated combined byte SHA256 | `26676abd4db3d9eceb15a9357be32c173b2dec60985d40bf68081d217fc9c982` |
+
+### Stage 4 delayed power interrupts
+
+At `d843e30` the [USB retry changes](spis-timing.md#repeated-outages-and-delayed-clock_power) add 144 load bytes compared with `4e899f4`. Static RAM is unchanged. The image extends 96 bytes into the seventh page. The simulated erase now ends at `0x35000` for both Rust plans. All four offline uploads passed. Actual erase behaviour remains unknown.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x34060`, 24,672 bytes |
+| Smallest application page span | `0x2E000..0x35000`, seven pages |
+| Static RAM | `0x20009400..0x2000A788`, 88,184 bytes remaining below initial SP |
+| Application byte SHA256 | `b98d3a6c9634f06059d453f6bdb226b4707d72035279079cf2a8fd9c7eb0fb47` |
+| Simulated combined byte SHA256 | `0a51b3d73c9d47690a046bb14d161d1f5affaa9af54dbf783450f21033b0c765` |

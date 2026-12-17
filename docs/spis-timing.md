@@ -138,7 +138,7 @@ The [host startup tests](../firmware/neuron-wireless/tests/usb/sockets/startup.r
 | Removal and return during the USBD wait | The latest regulator state replaces stale readiness. |
 | Power returns after the regulator wait fails but before the bus checks VBUS | At `185f5aa` the cached and live levels both read high. The pullup stayed off until another detach. At `0087d30` the next bus poll sees the missed removal and the following poll sees the fresh attachment. |
 
-`StartupVbus` records a failed wait in the USB task. It reports absence exactly once, independently of the application removal latch. This relies on the locked driver's sole `is_usb_detected` call in `Bus::poll` at line 278. Recheck that call order on upgrades. The host mock uses manual polls. QEMU checks the regulator waker separately. Neither exercises physical interrupts, the regulator, the pullup or actual time delays.
+`StartupVbus` records a failed wait in the USB task. It reports a disconnect independently of the application removal latch, then checks live power before retrying. This relies on the locked driver's sole `is_usb_detected` call in `Bus::poll` at line 278. Recheck that call order on upgrades. The host mock uses manual polls. QEMU checks the regulator waker separately. Neither exercises physical interrupts, the regulator, the pullup or actual time delays.
 
 Repeat with `cargo test --locked --test usb sockets::startup` and the ARM replay below.
 
@@ -156,9 +156,25 @@ At `3f60241` the mock injected removal after regulator success in the same poll 
 | After the final check with power staying low | One stale write is possible. The next bus level check reports removal. |
 | After the final check with power returning immediately or before the next poll | The latch preserves the outage even when the live level is high again. A fresh enable waits for READY and stable power without another unplug. |
 
-In the release ELF, the driver path checks USBREGSTATUS at `0x2E6AE`, pending USBREMOVED at `0x2E6B8` and the latch at `0x2E6BE`. The conditional pullup write follows at `0x2E6D6`. The first subsequent bus level check repeats those reads at `0x2F572`, `0x2F57C` and `0x2F582`. The checks cannot make the write atomic. The mock distinguishes write attempts from writes with stable power. Physical line state remains unknown.
+In the release ELF at `d843e30`, the driver path checks USBREGSTATUS at `0x2E70A`, pending USBREMOVED at `0x2E70E` and the latch at `0x2E718`. The conditional pullup write follows at `0x2E75C`. The first subsequent bus level check repeats those reads at `0x2F5A6`, `0x2F5AA` and `0x2F5B6`. The checks cannot make the write atomic. The mock distinguishes write attempts from writes with stable power. Physical line state remains unknown.
 
 The [ARM replay](../firmware/neuron-wireless/examples/spis-replay/power.rs) also checks stale software readiness, a low level after success, a latched removal with power already back and a clean retry. The host tests verify enumeration and typing after recovery. Neither replay exercises physical USB registers.
+
+### Repeated outages and delayed CLOCK_POWER
+
+The [host mock](../firmware/neuron-wireless/tests/usb/support.rs) separates live USBREGSTATUS, pending power flags, the last status published by the interrupt and the driver's cached bus level. Multiple events accumulate before delivery. The [startup tests](../firmware/neuron-wireless/tests/usb/sockets/startup.rs) count new enable attempts inside each individual poll of the joined SPI and USB futures.
+
+At `ea634fe` a delayed removal left the detector reporting power after the pullup check failed. The next bus poll reported removal, then reused the stale high level. Embassy can process immediately ready bus events in the same executor turn. With a finite supply of 64 immediate peripheral READY events, one poll entered enable 65 times, including the final attempt that waited. This exposes potential starvation under the simulated ordering. Actual peripheral timing is unknown.
+
+The [retry guard](../firmware/neuron-wireless/src/vbus.rs) now requires both published and live VBUS after a failed enable. An uncleared USBREMOVED flag counts as absent power. A retry yields once after USBD READY. Enable can still begin before regulator readiness. If the detector already reported success but live OUTPUTRDY is low, the task waits for readiness or removal without cycling USBD. The locked software detector retains its registered power waker. Recheck that behaviour on upgrades.
+
+| Replay at `d843e30` | Result |
+| --- | --- |
+| Same 64 immediate READY budget | Peak of one new enable per poll. No pullup write during the outage. |
+| 32 outage cycles with alternating SPI arrival order | Both sockets rearmed during every batch. Returning power did not trigger retries until pending removal was acknowledged. One powered pullup write followed final readiness. |
+| Stale regulator success with live VBUS and low OUTPUTRDY | One enable remained active for 32 input batches. Stable power completed it. Removal followed by reconnection required one new enable. |
+
+The ARM replay independently checks 64 absent power observations, cooperative retry wakes and 32 pending regulator polls without self waking. Publishing fresh power wakes the waiter. A concurrent removal latch rejects the stale success. Host polls and QEMU assertions do not establish interrupt latency, real SPI slack or progress if the required hardware events never arrive.
 
 ## Repeat the instruction count
 

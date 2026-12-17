@@ -8,9 +8,11 @@ Port the **Defy Wireless Neuron** application to Rust with Embassy. Keep both st
 
 The connected device reported package `v2.6.0`, Neuron `v2.2.1` and nRF52833. Use tag `Defy_v2.6.0` and its pinned libraries. The ignored checkout is on a newer revision with incompatible key data and storage layouts.
 
-On 17 December 2026, Nix, direnv, formatting, Clippy, 11 host tests, offline release checks and the ARM build passed. USB descriptors came from the stock device. Packet examples are synthetic. The Embassy application only idles.
+On 17 December 2026, Nix, direnv, formatting, Clippy, 33 host tests, offline release checks and the ARM build passed. The SPI link, wired controller, two default layers and keyboard and consumer report generation run in host tests. USB descriptors came from the stock device. Packet examples are synthetic. The Embassy application only idles.
 
-**Start [stage 1](PLAN.md#1-reproduce-the-half-protocol-on-the-host) with SPI link transaction tests.** A link message contains up to four 32 byte packet slots. Account for the response prepared before chip select. Then implement the handshake for each side.
+**Continue [stage 2](PLAN.md#2-prove-the-usb-typing-path)** with descriptor tests against `fixtures/defy-usb`. Add LED output handling and prepare composite USB CDC ACM and HID with Embassy. Keep the USB transport separate from report generation. The firmware binary still needs to be connected to the shared crates.
+
+Use `crates/defy-core/tests/replay.rs` as the integration example. Arm `Controller::response` before the transaction, process `transfer_each` after it, then scan each matrix snapshot. Run `tick` and scan during idle periods so disconnects release keys. Supply the host state and both reset pin levels independently. Validate the assumed five byte key size and SPI timing when stock traffic becomes available.
 
 No firmware dump or hardware trial has occurred. The storage boundary, startup handoff and recovery route remain unverified. Leave the connected keyboard operational. Get explicit permission before a disruptive device trial, bootloader entry or flash. Avoid the 1200 baud reset trigger. Never erase to read protected flash.
 

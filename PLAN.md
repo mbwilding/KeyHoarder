@@ -20,8 +20,10 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Identify the connected device, pin the matching source and compare the released radio image and HID report descriptor.
 * [x] Establish a locked toolchain, native tests, an offline HEX inspector and an idle Embassy ELF.
 * [x] Model SPI packet slots, RF frames and the 2.6.0 key matrix. Test with synthetic vectors derived from the official code.
-* [ ] **Next session** Implement the SPI link state machine and handshake in stage 1.
-* [ ] Prove the USB report path on the host.
+* [x] Replay two simulated SPI peers through discovery, retry, handshake, key input and reconnect. Both socket orders pass.
+* [x] Generate keyboard and volume reports from both default layouts. Replay a batched tap and a chord across halves through the report generator.
+* [ ] Confirm the declared key length, bus timing and response ordering with stock traffic when a capture is available.
+* [ ] **Next session** Continue stage 2 with USB descriptor tests, LED output and the composite USB implementation. Compare with the captured device before hardware trials.
 * [ ] Validate startup, recovery and packaging before running on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
 

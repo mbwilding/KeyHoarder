@@ -70,8 +70,16 @@ The RF host README reserves RADIO, TIMER3 and SWI5. Its API table starts at `0x2
 ## Half protocol
 
 * The tagged `src/common.h` selects board v1.1. Verify the PCB before driving pins. In `Spi_slave/SpiPort.h`, SPIS1 uses P0.00, P0.20, P0.17, P0.03 and SPIS2 uses P1.09, P0.11, P0.01, P0.02 in MISO, MOSI, SCK, CS order. Side resets are P0.28 and P0.29, active low.
-* `Spi_slave/SpiPort.cpp` and `Spi_slave.cpp` configure mode 1, MSB first. The halves clock transfers. Link messages have total length and type bytes, then up to four 32 byte slots. The SPI disconnect timeout is 1000 ms. The packet codec currently handles individual slots.
+* `Spi_slave/SpiPort.cpp` and `Spi_slave.cpp` configure mode 1, MSB first. The halves clock transfers. Link messages have total length and type bytes, then up to four 32 byte slots. Each completed transfer refreshes the 1000 ms SPI disconnect timer.
 * `Communications_protocol.h` defines command, device, length with more flag in bit 7, then CRC. The payload holds up to 28 bytes. `CRC/CRC_wrapper.cpp` uses polynomial `0x07`, initial zero, MSB first. Cover the header with CRC zeroed and only the declared payload. RF pipe data starts with `44 50` and omits slot padding. These are RF gateway bytes, not the physical radio protocol.
 * `CommunicationsN2.cpp` assigns sides dynamically. Device IDs for left and right are 1 and 2 over wire, 3 and 4 over RF, 9 and 10 for BLE routing. The matching Neuron sender IDs are 5, 6 and 8. A BLE routing peer can relay the other half over SPI.
 * `Communications_side.cpp` sends `IS_ALIVE` (1), waits up to 100 ms for `CONNECTED` (2), then replies with `CONNECTED`. On connection, request `CONFIGURATION` (51) with one zero byte and send `HOST_CONNECTION` (52). Its bytes are host connected, BLE initialised, both halves wired and zero. The newer checkout inverts the third byte.
 * Tagged `Hand.cpp` copies five bytes for `HAS_KEYS` (10). `KeyboardManager.cpp` maps bit `i` to column `i` on the left and `15 − i` on the right. The Rust decoder currently requires exactly five declared bytes. The tagged code ignores the declared size when copying, so verify this with a capture. The newer checkout uses five 16 bit rows.
+
+## Host replay
+
+`cargo test --locked --test replay` uses synthetic frames. The link prepares a reply one transaction ahead. A half sends `02 01` while the Neuron returns `02 82`, then sends `22 03` and one slot while the Neuron returns `02 80`. A read request `02 02` prepares DATA for the following transfer. The Rust model rejects partial slots and coalesces repeated pending requests. Test these choices against real captures.
+
+The connection acknowledgement goes to the initiating half. Configuration and status go to all connected halves. The third status byte comes from the conjunction of the two reset pin levels in tagged `KeyboardManager.cpp`, independent of handshake state.
+
+The maps follow `KEYMAPS` in `src/mainDefy.cpp` and the thumb permutations in `PER_KEY_DATA_STACKED` in `src/keyboard_config.h`. Keyboard report 1 has a modifier byte and 28 bitmap bytes after the ID. The four leading padding bits give ordinary usages their own bit index. Tagged `KeyboardioHID/src/MultiReport/Keyboard.cpp` releases ordinary keys before changing modifiers and adding newly pressed keys. Report 3 carries four little endian 16 bit consumer usages. The Rust model rebuilds these from held positions. Exact behaviour for duplicate usages and simultaneous consumer changes still needs comparison with stock.

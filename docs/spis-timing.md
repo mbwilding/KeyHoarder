@@ -79,6 +79,20 @@ In `embassy-nrf` 0.11.0, USB driver lines 644 to 713, EP0 IN calls `write_dma` b
 
 The emulator omits real SPI registers, IRQ delivery, the USB driver, RTC reads, DMA contention, flash stalls and peripheral acceptance time. A hardware result needs, per socket, the next falling CS timestamp minus the time the new buffers become available. Record minimum slack over both sockets with staggered and coincident traffic under USB load. Account for setup time and measurement uncertainty. Check external CS counts against successful transfers because an ignored CS can return DEF without an END notification. No such observations exist yet.
 
+### USB reset and interrupted control transfers
+
+At `93a29f3`, the [host mock](../firmware/neuron-wireless/tests/usb/support.rs) models the packet waits in `embassy-nrf` 0.11.0. A ready packet completes first. While a packet is pending, a USB reset or a new SETUP returns `EndpointError::Disabled` and leaves the interrupting request available to Embassy. In `embassy-usb` 0.6.0, both control handlers return on a data error without acknowledging or stalling the aborted request.
+
+The [socket tests](../firmware/neuron-wireless/tests/usb/sockets.rs) exercise six interruption points for each event. They pause a descriptor read after 64, 128 or 192 bytes, pause before a valid LED or raw HID write, or stop after the first 64 bytes of a deliberately oversized 65 byte raw write. Valid HID outputs fit in one packet. Both simulated sockets receive staggered key input and rearm throughout.
+
+| Event | Observed on the simulated host |
+| --- | --- |
+| Replacement SETUP | Only the requested 18 byte device descriptor arrives. LED and raw output stay unchanged. The fragmented Focus query completes and the next LED write succeeds. |
+| USB reset | LED, raw output, pending HID and partial Focus state clear. Both halves stay connected. Address and configuration alone restore USB. Four release reports precede the rescan of held Ctrl. |
+| Reset with immediate address and configuration | A thirteenth case interrupts the descriptor after 192 bytes with CDC and HID blocked. Both send grants survive. The stale reply disappears. The rescan reports Ctrl then Ctrl+P, followed by staggered releases. |
+
+Run `cargo test --locked --test usb sockets::` to repeat. These are host checks of the Embassy futures. The QEMU counts exclude these cases. USB bus reset leaves the Neuron running. Power loss during a pending packet, interrupt timing and physical DMA completion remain unverified.
+
 ## Repeat the instruction count
 
 Use the project Rust shell with LLVM objcopy and QEMU available. This run used LLVM 21.1.8 and QEMU 11.1.2. No production dependency was added. The example uses the firmware link layout, so copy its vector table to the emulator's reset address. Only run this example in the emulator. It requests a system reset on termination. The success marker distinguishes completion from panic.

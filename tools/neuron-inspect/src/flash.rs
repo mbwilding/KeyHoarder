@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod flash_tests;
+mod rehearsal;
 mod transport;
 
 use neuron_inspect::{
@@ -142,7 +143,10 @@ fn main() -> Result<()> {
         (plan.erase_end - start) / PAGE
     );
     if rest.is_empty() {
-        println!("Dry run. No device access. Actual erase behaviour unknown.");
+        rehearsal::rehearse(&plan)?;
+        println!(
+            "Simulated writes match the selected bytes and erase bounds. No device access. Actual erase behaviour unknown."
+        );
         return Ok(());
     }
     let [flag, path, hash, mbr, extra @ ..] = rest else {

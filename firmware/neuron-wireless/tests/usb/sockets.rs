@@ -1,3 +1,4 @@
+mod removal;
 mod startup;
 
 use super::typing;

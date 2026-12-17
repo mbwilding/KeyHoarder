@@ -8,9 +8,11 @@ Port the **Defy Wireless Neuron** application to Rust with Embassy. Keep both st
 
 The connected device reported package `v2.6.0`, Neuron `v2.2.1` and nRF52833. Use tag `Defy_v2.6.0` and its pinned libraries. The ignored checkout is on a newer revision with incompatible key data and storage layouts.
 
-On 17 December 2026, formatting, 58 host tests with the flash feature, host and ARM Clippy, the ARM release build, offline image checks, four flash plans and Nix flake evaluation for all three systems passed. The [simulated host](firmware/neuron-wireless/tests/usb/main.rs) exercises Embassy USB with synthetic half packets. Review the [descriptor differences and limits](docs/defy-2.6.0.md#embassy-usb-comparison). Physical SPIS input comes in stage 4.
+On 17 December 2026, formatting, 62 host tests with the flash and recovery features, host and ARM Clippy, the ARM release build, offline image checks, four simulated uploads, the passive USB check and Nix flake evaluation for all three systems passed. The [simulated host](firmware/neuron-wireless/tests/usb/main.rs) exercises Embassy USB with synthetic half packets. Review the [descriptor differences and limits](docs/defy-2.6.0.md#embassy-usb-comparison). Physical SPIS input comes in stage 4.
 
 **Continue [stage 3](PLAN.md#3-establish-safe-startup-and-recovery). Hardware trial blocked.** Read the [startup audit](docs/startup.md), [memory analysis](docs/memory.md) and [rollback checklist](docs/recovery.md). The RF host skips the application stack word. Keep `cortex-m-rt/set-sp` enabled and leave VTOR forwarding intact. The inspector rejected the old ELF and verified the corrected one. Combined packaging runs entirely in memory.
+
+Keep the investigation USB only. No new hardware purchases. The [passive recovery checker](docs/recovery.md#passive-usb-checks) confirmed the running application and private backup. Available logs show no bootloader enumeration. Do not force a transition. First obtain [vendor evidence](docs/recovery.md#evidence-still-needed-from-dygma) for safe entry and exit without a write.
 
 Establish the installed bootloader revision, address, accepted image start and page erase behaviour through matching manufacturing evidence or authorised read access. The sized erase could overwrite two FDS pages. Neither the pinned release nor Focus identifies the installed boundary. Verify PCB revision, startup state, clocks, watchdog and an independent recovery route on matching hardware. The user supplied a private Bazecor JSON for settings restoration. It matches the Neuron ID and has a separate copy outside Git. Keep it private. Restoration, RF pairing and Bluetooth bond preservation remain unverified.
 
@@ -26,8 +28,8 @@ Use `nix develop` or direnv with `direnv allow` on a new checkout. Run from the 
 
 ```sh
 cargo fmt --all --check
-cargo test --locked --features neuron-inspect/flash
-cargo clippy --locked --features neuron-inspect/flash --all-targets -- -D warnings
+cargo test --locked --features neuron-inspect/flash,neuron-inspect/recovery
+cargo clippy --locked --features neuron-inspect/flash,neuron-inspect/recovery --all-targets -- -D warnings
 cargo clippy --locked -p neuron-wireless --features device --target thumbv7em-none-eabihf -- -D warnings
 cargo neuron
 cargo inspect-neuron --elf target/thumbv7em-none-eabihf/release/neuron-wireless

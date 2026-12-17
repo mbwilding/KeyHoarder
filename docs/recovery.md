@@ -1,6 +1,37 @@
 # Wireless Neuron recovery and first trial
 
-**No trial is authorised or verified.** The connected Defy still runs stock firmware. This is an offline assessment for [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery). The [2.6.0 evidence](defy-2.6.0.md) identifies the release and local comparison tool. Do not use the everyday keyboard to discover the erase boundary.
+**USB recovery is unproven.** The connected Defy still runs stock firmware. This [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery) assessment uses passive USB observations and offline simulation. Do not use the everyday keyboard to discover the erase boundary.
+
+## Passive USB checks
+
+Keep the Neuron in application mode. Set `export_json` and `private_copy` to the paths of the original Bazecor export and a separate owner only copy. Run on Linux from the repository root.
+
+```sh
+release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
+radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
+cargo check-recovery "$release" "$radio" "$export_json" "$private_copy"
+```
+
+The [checker](../tools/neuron-inspect/src/recovery.rs) reads Linux sysfs and local files. It has no serial dependency in this configuration. It never sends Focus or bootloader commands. On 17 December 2026 it verified the following.
+
+* Both stock file hashes and the reconstructed 178,008 byte package matched.
+* One application at `35ef:0012` matched both descriptor fixtures and had a CDC ACM driver binding.
+* The two JSON files were distinct, byte identical and matched the connected serial. The checker found 36 distinct command entries and checked the expected lengths of custom keys, macros, palette, colour map and default layer plus presence of superkeys. It does not certify all settings or compare them against live settings.
+* Available Linux kernel logs from 7 September to 17 December included 38 application enumerations and no `35ef:0013` bootloader enumeration. Log retention limits this observation.
+
+An optional `--watch 30` suffix passively samples every 100 ms for up to 30 seconds. It expects the same USB path to show `35ef:0013` and then `35ef:0012` with the original serial, descriptors and CDC binding. It can miss short transitions. It rejects ordinary application reconnects and times out with a nonzero exit status when no cycle occurs. A two second passive run timed out as expected. Only synthetic tests have observed the full sequence. A successful observation would demonstrate enumeration and return only. It would say nothing about memory changes or the ability to restore a broken application.
+
+**Do not trigger a mode change to satisfy the watcher.** [Dygma's reset guide](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) warns of factory reset. It does not establish when settings are lost or document a safe exit without an upload. The standalone uploader sends its [application start request](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L333-L342) after programming. Its use in isolation is unverified. [Bazecor recovery](bazecor-recovery.md) can advance automatically and skip backup creation. Leave both uploaders closed during any future approved observation.
+
+## Evidence still needed from Dygma
+
+For the standard Defy Wireless Neuron running package 2.6.0 and Neuron 2.2.1, ask Dygma to confirm the following before considering any hardware test.
+
+1. Can the physical button expose USB `35ef:0013` without erasing EEPROM, pairings or bonds, and exactly when does the factory reset take effect?
+2. Is there a supported way to leave that mode and resume an intact application without an upload or any flash write? Does it still enumerate if application USB is broken?
+3. Can the installed bootloader build, base address and accepted erase ranges be identified from normal USB mode or manufacturing records? Does the sized erase honour the requested page span and preserve the RF host, FDS and EEPROM?
+
+Without a documented safe entry and exit, stop at the passive checks. Verifying a real rollback requires a separate authorised write trial.
 
 ## Preserve the stock setup
 

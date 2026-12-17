@@ -1,6 +1,6 @@
 # Wireless Neuron flashing tool
 
-**Experimental. Hardware trials remain blocked.** The Rust host tool builds a plan from pinned files. A dry run never enumerates or opens serial ports. Only synthetic peers have exercised the serial protocol. Read the [recovery checklist](recovery.md#approval-and-rollback-checklist) first.
+**Experimental. Hardware trials remain blocked.** The Rust host tool builds a plan from pinned files and exercises the serial upload in memory. A dry run never enumerates or opens serial ports. Only synthetic peers have exercised the serial protocol. Read the [recovery checklist](recovery.md#approval-and-rollback-checklist) first.
 
 ## Offline plans
 
@@ -16,6 +16,8 @@ cargo flash-neuron "$release" "$radio" --combined
 cargo flash-neuron "$release" "$radio" --elf "$elf"
 cargo flash-neuron "$release" "$radio" --elf "$elf" --combined
 ```
+
+Every dry run now sends the real upload sequence to a [simulated peer](../tools/neuron-inspect/src/rehearsal.rs) in memory. It checks the sized erase request, sequential blocks, final partial page, start request, payload, erased tail and surrounding guard bytes. The model assumes the requested erase is honoured and the expected acknowledgements arrive. It cannot verify the physical bootloader. See the [passive USB checks](recovery.md#passive-usb-checks) for the connected application.
 
 The tool verifies both stock file hashes and reconstructs the stock bytes. With `--elf` it also runs the [ELF checks](memory.md#repeat-the-offline-check). The selected SHA256 covers only bytes to write. The final partial page is rounded up for the erase request. Each operation below is a proposed range, with the upper bound excluded.
 

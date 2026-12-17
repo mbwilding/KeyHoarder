@@ -29,7 +29,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Verify the user supplied Bazecor export against the Neuron ID and secure a separate private copy. Restoration and bond preservation remain untested.
 * [x] Trace the [packaged Bazecor uploaders](docs/installed-uploader.md) and standalone Dygma flasher. Document the stock software entry erase and the N-2 layout correction.
 * [x] Add [Rust flash plans](docs/neuron-flash.md) for stock and Rust applications with optional RF inclusion. Test serial sequencing against a synthetic peer and pointer selection with synthetic words.
-* [ ] **Next session** Obtain matching manufacturing evidence or authorised MBR and UICR pointer captures. Verify installed bootloader behaviour, PCB revision and recovery on a matching spare with explicit approval.
+* [x] Check stock USB descriptors, CDC binding, release files and private backup copies passively. Rehearse all four uploads against simulated flash.
+* [ ] **Next session** Keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
 

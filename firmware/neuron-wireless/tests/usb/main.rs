@@ -1,0 +1,176 @@
+mod support;
+mod typing;
+
+use defy_core::hid::SystemControl;
+use embassy_usb::driver::Event;
+use neuron_wireless::{Events, Usb};
+use std::{
+    pin::pin,
+    task::{Context, Waker},
+};
+use support::{Io, MockDriver};
+
+fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
+    let driver = MockDriver::default();
+    let io = driver.io();
+    let events = Events::new();
+    let mut device = Usb::new([0x89abcdef, 0x1234567], &events);
+    let mut usb = pin!(device.run(driver));
+    let mut poll = || {
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(usb.as_mut().poll(&mut cx).is_pending());
+    };
+    configure(&io, &mut poll);
+    test(&io, &events, &mut poll);
+}
+
+fn configure(io: &Io, poll: &mut dyn FnMut()) {
+    io.event(Event::PowerDetected);
+    io.event(Event::Reset);
+    io.setup([0, 5, 1, 0, 0, 0, 0, 0], &[]);
+    io.setup([0, 9, 1, 0, 0, 0, 0, 0], &[]);
+    poll();
+    assert_eq!(io.control(), Some(Ok(vec![])));
+    assert_eq!(io.control(), Some(Ok(vec![])));
+    released(io);
+}
+
+fn released(io: &Io) {
+    for (id, len) in [(1, 30), (3, 9), (2, 6), (4, 2)] {
+        let mut report = vec![0; len];
+        report[0] = id;
+        assert_eq!(io.recv(0x83), Some(report));
+    }
+    assert_eq!(io.recv(0x83), None);
+}
+
+#[test]
+fn descriptors_match_stock_except_embassy_hid_metadata() {
+    session(|io, _, poll| {
+        let mut descriptor = |recipient, kind, index, interface| {
+            io.setup(
+                [
+                    recipient,
+                    6,
+                    index,
+                    kind,
+                    interface,
+                    if kind == 3 { 4 } else { 0 },
+                    255,
+                    0,
+                ],
+                &[],
+            );
+            poll();
+            io.control().unwrap().unwrap()
+        };
+        let stock = include_bytes!("../../../../fixtures/defy-usb/descriptors.bin");
+        assert_eq!(descriptor(0x80, 1, 0, 0), &stock[..18]);
+        let mut config = stock[18..].to_vec();
+        config[2] = 108;
+        config[86] = 0x10;
+        config.splice(75..75, [8, 11, 2, 1, 3, 0, 0, 0]);
+        assert_eq!(descriptor(0x80, 2, 0, 0), config);
+        assert_eq!(descriptor(0x81, 0x21, 0, 2), &config[92..101]);
+        assert_eq!(
+            descriptor(0x81, 0x22, 0, 2),
+            include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin")
+        );
+        for (index, expected) in [
+            (1, "DYGMA"),
+            (2, "DEFY"),
+            (3, "0123456789ABCDEF"),
+            (4, "TinyUSB Serial"),
+        ] {
+            let data = descriptor(0x80, 3, index, 9);
+            assert_eq!(
+                &data[2..],
+                expected
+                    .encode_utf16()
+                    .flat_map(u16::to_le_bytes)
+                    .collect::<Vec<_>>()
+            );
+        }
+    });
+}
+
+#[test]
+fn hid_input_and_control_outputs() {
+    session(|io, events, poll| {
+        io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
+        io.setup([0x21, 9, 5, 2, 2, 0, 2, 0], &[1, 0]);
+        io.setup([0x21, 9, 5, 2, 2, 0, 64, 0], &[5; 64]);
+        poll();
+        assert_eq!(io.control(), Some(Ok(vec![])));
+        assert_eq!(io.control(), Some(Err(())));
+        assert_eq!(io.control(), Some(Ok(vec![])));
+        assert_eq!(events.leds(), 7);
+        assert_eq!(events.take_raw(), Some([5; 63]));
+        assert_eq!(events.take_raw(), None);
+        assert!(events.mouse(1, -2, 3, 0, 1));
+        assert!(events.system(SystemControl::Sleep));
+        assert!(events.raw(&[6; 63]));
+        poll();
+        assert_eq!(io.recv(0x83).unwrap(), [2, 1, 254, 3, 0, 1]);
+        assert_eq!(io.recv(0x83).unwrap(), [4, 2]);
+        let mut raw = [6; 64];
+        raw[0] = 5;
+        assert_eq!(io.recv(0x83).unwrap(), raw);
+        assert_eq!(io.recv(0x83), None);
+    });
+}
+
+#[test]
+fn suspend_and_unplug_drop_stale_input_and_partial_focus_commands() {
+    session(|io, events, poll| {
+        io.send(1, b"hardware.");
+        poll();
+        io.send(1, b"version\r\n");
+        poll();
+        assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+        assert!(events.mouse(1, 1, 0, 0, 0));
+        io.event(Event::Suspend);
+        poll();
+        assert!(!events.online());
+        assert!(!events.system(SystemControl::Sleep));
+        io.event(Event::Resume);
+        poll();
+        released(io);
+        io.send(1, b"hardware.");
+        poll();
+        io.event(Event::PowerRemoved);
+        poll();
+        assert!(!events.online());
+        configure(io, poll);
+        io.send(1, b"version\n");
+        poll();
+        assert_eq!(
+            io.recv(0x82).unwrap(),
+            concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
+        );
+    });
+}
+
+#[test]
+fn saturated_queue_releases_before_resending_held_volume() {
+    session(|io, events, poll| {
+        let mut matrix = defy_core::Matrix::default();
+        matrix.update(defy_protocol::Side::Left, [0, 64, 0, 0, 0]);
+        for _ in 0..16 {
+            assert!(events.mouse(1, 0, 0, 0, 0));
+        }
+        assert!(!events.mouse(0, 0, 0, 0, 0));
+        events.scan(&matrix);
+        poll();
+        assert_eq!(io.recv(0x83).unwrap(), [&[1][..], &[0; 29]].concat());
+        assert_eq!(io.recv(0x83).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(io.recv(0x83).unwrap(), [2, 0, 0, 0, 0, 0]);
+        assert_eq!(io.recv(0x83).unwrap(), [4, 0]);
+        assert_eq!(io.recv(0x83).unwrap(), [3, 0xe9, 0, 0, 0, 0, 0, 0, 0]);
+        matrix.release(defy_protocol::Side::Left);
+        events.scan(&matrix);
+        poll();
+        assert_eq!(io.recv(0x83).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(io.recv(0x83), None);
+    });
+}

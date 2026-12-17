@@ -34,12 +34,12 @@ impl Keyboard {
         let mut keys = [0; 29];
         let mut consumer = [0; 4];
         let mut media = consumer.iter_mut();
-        for (row, bits) in rows.into_iter().enumerate() {
-            for (column, action) in self.held[row].iter_mut().enumerate() {
+        for (row, mut bits) in rows.into_iter().enumerate() {
+            while bits != 0 {
+                let column = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let action = &mut self.held[row][column];
                 let mask = 1 << column;
-                if bits & mask == 0 {
-                    continue;
-                }
                 if self.previous[row] & mask == 0 {
                     *action = self.layer.action(row, column);
                     match *action {

@@ -88,3 +88,31 @@ fn only_stock_half_snapshots_are_accepted() {
     packet.command = 2;
     assert_eq!(packet.key_state(), Err(Error::UnexpectedCommand));
 }
+
+#[test]
+fn crc_matches_serial_division_for_every_command_and_payload_length() {
+    let body: [u8; MAX_PAYLOAD] = core::array::from_fn(|i| (i * 37) as u8);
+    for command in 0..=255 {
+        for len in 0..=MAX_PAYLOAD {
+            let packet = Packet {
+                command,
+                device: 2,
+                more: command & 1 != 0,
+                payload: &body[..len],
+            };
+            let mut slot = packet.to_spi_slot().unwrap();
+            let actual = core::mem::take(&mut slot[3]);
+            let mut remainder = 0u16;
+            for &byte in &slot[..4 + len] {
+                remainder ^= u16::from(byte);
+                for _ in 0..8 {
+                    remainder <<= 1;
+                    if remainder >= 256 {
+                        remainder ^= 0x107;
+                    }
+                }
+            }
+            assert_eq!(u16::from(actual), remainder);
+        }
+    }
+}

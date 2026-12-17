@@ -12,6 +12,22 @@ pub const MAX_RF_SIZE: usize = DELIMITER.len() + SLOT_SIZE;
 pub const HAS_KEYS: u8 = 10;
 pub const ROWS: usize = 5;
 
+const CRC8: [u8; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < table.len() {
+        let mut crc = i as u8;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = (crc << 1) ^ if crc & 0x80 == 0 { 0 } else { 0x07 };
+            bit += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
@@ -102,14 +118,7 @@ impl<'a> Packet<'a> {
             .iter()
             .chain(self.payload)
         {
-            crc ^= byte;
-            for _ in 0..8 {
-                crc = if crc & 0x80 == 0 {
-                    crc << 1
-                } else {
-                    (crc << 1) ^ 0x07
-                };
-            }
+            crc = CRC8[usize::from(crc ^ byte)];
         }
         crc
     }

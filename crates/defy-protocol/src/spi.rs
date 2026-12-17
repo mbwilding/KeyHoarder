@@ -92,7 +92,7 @@ impl Link {
         }
         let slot = self.input.slots[self.input.next];
         self.input.next += 1;
-        if self.input.empty() {
+        if self.input.empty() && !self.cache.empty() {
             core::mem::swap(&mut self.input, &mut self.cache);
         }
         Some(slot)

@@ -1,0 +1,45 @@
+# Working on the Defy firmware
+
+Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before making changes. Keep the milestones and acceptance checks in the plan. Update its progress list and this handover at the end of each session. Record which checks ran, any new evidence, outstanding risks and the next concrete task.
+
+## Handover
+
+Port the **Defy Wireless Neuron** application to Rust with Embassy. Keep both stock keyboard halves working. The wired Neuron and half firmware ports come later.
+
+The connected device reported package `v2.6.0`, Neuron `v2.2.1` and nRF52833. Use tag `Defy_v2.6.0` and its pinned libraries. The ignored checkout is on a newer revision with incompatible key data and storage layouts.
+
+On 17 December 2026, Nix, direnv, formatting, Clippy, 11 host tests, offline release checks and the ARM build passed. USB descriptors came from the stock device. Packet examples are synthetic. The Embassy application only idles.
+
+**Start [stage 1](PLAN.md#1-reproduce-the-half-protocol-on-the-host) with SPI link transaction tests.** A link message contains up to four 32 byte packet slots. Account for the response prepared before chip select. Then implement the handshake for each side.
+
+No firmware dump or hardware trial has occurred. The storage boundary, startup handoff and recovery route remain unverified. Leave the connected keyboard operational. Get explicit permission before a disruptive device trial, bootloader entry or flash. Avoid the 1200 baud reset trigger. Never erase to read protected flash.
+
+## Development
+
+Use `nix develop` or direnv with `direnv allow` on a new checkout. Run from the repository root.
+
+```sh
+cargo fmt --all --check
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked -p neuron-wireless --features device --target thumbv7em-none-eabihf -- -D warnings
+cargo neuron
+nix flake check
+```
+
+`cargo neuron` only builds. Keep host tests as the default. Keep linker arguments local to each firmware target. Run the [offline comparison](docs/defy-2.6.0.md#repeat-the-release-check) when changing image handling.
+
+## Git workflow
+
+Commit and push each small, coherent change as soon as the relevant checks pass. Do this throughout the session, including after updates to the plan and handover.
+
+* Review the staged diff and include only files belonging to the change.
+* Use a concise commit message describing the change. Push the current branch to `origin` at `https://github.com/mbwilding/dygma.git`.
+* Verify that the remote branch matches the local commit. Resolve push failures without force pushing or discarding other work. Report any commits that remain local.
+
+## Conventions
+
+* Use Australian English and concise prose. Avoid em dashes and hyphens as sentence punctuation. Keep code comments minimal. Omit session links from pull requests.
+* Use Rust for tools as well as firmware. Keep shared crates allocation free, hardware independent and `no_std`. Add dependencies only for current functionality. Keep `ihex` on the host.
+* Treat `official/` as local reference material. Inspect pinned objects with `git show`. Leave the checkout intact. Keep vendor binaries, SDKs, device identifiers, private settings and dumps out of Git. Preserve upstream provenance and review licences before distributing derived code or images.
+* Distinguish source evidence, synthetic tests, device observations and hardware trials. Do not claim binary identity from a version string or a successful build.

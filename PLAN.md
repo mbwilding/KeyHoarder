@@ -1,0 +1,77 @@
+# Defy Wireless Neuron Rust port
+
+Build an Embassy application for the nRF52833 that replaces the Neuron application and works with both stock Defy halves. Use the [2.6.0 baseline](docs/defy-2.6.0.md) reported by the connected keyboard. Leave the wired Neuron and both half firmwares for later.
+
+The first useful milestone is typing over USB through the wireless Neuron with both halves connected by cable. This tests the real half protocol, matrix and host reports before adding radio timing. The replacement must also work with the halves untethered over RF, in mixed configurations and with a Bluetooth host.
+
+## Architecture
+
+| Location | Responsibility |
+| --- | --- |
+| `crates/defy-protocol` | Shared `no_std` packet formats, CRC, SPI link messages, RF framing and versioned payloads. No hardware dependencies. |
+| `crates/defy-core` | Shared `no_std` connection state, matrix, key processing and report generation. Pass timestamps and events in, return actions for the board to perform. |
+| `firmware/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, USB, SPIS, radio and storage adapters. Keep each peripheral under one owner. |
+| `tools/neuron-inspect` | Offline Rust checks of the release HEX, radio image and optional flash dump. Keep host dependencies out of firmware. |
+
+Add `firmware/neuron-wired` and a half firmware target only when those boards are being worked on. Share wire formats across endpoints. Share Neuron behaviour across controllers. Keep linker scripts, board pins and vendor interfaces local to the target.
+
+## Progress
+
+* [x] Identify the connected device, pin the matching source and compare the released radio image and HID report descriptor.
+* [x] Establish a locked toolchain, native tests, an offline HEX inspector and an idle Embassy ELF.
+* [x] Model SPI packet slots, RF frames and the 2.6.0 key matrix. Test with synthetic vectors derived from the official code.
+* [ ] **Next session** Implement the SPI link state machine and handshake in stage 1.
+* [ ] Prove the USB report path on the host.
+* [ ] Validate startup, recovery and packaging before running on hardware.
+* [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
+
+The current ELF only idles. The shared libraries build for ARM separately. No prototype has run on the keyboard.
+
+## 1. Reproduce the half protocol on the host
+
+1. Model one SPIS port in `defy-protocol` from `Spi_slave/link/spi_link_def.h` and `spi_link_slave.c`. Start with the READY response. Model the response already queued when a transaction starts, send and receive requests, DATA, empty replies, busy states and errors. Bound transfers to four slots plus the two byte header.
+2. In `defy-core`, bind ports to logical sides by device ID. Reproduce the handshake, 100 ms retry, configuration request, host status and 1 s SPI disconnect. Use a simulated clock. Keep transport selection separate from key handling.
+3. Replay each side independently, swapped sockets, simultaneous presses, held modifiers, duplicate frames, bad lengths, CRC errors, queue saturation and reconnects. Release only the affected side on loss. Capture real traffic when available and label it separately from synthetic cases.
+
+**Pass when** a scripted peer can connect, receive the expected replies, type and reconnect on either socket. Corrupt or stale input must leave the matrix unchanged. Check the actual declared key payload length against stock traffic before treating it as settled.
+
+## 2. Prove the USB typing path
+
+1. Map matrix positions to the tagged default layout. Test unmapped positions, modifiers, rollover, simultaneous keys, layer changes and release ordering. Keep state per physical key so changing layers cannot strand a held key.
+2. Generate keyboard reports against the captured HID descriptor. Start with keyboard input and LED output, then add mouse, consumer, system and raw HID reports. Handle USB suspend, resume and an all released report on reconnect.
+3. Add `embassy-usb` when wiring the composite CDC ACM and HID device. Match interface and endpoint layout, report IDs, polling interval and descriptor lengths. Generate the serial from the device. Keep Focus identification and recovery reachable even if a half is missing.
+
+**Pass when** replaying stock style packets through the actual Rust path yields the expected HID bytes for both hands, including disconnect during a chord. Compare the descriptors with the checked in fixtures.
+
+## 3. Establish safe startup and recovery
+
+Work on these checks alongside stages 1 and 2. Complete them before the first device trial.
+
+* Verify PCB revision, power, reset polarity, external clocks and the installed bootloader's writable range. Resolve the storage boundary discrepancy in the baseline. Audit Embassy initialisation for UICR writes. Leave voltage, reset, NFC and debug configuration untouched until verified.
+* Trace boot from the MBR through S140 and the RF component to the application. Check the vector table, initial stack, interrupt forwarding, FPU, watchdog, clocks, PPI allocation and critical sections. Establish who owns each interrupt in USB, RF and BLE modes. The scaffold's single core critical section requires review before S140 runs.
+* Verify a physical route back to the bootloader if the application cannot enumerate. Secure the exact stock Neuron release and a separate settings backup. Check the restore procedure and erase boundaries on spare hardware where possible. Keep another keyboard available. A release HEX omits device settings, bonds, bootloader and S140.
+* Extend the Rust tool to inspect each ELF load address and size, including initialised RAM data stored in flash. Reject overlap, overflow, gaps outside the intended padding and all writes to reserved memory. Test with deliberate failures. Rebuild the stock package offline from its components and compare decoded bytes.
+* Determine whether the installed updater supports application only writes. If it requires a combined image, preserve the verified RF component exactly and fill only the gap before the application with `0xFF`. Verify the actual erase range independently of the image range. Keep packaging and flashing separate.
+
+**Pass when** the memory layout, rollback steps, candidate contents, validation method and intended write range are documented and reviewed. Obtain explicit approval for a device trial. Never use an erase or unlock to obtain a backup.
+
+## 4. Run the wired path on the wireless Neuron
+
+1. Bring up the verified clock, watchdog and USB path first. Confirm safe reboot, host enumeration, Focus access and recovery with no halves attached.
+2. Connect the shared code to two Embassy SPIS instances with bounded buffers. Measure response timing against stock transactions. Avoid blocking the USB task or starving the watchdog.
+3. With stock halves, test each socket, both sockets together, hotplug, rapid typing, sleep and wake. Compare host reports with the stage 2 fixtures. Record the exact image hash and results.
+
+**Pass when** both halves type reliably over USB and recover after disconnect or power loss without lost releases. Roll back if recovery, power, enumeration or input becomes unreliable.
+
+## 5. Restore wireless operation
+
+* For **RF to USB**, keep the existing RF binary. Wrap only the necessary function table entries in a small audited Rust ABI module. Verify struct layouts, callback lifetimes and interrupt priorities. Register clock, PPI and time callbacks, open both pipes and service polling. Preserve pairing and test both halves on RF, mixed SPI and RF, reconnect and transport changes.
+* For a **Bluetooth host**, use a Rust binding compatible with the installed S140 version after verifying its ABI, memory and interrupt requirements. Reproduce mode selection, the SPI relay through a cabled half, advertising, pairing, reconnect, HID, battery and sleep. Preserve bonds. Switch between BLE and the RF gateway through reset as required by the vendor interface.
+
+**Pass when** the same key sequences produce equivalent reports in every supported mode, with no stuck keys, loss of pairing or unexpected reset during repeated transitions.
+
+## 6. Reach replacement parity
+
+Inventory the 2.6.0 Focus commands and Kaleidoscope plugins against actual use. Prioritise saved keymaps, layers, key roles, macros, combos, LED state, battery and power management. Implement configuration reads first. Test the storage layout and CRC on disposable images before enabling writes. Keep Focus, Bazecor and the stock update path interoperable. Document any outstanding gaps.
+
+Run a regression matrix across both sockets, single and paired halves, cable swaps, RF, BLE, host sleep, battery states and cold boots. Compare latency and reliability with stock. Verify settings and bonds survive upgrades and rollback. A working replacement requires these results and a repeatable restore procedure.

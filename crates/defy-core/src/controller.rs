@@ -28,12 +28,9 @@ impl Controller {
     }
 
     pub fn tick(&mut self, now_ms: u32) {
-        let ports = [Port::One, Port::Two];
-        let previous = ports.map(|port| self.wired.bound(port));
-        self.wired.tick(now_ms);
-        for port in ports {
-            if previous[port.index()] != self.wired.bound(port) {
-                self.links[port.index()] = Link::default();
+        for (link, expired) in self.links.iter_mut().zip(self.wired.tick(now_ms)) {
+            if expired {
+                *link = Link::default();
             }
         }
     }

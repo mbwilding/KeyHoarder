@@ -149,3 +149,27 @@ fn usb_suspend_and_resume_update_the_half_without_replaying_a_tap() {
         reports(io, poll, &[]);
     });
 }
+
+#[test]
+fn idle_ticks_preserve_queued_taps_and_resume_rescans_held_keys() {
+    super::session(|io, events, poll| {
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [true; 2]);
+        connect(&bridge, RIGHT, 0);
+        for ms in 1..=3 {
+            send(&bridge, RIGHT, ms, HAS_KEYS, &[P, UP, P, UP]);
+        }
+        send(&bridge, RIGHT, 4, HAS_KEYS, &[P]);
+        bridge.tick(5, [true; 2]);
+        let mut expected = [(0, 8), (0, 0)].repeat(6);
+        expected.push((0, 8));
+        reports(io, poll, &expected);
+        io.event(Event::Suspend);
+        poll();
+        io.event(Event::Resume);
+        poll();
+        super::released(io);
+        bridge.tick(6, [true; 2]);
+        reports(io, poll, &[(0, 8)]);
+    });
+}

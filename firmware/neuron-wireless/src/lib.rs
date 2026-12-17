@@ -41,6 +41,7 @@ pub struct Events {
     suspended: Cell<bool>,
     changed: Signal<NoopRawMutex, ()>,
     keyboard: RefCell<Keyboard>,
+    scanned: Cell<Option<[u16; defy_protocol::ROWS]>>,
     reports: Channel<NoopRawMutex, Report, 16>,
     leds: Cell<u8>,
     raw: Cell<Option<[u8; 63]>>,
@@ -53,6 +54,7 @@ impl Default for Events {
             suspended: Cell::new(false),
             changed: Signal::new(),
             keyboard: RefCell::default(),
+            scanned: Cell::new(None),
             reports: Channel::new(),
             leds: Cell::new(0),
             raw: Cell::new(None),
@@ -86,6 +88,7 @@ impl Events {
     }
 
     fn release(&self) {
+        self.scanned.set(None);
         self.reports.clear();
         self.keyboard.borrow_mut().reconnect(|out| self.output(out));
         self.mouse(0, 0, 0, 0, 0);
@@ -93,7 +96,8 @@ impl Events {
     }
 
     pub fn scan(&self, matrix: &Matrix) {
-        if !self.online() {
+        let rows = matrix.rows();
+        if !self.online() || self.scanned.get() == Some(rows) {
             return;
         }
         // Reserve three modifier transitions and one consumer report per scan.
@@ -103,6 +107,7 @@ impl Events {
         self.keyboard
             .borrow_mut()
             .scan(matrix, |out| self.output(out));
+        self.scanned.set(Some(rows));
     }
 
     pub fn mouse(&self, buttons: u8, x: i8, y: i8, wheel: i8, pan: i8) -> bool {

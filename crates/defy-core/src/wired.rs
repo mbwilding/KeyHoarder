@@ -38,15 +38,13 @@ enum Reply {
 
 struct Peer {
     side: Side,
-    activity_ms: u32,
     phase: Phase,
 }
 
 impl Peer {
-    fn new(side: Side, now_ms: u32) -> Self {
+    fn new(side: Side) -> Self {
         Self {
             side,
-            activity_ms: now_ms,
             phase: Phase::Waiting { sent_ms: None },
         }
     }
@@ -56,6 +54,7 @@ impl Peer {
 pub struct Wired {
     now_ms: u32,
     ports: [Option<Peer>; 2],
+    activity_ms: [Option<u32>; 2],
     matrix: Matrix,
     host_connected: bool,
     both_wired: bool,
@@ -104,23 +103,22 @@ impl Wired {
         }
     }
 
-    pub fn tick(&mut self, now_ms: u32) {
+    pub fn tick(&mut self, now_ms: u32) -> [bool; 2] {
         self.now_ms = now_ms;
-        for port in [Port::One, Port::Two] {
-            let Some(peer) = &mut self.ports[port.index()] else {
-                continue;
-            };
-            if now_ms.wrapping_sub(peer.activity_ms) >= DISCONNECT_MS {
+        [Port::One, Port::Two].map(|port| {
+            let last = &mut self.activity_ms[port.index()];
+            if last.is_some_and(|t| now_ms.wrapping_sub(t) >= DISCONNECT_MS) {
+                *last = None;
                 self.disconnect(port);
+                return true;
             }
-        }
+            false
+        })
     }
 
     pub fn activity(&mut self, port: Port, now_ms: u32) {
         self.tick(now_ms);
-        if let Some(peer) = &mut self.ports[port.index()] {
-            peer.activity_ms = now_ms;
-        }
+        self.activity_ms[port.index()] = Some(now_ms);
     }
 
     pub fn receive(&mut self, port: Port, now_ms: u32, packet: Packet<'_>) -> Result<(), Error> {
@@ -140,7 +138,7 @@ impl Wired {
                 return Err(Error::UnexpectedDevice);
             }
             if packet.command != DISCONNECTED {
-                self.ports[port.index()] = Some(Peer::new(side, now_ms));
+                self.ports[port.index()] = Some(Peer::new(side));
             }
             return Ok(());
         };
@@ -156,7 +154,7 @@ impl Wired {
             }
             (Phase::Connected(_), IS_ALIVE) => {
                 self.matrix.release(side);
-                *peer = Peer::new(side, now_ms);
+                *peer = Peer::new(side);
             }
             (Phase::Connected(_), HOST_CONNECTION_STATUS) => self.broadcast(Reply::HostStatus),
             (Phase::Connected(_), _) => {

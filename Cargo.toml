@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/defy-core", "crates/defy-protocol", "firmware/neuron-wireless", "tools/neuron-inspect"]
+default-members = ["crates/defy-core", "crates/defy-protocol", "tools/neuron-inspect"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+defy-protocol = { path = "crates/defy-protocol" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

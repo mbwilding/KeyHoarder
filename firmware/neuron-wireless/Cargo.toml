@@ -1,0 +1,20 @@
+[package]
+name = "neuron-wireless"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "neuron-wireless"
+test = false
+bench = false
+required-features = ["device"]
+
+[features]
+device = []
+
+[target.thumbv7em-none-eabihf.dependencies]
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7"
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
+embassy-nrf = { version = "0.11", features = ["nrf52833"] }

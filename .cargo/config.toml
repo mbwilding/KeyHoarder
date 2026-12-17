@@ -1,0 +1,3 @@
+[alias]
+neuron = "build --locked --release --target thumbv7em-none-eabihf -p neuron-wireless --features neuron-wireless/device -p defy-core"
+inspect-neuron = "run --locked --quiet -p neuron-inspect --"

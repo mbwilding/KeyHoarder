@@ -30,15 +30,19 @@ The [tagged Makefile](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34
 
 | Basis for B | FDS | EEPROM |
 | --- | --- | --- |
-| EEPROM comment, `0x75000` | `0x70000..0x73000` | `0x73000..0x75000` |
+| N-2 overwrite fix, `0x75000` | `0x70000..0x73000` | `0x73000..0x75000` |
 | Linker reserves nine final pages, `0x77000` | `0x72000..0x75000` | `0x75000..0x77000` |
 | No configured address, `0x80000` fallback | `0x7B000..0x7E000` | `0x7E000..0x80000` |
 
-The tagged linker permits `0x2E000 + 0x44000 = 0x72000` as the application end. Under the first interpretation its last two pages overlap FDS. The release omits all of these storage pages and both bootloader address sources.
+The [22 July 2024 linker change](https://github.com/Dygmalab/NeuronWireless_defy/commit/79ad11df858e1ec74db47014076ee1bab29d6bbd) set the application end to `0x2E000 + 0x44000 = 0x72000`. On 23 August the [N-2 bootloader overwrite fix](https://github.com/Dygmalab/NeuronWirelessLibs/commit/93fc02a81200489063f5d7311ac461f6e6e148bd) changed the documented bootloader base from `0x77000` to `0x75000` and replaced the hardcoded EEPROM start at `0x75000` with a calculation relative to the bootloader. This fix is an ancestor of `10edd2a`. At the lower base the last two pages permitted by the tagged linker overlap FDS. The release omits all storage pages and both bootloader address sources, so it cannot identify the installed layout.
+
+### Settings and MBR parameter pages
+
+In the [specified Nordic SDK](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/README.md#L8-L13), `components/libraries/bootloader/dfu/nrf_dfu_types.h` lines 104 to 131 define `BOOTLOADER_SETTINGS_ADDRESS` as `0x7F000` and `NRF_MBR_PARAMS_PAGE_ADDRESS` as `0x7E000` for `NRF52833_XXAA`. The [EEPROM comment](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/EEPROM/EEPROM.cpp#L77-L80) labels these pages in the opposite order. Reserve both. [Software entry](recovery.md#software-entry-can-erase-settings) uses the SDK settings constant. Verify the actual MBR pointer and bootloader implementation separately.
 
 ## Erase risk and trial requirements
 
-[Dygma's flasher](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L184-L265) defaults to a start address alone. The bootloader determines the upper limit. The optional sized erase uses `0x72000` minus the first image address. For the stock HEX this requests `0x4B000` bytes from `0x27000`, including `0x70000..0x72000` even though the image ends well before FDS. Changing just the image start to `0x2E000` leaves the same erase end.
+[Dygma's standalone CLI](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L31-L56) requires an explicit erase flag. In the [uploader](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L184-L265), `true` supplies only a start address and leaves the upper limit to the bootloader. With `false` the length is `0x72000` minus the first image address. For the stock HEX this requests `0x4B000` bytes from `0x27000`, including `0x70000..0x72000` even though the image ends well before FDS. Changing just the image start to `0x2E000` leaves the same erase end.
 
 Before any trial, complete [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery).
 

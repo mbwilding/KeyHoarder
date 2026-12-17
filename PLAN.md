@@ -11,7 +11,7 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 | `crates/defy-protocol` | Shared `no_std` packet formats, CRC, SPI link messages, RF framing and versioned payloads. No hardware dependencies. |
 | `crates/defy-core` | Shared `no_std` connection state, matrix, key processing and report generation. Pass timestamps and events in, return actions for the board to perform. |
 | `firmware/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, USB, SPIS, radio and storage adapters. Keep each peripheral under one owner. |
-| `tools/neuron-inspect` | Offline Rust checks of the release HEX, radio image and optional flash dump. Keep host dependencies out of firmware. |
+| `tools/neuron-inspect` | Offline Rust checks of the release HEX, radio image, ARM ELF, combined bytes and optional flash dump. Keep host dependencies out of firmware. |
 
 Add `firmware/neuron-wired` and a half firmware target only when those boards are being worked on. Share wire formats across endpoints. Share Neuron behaviour across controllers. Keep linker scripts, board pins and vendor interfaces local to the target.
 
@@ -25,8 +25,10 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [ ] Confirm the declared key length, bus timing and response ordering with stock traffic when a capture is available.
 * [x] Replay both halves through Embassy USB on a simulated host. Check descriptors, Ctrl+P during a disconnect, LED and raw output, Focus queries, suspend and reconnect.
 * [ ] Track the two [USB descriptor differences](docs/defy-2.6.0.md#embassy-usb-comparison) through host compatibility testing.
-* [ ] **Next session** Start stage 3 offline with ELF range checks and an audit of startup, interrupt ownership and recovery.
-* [ ] Validate startup, recovery and packaging before running on hardware.
+* [x] Audit the pinned RF handoff, restore MSP in Rust, check ELF bounds and rebuild the stock package in memory. Verify the candidate preserves the RF prefix.
+* [x] Verify the user supplied Bazecor export against the Neuron ID and secure a separate private copy. Restoration and bond preservation remain untested.
+* [ ] **Next session** Continue stage 3 with evidence of the installed bootloader, actual erase behaviour and PCB revision. Establish physical recovery on matching spare hardware with explicit approval.
+* [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
 
 The current ARM application starts composite USB with no physical matrix producer. Stage 4 connects the SPIS peripherals. No prototype has run on the keyboard.
@@ -49,7 +51,7 @@ The current ARM application starts composite USB with no physical matrix produce
 
 ## 3. Establish safe startup and recovery
 
-Work on these checks alongside stages 1 and 2. Complete them before the first device trial.
+**Hardware trial blocked.** Read the [startup audit](docs/startup.md), [memory checks](docs/memory.md#repeat-the-offline-check) and [recovery checklist](docs/recovery.md#approval-and-rollback-checklist). The RF host calls Reset directly, so retain `set-sp` and preserve RF interrupt forwarding. The tested application fits five flash pages. Bazecor can request erasure through `0x72000` regardless of image size. This could overlap two storage pages if the bootloader starts at `0x75000`.
 
 * Verify PCB revision, power, reset polarity, external clocks and the installed bootloader's writable range. Resolve the storage boundary discrepancy in the baseline. Audit Embassy initialisation for UICR writes. Leave voltage, reset, NFC and debug configuration untouched until verified.
 * Trace boot from the MBR through S140 and the RF component to the application. Check the vector table, initial stack, interrupt forwarding, FPU, watchdog, clocks, PPI allocation and critical sections. Establish who owns each interrupt in USB, RF and BLE modes. The scaffold's single core critical section requires review before S140 runs.

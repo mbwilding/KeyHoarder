@@ -8,13 +8,15 @@ Port the **Defy Wireless Neuron** application to Rust with Embassy. Keep both st
 
 The connected device reported package `v2.6.0`, Neuron `v2.2.1` and nRF52833. Use tag `Defy_v2.6.0` and its pinned libraries. The ignored checkout is on a newer revision with incompatible key data and storage layouts.
 
-On 17 December 2026, formatting, 46 host tests, host and ARM Clippy, the ARM release build and the native Nix flake check passed via direnv. The application runs Embassy USB with read only Focus and HID. The [simulated host](firmware/neuron-wireless/tests/usb/main.rs) exercises the same USB code with synthetic half packets. Review the [descriptor differences and limits](docs/defy-2.6.0.md#embassy-usb-comparison). Physical SPIS input comes in stage 4.
+On 17 December 2026, formatting, 52 host tests, host and ARM Clippy, the ARM release build, both offline image checks and Nix flake evaluation for all three systems passed. The [simulated host](firmware/neuron-wireless/tests/usb/main.rs) exercises Embassy USB with synthetic half packets. Review the [descriptor differences and limits](docs/defy-2.6.0.md#embassy-usb-comparison). Physical SPIS input comes in stage 4.
 
-**Start [stage 3](PLAN.md#3-establish-safe-startup-and-recovery)** offline. Extend `neuron-inspect` to validate ARM ELF load ranges against the reserved regions. Audit Embassy initialisation, UICR, VBUS, external crystal and interrupt ownership against the pinned sources before attempting a device trial. Revisit the HID version and extra association descriptor during compatibility testing.
+**Continue [stage 3](PLAN.md#3-establish-safe-startup-and-recovery). Hardware trial blocked.** Read the [startup audit](docs/startup.md), [memory analysis](docs/memory.md) and [rollback checklist](docs/recovery.md). The RF host skips the application stack word. Keep `cortex-m-rt/set-sp` enabled and leave VTOR forwarding intact. The inspector rejected the old ELF and verified the corrected one. Combined packaging runs entirely in memory.
+
+Establish the installed bootloader revision, address, accepted image start and page erase behaviour through matching manufacturing evidence or authorised read access. The sized erase could overwrite two FDS pages. Neither the pinned release nor Focus identifies the installed boundary. Verify PCB revision, startup state, clocks, watchdog and an independent recovery route on matching hardware. The user supplied a private Bazecor JSON for settings restoration. It matches the Neuron ID and has a separate copy outside Git. Keep it private. Restoration, RF pairing and Bluetooth bond preservation remain unverified.
 
 Use `crates/defy-core/tests/replay.rs` and `firmware/neuron-wireless/tests/usb/typing.rs` as integration examples. Arm `Controller::response` before the transaction, process `transfer_each` after it, then call `Events::scan` for each matrix snapshot on the USB executor. Run `tick` and scan during idle periods so disconnects release keys. Supply the host state and both reset pin levels independently. Validate the assumed five byte key size and SPI timing when stock traffic becomes available.
 
-No firmware dump or hardware trial has occurred. The storage boundary, startup handoff and recovery route remain unverified. Leave the connected keyboard operational. Get explicit permission before a disruptive device trial, bootloader entry or flash. Avoid the 1200 baud reset trigger. Never erase to read protected flash.
+No firmware dump or hardware trial has occurred. Leave the connected keyboard operational. Get explicit permission before a disruptive device trial, bootloader entry, settings restore or flash. Avoid 1200 baud and do not rely on a serial reset. Never erase to read protected flash.
 
 ## Development
 
@@ -26,10 +28,11 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked -p neuron-wireless --features device --target thumbv7em-none-eabihf -- -D warnings
 cargo neuron
+cargo inspect-neuron --elf target/thumbv7em-none-eabihf/release/neuron-wireless
 nix flake check
 ```
 
-`cargo neuron` only builds. Keep host tests as the default. Keep linker arguments local to each firmware target. Run the [offline comparison](docs/defy-2.6.0.md#repeat-the-release-check) when changing image handling.
+`cargo neuron` only builds. Keep host tests as the default. Keep linker arguments local to each firmware target. Run the [offline release and packaging checks](docs/memory.md#repeat-the-offline-check) when changing startup or image handling.
 
 ## Git workflow
 

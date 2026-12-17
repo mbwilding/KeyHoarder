@@ -51,6 +51,10 @@ fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
 fn configure(io: &Io, poll: &mut dyn FnMut()) {
     io.event(Event::PowerDetected);
     io.event(Event::Reset);
+    address_and_configure(io, poll);
+}
+
+fn address_and_configure(io: &Io, poll: &mut dyn FnMut()) {
     io.setup([0, 5, 1, 0, 0, 0, 0, 0], &[]);
     io.setup([0, 9, 1, 0, 0, 0, 0, 0], &[]);
     poll();

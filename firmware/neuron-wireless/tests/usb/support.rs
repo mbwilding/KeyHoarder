@@ -55,6 +55,11 @@ impl Io {
         self.0.borrow_mut().control_packets = Some(count);
     }
 
+    pub fn control_paused(&self) -> bool {
+        let state = self.0.borrow();
+        state.control_packets == Some(0) && state.requests.is_empty()
+    }
+
     pub fn control(&self) -> Option<Result<Vec<u8>, ()>> {
         self.0.borrow_mut().replies.pop_front()
     }
@@ -230,6 +235,30 @@ pub struct MockControl {
     data: Vec<u8>,
 }
 
+impl MockControl {
+    async fn wait_packet(&mut self) -> Result<(), EndpointError> {
+        poll_fn(|_| {
+            let mut state = self.io.0.borrow_mut();
+            if let Some(left) = state.control_packets.as_mut() {
+                if *left > 0 {
+                    *left -= 1;
+                } else if matches!(
+                    state.requests.front(),
+                    Some(Request::Event(Event::Reset) | Request::Setup(..))
+                ) {
+                    state.control_packets = None;
+                    self.data.clear();
+                    return Poll::Ready(Err(EndpointError::Disabled));
+                } else {
+                    return Poll::Pending;
+                }
+            }
+            Poll::Ready(Ok(()))
+        })
+        .await
+    }
+}
+
 impl ControlPipe for MockControl {
     fn max_packet_size(&self) -> usize {
         self.size
@@ -251,6 +280,7 @@ impl ControlPipe for MockControl {
     }
 
     async fn data_out(&mut self, buf: &mut [u8], _: bool, _: bool) -> Result<usize, EndpointError> {
+        self.wait_packet().await?;
         let len = self.data.len().min(buf.len());
         buf[..len].copy_from_slice(&self.data[..len]);
         self.data.drain(..len);
@@ -259,16 +289,7 @@ impl ControlPipe for MockControl {
 
     async fn data_in(&mut self, data: &[u8], _: bool, last: bool) -> Result<(), EndpointError> {
         assert!(data.len() <= self.size);
-        poll_fn(|_| {
-            if let Some(left) = self.io.0.borrow_mut().control_packets.as_mut() {
-                if *left == 0 {
-                    return Poll::Pending;
-                }
-                *left -= 1;
-            }
-            Poll::Ready(())
-        })
-        .await;
+        self.wait_packet().await?;
         self.data.extend_from_slice(data);
         if last {
             self.io

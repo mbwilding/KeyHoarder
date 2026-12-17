@@ -452,7 +452,18 @@ fn staggered_keys(
         half.request.set(Some(vec![2, 1]));
     }
     poll();
+    send_granted_keys(halves, poll, right, left, late);
+}
+
+fn send_granted_keys(
+    halves: &[Half; 2],
+    poll: &mut dyn FnMut(),
+    right: &[&[u8]],
+    left: &[&[u8]],
+    late: usize,
+) {
     for (i, port, keys) in [(0, Port::One, right), (1, Port::Two, left)] {
+        assert!(halves[i].request.take().is_none());
         assert_eq!(*halves[i].armed.borrow(), [2, 0x80]);
         halves[i]
             .request
@@ -471,7 +482,6 @@ fn paused_control_read_allows_staggered_keys_and_focus() {
     staggered_session(|io, events, _, halves, poll| {
         io.allow_control_packets(1);
         io.setup([0x81, 6, 0, 0x22, 2, 0, 255, 0], &[]);
-        io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
         poll();
         io.send(1, b"hardware.version\n");
         staggered_keys(halves, poll, &[&[0, 4, 0, 0, 0]], &[&[0, 0, 0, 0, 1]], 0);
@@ -482,7 +492,8 @@ fn paused_control_read_allows_staggered_keys_and_focus() {
         io.allow_control_packets(2);
         poll();
         assert_eq!(io.control(), None);
-        io.allow_control_packets(1);
+        io.allow_control_packets(2);
+        io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
         poll();
         assert_eq!(
             io.control().unwrap().unwrap(),
@@ -522,5 +533,153 @@ fn suspend_drops_blocked_hid_and_resumes_only_still_held_keys() {
         );
         staggered_keys(halves, poll, &[up], &[up], 1);
         typing::reports(io, poll, &[(0, 0)]);
+    });
+}
+
+#[derive(Clone, Copy)]
+enum Interrupted {
+    Descriptor(usize),
+    Leds,
+    Raw,
+    OversizedRaw,
+}
+
+impl Interrupted {
+    const CASES: [Self; 6] = [
+        Self::Descriptor(1),
+        Self::Descriptor(2),
+        Self::Descriptor(3),
+        Self::Leds,
+        Self::Raw,
+        Self::OversizedRaw,
+    ];
+
+    fn pause(self, io: &super::Io, poll: &mut dyn FnMut()) {
+        match self {
+            Self::Descriptor(count) => {
+                io.allow_control_packets(count);
+                io.setup([0x81, 6, 0, 0x22, 2, 0, 255, 0], &[]);
+            }
+            Self::Leds => {
+                io.allow_control_packets(0);
+                io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
+            }
+            Self::Raw => {
+                io.allow_control_packets(0);
+                io.setup([0x21, 9, 5, 2, 2, 0, 64, 0], &[5; 64]);
+            }
+            Self::OversizedRaw => {
+                io.allow_control_packets(1);
+                io.setup([0x21, 9, 5, 2, 2, 0, 65, 0], &[5; 65]);
+            }
+        }
+        poll();
+        assert!(io.control_paused());
+        assert_eq!(io.control(), None);
+    }
+}
+
+#[test]
+fn new_setup_replaces_partial_control_without_resetting_transport() {
+    for interrupted in Interrupted::CASES {
+        staggered_session(|io, events, _, halves, poll| {
+            io.send(1, b"hardware.");
+            interrupted.pause(io, poll);
+            staggered_keys(halves, poll, &[&[0, 4, 0, 0, 0]], &[&[0, 0, 0, 0, 1]], 0);
+            typing::reports(io, poll, &[(1, 0), (1, 8)]);
+            io.setup([0x80, 6, 0, 1, 0, 0, 18, 0], &[]);
+            io.send(1, b"version\n");
+            staggered_keys(halves, poll, &[&[0; 5]], &[&[0; 5]], 1);
+            assert_eq!(
+                io.control().unwrap().unwrap(),
+                &include_bytes!("../../../../fixtures/defy-usb/descriptors.bin")[..18]
+            );
+            assert_eq!(io.control(), None);
+            assert!(events.online());
+            assert_eq!(events.leds(), 0);
+            assert_eq!(events.take_raw(), None);
+            assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+            typing::reports(io, poll, &[(1, 0), (0, 0)]);
+            io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 3]);
+            poll();
+            assert_eq!(io.control(), Some(Ok(vec![])));
+            assert_eq!(events.leds(), 3);
+        });
+    }
+}
+
+#[test]
+fn usb_reset_aborts_control_and_reconfigures_with_both_sockets_live() {
+    for interrupted in Interrupted::CASES {
+        staggered_session(|io, events, bridge, halves, poll| {
+            io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 3]);
+            io.setup([0x21, 9, 5, 2, 2, 0, 64, 0], &[5; 64]);
+            poll();
+            for _ in 0..2 {
+                assert_eq!(io.control(), Some(Ok(vec![])));
+            }
+            assert_eq!(events.leds(), 3);
+            io.limit_in(0x83, 0);
+            io.send(1, b"hardware.");
+            interrupted.pause(io, poll);
+            let p = &[0, 4, 0, 0, 0];
+            let ctrl = &[0, 0, 0, 0, 1];
+            let up = &[0; 5];
+            staggered_keys(halves, poll, &[p], &[ctrl], 1);
+            io.event(super::Event::Reset);
+            staggered_keys(halves, poll, &[up], &[ctrl], 0);
+            assert!(!events.online());
+            assert_eq!(events.leds(), 0);
+            assert_eq!(events.take_raw(), None);
+            assert_eq!(io.control(), None);
+            assert_eq!(io.recv(0x83), None);
+            assert_eq!(bridge.connected(Port::One), Some(Side::Right));
+            assert_eq!(bridge.connected(Port::Two), Some(Side::Left));
+            super::address_and_configure(io, poll);
+            assert!(events.online());
+            assert_eq!(io.control(), None);
+            bridge.tick(2, [true; 2]);
+            io.send(1, b"version\n");
+            typing::reports(io, poll, &[(1, 0)]);
+            assert_eq!(
+                io.recv(0x82).unwrap(),
+                concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
+            );
+            staggered_keys(halves, poll, &[up], &[up], 1);
+            typing::reports(io, poll, &[(0, 0)]);
+        });
+    }
+}
+
+#[test]
+fn immediate_reconfiguration_invalidates_blocked_writes_on_both_interfaces() {
+    staggered_session(|io, events, bridge, halves, poll| {
+        io.limit_in(0x83, 0);
+        io.limit_in(0x82, 0);
+        io.send(1, b"hardware.version\n");
+        Interrupted::Descriptor(3).pause(io, poll);
+        let up = &[0; 5];
+        staggered_keys(halves, poll, &[&[0, 4, 0, 0, 0]], &[&[0, 0, 0, 0, 1]], 0);
+        assert_eq!(io.recv(0x82), None);
+        assert_eq!(io.recv(0x83), None);
+
+        io.event(super::Event::Reset);
+        for half in halves {
+            half.request.set(Some(vec![2, 1]));
+        }
+        super::address_and_configure(io, poll);
+        assert!(events.online());
+        assert_eq!(io.control(), None);
+        assert_eq!(io.recv(0x82), None);
+        bridge.tick(1, [true; 2]);
+        typing::reports(io, poll, &[(1, 0), (1, 8)]);
+        io.send(1, b"version\n");
+        send_granted_keys(halves, poll, &[up], &[up], 1);
+        typing::reports(io, poll, &[(1, 0), (0, 0)]);
+        assert_eq!(
+            io.recv(0x82).unwrap(),
+            concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
+        );
+        assert_eq!(io.recv(0x82), None);
     });
 }

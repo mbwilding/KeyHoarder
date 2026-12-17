@@ -107,3 +107,15 @@ At `0bed547` the [linker](../firmware/neuron-wireless/memory.x) includes the ali
 | Static RAM | `0x20009400..0x2000A730`, 88,272 bytes remaining below initial SP |
 | Application byte SHA256 | `ae4fc573d312b421b7e43e610cc141cb9c73462d05e8e7eb50cdb436d4752b5f` |
 | Simulated combined byte SHA256 | `84b89c97248a89f65521283d917d3c9c1507ecb587211fa2a919e7b31e59d2ae` |
+
+### Stage 4 USB contention update
+
+At `4e4543a` the [staggered replay](spis-timing.md#staggered-arrivals-and-usb-contention) uses a separate example ELF. These measurements describe the firmware build only. Sharing the scan routine across callers saved 488 flash bytes compared with the intermediate specialised build. All four simulated uploads passed. Actual erase behaviour remains unknown.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x33E48`, 24,136 bytes |
+| Smallest application page span | `0x2E000..0x34000`, six pages |
+| Static RAM | `0x20009400..0x2000A750`, 88,240 bytes remaining below initial SP |
+| Application byte SHA256 | `789dbc6029ecbf2b86a848ff9337637f2594674ba8bb3e543fab81bafd612300` |
+| Simulated combined byte SHA256 | `c9ca65169ef116ac5fcf4b564d3e46ffc1776ca324605ad7880ae6ddb0b9a156` |

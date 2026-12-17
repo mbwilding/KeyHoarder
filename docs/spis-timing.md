@@ -42,15 +42,32 @@ The [ARM replay](../firmware/neuron-wireless/examples/spis-replay.rs) runs the R
 
 | Input per half | First arm | Second arm | Finish | Longest gap | Checks per port |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Status poll | 411 | 834 | 1,194 | n/a | 1 |
-| One key slot | 623 | 1,258 | 5,475 | 2,731 | 3 |
-| Four alternating press and release slots | 947 | 1,906 | 16,962 | 3,052 | 8 |
-| Four slots with 28 byte payloads | 947 | 1,906 | 9,864 | 2,115 | 8 |
-| Four alternating full matrix and empty slots | 947 | 1,906 | 45,848 | 7,930 | 8 |
+| Status poll | 449 | 902 | 1,498 | 854 | 2 |
+| One key slot | 661 | 1,326 | 5,781 | 2,868 | 3 |
+| Four alternating press and release slots | 985 | 1,974 | 18,023 | 3,189 | 9 |
+| Four slots with 28 byte payloads | 985 | 1,974 | 10,367 | 2,181 | 9 |
+| Four alternating full matrix and empty slots | 985 | 1,974 | 50,868 | 4,016 | 27 |
 
-The original four key slot run at `fc69539` reached its second mock exchange after 28,807 instructions. With the same markers at `0bed547` it took 1,899. The table includes additional idle markers. [Bridge::run](../firmware/neuron-wireless/src/wired.rs) now polls both sockets before slot validation and between individual slots. It alternates hands when both have data and limits each turn to eight slots so USB can run. Preparation can still wait for ACQUIRED. The executor cannot interrupt a running USB poll to rearm SPI.
+At `4e4543a`, [Bridge::run](../firmware/neuron-wireless/src/wired.rs) checks both sockets between slots, after every 16 held positions during slot processing and after the eighth slot before yielding to USB. It checks again after progress on a header, with a limit of nine outer rounds per turn. The extra checks reduced the longest simulated dense gap from 7,948 instructions at `faeeaef` to 4,016. Total dense work increased from 46,034 to 50,868. The matrix snapshot is stable during a scan. Only link processing runs inside the scan, so an arriving packet cannot split one report.
 
-**Budget interpretation.** Against the conditional 8,358 cycle window, a hypothetical two cycles per instruction for the paired 1,906 instruction path would spend 3,812 cycles and leave 4,546 cycles (71.0 µs) for other costs. A completion just after a check may also wait for a slot to finish. At that same illustrative rate the 3,052 instruction gap alone costs 6,104 cycles. The dense matrix gap approaches the whole window even at one cycle per instruction. A later completion need not follow the same path as a simultaneous pair. These scenarios do not establish a worst case or prove a missed deadline.
+## Staggered arrivals and USB contention
+
+The [staggered replay](../firmware/neuron-wireless/examples/spis-replay/contention.rs) runs the real bridge and Embassy USB futures in order on one simulated executor. Both halves have a send grant. The leading half sends four alternating press and release slots. A second half with a single key slot becomes ready immediately after one of its checks. Count from the arrival marker before returning Pending to the next exchange on that socket. This includes the remainder of the scan or USB turn, unlike measuring from the time software notices completion. The timestamps are synthetic and the executor is manually polled.
+
+Each socket leads in turn. Sweep all five checks for one bit pressed or all nine for a full half matrix. At the last check repeat with a burst of 64 newline commands in one CDC packet and with the same burst while HID IN cannot accept reports. The [mock endpoints](../firmware/neuron-wireless/examples/spis-replay/usb.rs) accept other transfers immediately. The mock starts configured and leaves the control pipe idle.
+
+| Leading socket | Matrix | Largest wait during scanning | Before USB, HID only | Before USB, CDC and HID | Before USB, CDC with HID blocked |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | One bit | 2,835 | 1,588 | 1,783 | 1,766 |
+| 1 | Full half | 4,680 | 1,588 | 1,783 | 1,766 |
+| 2 | One bit | 3,798 | 1,587 | 1,782 | 1,765 |
+| 2 | Full half | 4,015 | 1,587 | 1,782 | 1,765 |
+
+At `faeeaef` the largest wait across the USB turn was 13,572 instructions. CDC could drain a complete command burst and HID could drain the pending queue before returning. [CDC](../firmware/neuron-wireless/src/cdc.rs) now yields after each reply and at packet boundaries. [HID](../firmware/neuron-wireless/src/lib.rs) yields after each write. This limits immediately ready work in the application. It does not bound control traffic or a synchronous DMA wait. In the locked [nRF USB driver](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/usb/mod.rs.html) lines 500 to 596, waiting for endpoint readiness is asynchronous. Once DMA starts, the driver spins on ENDEPOUT or ENDEPIN. USB priority 2 also precedes SPIS priority 6.
+
+The [combined host test](../firmware/neuron-wireless/tests/usb/sockets.rs) blocks HID while sending 50 staggered transitions and fragmented Focus queries. Previously an obsolete P press could still be waiting outside the cleared queue. On saturation the HID sender now invalidates that pending write without discarding the CDC parser. Packets already submitted to USB cannot be withdrawn. Overflow can still lose short taps. The test checks release first, restoration of held Ctrl+P, then independent timeout releases.
+
+**Budget interpretation.** At a hypothetical two cycles per instruction, 4,680 instructions would cost 9,360 cycles, more than the conditional 8,358 cycle window. At one cycle per instruction the same case would leave 3,678 cycles for other costs. Neither assumption establishes actual latency. The maximum across these cases is not a worst case bound.
 
 The emulator omits real SPI registers, IRQ delivery, the USB driver, RTC reads, DMA contention, flash stalls and peripheral acceptance time. A hardware result needs, per socket, the next falling CS timestamp minus the time the new buffers become available. Record minimum slack over both sockets with staggered and coincident traffic under USB load. Account for setup time and measurement uncertainty. Check external CS counts against successful transfers because an ignored CS can return DEF without an END notification. No such observations exist yet.
 
@@ -65,7 +82,7 @@ cargo build --locked --release --target thumbv7em-none-eabihf \
 elf=target/thumbv7em-none-eabihf/release/examples/spis-replay
 mkdir -p target/half
 llvm-objcopy -O binary --only-section=.vector_table "$elf" target/half/vectors.bin
-timeout 8s qemu-system-arm -machine mps2-an386 -kernel "$elf" \
+timeout 20s qemu-system-arm -machine mps2-an386 -kernel "$elf" \
   -nographic -monitor none -serial none -nic none -no-reboot \
   -device loader,file=target/half/vectors.bin,addr=0,force-raw=on \
   -accel tcg,one-insn-per-tb=on -d exec,nochain -D target/half/arm.log
@@ -88,9 +105,15 @@ awk '
     start=0
     rows++
   }
+  if ($NF ~ /10contention7arrival$/) {if (arrival) exit 1; arrival=i}
+  if ($NF ~ /10contention7rearmed$/) {
+    if (!arrival) exit 1
+    print "late", ++late, i-arrival
+    arrival=0
+  }
   if ($NF ~ /spis_replay7success$/) ok=1
 }
-END {if (!ok || rows!=5) exit 1}' target/half/arm.log
+END {if (!ok || rows!=5 || late!=36 || arrival) exit 1}' target/half/arm.log
 ```
 
-The five output columns follow the numeric columns in the table. A gap of zero means there was no second check. The parser relies on unstripped marker symbols and one guest instruction per trace block. Recheck markers after compiler or QEMU changes.
+The first five rows follow the coincident table. The 36 late rows use the staggered table order. Each group lists the scan checks, then the last three USB columns. The one bit groups have seven rows each and the full half groups have eleven. The parser relies on unstripped marker symbols and one guest instruction per trace block. Recheck markers after compiler or QEMU changes.

@@ -34,7 +34,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Connect both [Embassy SPIS ports](docs/spis.md) to USB, run independent timeouts and check the linked interrupt vectors. Exercise the asynchronous socket loops and USB reports with simulated peers.
 * [x] Trace [stock half startup and reconnect](docs/stock-half.md). Replay fresh discovery with stale DMA replies, rapid half restarts, late data and a Neuron restart while the half is online.
 * [x] Trace [reset sequencing and the divider loop](docs/spis-timing.md), simulate delayed acquisition on either port and replay simultaneous batches on Cortex M4. Poll both sockets between slots.
-* [ ] **Next stage 4 task** Check staggered arrivals under heavy USB traffic offline. Investigate the long interval between polls with dense key reports. Leave reset pins as inputs pending PCB verification. Confirm actual slack and reset timing only after stage 3 recovery and trial approval.
+* [x] Replay [staggered SPIS and USB contention](docs/spis-timing.md#staggered-arrivals-and-usb-contention) with either socket leading. Bound CDC and HID work per poll, invalidate stale pending HID writes on overflow and check both sockets during dense scans.
+* [ ] **Next stage 4 task** Exercise control endpoint traffic, suspend and resume during staggered SPIS input offline. Assess the remaining nRF USB DMA waits. Leave reset pins as inputs pending PCB verification. Confirm actual slack and reset timing only after stage 3 recovery and trial approval.
 * [ ] **Deferred bug** Investigate the [SPI stall after a Neuron reboot](docs/stock-half.md#reconnect-limits). If the Neuron restarts between `SEND_START` and its grant, the half may keep polling `READY` indefinitely. Reproduced in [simulation](crates/defy-core/tests/replay.rs#L275) only. Revisit with `cargo test --locked --test replay reboot_between_request_and_grant_can_keep_the_half_waiting`.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
@@ -72,7 +73,7 @@ The ARM application now connects both SPIS peripherals to composite USB. Physica
 
 ## 4. Run the wired path on the wireless Neuron
 
-**Offline integration built.** See the [pin map and validation notes](docs/spis.md) and [image measurements](docs/memory.md#stage-4-build-on-17-december-2026). Complete stage 3 recovery checks before any hardware trial. The current firmware leaves both half reset lines as inputs and has no watchdog service.
+**Offline integration built.** See the [pin map and validation notes](docs/spis.md) and [image measurements](docs/memory.md#stage-4-usb-contention-update). Complete stage 3 recovery checks before any hardware trial. The current firmware leaves both half reset lines as inputs and has no watchdog service.
 
 1. Bring up the verified clock, watchdog and USB path first. Confirm safe reboot, host enumeration, Focus access and recovery with no halves attached.
 2. Connect the shared code to two Embassy SPIS instances with bounded buffers. Measure response timing against stock transactions. Avoid blocking the USB task or starving the watchdog.

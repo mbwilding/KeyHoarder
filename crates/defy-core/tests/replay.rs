@@ -1,7 +1,7 @@
 use defy_core::{controller::Controller, wired::Port};
 use defy_protocol::{Error, Packet, SLOT_SIZE, Side};
 
-const POLL: &[u8] = &[0, 0];
+const POLL: &[u8] = &[0xff; 2];
 const SEND: &[u8] = &[2, 1];
 const READ: &[u8] = &[2, 2];
 const PROBE: &[u8] = &[1, 5, 0, 0xd6];
@@ -28,7 +28,7 @@ fn read(c: &mut Controller, p: Port, t: u32, expected: &[u8]) {
     assert_eq!(c.response(p), [2, 0x85]);
     c.transfer(p, t, READ).unwrap();
     assert_eq!(c.response(p), data(expected));
-    c.transfer(p, t, &[0; 34]).unwrap();
+    c.transfer(p, t, &[0xff; 34]).unwrap();
 }
 
 fn connect(c: &mut Controller, p: Port, t: u32, side: Side) {
@@ -209,4 +209,43 @@ fn unplugging_the_right_half_releases_shift_but_preserves_q() {
     let mut q = chord;
     q[1] = 0;
     assert_eq!(reports, [shift, chord, q, idle].map(Output::Keyboard));
+}
+
+#[test]
+fn restarted_neuron_retries_before_an_online_half_repeats_its_probe() {
+    let mut c = setup();
+    let p = Port::One;
+    send(&mut c, p, 0, &keys(1, 1));
+    assert_eq!(c.matrix().rows(), [0; 5]);
+    read(&mut c, p, 1, PROBE);
+    send(&mut c, p, 2, &[1, 1, 0, 0x7d]);
+    assert_eq!(c.connected(p), None);
+    c.transfer(p, 2, POLL).unwrap();
+    assert_eq!(c.response(p), [2, 0x82]);
+    c.transfer(p, 102, POLL).unwrap();
+    assert_eq!(c.response(p), [2, 0x85]);
+    c.transfer(p, 202, POLL).unwrap();
+    c.transfer(p, 202, READ).unwrap();
+    assert_eq!(c.response(p), data(PROBE));
+    c.transfer(p, 202, &[0xff; 34]).unwrap();
+    send(&mut c, p, 203, &[2, 1, 0, 0x47]);
+    read(&mut c, p, 204, ACK);
+    assert_eq!(c.connected(p), Some(Side::Left));
+}
+
+#[test]
+fn rapid_half_restart_releases_keys_without_waiting_for_link_expiry() {
+    let mut c = setup();
+    let p = Port::Two;
+    connect(&mut c, p, 0, Side::Left);
+    send(&mut c, p, 1, &keys(1, 1));
+    assert_eq!(c.matrix().rows()[0], 1);
+    c.transfer(p, 401, POLL).unwrap();
+    send(&mut c, p, 402, &[1, 1, 0, 0x7d]);
+    assert_eq!(c.matrix().rows(), [0; 5]);
+    assert_eq!(c.connected(p), None);
+    read(&mut c, p, 403, PROBE);
+    send(&mut c, p, 404, &[2, 1, 0, 0x47]);
+    read(&mut c, p, 405, ACK);
+    assert_eq!(c.connected(p), Some(Side::Left));
 }

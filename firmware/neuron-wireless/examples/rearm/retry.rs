@@ -11,6 +11,10 @@ const POLL_RELOADS: [u32; 5] = [260, 345, 350, 358, 366];
 const REPOLL_CASES: usize = POLL_CASES + 4 * POLL_RELOADS.len();
 const CONDITIONAL_CASES: usize = REPOLL_CASES + 4 * POLL_RELOADS.len();
 const WAKE_CASES: usize = CONDITIONAL_CASES + 4 * POLL_RELOADS.len();
+const SCAN_CASES: usize = WAKE_CASES + 8;
+const BOUNDARIES: usize = 2 * spis::SIGNALS_PER_BUS + 1;
+const WAKE_CHECK_CASES: usize = SCAN_CASES + 4 * BOUNDARIES;
+const AFTER_CHECK_CASES: usize = WAKE_CHECK_CASES + 4 * BOUNDARIES;
 const USB_RELOAD: u32 = 320;
 const REPORTS_PER_POLL: usize = 8;
 
@@ -22,11 +26,26 @@ enum Arrival {
     DuringUsb,
     DuringUsbAfterService,
     DuringService(u32),
+    DuringScan(usize),
 }
 
 fn arrive(side: usize) {
     handoff::receive(side, &[2, 2], false);
     put(PEND, MASK[side]);
+}
+
+fn scan_with_arrival(late: usize, boundary: usize) -> bool {
+    let mut index = 0;
+    let pending = spis::scan_completions(|| {
+        if index == boundary {
+            arrive(late);
+        }
+        index += 1;
+    });
+    if boundary == BOUNDARIES - 1 {
+        arrive(late);
+    }
+    pending
 }
 
 pub(super) fn mixed(case: usize) -> bool {
@@ -85,8 +104,10 @@ pub(super) fn measure(
     use Arrival::*;
     use Scenario::*;
     let stagger = case.checked_sub(STAGGER_CASES).map(|v| {
-        let phase = if case >= WAKE_CASES {
-            [AfterService, DuringUsbAfterService][(case - WAKE_CASES) / 4]
+        let phase = if (SCAN_CASES..AFTER_CHECK_CASES).contains(&case) {
+            DuringScan((case - SCAN_CASES) / 4 % BOUNDARIES)
+        } else if case >= WAKE_CASES {
+            [AfterService, DuringUsbAfterService][(case - WAKE_CASES) / 4 % 2]
         } else if case >= POLL_CASES {
             DuringService(POLL_RELOADS[(case - POLL_CASES) / 4 % POLL_RELOADS.len()])
         } else {
@@ -105,7 +126,8 @@ pub(super) fn measure(
     });
     let repoll = (REPOLL_CASES..CONDITIONAL_CASES).contains(&case);
     let conditional = case >= CONDITIONAL_CASES;
-    let check_wake = case >= WAKE_CASES;
+    let check_wake = (WAKE_CASES..SCAN_CASES).contains(&case) || case >= AFTER_CHECK_CASES;
+    let wake_check = case >= WAKE_CHECK_CASES;
     let case = if stagger.is_some() {
         CANCEL_CASES + 6 + (case - STAGGER_CASES) / 2 % 2
     } else if service_commit {
@@ -244,7 +266,14 @@ pub(super) fn measure(
             }
             if service_commit && result == Poll::Ready(true) {
                 service();
-                repolled = repoll || (conditional && spis::completion_pending());
+                if check_wake || matches!(split, Some((DuringScan(_), _))) {
+                    socket_wake::take();
+                }
+                let pending = match split {
+                    Some((DuringScan(boundary), first)) => scan_with_arrival(1 - first, boundary),
+                    _ => conditional && spis::completion_pending(),
+                };
+                repolled = repoll || pending || (wake_check && socket_wake::pending());
                 if repolled {
                     service();
                 }
@@ -261,9 +290,17 @@ pub(super) fn measure(
                 chord::commit_end();
                 if check_wake {
                     assert!(!repolled);
-                    socket_wake::take();
+                    assert!(!socket_wake::pending());
                 }
                 match phase {
+                    DuringScan(boundary) => {
+                        assert!(socket_wake::pending());
+                        serviced = repolled;
+                        assert_eq!(
+                            serviced,
+                            wake_check || boundary <= (1 - first) * spis::SIGNALS_PER_BUS
+                        );
+                    }
                     DuringService(_) => {
                         assert_eq!(get(BASE[1 - first] + END), 0);
                         serviced = get(BASE[1 - first] + RELEASE) == 1;
@@ -280,9 +317,9 @@ pub(super) fn measure(
                 }
             }
             usb();
-            if check_wake && split.is_some() {
+            if split.is_some() && (check_wake || matches!(split, Some((DuringScan(_), _)))) {
                 assert!(socket_wake::take());
-                assert!(spis::completion_pending());
+                assert_eq!(spis::completion_pending(), !serviced);
             }
             if let Some((phase, first)) = split {
                 assert_eq!(

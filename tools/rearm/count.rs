@@ -131,8 +131,8 @@ fn expiry(case: usize) {
                     let first = (case - 274) % 2;
                     let late = 1 - first;
                     let phase = match case {
-                        354..=357 => 2,
-                        358..=361 => 4,
+                        354..=357 | 434..=437 => 2,
+                        358..=361 | 438..=441 => 4,
                         _ => (case - 274) / 4,
                     };
                     assert_eq!(handlers, [first + 1, late + 1]);
@@ -144,16 +144,20 @@ fn expiry(case: usize) {
                     if during {
                         assert!(stops[0] < arrivals[late]);
                         let serviced = stops[1] < end;
-                        let expected = match (case - 294) / 4 {
-                            0 | 1 => true,
-                            2 | 3 => late == 1,
-                            4 => false,
-                            5..=14 => true,
-                            _ => unreachable!(),
+                        let expected = match case {
+                            362..=397 => (case - 362) / 4 <= late * 4,
+                            398..=433 => true,
+                            _ => match (case - 294) / 4 {
+                                0 | 1 => true,
+                                2 | 3 => late == 1,
+                                4 => false,
+                                5..=14 => true,
+                                _ => unreachable!(),
+                            },
                         };
                         assert_eq!(
                             serviced, expected,
-                            "recheck SysTick calibration for case {case}"
+                            "unexpected service timing for case {case}"
                         );
                         println!(
                             "poll case={case} offset={} serviced={serviced} span={}",

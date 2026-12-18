@@ -31,6 +31,10 @@ mod socket_wake {
     pub fn take() -> bool {
         WOKEN.swap(false, Ordering::Relaxed)
     }
+
+    pub fn pending() -> bool {
+        WOKEN.load(Ordering::Relaxed)
+    }
 }
 
 const RTC: usize = 0x20004504;

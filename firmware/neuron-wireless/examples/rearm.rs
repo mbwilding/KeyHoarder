@@ -12,9 +12,20 @@ mod spis {
 
     #[cfg(feature = "rearm-tracked")]
     pub fn completion_pending() -> bool {
-        [&ONE, &TWO]
-            .iter()
-            .any(|bus| bus.done.iter().any(Signal::signaled))
+        scan_completions(|| {})
+    }
+
+    #[cfg(feature = "rearm-tracked")]
+    pub const SIGNALS_PER_BUS: usize = HEADERS + 1;
+
+    #[cfg(feature = "rearm-tracked")]
+    pub fn scan_completions(mut before: impl FnMut()) -> bool {
+        [&ONE, &TWO].iter().any(|bus| {
+            bus.done.iter().any(|signal| {
+                before();
+                signal.signaled()
+            })
+        })
     }
 }
 #[path = "rearm/stock_hid.rs"]

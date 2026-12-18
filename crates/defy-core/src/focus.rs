@@ -132,6 +132,7 @@ impl Line {
         self.invalid = false;
         self.cr = false;
     }
+    #[inline(always)]
     fn separate(&mut self) {
         if let Some(n) = self.number.take() {
             if let Some(limit) = self.byte_limit {
@@ -149,41 +150,37 @@ impl Line {
             self.count += 1;
         }
     }
-    fn feed(&mut self, byte: u8) {
-        if self.cr || self.invalid {
-            self.invalid = true;
-            return;
-        }
-        match self.parse {
-            Parse::Effect(_) => return,
-            Parse::ModeStart if matches!(byte, b'n' | b'p') => {
-                self.parse = Parse::Effect(if byte == b'n' {
-                    Direction::Next
-                } else {
-                    Direction::Previous
-                });
-                return;
+    #[inline(always)]
+    fn feed_number(&mut self, byte: u8) {
+        match byte {
+            b' ' => self.separate(),
+            b'\r' => self.cr = true,
+            b'0'..=b'9' => {
+                self.number = self
+                    .number
+                    .unwrap_or(0)
+                    .checked_mul(10)
+                    .and_then(|v| v.checked_add((byte - b'0') as u16));
+                self.invalid = self.number.is_none();
             }
-            Parse::ModeStart => self.parse = Parse::Numbers,
-            _ => {}
+            _ => self.invalid = true,
         }
-        if byte == b'\r' {
-            self.cr = true;
+    }
+    fn feed_head(&mut self, byte: u8) {
+        if matches!(self.parse, Parse::Effect(_)) {
             return;
         }
-        if matches!(self.parse, Parse::Numbers) {
+        if matches!(self.parse, Parse::ModeStart) {
             match byte {
-                b' ' => self.separate(),
-                b'0'..=b'9' => {
-                    self.number = self
-                        .number
-                        .unwrap_or(0)
-                        .checked_mul(10)
-                        .and_then(|v| v.checked_add((byte - b'0') as u16));
-                    self.invalid = self.number.is_none();
+                b'n' => self.parse = Parse::Effect(Direction::Next),
+                b'p' => self.parse = Parse::Effect(Direction::Previous),
+                _ => {
+                    self.parse = Parse::Numbers;
+                    self.feed_number(byte);
                 }
-                _ => self.invalid = true,
             }
+        } else if byte == b'\r' {
+            self.cr = true;
         } else if byte == b' ' && !self.head[..self.len].starts_with(b"bootloader.reboot") {
             self.parse = if &self.head[..self.len] == b"led.mode" {
                 Parse::ModeStart
@@ -487,22 +484,24 @@ impl Focus {
                 sent: 0,
             });
         }
-        if byte == b' '
+        if byte == b'\n' {
+            return Some(self.finish_line());
+        }
+        if self.line.cr || self.line.invalid {
+            self.line.invalid = true;
+        } else if matches!(self.line.parse, Parse::Numbers) {
+            self.line.feed_number(byte);
+        } else if byte == b' '
             && matches!(self.line.parse, Parse::Head)
-            && !self.line.invalid
-            && !self.line.cr
             && &self.line.head[..self.line.len] == upgrade::WRITE
         {
             self.discard = upgrade::Discard::Header { offset: 0, size: 0 };
             self.line.reset();
             self.reboot = false;
-            return None;
+        } else {
+            self.line.feed_head(byte);
         }
-        if byte != b'\n' {
-            self.line.feed(byte);
-            return None;
-        }
-        Some(self.finish_line())
+        None
     }
 
     #[inline(never)]

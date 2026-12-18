@@ -13,7 +13,7 @@ use defy_core::{
     wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
 };
 use defy_protocol::{
-    Error, HAS_KEYS, Packet, SLOT_SIZE, Side,
+    Error, HAS_KEYS, OwnedPacket, Packet, Side,
     rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},
 };
 use heapless::Deque;
@@ -62,7 +62,7 @@ pub struct Pipe {
     parked: bool,
     fresh: bool,
     link: Link,
-    rx: Deque<[u8; SLOT_SIZE], QUEUE_CAPACITY>,
+    rx: Deque<OwnedPacket, QUEUE_CAPACITY>,
     tx: Transmitter,
 }
 
@@ -108,7 +108,7 @@ impl Pipe {
         }
         let received = rf::receive(rx[0], rx[1], max_load, |packet| {
             self.rx
-                .push_back(packet.to_spi_slot().expect("decoded frame fits one slot"))
+                .push_back(OwnedPacket::try_from(packet).expect("validated RF length"))
                 .is_ok()
         });
         let sent = self.tx.transmit(free, send);
@@ -150,7 +150,7 @@ impl Pipe {
             return Ok((None, false));
         }
         let lost = core::mem::take(&mut self.lost) && release == Release::LatchedLoss;
-        let packet = self.rx.front().map(Packet::from_spi_slot).transpose()?;
+        let packet = self.rx.front().map(OwnedPacket::packet);
         let effects = self.link.step(
             now_us,
             Signals {

@@ -36,13 +36,12 @@ fn main() -> ! {
                 let mut batteries = [Battery::default(), Battery::default()];
                 let mut queues = sides.map(|side| {
                     let mut queue = Deque::<_, QUEUE_CAPACITY>::new();
-                    let slot = Packet {
+                    let slot = defy_protocol::OwnedPacket::try_from(Packet {
                         command,
                         device: side_device(side),
                         more: false,
                         payload: &[1],
-                    }
-                    .to_spi_slot()
+                    })
                     .unwrap();
                     for _ in 0..start {
                         queue.push_back(slot).unwrap();

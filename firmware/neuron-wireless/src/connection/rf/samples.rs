@@ -3,7 +3,7 @@ use defy_core::{
     wired::{BATTERY_LEVEL, BATTERY_STATUS},
 };
 use defy_protocol::{
-    Error, Packet, SLOT_SIZE, Side,
+    Error, OwnedPacket, Packet, Side,
     rf::{self, Incoming, QUEUE_CAPACITY},
 };
 use heapless::Deque;
@@ -18,7 +18,7 @@ pub(super) fn apply(side: Side, battery: &mut Battery, packet: Packet<'_>) -> Re
 }
 
 pub(super) fn drain(
-    rx: &mut Deque<[u8; SLOT_SIZE], QUEUE_CAPACITY>,
+    rx: &mut Deque<OwnedPacket, QUEUE_CAPACITY>,
     side: Side,
     battery: &mut Battery,
     limit: usize,
@@ -26,7 +26,7 @@ pub(super) fn drain(
     const MAX_EXTRA: usize = 15;
     let mut count = 0;
     while count < limit.min(MAX_EXTRA) {
-        let Some(Ok(p)) = rx.front().map(Packet::from_spi_slot) else {
+        let Some(p) = rx.front().map(OwnedPacket::packet) else {
             break;
         };
         if rf::incoming(side, p) == Incoming::Reconnect || apply(side, battery, p).is_err() {

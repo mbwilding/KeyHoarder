@@ -231,3 +231,51 @@ fn cancelling_a_blocked_head_never_skips_or_reorders_a_wrapped_tail() {
         }
     }
 }
+
+#[test]
+fn queued_decoded_frames_preserve_all_lengths_flags_and_wire_checksums() {
+    use defy_protocol::{OwnedPacket, SLOT_SIZE};
+    assert_eq!(size_of::<OwnedPacket>(), SLOT_SIZE - 1);
+    let payload = core::array::from_fn::<_, { MAX_PAYLOAD + 1 }, _>(|i| i as u8);
+    for len in 0..=MAX_PAYLOAD + 1 {
+        for more in [false, true] {
+            for device in [3, 4] {
+                let p = Packet {
+                    device,
+                    command: 10,
+                    more,
+                    payload: &payload[..len],
+                };
+                if len > MAX_PAYLOAD {
+                    assert_eq!(OwnedPacket::try_from(p), Err(Error::InvalidLength));
+                    continue;
+                }
+                let mut buf = [0; MAX_RF_SIZE];
+                let bytes = p.write_rf(&mut buf).unwrap();
+                for split in 0..=bytes.len() {
+                    let (a, b) = bytes.split_at(split);
+                    let mut pending = None;
+                    assert_eq!(
+                        receive(a, b, 127, |decoded| {
+                            pending = Some(OwnedPacket::try_from(decoded).unwrap());
+                            true
+                        }),
+                        Accepted(bytes.len())
+                    );
+                    let stored = pending.unwrap();
+                    assert_eq!(stored.packet(), p);
+                    assert_eq!(
+                        stored.packet().write_rf(&mut [0; MAX_RF_SIZE]).unwrap(),
+                        bytes
+                    );
+                }
+                let mut corrupted = bytes.to_vec();
+                corrupted[5] ^= 1;
+                assert_eq!(
+                    receive(&corrupted, &[], 127, |_| panic!()),
+                    Discard(Error::InvalidCrc)
+                );
+            }
+        }
+    }
+}

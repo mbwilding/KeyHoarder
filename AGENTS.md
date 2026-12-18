@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Decoded RF queues](docs/connection.md#decoded-rf-queue) passed 636 standard and 369 tracking tests, Clippy, private checks, both images, repeated QEMU, 412 journal polls and 178 ARM Focus cases. Next remove the duplicate lighting table from the RF model and check combined memory. Stay offline.
+
 [Bounded telemetry](docs/connection.md#bounded-telemetry-drain) passed 635 standard and 369 tracking tests before extracting the shared loop. All 26 RF tests, ARM Clippy and repeat measurements passed after extraction. Next compare storing decoded packets. Stay offline.
 
 [Paired backlogs](docs/connection.md#paired-rf-backlogs) passed 634 standard and 368 tracking tests, private checks, Clippy, both builds and QEMU twice. Next measure bounded telemetry draining before a pending release. Stay offline.

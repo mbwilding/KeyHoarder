@@ -153,6 +153,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Check [gateway poll and shutdown](docs/connection.md#gateway-poll-and-shutdown) across delayed stops and all pipe IDs.
 * [x] Match [paired RF backlogs](docs/connection.md#paired-rf-backlogs) against released queue reads with blocked HID.
 * [x] Profile [bounded telemetry draining](docs/connection.md#bounded-telemetry-drain) with blocked HID on both RF assignments.
+* [x] Compare the [decoded RF queue](docs/connection.md#decoded-rf-queue) with checksum regeneration and repeat the packet checks.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

@@ -53,6 +53,42 @@ pub struct Packet<'a> {
     pub payload: &'a [u8],
 }
 
+/// An owned decoded packet for queues that never expose wire bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnedPacket {
+    command: u8,
+    device: u8,
+    flags: u8,
+    payload: [u8; MAX_PAYLOAD],
+}
+
+impl TryFrom<Packet<'_>> for OwnedPacket {
+    type Error = Error;
+
+    fn try_from(packet: Packet<'_>) -> Result<Self, Self::Error> {
+        let flags = packet.flags()?;
+        let mut payload = [0; MAX_PAYLOAD];
+        payload[..packet.payload.len()].copy_from_slice(packet.payload);
+        Ok(Self {
+            command: packet.command,
+            device: packet.device,
+            flags,
+            payload,
+        })
+    }
+}
+
+impl OwnedPacket {
+    pub fn packet(&self) -> Packet<'_> {
+        Packet {
+            command: self.command,
+            device: self.device,
+            more: self.flags & MORE != 0,
+            payload: &self.payload[..usize::from(self.flags & !MORE)],
+        }
+    }
+}
+
 impl<'a> Packet<'a> {
     fn decode(bytes: &'a [u8]) -> Result<(Self, &'a [u8]), Error> {
         let &[command, device, flags, crc, ref body @ ..] = bytes else {
@@ -89,11 +125,15 @@ impl<'a> Packet<'a> {
         Self::decode(body)
     }
 
-    fn encode(&self, out: &mut [u8]) -> Result<usize, Error> {
+    fn flags(&self) -> Result<u8, Error> {
         if self.payload.len() > MAX_PAYLOAD {
             return Err(Error::InvalidLength);
         }
-        let flags = self.payload.len() as u8 | if self.more { MORE } else { 0 };
+        Ok(self.payload.len() as u8 | if self.more { MORE } else { 0 })
+    }
+
+    fn encode(&self, out: &mut [u8]) -> Result<usize, Error> {
+        let flags = self.flags()?;
         out[..HEADER].copy_from_slice(&[self.command, self.device, flags, self.crc(flags)]);
         let len = HEADER + self.payload.len();
         out[HEADER..len].copy_from_slice(self.payload);

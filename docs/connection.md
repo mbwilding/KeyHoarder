@@ -250,3 +250,19 @@ The [ARM benchmark](../tools/connection/samples.sh) measures only the extra queu
 | 3 | 43 | 11 | 182 | 186 |
 | 7 | 27 | 11 | 405 | 417 |
 | 15 | 19 | 11 | 851 | 877 |
+
+## Decoded RF queue
+
+[OwnedPacket](../crates/defy-protocol/src/lib.rs) retains the command, device, length, continuation and up to 28 payload bytes. Only the validated gateway callback inserts packets. The [split frame test](../crates/defy-protocol/tests/rf.rs) compares reencoded bytes for all supported lengths, continuation flags, splits and hand IDs. Bad wire checksums still fail before insertion. The receive array saves 127 bytes per hand before alignment.
+
+Repeating the [same benchmark](#bounded-telemetry-drain) twice gave identical results. The baseline at 1d6a1c1 regenerated a checksum before storage and checked the stored copy on every read. The decoded queue checks the original wire checksum once. This also removes detection of corruption inside the queue after insertion.
+
+| Extra samples per hand | Mean ticks | Peak ticks | Previous peak |
+| ---: | ---: | ---: | ---: |
+| 0 | 8 | 9 | 10 |
+| 1 | 29 | 30 | 72 |
+| 3 | 62 | 67 | 186 |
+| 7 | 128 | 142 | 417 |
+| 15 | 260 | 292 | 877 |
+
+Seven extra samples is a candidate for mixed traffic. Increasing to fifteen saved eight more polls at the cost of another 150 peak guest ticks. Keep batching optional until simultaneous SPI and USB timing is measured.

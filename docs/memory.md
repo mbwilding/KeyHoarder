@@ -724,3 +724,12 @@ The merged matrix is host only. The shared scan call sites changed the default h
 | --- | --- | --- |
 | Default | `0x44AC0` | `bac5bd527872031ffad9cf911e89b2b248658db3be1565788d706f3af4f84c94` |
 | Optional N2 | `0x453B0` | `23a4fb741b90f94c9b2d0efadba62d1b6ba6c0b8e6ec8e2693f96bf272880e67` |
+
+### Shared packet flags
+
+Extracting flag validation for decoded RF queues changed both hashes. The target still omits the RF queues. The default application keeps 47,340 bytes above static RAM and the optional build keeps 47,308.
+
+| Build | Application end | Application SHA256 |
+| --- | --- | --- |
+| Default | `0x44AC0` | `201c26f2a1b6a990772a581b1aee574b8afe3eabfa46ab9abbba8d6754116c01` |
+| Optional N2 | `0x453B0` | `7291a56053cbc049e22980315863555801184f22ef2f63017a49503a3575fb94` |

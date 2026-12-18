@@ -199,14 +199,43 @@ impl Player {
 #[repr(align(4))]
 struct MacroMap([u8; STORAGE]);
 
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Auxiliary {
+    consumer: [u16; 4],
+    buttons: u8,
+    released: u8,
+}
+
+impl Auxiliary {
+    fn edge(&mut self, code: u16, pressed: bool) {
+        match code {
+            0x5041..=0x505f => {
+                let bits = code as u8 & 0x1f;
+                if pressed {
+                    self.buttons |= bits;
+                    self.released &= !bits;
+                } else {
+                    self.buttons &= !bits;
+                    self.released |= bits;
+                }
+            }
+            // The stock consumer handler only presses. Runtime clears it after playback.
+            0x4801..=0x4bff if pressed => {
+                if let Some(slot) = self.consumer.iter_mut().find(|v| **v == 0) {
+                    *slot = code & 0x03ff;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Playback {
     map: Option<MacroMap>,
     player: Player,
-    keys: [u16; 32],
-    visible: [u16; 32],
-    count: usize,
-    shown: usize,
+    working: Auxiliary,
+    shown: Auxiliary,
     overlay: u8,
     pub(crate) activity: bool,
     pub(crate) led_press: Option<u16>,
@@ -230,10 +259,10 @@ impl Playback {
         self.keyboard = MacroKeyboard::default();
         self.activity = false;
         self.led_press = None;
-        self.release |= self.shown != 0 || self.overlay != 0;
+        self.release |= self.shown != Auxiliary::default() || self.overlay != 0;
         self.overlay = 0;
-        self.count = 0;
-        self.shown = 0;
+        self.working = Auxiliary::default();
+        self.shown = Auxiliary::default();
     }
     pub fn active(&self) -> bool {
         self.player.active()
@@ -241,8 +270,14 @@ impl Playback {
     pub fn overlay(&self) -> u8 {
         self.overlay
     }
-    pub fn visible(&self) -> &[u16] {
-        &self.visible[..self.shown]
+    pub fn consumer(&self) -> &[u16; 4] {
+        &self.shown.consumer
+    }
+
+    pub fn buttons(&mut self, physical: u8) -> u8 {
+        self.working.released &= physical;
+        self.shown.released &= physical;
+        (physical & !self.shown.released) | self.shown.buttons
     }
 
     pub fn tick(
@@ -254,7 +289,7 @@ impl Playback {
     ) -> bool {
         if core::mem::take(&mut self.release) {
             self.keyboard = MacroKeyboard::default();
-            self.shown = 0;
+            self.shown = Auxiliary::default();
             return true;
         }
         if !self.player.active() {
@@ -264,10 +299,10 @@ impl Playback {
             None => return self.activity,
             Some(Event::End) => {
                 self.overlay = 0;
-                if !self.keyboard.dirty() {
+                if !self.keyboard.dirty() && self.working == self.shown {
                     self.keyboard = MacroKeyboard::default();
-                    self.count = 0;
-                    self.shown = 0;
+                    self.working = Auxiliary::default();
+                    self.shown = Auxiliary::default();
                     return true;
                 }
                 self.release = true;
@@ -314,16 +349,8 @@ impl Playback {
                     if code != 0 {
                         self.keyboard.edge(code, pressed, allowed);
                     }
-                } else if pressed {
-                    if self.count == self.keys.len() {
-                        self.cancel();
-                        return true;
-                    }
-                    self.keys[self.count] = code;
-                    self.count += 1;
-                } else if let Some(i) = self.keys[..self.count].iter().position(|&k| k == code) {
-                    self.count -= 1;
-                    self.keys[i] = self.keys[self.count];
+                } else {
+                    self.working.edge(code, pressed);
                 }
                 if !report {
                     return true;
@@ -332,10 +359,9 @@ impl Playback {
             Some(Event::Report) => {}
         }
         self.keyboard.send(allowed, physical);
-        self.shown = self.count;
-        self.visible[..self.count].copy_from_slice(&self.keys[..self.count]);
+        self.shown = self.working;
         if self.release {
-            self.count = 0;
+            self.working = Auxiliary::default();
         }
         true
     }

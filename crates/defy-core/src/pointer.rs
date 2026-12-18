@@ -43,6 +43,15 @@ impl Pointer {
     }
 
     pub fn update(&mut self, now: u32, held: impl Iterator<Item = u16>) -> Option<[u8; 6]> {
+        self.update_with_buttons(now, held, core::convert::identity)
+    }
+
+    pub(crate) fn update_with_buttons(
+        &mut self,
+        now: u32,
+        held: impl Iterator<Item = u16>,
+        merge: impl FnOnce(u8) -> u8,
+    ) -> Option<[u8; 6]> {
         let now = now as u16;
         let [
             speed,
@@ -129,6 +138,7 @@ impl Pointer {
                 pan = speed;
             }
         }
+        let buttons = merge(buttons);
         if buttons == self.buttons && delta == [0; 2] && wheel == 0 && pan == 0 {
             return None;
         }

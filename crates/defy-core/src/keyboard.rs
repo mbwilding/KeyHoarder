@@ -305,11 +305,10 @@ impl Keyboard {
                     Some(row[col])
                 })
             });
-        self.pointer.update(
-            self.now,
-            held.chain(self.combo)
-                .chain(self.playback.visible().iter().copied()),
-        )
+        self.pointer
+            .update_with_buttons(self.now, held.chain(self.combo), |buttons| {
+                self.playback.buttons(buttons)
+            })
     }
 
     pub fn tick(&mut self, now: u32) -> bool {
@@ -727,8 +726,10 @@ impl Keyboard {
         } else {
             None
         };
-        for &key in self.playback.visible() {
-            add_usage(key, &mut keys, &mut media);
+        if self.playback.consumer()[0] != 0 {
+            for (slot, code) in media.zip(self.playback.consumer()) {
+                *slot = *code;
+            }
         }
         self.direct_modifiers = keys[0];
         self.requested_flags = requested;

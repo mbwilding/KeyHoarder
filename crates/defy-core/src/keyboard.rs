@@ -13,6 +13,7 @@ pub enum Output {
     Keyboard([u8; 30]),
     Consumer([u8; 9]),
     Effect(Direction),
+    LightingEnabled(bool),
     Lens([u8; 3]),
 }
 
@@ -25,6 +26,7 @@ pub struct Keyboard {
     pub(crate) combos: crate::combos::Combos,
     combo: Option<u16>,
     combo_shift: bool,
+    leds_disabled: bool,
     pending_effect: Option<Direction>,
     pub(crate) shift: crate::shift::Shift,
     pub(crate) roles: Roles,
@@ -327,16 +329,25 @@ impl Keyboard {
         }
     }
 
+    pub fn enable_lighting(&mut self, mut emit: impl FnMut(Output)) {
+        if core::mem::take(&mut self.leds_disabled) {
+            emit(Output::LightingEnabled(true));
+        }
+    }
+
     fn action(&mut self, code: u16, emit: &mut impl FnMut(Output)) -> bool {
         if (TOGGLE..=0x44ff).contains(&code) {
             return self.map.press_layer(code, emit);
         }
         if matches!(code, 54112..=54114) {
             self.lens.edge(code, true, self.now, emit);
-        } else if code == 0x4300 {
+        } else if code == Action::NextEffect.code() {
             self.pending_effect = Some(Direction::Next);
-        } else if code == 0x4301 {
+        } else if code == Action::PreviousEffect.code() {
             self.pending_effect = Some(Direction::Previous);
+        } else if code == Action::ToggleLeds.code() {
+            self.leds_disabled = !self.leds_disabled;
+            emit(Output::LightingEnabled(!self.leds_disabled));
         } else if let Some(id) = crate::macros::macro_id(code) {
             self.playback.start(id, self.now);
         }
@@ -499,7 +510,9 @@ impl Keyboard {
         }
         self.previous = rows;
 
-        if let Some(direction) = self.pending_effect.take() {
+        if !self.leds_disabled
+            && let Some(direction) = self.pending_effect.take()
+        {
             let shifted = keys[0] & 0x22 != 0;
             emit(Output::Effect(match (direction, shifted) {
                 (Direction::Next, true) => Direction::Previous,

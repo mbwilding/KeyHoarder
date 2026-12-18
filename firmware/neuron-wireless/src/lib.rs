@@ -122,11 +122,21 @@ impl Events {
                 }
                 return self.lens.enqueue(event);
             }
+            Output::LightingEnabled(enabled) => {
+                return self.display.borrow_mut().set_enabled(enabled);
+            }
             Output::Effect(direction) => return self.display.borrow_mut().step_effect(direction),
         };
         if self.reports.try_send(report).is_err() {
             self.overflow.set(true);
         }
+    }
+
+    fn enable_lighting(&self) {
+        self.keyboard
+            .borrow_mut()
+            .enable_lighting(|out| self.output(out));
+        self.rescan.set(true);
     }
 
     fn release(&self) {
@@ -265,7 +275,9 @@ impl Handler for Session<'_> {
 
     fn suspended(&mut self, suspended: bool) {
         self.events.wake.reset();
-        self.events.suspended.set(suspended);
+        if self.events.suspended.replace(suspended) && !suspended {
+            self.events.enable_lighting();
+        }
         self.events.transition();
     }
 

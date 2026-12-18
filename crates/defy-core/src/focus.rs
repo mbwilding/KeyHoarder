@@ -329,12 +329,17 @@ impl Focus {
     }
     pub fn sync_display(&mut self, display: &mut Display) {
         self.layer = display.state.layer;
+        self.settings.leds_disabled = display.disabled();
         if !self.lighting.mode {
             self.settings.mode = display.mode();
         }
         let changed = core::mem::take(&mut display.layer_refresh);
         if core::mem::take(&mut display.effect_refresh) {
-            self.settings.refresh_theme(self.layer);
+            if display.disabled() {
+                self.settings.clear_theme();
+            } else {
+                self.settings.refresh_theme(self.layer);
+            }
         } else if changed {
             self.settings.theme_layer(self.layer);
         }

@@ -569,3 +569,62 @@ fn malformed_or_interrupted_edits_preserve_all_three_tables() {
         }
     });
 }
+
+#[test]
+fn toggle_keeps_last_disabled_effect_until_shift_is_known() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[0x4302, 0x4300, 0x4301, 0xe1]);
+        request(io, poll, "led.setAll 11 22 33\n");
+        for (now, bits) in [1, 1, 0, 2, 0, 4, 0].into_iter().enumerate() {
+            scan(events, now as u32, bits);
+        }
+        assert_eq!(request(io, poll, "led.mode\n"), b"0 ");
+        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
+        assert_eq!(io.recv(0x83), None);
+        request(io, poll, "led.at 1 12 13 14\n");
+        request(io, poll, "led.mode n\n");
+        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
+        assert_eq!(request(io, poll, "led.at 1\n"), b"12 13 14 ");
+        scan(events, 7, 1 | 8);
+        scan(events, 8, 8);
+        assert_eq!(request(io, poll, "led.mode\n"), b"2 ");
+        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
+        assert_eq!(io.recv(0x83).unwrap()[..2], [1, 2]);
+        scan(events, 9, 0);
+        assert_eq!(request(io, poll, "led.mode\n"), b"2 ");
+    });
+}
+
+#[test]
+fn disabled_refresh_guard_stops_at_stock_mode_eight() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[0x4302]);
+        scan(events, 0, 1);
+        scan(events, 1, 0);
+        request(io, poll, "led.setAll 11 22 33\n");
+        request(io, poll, "palette 1 2 3 4\n");
+        request(io, poll, "led.mode 7\n");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"11 22 33 ");
+        request(io, poll, "led.mode 8\n");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"0 0 0 ");
+    });
+}
+
+#[test]
+fn resume_enables_lighting_and_processes_a_pending_effect_once() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[0x4302, 0x4300]);
+        for (now, bits) in [1, 0, 2, 0].into_iter().enumerate() {
+            scan(events, now as u32, bits);
+        }
+        assert_eq!(request(io, poll, "led.mode\n"), b"0 ");
+        io.event(crate::Event::Suspend);
+        poll();
+        io.event(crate::Event::Resume);
+        poll();
+        scan(events, 4, 0);
+        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
+        scan(events, 5, 0);
+        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
+    });
+}

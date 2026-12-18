@@ -283,10 +283,13 @@ impl Wired {
         }
     }
 
-    pub(crate) fn has_lighting(&self, port: Port) -> bool {
+    pub(crate) fn has_lighting(&self, port: Port, state: &Lighting) -> bool {
         self.ports[port.index()].as_ref().is_some_and(|peer| {
             matches!(peer.phase, Phase::Connected(_))
-                && peer.lighting.available(self.host_connected) != 0
+                && peer
+                    .lighting
+                    .available(self.host_connected && state.mode_available())
+                    != 0
         })
     }
 
@@ -296,7 +299,9 @@ impl Wired {
         state: &Lighting,
     ) -> Option<[u8; SLOT_SIZE]> {
         let peer = self.ports[port.index()].as_mut()?;
-        let (update, more) = peer.lighting.next(self.host_connected)?;
+        let (update, more) = peer
+            .lighting
+            .next(self.host_connected && state.mode_available())?;
         let slot = state
             .packet(
                 peer.side,

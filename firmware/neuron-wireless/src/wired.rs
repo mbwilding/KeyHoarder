@@ -60,13 +60,23 @@ impl<'a> Bridge<'a> {
         reply.len()
     }
 
+    fn dispatch(&self, controller: &mut Controller, port: Port) -> Option<Result<(), Error>> {
+        let waiting =
+            self.events.display.borrow().disabled() && controller.connected(port).is_none();
+        let received = controller.dispatch_next(port)?;
+        if waiting && controller.connected(port).is_some() {
+            self.events.enable_lighting();
+        }
+        Some(received)
+    }
+
     pub fn transfer(&self, port: Port, now_ms: u32, rx: &[u8]) -> Result<(), Error> {
         let mut controller = self.controller.borrow_mut();
         controller.set_host_connected(self.events.online());
         controller.finish_lit(port, now_ms, rx, &mut self.events.display.borrow_mut())?;
         self.events.scan(controller.matrix());
         let mut result = Ok(());
-        while let Some(received) = controller.dispatch_next(port) {
+        while let Some(received) = self.dispatch(&mut controller, port) {
             result = result.and(received);
             self.events.scan(controller.matrix());
         }
@@ -122,7 +132,7 @@ impl<'a> Bridge<'a> {
                 }
                 let Some(port) = order
                     .into_iter()
-                    .find(|&port| controller.dispatch_next(port).is_some())
+                    .find(|&port| self.dispatch(&mut controller, port).is_some())
                 else {
                     if progress {
                         continue;

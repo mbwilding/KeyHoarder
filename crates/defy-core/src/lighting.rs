@@ -1,6 +1,7 @@
 use defy_protocol::{MAX_PAYLOAD, Packet, Side};
 
 const NEURON: u8 = 5;
+pub(crate) const EFFECT_BOUNDARY: u8 = 11 - 3;
 pub const RETRY_LAYERS: u8 = 28;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,9 +22,9 @@ pub enum Direction {
 impl Direction {
     pub(crate) fn select(self, mode: u8) -> u8 {
         match self {
-            Self::Next if mode >= 7 => 0,
+            Self::Next if mode >= EFFECT_BOUNDARY - 1 => 0,
             Self::Next => mode + 1,
-            Self::Previous if mode == 0 => 8,
+            Self::Previous if mode == 0 => EFFECT_BOUNDARY,
             Self::Previous => mode - 1,
         }
     }
@@ -38,6 +39,7 @@ pub struct Lighting {
     pub mode: u8,
     pub layer: u8,
     pub fade: bool,
+    pub disabled: bool,
 }
 
 impl Default for Lighting {
@@ -50,11 +52,16 @@ impl Default for Lighting {
             mode: 0,
             layer: 0,
             fade: false,
+            disabled: false,
         }
     }
 }
 
 impl Lighting {
+    pub(crate) fn mode_available(&self) -> bool {
+        !self.disabled || self.mode >= EFFECT_BOUNDARY
+    }
+
     pub fn packet<'a>(
         &self,
         side: Side,
@@ -66,7 +73,7 @@ impl Lighting {
     ) -> Option<Packet<'a>> {
         let (command, len) = match update {
             Update::Brightness => {
-                let [keys, glow] = if !online {
+                let [keys, glow] = if !online || self.disabled {
                     [0, 0]
                 } else if both_wired {
                     self.brightness

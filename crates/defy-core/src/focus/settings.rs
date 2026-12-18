@@ -64,6 +64,7 @@ pub(super) struct Settings {
     pub(super) palette: [u8; 64],
     pub(super) superkeys: [u16; 774],
     pub(super) mode: u8,
+    pub(super) leds_disabled: bool,
     values: [u16; FIELDS.len()],
     pub(super) combos: [u16; 289],
     leds: legacy::Leds,
@@ -77,6 +78,7 @@ impl Default for Settings {
         }
         Self {
             mode: 0,
+            leds_disabled: false,
             values: core::array::from_fn(|i| FIELDS[i].initial),
             combos,
             superkeys: [0; 774],

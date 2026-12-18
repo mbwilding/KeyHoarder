@@ -20,6 +20,19 @@ impl Display {
         self.state.mode
     }
 
+    pub fn disabled(&self) -> bool {
+        self.state.disabled
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.state.disabled = !enabled;
+        self.effect_refresh = true;
+        self.dirty |= BRIGHTNESS;
+        if enabled {
+            self.dirty |= MODE;
+        }
+    }
+
     pub fn step_effect(&mut self, direction: Direction) {
         self.effect_refresh = true;
         self.state.mode = direction.select(self.state.mode);
@@ -94,16 +107,16 @@ impl Delivery {
         self.pending |= MODE;
     }
 
-    pub fn available(&self, online: bool) -> u32 {
-        if online {
+    pub fn available(&self, allow_mode: bool) -> u32 {
+        if allow_mode {
             self.pending
         } else {
             self.pending & !MODE
         }
     }
 
-    pub fn next(&self, online: bool) -> Option<(Update, bool)> {
-        let pending = self.available(online);
+    pub fn next(&self, allow_mode: bool) -> Option<(Update, bool)> {
+        let pending = self.available(allow_mode);
         let first = if self.retry && pending & KEYS != 0 {
             pending & KEYS
         } else {

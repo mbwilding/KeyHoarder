@@ -88,13 +88,20 @@ impl Settings {
         true
     }
 
-    pub(in crate::focus) fn refresh_theme(&mut self, layer: u8) {
+    pub(in crate::focus) fn clear_theme(&mut self) {
         self.leds.fill([0; 3]);
+    }
+
+    pub(in crate::focus) fn refresh_theme(&mut self, layer: u8) {
+        if self.leds_disabled && self.mode < crate::lighting::EFFECT_BOUNDARY {
+            return;
+        }
+        self.clear_theme();
         self.theme_layer(layer);
     }
 
     pub(in crate::focus) fn theme_layer(&mut self, layer: u8) {
-        if self.mode != 0 {
+        if self.leds_disabled || self.mode != 0 {
             return;
         }
         let row = if layer < 10 { usize::from(layer) } else { 0 };

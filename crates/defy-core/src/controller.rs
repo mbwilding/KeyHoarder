@@ -103,7 +103,7 @@ impl Controller {
         let expired = self.wired.activity(port, now_ms);
         self.reset_expired(expired);
         let link = &mut self.links[port.index()];
-        let lighting = display.filter(|_| self.wired.has_lighting(port));
+        let lighting = display.filter(|d| self.wired.has_lighting(port, &d.state));
         if let Some(mut reply) = self.wired.peek(port) {
             reply.more |= lighting.is_some();
             link.replace_tx(Some(reply.to_spi_slot()?));

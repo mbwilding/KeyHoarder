@@ -805,3 +805,63 @@ fn staggered_key_slots_and_lighting_reads_share_focus_table_transfers() {
         });
     }
 }
+
+#[test]
+fn toggle_blanks_both_hands_and_restores_the_latest_focus_edits() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        crate::lighting::map_keys(io, poll, &[0x4302]);
+        master(halves, LEFT, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
+        }
+        master(halves, LEFT, poll).send(HAS_KEYS, UP);
+        request(io, poll, "led.mode 1\n");
+        request(io, poll, "led.brightness 47\n");
+        request(io, poll, "led.brightnessUG 23\n");
+        assert_eq!(request(io, poll, "led.brightness\n"), b"47 ");
+        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
+            assert_eq!(peer.clock(&POLL), [2, 0x82]);
+        }
+        master(halves, LEFT, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
+        ms.set(1);
+        bridge.tick(ms.get(), [true; 2]);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(20, true), [47, 23, 0, 1]);
+            assert_eq!(peer.read(21, false), RAINBOW_WAVE);
+        }
+        assert_eq!(io.recv(0x83), None);
+    });
+}
+
+#[test]
+fn new_half_connection_enables_lighting_after_manual_toggle() {
+    with_halves(|io, _, halves, _, poll| {
+        startup_both(halves, poll);
+        crate::lighting::map_keys(io, poll, &[0x4302]);
+        master(halves, LEFT, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
+        master(halves, LEFT, poll).send(HAS_KEYS, UP);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
+        }
+        let mut right = master(halves, RIGHT, poll);
+        assert_eq!(right.handshake(), [1, 0, 1, 0]);
+        startup(&mut right);
+        let mut left = master(halves, LEFT, poll);
+        left.clock(&POLL);
+        assert_eq!(left.read(51, true), [0]);
+        assert_eq!(left.read(52, true), [1, 0, 1, 0]);
+        assert_eq!(left.read(20, true), [255, 255, 0, 1]);
+        mode(&mut left, 0);
+    });
+}

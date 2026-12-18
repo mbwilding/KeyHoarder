@@ -1,5 +1,7 @@
 #![no_std]
 #![no_main]
+#[path = "focus-replay/memory.rs"]
+mod memory;
 
 #[path = "spis-replay/frames.rs"]
 mod frames;
@@ -123,7 +125,9 @@ fn main() -> ! {
         // Both replay vectors only set their completion flag.
         unsafe { irq.enable() };
     }
-    if cfg!(feature = "settings-replay") {
+    if option_env!("DEFY_SETTINGS_MEMORY").is_some() {
+        memory::run();
+    } else if cfg!(feature = "settings-replay") {
         #[cfg(feature = "settings-replay")]
         settings::run();
     } else if SUPERKEY_PHASES {

@@ -95,6 +95,39 @@ pub struct Transfer {
     attempts: u8,
 }
 
+#[derive(Default)]
+pub struct WriterStorage {
+    parser: Option<Focus>,
+    save: Option<Save>,
+}
+
+impl WriterStorage {
+    pub fn open(&mut self, pages: &[u8; SIZE]) -> Result<(&mut Focus, &mut Save), Error> {
+        if self.save.is_some() {
+            return Err(Error::AlreadyOpen);
+        }
+        self.load(pages)?;
+        self.snapshot(pages);
+        Ok((self.parser.as_mut().unwrap(), self.save.as_mut().unwrap()))
+    }
+
+    // Keep the parser and snapshot temporaries in separate stack frames.
+    #[inline(never)]
+    fn load(&mut self, pages: &[u8; SIZE]) -> Result<(), Error> {
+        self.parser = Some(Focus::default());
+        if let Err(error) = load_fresh(self.parser.as_mut().unwrap(), pages, false) {
+            self.parser = None;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn snapshot(&mut self, pages: &[u8; SIZE]) {
+        self.save = Some(Save::new(pages));
+    }
+}
+
 impl Writer {
     #[inline(never)]
     pub fn open(pages: &[u8; SIZE]) -> Result<Self, Error> {
@@ -102,22 +135,12 @@ impl Writer {
         load_fresh(&mut focus, pages, false)?;
         Ok(Self {
             focus,
-            save: Save {
-                transfer: Transfer {
-                    snapshot: *pages,
-                    phase: Phase::Idle,
-                    ticket: 0,
-                    started: None,
-                    attempts: 0,
-                },
-                edited: None,
-                reset: false,
-            },
+            save: Save::new(pages),
         })
     }
 
     pub fn request_reset(&mut self) {
-        self.save.reset = true;
+        self.save.request_reset();
     }
 
     pub fn parts(&mut self) -> (&mut Focus, &mut Save) {
@@ -140,6 +163,24 @@ impl Writer {
 }
 
 impl Save {
+    pub fn request_reset(&mut self) {
+        self.reset = true;
+    }
+
+    fn new(pages: &[u8; SIZE]) -> Self {
+        Self {
+            transfer: Transfer {
+                snapshot: *pages,
+                phase: Phase::Idle,
+                ticket: 0,
+                started: None,
+                attempts: 0,
+            },
+            edited: None,
+            reset: false,
+        }
+    }
+
     pub fn active(&mut self) -> Option<&mut Transfer> {
         let transfer = &mut self.transfer;
         if transfer.attempts == 0 || matches!(transfer.phase, Phase::Idle | Phase::Fault(_)) {

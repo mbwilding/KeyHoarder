@@ -417,3 +417,77 @@ fn verification_detects_a_changed_byte_at_every_offset_in_each_phase() {
         }
     }
 }
+
+#[test]
+fn reserved_storage_rejects_partial_loads_and_never_reopens_a_live_writer() {
+    let mut rig = Rig::new();
+    let mut slot = WriterStorage::default();
+    let mut damaged = rig.pages;
+    damaged[BRIGHTNESS + 4] = 1;
+    assert_eq!(
+        slot.open(&damaged).err(),
+        Some(Error::Field("led.brightness"))
+    );
+    assert!(slot.parser.is_none() && slot.save.is_none());
+    let (parser, pending) = slot.open(&rig.pages).unwrap();
+    assert_eq!(pending.transfer.snapshot, rig.pages);
+    assert_eq!(
+        send(parser, "led.brightness"),
+        send(&mut rig.writer.focus, "led.brightness")
+    );
+    send(parser, "led.brightness 17");
+    pending.request_reset();
+    assert_eq!(pending.poll(parser, 0, &rig.pages), Step::Progress);
+    assert_eq!(slot.open(&damaged).err(), Some(Error::AlreadyOpen));
+    assert_eq!(
+        send(slot.parser.as_mut().unwrap(), "led.brightness"),
+        b"17 \r\n.\r\n"
+    );
+    assert!(slot.save.as_ref().unwrap().reset);
+}
+
+#[test]
+fn reserved_storage_matches_owned_writer_through_verification() {
+    let mut rig = Rig::new();
+    let mut slot = WriterStorage::default();
+    let (parser, pending) = slot.open(&rig.pages).unwrap();
+    for command in [
+        "keymap.custom 53980 4 5 6",
+        "superkeys.map 4 224 1 1 1 1",
+        "macros.map 8 4 0",
+    ] {
+        assert_eq!(send(parser, command), send(&mut rig.writer.focus, command));
+    }
+    rig.writer.request_reset();
+    pending.request_reset();
+    for now in 0..512 {
+        let next = pending.poll(parser, now, &rig.pages);
+        assert_eq!(next, rig.writer.poll(now, &rig.pages));
+        let ticket = match next {
+            Step::Progress => continue,
+            Step::Erase { ticket } => {
+                rig.pages.fill(255);
+                ticket
+            }
+            Step::Program {
+                ticket,
+                offset,
+                bytes,
+            } => {
+                rig.pages[offset..offset + bytes.len()].copy_from_slice(bytes);
+                ticket
+            }
+            Step::ResetReady => {
+                assert_eq!(rig.pages[5], 7);
+                assert_eq!(rig.pages[SIZE - 1], 9);
+                let mut boot = restore(&rig.pages).unwrap();
+                assert!(send(&mut boot, "macros.map").starts_with(b"8 4 0 "));
+                return;
+            }
+            _ => panic!("unexpected save state"),
+        };
+        assert!(rig.writer.complete(now, ticket, Completion::Success));
+        assert!(pending.complete(now, ticket, Completion::Success));
+    }
+    panic!("save did not finish");
+}

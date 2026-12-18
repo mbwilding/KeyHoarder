@@ -1,5 +1,4 @@
 use super::*;
-use core::fmt::{Arguments, Write};
 use embassy_futures::yield_now;
 use usb::Traffic;
 #[cfg(feature = "rearm-tracked")]
@@ -63,15 +62,9 @@ const LIVE: usize = 320;
 const TABLE: usize = 1780 * 2 + 5;
 const POLL: &[u8] = &[0xff; 2];
 
-pub(crate) fn print(args: Arguments<'_>) {
-    let mut text = heapless::String::<512>::new();
-    let _ = writeln!(text, "{args}");
-    if text.len() == text.capacity() {
-        text.pop();
-    }
-    text.push('\0').unwrap();
-    unsafe { core::arch::asm!("bkpt 0xab", inout("r0") 4u32 => _, in("r1") text.as_ptr()) }
-}
+#[path = "../common/semihost.rs"]
+mod semihost;
+pub(crate) use semihost::print;
 
 fn top() -> usize {
     get(0x80000) as usize

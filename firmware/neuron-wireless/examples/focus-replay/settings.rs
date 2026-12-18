@@ -10,7 +10,7 @@ use defy_core::focus::{
 };
 
 #[inline(never)]
-fn setup(pages: &mut [u8; image::SIZE]) {
+pub(super) fn setup(pages: &mut [u8; image::SIZE]) {
     image::save(&mut Focus::default(), pages).unwrap();
 }
 

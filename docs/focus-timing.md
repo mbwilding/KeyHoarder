@@ -4,6 +4,8 @@
 
 On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../firmware/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
 
+See [bounded CDC input](#bounded-cdc-input) for the latest measurements. Earlier sections record the results at each revision.
+
 ## Results
 
 Each cell gives the maximum for socket 1 / socket 2 across all executor turns for one request. Ready means CDC IN accepted every packet immediately. Paused means the first IN attempt returned pending once, including when that packet was the acknowledgement of a write.
@@ -33,7 +35,7 @@ The control is `hardware.version`. Synthetic uploads use 2,048 macro bytes at 25
 ## What changed
 
 * The [Focus parser](../crates/defy-core/src/focus.rs) formats enough numeric fields for each CDC packet on demand. A number spanning a packet boundary is formatted once. The synchronous client still receives a complete frame. The 8,197 byte macro response still takes 129 IN packets. Its first ready packet took 4,032 instructions to rearm socket two, down from 248,014. Later packets cost up to 3,066, up from 1,044. The work is distributed across the response.
-* Byte tables are range checked and packed during receipt. Only a valid complete line changes settings. The [CDC task](../firmware/neuron-wireless/src/cdc.rs) yields before processing a bulk terminator following other bytes in a packet and again before acknowledging the parsed edit. A bulk line has at least 32 completed arguments. The measured uploads each take two additional executor turns. USB reset can interrupt an acknowledgement after a completed edit. Always check readback.
+* Byte tables are range checked and packed during receipt. Only a valid complete line changes settings. The [CDC task](../firmware/neuron-wireless/src/cdc.rs) yields before processing a bulk terminator following other bytes in the same processing step and again before acknowledging the parsed edit. A bulk line has at least 32 completed arguments. The original measurements here predate the 32 byte input budget. USB reset can interrupt an acknowledgement after a completed edit. Always check readback.
 * Role timings and the Superkey map update independently. [Combo loading](../crates/defy-core/src/combos.rs) detects repeated positions while building the membership bits and removes any partial membership for invalid records.
 * The [host tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) compare all seven writable tables byte for byte, check a zero length terminating packet, reject invalid final fields, interrupt uploads and readback, and interleave Ctrl+P transitions across both sockets with blocked CDC and HID.
 
@@ -322,11 +324,11 @@ The table gives independent maxima from interrupt entry to mock rearm. Only turn
 | 2 | Before USB | 5,653 | 5,653 | 1,916 |
 | 2 | During USB | 5,485 | 5,485 | 1,916 |
 
-The largest wait across **all** key socket transactions was 6,158 instructions. That was a confirmation poll in case 27, turn 20, following the key frame on turn 19. The USB poll included the previous keyboard report and occupied 5,668 instructions. The lighting socket had already rearmed. Investigate splitting CDC upload processing into smaller bounded steps if reducing this wait. Keep the final socket check before USB.
+The largest wait across **all** key socket transactions was 6,158 instructions. That was a confirmation poll in case 27, turn 20, following the key frame on turn 19. The USB poll included the previous keyboard report and occupied 5,668 instructions. The lighting socket had already rearmed. The [follow up](#bounded-cdc-input) retains the final socket check before USB.
 
 ### What the replay covers
 
-Each combination of socket assignment and arrival schedule runs a full colour map upload and readback followed by a macro upload and readback. The four requests take 86, 84, 131 and 129 turns. The two half state machines continue across request boundaries. Every five turns the typing half polls, requests a send grant, waits, sends a key frame and confirms. The opposite half polls for lighting, requests and reads packets, then asks for a refresh with command 28 after draining the queue. The mock checks the reply actually armed for the transfer, all 20 updated layer rows across keys and underglow, and every keyboard press and release.
+Each combination of socket assignment and arrival schedule runs a full colour map upload and readback followed by a macro upload and readback. At `70de0b0` the four requests took 86, 84, 131 and 129 turns. The two half state machines continue across request boundaries. Every five turns the typing half polls, requests a send grant, waits, sends a key frame and confirms. The opposite half polls for lighting, requests and reads packets, then asks for a refresh with command 28 after draining the queue. The mock checks the reply actually armed for the transfer, all 20 updated layer rows across keys and underglow, and every keyboard press and release.
 
 * Paired pends the lighting interrupt then the key interrupt before polling either socket. The bridge polls socket one first.
 * During lighting uses SysTick reload 180 for a grant and 60 otherwise. The key interrupt must fall between the lighting interrupt and its rearm.
@@ -357,3 +359,26 @@ timeout 300s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -moni
 ```
 
 The [analyser](../tools/neuron-inspect/examples/mixed-trace.rs) prints all transaction peaks on stdout and actual key frame peaks by lighting phase on stderr. Turns count from one within each request. Use `--calibrate` only to inspect raw marker offsets. Strict mode checks phase and IRQ order, arm order, overlap coverage and the final success marker.
+
+## Bounded CDC input
+
+At `55d0501` the [CDC task](../firmware/neuron-wireless/src/cdc.rs) keeps the 64 byte endpoint and yields after at most 32 input bytes. Embassy can poll both sockets while the remaining bytes stay in the receive buffer. A chunk boundary already provides the yield before a bulk newline or after a reply. Bulk acknowledgement still runs separately. No settings borrow crosses the new yield.
+
+**Peak wait for actual key frames during uploads fell by 38%** in the [mixed replay](#repeat-the-mixed-replay). Both strict runs matched across 32 cases and 5,136 paired completions. The 1,024 key frames overlapped 320 lighting grants, 320 data reads and 384 other exchanges. Case 27 peaked on socket two before USB during a macro upload on turns 205 and 135 for grants and data respectively.
+
+| Maximum wait from interrupt to mock rearm | Previous | 32 byte steps |
+| --- | ---: | ---: |
+| Mixed key frame during upload | 5,653 | 3,479 |
+| Mixed key frame across all requests | 5,653 | 4,336 |
+| Any mixed key socket exchange including confirmation | 6,158 | 6,140 |
+| Macro upload with late combined bindings, case 125 | 6,988 | 6,338 |
+| Macro upload with paired lighting reads, case 141 | 8,718 | 6,627 |
+| Colour readback with paired lighting reads, case 140 | 6,640 | 7,660 |
+
+The mixed peak moved to the confirmation after the last key frame in case 25, turn 170. That turn includes colour acknowledgement and settings application. Profile these together with the pending keyboard report before adding another yield. Case 28 peaked for actual key frames on the first macro readback turn.
+
+Colour and macro uploads now take 170 and 259 executor turns, up from 86 and 131. Readbacks still take 84 and 129. The halves advance on every turn, so the longer uploads change which lighting phase meets the next request. In case 140 a grant now overlaps the first colour readback turn, producing the highest wait in the full Focus suite. Later turns peaked at 6,759. The replay counts scheduling opportunities and guest instructions. Hardware throughput and timing margins remain unknown.
+
+Both [full Focus runs](#reproduce-offline) matched across 178 cases and 23,423 paired completions. Reply packet counts and readback turns matched the previous build. Dense typing with playback covered 119 macro taps per sequence and each binding sequence covered 22 cycles. The 32 staggered Lens cases reproduced the previous counts twice, as did the 93 standalone SPI cases.
+
+The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) exercise seven table uploads, reset midway through a numeric token, multiple commands within a packet and rejected binary input containing command text. A reset discards the unfinished edit and unprocessed packet tail. A complete edit can still survive an interrupted acknowledgement. Check readback after reconnect.

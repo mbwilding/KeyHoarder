@@ -196,10 +196,59 @@ fn settings_stack(mut input: impl BufRead, floor: u32, marker: &str) -> io::Resu
     Ok(())
 }
 
+fn combos(trace: Vec<(Marker, usize)>) {
+    let mut events = trace
+        .into_iter()
+        .skip_while(|&(m, _)| m == Armed)
+        .peekable();
+    println!("fields paused polls socket1 socket2 peak_turn");
+    let mut ready = [0; 289];
+    for pause in [false, true] {
+        for fields in 1..=289 {
+            assert_eq!(events.next().map(|v| v.0), Some(Begin));
+            let (mut one, mut two, mut polls, mut peak) = (0, 0, 0, 0);
+            loop {
+                polls += 1;
+                let (kind, start) = events.next().expect("missing injection");
+                assert_eq!(kind, Inject);
+                let mut expect = |expected| {
+                    let (m, at) = events.next().expect("incomplete socket service");
+                    assert_eq!(m, expected);
+                    at - start
+                };
+                expect(One);
+                expect(Two);
+                one = one.max(expect(Armed));
+                let second = expect(Armed);
+                if second > two {
+                    two = second;
+                    peak = polls;
+                }
+                if events.next_if(|v| v.0 == Packet).is_some() {
+                    break;
+                }
+            }
+            assert_eq!(events.next().map(|v| v.0), Some(Finish));
+            if pause {
+                assert_eq!(polls, ready[fields - 1] + 1, "paused upload {fields}");
+            } else {
+                ready[fields - 1] = polls;
+            }
+            println!("{fields} {} {polls} {one} {two} {peak}", usize::from(pause));
+        }
+    }
+    assert_eq!(events.next().map(|v| v.0), Some(Success));
+    assert!(events.next().is_none());
+}
+
 fn main() -> io::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let profile = match args.as_slice() {
         [] => None,
+        [flag] if flag == "--combos" => {
+            combos(markers(io::stdin().lock(), None, false, None)?);
+            return Ok(());
+        }
         [flag]
             if matches!(
                 flag.as_str(),
@@ -277,7 +326,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--settings | --settings-usb | --settings-stall | --settings-journal | --settings-wired [--later] | --settings-split [--later] | --settings-stack HEX_FLOOR | --rf-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--combos | --settings | --settings-usb | --settings-stall | --settings-journal | --settings-wired [--later] | --settings-split [--later] | --settings-stack HEX_FLOOR | --rf-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

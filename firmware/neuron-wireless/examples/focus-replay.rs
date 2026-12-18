@@ -121,6 +121,7 @@ impl Socket for Completion {
 mod traffic;
 use traffic::{Power, line};
 
+const COMBO_PREFIXES: bool = option_env!("DEFY_COMBO_PREFIXES").is_some();
 const SUPERKEY_PHASES: bool = option_env!("DEFY_SUPERKEY_PHASES").is_some();
 
 #[cortex_m_rt::entry]
@@ -139,9 +140,11 @@ fn main() -> ! {
         typing::superkey_phases();
     } else {
         idle();
-        typing::run();
-        lighting::run();
-        lens::run();
+        if !COMBO_PREFIXES {
+            typing::run();
+            lighting::run();
+            lens::run();
+        }
     }
     success();
     cortex_m::peripheral::SCB::sys_reset()
@@ -194,6 +197,10 @@ fn idle() {
         }
         panic!();
     };
+    if COMBO_PREFIXES {
+        combo_prefixes(&mut request);
+        return;
+    }
     for pause in [false, true] {
         macro_rules! table {
             ($name:literal,$field:literal,$count:literal) => {{
@@ -223,6 +230,42 @@ fn idle() {
     for pause in [false, true] {
         request(&COMBOS, 5, pause);
         request(b"combos.map\n", 3 + LEN + 5, pause);
+    }
+}
+
+fn combo_prefixes(request: &mut impl FnMut(&'static [u8], usize, bool)) {
+    const HEAD: &[u8] = b"combos.map 32";
+    const ROW: &[u8] = b" 0 1 2 3 4 5 0 1 6";
+    const FIELDS: usize = 32 * 9;
+    static LINES: [u8; (FIELDS + 1) * (HEAD.len() + 1 + FIELDS)] = {
+        let mut bytes = [0; (FIELDS + 1) * (HEAD.len() + 1 + FIELDS)];
+        let mut offset = 0;
+        let mut count = 0;
+        while count <= FIELDS {
+            let mut i = 0;
+            while i < HEAD.len() + count * 2 {
+                bytes[offset] = if i < HEAD.len() {
+                    HEAD[i]
+                } else {
+                    ROW[(i - HEAD.len()) % ROW.len()]
+                };
+                offset += 1;
+                i += 1;
+            }
+            bytes[offset] = b'\n';
+            offset += 1;
+            count += 1;
+        }
+        bytes
+    };
+    for pause in [false, true] {
+        let mut lines = &LINES[..];
+        for count in 0..=FIELDS {
+            let (line, rest) = lines.split_at(HEAD.len() + 1 + count * 2);
+            request(line, 5, pause);
+            lines = rest;
+        }
+        assert!(lines.is_empty());
     }
 }
 

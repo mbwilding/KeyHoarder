@@ -57,3 +57,109 @@ pub fn receive(
         Err(error) => Receive::Discard(error),
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transmit<T> {
+    Idle,
+    Blocked,
+    Submitted(T),
+}
+
+/// Stock queue semantics. A send attempt removes the frame even on an error return.
+pub struct Transmitter {
+    packets: [[u8; super::SLOT_SIZE]; QUEUE_CAPACITY],
+    head: u8,
+    count: u8,
+    connected: bool,
+}
+
+impl Default for Transmitter {
+    fn default() -> Self {
+        Self {
+            packets: [[0; super::SLOT_SIZE]; QUEUE_CAPACITY],
+            head: 0,
+            count: 0,
+            connected: false,
+        }
+    }
+}
+
+impl Transmitter {
+    pub fn set_connected(&mut self, connected: bool) {
+        self.connected = connected;
+        if !connected {
+            self.clear();
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.head = 0;
+        self.count = 0;
+    }
+
+    pub fn queued(&self) -> usize {
+        self.count.into()
+    }
+
+    pub fn enqueue(&mut self, packet: Packet<'_>) -> Result<bool, Error> {
+        if !self.connected || self.queued() >= QUEUE_CAPACITY {
+            return Ok(false);
+        }
+        let tail = (usize::from(self.head) + self.queued()) % QUEUE_CAPACITY;
+        self.packets[tail] = packet.to_spi_slot()?;
+        self.count += 1;
+        Ok(true)
+    }
+
+    pub fn transmit<T>(&mut self, free: usize, send: impl FnOnce(&[u8]) -> T) -> Transmit<T> {
+        if self.count == 0 {
+            return Transmit::Idle;
+        }
+        let slot = &self.packets[usize::from(self.head)];
+        let size = HEADER + usize::from(slot[2] & !MORE);
+        let len = DELIMITER.len() + size;
+        if free < len {
+            return Transmit::Blocked;
+        }
+        let mut frame = [0; MAX_RF_SIZE];
+        frame[..DELIMITER.len()].copy_from_slice(&DELIMITER);
+        frame[DELIMITER.len()..len].copy_from_slice(&slot[..size]);
+        let result = send(&frame[..len]);
+        self.count -= 1;
+        self.head = (self.head + 1) % QUEUE_CAPACITY as u8;
+        Transmit::Submitted(result)
+    }
+}
+
+const BROADCAST: u8 = 0;
+const NEURON: u8 = 6;
+fn side_device(side: super::Side) -> u8 {
+    match side {
+        super::Side::Left => 3,
+        super::Side::Right => 4,
+    }
+}
+
+pub fn outgoing(side: super::Side, packet: Packet<'_>) -> Result<Packet<'_>, Error> {
+    if packet.device != BROADCAST && packet.device != side_device(side) {
+        return Err(Error::UnexpectedDevice);
+    }
+    Ok(Packet {
+        device: NEURON,
+        ..packet
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Incoming<'a> {
+    Deliver(Packet<'a>),
+    Reconnect,
+}
+
+pub fn incoming(side: super::Side, packet: Packet<'_>) -> Incoming<'_> {
+    if packet.device == side_device(side) {
+        Incoming::Deliver(packet)
+    } else {
+        Incoming::Reconnect
+    }
+}

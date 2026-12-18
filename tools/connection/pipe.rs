@@ -105,5 +105,188 @@ pub fn exercise() {
     if cases != 18676 {
         fail(b"pipe cases\0")
     }
+    transmit();
+    routing();
     print(b"pipe passed 18676 RF receive cases\n\0");
+}
+
+const TX_COUNT: usize = PIPE + 0x1106;
+const SPACE: usize = DATA + 64;
+const STATUS: usize = SPACE + 1;
+const SENT: usize = SPACE + 2;
+
+extern "C" fn space(_: u32, out: *mut u16) -> u32 {
+    unsafe { out.write(u16::from(get(SPACE))) };
+    0
+}
+extern "C" fn load(_: u32, out: *mut u16) -> u32 {
+    unsafe { out.write(0) };
+    0
+}
+extern "C" fn send(id: u32, bytes: usize, len: usize) -> u32 {
+    if id != u32::from(get(PIPE)) || len > MAX_RF_SIZE || get(SENT) != 0 {
+        fail(b"invalid send\0")
+    }
+    put(SENT, len as u8);
+    for i in 0..len {
+        put(SENT + 1 + i, get(bytes + i))
+    }
+    get(STATUS).into()
+}
+
+fn transmit() {
+    use rf::{Transmit, Transmitter};
+    let init: extern "C" fn(usize, u32) = unsafe { core::mem::transmute(0x4b625usize) };
+    let connect: extern "C" fn(usize) = unsafe { core::mem::transmute(0x4b755usize) };
+    let disconnect: extern "C" fn(usize) = unsafe { core::mem::transmute(0x4b75busize) };
+    let enqueue: extern "C" fn(usize, *mut u8) -> u32 =
+        unsafe { core::mem::transmute(0x4b785usize) };
+    let run: extern "C" fn(usize) = unsafe { core::mem::transmute(0x4b6e3usize) };
+    word(TABLE + 0x48, space as *const () as u32);
+    word(TABLE + 0x4c, load as *const () as u32);
+    word(TABLE + 0x3c, send as *const () as u32);
+    half(BUFFER + 14, 0);
+    let mut calls = 0;
+    for id in [1, 2] {
+        init(PIPE, id);
+        let mut tx = Transmitter::default();
+        for round in 0..4 {
+            for i in usize::from(round != 0)..130 {
+                if i == 1 {
+                    tx.set_connected(true);
+                    connect(PIPE);
+                }
+                let payload = [i as u8; MAX_PAYLOAD];
+                let packet = Packet {
+                    command: i as u8,
+                    device: 6,
+                    more: i % 2 == 1,
+                    payload: &payload[..i % 29],
+                };
+                let mut slot = packet.to_spi_slot().unwrap();
+                slot[3] ^= 0xff;
+                let accepted = enqueue(PIPE, slot.as_mut_ptr()) != 0;
+                if accepted != tx.enqueue(packet).unwrap() || read(TX_COUNT) != tx.queued() {
+                    fail(b"transmit enqueue\0")
+                }
+            }
+            for i in 0..if round == 3 { 16 } else { 130 } {
+                let len = 6 + (i + 1) % 29;
+                for free in [len - 1, len] {
+                    put(SENT, 0);
+                    put(SPACE, free as u8);
+                    put(STATUS, round);
+                    run(PIPE);
+                    let result = tx.transmit(free, |bytes| {
+                        if usize::from(get(SENT)) != bytes.len()
+                            || bytes
+                                .iter()
+                                .enumerate()
+                                .any(|(j, b)| get(SENT + 1 + j) != *b)
+                        {
+                            fail(b"transmit bytes\0")
+                        }
+                        calls += 1;
+                        round
+                    });
+                    if matches!(result, Transmit::Submitted(_)) != (get(SENT) > 0)
+                        || tx.queued() != read(TX_COUNT)
+                    {
+                        fail(b"transmit pop\0")
+                    }
+                }
+            }
+            if round == 3 {
+                disconnect(PIPE);
+                tx.set_connected(false);
+                if tx.queued() != 0 || read(TX_COUNT) != 0 {
+                    fail(b"tx disconnect\0")
+                }
+            }
+        }
+    }
+    if calls != 794 {
+        fail(b"tx count\0")
+    }
+    print(b"pipe sent 794 frames including gateway errors\n\0")
+}
+
+const MODEL: usize = IO + 1408;
+const EVENT: usize = MODEL + 32;
+
+extern "C" fn reconnect(instance: usize, event: u32) {
+    if instance != MODEL || event != 1 || get(EVENT) != 0 {
+        fail(b"reconnect callback\0")
+    }
+    put(EVENT, 1)
+}
+
+fn routing() {
+    use defy_protocol::{Side, rf::Incoming};
+    let attach: extern "C" fn(usize, usize) = unsafe { core::mem::transmute(0x4b3edusize) };
+    let send: extern "C" fn(usize, *mut u8) -> u32 = unsafe { core::mem::transmute(0x4b3ffusize) };
+    let receive: extern "C" fn(usize, *mut u8) -> u32 =
+        unsafe { core::mem::transmute(0x4b439usize) };
+    let detach: extern "C" fn(usize) = unsafe { core::mem::transmute(0x4b423usize) };
+    let initialise: extern "C" fn(usize, *const u8) -> u32 =
+        unsafe { core::mem::transmute(0x4b475usize) };
+    let mut reconnects = 0;
+    let mut accepted = 0;
+    for (kind, side) in [(1u8, Side::Left), (2u8, Side::Right)] {
+        initialise(MODEL, &kind);
+        word(MODEL + 16, MODEL as u32);
+        word(MODEL + 20, reconnect as *const () as u32);
+        for id in [1, 2] {
+            put(PIPE, id);
+            put(PIPE + 1, 1);
+            attach(MODEL, PIPE);
+            for device in 0..=255 {
+                let packet = Packet {
+                    command: 10,
+                    device,
+                    more: true,
+                    payload: &[1, 2, 3, 4, 5],
+                };
+                let mut bytes = packet.to_spi_slot().unwrap();
+                let expected = rf::outgoing(side, packet);
+                if (send(MODEL, bytes.as_mut_ptr()) != 0) != expected.is_ok() {
+                    fail(b"rf send route\0")
+                }
+                if let Ok(routed) = expected {
+                    if bytes != routed.to_spi_slot().unwrap() {
+                        fail(b"rf sender identity\0")
+                    }
+                    accepted += 1;
+                }
+                put(EVENT, 0);
+                half(RX + 0x1100, 0);
+                half(WRITE, 1);
+                half(COUNT, 1);
+                for (i, b) in packet.to_spi_slot().unwrap().into_iter().enumerate() {
+                    put(RX + 2 + i, b);
+                }
+                let success = receive(MODEL, bytes.as_mut_ptr()) != 0;
+                let valid = matches!(rf::incoming(side, packet), Incoming::Deliver(_));
+                if success != valid
+                    || get(EVENT) != u8::from(!valid)
+                    || read(COUNT) != 0
+                    || bytes != packet.to_spi_slot().unwrap()
+                {
+                    fail(b"rf receive route\0")
+                }
+                reconnects += get(EVENT) as u32;
+            }
+            if read(TX_COUNT) != 2 {
+                fail(b"rf routed count\0")
+            }
+            detach(MODEL);
+            if read(TX_COUNT) != 0 || get(PIPE + 1) != 1 {
+                fail(b"rf model detach\0")
+            }
+        }
+    }
+    if reconnects != 1020 || accepted != 8 {
+        fail(b"rf route count\0")
+    }
+    print(b"pipe matched 1024 device routes in each direction\n\0")
 }

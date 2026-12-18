@@ -38,3 +38,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## Pairing hold safety
 
 - [ ] Before enabling any peer removal, require a fresh continuous press of 3,000 ms. Test clock wrap, entering the overlay mid hold, releases, repeated samples and mirrored keys. Keep the [stock early request](docs/connection.md#pairing-hold-timing) as an offline regression case.
+
+## RF send failures
+
+- [ ] Check the gateway return contract before enabling retries. The [stock queue](docs/connection.md#rf-transmission-and-routing) removes a packet even when the gateway returns an error. Test whether an error guarantees that nothing was accepted before retrying any command that could run twice.

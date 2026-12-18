@@ -88,3 +88,74 @@ fn header_length_is_checked_before_waiting_for_the_body() {
         }
     }
 }
+
+#[test]
+fn transmit_pressure_wrap_and_disconnect_preserve_stock_order() {
+    use defy_protocol::rf::{QUEUE_CAPACITY, Transmit::*, Transmitter};
+    let mut tx = Transmitter::default();
+    let (packet, _) = Packet::from_rf(KEYS).unwrap();
+    assert_eq!(tx.enqueue(packet), Ok(false));
+    tx.set_connected(true);
+    assert_eq!(
+        tx.enqueue(Packet {
+            payload: &[0; MAX_PAYLOAD + 1],
+            ..packet
+        }),
+        Err(Error::InvalidLength)
+    );
+    for cycle in 0..3 {
+        for i in 0..QUEUE_CAPACITY {
+            assert_eq!(
+                tx.enqueue(Packet {
+                    command: i as u8,
+                    ..packet
+                }),
+                Ok(true)
+            );
+        }
+        assert_eq!(tx.enqueue(packet), Ok(false));
+        for i in 0..QUEUE_CAPACITY {
+            assert_eq!(tx.transmit(KEYS.len() - 1, |_| panic!()), Blocked);
+            assert_eq!(tx.queued(), QUEUE_CAPACITY - i);
+            assert_eq!(
+                tx.transmit(KEYS.len(), |bytes| {
+                    let (sent, rest) = Packet::from_rf(bytes).unwrap();
+                    assert!(rest.is_empty());
+                    assert_eq!(
+                        sent,
+                        Packet {
+                            command: i as u8,
+                            ..packet
+                        }
+                    );
+                    cycle
+                }),
+                Submitted(cycle)
+            );
+        }
+        assert_eq!(tx.transmit(MAX_RF_SIZE, |_| panic!()), Idle);
+    }
+    tx.enqueue(packet).unwrap();
+    tx.set_connected(false);
+    tx.set_connected(true);
+    assert_eq!(tx.transmit(MAX_RF_SIZE, |_| panic!()), Idle);
+}
+
+#[test]
+fn side_routing_rewrites_each_broadcast_copy_without_changing_the_original() {
+    use defy_protocol::rf::{Incoming, incoming, outgoing};
+    let (packet, _) = Packet::from_rf(KEYS).unwrap();
+    let broadcast = Packet {
+        device: 0,
+        ..packet
+    };
+    assert_eq!(incoming(Side::Right, packet), Incoming::Deliver(packet));
+    assert_eq!(incoming(Side::Left, packet), Incoming::Reconnect);
+    assert_eq!(outgoing(Side::Left, packet), Err(Error::UnexpectedDevice));
+    for side in [Side::Left, Side::Right] {
+        let routed = outgoing(side, broadcast).unwrap();
+        assert_eq!(routed.device, 6);
+        assert_eq!(incoming(side, routed), Incoming::Reconnect);
+    }
+    assert_eq!(broadcast.device, 0);
+}

@@ -4,7 +4,7 @@
 
 On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../firmware/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
 
-See [matched Superkey uploads](#matched-superkey-uploads) for the latest timing investigation. Earlier sections record the results at each revision.
+See [matched Superkey uploads](#matched-superkey-uploads) and the [CDC receive comparison](cdc-receive.md) for the latest timing investigation. Earlier sections record the results at each revision.
 
 ## Results
 
@@ -471,7 +471,7 @@ The full replay at `0896be6` starts the Superkey upload at turn 255 of the dense
 | Aligned `5997f8f` | 18 | Buffered half | 3,679 / 4,424 | 3,673 / 4,418 |
 | Aligned with yield `0896be6` | 17 | Fresh packet | 3,980 / 4,725 | 3,974 / 4,719 |
 
-These are individual turns. Socket two ties its maximum here. Compare `focus-trace --timeline 69 18` on the earlier builds with `--timeline 69 17` on the current firmware and repeat with 73. In case 69 the first HID write moved from offset 2,706 with alignment alone to 3,007 with the yield. Both then took 1,718 instructions to reach the second rearm. In case 73 the write moved from 2,700 to 3,001. Of the 301 extra instructions before HID, 229 came from the [mock endpoint](../firmware/neuron-wireless/examples/spis-replay/usb.rs) copying 64 bytes at offsets 199 to 428. The endpoint copy is specific to this driver. It gives no estimate for nRF EasyDMA.
+These are individual turns. Socket two ties its maximum here. Compare `focus-trace --timeline 69 18` on the earlier builds with `--timeline 69 17` on the current firmware and repeat with 73. In case 69 the first HID write moved from offset 2,706 with alignment alone to 3,007 with the yield. Both then took 1,718 instructions to reach the second rearm. In case 73 the write moved from 2,700 to 3,001. Of the 301 extra instructions before HID, 229 came from the [mock endpoint](../firmware/neuron-wireless/examples/spis-replay/usb.rs) copying 64 bytes at offsets 199 to 428. The endpoint copy is specific to this driver. See the [Embassy OUT replay and device disassembly](cdc-receive.md) before interpreting the copy cost.
 
 The final table edit on poll 147 reached 4,346 and 4,222 on socket two. Acknowledgement and settings application on poll 148 reached 3,346 and 3,349. The peaks occur earlier while receiving numeric fields.
 

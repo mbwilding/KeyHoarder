@@ -344,7 +344,46 @@ mod cooperative_tests {
 #[cfg(test)]
 mod rollback {
     use super::*;
-    use crate::focus::image::{MACROS, boot, seal};
+    use crate::focus::image::{MACROS, ble, boot, seal};
+
+    #[test]
+    fn losing_staging_can_reset_ble_metadata_even_after_peer_records_are_written() {
+        let (mut old, mut new) = tests::fixture();
+        for pages in [&mut old, &mut new] {
+            pages[1861..1893].fill(0);
+            pages[1893] = 4;
+            pages[1894] = 1;
+        }
+        let expected = ble::replay(&mut old).unwrap();
+        assert_eq!(expected.referenced, [true; 5]);
+        let mut journal = Journal::new(old).unwrap();
+        journal.staged = new;
+        journal.marker = STAGED;
+        let mut session = Session::open(&mut journal).unwrap();
+        let mut resets = 0;
+        let mut partial = 0;
+        for turn in 0..=131 {
+            if turn != 0 {
+                assert_eq!(session.poll(0), Progress::More);
+            }
+            let state = session.journal();
+            let mut selected = *state.selected();
+            assert_eq!(ble::replay(&mut selected), Ok(expected));
+            let mut primary = state.primary;
+            let records_present = primary[1661..1781] == new[1661..1781];
+            let result = ble::replay(&mut primary).unwrap();
+            if result.initialised {
+                resets += 1;
+                partial += usize::from(records_present);
+                assert_eq!(result.referenced, [false; 5]);
+                assert_eq!(result.channel, 0);
+                assert!(!result.force_ble);
+            } else {
+                assert_eq!(result, expected);
+            }
+        }
+        assert_eq!((resets, partial), (40, 1));
+    }
 
     #[test]
     fn losing_the_journal_during_recovery_can_hide_an_unrecoverable_primary() {

@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[BLE metadata](docs/focus-storage.md#ble-metadata-at-startup) passed 567 standard tests, 323 tracking tests, eight trace tests, private checks, formatting, Clippy and release verification. Next trace the active CommunicationsN2 mode selector. The older KeyboardManager selector call is commented out.
+
 [Interrupted USB restores](docs/focus-storage.md#interrupted-usb-restores) passed all 70 private cuts and ten synthetic cuts. 564 standard tests, 323 tracking tests, eight trace tests, private checks, formatting, Clippy and both release checks passed. Next trace the BLE metadata slice without exposing identities or writing storage.
 
 [Legacy table conversion](docs/focus-storage.md#legacy-bazecor-tables) passed 562 standard tests, 322 tracking tests, eight trace tests, private backup checks including overlay replay, formatting, Clippy and both release checks. Next test interrupted profile restores and retry. Keep the device untouched.

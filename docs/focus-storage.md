@@ -367,3 +367,18 @@ The private export passed 61 cases from factory settings and 35 when repeated ov
 The [journal replay](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) sends each prefix of a backup through mocked Embassy CDC in packets up to 64 bytes. Both sockets poll on every turn. The final setter lacks its newline in one run. The other run delivers the newline but blocks the acknowledgement. At 1,001 ms the simulation runs until publication or idle, then drops the whole session.
 
 The selected bytes matched an independent synchronous save of exactly the terminated commands at all ten synthetic cuts and 70 private cuts. Each fresh session retried the full export while pending repairs ran, checked every supplied value, requested a simulated reboot and checked cold readback. All final images matched uninterrupted USB restores. Initial Layer Lens reports now check the selected layer in the simulated header, including synthetic layer three. The private case is part of `private_backup_over_emulated_cdc`. Use only a local trusted export.
+
+## BLE metadata at startup
+
+The separate [BLE replay](../crates/defy-core/src/focus/image/ble.rs) models the [manager layout](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/Ble_manager/Ble_manager.h#L37-L107) and [initialisation](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/Ble_manager/Ble_manager.cpp#L127-L202) in a disposable buffer without a device name override. It reports slot occupancy from peer references only. [Peer Manager](https://github.com/Dygmalab/Ble_composite_dev/blob/01ea9aba4c13bea9608f2b2acc0683850249f431/Ble_composite_dev.c#L380-L388) loads bonding data separately. No identities, names or addresses are returned. The ordinary Focus startup comparison still leaves these bytes alone.
+
+| Offset | Bytes | Use |
+| --- | ---: | --- |
+| 1661 | 200 | Five slots containing a two byte peer reference, six address bytes and 32 name bytes each |
+| 1861 | 32 | Keyboard name |
+| 1893 | 1 | Selected channel from zero through four |
+| 1894 | 1 | Force BLE on next startup |
+
+The pinned combined release at `0x427E8..0x42844` loads 234 bytes, checks the channel for 255 and walks five records in steps of 40. An erased channel alone triggers initialisation. The helper at `0x421AE` fills the first eight bytes of each slot with 255 and clears the name. Both control bytes become zero. The name copy uses `Defy-BLE` at `0x50E43` through its terminator, leaving the tail intact. The model rejects unknown channels, invalid boolean values and unterminated keyboard names. Those are Rust checks. The released selection path at `0x42336..0x42346` uses the stored channel directly. Tests cover all channel bytes and every possible peer occupancy mask.
+
+At all 132 simulated primary recovery boundaries, selecting the journal retained the five synthetic references and both controls. Without staging, 40 states had an erased channel and initialised all five slots. One of those already contained three complete records. These results use 256 byte programming chunks. They describe loss of the reference table only. They establish nothing about actual bond survival or safe physical writes.

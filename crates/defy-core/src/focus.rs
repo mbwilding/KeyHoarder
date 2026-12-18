@@ -251,6 +251,8 @@ enum LayerEdit {
 pub struct Focus {
     #[cfg(not(target_os = "none"))]
     image_state: image::State,
+    #[cfg(not(target_os = "none"))]
+    image_commit: bool,
     discard: upgrade::Discard,
     line: Line,
     reply: Reply,
@@ -292,6 +294,8 @@ impl Default for Focus {
         Self {
             #[cfg(not(target_os = "none"))]
             image_state: image::State::Volatile,
+            #[cfg(not(target_os = "none"))]
+            image_commit: false,
             discard: Default::default(),
             line: Line {
                 head: [0; 48],
@@ -611,8 +615,15 @@ impl Focus {
             b"colormap.map" => Values::Bytes(&self.settings.colors),
             b"led.theme" => Values::Theme(self.settings.theme()),
             _ => {
-                if !self.line.invalid && !self.command() {
-                    self.reply.len = 0;
+                if !self.line.invalid {
+                    let accepted = self.command();
+                    if !accepted {
+                        self.reply.len = 0;
+                    }
+                    #[cfg(not(target_os = "none"))]
+                    if accepted && self.line.count != 0 {
+                        self.record_image_edit();
+                    }
                 }
                 Values::Bytes(&[])
             }
@@ -687,6 +698,10 @@ impl Focus {
             return true;
         }
         let args = &self.line.args[..self.line.count];
+        #[cfg(not(target_os = "none"))]
+        if self.image_state != image::State::Volatile && !self.image_allows(name, args) {
+            return false;
+        }
         let out = &mut self.reply;
         let layers = if self.only_custom { 10 } else { 12 };
         match (name, args) {

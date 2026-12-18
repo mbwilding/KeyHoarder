@@ -290,6 +290,76 @@ mod deferred {
     }
 
     #[test]
+    fn partial_map_and_transient_commands_leave_the_previous_deadline_intact() {
+        let mut store = initial();
+        let mut f = restore(store.pages()).unwrap();
+        store.poll(0);
+        send(&mut f, "led.brightness 17");
+        assert!(store.capture(&mut f, 10).unwrap());
+        let before = *store.buffer();
+        for command in [
+            "settings.valid?",
+            "keymap.custom",
+            "keymap.custom 4 bad",
+            "palette 1 2",
+            "led.brightness 256",
+            "led.mode 1",
+            "layer.moveTo 1",
+            "wireless.rf.channelHop 1",
+            "macros.trigger 0",
+            "eeprom.contents 1",
+        ] {
+            send(&mut f, command);
+            assert!(!store.capture(&mut f, 900).unwrap(), "{command}");
+        }
+        for &byte in b"keymap.custom 4 5 6 " {
+            assert!(f.push(byte).is_none());
+        }
+        assert!(!store.capture(&mut f, 1000).unwrap());
+        assert_eq!(store.poll(1011), Erase);
+        complete(&mut store);
+        assert_eq!(store.pages(), &before);
+        f.reset_line();
+        assert_eq!(send(&mut f, "settings.valid?"), b"false \r\n.\r\n");
+        send(&mut f, "settings.defaultLayer 2");
+        assert!(store.capture(&mut f, 1012).unwrap());
+        assert_eq!(send(&mut f, "settings.valid?"), b"true \r\n.\r\n");
+        assert_eq!(store.flush(), Erase);
+        complete(&mut store);
+        let boot = restore(store.pages()).unwrap();
+        assert_eq!(boot.layer, 2);
+        assert_eq!(boot.custom, Focus::default().custom);
+    }
+
+    #[test]
+    fn stock_guards_and_repeated_edits_survive_a_pause_between_setters() {
+        let mut store = initial();
+        let mut f = restore(store.pages()).unwrap();
+        store.poll(0);
+        send(&mut f, "superkeys.waitfor 2000");
+        assert!(store.capture(&mut f, 1).unwrap());
+        send(&mut f, "superkeys.waitfor 100");
+        assert!(!store.capture(&mut f, 800).unwrap());
+        send(&mut f, "wireless.rf.power 3");
+        assert!(!store.capture(&mut f, 900).unwrap());
+        assert_eq!(store.poll(1002), Erase);
+        complete(&mut store);
+        let mut first = restore(store.pages()).unwrap();
+        assert_eq!(send(&mut first, "superkeys.waitfor"), b"2000 \r\n.\r\n");
+        assert_eq!(send(&mut first, "wireless.rf.power"), b"0 \r\n.\r\n");
+        store.poll(1003);
+        for now in [1010, 1910] {
+            send(&mut f, "wireless.rf.power 2");
+            assert!(store.capture(&mut f, now).unwrap());
+        }
+        assert_eq!(store.poll(2910), Idle);
+        assert_eq!(store.pages()[RF_POWER], 0);
+        assert_eq!(store.poll(2911), Erase);
+        complete(&mut store);
+        assert_eq!(store.pages()[RF_POWER], 2);
+    }
+
+    #[test]
     fn edits_restart_the_timer_across_wrap_and_only_the_latest_image_survives() {
         let mut store = initial();
         let start = u32::MAX - 700;

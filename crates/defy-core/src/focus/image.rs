@@ -6,7 +6,7 @@ pub mod eeprom;
 pub const SIZE: usize = 8192;
 pub const LAYOUT_CRC: u16 = storage::layout().1;
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum State {
     Volatile,
     Saved,
@@ -146,6 +146,13 @@ const FIELDS: &[(&str, usize, Encoding)] = &[
 
 /// Overlay committed settings, preserving unrelated slices and padding.
 pub fn save(focus: &mut Focus, data: &mut [u8]) -> Result<(), Error> {
+    encode(focus, data)?;
+    focus.image_state = State::Saved;
+    focus.image_commit = false;
+    Ok(())
+}
+
+fn encode(focus: &mut Focus, data: &mut [u8]) -> Result<(), Error> {
     seal(data)?;
     while focus.remap_step() {}
     let settings = &focus.settings;
@@ -201,7 +208,6 @@ pub fn save(focus: &mut Focus, data: &mut [u8]) -> Result<(), Error> {
         }
         bytes[8..].copy_from_slice(&entry[8].to_le_bytes());
     }
-    focus.image_state = State::Saved;
     Ok(())
 }
 

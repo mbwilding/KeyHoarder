@@ -117,19 +117,43 @@ fn restore(focus: &mut Focus, mut backup: Vec<(&str, String)>) {
         let item = backup.remove(supers);
         backup.insert(keys, item);
     }
-    for (name, data) in &backup {
+    let mut initial = [0xff; image::SIZE];
+    image::save(focus, &mut initial).unwrap();
+    let mut storage = Eeprom::begin(initial);
+    let mut last_commit = 0;
+    assert_eq!(storage.poll(0), Operation::Idle);
+    for (index, (name, data)) in backup.iter().enumerate() {
+        let now = (index as u32 + 1) * 10;
         let _ = fields(data);
         request(focus, &format!("{name} {data}"));
+        let commit = storage.capture(focus, now).unwrap();
+        assert_eq!(commit, *name != "wireless.rf.channelHop", "{name}");
+        if commit {
+            last_commit = now;
+        }
+        assert_eq!(storage.poll(now), Operation::Idle);
+        assert!(storage.pages() == &initial);
+        let mut reset = storage.clone();
+        let mut paused = storage.clone();
+        assert_eq!(paused.poll(last_commit + 1000), Operation::Idle);
+        if storage.pending() {
+            assert_eq!(reset.flush(), Operation::Erase);
+            assert_eq!(paused.poll(last_commit + 1001), Operation::Erase);
+            for fork in [&mut reset, &mut paused] {
+                assert_eq!(fork.finish(Outcome::Completed), Operation::Write);
+                assert_eq!(fork.finish(Outcome::Completed), Operation::Idle);
+            }
+        }
+        assert!(reset.pages() == paused.pages());
+        let mut boot = image::restore(reset.pages()).unwrap();
+        if *name != "wireless.rf.channelHop" {
+            assert!(fields(&request(&mut boot, name)) == fields(data), "{name}");
+        }
     }
     request(focus, "led.mode 0");
-    let mut bytes = [0xff; image::SIZE];
-    image::save(focus, &mut bytes).unwrap();
-    let mut storage = Eeprom::begin([0xff; image::SIZE]);
-    storage.put(&bytes);
-    storage.commit(0);
-    assert_eq!(storage.poll(0), Operation::Idle);
-    assert_eq!(storage.poll(1000), Operation::Idle);
-    assert_eq!(storage.poll(1001), Operation::Erase);
+    assert!(!storage.capture(focus, last_commit + 100).unwrap());
+    assert_eq!(storage.poll(last_commit + 1000), Operation::Idle);
+    assert_eq!(storage.poll(last_commit + 1001), Operation::Erase);
     assert_eq!(storage.finish(Outcome::Completed), Operation::Write);
     assert_eq!(storage.finish(Outcome::Completed), Operation::Idle);
     let mut boot = image::restore(storage.pages()).unwrap();

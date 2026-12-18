@@ -1,7 +1,38 @@
 //! Host replay of WirelessLibs 10edd2a EEPROM.cpp using disposable pages.
-use super::SIZE;
+use super::{Error, FIELDS, Focus, SIZE, State, encode};
 
 const SAVE_DELAY_MS: u32 = 1000;
+
+impl Focus {
+    pub(in crate::focus) fn image_allows(&self, name: &str, args: &[u16]) -> bool {
+        match (name, args) {
+            ("wireless.rf.power", [power]) => *power <= 2,
+            ("superkeys.waitfor", [_]) => self.settings.value(name) < 2000,
+            _ => true,
+        }
+    }
+
+    pub(in crate::focus) fn record_image_edit(&mut self) {
+        if self.image_state == State::Volatile {
+            return;
+        }
+        let name = core::str::from_utf8(&self.line.head[..self.line.len]).unwrap();
+        self.image_commit |= match name {
+            "keymap.onlyCustom" | "settings.defaultLayer" => {
+                self.image_state = State::Saved;
+                true
+            }
+            "hardware.keyscanInterval"
+            | "keymap.custom"
+            | "superkeys.map"
+            | "combos.map"
+            | "macros.map"
+            | "palette"
+            | "colormap.map" => true,
+            _ => FIELDS.iter().any(|&(field, _, _)| field == name),
+        };
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
@@ -18,6 +49,7 @@ pub enum Outcome {
     CallbackError,
 }
 
+#[derive(Clone)]
 pub struct Eeprom {
     pages: [u8; SIZE],
     buffer: [u8; SIZE],
@@ -49,6 +81,19 @@ impl Eeprom {
 
     pub fn pending(&self) -> bool {
         self.pending
+    }
+
+    /// Call after each completed Focus frame in a restored session.
+    pub fn capture(&mut self, focus: &mut Focus, now_ms: u32) -> Result<bool, Error> {
+        if !focus.image_commit {
+            return Ok(false);
+        }
+        let mut next = self.buffer;
+        encode(focus, &mut next)?;
+        self.put(&next);
+        self.commit(now_ms);
+        focus.image_commit = false;
+        Ok(true)
     }
 
     pub fn put(&mut self, data: &[u8; SIZE]) {

@@ -4,6 +4,7 @@ use std::io::{self, BufRead};
 enum Marker {
     Begin,
     Inject,
+    Housekeeping,
     One,
     Two,
     Armed,
@@ -30,6 +31,7 @@ fn markers(mut input: impl BufRead) -> io::Result<Vec<(Marker, usize)>> {
         index += 1;
         let name = line.trim_ascii_end().rsplit(|&b| b == b' ').next().unwrap();
         let marker = match name {
+            _ if name.ends_with(b"focus_replay17housekeeping_done") => Some(Housekeeping),
             b"TWISPI1" => Some(One),
             b"GPIOTE" => Some(Two),
             _ if name.ends_with(b"focus_replay5begin") => Some(Begin),
@@ -65,14 +67,21 @@ fn main() -> io::Result<()> {
         "combos",
         "palette",
     ];
-    println!("case table direction polls first_in packets socket1 socket2 later2");
-    for n in 1usize..=34 {
+    println!("case table direction polls first_in packets socket1 socket2 later2 through_tick");
+    let mut turn = 0;
+    for n in 1usize..=66 {
+        if n > 34 && (n - 35) % 4 == 0 {
+            for _ in 0..2 {
+                assert_eq!(trace.next().map(|v| v.0), Some(Armed));
+            }
+        }
         assert_eq!(
             trace.next().map(|v| v.0),
             Some(Begin),
             "missing request {n}"
         );
         let (mut polls, mut first, mut packets, mut one, mut two, mut tail) = (0, 0, 0, 0, 0, 0);
+        let mut through_tick = 0;
         while let Some((Inject, start)) = trace.next_if(|v| v.0 == Inject) {
             polls += 1;
             let mut expect = |marker| {
@@ -82,6 +91,12 @@ fn main() -> io::Result<()> {
             };
             expect(One);
             expect(Two);
+            if n > 34 {
+                if turn % 2 == (n - 35) / 4 % 2 {
+                    through_tick = through_tick.max(expect(Housekeeping));
+                }
+                turn += 1;
+            }
             one = one.max(expect(Armed));
             let second = expect(Armed);
             two = two.max(second);
@@ -98,13 +113,25 @@ fn main() -> io::Result<()> {
         assert!(packets > 0);
         assert_eq!(trace.next().map(|v| v.0), Some(Finish));
         let idx = (n - 1) % 15;
-        let (name, write) = if n > 30 {
+        let (name, write) = if n > 34 {
+            let group = (n - 35) / 4;
+            let workload = ["empty", "macro", "dense", "both"][group / 2];
+            let phase = ["grant", "data"][group % 2];
+            let table = ["colormap", "superkeys"][(n - 35) % 4 / 2];
+            let direction = if n % 2 == 1 { "write" } else { "read" };
+            println!(
+                "{n} {workload}.{phase}.{table} {direction} {polls} {first} {packets} {one} {two} {tail} {through_tick}"
+            );
+            continue;
+        } else if n > 30 {
             ("populated", n % 2 == 1)
         } else {
             (names[idx.div_ceil(2)], idx % 2 == 1)
         };
         let direction = if write { "write" } else { "read" };
-        println!("{n} {name} {direction} {polls} {first} {packets} {one} {two} {tail}");
+        println!(
+            "{n} {name} {direction} {polls} {first} {packets} {one} {two} {tail} {through_tick}"
+        );
     }
     assert_eq!(
         trace.next().map(|v| v.0),

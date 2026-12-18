@@ -6,6 +6,8 @@ mod frames;
 #[path = "spis-replay/usb.rs"]
 mod usb;
 
+#[path = "focus-replay/typing.rs"]
+mod typing;
 use core::{
     future::poll_fn,
     hint::black_box,
@@ -54,6 +56,10 @@ fn packet() {
 #[inline(never)]
 fn finish() {
     black_box(5);
+}
+#[inline(never)]
+fn housekeeping_done() {
+    black_box(7);
 }
 #[inline(never)]
 fn success() {
@@ -110,6 +116,14 @@ fn main() -> ! {
         // Both replay vectors only set their completion flag.
         unsafe { irq.enable() };
     }
+    idle();
+    typing::run();
+    success();
+    cortex_m::peripheral::SCB::sys_reset()
+}
+
+#[inline(never)]
+fn idle() {
     let events = Events::new();
     events.set_configured(true);
     let bridge = Bridge::new(&events);
@@ -181,8 +195,6 @@ fn main() -> ! {
         request(&COMBOS, 5, pause);
         request(b"combos.map\n", 3 + LEN + 5, pause);
     }
-    success();
-    cortex_m::peripheral::SCB::sys_reset()
 }
 
 #[panic_handler]

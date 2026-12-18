@@ -1,0 +1,177 @@
+use super::*;
+use core::cell::Cell;
+use defy_protocol::HAS_KEYS;
+
+struct Half<'a> {
+    ready: &'static AtomicBool,
+    frame: &'a Cell<&'a [u8]>,
+}
+
+impl Socket for Half<'_> {
+    async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
+        black_box(tx);
+        armed();
+        poll_fn(|_| {
+            if !self.ready.swap(false, Ordering::Relaxed) {
+                return Poll::Pending;
+            }
+            let frame = self.frame.get();
+            rx[..frame.len()].copy_from_slice(frame);
+            Poll::Ready(Some(frame.len()))
+        })
+        .await
+    }
+}
+
+const MAP_LEN: usize = b"keymap.custom".len() + 6 * 2 + 74 * 3 + 720 * 2 + 1;
+
+const fn mapping() -> [u8; MAP_LEN] {
+    let mut buf = line(b"keymap.custom", b" 0");
+    let mut pos = b"keymap.custom".len();
+    let mut key = 4;
+    while key < 84 {
+        buf[pos] = b' ';
+        pos += 1;
+        if key >= 10 {
+            buf[pos] = b'0' + key / 10;
+            pos += 1;
+        }
+        buf[pos] = b'0' + key % 10;
+        pos += 1;
+        key += 1;
+    }
+    buf
+}
+
+pub(super) fn run() {
+    for dense in [false, true] {
+        for playback in [false, true] {
+            for tick_on_data in [false, true] {
+                scenario(dense, playback, tick_on_data);
+            }
+        }
+    }
+}
+
+#[inline(never)]
+fn scenario(dense: bool, playback: bool, tick_on_data: bool) {
+    let events = Events::new();
+    events.set_configured(true);
+    let bridge = Bridge::new(&events);
+    frames::connect(&bridge);
+    let traffic = Traffic::default();
+    let mut usb = Usb::new([0; 2], &events, &Power);
+    let mut transport = pin!(usb.run(DriverMock {
+        traffic: &traffic,
+        next_in: 0
+    }));
+    let matrices =
+        [1, 2].map(|id| [0, 0x0f, 0xff].map(|mask| frames::frame(id, HAS_KEYS, &[mask; 5], 1)));
+    let left = Cell::new(&[2, 1][..]);
+    let right = Cell::new(&[2, 1][..]);
+    let now = Cell::new(0);
+    let mut sockets = pin!(bridge.run(
+        Half {
+            ready: &ONE,
+            frame: &left
+        },
+        Half {
+            ready: &TWO,
+            frame: &right
+        },
+        || now.get()
+    ));
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut poll = || {
+        assert!(transport.as_mut().poll(&mut cx).is_pending());
+        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+    };
+    for _ in 0..5 {
+        poll();
+    }
+    static KEYS: [u8; MAP_LEN] = mapping();
+    static TAPS: [u8; 11 + 80 * 6] = line(b"macros.map", b" 8 100");
+    let mut setup = |input: &'static [u8]| {
+        traffic.input.set(input);
+        traffic.replies.set(0);
+        for _ in 0..64 {
+            poll();
+            if traffic.replies.get() == 1 {
+                return;
+            }
+        }
+        panic!();
+    };
+    setup(&KEYS);
+    setup(b"keymap.onlyCustom 1\n");
+    if playback {
+        setup(&TAPS);
+        setup(b"macros.trigger 0\n");
+    }
+    let mut turn = 0;
+    let mut request = |input: &'static [u8], expected: usize| {
+        traffic.input.set(input);
+        traffic.output_len.set(0);
+        traffic.replies.set(0);
+        begin();
+        for _ in 0..128 {
+            let data = turn % 2 == 1;
+            let mask = if dense { 1 + (turn / 4) % 2 } else { 0 };
+            for (frame, options) in [(&left, &matrices[0]), (&right, &matrices[1])] {
+                frame.set(if data { &options[mask][..34] } else { &[2, 1] });
+            }
+            let before = traffic.replies.get();
+            inject();
+            interrupt::TWISPI1.pend();
+            interrupt::GPIOTE.pend();
+            if data == tick_on_data {
+                now.set(now.get() + 1);
+                bridge.tick(now.get(), [true; 2]);
+                housekeeping_done();
+            }
+            poll();
+            assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
+            turn += 1;
+            if traffic.replies.get() != before {
+                packet();
+                assert_eq!(traffic.replies.get(), before + 1);
+            }
+            if traffic.replies.get() == expected / 64 + 1 {
+                assert_eq!(traffic.output_len.get(), expected);
+                assert!(traffic.input.get().is_empty());
+                finish();
+                return;
+            }
+        }
+        panic!();
+    };
+    static COLOURS: [u8; 13 + 1780 * 3] = line(b"colormap.map", b" 15");
+    static SUPER: [u8; 14 + 774 * 6] = line(b"superkeys.map", b" 65534");
+    request(&COLOURS, 5);
+    request(b"colormap.map\n", 1780 * 3 + 5);
+    request(&SUPER, 5);
+    request(b"superkeys.map\n", 774 * 6 + 5);
+    for _ in 0..4 {
+        poll();
+    }
+    assert_eq!(now.get(), 159);
+    let edges = if playback { now.get() as usize } else { 0 };
+    assert_eq!(traffic.tap_edges.get(), edges);
+    assert_eq!(
+        traffic.reports.get(),
+        4 + edges + if dense { 2 * ((turn + 2) / 4) } else { 0 }
+    );
+    bridge.tick(160, [true; 2]);
+    for (port, frames) in [defy_core::wired::Port::One, defy_core::wired::Port::Two]
+        .into_iter()
+        .zip(&matrices)
+    {
+        bridge.transfer(port, 160, &[2, 1]).unwrap();
+        bridge.transfer(port, 160, &frames[0][..34]).unwrap();
+    }
+    for _ in 0..4 {
+        poll();
+    }
+    assert_eq!(traffic.tap_edges.get(), if playback { 160 } else { 0 });
+    assert!(!traffic.keys_down.get());
+}

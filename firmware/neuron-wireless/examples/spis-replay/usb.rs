@@ -16,6 +16,8 @@ pub struct Traffic {
     pub commands: Cell<bool>,
     pub blocked: Cell<bool>,
     pub replies: Cell<usize>,
+    pub keys_down: Cell<bool>,
+    pub tap_edges: Cell<usize>,
     pub reports: Cell<usize>,
 }
 
@@ -154,7 +156,19 @@ impl EndpointIn for Ep<'_> {
                 &self.traffic.replies
             }
             3 if self.traffic.blocked.get() => pending().await,
-            3 => &self.traffic.reports,
+            3 => {
+                if data.len() == 30 && data[0] == 1 {
+                    self.traffic
+                        .keys_down
+                        .set(data[1..].iter().any(|b| *b != 0));
+                    let edges = self.traffic.tap_edges.get();
+                    let pressed = data[2 + 100 / 8] & (1 << (100 % 8)) != 0;
+                    if pressed != (edges % 2 == 1) {
+                        self.traffic.tap_edges.set(edges + 1);
+                    }
+                }
+                &self.traffic.reports
+            }
             _ => unreachable!(),
         };
         sent.set(sent.get() + 1);

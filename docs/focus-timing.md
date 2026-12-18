@@ -242,8 +242,48 @@ Use the [offline commands](#reproduce-offline). On stderr, `sent` counts turns a
 | USB first | Block 12 turns | 6,414 | 7,154 | 11,985 |
 | USB first | Block 36 turns | 6,343 | 7,003 | 14,357 |
 
-Each column gives an independent maximum in guest instructions over four requests. With USB first, the second socket waited up to 807 more instructions with ready HID than in the control. The maximum occurred during a colour upload. Macro uploads rose from 6,314 to 7,053 on socket two. The comparison includes the physical actions, layer handling and mock report copy. It does not isolate the USB writer. With sockets first, both waits stayed constant. The longest full turns occurred on poll 18 of cases 159 and 175, when the queue compacted during a colour upload. Both sockets had already rearmed. A staggered arrival during that work remains unmeasured.
+Each column gives an independent maximum in guest instructions over four requests. With USB first, the second socket waited up to 807 more instructions with ready HID than in the control. The maximum occurred during a colour upload. Macro uploads rose from 6,314 to 7,053 on socket two. The comparison includes the physical actions, layer handling and mock report copy. It does not isolate the USB writer. With sockets first, both waits stayed constant. The longest full turns occurred on poll 18 of cases 159 and 175, when the queue compacted during a colour upload. Both sockets had already rearmed. The [staggered replay](#staggered-arrivals-during-lens-compaction) measures a second completion inside that work.
 
 Both runs matched across 178 cases and 15,723 paired completions. The 32 new cases contributed 3,440 pairs and 456 accepted Lens reports excluding initial state. All eight groups took 86, 84, 131 and 129 turns respectively. The earlier 146 cases retained their poll counts, first IN turns and packet counts. Case 125 reached 6,988 and the overall socket two peak stayed at 8,714 in cases 141 and 145. The 93 standalone cases also matched twice. The largest staggered wait remained 5,521. The device image hash matched `7ff05d5`.
 
-The Lens replay uses a fixed clock, paired incoming keys and no other HID traffic after setup. It does not drain outgoing lighting packets, model real DMA or measure elapsed time. Profile arrivals during compaction and mixed key and lighting traffic before drawing conclusions about physical timing.
+The Lens replay uses a fixed clock, paired incoming keys and no other HID traffic after setup. It does not drain outgoing lighting packets, model real DMA or measure elapsed time. Mixed incoming key frames and outgoing lighting reads still need a separate replay.
+
+## Staggered arrivals during Lens compaction
+
+At `cb164a6` the [dedicated ARM example](../firmware/neuron-wireless/examples/lens-replay.rs) interrupts the real queue code with a simulated completion from the other socket. **Compaction delayed the second socket even though its interrupt ran.** The [bridge](../firmware/neuron-wireless/src/wired.rs) rearms the leading socket before dispatching its key slot. This sparse scan has no socket service point inside [Lens enqueue](../firmware/neuron-wireless/src/lens.rs). The delayed completion flag waits until control returns to the bridge. Both sockets rearmed before the next USB poll in every measured window.
+
+The table gives guest instructions from interrupt entry to the start of the next mock exchange for that socket. Each row repeated exactly across full colour map and macro uploads and readbacks. Two complete runs produced identical output for all 32 cases.
+
+| Leading socket | Leading wait | Delayed socket | Control | Early | Middle | Late |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | 745 | 2 | 964 | 4,229 | 3,228 | 2,228 |
+| 2 | 792 | 1 | 1,125 | 4,362 | 3,361 | 2,361 |
+
+Only the control and early cases use the same timer delay. Compared with the control, early arrivals waited an extra 3,265 instructions on socket two and 3,237 on socket one. The middle and late cases interrupt progressively less remaining work. The difference between directions includes dispatch order and the different key actions. The longest wait is a sample, not a bound.
+
+### Workload and checks
+
+* The left hand generates a simple hold and a simple tap. The right hand activates layer 1 momentarily. Eight paired key frames generate 17 events. In the compaction cases, one report is blocked in the writer and 16 are queued. The leading key frame on turn 18 triggers compaction. In the control, HID accepted six reports before blocking, leaving room to enqueue the same action.
+* Both sides have a send grant before the measured data frames. The leading completion uses TWISPI1 or GPIOTE. SysTick sets the other completion flag without adding instrumentation inside the firmware. Reloads 600, 800 and 1,000 place the delayed interrupt in successive thirds of the enqueue span under the QEMU settings below. At reload 600 the control has already finished its ordinary enqueue. The [trace analyser](../tools/neuron-inspect/examples/lens-trace.rs) rejects an unexpected interrupt phase, wrong arm order, USB before rearming or a missing final success marker.
+* The example checks the next two byte response after each data frame, every delivered 64 byte Lens report and the final releases. Each control delivers all 22 events. Compaction delivers eight, including the outstanding write and the latest event per type. When socket two leads, its layer release also arrives first on the next paired dispatch. An extra idle key frame on socket two restores dispatch order between requests.
+* Colour write, colour read, macro write and macro read still finish in 86, 84, 131 and 129 turns. The example checks CDC lengths and completion. The separate [host tests](lighting-hid.md#bursts-during-colour-transfers) verify colour contents. The clock supplied to the bridge stays fixed. This replay covers incoming keys with CDC traffic. It omits outbound lighting reads, real IRQ latency, DMA and physical CS spacing. The mock timer handler contributes to the delayed wait. No conversion to hardware time is justified.
+
+### Repeat the staggered Lens replay
+
+Use the development shell with QEMU and GNU objcopy available. Keep this example in QEMU. Use `lens-trace --calibrate` in place of the final analyser to inspect offsets after a compiler change. Calibration prints partial windows and does not validate a run. Repeat with the strict analyser before recording results.
+
+```sh
+set -eo pipefail
+cargo build --locked --release -p neuron-inspect --example lens-trace
+cargo build --locked --release --target thumbv7em-none-eabihf \
+  -p neuron-wireless --features device --example lens-replay
+elf=target/thumbv7em-none-eabihf/release/examples/lens-replay
+mkdir -p target/tables
+objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" target/tables/lens.bin
+timeout 300s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -monitor none -serial none -nic none -no-reboot \
+  -device loader,file=target/tables/lens.bin,addr=0,force-raw=on \
+  -icount shift=3,align=off,sleep=off -accel tcg,one-insn-per-tb=on \
+  -d exec,nochain -D /dev/stdout | target/release/examples/lens-trace
+```
+
+The output columns `usb`, `first`, `tick` and `last` are offsets from the begin marker to the USB marker, the first direct enqueue instruction, SysTick entry and the last direct enqueue instruction before the second arm. The span includes nested calls. The `before` and `after` columns count only instructions attributed directly to enqueue on either side of SysTick.

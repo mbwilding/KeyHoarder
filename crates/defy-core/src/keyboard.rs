@@ -480,13 +480,13 @@ impl Keyboard {
         }
         while let Some((prior, action)) = self.combos.take_deferred() {
             if self.needs_queue(&prior) {
-                self.process_burst(prior, action, &mut service, &mut emit);
+                resolve_overlay &= !self.process_burst(prior, action, &mut service, &mut emit);
             } else {
                 self.process(prior, action, Pass::Matrix, &mut service, &mut emit);
             }
         }
         if self.needs_queue(&effective) {
-            self.process_burst(effective, combo, &mut service, &mut emit);
+            resolve_overlay &= !self.process_burst(effective, combo, &mut service, &mut emit);
         } else {
             self.process(effective, combo, Pass::Matrix, service, &mut emit);
         }

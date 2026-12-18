@@ -37,6 +37,16 @@ impl Keyboard {
         if !self.uses_custom_map() {
             return false;
         }
+        if self.lens.due(self.now)
+            && rows
+                .iter()
+                .zip(self.previous)
+                .map(|(now, old)| (now ^ old).count_ones())
+                .sum::<u32>()
+                >= CAPACITY as u32
+        {
+            return true;
+        }
         for (row, &bits) in rows.iter().enumerate() {
             if self.burst.dual_keys[row] != 0 {
                 return rows != &self.previous;
@@ -108,13 +118,14 @@ impl Keyboard {
         edge.position
     }
 
+    /// Returns whether a macro was running before the reporting hook.
     pub(super) fn process_burst(
         &mut self,
         rows: Rows,
         combo: Option<u16>,
         service: &mut dyn FnMut(),
         emit: &mut dyn FnMut(Output),
-    ) {
+    ) -> bool {
         let paired = core::mem::take(&mut self.burst.paired);
         let old = if self.burst.pending() {
             self.burst.target
@@ -132,6 +143,17 @@ impl Keyboard {
                 changes &= !mask;
                 let position = row * 16 + col;
                 let down = rows[row] & mask != 0;
+                let code = if down {
+                    self.map.lookup(position)
+                } else if self.previous[row] & mask != 0 {
+                    self.held[row][col]
+                } else {
+                    0
+                };
+                if matches!(code, 54112..=54114) {
+                    visible[row] = (visible[row] & !mask) | (rows[row] & mask);
+                    continue;
+                }
                 if !down
                     && self.burst.count == 1
                     && self.burst.edges[0].position != position
@@ -163,6 +185,7 @@ impl Keyboard {
                 }
             }
         }
+        let playing = self.playback.active();
         // Each completed slot supplies one reporting pass.
         for _ in 0..=usize::from(paired) {
             self.burst.restored = 0;
@@ -179,6 +202,7 @@ impl Keyboard {
             }
             service();
         }
+        playing
     }
 }
 

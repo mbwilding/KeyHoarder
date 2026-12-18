@@ -347,3 +347,51 @@ fn stalled_nested_taps_keep_all_overlay_and_keyboard_edges_in_order() {
         }
     });
 }
+
+#[test]
+fn filling_the_qukey_queue_starts_playback_before_the_overlay_timer_check() {
+    for dual in [false, true] {
+        for extra in [0, 0xe0, 54113] {
+            session(|io, events, poll| {
+                let mut keys = [0xe0; 18];
+                keys[0] = 53852;
+                keys[6] = if dual { 0xc015 } else { 0xe0 };
+                keys[16] = 54112;
+                keys[17] = extra;
+                map_keys(io, poll, &keys);
+                request(io, poll, "macros.map 5 211 96 0 0\n");
+                let mut matrix = defy_core::Matrix::default();
+                for (time, down) in [(100, 1), (110, 0)] {
+                    matrix.update(defy_protocol::Side::Left, [0, down, 0, 0, 0]);
+                    events.tick(time);
+                    events.scan(&matrix);
+                }
+                matrix.update(
+                    defy_protocol::Side::Left,
+                    [127, if extra == 0 { 0 } else { 2 }, 0, 0, 0],
+                );
+                let mut overlay = Vec::new();
+                let mut simple = 0;
+                for now in 211..=325 {
+                    events.tick(now);
+                    events.scan(&matrix);
+                    poll();
+                    while let Some(packet) = io.recv(0x83) {
+                        if packet.starts_with(&[5, 0xaa, 3, 1]) {
+                            simple += 1;
+                        } else if packet[0] == 5 {
+                            assert_eq!(packet[1..3], [0xaa, 1]);
+                            overlay.push(packet[3]);
+                        }
+                    }
+                }
+                assert_eq!(simple, usize::from(extra == 54113));
+                assert_eq!(
+                    overlay,
+                    if extra == 0xe0 { [3, 0] } else { [1, 1] },
+                    "dual={dual}, extra={extra}"
+                );
+            });
+        }
+    }
+}

@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Pairing holds](docs/connection.md#pairing-hold-timing) matched 9,216 stock events in QEMU including early requests after clock wrap. The USB channel test passed. Next save force and channel edits alongside Focus changes through the RAM journal. No live peer operations.
+
 [Channel switches](docs/connection.md#ble-channel-selection) passed 1,280 stock cases twice. Both sockets and Focus ran through delayed and failed flushes. Passed 583 standard tests, 333 tracking tests, private checks, trace tests, formatting, Clippy and both image checks. Next replay row one hold timing with peer removal stubbed out. Stay offline.
 
 [BLE startup replay](docs/connection.md#ble-startup-and-pairing-key) passed 1,055 setups, 3,159 peer list passes and 6,144 key cases twice. Passed 582 standard tests, 332 tracking tests, private checks, trace tests, formatting, Clippy and both image checks. Next compare BLE channel selection and model the delays cooperatively. Remain offline.

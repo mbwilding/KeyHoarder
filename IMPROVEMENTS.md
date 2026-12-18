@@ -34,3 +34,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## Wireless mode selection
 
 - [ ] Reproduce the [connector check stall](docs/connection.md#cable-change-stall) with a real cable transition after hardware approval. Compare a bounded return to USB sampling while retaining the BLE denial. Verify pending host replies, pairing, lighting, both connector orders and RF ownership before adopting a change.
+
+## Pairing hold safety
+
+- [ ] Before enabling any peer removal, require a fresh continuous press of 3,000 ms. Test clock wrap, entering the overlay mid hold, releases, repeated samples and mirrored keys. Keep the [stock early request](docs/connection.md#pairing-hold-timing) as an offline regression case.

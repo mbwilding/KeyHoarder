@@ -167,5 +167,77 @@ pub fn exercise() {
     if switches != 160 {
         fail(b"channel count\0")
     }
+    holds();
     print(b"channels passed 1280 top row cases and 160 switches\n\0")
+}
+
+const REQUEST: usize = EXIT + 1;
+extern "C" fn note_request(_: usize, channel: u32) {
+    if get(REQUEST) != 255 || channel >= 5 {
+        fail(b"invalid hold request\0")
+    }
+    put(REQUEST, channel as u8)
+}
+
+fn holds() {
+    use super::connection::channel::StockHolds;
+    redirect(0x42afc, note_request as *const ());
+    unsafe { core::arch::asm!("dsb", "isb") };
+    let handler: extern "C" fn(usize, *mut u16, u32, u32) -> u32 =
+        unsafe { core::mem::transmute(0x42c75usize) };
+    let mut cases = 0;
+    let mut early = 0;
+    for first in 0..16 {
+        for second in 0..16 {
+            for start in [0u32, 5000, u32::MAX - 1000] {
+                let mut model = StockHolds::default();
+                for i in 1..=5 {
+                    super::word(MANAGER + 16 * i, 0);
+                    super::word(MANAGER + 16 * i + 4, 0);
+                }
+                for (col, state, delta) in [
+                    (first, 2, 0),
+                    (first, 3, 1000),
+                    (first, 3, 1001),
+                    (second, 2, 1500),
+                    (first, 3, 2999),
+                    (first, 3, 3000),
+                    (first, 1, 3001),
+                    (second, 3, 4499),
+                    (second, 3, 4500),
+                    (second, 1, 4501),
+                    (first, 0, 4502),
+                    (first, 3, 4503),
+                ] {
+                    let now = start.wrapping_add(delta);
+                    super::word(super::NOW, now);
+                    put(REQUEST, 255);
+                    let address = 16 + col;
+                    let mut key = 4;
+                    let result = handler(MANAGER, &mut key, address.into(), state);
+                    let expected = model.request(address, state as u8, now);
+                    if get(REQUEST) != expected.unwrap_or(255)
+                        || result != u32::from(expected.is_some())
+                    {
+                        fail(b"hold decision\0")
+                    }
+                    for (i, time) in model.started.iter().enumerate() {
+                        let at = MANAGER + 16 * (i + 1);
+                        if unsafe { core::ptr::read_volatile(at as *const u64) } != u64::from(*time)
+                        {
+                            fail(b"hold timestamp\0")
+                        }
+                    }
+                    if delta == 1001 && get(REQUEST) != 255 {
+                        early += 1;
+                    }
+                    cases += 1;
+                }
+            }
+        }
+    }
+    if cases != 9216 || early != 160 {
+        fail(b"hold count\0")
+    }
+    print(b"channels verified 9216 hold events including 160 early rollover requests\n\0")
 }

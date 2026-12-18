@@ -100,7 +100,8 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Exercise [live preparation and blocked replies](docs/focus-storage.md#live-preparation-and-blocked-replies) through USB reset, suspend and VBUS loss with both sockets.
 * [x] Measure [ARM USB and settings together](docs/focus-storage.md#arm-usb-and-settings-together), stack and rearm cost. Compare split service and verification block sizes.
 * [x] Compare [dense typing during ARM saves](docs/focus-storage.md#dense-typing-during-arm-saves) with macro playback, blocked HID and both sockets.
-* [ ] Allow preparation of a pending save during a blocked Focus read. Check reset and exact reply bytes.
+* [x] Allow [saving during blocked reads](docs/focus-storage.md#saving-during-blocked-reads). Check reset, exact replies, timer wrap, callback loss and retry on both sockets.
+* [ ] Measure ARM memory costs of the parser, snapshot, startup and storage future before choosing a backend.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

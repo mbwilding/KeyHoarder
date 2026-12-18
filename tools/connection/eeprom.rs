@@ -1,3 +1,5 @@
+#[path = "eeprom/metadata.rs"]
+mod metadata;
 #[path = "eeprom/services.rs"]
 mod services;
 use super::{
@@ -148,8 +150,20 @@ pub fn exercise() {
         for flags in 0..8 {
             schedules(flags);
         }
+        assert_eq!(services::yields(), 56_320);
+        metadata::exercise();
     });
     print(b"eeprom matched 2048 schedules and 56320 stock yields\n\0");
+}
+
+fn initial() -> Eeprom {
+    word(EEPROM + 8, 1 << 16);
+    word(EEPROM + 12, 0);
+    unsafe {
+        core::ptr::write_bytes(PAGES as *mut u8, 0x55, SIZE);
+        core::ptr::write_bytes(IMAGE as *mut u8, 0x55, SIZE);
+    }
+    Eeprom::begin([0x55; SIZE])
 }
 
 fn schedules(flags: u8) {
@@ -161,13 +175,7 @@ fn schedules(flags: u8) {
         put(STATE + 4, if case & 128 == 0 { 0 } else { 8 });
         let base: u32 = if case & 4 == 0 { 0 } else { u32::MAX - 512 };
         let t = |elapsed| base.wrapping_add(elapsed);
-        word(EEPROM + 8, 1 << 16);
-        word(EEPROM + 12, 0);
-        unsafe {
-            core::ptr::write_bytes(PAGES as *mut u8, 0x55, SIZE);
-            core::ptr::write_bytes(IMAGE as *mut u8, 0x55, SIZE);
-        }
-        let mut model = Eeprom::begin([0x55; SIZE]);
+        let mut model = initial();
         commit(&mut model, t(0));
         if case & 8 != 0 {
             sample(&mut model, t(1), false, 0);

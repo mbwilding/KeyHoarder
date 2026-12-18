@@ -17,6 +17,23 @@ pub enum Outcome {
     CallbackError,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Metadata {
+    pub connection: bool,
+    pub name: bool,
+}
+
+fn due(timer: &mut Option<u32>, triggered: bool, now: u32) -> bool {
+    if triggered {
+        *timer = Some(now);
+    }
+    if timer.is_some_and(|start| now.wrapping_sub(start) > 2000) {
+        *timer = None;
+        return true;
+    }
+    false
+}
+
 #[derive(Clone)]
 pub struct Eeprom {
     pages: [u8; SIZE],
@@ -24,6 +41,8 @@ pub struct Eeprom {
     dirty: bool,
     pending: bool,
     timer: Option<u32>,
+    connection: Option<u32>,
+    name: Option<u32>,
     operation: Operation,
 }
 
@@ -35,6 +54,8 @@ impl Eeprom {
             dirty: false,
             pending: false,
             timer: None,
+            connection: None,
+            name: None,
             operation: Operation::Idle,
         }
     }
@@ -70,6 +91,23 @@ impl Eeprom {
             if self.timer.is_some() {
                 self.timer = Some(now_ms);
             }
+        }
+    }
+
+    /// Run before the periodic poll on cycles with the wireless BLE manager enabled.
+    pub fn metadata_cycle(&mut self, now_ms: u32, triggers: Metadata) -> Metadata {
+        assert_eq!(self.operation, Operation::Idle);
+        if self.timer.is_some()
+            && (self.connection.is_some()
+                || self.name.is_some()
+                || triggers.connection
+                || triggers.name)
+        {
+            self.timer = Some(now_ms);
+        }
+        Metadata {
+            connection: due(&mut self.connection, triggers.connection, now_ms),
+            name: due(&mut self.name, triggers.name, now_ms),
         }
     }
 

@@ -420,6 +420,42 @@ mod deferred {
     }
 
     #[test]
+    fn overlapping_metadata_timers_defer_a_focus_save_through_the_last_expiry() {
+        use eeprom::Metadata;
+        let mut store = initial();
+        let mut focus = restore(store.pages()).unwrap();
+        send(&mut focus, "led.brightness 42");
+        assert!(store.capture(&mut focus, 0).unwrap());
+        let connection = Metadata {
+            connection: true,
+            name: false,
+        };
+        let name = Metadata {
+            connection: false,
+            name: true,
+        };
+        let none = Metadata::default();
+        for (now, triggers, due) in [
+            (0, connection, none),
+            (500, name, none),
+            (1000, connection, none),
+            (2000, none, none),
+            (2500, none, none),
+            (2501, none, name),
+            (3000, none, none),
+            (3001, none, connection),
+            (4001, none, none),
+        ] {
+            assert_eq!(store.metadata_cycle(now, triggers), due);
+            assert_eq!(store.poll(now), Idle);
+            assert!(store.pending());
+        }
+        assert_eq!(store.poll(4002), Erase);
+        complete(&mut store);
+        assert_eq!(store.pages()[BRIGHTNESS], 42);
+    }
+
+    #[test]
     fn immediate_success_restarts_only_an_active_periodic_clock() {
         for active in [false, true] {
             let mut store = initial();

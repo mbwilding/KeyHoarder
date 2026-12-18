@@ -94,6 +94,8 @@ extern "C" fn busy(store: usize) -> u32 {
 
 pub(super) fn run(test: impl FnOnce()) {
     let hooks = [
+        (0x423b0, super::metadata::connection as *const ()),
+        (0x425c0, super::metadata::name as *const ()),
         (0x3d16c, super::no as *const ()),
         (0x3f446, super::address as *const ()),
         (0x3a594, super::erase as *const ()),
@@ -118,10 +120,7 @@ pub(super) fn run(test: impl FnOnce()) {
     }
     super::word(YIELDS, 0);
     test();
-    assert_eq!(
-        unsafe { core::ptr::read_volatile(YIELDS as *const u32) },
-        56_320
-    );
+
     for ((at, _), bytes) in hooks.into_iter().zip(original) {
         for (i, byte) in bytes.into_iter().enumerate() {
             put(at + i, byte);
@@ -153,4 +152,8 @@ pub(super) fn check(requested: bool) {
         0
     };
     assert_eq!(get(WAITS), waits);
+}
+
+pub(super) fn yields() -> u32 {
+    unsafe { core::ptr::read_volatile(YIELDS as *const u32) }
 }

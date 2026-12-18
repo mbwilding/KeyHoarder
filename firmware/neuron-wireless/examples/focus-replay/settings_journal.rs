@@ -108,14 +108,31 @@ pub(crate) enum Arrival {
     Storage,
 }
 
+pub(crate) enum Work {
+    Save(u64),
+    Repair { expected: u8, ctrl_first: bool },
+}
+
 #[inline(never)]
 pub(crate) fn wired(
     focus: &mut Focus,
     controller: image::journal::Controller<'_>,
     arrival: Arrival,
-    cut: u64,
+    work: Work,
 ) {
     use core::cell::Cell;
+    let (cut, expected_cdc) = match work {
+        Work::Save(cut) => (cut, None),
+        Work::Repair { expected, .. } => {
+            let reply: &[u8] = match expected {
+                255 => b"255 \r\n.\r\n",
+                42 => b"42 \r\n.\r\n",
+                61 => b"61 \r\n.\r\n",
+                _ => unreachable!(),
+            };
+            (0, Some(reply))
+        }
+    };
     let storage = crate::storage::Storage::<true>::new(controller, cut);
     let mut session = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
         storage.service(input, cx)
@@ -126,7 +143,12 @@ pub(crate) fn wired(
     frames::connect(&bridge);
     const LATER: bool = option_env!("DEFY_SETTINGS_LATER").is_some();
     let traffic = Traffic {
-        verify_cdc: option_env!("DEFY_SETTINGS_AUDIT").map(|_| verify_reply as fn(usize, &[u8])),
+        expected_cdc,
+        verify_cdc: if expected_cdc.is_some() {
+            None
+        } else {
+            option_env!("DEFY_SETTINGS_AUDIT").map(|_| verify_reply as fn(usize, &[u8]))
+        },
         ..Default::default()
     };
     let mut usb = Usb::new([0; 2], &events, &Power);
@@ -135,9 +157,14 @@ pub(crate) fn wired(
         traffic: &traffic,
         next_in: 0
     }));
-    let matrices = [1, 2].map(|id| {
+    let mut matrices = [1, 2].map(|id| {
         [0, 0x0f, 0xff].map(|bits| frames::frame(id, defy_protocol::HAS_KEYS, &[bits; 5], 1))
     });
+    if matches!(work, Work::Repair { .. }) {
+        for (index, keys) in [[0, 0, 0, 0, 1], [0, 4, 0, 0, 0]].iter().enumerate() {
+            matrices[index][1] = frames::frame(index as u8 + 1, defy_protocol::HAS_KEYS, keys, 1);
+        }
+    }
     let left = Cell::new(&[2, 1][..]);
     let right = Cell::new(&[2, 1][..]);
     let clock = Cell::new(0);
@@ -169,6 +196,23 @@ pub(crate) fn wired(
             crate::memory::print(format_args!("keyboard {:?}", traffic.keyboard.get()));
         }
     };
+    let mut service = || {
+        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
+    };
+    if let Work::Repair { ctrl_first, .. } = work {
+        return repair(&storage, &traffic, ctrl_first, |now, chord| {
+            for (i, frame) in [&left, &right].into_iter().enumerate() {
+                frame.set(match chord {
+                    Some(keys) => &matrices[i][usize::from(keys[i])][..34],
+                    None => &[2, 1],
+                });
+            }
+            clock.set(now);
+            bridge.tick(now, [true; 2]);
+            wired_turn(&storage, arrival, &mut poll, &mut service);
+        });
+    }
     for _ in 0..6 {
         storage.begin_turn(false);
         poll();
@@ -185,10 +229,6 @@ pub(crate) fn wired(
     } else {
         b"macros.map\n"
     });
-    let mut service = || {
-        assert!(sockets.as_mut().poll(&mut cx).is_pending());
-        assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
-    };
     let mut turns = 0;
     let mut blocked_at = None;
     let mut edited_at = None;
@@ -350,51 +390,91 @@ pub(crate) fn cuts(runtime: &mut Runtime, slot: &mut core::mem::MaybeUninit<Jour
     let mut expected = *Journal::factory_in(slot).selected();
     let mut checked = 0;
     for arrival in [Arrival::Combined, Arrival::Usb, Arrival::Storage] {
-        for cut in 1..=284 {
-            let journal = Journal::factory_in(slot);
-            *runtime = Runtime::default();
-            let (focus, controller) = runtime.open(journal).unwrap();
-            wired(focus, controller, arrival, cut);
-            expected[1896] = match cut {
-                1..=70 => 255,
-                71..=212 => 42,
-                _ => 61,
-            };
-            assert_eq!(journal.recovering(), matches!(cut, 71..142 | 213..284));
-            assert!(journal.selected() == &expected);
-            *runtime = Runtime::default();
-            repair(runtime.open(journal).unwrap(), expected[1896]);
-            assert!(!journal.recovering());
-            assert!(journal.selected() == &expected);
-            checked += 1;
+        for ctrl_first in [false, true] {
+            for cut in 1..=284 {
+                let journal = Journal::factory_in(slot);
+                *runtime = Runtime::default();
+                let (focus, controller) = runtime.open(journal).unwrap();
+                wired(focus, controller, arrival, Work::Save(cut));
+                expected[1896] = match cut {
+                    1..=70 => 255,
+                    71..=212 => 42,
+                    _ => 61,
+                };
+                assert_eq!(journal.recovering(), matches!(cut, 71..142 | 213..284));
+                assert!(journal.selected() == &expected);
+                *runtime = Runtime::default();
+                let (focus, controller) = runtime.open(journal).unwrap();
+                wired(
+                    focus,
+                    controller,
+                    arrival,
+                    Work::Repair {
+                        expected: expected[1896],
+                        ctrl_first,
+                    },
+                );
+                assert!(!journal.recovering());
+                assert!(journal.selected() == &expected);
+                checked += 1;
+            }
         }
     }
     crate::memory::print(format_args!("wired recovered {checked} interrupted saves"));
 }
 
 #[inline(never)]
-fn repair((focus, controller): (&mut Focus, image::journal::Controller<'_>), expected: u8) {
-    let storage = crate::storage::Storage::<true>::new(controller, 0);
-    let mut cx = Context::from_waker(Waker::noop());
+fn repair(
+    storage: &crate::storage::Storage<'_, true>,
+    traffic: &Traffic,
+    ctrl_first: bool,
+    mut turn: impl FnMut(u32, Option<[bool; 2]>),
+) {
+    traffic.input.set(b"led.brightness\n");
+    let mut baseline = 0;
+    let mut observed = 0;
+    let chords = [
+        [true, false],
+        [true, true],
+        [!ctrl_first, ctrl_first],
+        [false, false],
+    ];
     for now in 0..512 {
         storage.clock.set(now);
-        storage.begin_turn(false);
-        storage.service(&mut Input::Live(focus), &mut cx);
-        if storage.idle.get() {
+        if now == 8 {
+            assert!(traffic.initial_layer.get());
+            baseline = traffic.keyboard_reports.get();
+            assert!(!traffic.keys_down.get());
+        }
+        traffic.pause.set(now < 16);
+        traffic.blocked.set((8..16).contains(&now));
+        let chord =
+            ((9..=15).contains(&now) && now % 2 == 1).then(|| chords[(now as usize - 9) / 2]);
+        turn(now, chord);
+        if now < 16 {
+            assert_eq!(traffic.output_len.get(), 0);
+        }
+        if now >= 8 && traffic.keyboard_reports.get() != baseline + observed {
+            let [ctrl, p] = chords[observed];
+            let mut keys = [0u8; 30];
+            keys[0] = 1;
+            keys[1] = u8::from(ctrl);
+            keys[4] = if p { 8 } else { 0 };
+            assert_eq!(traffic.keyboard.get(), keys);
+            observed += 1;
+            assert_eq!(traffic.keyboard_reports.get(), baseline + observed);
+        }
+        if now >= 32 && storage.idle.get() {
             break;
         }
     }
     assert!(storage.idle.get());
-    for &byte in b"led.brightness" {
-        assert!(focus.push_stream(byte).is_none());
-    }
-    let mut reply = focus.push_stream(b'\n').unwrap();
-    let text: &[u8] = match expected {
-        255 => b"255 ",
-        42 => b"42 ",
-        61 => b"61 ",
-        _ => unreachable!(),
-    };
-    assert_eq!(reply.next_packet(text.len()), text);
-    assert_eq!(reply.next_packet(64), b"\r\n.\r\n");
+    assert_eq!(observed, 4);
+    assert!(traffic.blocked_polls.get() > 0);
+    assert!(!traffic.keys_down.get());
+    assert_eq!(
+        traffic.output_len.get(),
+        traffic.expected_cdc.unwrap().len()
+    );
+    assert_eq!(traffic.replies.get(), 1);
 }

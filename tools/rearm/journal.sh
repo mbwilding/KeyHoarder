@@ -59,7 +59,7 @@ if [[ ${CUTS:-0} == 1 ]]; then
     export DEFY_SETTINGS_CUTS=1
     build_guest
     timeout 120s "${guest[@]}" 2>"$out/cuts.log"
-    grep -x 'wired recovered 852 interrupted saves' "$out/cuts.log"
+    grep -x 'wired recovered 1704 interrupted saves' "$out/cuts.log"
     unset DEFY_SETTINGS_CUTS
 fi
 

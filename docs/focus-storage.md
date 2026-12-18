@@ -584,6 +584,12 @@ Another 48 dual socket host cases interrupt blocked input with bus reset, suspen
 
 ## Two interrupted saves on ARM
 
-Run `CUTS=1 SPLIT=1 tools/rearm/journal.sh` and repeat with `N2=1`. The guest runs the [queued edit](#queued-edit-after-blocked-cdc) from factory settings and interrupts it after each of 284 submissions or effects. It repeats every cut in three schedules, with USB and storage together or with SPI arrivals before USB or before deferred storage work. Both builds passed 852 restarts each.
+Run `CUTS=1 SPLIT=1 tools/rearm/journal.sh` and repeat with `N2=1`. The guest runs the [queued edit](#queued-edit-after-blocked-cdc) from factory settings and interrupts it after each of 284 submissions or effects. It repeats every cut in three schedules, with USB and storage together or with SPI arrivals before USB or before deferred storage work. The first isolated repair guest at `3f4330f` passed 852 restarts per build.
 
-Cuts 1 through 70 kept factory brightness 255. Cuts 71 through 212 selected 42. Cuts 213 through 284 selected 61. Recovery used staging at cuts 71 through 141 and 213 through 283. Each case discarded the runtime, checked the entire selected image before and after recovery and read brightness through the fresh parser. SPI and USB are active before interruption. Cold repair uses the isolated storage service. The test assumes the journal bytes survive intact and gives no evidence for physical erase or bootloader recovery.
+Cuts 1 through 70 kept factory brightness 255. Cuts 71 through 212 selected 42. Cuts 213 through 284 selected 61. Recovery used staging at cuts 71 through 141 and 213 through 283. Each case discarded the runtime, checked the entire selected image before and after recovery and read brightness through the fresh parser. The initial replay used an isolated service for cold repair. The test assumes the journal bytes survive intact and gives no evidence for physical erase or bootloader recovery.
+
+## USB and SPI during cold repair
+
+The same `CUTS=1 SPLIT=1 tools/rearm/journal.sh` command now restarts the mock USB driver, Focus parser and both socket tasks during repair. Both builds passed 1,704 restarts each. Every boundary and scheduling variant runs twice with opposite release orders.
+
+The host requests brightness during startup. CDC remains blocked for 16 turns. During the last eight the guest also blocks HID, presses Ctrl on one half, presses P on the other, then releases both in the chosen order. The guest requires four exact keyboard reports including a neutral final report, one complete CDC response for the selected brightness and the full expected primary image after repair. Each restart creates fresh volatile state. This is a RAM simulation with stock wire frames.

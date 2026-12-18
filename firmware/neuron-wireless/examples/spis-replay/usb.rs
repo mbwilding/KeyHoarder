@@ -6,7 +6,7 @@ use embassy_usb::driver::{
 
 #[derive(Default)]
 pub struct Traffic {
-    #[cfg(feature = "rf-replay")]
+    #[cfg(any(feature = "rf-replay", feature = "settings-replay"))]
     pub expected_cdc: Option<&'static [u8]>,
     #[cfg(any(feature = "rf-replay", feature = "settings-replay"))]
     pub verify_cdc: Option<fn(usize, &[u8])>,
@@ -170,7 +170,7 @@ impl EndpointIn for Ep<'_> {
                     }
                 })
                 .await;
-                #[cfg(feature = "rf-replay")]
+                #[cfg(any(feature = "rf-replay", feature = "settings-replay"))]
                 if let Some(expected) = self.traffic.expected_cdc {
                     let offset = self.traffic.output_len.get();
                     assert_eq!(data, &expected[offset..offset + data.len()]);

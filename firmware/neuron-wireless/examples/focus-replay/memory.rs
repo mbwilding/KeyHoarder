@@ -81,13 +81,13 @@ fn journal_startup() {
     let journal = Journal::factory_in(slot);
     let (focus, mut controller) = runtime.open(journal).unwrap();
     if option_env!("DEFY_SETTINGS_USB").is_some() {
-        use super::settings::journal::{Arrival, wired};
-        wired(focus, controller, Arrival::Combined, 0);
+        use super::settings::journal::{Arrival, Work, wired};
+        wired(focus, controller, Arrival::Combined, Work::Save(0));
         if option_env!("DEFY_SETTINGS_SPLIT").is_some() {
             for arrival in [Arrival::Usb, Arrival::Storage] {
                 *runtime = Runtime::default();
                 let (focus, controller) = runtime.open(Journal::factory_in(slot)).unwrap();
-                wired(focus, controller, arrival, 0);
+                wired(focus, controller, arrival, Work::Save(0));
             }
         }
         return;

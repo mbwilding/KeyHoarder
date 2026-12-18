@@ -1,0 +1,92 @@
+use super::{address_and_configure, request, session_with};
+use defy_core::focus::{
+    Focus,
+    image::{
+        self,
+        writer::{Completion, Step, Writer},
+    },
+};
+use embassy_usb::driver::Event;
+
+pub(super) fn start() -> (Writer, [u8; image::SIZE]) {
+    let mut pages = [0xff; image::SIZE];
+    image::save(&mut Focus::default(), &mut pages).unwrap();
+    (Writer::open(&pages).unwrap(), pages)
+}
+
+pub(super) fn reboot(mut writer: Writer, mut pages: [u8; image::SIZE]) -> Focus {
+    writer.request_reset();
+    for now in 0..512 {
+        let ticket = match writer.poll(now, &pages) {
+            Step::Progress => continue,
+            Step::Erase { ticket } => {
+                pages.fill(0xff);
+                ticket
+            }
+            Step::Program {
+                ticket,
+                offset,
+                bytes,
+            } => {
+                pages[offset..offset + bytes.len()].copy_from_slice(bytes);
+                ticket
+            }
+            Step::ResetReady => return image::restore(&pages).unwrap(),
+            _ => panic!("unexpected settings operation"),
+        };
+        assert!(writer.complete(now, ticket, Completion::Success));
+    }
+    panic!("settings flush timed out");
+}
+
+#[test]
+fn cold_boot_applies_a_cdc_keymap_and_discards_an_unfinished_replacement() {
+    let (mut writer, pages) = start();
+    let keys = format!("4 {}", "0 ".repeat(799));
+    session_with(Some(&mut writer.focus), |io, _, poll| {
+        request(io, poll, &format!("keymap.custom {keys}\n"));
+        request(io, poll, "keymap.onlyCustom 1\n");
+        request(io, poll, "led.brightness 70\n");
+        for part in format!("keymap.custom {}", "5 ".repeat(799))
+            .as_bytes()
+            .chunks(64)
+        {
+            io.send(1, part);
+            poll();
+        }
+    });
+    let mut boot = reboot(writer, pages);
+    session_with(Some(&mut boot), |io, events, poll| {
+        assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
+        assert_eq!(request(io, poll, "led.brightness\n"), b"70 ");
+        let mut matrix = defy_core::Matrix::default();
+        for pressed in [true, false] {
+            matrix.update(defy_protocol::Side::Left, [u8::from(pressed), 0, 0, 0, 0]);
+            events.scan(&matrix);
+            poll();
+            let mut report = [0; 30];
+            report[0] = 1;
+            report[2] = if pressed { 1 << 4 } else { 0 };
+            assert_eq!(io.recv(0x83).unwrap(), report);
+        }
+    });
+}
+
+#[test]
+fn accepted_edits_survive_blocked_cdc_ack_and_bus_reset_before_a_cold_start() {
+    let (mut writer, pages) = start();
+    session_with(Some(&mut writer.focus), |io, _, poll| {
+        io.limit_in(0x82, 0);
+        io.send(1, b"led.brightness 73\nled.brightness 32\n");
+        poll();
+        assert_eq!(io.recv(0x82), None);
+        io.event(Event::Reset);
+        io.limit_in(0x82, 1);
+        address_and_configure(io, poll);
+        assert_eq!(request(io, poll, "led.brightness\n"), b"73 ");
+    });
+    let mut boot = reboot(writer, pages);
+    session_with(Some(&mut boot), |io, _, poll| {
+        assert_eq!(request(io, poll, "led.brightness\n"), b"73 ");
+    });
+}

@@ -390,6 +390,8 @@ fn serial(id: [u32; 2]) -> [u8; 16] {
 }
 
 pub struct Usb<'a> {
+    #[cfg(not(target_os = "none"))]
+    pub replay_focus: Option<&'a mut Focus>,
     device_id: [u32; 2],
     pub chip_info: Option<[u32; 5]>,
     reboot: cdc::Reboot,
@@ -406,6 +408,8 @@ pub struct Usb<'a> {
 impl<'a> Usb<'a> {
     pub fn new(id: [u32; 2], events: &'a Events, power: &'a dyn SessionPower) -> Self {
         Self {
+            #[cfg(not(target_os = "none"))]
+            replay_focus: None,
             device_id: id,
             chip_info: None,
             reboot: cdc::Reboot::Disabled,
@@ -433,7 +437,11 @@ impl<'a> Usb<'a> {
 
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
         let Session { events, power } = self.bus;
-        let mut focus = Focus::default();
+        let mut session = Focus::default();
+        #[cfg(not(target_os = "none"))]
+        let focus = self.replay_focus.take().unwrap_or(&mut session);
+        #[cfg(target_os = "none")]
+        let focus = &mut session;
         focus.set_device_id(self.device_id);
         focus.chip_info = self.chip_info;
         let mut config = Config::new(0x35ef, 0x0012);
@@ -519,7 +527,7 @@ impl<'a> Usb<'a> {
                         yield_now().await;
                     }
                 };
-                let receive = cdc.run(&mut focus, events, &mut self.reboot);
+                let receive = cdc.run(focus, events, &mut self.reboot);
                 select(events.changed.wait(), join(receive, send)).await;
             }
         };

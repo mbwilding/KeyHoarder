@@ -1,4 +1,5 @@
 mod lighting;
+mod persistence;
 mod sockets;
 mod support;
 mod typing;
@@ -39,10 +40,18 @@ fn drain(mut task: Pin<&mut impl Future>) {
 }
 
 fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
+    session_with(None, test);
+}
+
+fn session_with(
+    focus: Option<&mut defy_core::focus::Focus>,
+    test: impl FnOnce(&Io, &Events, &mut dyn FnMut()),
+) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0x89abcdef, 0x1234567], &events, &io);
+    device.replay_focus = focus;
     let mut usb = pin!(device.run(driver));
     let mut poll = || drain(usb.as_mut());
     configure(&io, &mut poll);
@@ -367,10 +376,11 @@ fn private_backup_over_emulated_cdc() {
     let bytes = std::fs::read(path).expect("cannot read export");
     let document: serde_json::Value =
         serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("invalid export"));
-    session(|io, _, poll| {
+    let (mut writer, pages) = persistence::start();
+    let mut backup = Vec::new();
+    session_with(Some(&mut writer.focus), |io, _, poll| {
         let help = request(io, poll, "help\n");
         let help = std::str::from_utf8(&help).unwrap();
-        let mut backup = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for item in document["backup"].as_array().expect("missing settings") {
             let name = item["command"].as_str().expect("missing command");
@@ -395,20 +405,33 @@ fn private_backup_over_emulated_cdc() {
         request(io, poll, "led.mode 0\n");
         io.event(Event::Reset);
         address_and_configure(io, poll);
-        for (name, data) in backup {
-            let reply = request(io, poll, &format!("{name}\n"));
-            let raw = std::str::from_utf8(&reply).unwrap();
-            let number = |token: &str| token.parse::<u16>().expect("invalid decimal field");
-            assert!(
-                raw.trim()
-                    .split(' ')
-                    .map(number)
-                    .eq(data.split(' ').map(number)),
-                "readback mismatch for {name}"
-            );
-        }
+        check_backup(io, poll, &backup, false);
         assert_eq!(io.recv(0x83), None);
     });
+    let mut boot = persistence::reboot(writer, pages);
+    session_with(Some(&mut boot), |io, _, poll| {
+        check_backup(io, poll, &backup, true);
+    });
+}
+
+fn check_backup(io: &Io, poll: &mut dyn FnMut(), backup: &[(&str, &str)], cold: bool) {
+    for &(name, data) in backup {
+        let reply = request(io, poll, &format!("{name}\n"));
+        let raw = std::str::from_utf8(&reply).unwrap();
+        let expected = if cold && name == "wireless.rf.channelHop" {
+            "0"
+        } else {
+            data
+        };
+        let number = |token: &str| token.parse::<u16>().expect("invalid decimal field");
+        assert!(
+            raw.trim()
+                .split(' ')
+                .map(number)
+                .eq(expected.split(' ').map(number)),
+            "readback mismatch for {name}"
+        );
+    }
 }
 
 #[test]

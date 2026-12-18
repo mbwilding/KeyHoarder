@@ -1,3 +1,5 @@
+#[path = "trace/timeline.rs"]
+mod timeline;
 use std::io::{self, BufRead};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -59,12 +61,18 @@ impl Peaks {
     }
 }
 
-fn trace(mut input: impl BufRead, calibrate: bool) -> io::Result<()> {
+fn trace(
+    mut input: impl BufRead,
+    calibrate: bool,
+    profile: Option<(usize, usize)>,
+) -> io::Result<()> {
     let mut line = Vec::new();
     let mut index = 0;
     let mut previous = None;
     let mut events = Vec::new();
     let mut active = false;
+    let (mut case, mut turn) = (0, 0);
+    let mut instructions = timeline::Timeline::default();
     loop {
         line.clear();
         if input.read_until(b'\n', &mut line)? == 0 {
@@ -75,6 +83,9 @@ fn trace(mut input: impl BufRead, calibrate: bool) -> io::Result<()> {
         }
         index += 1;
         let name = line.trim_ascii_end().rsplit(|&b| b == b' ').next().unwrap();
+        if profile == Some((case, turn)) {
+            instructions.record(index, &line, name);
+        }
         let current = marker(name);
         if current == previous {
             continue;
@@ -89,8 +100,13 @@ fn trace(mut input: impl BufRead, calibrate: bool) -> io::Result<()> {
         }
         if m == Begin {
             active = true;
+            case += 1;
+            turn = 1;
+        } else if m == TurnDone {
+            turn += 1;
         } else if m == Finish {
             active = false;
+            turn = 0;
         }
         if calibrate {
             print!("{m:?}@{index} ");
@@ -101,16 +117,25 @@ fn trace(mut input: impl BufRead, calibrate: bool) -> io::Result<()> {
             events.push((m, index));
         }
     }
-    if !calibrate {
-        analyse(&events);
+    if let Some((case, turn)) = profile {
+        let window = analyse(&events, profile).expect("missing case or turn");
+        instructions.print(case, turn, Some(window));
+    } else if !calibrate {
+        analyse(&events, None);
     }
     Ok(())
 }
 
-fn analyse(events: &[(Marker, usize)]) {
+fn analyse(
+    events: &[(Marker, usize)],
+    profile: Option<(usize, usize)>,
+) -> Option<std::ops::Range<usize>> {
     let mut trace = events.iter().copied().peekable();
     let mut case = 0;
-    println!("case key_port timing request turns key_wait light_wait key_peak_turn");
+    let mut window = None;
+    if profile.is_none() {
+        println!("case key_port timing request turns key_wait light_wait key_peak_turn");
+    }
     for key in [1, 2] {
         let light = 3 - key;
         for (schedule, order) in [
@@ -163,12 +188,19 @@ fn analyse(events: &[(Marker, usize)]) {
                         }
                     }
                     all.record(turn, waits[key - 1], waits[light - 1]);
+                    if profile == Some((case, turn)) {
+                        let start = starts[key - 1];
+                        window = Some(start..start + waits[key - 1]);
+                    }
                     if slot {
                         slots[phase].record(turn, waits[key - 1], waits[light - 1]);
                         overlaps[phase] += 1;
                     }
                 }
                 assert_eq!(trace.next().map(|e| e.0), Some(Finish), "case {case}");
+                if profile.is_some() {
+                    continue;
+                }
                 println!(
                     "{case} {key} {schedule} {request} {turns} {} {} {}",
                     all.key, all.light, all.peak_turn
@@ -188,13 +220,20 @@ fn analyse(events: &[(Marker, usize)]) {
     }
     assert_eq!(trace.next().map(|e| e.0), Some(Success), "missing success");
     assert_eq!(trace.next(), None, "unexpected marker after success");
+    window
 }
 
 fn main() -> io::Result<()> {
-    let calibrate = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => false,
-        [flag] if flag == "--calibrate" => true,
-        _ => panic!("usage: mixed-trace [--calibrate]"),
+    let (calibrate, profile) = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => (false, None),
+        [flag] if flag == "--calibrate" => (true, None),
+        [flag, case, turn] if flag == "--timeline" => {
+            let case = case.parse().expect("expected a case number");
+            let turn = turn.parse().expect("expected a turn number");
+            assert!(case > 0 && turn > 0);
+            (false, Some((case, turn)))
+        }
+        _ => panic!("usage: mixed-trace [--calibrate | --timeline CASE TURN]"),
     };
-    trace(io::stdin().lock(), calibrate)
+    trace(io::stdin().lock(), calibrate, profile)
 }

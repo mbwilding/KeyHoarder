@@ -1,3 +1,5 @@
+#[path = "trace/timeline.rs"]
+mod timeline;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
@@ -28,6 +30,7 @@ const BINDING_CYCLES: usize = (170 + 84 + 259 + 129) / 28;
 fn markers(
     mut input: impl BufRead,
     profile: Option<(usize, usize)>,
+    chronological: bool,
 ) -> io::Result<Vec<(Marker, usize)>> {
     let mut line = Vec::new();
     let mut result = Vec::new();
@@ -35,6 +38,7 @@ fn markers(
     let mut index = 0;
     let (mut case, mut poll, mut arms) = (0, 0, 0);
     let mut complete = false;
+    let mut instructions = timeline::Timeline::default();
     let mut counts = BTreeMap::<Vec<u8>, usize>::new();
     loop {
         line.clear();
@@ -86,7 +90,9 @@ fn markers(
             }
         }
         if profile == Some((case, poll)) && arms < 2 {
-            if let Some(n) = counts.get_mut(name) {
+            if chronological {
+                instructions.record(index, &line, name);
+            } else if let Some(n) = counts.get_mut(name) {
                 *n += 1;
             } else {
                 counts.insert(name.to_vec(), 1);
@@ -96,6 +102,10 @@ fn markers(
     }
     if let Some((case, poll)) = profile {
         assert!(complete, "missing or incomplete case {case} poll {poll}");
+        if chronological {
+            instructions.print(case, poll, None);
+            return Ok(result);
+        }
         let mut rows = counts.into_iter().collect::<Vec<_>>();
         rows.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
         println!(
@@ -140,15 +150,19 @@ fn main() -> io::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let profile = match args.as_slice() {
         [] => None,
-        [flag, case, poll] if flag == "--profile" => {
+        [flag, case, poll] if flag == "--profile" || flag == "--timeline" => {
             let case = case.parse().expect("expected a case number");
             let poll = poll.parse().expect("expected a poll number");
             assert!(case > 0 && poll > 0);
             Some((case, poll))
         }
-        _ => panic!("usage: focus-trace [--profile CASE POLL]"),
+        _ => panic!("usage: focus-trace [--profile CASE POLL | --timeline CASE POLL]"),
     };
-    let trace = markers(io::stdin().lock(), profile)?;
+    let trace = markers(
+        io::stdin().lock(),
+        profile,
+        args.first().is_some_and(|f| f == "--timeline"),
+    )?;
     if profile.is_some() {
         return Ok(());
     }

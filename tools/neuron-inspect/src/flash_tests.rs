@@ -6,6 +6,8 @@ struct Mock {
     sent: Vec<u8>,
     reads: Vec<usize>,
     fault: Option<(usize, &'static [u8])>,
+    fragments: std::collections::VecDeque<&'static [u8]>,
+    pending_after: Option<usize>,
 }
 
 impl io::Write for Mock {
@@ -24,7 +26,7 @@ impl io::Read for Mock {
         self.reads.push(self.sent.len());
         let reply = match self.fault {
             Some((at, reply)) if at == self.reads.len() => reply,
-            _ => b"A",
+            _ => self.fragments.pop_front().unwrap_or(b"ACK\r\n"),
         };
         if reply.is_empty() {
             return Err(io::ErrorKind::TimedOut.into());
@@ -35,6 +37,13 @@ impl io::Read for Mock {
 }
 
 impl Link for Mock {
+    fn ensure_idle(&self) -> Result<()> {
+        if self.pending_after == Some(self.reads.len()) {
+            return Err("unexpected pending bytes".into());
+        }
+        Ok(())
+    }
+
     fn timeout(&mut self, _: Duration) -> Result<()> {
         Ok(())
     }
@@ -54,16 +63,26 @@ fn partial_last_page_rounds_only_the_erase() -> Result<()> {
     expected.extend_from_slice(&image[4096..]);
     expected.extend_from_slice(b"W0002f000,00000004#S#");
     assert_eq!(link.sent, expected);
-    assert_eq!(link.reads, [19, 29, 4144, 4154, 4177]);
+    assert_eq!(link.reads, [19, 29, 4144, 4154, 4177, 4179]);
     Ok(())
 }
 
 #[test]
 fn bad_reply_stops_before_any_further_write() -> Result<()> {
     let plan = Plan::new(APP, b"test")?;
-    let expected = b"E0002e000,00001000#U00000004#testW0002e000,00000004#";
-    for (index, end) in [19, 29, expected.len()].into_iter().enumerate() {
-        for reply in [b"N".as_slice(), b"", b"AA", b"ACK\r\n", b"ERR\r\n"] {
+    let expected = b"E0002e000,00001000#U00000004#testW0002e000,00000004#S#";
+    for (index, end) in [19, 29, expected.len() - 2, expected.len()]
+        .into_iter()
+        .enumerate()
+    {
+        for reply in [
+            b"N".as_slice(),
+            b"",
+            b"AA",
+            b"ACK\n",
+            b"ACK\r\nA",
+            b"ERR\r\n",
+        ] {
             let mut link = Mock {
                 fault: Some((index + 1, reply)),
                 ..Mock::default()
@@ -72,6 +91,40 @@ fn bad_reply_stops_before_any_further_write() -> Result<()> {
             assert_eq!(link.sent, expected[..end]);
             assert_eq!(link.reads.len(), index + 1);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn fragmented_responses_require_the_complete_frame() {
+    for frame in [b"ACK\r\n", b"ERR\r\n"] {
+        for split in 1..frame.len() {
+            let mut link = Mock::default();
+            link.fragments.extend([&frame[..split], &frame[split..]]);
+            let result = command(&mut link, "S#", 1);
+            assert_eq!(link.reads, [2, 2]);
+            if frame == b"ERR\r\n" {
+                assert!(result.unwrap_err().to_string().contains("rejected"));
+            } else {
+                result.unwrap();
+            }
+            let mut truncated = Mock::default();
+            truncated.fragments.extend([&frame[..split], &frame[..0]]);
+            assert!(command(&mut truncated, "S#", 1).is_err());
+        }
+    }
+}
+
+#[test]
+fn queued_data_blocks_the_next_command() -> Result<()> {
+    let plan = Plan::new(APP, b"test")?;
+    for (at, sent) in [(0, 0), (1, 19), (2, 29)] {
+        let mut link = Mock {
+            pending_after: Some(at),
+            ..Mock::default()
+        };
+        assert!(program(&mut link, &plan).is_err());
+        assert_eq!(link.sent.len(), sent);
     }
     Ok(())
 }

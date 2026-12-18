@@ -14,7 +14,7 @@ use std::{
     env, fs,
     io::{Read, Write},
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
@@ -61,6 +61,7 @@ impl<'a> Plan<'a> {
 
 trait Link: Read + Write {
     fn timeout(&mut self, duration: Duration) -> Result<()>;
+    fn ensure_idle(&self) -> Result<()>;
 }
 
 impl Link for dyn serialport::SerialPort {
@@ -68,20 +69,44 @@ impl Link for dyn serialport::SerialPort {
         self.set_timeout(duration)?;
         Ok(())
     }
+
+    fn ensure_idle(&self) -> Result<()> {
+        if self.bytes_to_read()? != 0 {
+            return Err("unexpected pending bootloader data".into());
+        }
+        Ok(())
+    }
 }
 
 fn command(port: &mut (impl Link + ?Sized), request: &str, seconds: u64) -> Result<()> {
-    port.timeout(Duration::from_secs(seconds))?;
+    let budget = Duration::from_secs(seconds);
+    port.ensure_idle()?;
+    port.timeout(budget)?;
     port.write_all(request.as_bytes())?;
     port.flush()?;
-    let mut reply = [0; 16];
-    let count = port
-        .read(&mut reply)
-        .map_err(|e| format!("response to {request} failed: {e}"))?;
-    if &reply[..count] != b"A" {
-        return Err(format!("unexpected acknowledgement for {request}").into());
+    let deadline = Instant::now() + budget;
+    let mut reply = [0; 6];
+    let mut used = 0;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(format!("response to {request} timed out").into());
+        }
+        port.timeout(remaining)?;
+        let count = port
+            .read(&mut reply[used..])
+            .map_err(|e| format!("response to {request} failed: {e}"))?;
+        if count == 0 || Instant::now() >= deadline {
+            return Err(format!("missing or late acknowledgement for {request}").into());
+        }
+        used += count;
+        match &reply[..used] {
+            b"ACK\r\n" => return port.ensure_idle(),
+            b"ERR\r\n" => return Err(format!("bootloader rejected {request}").into()),
+            prefix if b"ACK\r\n".starts_with(prefix) || b"ERR\r\n".starts_with(prefix) => {}
+            _ => return Err(format!("unexpected acknowledgement for {request}").into()),
+        }
     }
-    Ok(())
 }
 
 fn program(port: &mut (impl Link + ?Sized), plan: &Plan<'_>) -> Result<()> {
@@ -91,15 +116,14 @@ fn program(port: &mut (impl Link + ?Sized), plan: &Plan<'_>) -> Result<()> {
         let address = plan.start + index * PAGE;
         let size = block.len();
         command(port, &format!("U{size:08x}#"), 1)?;
+        port.timeout(Duration::from_secs(1))?;
         for part in block.chunks(200) {
             port.write_all(part)?;
         }
         command(port, &format!("W{address:08x},{size:08x}#"), 1)?;
     }
     std::thread::sleep(Duration::from_millis(300));
-    port.write_all(b"S#")?;
-    port.flush()?;
-    Ok(())
+    command(port, "S#", 1)
 }
 
 fn main() -> Result<()> {
@@ -158,11 +182,8 @@ fn main() -> Result<()> {
     let base = layout::report(Path::new(mbr), extra.first().map(Path::new))?;
     plan.authorise(hash.to_str().ok_or(USAGE)?, base)?;
     let mut port = transport::open(path.to_str().ok_or(USAGE)?)?;
-    if port.bytes_to_read()? != 0 {
-        return Err("unexpected pending bootloader data".into());
-    }
     program(port.as_mut(), &plan)
         .map_err(|e| format!("update interrupted, flash may be incomplete: {e}"))?;
-    println!("Write requests acknowledged and start requested. No readback or boot verification.");
+    println!("Write and start requests acknowledged. No readback or boot verification.");
     Ok(())
 }

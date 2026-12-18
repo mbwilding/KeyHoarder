@@ -14,7 +14,7 @@ struct Peer<'a> {
     pending: Vec<u8>,
     cursor: usize,
     upload: usize,
-    ack: bool,
+    reply: &'static [u8],
     started: bool,
 }
 
@@ -41,7 +41,7 @@ impl<'a> Peer<'a> {
             pending: Vec::new(),
             cursor: 0,
             upload: 0,
-            ack: false,
+            reply: &[],
             started: false,
         }
     }
@@ -50,6 +50,7 @@ impl<'a> Peer<'a> {
         let end = self.memory.len() - 1;
         let data_end = 1 + self.plan.data.len();
         if !self.started
+            || !self.reply.is_empty()
             || !self.pending.is_empty()
             || self.memory[0] != GUARD
             || self.memory[end] != GUARD
@@ -64,7 +65,10 @@ impl<'a> Peer<'a> {
 
 impl Write for Peer<'_> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if self.started || self.ack || data.len() > self.upload + 19 - self.pending.len() {
+        if self.started
+            || !self.reply.is_empty()
+            || data.len() > self.upload + 19 - self.pending.len()
+        {
             return Err(INVALID.into());
         }
         self.pending.extend_from_slice(data);
@@ -104,23 +108,28 @@ impl Write for Peer<'_> {
             _ => return Err(INVALID.into()),
         }
         self.pending.clear();
-        self.ack = !self.started;
+        self.reply = b"ACK\r\n";
         Ok(())
     }
 }
 
 impl Read for Peer<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if !self.ack || buf.is_empty() {
+        if self.reply.is_empty() || buf.is_empty() {
             return Err(INVALID.into());
         }
-        self.ack = false;
-        buf[0] = b'A';
-        Ok(1)
+        self.reply.read(&mut buf[..1])
     }
 }
 
 impl Link for Peer<'_> {
+    fn ensure_idle(&self) -> Result<()> {
+        if !self.reply.is_empty() {
+            return Err("unconsumed response".into());
+        }
+        Ok(())
+    }
+
     fn timeout(&mut self, _: Duration) -> Result<()> {
         Ok(())
     }

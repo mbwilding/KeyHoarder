@@ -111,7 +111,7 @@ pub fn inspect(hex: &str) -> Result<()> {
     if replies != b"ACK\r\n\0ERR\r\n\0" {
         return Err("unexpected N2 response strings".into());
     }
-    println!(r"Response strings ACK\r\n and ERR\r\n. The Rust flasher expects a single A.");
+    println!(r"Response strings ACK\r\n and ERR\r\n. The Rust flasher requires the full response.");
     for (index, command) in b"EUWCS".iter().enumerate() {
         let entry = 0x7d86c + index * 8;
         if image.word(entry)? != u32::from(*command) {

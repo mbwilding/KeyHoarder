@@ -61,7 +61,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Measure [dense typing and macro playback](docs/focus-timing.md#dense-typing-and-macro-playback) with both sockets active during colour map and Superkey transfers. Check exact HID reports and macro replacement separately on the host.
 * [x] [Service both sockets after housekeeping](docs/focus-timing.md#servicing-both-sockets-before-usb) before USB. Verify deferred dispatch, executor wakes, CDC progress and arrivals just after the new poll.
 * [x] [Service arrivals during housekeeping scans](docs/focus-timing.md#arrivals-during-housekeeping-scans) and check both socket orders, simultaneous completions, queued keys and USB progress.
-* [ ] Repeat table transfers with active roles and combos. Trace lighting and raw HID overlays. Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
+* [x] Measure [Superkey holds and cross hand combos](docs/focus-timing.md#active-superkeys-and-combos) during large colour and macro transfers. Verify timed decision reports and both socket orders.
+* [ ] Trace lighting and raw HID overlays. Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
@@ -100,7 +101,7 @@ The ARM application now connects both SPIS peripherals to composite USB. Physica
 
 ## 4. Run the wired path on the wireless Neuron
 
-**Offline checks passed. Hardware acceptance blocked.** See the [pin map and validation notes](docs/spis.md) and [image measurements](docs/memory.md#focus-candidate). Complete stage 3 recovery checks before any hardware trial. At `2b1837f` all 200 host tests, 93 QEMU socket scenarios and 90 Focus transfer cases passed. Stock hardware operation remains unverified. Both half reset lines remain inputs and the watchdog is untouched.
+**Offline checks passed. Hardware acceptance blocked.** See the [pin map and validation notes](docs/spis.md) and [image measurements](docs/memory.md#focus-candidate). Complete stage 3 recovery checks before any hardware trial. At `ce00a1f` all 201 host tests, 93 QEMU socket scenarios and 130 Focus transfer cases passed. Stock hardware operation remains unverified. Both half reset lines remain inputs and the watchdog is untouched.
 
 1. Bring up the verified clock, watchdog and USB path first. Confirm safe reboot, host enumeration, Focus access and recovery with no halves attached.
 2. Connect the shared code to two Embassy SPIS instances with bounded buffers. Measure response timing against stock transactions. Avoid blocking the USB task or starving the watchdog.

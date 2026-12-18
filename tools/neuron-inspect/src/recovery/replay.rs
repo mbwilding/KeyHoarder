@@ -16,6 +16,62 @@ struct Entry<'a> {
     data: &'a str,
 }
 
+fn decimal(data: &str) -> Result<Vec<u16>> {
+    if !data.bytes().all(|b| b.is_ascii_digit() || b == b' ') {
+        return Err("expected decimal fields".into());
+    }
+    data.split(' ')
+        .map(|token| token.parse().map_err(Into::into))
+        .collect()
+}
+
+fn adapt_tables(json: &mut Value) -> Result<()> {
+    for item in json
+        .get_mut("backup")
+        .and_then(Value::as_array_mut)
+        .ok_or("missing command list")?
+    {
+        let Some(name @ ("palette" | "combos.map")) = item["command"].as_str() else {
+            continue;
+        };
+        let data = item["data"].as_str().ok_or("missing table data")?.trim();
+        let values = decimal(data).map_err(|_| format!("invalid decimal data for {name}"))?;
+        let mut converted = Vec::new();
+        match (name, values.len()) {
+            ("palette", 48) => {
+                if values.iter().any(|&v| v > 255) {
+                    return Err("invalid RGB intensity".into());
+                }
+                for &[r, g, b] in values.as_chunks::<3>().0 {
+                    let w = r.min(g).min(b);
+                    converted.extend([r - w, g - w, b - w, w]);
+                }
+                println!("Interpreted 48 palette fields as 16 RGB colours and converted to RGBW.");
+            }
+            ("combos.map", 225) => {
+                converted.push(values[0]);
+                for &[a, b, c, d, layer, flags, action] in values[1..].as_chunks::<7>().0 {
+                    let layer = if layer == 255 { 0 } else { layer };
+                    converted.extend([a, b, c, d, 255, 255, layer, flags, action]);
+                }
+                println!(
+                    "Interpreted 225 combo fields as four key records. Any layer becomes layer zero."
+                );
+            }
+            ("palette", 64) | ("combos.map", 289) => continue,
+            _ => return Err(format!("unexpected table length for {name}").into()),
+        }
+        item["data"] = Value::String(
+            converted
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+    }
+    Ok(())
+}
+
 fn entries(json: &Value) -> Result<Vec<Entry<'_>>> {
     let mut result = Vec::new();
     for (command, value) in checked_entries(json)? {
@@ -26,12 +82,7 @@ fn entries(json: &Value) -> Result<Vec<Entry<'_>>> {
             .find(|&name| name == command)
             .ok_or("unsupported backup command")?;
         let data = value.trim();
-        if data.is_empty()
-            || !data
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || byte == b' ')
-            || data.split(' ').any(|token| token.parse::<u16>().is_err())
-        {
+        if decimal(data).is_err() {
             return Err(format!("invalid decimal data for {name}").into());
         }
         result.push(Entry { name, data });
@@ -83,7 +134,8 @@ fn check(focus: &mut Focus, entries: &[Entry<'_>], stage: &str, cold: bool) -> R
 }
 
 fn apply(journal: &mut Journal, data: &[u8]) -> Result<()> {
-    let json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
+    let mut json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
+    adapt_tables(&mut json)?;
     let mut entries = entries(&json)?;
     let mut session = Session::open(journal).map_err(|_| "cannot initialise replay")?;
     let supplied = entries.len();
@@ -312,5 +364,62 @@ mod tests {
             replay(&json).unwrap_err().to_string(),
             "first stock startup mismatch for led.fade"
         );
+    }
+
+    #[test]
+    fn bazecor_legacy_tables_survive_startup_in_defy_format() {
+        let mut json = export();
+        replace(&mut json, "palette", &"255 80 20 99 99 99 ".repeat(8));
+        let combos = format!(
+            "2 1 2 3 4 255 1 53980 5 6 255 255 9 1 65535 {}",
+            "255 255 255 255 255 0 0 ".repeat(30)
+        );
+        replace(&mut json, "combos.map", &combos);
+        let mut journal = Journal::factory();
+        apply(&mut journal, &serde_json::to_vec(&json).unwrap()).unwrap();
+        let mut focus = image::restore(journal.selected()).unwrap();
+        assert_eq!(
+            command(&mut focus, "palette").unwrap().trim(),
+            "235 60 0 20 0 0 0 99 ".repeat(8).trim()
+        );
+        let expected = format!(
+            "2 1 2 3 4 255 255 0 1 53980 5 6 255 255 255 255 9 1 65535 {}",
+            "255 255 255 255 255 255 0 0 0 ".repeat(30)
+        );
+        assert_eq!(
+            command(&mut focus, "combos.map").unwrap().trim(),
+            expected.trim()
+        );
+        replace(&mut json, "combos.map", &expected);
+        replace(&mut json, "palette", &"1 2 3 4 ".repeat(16));
+        let original = json.clone();
+        adapt_tables(&mut json).unwrap();
+        assert_eq!(json, original);
+    }
+
+    #[test]
+    fn malformed_legacy_tables_never_reach_the_journal() {
+        for invalid in [
+            json!(true),
+            json!(null),
+            json!([]),
+            json!({"backup":[false]}),
+        ] {
+            assert!(replay(&invalid).is_err());
+        }
+        for (name, data) in [
+            ("palette", "256 1 1 ".repeat(16)),
+            ("palette", "1 ".repeat(47)),
+            ("combos.map", "0 ".repeat(224)),
+            ("combos.map", "0 ".repeat(226)),
+            ("combos.map", "0 ".repeat(288)),
+        ] {
+            let mut json = export();
+            replace(&mut json, name, &data);
+            let mut journal = Journal::factory();
+            let original = *journal.selected();
+            assert!(apply(&mut journal, &serde_json::to_vec(&json).unwrap()).is_err());
+            assert!(journal.selected() == &original);
+        }
     }
 }

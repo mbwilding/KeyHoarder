@@ -346,3 +346,12 @@ The physical N2 path has no settings backend. Before connecting it, handle stora
 Use `CARGO_NET_OFFLINE=true cargo check-recovery --replay <target.json> --over <previous.json>` to test two successive restores. Both profiles go through the full save and startup checks. The first starts from factory defaults. The second starts from the first saved image. All omitted settings must match their previous cold readback. The private export passed twice. No file is modified.
 
 A synthetic complete profile followed by a 35 setting restore retained prior combo, Auto Shift and Caps Word settings. Patterned bytes for half specifications, BLE data, padding, unused role fields and the tail survived both saves. This only checks preservation of supplied bytes. Neither export contains those bytes. A synthetic profile with `superkeys.waitfor` already at 2,000 blocked a later change to 100, consistent with the [stock setter guard](#focus-commit-requests). The target alone passed.
+
+## Legacy Bazecor tables
+
+The offline export checker follows [Bazecor restore](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L389-L422) for two older table formats. Conversion happens in memory before validation. It never changes the source export or the live recovery checks.
+
+* For a [48 field palette](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/palette.ts#L59-L72), subtract the smallest RGB intensity from each channel and put that amount in white. The checker rejects out of range intensities even though Bazecor clamps them.
+* For a [225 field combo table](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/combos.ts#L55-L94), append two unused positions to each record and change layer 255 to layer zero. The old behaviour across all layers cannot be represented. Flags and 16 bit actions survive.
+
+The checker announces both assumptions. Length alone cannot distinguish a legacy table from a modern table truncated to that exact size. Inspect the original export if the conversion is unexpected. The replay targets Defy dimensions only.

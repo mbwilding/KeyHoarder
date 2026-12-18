@@ -23,6 +23,8 @@ enum Marker {
 
 use Marker::*;
 
+const BINDING_CYCLES: usize = (170 + 84 + 259 + 129) / 28;
+
 fn markers(
     mut input: impl BufRead,
     profile: Option<(usize, usize)>,
@@ -238,7 +240,11 @@ fn main() -> io::Result<()> {
                 stats.3 = stats.3.max(usb);
             } else if n > 34 && !late {
                 let usb = expect(Usb);
-                if n >= 91 && tick && turn < 420 && matches!(turn % 28, 6 | 7 | 18 | 19) {
+                if n >= 91
+                    && tick
+                    && turn < 28 * BINDING_CYCLES
+                    && matches!(turn % 28, 6 | 7 | 18 | 19)
+                {
                     let slot = &mut actions[(n - 91) / 8][usize::from(turn % 28 >= 18)];
                     slot.0 += 1;
                     slot.1 = slot.1.max(first_arm);
@@ -352,7 +358,7 @@ fn main() -> io::Result<()> {
     assert!(trace.next().is_none());
     for (mode, points) in ["deferred", "serviced"].into_iter().zip(scans) {
         for (point, (pairs, one, two, usb)) in ["early", "middle", "last"].into_iter().zip(points) {
-            assert_eq!(pairs, if point == "last" { 104 } else { 106 });
+            assert_eq!(pairs, if point == "last" { 157 } else { 158 });
             eprintln!("scan {mode} {point} pairs={pairs} socket1={one} socket2={two} usb={usb}");
         }
     }
@@ -361,7 +367,7 @@ fn main() -> io::Result<()> {
         .zip(actions)
     {
         for (phase, (count, one, two, usb)) in ["hold", "chord"].into_iter().zip(slots) {
-            assert_eq!(count, 30);
+            assert_eq!(count, 2 * BINDING_CYCLES);
             eprintln!(
                 "bindings {workload} {phase} pairs={count} socket1={one} socket2={two} usb={usb}"
             );

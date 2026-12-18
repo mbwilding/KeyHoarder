@@ -26,6 +26,8 @@ impl Socket for Half<'_> {
 }
 
 const MAP_LEN: usize = b"keymap.custom".len() + 6 * 2 + 74 * 3 + 720 * 2 + 1;
+const DENSE_TURNS: usize = 170 + 84 + 148 + 73;
+const TAPS: usize = DENSE_TURNS.div_ceil(4);
 
 const fn mapping() -> [u8; MAP_LEN] {
     let mut buf = line(b"keymap.custom", b" 0");
@@ -194,11 +196,11 @@ fn scenario(
     }
     assert!(traffic.initial_layer.get());
     static KEYS: [u8; MAP_LEN] = mapping();
-    static TAPS: [u8; 11 + 80 * 6] = line(b"macros.map", b" 8 100");
+    static MACRO: [u8; 11 + TAPS * 6] = line(b"macros.map", b" 8 100");
     let mut setup = |input: &'static [u8]| {
         traffic.input.set(input);
         traffic.replies.set(0);
-        for _ in 0..64 {
+        for _ in 0..128 {
             poll();
             if traffic.replies.get() == 1 {
                 return;
@@ -213,7 +215,7 @@ fn scenario(
         setup(b"keymap.onlyCustom 1\n");
     }
     if playback {
-        setup(&TAPS);
+        setup(&MACRO);
         setup(b"macros.trigger 0\n");
     }
     let mut observed = bindings.map(|keys| keys.observe(&traffic, tick_on_data != late));
@@ -223,7 +225,7 @@ fn scenario(
         traffic.output_len.set(0);
         traffic.replies.set(0);
         begin();
-        for _ in 0..160 {
+        for _ in 0..300 {
             let data = turn % 2 == 1;
             let mask = if bindings.is_some() {
                 bindings::matrix(turn / 2)
@@ -269,9 +271,10 @@ fn scenario(
             poll();
             check(turn);
         }
-        assert_eq!(now.get(), 215);
-        assert_eq!(traffic.reports.get(), 4 + 15 * 4);
-        assert_eq!(traffic.tap_edges.get(), 30);
+        assert_eq!(turn, bindings::TURNS);
+        assert_eq!(now.get() as usize, turn / 2);
+        assert_eq!(traffic.reports.get(), 4 + bindings::CYCLES * 4);
+        assert_eq!(traffic.tap_edges.get(), bindings::CYCLES * 2);
         assert!(!traffic.keys_down.get());
         return;
     }
@@ -280,24 +283,28 @@ fn scenario(
     for _ in 0..4 {
         poll();
     }
-    assert_eq!(now.get(), 159);
+    assert_eq!(turn, DENSE_TURNS);
+    assert_eq!(now.get() as usize, (turn + usize::from(!tick_on_data)) / 2);
     let edges = if playback { now.get() as usize } else { 0 };
     assert_eq!(traffic.tap_edges.get(), edges);
     assert_eq!(
         traffic.reports.get(),
         4 + edges + if dense { 2 * ((turn + 2) / 4) } else { 0 }
     );
-    bridge.tick(160, [true; 2]);
+    let end = now.get() + 1;
+    bridge.tick(end, [true; 2]);
     for (port, frames) in [defy_core::wired::Port::One, defy_core::wired::Port::Two]
         .into_iter()
         .zip(&matrices)
     {
-        bridge.transfer(port, 160, &[2, 1]).unwrap();
-        bridge.transfer(port, 160, &frames[0][..34]).unwrap();
+        if turn.is_multiple_of(2) {
+            bridge.transfer(port, end, &[2, 1]).unwrap();
+        }
+        bridge.transfer(port, end, &frames[0][..34]).unwrap();
     }
     for _ in 0..4 {
         poll();
     }
-    assert_eq!(traffic.tap_edges.get(), if playback { 160 } else { 0 });
+    assert_eq!(traffic.tap_edges.get(), if playback { TAPS * 2 } else { 0 });
     assert!(!traffic.keys_down.get());
 }

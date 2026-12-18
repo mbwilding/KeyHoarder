@@ -140,7 +140,7 @@ fn scenario(reverse: bool, compact: bool, reload: u32) {
     for input in [&KEYS[..], b"keymap.onlyCustom 1\n"] {
         traffic.input.set(input);
         traffic.replies.set(0);
-        for _ in 0..100 {
+        for _ in 0..160 {
             assert!(transport.as_mut().poll(&mut cx).is_pending());
             if traffic.replies.get() == 1 {
                 break;
@@ -154,7 +154,7 @@ fn scenario(reverse: bool, compact: bool, reload: u32) {
         traffic.output_len.set(0);
         traffic.replies.set(0);
         let mut sent = 0;
-        for turn in 0..160 {
+        for turn in 0..300 {
             if turn % 2 == 0 {
                 left.set(&[2, 1]);
                 right.set(&[2, 1]);
@@ -219,9 +219,9 @@ fn scenario(reverse: bool, compact: bool, reload: u32) {
     };
     static COLOURS: [u8; 13 + 1780 * 3] = line(b"colormap.map", b" 15");
     static MACROS: [u8; 11 + 2048 * 4] = line(b"macros.map", b" 255");
-    request(&COLOURS, 5, 86);
+    request(&COLOURS, 5, 170);
     request(b"colormap.map\n", 1780 * 3 + 5, 84);
-    request(&MACROS, 5, 131);
+    request(&MACROS, 5, 259);
     request(b"macros.map\n", 2048 * 4 + 5, 129);
 }
 

@@ -144,7 +144,7 @@ fn scenario(key_first: bool, arrival: Arrival) {
     for input in [&MAP[..], b"keymap.onlyCustom 1\n"] {
         traffic.input.set(input);
         traffic.replies.set(0);
-        for _ in 0..40 {
+        for _ in 0..64 {
             assert!(transport.as_mut().poll(&mut cx).is_pending());
             if traffic.replies.get() == 1 {
                 break;
@@ -162,7 +162,7 @@ fn scenario(key_first: bool, arrival: Arrival) {
         traffic.output_len.set(0);
         traffic.replies.set(0);
         begin();
-        for _ in 0..turns {
+        for i in 0..turns {
             let k = turn % 5;
             let reply = key.reply.get();
             match k {
@@ -216,6 +216,7 @@ fn scenario(key_first: bool, arrival: Arrival) {
             }
             turn_done();
             assert!(!ONE.load(Relaxed) && !TWO.load(Relaxed));
+            assert_eq!(traffic.output_len.get() == expected, i + 1 == turns);
             let edges = turn / 5 + usize::from(k >= 3 + usize::from(late));
             assert_eq!(traffic.reports.get(), 4 + edges);
             let mut wanted = [0; 30];
@@ -231,11 +232,25 @@ fn scenario(key_first: bool, arrival: Arrival) {
     };
     static COLOURS: [u8; 13 + 1780 * 3] = line(b"colormap.map", b" 15");
     static MACROS: [u8; 11 + 2048 * 4] = line(b"macros.map", b" 255");
-    request(&COLOURS, 5, 86);
+    request(&COLOURS, 5, 170);
     request(b"colormap.map\n", 1780 * 3 + 5, 84);
-    request(&MACROS, 5, 131);
+    request(&MACROS, 5, 259);
     request(b"macros.map\n", 2048 * 4 + 5, 129);
     assert_eq!(seen, (1 << 20) - 1);
+    // Complete the remaining grant with a released matrix outside the measurement.
+    assert_eq!(turn % 5, 2);
+    for frame in [&[0xff; 2][..], &keys[0][..34], &[0xff; 2]] {
+        assert_eq!(key.reply.get()[..2], [2, 0x80]);
+        key.frame.set(frame);
+        if key_first {
+            ONE.store(true, Relaxed);
+        } else {
+            TWO.store(true, Relaxed);
+        }
+        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+    }
+    assert!(transport.as_mut().poll(&mut cx).is_pending());
+    assert_eq!(traffic.reports.get(), 4 + 128);
     assert!(!traffic.keys_down.get());
 }
 

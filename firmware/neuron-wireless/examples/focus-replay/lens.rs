@@ -62,7 +62,7 @@ fn scenario(late: bool, enabled: bool, pause: usize) {
     for input in [map, b"keymap.onlyCustom 1\n"] {
         traffic.input.set(input);
         traffic.replies.set(0);
-        for _ in 0..40 {
+        for _ in 0..64 {
             assert!(transport.as_mut().poll(&mut cx).is_pending());
             if traffic.replies.get() == 1 {
                 break;
@@ -78,7 +78,7 @@ fn scenario(late: bool, enabled: bool, pause: usize) {
         let mut edges = 0;
         let mut sent = 0;
         begin();
-        for turn in 0..160 {
+        for turn in 0..300 {
             let pressed = edges < 12 && edges % 2 == 0;
             for (frame, options) in [(&left, &matrices[0]), (&right, &matrices[1])] {
                 frame.set(if data {

@@ -123,9 +123,9 @@ fn analyse(events: &[(Marker, usize)]) {
             let mut global = 0;
             let mut expect_data = false;
             for (request, turns) in [
-                ("colour.write", 86),
+                ("colour.write", 170),
                 ("colour.read", 84),
-                ("macro.write", 131),
+                ("macro.write", 259),
                 ("macro.read", 129),
             ] {
                 case += 1;

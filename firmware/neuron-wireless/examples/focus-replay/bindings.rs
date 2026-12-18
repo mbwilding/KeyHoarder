@@ -1,5 +1,8 @@
 use super::{Traffic, line};
 
+pub(super) const TURNS: usize = 170 + 84 + 259 + 129;
+pub(super) const CYCLES: usize = TURNS / 28;
+
 #[derive(Clone, Copy)]
 pub(super) struct Bindings {
     pub superkey: bool,
@@ -7,7 +10,7 @@ pub(super) struct Bindings {
 }
 
 pub(super) fn matrix(step: usize) -> usize {
-    if step >= 210 {
+    if step >= CYCLES * 14 {
         return 0;
     }
     match step % 14 {

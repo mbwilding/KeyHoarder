@@ -13,6 +13,7 @@ const GET_LINE_CODING: u8 = 0x21;
 const SET_CONTROL_LINE_STATE: u8 = 0x22;
 const DEFAULT_CODING: [u8; 7] = [0x00, 0xc2, 0x01, 0, 0, 0, 8];
 const PACKET_SIZE: u16 = 64;
+const INPUT_BUDGET: usize = 32;
 
 pub(crate) enum Reboot {
     Disabled,
@@ -182,33 +183,38 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
             let n = self.rx.read(&mut buf).await?;
-            for (i, &byte) in buf[..n].iter().enumerate() {
-                let bulk = byte == b'\n' && focus.has_bulk_arguments();
-                if byte == b'\n' {
-                    if i != 0 && bulk {
-                        yield_now().await;
-                    }
-                    focus.set_telemetry(events.telemetry.get());
-                    focus.sync_display(&mut events.display.borrow_mut());
-                    focus.update_keyboard(&events.keyboard.borrow());
+            for (part, chunk) in buf[..n].chunks(INPUT_BUDGET).enumerate() {
+                if part != 0 {
+                    yield_now().await;
                 }
-                if let Some(reply) = focus.push_stream(byte) {
-                    if bulk {
-                        yield_now().await;
+                for (i, &byte) in chunk.iter().enumerate() {
+                    let bulk = byte == b'\n' && focus.has_bulk_arguments();
+                    if byte == b'\n' {
+                        if i != 0 && bulk {
+                            yield_now().await;
+                        }
+                        focus.set_telemetry(events.telemetry.get());
+                        focus.sync_display(&mut events.display.borrow_mut());
+                        focus.update_keyboard(&events.keyboard.borrow());
                     }
-                    let result = self.reply(reply).await;
-                    if let Some(value) = focus.take_keyscan_interval() {
-                        events.keyscan.set(Some(value));
-                    }
-                    let requested = focus.take_bootloader_request();
-                    result?;
-                    apply_settings(focus, events, false);
-                    if requested {
-                        reboot.request().await;
-                        focus.set_bootloader_available(false);
-                    }
-                    if i + 1 < n {
-                        yield_now().await;
+                    if let Some(reply) = focus.push_stream(byte) {
+                        if bulk {
+                            yield_now().await;
+                        }
+                        let result = self.reply(reply).await;
+                        if let Some(value) = focus.take_keyscan_interval() {
+                            events.keyscan.set(Some(value));
+                        }
+                        let requested = focus.take_bootloader_request();
+                        result?;
+                        apply_settings(focus, events, false);
+                        if requested {
+                            reboot.request().await;
+                            focus.set_bootloader_available(false);
+                        }
+                        if i + 1 < chunk.len() {
+                            yield_now().await;
+                        }
                     }
                 }
             }

@@ -39,7 +39,7 @@ fn table(name: &str) -> String {
 }
 
 #[test]
-fn sockets_rearm_between_packets_in_ready_table_bursts() {
+fn sockets_rearm_every_32_bytes_in_ready_table_bursts() {
     with_turns(|io, _, turn| {
         for name in [
             "macros.map",
@@ -52,13 +52,11 @@ fn sockets_rearm_between_packets_in_ready_table_bursts() {
         ] {
             let values = table(name);
             let write = format!("{name} {values}\n");
-            let packets = write.as_bytes().chunks(64);
-            let count = packets.len();
-            for packet in packets {
+            for packet in write.as_bytes().chunks(64) {
                 io.send(1, packet);
             }
             io.send(1, format!("{name}\n").as_bytes());
-            for _ in 1..count {
+            for _ in 1..write.len().div_ceil(32) {
                 assert!(turn());
                 assert_eq!(io.recv(0x82), None, "early {name} acknowledgement");
             }
@@ -89,6 +87,71 @@ fn sockets_rearm_between_packets_in_ready_table_bursts() {
             assert!(!turn());
             assert_eq!(io.recv(0x82), None);
         }
+    });
+}
+
+#[test]
+fn split_number_and_following_command_only_finish_in_the_same_usb_session() {
+    for reset in [false, true] {
+        with_turns(|io, _, turn| {
+            let values = "10 111 101 100 123 111 101 10 11 22 33 4 ";
+            let packet = format!("palette {values}\nmouse.speed 3\n");
+            assert_eq!(packet.len(), 64);
+            assert_eq!(&packet[31..34], "101");
+            io.send(1, packet.as_bytes());
+            assert!(turn());
+            assert_eq!(io.recv(0x82), None);
+            if !reset {
+                for _ in 0..2 {
+                    assert!(turn());
+                    assert_eq!(io.recv(0x82).as_deref(), Some(END));
+                    assert_eq!(io.recv(0x82), None);
+                }
+            }
+            let mut poll = || assert!((0..32).any(|_| !turn()));
+            if reset {
+                io.event(Event::Reset);
+                address_and_configure(io, &mut poll);
+                assert_eq!(io.recv(0x82), None);
+            }
+            let expected = if reset {
+                "0 ".repeat(64)
+            } else {
+                format!("{values}{}", "0 ".repeat(52))
+            };
+            assert_eq!(request(io, &mut poll, "palette\n"), expected.as_bytes());
+            assert_eq!(
+                request(io, &mut poll, "mouse.speed\n"),
+                if reset { b"1 " } else { b"3 " }
+            );
+        });
+    }
+}
+
+#[test]
+fn rejected_binary_upload_yields_without_treating_payload_as_commands() {
+    with_turns(|io, _, turn| {
+        let mut upload = b"upgrade.keyscanner.sendWrite ".to_vec();
+        upload.extend_from_slice(&0x2000u32.to_le_bytes());
+        upload.extend_from_slice(&256u32.to_le_bytes());
+        let end = upload.len() + 256 + 4;
+        upload.extend_from_slice(&b"\nmouse.speed 99\n".repeat(16));
+        upload.resize(end, b'\n');
+        upload.extend_from_slice(b"mouse.speed\n");
+        for packet in upload.chunks(64) {
+            io.send(1, packet);
+        }
+        for _ in 1..end.div_ceil(32) {
+            assert!(turn());
+            assert_eq!(io.recv(0x82), None);
+        }
+        assert!(turn());
+        assert_eq!(io.recv(0x82).unwrap(), b"false \r\n.\r\n");
+        assert_eq!(io.recv(0x82), None);
+        assert!(turn());
+        assert_eq!(io.recv(0x82).unwrap(), b"1 \r\n.\r\n");
+        assert!(!turn());
+        assert_eq!(io.recv(0x82), None);
     });
 }
 

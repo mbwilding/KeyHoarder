@@ -156,7 +156,10 @@ pub(crate) fn apply_settings(focus: &mut Focus, events: &Events, starting: bool)
 impl<'d, D: Driver<'d>> Cdc<'d, D> {
     async fn reply(
         &mut self,
+        #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
         mut reply: defy_core::focus::Response<'_>,
+        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+        reply: &mut defy_core::focus::Response<'_>,
     ) -> Result<(), EndpointError> {
         loop {
             let packet = reply.next_packet(PACKET_SIZE as usize);
@@ -177,7 +180,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         reboot: &mut Reboot,
     ) -> Result<(), EndpointError> {
         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-        let focus = replay.focus();
+        let (focus, poll) = replay.split();
         focus.reset_line();
         while focus.remap_step() {
             yield_now().await;
@@ -190,7 +193,8 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-            let n = crate::with_storage(replay, self.rx.read(&mut buf)).await?;
+            let n =
+                crate::poll_during(poll, crate::Input::Live(focus), self.rx.read(&mut buf)).await?;
             #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
             let n = self.rx.read(&mut buf).await?;
             for (part, chunk) in buf[..n].chunks(INPUT_BUDGET).enumerate() {
@@ -198,8 +202,6 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                     yield_now().await;
                 }
                 for (i, &byte) in chunk.iter().enumerate() {
-                    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-                    let (focus, poll) = replay.split();
                     let bulk = byte == b'\n' && focus.has_bulk_arguments();
                     if byte == b'\n' {
                         if i != 0 && bulk {
@@ -210,6 +212,8 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         focus.update_keyboard(&events.keyboard.borrow());
                     }
                     if let Some(reply) = focus.push_stream(byte) {
+                        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+                        let (mut reply, read) = reply.split_read();
                         if bulk || reply.has_table_values() {
                             yield_now().await;
                         }
@@ -218,17 +222,16 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                             crate::poll_during(poll, crate::Input::Live(focus), self.tx.write(ack))
                                 .await
                         } else {
-                            let mut reply = reply;
-                            match reply.take_read() {
+                            match read {
                                 Some(read) => {
                                     crate::poll_during(
                                         poll,
                                         crate::Input::Read(read),
-                                        self.reply(reply),
+                                        self.reply(&mut reply),
                                     )
                                     .await
                                 }
-                                None => self.reply(reply).await,
+                                None => self.reply(&mut reply).await,
                             }
                         };
                         #[cfg(all(target_os = "none", not(feature = "settings-replay")))]

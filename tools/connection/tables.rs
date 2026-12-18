@@ -1,5 +1,7 @@
 #[path = "tables/combos.rs"]
 mod combos;
+#[path = "tables/shift.rs"]
+mod shift;
 use defy_core::focus::{Focus, image};
 #[path = "tables/roles.rs"]
 mod roles;
@@ -188,6 +190,7 @@ fn keymaps() {
     print(b"keymaps matched 800 uploads and readbacks\n\0");
     roles::exercise();
     combos::exercise();
+    shift::exercise();
 }
 fn feed(focus: &mut Focus, bytes: &[u8]) {
     for &byte in bytes {

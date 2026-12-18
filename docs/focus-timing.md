@@ -555,3 +555,7 @@ The [wired journal](focus-storage.md#wired-journal-under-usb-traffic) peaked at 
 The [queued edit](focus-storage.md#queued-edit-after-blocked-cdc) already yields between commands. On turn 343 of N2, 676 guest instructions were in `Settings::value` and 1,222 in `memcmp` across all callers. Resolve fixed settings at compile time using the existing scalar table. Incoming command names still use the live parser. No yield was added.
 
 The second socket peak for split service fell from 7,035 to 5,735 instructions on default and from 7,001 to 5,701 on N2. The combined peaks moved to turn 290 at 7,378 and 7,379. The second save was unchanged. Both schedules passed the keyboard and CDC comparisons. In the separate 178 case benchmark, two populated uploads improved by 285 instructions, 169 cases tied and seven increased by three or six on both sockets. No packet counts, poll counts, later packet maxima or housekeeping maxima changed. Case 79 still peaked at 6,681 / 7,360.
+
+## Combo upload normalisation
+
+The [offline replay](#reproduce-offline) compared `6623555` with `d2b58a4`. The 178 cases matched on poll counts, first reply and packet counts. The second socket peak remained 7,360 guest instructions in case 79. Cases 12 and 27 with empty combo rows increased from 4,282 to 5,021. Cases 31 and 33 with populated rows increased from 5,833 to 5,865 and 5,746 to 5,778 respectively. The other 174 socket two peaks matched.

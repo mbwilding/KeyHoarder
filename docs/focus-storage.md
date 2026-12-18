@@ -721,3 +721,9 @@ The [Rust setter](../crates/defy-core/src/combos.rs) takes the low byte of count
 ## Combo startup
 
 The [startup replay](../tools/connection/tables/combos.rs) invokes `0x45DA4` with the same 326 bytes passed to the explicit Rust stock boot model. All 4,096 combinations of 256 version bytes, four counts and four window and idle pairs agreed in both the live configuration and the EEPROM buffer. A version other than two triggers 35 commit requests to reset the entries, count, idle time and version. A valid window survives the migration. Invalid windows request a separate repair to 10 ms. With version two, an excessive count resets only the count, preserving the rows. This differs from clamping a live setter to 32.
+
+## Auto Shift and Caps Word
+
+The [paired guest](../tools/connection/tables/shift.rs) calls released setters and getters at `0x44AB0` and `0x44FE4`. Both enabled settings use the low byte as a boolean. Caps Word continuation keeps only its low three bits. Auto Shift timeout clamps to 50 through 2,000 ms and Caps Word timeout to at most 30,000 ms. Rust matched all eight stored bytes and returned numbers for 1,558 edits including two complete low byte cycles, with one stock commit request per edit.
+
+The startup functions at `0x44BD4` and `0x4510C` restore defaults for invalid fields. All 1,024 paired starts matched the explicit stock boot model, including preservation of the unused Auto Shift byte. For example continuation 10 becomes two on upload and seven when repairing storage. Strict restore rejects that stored value.

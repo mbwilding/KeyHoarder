@@ -754,3 +754,29 @@ fn combo_upload_clamps_and_fills_missing_fields_but_restore_rejects_invalid_stor
     let mut original = restore(&data).unwrap();
     assert!(send(&mut original, "combos.map").starts_with(b"32 79 255 255 0 1 4 3 255 54115 "));
 }
+
+#[test]
+fn live_shift_edits_use_low_bytes_and_clamps_while_startup_restores_defaults() {
+    let mut f = Focus::default();
+    let mut pages = [0xff; SIZE];
+    for command in [
+        "autoshift.enabled 256",
+        "autoshift.timeout 0",
+        "capsword.enabled 258",
+        "capsword.continuation 10",
+        "capsword.timeout 65535",
+    ] {
+        assert_eq!(send(&mut f, command), END);
+    }
+    save(&mut f, &mut pages).unwrap();
+    assert_eq!(pages[AUTO_SHIFT..AUTO_SHIFT + 3], [50, 0, 0]);
+    assert_eq!(pages[CAPS_WORD..CAPS_WORD + 4], [48, 117, 1, 2]);
+    let mut cold = restore(&pages).unwrap();
+    assert_eq!(send(&mut cold, "capsword.continuation"), b"2 \r\n.\r\n");
+    pages[AUTO_SHIFT..AUTO_SHIFT + 3].copy_from_slice(&[0, 0, 2]);
+    pages[CAPS_WORD..CAPS_WORD + 4].copy_from_slice(&[255, 255, 2, 10]);
+    assert!(restore(&pages).is_err());
+    let repaired = boot::replay(&pages).unwrap();
+    assert_eq!(repaired.buffer[AUTO_SHIFT..AUTO_SHIFT + 3], [175, 0, 1]);
+    assert_eq!(repaired.buffer[CAPS_WORD..CAPS_WORD + 4], [136, 19, 1, 7]);
+}

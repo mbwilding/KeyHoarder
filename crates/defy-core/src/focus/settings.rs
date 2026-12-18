@@ -244,7 +244,18 @@ impl Settings {
                 match args {
                     [] => out.number(self.values[i]),
                     [_] if name == "superkeys.waitfor" && self.values[i] >= 2000 => return false,
-                    &[v] if matches!(name, "combos.window" | "combos.idleTime") => {
+                    &[v] if matches!(name, "autoshift.enabled" | "capsword.enabled") => {
+                        self.values[i] = u16::from(v as u8 != 0)
+                    }
+                    &[v] if name == "capsword.continuation" => self.values[i] = v & f.max,
+                    &[v] if matches!(
+                        name,
+                        "combos.window"
+                            | "combos.idleTime"
+                            | "autoshift.timeout"
+                            | "capsword.timeout"
+                    ) =>
+                    {
                         self.values[i] = v.clamp(f.min, f.max)
                     }
                     &[v] if f.byte => self.values[i] = u16::from(v as u8),

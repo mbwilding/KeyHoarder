@@ -288,3 +288,57 @@ fn pending_ctrl_p_preserves_both_release_orders_through_stalls_and_overflow() {
         }
     }
 }
+
+#[test]
+fn bounded_lens_delivery_preserves_ctrl_p_in_both_release_orders() {
+    use defy_core::hid::Key;
+    for ctrl_first in [true, false] {
+        super::session(|io, events, poll| {
+            let bridge = Bridge::new(events);
+            bridge.tick(0, [true; 2]);
+            connect(&bridge, LEFT, 0);
+            connect(&bridge, RIGHT, 0);
+            let mut map = [0; 16];
+            map[0] = 54114;
+            map[1] = Key::Esc as u16;
+            map[2] = Key::LCtrl as u16;
+            map[15] = Key::P as u16;
+            super::lighting::map_keys(io, poll, &map);
+            io.limit_in(HID_IN, 0);
+            send(&bridge, RIGHT, 1, HAS_KEYS, &[&[1, 0, 0, 0, 0]]);
+            poll();
+            let left = |ms, bits| send(&bridge, LEFT, ms, HAS_KEYS, &[&[bits, 0, 0, 0, 0]]);
+            left(2, 5);
+            left(3, 4);
+            for i in 0..6 {
+                left(4 + 2 * i, 6);
+                left(5 + 2 * i, 4);
+            }
+            let order = if ctrl_first {
+                [LEFT, RIGHT]
+            } else {
+                [RIGHT, LEFT]
+            };
+            send(&bridge, order[0], 16, HAS_KEYS, &[UP]);
+            send(&bridge, order[1], 17, HAS_KEYS, &[UP]);
+            poll();
+            assert_eq!(io.recv(HID_IN), None);
+            io.limit_in(HID_IN, 1);
+            for index in 0..16 {
+                poll();
+                let mut expected = [0; 30];
+                expected[0] = 1;
+                expected[1] = u8::from((1..14).contains(&index) || (index == 14 && !ctrl_first));
+                expected[4] = u8::from(index < 14 || (index == 14 && ctrl_first)) << 3;
+                expected[7] = u8::from((2..14).contains(&index) && index % 2 == 0) << 1;
+                assert_eq!(io.recv(HID_IN).unwrap(), expected);
+                if index == 3 || index == 7 {
+                    poll();
+                    super::lighting::lens(io, 4, if index == 3 { 2 } else { 0 });
+                }
+            }
+            poll();
+            assert_eq!(io.recv(HID_IN), None);
+        });
+    }
+}

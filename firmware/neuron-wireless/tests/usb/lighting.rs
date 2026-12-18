@@ -816,3 +816,45 @@ fn duplicate_binding_refreshes_before_expiry_on_the_same_scan() {
         keyboard_reports(io, poll, &[(0, 1 << 7), (0, 0)]);
     });
 }
+
+#[test]
+fn overflow_cancels_a_pending_lens_write_and_releases_only_a_delivered_hold() {
+    for delivered in [false, true] {
+        session(|io, events, poll| {
+            map_keys(io, poll, &[54114, 4]);
+            io.limit_in(0x83, 0);
+            for i in 0..12 {
+                scan(events, i, u8::from(i == 0) | if i % 2 == 0 { 2 } else { 0 });
+            }
+            poll();
+            io.limit_in(0x83, 1);
+            for n in 0..if delivered { 8 } else { 4 } {
+                if n == 4 {
+                    poll();
+                    lens(io, 4, 2);
+                }
+                poll();
+                let packet = io.recv(0x83).unwrap();
+                assert_eq!((packet[0], packet[2]), (1, if n % 2 == 0 { 16 } else { 0 }));
+            }
+            io.limit_in(0x83, 0);
+            poll();
+            while events.mouse(0, 1, 0, 0, 0) {}
+            scan(events, 13, 2);
+            scan(events, 14, 0);
+            io.limit_in(0x83, 16);
+            poll();
+            super::release_reports(io);
+            if delivered {
+                lens(io, 4, 0);
+            }
+            let mut key = [0; 30];
+            key[0] = 1;
+            key[2] = 16;
+            assert_eq!(io.recv(0x83).unwrap(), key);
+            key[2] = 0;
+            assert_eq!(io.recv(0x83).unwrap(), key);
+            assert_eq!(io.recv(0x83), None);
+        });
+    }
+}

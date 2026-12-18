@@ -6,7 +6,10 @@ use core::{
 use embassy_sync::waitqueue::WakerRegistration;
 use heapless::Deque;
 
+const REPORTS_BEFORE_LENS: u8 = 4;
+
 pub(super) struct Lens {
+    waited: Cell<u8>,
     queue: RefCell<Deque<[u8; 3], 16>>,
     reader: RefCell<WakerRegistration>,
     layer: Cell<Option<u8>>,
@@ -16,6 +19,7 @@ pub(super) struct Lens {
 impl Lens {
     pub fn new() -> Self {
         Self {
+            waited: Cell::new(0),
             queue: RefCell::new(Deque::new()),
             reader: RefCell::new(WakerRegistration::new()),
             layer: Cell::new(None),
@@ -56,6 +60,25 @@ impl Lens {
         }
     }
 
+    pub fn ordinary_delivered(&self) {
+        if !self.is_empty() {
+            self.waited.set(self.waited.get().saturating_add(1));
+        }
+    }
+
+    pub fn interleave(&self, reports: &super::Reports) -> Option<[u8; 3]> {
+        if self.waited.get() < REPORTS_BEFORE_LENS {
+            return None;
+        }
+        let mut queue = self.queue.borrow_mut();
+        let paired = matches!(queue.front()?, [_, 1 | 4, 2] | [_, 2 | 3, 1..=u8::MAX]);
+        if reports.can_yield_to_lens(paired) {
+            queue.pop_front()
+        } else {
+            None
+        }
+    }
+
     pub async fn receive(&self) -> [u8; 3] {
         poll_fn(|cx| {
             if let Some(event) = self.queue.borrow_mut().pop_front() {
@@ -69,6 +92,7 @@ impl Lens {
     }
 
     pub fn delivered(&self, [_, kind, value]: [u8; 3]) {
+        self.waited.set(0);
         match (kind, value) {
             (2, layer) => self.layer.set(Some(layer)),
             (1 | 4, 2) => self.holds.set(self.holds.get() | (1 << kind)),
@@ -78,6 +102,7 @@ impl Lens {
     }
 
     pub fn resync(&self, layer: u8) {
+        self.waited.set(0);
         self.queue.borrow_mut().clear();
         for kind in [1, 4] {
             if self.holds.get() & (1 << kind) != 0 {

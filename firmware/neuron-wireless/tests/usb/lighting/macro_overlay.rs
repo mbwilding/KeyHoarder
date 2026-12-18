@@ -395,3 +395,23 @@ fn filling_the_qukey_queue_starts_playback_before_the_overlay_timer_check() {
         }
     }
 }
+
+#[test]
+fn cancelling_a_macro_cannot_send_a_lens_release_before_its_queued_hold() {
+    run("3 211 98 2 1 44", |io, events, poll, focus| {
+        let bits = start(io, events, poll, focus, START, 0);
+        io.limit_in(0x83, 0);
+        for n in 1..=5 {
+            assert!(events.mouse(0, n, 0, 0, 0));
+        }
+        advance(events, START, bits);
+        request(io, poll, "macros.map 8 4 0 0\n");
+        assert_eq!(io.recv(0x83), None);
+        io.limit_in(0x83, 1);
+        for n in 1..=5 {
+            poll();
+            assert_eq!(io.recv(0x83).unwrap(), [2, 0, n, 0, 0, 0]);
+        }
+        gestures(io, poll, &[(4, 2), (4, 0)]);
+    });
+}

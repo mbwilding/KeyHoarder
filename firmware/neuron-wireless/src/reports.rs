@@ -3,6 +3,8 @@ use embassy_sync::{blocking_mutex::raw::NoopRawMutex, pipe::Pipe};
 
 const FIFO_BYTES: usize = 8000;
 const MAX_REPORT: usize = 64;
+const KEYBOARD_REPORT: usize = 30;
+const SCAN_BYTES: usize = super::SCAN_RESERVE * (MAX_REPORT + 1);
 const LENS: u8 = 0x80;
 const PLAYBACK_WINDOW: usize = 16;
 
@@ -38,6 +40,7 @@ impl Report {
 pub(super) struct Reports {
     fifo: Pipe<NoopRawMutex, FIFO_BYTES>,
     count: Cell<usize>,
+    macro_lens: Cell<usize>,
 }
 
 impl Reports {
@@ -45,16 +48,24 @@ impl Reports {
         Self {
             fifo: Pipe::new(),
             count: Cell::new(0),
+            macro_lens: Cell::new(0),
         }
     }
 
     pub fn clear(&self) {
         self.fifo.clear();
         self.count.set(0);
+        self.macro_lens.set(0);
     }
 
-    pub fn scan_space(&self, reports: usize) -> bool {
-        self.fifo.free_capacity() >= reports * (MAX_REPORT + 1)
+    pub fn scan_space(&self) -> bool {
+        self.fifo.free_capacity() >= SCAN_BYTES
+    }
+
+    pub fn can_yield_to_lens(&self, paired: bool) -> bool {
+        // Allow one incoming key per Lens write, including a paired release.
+        let needed = SCAN_BYTES + (1 + usize::from(paired)) * (KEYBOARD_REPORT + 1);
+        self.macro_lens.get() == 0 && self.fifo.free_capacity() >= needed
     }
 
     pub fn playback_space(&self) -> usize {
@@ -69,6 +80,9 @@ impl Reports {
         while !bytes.is_empty() {
             bytes = &bytes[self.fifo.try_write(bytes).unwrap()..];
         }
+        if report.is_lens() {
+            self.macro_lens.set(self.macro_lens.get() + 1);
+        }
         self.count.set(self.count.get() + 1);
         Ok(())
     }
@@ -81,6 +95,9 @@ impl Reports {
         let mut read = 1;
         while read <= len {
             read += self.fifo.try_read(&mut report.0[read..=len]).unwrap();
+        }
+        if report.is_lens() {
+            self.macro_lens.set(self.macro_lens.get() - 1);
         }
         self.count.set(self.count.get() - 1);
         report

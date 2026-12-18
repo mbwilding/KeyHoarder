@@ -188,7 +188,7 @@ impl Events {
             return;
         }
         // Reserve three modifier transitions and one consumer report per scan.
-        if !self.reports.scan_space(SCAN_RESERVE) {
+        if !self.reports.scan_space() {
             self.release();
         }
         self.keyboard
@@ -408,21 +408,27 @@ impl<'a> Usb<'a> {
                 events.changed.reset();
                 let send = async {
                     loop {
-                        let report =
+                        let report = if let Some(event) = events.lens.interleave(&events.reports) {
+                            Report::lens(raw_report(&event).unwrap())
+                        } else {
                             match select(events.reports.receive(), events.lens.receive()).await {
                                 Either::First(report) => report,
                                 Either::Second(event) => Report::lens(raw_report(&event).unwrap()),
-                            };
+                            }
+                        };
                         events.invalidate_hid.reset();
                         let sent =
                             select(events.invalidate_hid.wait(), writer.write(report.bytes()))
                                 .await;
                         match sent {
                             Either::Second(Err(_)) => break,
-                            Either::Second(Ok(())) if report.is_lens() => events
-                                .lens
-                                .delivered(report.bytes()[1..4].try_into().unwrap()),
-                            _ => {}
+                            Either::First(()) => {}
+                            Either::Second(Ok(())) if report.is_lens() => {
+                                events
+                                    .lens
+                                    .delivered(report.bytes()[1..4].try_into().unwrap());
+                            }
+                            Either::Second(Ok(())) => events.lens.ordinary_delivered(),
                         }
                         yield_now().await;
                     }

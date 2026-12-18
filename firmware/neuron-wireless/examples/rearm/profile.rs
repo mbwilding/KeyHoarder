@@ -7,7 +7,6 @@ const RTC: usize = 0x20004504;
 const STACK_WINDOW: usize = 128 * 1024;
 const PAINT: u32 = 0xa55ac33c;
 const LIVE: usize = 320;
-const LENS_INTERVAL: usize = 80;
 const TABLE: usize = 1780 * 2 + 5;
 const POLL: &[u8] = &[0xff; 2];
 
@@ -48,11 +47,17 @@ pub(crate) fn selected(config: u32) -> bool {
     config & 0xfff == 259
 }
 
+#[derive(Clone, Copy)]
+struct Workload {
+    backlog: usize,
+    interval: usize,
+    lens_interval: usize,
+    layer: bool,
+}
+
 pub(crate) fn run(thread: &'static Executor, case: u32) -> ! {
-    let (backlog, interval) =
-        [(0, 2), (120, 2), (240, 4), (240, 2), (240, 1), (0, 1)][case as usize];
     paint();
-    thread.spawner().spawn(profile(backlog, interval).unwrap());
+    thread.spawner().spawn(profile(case).unwrap());
     unsafe { thread.poll() };
     let setup = peak();
     paint();
@@ -71,6 +76,8 @@ struct Stats {
     waits: heapless::Vec<u16, LIVE>,
     total_key: usize,
     max_lens: usize,
+    last_hold: usize,
+    max_hold: usize,
     total_lens: usize,
     caught_up: Option<usize>,
     tables: usize,
@@ -78,7 +85,25 @@ struct Stats {
 }
 
 #[embassy_executor::task]
-async fn profile(backlog: usize, interval: usize) {
+async fn profile(case: u32) {
+    let (backlog, interval, lens_interval, layer) = [
+        (0, 2, 80, false),
+        (120, 2, 80, false),
+        (240, 4, 80, false),
+        (240, 2, 80, false),
+        (240, 1, 80, false),
+        (0, 1, 80, false),
+        (248, 1, 80, false),
+        (120, 2, 40, false),
+        (0, 1, 40, false),
+        (240, 2, 80, true),
+    ][case as usize];
+    let load = Workload {
+        backlog,
+        interval,
+        lens_interval,
+        layer,
+    };
     let p = unsafe { embassy_nrf::Peripherals::steal() };
     let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
     let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
@@ -124,10 +149,13 @@ async fn profile(backlog: usize, interval: usize) {
     assert!(traffic.initial_layer.get());
     const PREFIX: &[u8] = b"keymap.custom 41 54114 0 0 0 0 0 0 0 0 0 0 0 0 0 42";
     static MAP: [u8; PREFIX.len() + 784 * 2 + 1] = traffic::line(PREFIX, b" 0");
-    for input in [&MAP[..], b"keymap.onlyCustom 1\n"] {
+    const LAYER: &[u8] = b"keymap.custom 41 17451 0 0 0 0 0 0 0 0 0 0 0 0 0 42";
+    static LAYER_MAP: [u8; LAYER.len() + 784 * 6 + 1] = traffic::line(LAYER, b" 65535");
+    let map: &[u8] = if layer { &LAYER_MAP } else { &MAP };
+    for input in [map, b"keymap.onlyCustom 1\n"] {
         traffic.input.set(input);
         traffic.replies.set(0);
-        for _ in 0..100 {
+        for _ in 0..160 {
             usb();
             if traffic.replies.get() != 0 {
                 break;
@@ -138,18 +166,11 @@ async fn profile(backlog: usize, interval: usize) {
     let mut stats = Stats::default();
     // Each yield marks a separate stack measurement in run().
     yield_now().await;
-    measure_queue(
-        &traffic,
-        &mut service,
-        &mut usb,
-        backlog,
-        interval,
-        &mut stats,
-    );
+    measure_queue(&traffic, &mut service, &mut usb, load, &mut stats);
     yield_now().await;
     stats.waits.sort_unstable();
     print(format_args!(
-        "drain backlog={backlog} interval={interval} caught={} live={} sum/p95/max={}/{}/{} lens={} sum/max={}/{} tables={} max_focus={}",
+        "drain backlog={backlog} interval={interval} caught={} live={} sum/p95/max={}/{}/{} lens={} sum/max={}/{} hold_gap={} layer={layer} tables={} max_focus={}",
         stats.caught_up.unwrap(),
         stats.keys - backlog,
         stats.total_key,
@@ -158,6 +179,7 @@ async fn profile(backlog: usize, interval: usize) {
         stats.lens,
         stats.total_lens,
         stats.max_lens,
+        stats.max_hold,
         stats.tables,
         stats.max_focus
     ));
@@ -187,10 +209,15 @@ fn measure_queue(
     traffic: &Traffic,
     service: &mut impl FnMut(),
     usb: &mut impl FnMut(),
-    backlog: usize,
-    interval: usize,
+    load: Workload,
     stats: &mut Stats,
 ) {
+    let Workload {
+        backlog,
+        interval,
+        lens_interval,
+        layer,
+    } = load;
     let reports = traffic.keyboard_reports.get();
     traffic.blocked.set(true);
     for index in 0..backlog {
@@ -214,7 +241,7 @@ fn measure_queue(
             reading = true;
         }
         if next < LIVE && turn.is_multiple_of(interval) {
-            key(next, next.is_multiple_of(LENS_INTERVAL), service);
+            key(next, next.is_multiple_of(lens_interval), service);
             next += 1;
         } else {
             service();
@@ -233,7 +260,7 @@ fn measure_queue(
             }
             assert_eq!(traffic.keyboard.get(), expected);
             if stats.keys < backlog {
-                assert_eq!(turn, stats.keys);
+                assert_eq!(turn, stats.keys + stats.lens);
             } else {
                 let wait = turn.checked_sub((stats.keys - backlog) * interval).unwrap();
                 stats.waits.push(wait.try_into().unwrap()).unwrap();
@@ -247,12 +274,23 @@ fn measure_queue(
             expected[..4].copy_from_slice(&[
                 5,
                 0xaa,
-                4,
-                if stats.lens.is_multiple_of(2) { 2 } else { 0 },
+                if layer { 2 } else { 4 },
+                if !stats.lens.is_multiple_of(2) {
+                    0
+                } else if layer {
+                    1
+                } else {
+                    2
+                },
             ]);
             assert_eq!(packet, expected);
-            let issued = (stats.lens / 2 * LENS_INTERVAL + stats.lens % 2 * 2) * interval;
+            let issued = (stats.lens / 2 * lens_interval + stats.lens % 2 * 2) * interval;
             let wait = turn.checked_sub(issued).unwrap();
+            if stats.lens.is_multiple_of(2) {
+                stats.last_hold = turn;
+            } else {
+                stats.max_hold = stats.max_hold.max(turn - stats.last_hold);
+            }
             stats.total_lens += wait;
             stats.max_lens = stats.max_lens.max(wait);
             stats.lens += 1;
@@ -271,13 +309,13 @@ fn measure_queue(
         if next == LIVE
             && !reading
             && stats.keys == backlog + LIVE
-            && stats.lens == LIVE / LENS_INTERVAL * 2
+            && stats.lens == LIVE / lens_interval * 2
         {
             break;
         }
     }
     assert_eq!(stats.keys, backlog + LIVE);
-    assert_eq!(stats.lens, LIVE / LENS_INTERVAL * 2);
+    assert_eq!(stats.lens, LIVE / lens_interval * 2);
     assert!(!reading && stats.tables > 0);
     assert!(!traffic.keys_down.get());
     assert_eq!(stats.waits.len(), LIVE);

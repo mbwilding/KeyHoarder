@@ -6,6 +6,8 @@ mod frames;
 #[path = "spis-replay/usb.rs"]
 mod usb;
 
+#[path = "focus-replay/lighting.rs"]
+mod lighting;
 #[path = "focus-replay/typing.rs"]
 mod typing;
 use core::{
@@ -70,6 +72,18 @@ fn scan_inject() {
     black_box(9);
 }
 #[inline(never)]
+fn read_grant() {
+    black_box(10);
+}
+#[inline(never)]
+fn read_data() {
+    black_box(11);
+}
+#[inline(never)]
+fn other() {
+    black_box(12);
+}
+#[inline(never)]
 fn success() {
     black_box(6);
 }
@@ -126,6 +140,7 @@ fn main() -> ! {
     }
     idle();
     typing::run();
+    lighting::run();
     success();
     cortex_m::peripheral::SCB::sys_reset()
 }

@@ -4,9 +4,9 @@ use bindings::Bindings;
 use core::cell::Cell;
 use defy_protocol::HAS_KEYS;
 
-struct Half<'a> {
-    ready: &'static AtomicBool,
-    frame: &'a Cell<&'a [u8]>,
+pub(super) struct Half<'a> {
+    pub(super) ready: &'static AtomicBool,
+    pub(super) frame: &'a Cell<&'a [u8]>,
 }
 
 impl Socket for Half<'_> {

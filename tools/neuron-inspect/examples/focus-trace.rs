@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Marker {
     Begin,
+    ReadGrant,
+    ReadData,
+    Other,
     Inject,
     ScanInject,
     Housekeeping,
@@ -17,11 +21,17 @@ enum Marker {
 
 use Marker::*;
 
-fn markers(mut input: impl BufRead) -> io::Result<Vec<(Marker, usize)>> {
+fn markers(
+    mut input: impl BufRead,
+    profile: Option<(usize, usize)>,
+) -> io::Result<Vec<(Marker, usize)>> {
     let mut line = Vec::new();
     let mut result = Vec::new();
     let mut previous = None;
     let mut index = 0;
+    let (mut case, mut poll, mut arms) = (0, 0, 0);
+    let mut complete = false;
+    let mut counts = BTreeMap::<Vec<u8>, usize>::new();
     loop {
         line.clear();
         if input.read_until(b'\n', &mut line)? == 0 {
@@ -33,6 +43,9 @@ fn markers(mut input: impl BufRead) -> io::Result<Vec<(Marker, usize)>> {
         index += 1;
         let name = line.trim_ascii_end().rsplit(|&b| b == b' ').next().unwrap();
         let marker = match name {
+            _ if name.ends_with(b"focus_replay10read_grant") => Some(ReadGrant),
+            _ if name.ends_with(b"focus_replay9read_data") => Some(ReadData),
+            _ if name.ends_with(b"focus_replay5other") => Some(Other),
             _ if name.ends_with(b"focus_replay17housekeeping_done") => Some(Housekeeping),
             _ if name.ends_with(b"focus_replay8usb_poll") => Some(Usb),
             _ if name.ends_with(b"focus_replay11scan_inject") => Some(ScanInject),
@@ -50,14 +63,63 @@ fn markers(mut input: impl BufRead) -> io::Result<Vec<(Marker, usize)>> {
             && marker != previous
         {
             result.push((m, index));
+            match m {
+                Begin => {
+                    case += 1;
+                    poll = 0;
+                }
+                Inject | ScanInject => {
+                    poll += 1;
+                    arms = 0;
+                }
+                Armed => {
+                    arms += 1;
+                    complete |= profile == Some((case, poll)) && arms == 2;
+                }
+                _ => {}
+            }
+        }
+        if profile == Some((case, poll)) && arms < 2 {
+            if let Some(n) = counts.get_mut(name) {
+                *n += 1;
+            } else {
+                counts.insert(name.to_vec(), 1);
+            }
         }
         previous = marker;
+    }
+    if let Some((case, poll)) = profile {
+        assert!(complete, "missing or incomplete case {case} poll {poll}");
+        let mut rows = counts.into_iter().collect::<Vec<_>>();
+        rows.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        println!(
+            "case {case} poll {poll} total {}",
+            rows.iter().map(|r| r.1).sum::<usize>()
+        );
+        for (name, count) in rows {
+            println!("{count:6} {}", String::from_utf8_lossy(&name));
+        }
     }
     Ok(result)
 }
 
 fn main() -> io::Result<()> {
-    let mut trace = markers(io::stdin().lock())?
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let profile = match args.as_slice() {
+        [] => None,
+        [flag, case, poll] if flag == "--profile" => {
+            let case = case.parse().expect("expected a case number");
+            let poll = poll.parse().expect("expected a poll number");
+            assert!(case > 0 && poll > 0);
+            Some((case, poll))
+        }
+        _ => panic!("usage: focus-trace [--profile CASE POLL]"),
+    };
+    let trace = markers(io::stdin().lock(), profile)?;
+    if profile.is_some() {
+        return Ok(());
+    }
+    let mut trace = trace
         .into_iter()
         .skip_while(|&(m, _)| m == Armed)
         .peekable();
@@ -75,7 +137,9 @@ fn main() -> io::Result<()> {
     let mut turn = 0;
     let mut scans = [[(0, 0, 0, 0); 3]; 2];
     let mut actions = [[(0, 0, 0, 0); 2]; 4];
-    for n in 1usize..=130 {
+    for n in 1usize..=146 {
+        let lighting = n >= 131;
+        let mut phases = [(0, 0, 0); 3];
         if n > 34 && (n - 35) % 4 == 0 {
             turn = 0;
             for _ in 0..2 {
@@ -89,7 +153,19 @@ fn main() -> io::Result<()> {
         );
         let (mut polls, mut first, mut packets, mut one, mut two, mut tail) = (0, 0, 0, 0, 0, 0);
         let mut through_tick = 0;
-        while let Some((kind, start)) = trace.next_if(|v| matches!(v.0, Inject | ScanInject)) {
+        while trace.peek().is_some_and(|v| v.0 != Finish) {
+            let phase = if lighting {
+                match trace.next().unwrap().0 {
+                    ReadGrant => Some(0),
+                    ReadData => Some(1),
+                    Other => Some(2),
+                    unexpected => panic!("request {n} unexpected {unexpected:?}"),
+                }
+            } else {
+                None
+            };
+            let (kind, start) = trace.next().expect("missing injection");
+            assert!(matches!(kind, Inject | ScanInject));
             polls += 1;
             let mut expect = |marker| {
                 let (m, i) = trace.next().expect("truncated poll");
@@ -98,8 +174,8 @@ fn main() -> io::Result<()> {
             };
             expect(One);
             expect(Two);
-            let late = (67..=74).contains(&n) || n >= 123;
-            let tick = n > 34 && !late && turn % 2 == (n - 35) / 4 % 2;
+            let late = (67..=74).contains(&n) || (123..=130).contains(&n) || n >= 139;
+            let tick = !lighting && n > 34 && !late && turn % 2 == (n - 35) / 4 % 2;
             let mid = (75..=90).contains(&n) && tick && turn >= 2;
             assert_eq!(kind == ScanInject, mid, "request {n} poll {polls}");
             let in_scan = tick && turn >= 2 && ((59..=66).contains(&n) || (83..=90).contains(&n));
@@ -111,6 +187,12 @@ fn main() -> io::Result<()> {
             }
             let first_arm = expect(Armed);
             let second = expect(Armed);
+            if let Some(i) = phase {
+                let (count, a, b) = &mut phases[i];
+                *count += 1;
+                *a = (*a).max(first_arm);
+                *b = (*b).max(second);
+            }
             if in_scan {
                 through_tick = through_tick.max(expect(Housekeeping));
             }
@@ -146,6 +228,21 @@ fn main() -> io::Result<()> {
         }
         assert!(packets > 0);
         assert_eq!(trace.next().map(|v| v.0), Some(Finish));
+        if lighting {
+            let arrival = if n < 139 { "early" } else { "late" };
+            let paused = (n - 131) / 4 % 2 == 1;
+            let endpoint = if paused { "paused" } else { "ready" };
+            let table = ["colormap", "macros"][(n - 131) % 4 / 2];
+            let direction = if n % 2 == 1 { "write" } else { "read" };
+            println!(
+                "{n} lighting.{arrival}.{endpoint}.{table} {direction} {polls} {first} {packets} {one} {two} {tail} {through_tick}"
+            );
+            for (phase, (count, a, b)) in ["grant", "data", "other"].into_iter().zip(phases) {
+                assert!(count > 0, "missing {phase} in request {n}");
+                eprintln!("lighting {n} {phase} pairs={count} socket1={a} socket2={b}");
+            }
+            continue;
+        }
         let idx = (n - 1) % 15;
         let (name, write) = if n > 34 {
             let group = (n - 35) / 4;

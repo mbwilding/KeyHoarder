@@ -246,7 +246,7 @@ Each column gives an independent maximum in guest instructions over four request
 
 Both runs matched across 178 cases and 15,723 paired completions. The 32 new cases contributed 3,440 pairs and 456 accepted Lens reports excluding initial state. All eight groups took 86, 84, 131 and 129 turns respectively. The earlier 146 cases retained their poll counts, first IN turns and packet counts. Case 125 reached 6,988 and the overall socket two peak stayed at 8,714 in cases 141 and 145. The 93 standalone cases also matched twice. The largest staggered wait remained 5,521. The device image hash matched `7ff05d5`.
 
-The Lens replay uses a fixed clock, paired incoming keys and no other HID traffic after setup. It does not drain outgoing lighting packets, model real DMA or measure elapsed time. Mixed incoming key frames and outgoing lighting reads still need a separate replay.
+The Lens replay uses a fixed clock, paired incoming keys and no other HID traffic after setup. It does not drain outgoing lighting packets, model real DMA or measure elapsed time. The [mixed replay](#staggered-keys-and-lighting-reads) covers incoming key frames alongside outgoing lighting reads.
 
 ## Staggered arrivals during Lens compaction
 
@@ -304,3 +304,56 @@ The previous timer offsets would now miss the shorter compaction window. Use the
 Each build matched twice across 32 cases. Colour and macro transfers retained their original lengths and turn counts. Each control delivered 22 events and each overflow delivered the same eight reports in order, including the pending write, final layer and releases.
 
 Across the 178 Focus cases in the revised build, both runs matched over 15,723 paired completions. CDC poll counts, first IN turns, packet counts and Lens delivery counts and turns matched `c4d32ba`. The longest overflow turn in the paired Lens cases fell from 14,357 to 11,699 instructions. The peak with ready HID was 11,979. The largest Lens wait on socket two fell from 7,154 to 7,146. The separate lighting read peak during macro uploads rose from 8,714 to 8,718. Both runs of the 93 standalone scenarios matched with a staggered peak of 5,522, up one instruction.
+
+## Staggered keys and lighting reads
+
+**A key frame that missed the final socket poll waited through USB processing.** In the [ARM replay](../firmware/neuron-wireless/examples/mixed-replay.rs) at `70de0b0`, the peak for an actual key frame was 5,653 guest instructions. Of those, 4,854 fell between the USB poll markers. This happened during a macro upload with keys on socket two. Turn 84 overlapped a lighting grant and turn 124 overlapped a lighting data read. The waits were identical even though preparing a lighting packet took more work than completing a read.
+
+The table gives independent maxima from interrupt entry to mock rearm. Only turns containing an actual command 10 key frame are included. A grant is the reader's `02 02` request to build a lighting packet. Data is the subsequent 34 byte exchange. The final column covers the lighting socket during either overlap.
+
+| Keys on socket | Key completion | Key wait with grant | Key wait with data | Lighting wait |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Paired | 742 | 741 | 2,859 |
+| 1 | During lighting | 2,569 | 1,607 | 2,001 |
+| 1 | Before USB | 5,607 | 5,607 | 1,963 |
+| 1 | During USB | 5,439 | 5,439 | 1,962 |
+| 2 | Paired | 2,971 | 1,408 | 1,934 |
+| 2 | During lighting | 2,120 | 1,158 | 1,955 |
+| 2 | Before USB | 5,653 | 5,653 | 1,916 |
+| 2 | During USB | 5,485 | 5,485 | 1,916 |
+
+The largest wait across **all** key socket transactions was 6,158 instructions. That was a confirmation poll in case 27, turn 20, following the key frame on turn 19. The USB poll included the previous keyboard report and occupied 5,668 instructions. The lighting socket had already rearmed. Investigate splitting CDC upload processing into smaller bounded steps if reducing this wait. Keep the final socket check before USB.
+
+### What the replay covers
+
+Each combination of socket assignment and arrival schedule runs a full colour map upload and readback followed by a macro upload and readback. The four requests take 86, 84, 131 and 129 turns. The two half state machines continue across request boundaries. Every five turns the typing half polls, requests a send grant, waits, sends a key frame and confirms. The opposite half polls for lighting, requests and reads packets, then asks for a refresh with command 28 after draining the queue. The mock checks the reply actually armed for the transfer, all 20 updated layer rows across keys and underglow, and every keyboard press and release.
+
+* Paired pends the lighting interrupt then the key interrupt before polling either socket. The bridge polls socket one first.
+* During lighting uses SysTick reload 180 for a grant and 60 otherwise. The key interrupt must fall between the lighting interrupt and its rearm.
+* Before USB pends the key interrupt after the last socket poll. During USB uses SysTick reload 40 and requires the interrupt inside the USB poll. In both cases the next socket poll handles the key and the following USB turn sends the report.
+
+Two strict runs matched across 32 cases and 3,440 pairs. Per run, 688 key frames included 216 lighting grants, 216 data reads and 256 other overlaps. The existing 178 Focus and 32 staggered Lens cases also matched twice and reproduced the previous counts after sharing replay helpers. The default firmware image hash remained unchanged.
+
+The [host test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) at `8fcc4ea` additionally swaps the two hands across both physical ports, delays either completion by one to three socket polls and uses four key slots per send. It checks 768 HID reports and 320 side specific lighting packets over 960 mixed pairs. It verifies the prior colours during incomplete upload, both full CDC replies with the first 15 readback turns blocked, and the typing hand's deferred lighting updates.
+
+The ARM replay uses a fixed clock and the production bridge poll order with an empty housekeeping callback. It excludes timer work, real DMA, flash stalls and actual CS timing. Lighting always starts first in this timing sweep. The host test exercises both arrival orders without measuring instruction counts. These are simulation results only.
+
+### Repeat the mixed replay
+
+Use the development shell with QEMU and GNU objcopy available. Keep the example in QEMU.
+
+```sh
+set -eo pipefail
+cargo build --locked --release -p neuron-inspect --example mixed-trace
+cargo build --locked --release --target thumbv7em-none-eabihf \
+  -p neuron-wireless --features device --example mixed-replay
+elf=target/thumbv7em-none-eabihf/release/examples/mixed-replay
+mkdir -p target/tables
+objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" target/tables/mixed.bin
+timeout 300s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -monitor none -serial none -nic none -no-reboot \
+  -device loader,file=target/tables/mixed.bin,addr=0,force-raw=on \
+  -icount shift=3,align=off,sleep=off -accel tcg,one-insn-per-tb=on \
+  -d exec,nochain -D /dev/stdout | target/release/examples/mixed-trace
+```
+
+The [analyser](../tools/neuron-inspect/examples/mixed-trace.rs) prints all transaction peaks on stdout and actual key frame peaks by lighting phase on stderr. Turns count from one within each request. Use `--calibrate` only to inspect raw marker offsets. Strict mode checks phase and IRQ order, arm order, overlap coverage and the final success marker.

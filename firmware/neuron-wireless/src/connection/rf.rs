@@ -3,6 +3,8 @@ use super::{
     hands::Hands,
     link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
 };
+use core::cell::{Cell, RefCell};
+use defy_core::focus::BatteryEvent;
 use defy_core::{
     Matrix,
     battery::Battery,
@@ -13,6 +15,30 @@ use defy_protocol::{
     rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},
 };
 use heapless::Deque;
+
+const BATTERY_SAVING: u8 = 42;
+
+#[derive(Default)]
+pub(crate) struct FocusEvents {
+    clock: Cell<u32>,
+    requests: [Cell<Option<u32>>; 2],
+    pub(crate) mode: Cell<u8>,
+    edits: RefCell<Deque<u8, QUEUE_CAPACITY>>,
+}
+
+impl FocusEvents {
+    pub(crate) fn record(&self, event: &BatteryEvent) {
+        match *event {
+            BatteryEvent::Status(side) => {
+                self.requests[usize::from(side == Side::Right)].set(Some(self.clock.get()))
+            }
+            BatteryEvent::Saving(mode) => {
+                self.mode.set(mode);
+                let _ = self.edits.borrow_mut().push_back(mode);
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Release {
@@ -83,7 +109,7 @@ impl Pipe {
         now_us: u64,
         hands: &mut Hands,
         release: Release,
-    ) -> Result<Option<u8>, Error> {
+    ) -> Result<(Option<u8>, bool), Error> {
         let lost = core::mem::take(&mut self.lost) && release == Release::LatchedLoss;
         let packet = self.rx.front().map(Packet::from_spi_slot).transpose()?;
         let effects = self.link.step(
@@ -135,6 +161,7 @@ impl Pipe {
                 .map(|_| ()),
             _ => Ok(()),
         };
+        let more = packet.is_some_and(|p| p.more);
         if effects.read {
             self.rx.pop_front();
         }
@@ -145,7 +172,7 @@ impl Pipe {
             self.rx.clear();
             self.tx.clear();
         }
-        result.map(|_| effects.callback)
+        result.map(|_| (effects.callback, more))
     }
 }
 
@@ -154,6 +181,7 @@ pub struct Pair {
     hands: Hands,
     release: Release,
     status: [u8; 4],
+    saving_mode: u8,
 }
 
 pub struct Turn {
@@ -175,6 +203,7 @@ impl Pair {
             hands: Hands::default(),
             release,
             status: [0; 4],
+            saving_mode: 0,
         }
     }
     pub fn pipe(&mut self, side: Side) -> &mut Pipe {
@@ -231,16 +260,26 @@ impl Pair {
         }
     }
 
+    fn send_saving(&mut self, device: u8, more: bool, mode: u8) {
+        let _ = self.send(Packet {
+            command: BATTERY_SAVING,
+            device,
+            more,
+            payload: &[mode],
+        });
+    }
+
     pub fn dispatch(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
         let callbacks = core::array::from_fn(|i| {
-            let result = self.pipes[i].dispatch(now_us, &mut self.hands, self.release);
-            if result == Ok(Some(CONNECTED)) {
+            let (result, more) = self.pipes[i].dispatch(now_us, &mut self.hands, self.release)?;
+            if result == Some(CONNECTED) {
                 let status = self.status;
                 for packet in super::connection_frames(&status) {
                     let _ = self.send(packet);
                 }
+                self.send_saving(rf::side_device(self.pipes[i].side), more, self.saving_mode);
             }
-            result
+            Ok(result)
         });
         let refresh = self
             .pipes
@@ -276,13 +315,17 @@ impl Pair {
         events: &crate::Events,
         now_us: u64,
     ) -> [Result<Option<u8>, Error>; 2] {
-        for (pipe, request) in self.pipes.iter_mut().zip(&events.battery_requests) {
+        for (pipe, request) in self.pipes.iter_mut().zip(&events.rf.requests) {
             if let Some(time) = request.take() {
                 pipe.battery.request_status(time);
             }
         }
+        self.saving_mode = events.rf.mode.get();
+        while let Some(mode) = events.rf.edits.borrow_mut().pop_front() {
+            self.send_saving(0, false, mode);
+        }
         let callbacks = self.dispatch(now_us);
-        events.rf_clock.set((now_us / 1000) as u32);
+        events.rf.clock.set((now_us / 1000) as u32);
         events.telemetry.set(self.telemetry());
         events.scan(&self.matrix());
         callbacks

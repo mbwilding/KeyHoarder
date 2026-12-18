@@ -11,7 +11,7 @@ const RESPONSE: usize = IO + 53;
 const CALLS: usize = IO + 54;
 pub(super) const COMMIT: usize = IO + 55;
 const ADDRESS: u32 = 0x12345678;
-const NUMBER: usize = IO + 56;
+pub(super) const NUMBER: usize = IO + 56;
 const HOP: usize = 0x2000ff54;
 
 pub(super) extern "C" fn no() -> u32 {

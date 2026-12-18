@@ -142,5 +142,70 @@ pub fn exercise() {
     if cases != 18432 {
         fail(b"battery count\0")
     }
-    print(b"battery passed 18432 status, grace and Focus sequences\n\0")
+    print(b"battery passed 18432 status, grace and Focus sequences\n\0");
+    saving()
+}
+
+const SAVING: usize = 0x2000fde6;
+const HEADER: usize = REFRESH + 4;
+extern "C" fn capture(_: usize, packet: Packet) -> u32 {
+    word(HEADER, packet.0[0]);
+    put(RESPONSE, packet.0[1] as u8);
+    put(COUNT, get(COUNT) + 1);
+    1
+}
+fn check_frame(device: u8, more: u8, mode: u8) {
+    if get(COUNT) != 1
+        || get(RESPONSE) != mode
+        || get(HEADER) != 42
+        || get(HEADER + 1) != device
+        || get(HEADER + 2) != 1 | more
+    {
+        fail(b"battery saving frame\0")
+    }
+}
+fn saving() {
+    use super::radio::{COMMIT, EEPROM, IMAGE, NUMBER, no};
+    const OFFSET: usize = 1659;
+    let callback: extern "C" fn(usize, *const u8) = unsafe { core::mem::transmute(0x41aadusize) };
+    let focus: extern "C" fn(usize, *const u8) -> u32 =
+        unsafe { core::mem::transmute(0x41d25usize) };
+    redirect(0x4b9ac, capture as *const ());
+    redirect(0x41bbc, no as *const ());
+    redirect(0x3f640, super::radio::commit as *const ());
+    unsafe { core::arch::asm!("dsb", "isb") };
+    word(EEPROM, IMAGE as u32);
+    word(EEPROM + 4, 8192);
+    word(SAVING + 2, OFFSET as u32);
+    for input in 0..=u16::MAX {
+        let mode = input as u8;
+        word(NUMBER, input.into());
+        let old = if input & 256 == 0 { mode } else { !mode };
+        put(IMAGE + OFFSET, old);
+        put(EEPROM + 9, 0);
+        put(COMMIT, 0);
+        put(COUNT, 0);
+        focus(0, c"wireless.battery.savingMode".as_ptr().cast());
+        check_frame(0, 0, mode);
+        if get(COMMIT) != 1
+            || get(SAVING) != mode
+            || get(IMAGE + OFFSET) != mode
+            || get(EEPROM + 9) != u8::from(mode != old)
+        {
+            fail(b"battery saving write\0")
+        }
+        if input > 255 {
+            continue;
+        }
+        for device in [1, 2, 3, 4, 9, 10] {
+            for more in [0, 128] {
+                let mut packet = [0u8; 32];
+                packet[..3].copy_from_slice(&[2, device, more]);
+                put(COUNT, 0);
+                callback(0, packet.as_ptr());
+                check_frame(device, more, mode);
+            }
+        }
+    }
+    print(b"battery matched 65536 saving edits and 3072 connections\n\0")
 }

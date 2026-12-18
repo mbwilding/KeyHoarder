@@ -22,7 +22,15 @@ const STOCK_HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt
 const END: &[u8] = b"\r\n.\r\n";
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
 
+#[cfg(not(target_os = "none"))]
+pub enum BatteryEvent {
+    Status(defy_protocol::Side),
+    Saving(u8),
+}
+
 struct Reply {
+    #[cfg(not(target_os = "none"))]
+    battery: Option<BatteryEvent>,
     bytes: [u8; 2048 * 4 + 5],
     len: usize,
 }
@@ -75,7 +83,7 @@ enum Values<'a> {
 
 pub struct Response<'a> {
     #[cfg(not(target_os = "none"))]
-    pub battery_request: Option<defy_protocol::Side>,
+    pub battery: Option<BatteryEvent>,
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     read: Option<image::Read<'a>>,
     out: &'a mut Reply,
@@ -339,6 +347,8 @@ impl Default for Focus {
                 cr: false,
             },
             reply: Reply {
+                #[cfg(not(target_os = "none"))]
+                battery: None,
                 bytes: [0; 2048 * 4 + 5],
                 len: 0,
             },
@@ -387,6 +397,11 @@ impl Focus {
     pub fn take_keyscan_interval(&mut self) -> Option<u8> {
         core::mem::take(&mut self.keyscan_pending).then_some(self.keyscan)
     }
+    #[cfg(not(target_os = "none"))]
+    pub fn saving_mode(&self) -> u8 {
+        self.settings.value("wireless.battery.savingMode") as u8
+    }
+
     pub fn set_telemetry(&mut self, telemetry: crate::wired::Telemetry) {
         self.telemetry = telemetry;
     }
@@ -573,7 +588,7 @@ impl Focus {
             self.reply.write_str("false ").unwrap();
             return Some(Response {
                 #[cfg(not(target_os = "none"))]
-                battery_request: None,
+                battery: None,
                 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                 read: None,
                 out: &mut self.reply,
@@ -651,12 +666,6 @@ impl Focus {
         } else {
             &[]
         };
-        #[cfg(not(target_os = "none"))]
-        let battery_request = match query {
-            b"wireless.battery.left.status" => Some(defy_protocol::Side::Left),
-            b"wireless.battery.right.status" => Some(defy_protocol::Side::Right),
-            _ => None,
-        };
         let values = match query {
             b"keymap.default" => Values::Defaults(0..160),
             b"keymap.custom" => Values::Keymap(&self.custom, &self.aliases),
@@ -683,7 +692,7 @@ impl Focus {
         self.line.reset();
         Response {
             #[cfg(not(target_os = "none"))]
-            battery_request,
+            battery: self.reply.battery.take(),
             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             read: self.remap_remaining.is_none().then_some(image::Read {
                 fields: image::Fields {
@@ -806,8 +815,28 @@ impl Focus {
             .unwrap(),
             ("wireless.battery.left.level", []) => out.values(self.telemetry.left.level),
             ("wireless.battery.right.level", []) => out.values(self.telemetry.right.level),
-            ("wireless.battery.left.status", []) => out.values(self.telemetry.left.status),
-            ("wireless.battery.right.status", []) => out.values(self.telemetry.right.status),
+            ("wireless.battery.left.status", []) => {
+                #[cfg(not(target_os = "none"))]
+                {
+                    out.battery = Some(BatteryEvent::Status(defy_protocol::Side::Left));
+                }
+                out.values(self.telemetry.left.status)
+            }
+            ("wireless.battery.right.status", []) => {
+                #[cfg(not(target_os = "none"))]
+                {
+                    out.battery = Some(BatteryEvent::Status(defy_protocol::Side::Right));
+                }
+                out.values(self.telemetry.right.status)
+            }
+            ("wireless.battery.savingMode", &[mode]) => {
+                let mode = mode as u8;
+                #[cfg(not(target_os = "none"))]
+                {
+                    out.battery = Some(BatteryEvent::Saving(mode));
+                }
+                return self.settings.command(name, &[mode.into()], out);
+            }
             ("hardware.sideLeft", []) => out.number(self.telemetry.left.device(1)),
             ("hardware.sideRight", []) => out.number(self.telemetry.right.device(2)),
             ("hardware.chip_info", []) => {

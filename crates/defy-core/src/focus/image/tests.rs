@@ -531,3 +531,24 @@ fn timing_setters_accept_byte_pairs_only_for_stock_split_fields() {
         assert!(!focus.image_commit);
     }
 }
+
+#[test]
+fn battery_saving_uses_the_low_byte_and_only_boot_repairs_the_erased_value() {
+    let mut data = [0xff; SIZE];
+    save(&mut Focus::default(), &mut data).unwrap();
+    let mut f = restore(&data).unwrap();
+    for (line, mode, boot_mode) in [
+        ("wireless.battery.savingMode 256", 0, 0),
+        ("wireless.battery.savingMode 513", 1, 1),
+        ("wireless.battery.savingMode 65534", 254, 254),
+        ("wireless.battery.savingMode 65535", 255, 0),
+    ] {
+        assert_eq!(send(&mut f, line), END);
+        assert_eq!(f.saving_mode(), mode);
+        save(&mut f, &mut data).unwrap();
+        assert_eq!(data[BATTERY], mode);
+        let after = boot::replay(&data).unwrap();
+        assert_eq!(after.focus.saving_mode(), boot_mode);
+        assert_eq!(after.buffer[BATTERY], boot_mode);
+    }
+}

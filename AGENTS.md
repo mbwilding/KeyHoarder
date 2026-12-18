@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Battery saving mode](docs/connection.md#battery-saving-mode) matched 65,536 writes and 3,072 connections twice. Passed 614 standard tests, 350 tracking tests, private checks, Clippy and both builds. Next check side versions and scan intervals in Focus. Stay offline.
+
 [RF telemetry over CDC](docs/connection.md#rf-telemetry-over-cdc) passed 612 standard tests, 349 tracking tests, private checks, Clippy, both unchanged builds and QEMU twice. Next compare the battery saving packet on connection and settings changes. Remain offline.
 
 [Battery callbacks](docs/connection.md#battery-callbacks-and-focus-reads) matched 18,432 QEMU sequences. Passed 610 standard tests, 347 tracking tests, private checks, Clippy and both image checks. The shared filter changed hashes with unchanged sizes. Next join RF telemetry to emulated CDC. Stay offline.

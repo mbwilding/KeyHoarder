@@ -46,9 +46,7 @@ const MACRO_REPORTS: usize = 6;
 
 pub struct Events {
     #[cfg(not(target_os = "none"))]
-    rf_clock: Cell<u32>,
-    #[cfg(not(target_os = "none"))]
-    battery_requests: [Cell<Option<u32>>; 2],
+    rf: connection::rf::FocusEvents,
     keyscan: Cell<Option<u8>>,
     telemetry: Cell<defy_core::wired::Telemetry>,
     configured: Cell<bool>,
@@ -77,9 +75,7 @@ impl Default for Events {
         Self {
             keyscan: Cell::default(),
             #[cfg(not(target_os = "none"))]
-            rf_clock: Cell::default(),
-            #[cfg(not(target_os = "none"))]
-            battery_requests: Default::default(),
+            rf: Default::default(),
             telemetry: Cell::default(),
             configured: Cell::new(false),
             suspended: Cell::new(false),

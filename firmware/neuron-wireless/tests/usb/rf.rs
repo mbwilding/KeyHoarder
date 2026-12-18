@@ -44,7 +44,7 @@ fn gateway(pair: &mut Pair, side: Side, data: &[u8], expected: Option<u8>) {
                     command: expected.unwrap(),
                     more: false,
                     payload: match expected.unwrap() {
-                        51 => &[0],
+                        42 | 51 => &[0],
                         52 => &[1, 0, 0, 0],
                         _ => &[],
                     }
@@ -92,9 +92,12 @@ fn connect(pair: &mut Pair, events: &Events) {
     for side in SIDES {
         assert_eq!(pair.pipe(side).state(), State::Connected);
         gateway(pair, side, &[], Some(2));
-        for _ in 0..if side == Left { 2 } else { 1 } {
+        for index in 0..if side == Left { 2 } else { 1 } {
             gateway(pair, side, &[], Some(51));
             gateway(pair, side, &[], Some(52));
+            if index == 0 {
+                gateway(pair, side, &[], Some(42));
+            }
         }
     }
 }
@@ -283,7 +286,7 @@ fn a_full_pipe_does_not_suppress_the_other_sides_configuration_or_host_status() 
                     gateway(&mut pair, blocked, &[], Some(command));
                 }
                 gateway(&mut pair, blocked, &[], None);
-                for command in [51, 52] {
+                for command in [51, 52, 42] {
                     gateway(&mut pair, other, &[], Some(command));
                 }
                 gateway(&mut pair, other, &[], None);
@@ -414,6 +417,73 @@ fn blocked_focus_reply_starts_refresh_and_keeps_the_original_sample() {
         turn(&mut pair, events, 4_501_000);
         for side in SIDES {
             gateway(&mut pair, side, &[], None);
+        }
+    });
+}
+
+fn saving(pair: &mut Pair, side: Side, mode: u8, more: bool) {
+    let (_, tx) = pair
+        .pipe(side)
+        .gateway([&[], &[]], 64, MAX_RF_SIZE, |bytes| {
+            let (packet, rest) = Packet::from_rf(bytes).unwrap();
+            assert!(rest.is_empty());
+            assert_eq!(
+                packet,
+                Packet {
+                    device: 6,
+                    command: 42,
+                    more,
+                    payload: &[mode]
+                }
+            );
+        })
+        .unwrap();
+    assert_eq!(tx, Transmit::Submitted(()));
+}
+
+#[test]
+fn edits_broadcast_in_order_and_only_the_reconnecting_hand_gets_its_mode() {
+    session(|io, events, poll| {
+        let mut pair = Pair::default();
+        connect(&mut pair, events);
+        for value in [257, 257, 65535] {
+            assert!(
+                super::request(io, poll, &format!("wireless.battery.savingMode {value}\n"))
+                    .is_empty()
+            );
+        }
+        assert!(super::request(io, poll, "wireless.battery.savingMode 1 2\n").is_empty());
+        assert_eq!(
+            super::request(io, poll, "wireless.battery.savingMode\n"),
+            b"255 "
+        );
+        turn(&mut pair, events, 6);
+        for side in SIDES {
+            for mode in [1, 1, 255] {
+                saving(&mut pair, side, mode, false);
+            }
+            gateway(&mut pair, side, &[], None);
+        }
+        for (i, side) in SIDES.into_iter().enumerate() {
+            let mut bytes = [0; MAX_RF_SIZE];
+            let hello = Packet {
+                command: 2,
+                device: rf::side_device(side),
+                more: true,
+                payload: &[],
+            }
+            .write_rf(&mut bytes)
+            .unwrap();
+            gateway(&mut pair, side, hello, None);
+            turn(&mut pair, events, 7 + i as u64);
+            for target in SIDES {
+                gateway(&mut pair, target, &[], Some(51));
+                gateway(&mut pair, target, &[], Some(52));
+                if side == target {
+                    saving(&mut pair, target, 255, true);
+                }
+                gateway(&mut pair, target, &[], None);
+            }
         }
     });
 }

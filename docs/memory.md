@@ -688,3 +688,12 @@ Extracting the [sample filter](connection.md#battery-callbacks-and-focus-reads) 
 | --- | --- |
 | Default | `0c7e908b6ebf690cdfea223dd9f15258d3591e7324d268dcbaa591b8d36a8b6f` |
 | Optional N2 | `a62fa1c9c195d92c5fb1d4afc59ee48f7793cb35a71c1ba4de5d904ff5843a51` |
+
+### Battery saving mode
+
+The [setter correction](connection.md#battery-saving-mode) adds 64 bytes by default and 72 with N2. The RAM margins and page ceilings remain unchanged.
+
+| Build | Application end | Application SHA256 |
+| --- | --- | --- |
+| Default | `0x44B08` | `01cc71adf8be59abacecf8543debd1ed076e331c8225fd4dda975bafc9481c88` |
+| Optional N2 | `0x45400` | `e7cee93db91bd703ca8766d2cd1b5e7ad55179543fbc13d6bff746f9c03d644b` |

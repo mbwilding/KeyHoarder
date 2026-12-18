@@ -142,6 +142,8 @@ pub fn build<'d, D: Driver<'d>>(
 pub(crate) fn apply_settings(focus: &mut Focus, events: &Events, starting: bool) {
     let mut keyboard = events.keyboard.borrow_mut();
     if starting {
+        #[cfg(not(target_os = "none"))]
+        events.rf.mode.set(focus.saving_mode());
         let previous = keyboard.top_layer();
         focus.apply_keyboard(&mut keyboard);
         if keyboard.top_layer() != previous {
@@ -216,10 +218,8 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                     }
                     if let Some(reply) = focus.push_stream(byte) {
                         #[cfg(not(target_os = "none"))]
-                        if let Some(side) = reply.battery_request {
-                            events.battery_requests
-                                [usize::from(side == defy_protocol::Side::Right)]
-                            .set(Some(events.rf_clock.get()));
+                        if let Some(event) = &reply.battery {
+                            events.rf.record(event);
                         }
                         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                         let (mut reply, mut read) = reply.split_read();

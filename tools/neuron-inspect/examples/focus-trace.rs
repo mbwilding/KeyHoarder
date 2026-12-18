@@ -1,3 +1,5 @@
+#[path = "trace/settings.rs"]
+mod settings;
 #[path = "trace/superkeys.rs"]
 mod superkeys;
 #[path = "trace/timeline.rs"]
@@ -194,66 +196,14 @@ fn settings_stack(mut input: impl BufRead, floor: u32) -> io::Result<()> {
     Ok(())
 }
 
-fn settings(trace: Vec<(Marker, usize)>, cases: &[&str], modes: &[&str]) {
-    let mut trace = trace.into_iter().peekable();
-    let mut expected = vec![None; cases.len()];
-    for mode in modes {
-        for _ in 0..2 {
-            assert_eq!(trace.next().unwrap().0, Armed);
-        }
-        for (name, count) in cases.iter().zip(&mut expected) {
-            let (marker, begin) = trace.next().unwrap();
-            assert_eq!(marker, Begin);
-            let mut peaks = [(0, 0); 2];
-            let mut polls = 0;
-            while let Some((Inject, start)) = trace.next_if(|&(marker, _)| marker == Inject) {
-                polls += 1;
-                for marker in [One, Two] {
-                    assert_eq!(trace.next().unwrap().0, marker);
-                }
-                for peak in &mut peaks {
-                    let (marker, index) = trace.next().unwrap();
-                    assert_eq!(marker, Armed);
-                    if index - start > peak.0 {
-                        *peak = (index - start, polls);
-                    }
-                }
-            }
-            assert!(polls > 0);
-            assert_eq!(*count.get_or_insert(polls), polls);
-            let (marker, end) = trace.next().unwrap();
-            assert_eq!(marker, Finish);
-            println!(
-                "{mode}{name} polls={polls} max={} / {} at {} / {} total={}",
-                peaks[0].0,
-                peaks[1].0,
-                peaks[0].1,
-                peaks[1].1,
-                end - begin
-            );
-        }
-    }
-    assert_eq!(trace.next().unwrap().0, Success);
-    assert_eq!(trace.next(), None);
-}
-
 fn main() -> io::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let profile = match args.as_slice() {
         [] => None,
-        [flag] if flag == "--settings" => {
-            settings(
+        [flag] if matches!(flag.as_str(), "--settings" | "--settings-usb") => {
+            settings::analyse(
                 markers(io::stdin().lock(), None, false, None)?,
-                &["idle", "unchanged", "brightness", "remap", "dense"],
-                &[""],
-            );
-            return Ok(());
-        }
-        [flag] if flag == "--settings-usb" => {
-            settings(
-                markers(io::stdin().lock(), None, false, None)?,
-                &["idle", "macro read", "colour read", "colour upload"],
-                &["combined ", "split USB ", "split storage "],
+                flag == "--settings-usb",
             );
             return Ok(());
         }

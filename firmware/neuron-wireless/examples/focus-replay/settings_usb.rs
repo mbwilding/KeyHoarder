@@ -1,7 +1,10 @@
 use super::*;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use defy_core::focus::image::writer::Save;
 use neuron_wireless::FocusReplay;
+
+const TYPING: bool = option_env!("DEFY_SETTINGS_TYPING").is_some();
+const TAPS: usize = 140;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Mode {
@@ -91,7 +94,31 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE], mode: Mode
         traffic: &traffic,
         next_in: 0
     }));
-    let mut sockets = pin!(bridge.run(Completion(&ONE), Completion(&TWO), || 1));
+    let matrices = [1, 2].map(|id| {
+        [0, 0x0f, 0xff].map(|bits| frames::frame(id, defy_protocol::HAS_KEYS, &[bits; 5], 1))
+    });
+    let left = Cell::new(&[2, 1][..]);
+    let right = Cell::new(&[2, 1][..]);
+    let clock = Cell::new(0);
+    let mut sockets = pin!(async {
+        if TYPING {
+            bridge
+                .run(
+                    typing::Half {
+                        ready: &ONE,
+                        frame: &left,
+                    },
+                    typing::Half {
+                        ready: &TWO,
+                        frame: &right,
+                    },
+                    || clock.get(),
+                )
+                .await
+        } else {
+            bridge.run(Completion(&ONE), Completion(&TWO), || 1).await
+        }
+    });
     let mut cx = Context::from_waker(Waker::noop());
     assert!(sockets.as_mut().poll(&mut cx).is_pending());
     let mut usb_turn = || {
@@ -107,10 +134,35 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE], mode: Mode
         usb_turn();
     }
     assert!(traffic.initial_layer.get());
+    if TYPING {
+        static KEYS: [u8; typing::MAP_LEN] = typing::mapping();
+        static MACRO: [u8; 11 + TAPS * 6] = line(b"macros.map", b" 8 100");
+        for command in [
+            &KEYS[..],
+            b"keymap.onlyCustom 1\n",
+            &MACRO,
+            b"macros.trigger 0\n",
+        ] {
+            traffic.input.set(command);
+            traffic.output_len.set(0);
+            for _ in 0..160 {
+                usb_turn();
+                if traffic.output_len.get() == 5 {
+                    break;
+                }
+            }
+            assert_eq!(traffic.output_len.get(), 5);
+        }
+    }
+    let mut turn = 0usize;
     static UPLOAD: [u8; 12 + 1780 * 3 + 1] = line(b"colormap.map", b" 15");
     let cases: [(&[u8], &[u8], usize); 4] = [
         (b"led.brightness 41\n", b"", 0),
-        (b"led.brightness 42\n", b"macros.map\n", 4101),
+        (
+            b"led.brightness 42\n",
+            b"macros.map\n",
+            if TYPING { 4101 + 2 * TAPS } else { 4101 },
+        ),
         (b"led.brightness 43\n", b"colormap.map\n", 3565),
         (b"led.brightness 44\n", &UPLOAD, 5),
     ];
@@ -140,6 +192,18 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE], mode: Mode
         traffic.output_len.set(0);
         begin();
         for _ in 0..512 {
+            if TYPING {
+                let data = turn % 2 == 1;
+                let mask = 1 + (turn / 4) % 2;
+                for (frame, options) in [(&left, &matrices[0]), (&right, &matrices[1])] {
+                    frame.set(if data { &options[mask][..34] } else { &[2, 1] });
+                }
+                if data {
+                    clock.set(clock.get() + 1);
+                    bridge.tick(clock.get(), [true; 2]);
+                }
+                turn += 1;
+            }
             if mode != Mode::Storage {
                 arrivals();
             }
@@ -167,6 +231,31 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE], mode: Mode
         assert_eq!(state.pages[3565], 0);
         assert_eq!(traffic.output_len.get(), length);
         assert!(traffic.input.get().is_empty());
+    }
+    if TYPING {
+        for _ in 0..4 {
+            usb_turn();
+        }
+        assert_eq!(turn, 557);
+        assert_eq!(traffic.tap_edges.get(), turn / 2);
+        assert_eq!(traffic.reports.get(), 4 + turn / 2 + 2 * ((turn + 2) / 4));
+        for now in clock.get() + 1..=2 * TAPS as u32 {
+            bridge.tick(now, [true; 2]);
+            usb_turn();
+        }
+        for (port, frames) in [defy_core::wired::Port::One, defy_core::wired::Port::Two]
+            .into_iter()
+            .zip(&matrices)
+        {
+            bridge
+                .transfer(port, 2 * TAPS as u32, &frames[0][..34])
+                .unwrap();
+        }
+        for _ in 0..4 {
+            usb_turn();
+        }
+        assert_eq!(traffic.tap_edges.get(), 2 * TAPS);
+        assert!(!traffic.keys_down.get());
     }
 }
 

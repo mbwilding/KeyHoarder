@@ -25,11 +25,11 @@ impl Socket for Half<'_> {
     }
 }
 
-const MAP_LEN: usize = b"keymap.custom".len() + 6 * 2 + 74 * 3 + 720 * 2 + 1;
+pub(super) const MAP_LEN: usize = b"keymap.custom".len() + 6 * 2 + 74 * 3 + 720 * 2 + 1;
 const DENSE_TURNS: usize = 170 + 85 + 148 + 74;
 const TAPS: usize = DENSE_TURNS.div_ceil(4);
 
-const fn mapping() -> [u8; MAP_LEN] {
+pub(super) const fn mapping() -> [u8; MAP_LEN] {
     let mut buf = line(b"keymap.custom", b" 0");
     let mut pos = b"keymap.custom".len();
     let mut key = 4;

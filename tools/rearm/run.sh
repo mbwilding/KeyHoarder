@@ -17,12 +17,22 @@ run_case() {
     local trace=(-accel tcg,one-insn-per-tb=on -d in_asm,exec,nochain)
     if (( $1 == 131 || $1 == 195 )); then trace=(-accel tcg -d exec,nochain); fi
     if (( ($1 & 4095) == 259 )); then trace=(-accel tcg -semihosting-config enable=on,target=native); fi
+    local expiry=0
+    if [[ ${TRACE_EXPIRY:-0} == 1 ]] && (( ($1 & 4095) == 259 && ($1 >> 12) >= 44 )); then
+        expiry=1
+        trace=(-accel tcg,one-insn-per-tb=on -d in_asm,exec,nochain -semihosting-config enable=on,target=native)
+    fi
     local guest=(qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
         -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
         -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
         -device loader,addr=0x20001000,data="$1",data-len=4 \
         "${trace[@]}")
-    if [[ ${TRACE_STACK:-0} == 1 ]] && (( $1 == 259 + (3 << 12) )); then
+    if (( expiry )); then
+        timeout 120s "${guest[@]}" -D /dev/stdout 2>"$out/stderr" | "$out/count" --expiry "$(($1 >> 12))" || {
+            cat "$out/stderr" >&2
+            exit 1
+        }
+    elif [[ ${TRACE_STACK:-0} == 1 ]] && (( $1 == 259 + (3 << 12) )); then
         nm -C "$elf" >"$out/symbols"
         timeout 120s "${guest[@]}" -d cpu,nochain -D /dev/stdout 2>"$out/stderr" | \
             "$out/count" --stack "$out/symbols" "$out/vectors.bin"
@@ -33,11 +43,11 @@ run_case() {
         }
     fi
     if (( ($1 & 4095) == 259 )); then
-        if grep -q '^failed ' "$out/stderr" || ! grep -Eq '^(drain|stall|policy) ' "$out/stderr"; then
+        if grep -q '^failed ' "$out/stderr" || ! grep -Eq '^(drain|stall|policy|expiry) ' "$out/stderr"; then
             cat "$out/stderr" >&2
             exit 1
         fi
-        grep -E '^(stack|drain|stall|policy) ' "$out/stderr" >&2
+        grep -E '^(stack|drain|stall|policy|expiry) ' "$out/stderr" >&2
     elif (( $1 == 195 )); then
         grep -q "^Trace .* passed$" "$out/log"
         echo "Stock HID retries, 242 reports in both release orders and partial overwrite passed" >&2
@@ -54,6 +64,9 @@ for features in device rearm-interrupt rearm-recovery rearm-tracked; do
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
     if [[ "$features" == rearm-recovery || "$features" == rearm-tracked ]]; then
+        if [[ "$features" == rearm-tracked ]]; then
+            for case_id in {44..55}; do run_case "$((259 + (case_id << 12)))"; done
+        fi
         for case_id in {13..43}; do run_case "$((259 + (case_id << 12)))"; done
         continue
     fi

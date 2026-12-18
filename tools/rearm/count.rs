@@ -69,8 +69,100 @@ fn stack(symbols: &str, vectors: &[u8]) {
     eprintln!("sampled SP setup={} traffic={}", peaks[0], peaks[1]);
 }
 
+fn release_pc(line: &str, previous: &str, releases: &mut Vec<usize>) {
+    if previous.ends_with(", #0x104]")
+        && previous.contains("str")
+        && line.ends_with(", #0x28]")
+        && (line.contains("str ") || line.contains("str.w "))
+    {
+        let base = |s: &str| {
+            s.split_once('[')
+                .unwrap()
+                .1
+                .split_once(',')
+                .unwrap()
+                .0
+                .to_owned()
+        };
+        assert_eq!(base(previous), base(line));
+        let pc = usize::from_str_radix(line[2..].split_once(':').unwrap().0, 16).unwrap();
+        let clear = usize::from_str_radix(previous[2..].split_once(':').unwrap().0, 16).unwrap();
+        assert!((4..=8).contains(&(pc - clear)));
+        releases.push(pc);
+    }
+}
+
+fn expiry(case: usize) {
+    use std::io::{self, BufRead};
+    let mut input = io::stdin().lock();
+    let mut line = String::new();
+    let mut prior = String::new();
+    let mut releases = Vec::new();
+    let mut inside = false;
+    let mut count = 0usize;
+    let mut handlers = Vec::new();
+    let mut stops = Vec::new();
+    let mut samples = Vec::new();
+    while input.read_line(&mut line).unwrap() != 0 {
+        let row = line.trim_end();
+        if row.starts_with("0x") {
+            release_pc(row, &prior, &mut releases);
+            if !row.contains("movs ") && !row.contains("mov.w ") {
+                prior.clear();
+                prior.push_str(row);
+            }
+        } else if row.starts_with("Trace ") {
+            if row.ends_with(" expiry_begin") {
+                inside = true;
+            } else if inside && row.ends_with(" expiry_end") {
+                assert_eq!(handlers, [1, 2]);
+                assert_eq!(stops.len(), 2);
+                samples.push([stops[0], stops[1]]);
+                stops.clear();
+                handlers.clear();
+                count = 0;
+                inside = false;
+            } else if inside {
+                if row.ends_with(" TWISPI1") && handlers.is_empty() {
+                    handlers.push(1);
+                }
+                if row.ends_with(" SPI2") && handlers.len() == 1 {
+                    handlers.push(2);
+                }
+                if !handlers.is_empty() {
+                    count += 1;
+                    let pc = usize::from_str_radix(row.split('/').nth(1).unwrap(), 16).unwrap();
+                    if releases.contains(&pc) {
+                        stops.push(count);
+                    }
+                }
+            }
+        }
+        line.clear();
+    }
+    assert!(!inside && samples.len() >= 3);
+    let work = &samples[2..];
+    let peak = work.iter().max_by_key(|s| s[1]).unwrap();
+    let total: usize = work.iter().map(|s| s[1]).sum();
+    let scan = work[..work.len() - 1]
+        .iter()
+        .map(|s| s[1])
+        .max()
+        .unwrap_or(0);
+    println!(
+        "expiry case={case} polls={} status={:?} control={:?} scan={scan} peak={peak:?} final={:?} sum={total}",
+        work.len(),
+        samples[0],
+        samples[1],
+        work.last().unwrap()
+    );
+}
+
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if args[1] == "--expiry" {
+        return expiry(args[2].parse().unwrap());
+    }
     if args[1] == "--stack" {
         return stack(
             &fs::read_to_string(&args[2]).unwrap(),
@@ -105,31 +197,12 @@ fn main() {
     let mut swi = false;
     let mut passed = false;
     for line in log.lines() {
-        if let Some(instruction) = line.strip_prefix("0x") {
-            if !stock
-                && previous.ends_with(", #0x104]")
-                && previous.contains("str")
-                && line.ends_with(", #0x28]")
-                && (line.contains("str ") || line.contains("str.w "))
-            {
-                let base = |s: &str| {
-                    s.split_once('[')
-                        .unwrap()
-                        .1
-                        .split_once(',')
-                        .unwrap()
-                        .0
-                        .to_owned()
-                };
-                assert_eq!(base(previous), base(line));
-                let pc = usize::from_str_radix(instruction.split_once(':').unwrap().0, 16).unwrap();
-                let clear =
-                    usize::from_str_radix(previous[2..].split_once(':').unwrap().0, 16).unwrap();
-                assert!((4..=8).contains(&(pc - clear)));
-                releases.push(pc);
-            }
-            if !line.contains("movs ") && !line.contains("mov.w ") {
-                previous = line;
+        if line.starts_with("0x") {
+            if !stock {
+                release_pc(line, previous, &mut releases);
+                if !line.contains("movs ") && !line.contains("mov.w ") {
+                    previous = line;
+                }
             }
             continue;
         }

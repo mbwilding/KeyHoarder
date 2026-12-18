@@ -15,6 +15,7 @@ pub(super) struct Tracker {
     sent: u16,
     queued: u16,
     releases: Deque<(u16, u8), 512>,
+    epoch: u32,
     incomplete: Option<u16>,
     deferred: Option<Snapshot>,
 }
@@ -27,6 +28,7 @@ impl Default for Tracker {
             sent: 0,
             queued: 0,
             releases: Deque::new(),
+            epoch: 0,
             incomplete: None,
             deferred: None,
         }
@@ -40,6 +42,7 @@ impl Tracker {
     }
 
     pub(super) fn discard(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
         self.tail = self.accepted;
         self.queued = self.sent;
         self.releases.clear();
@@ -72,6 +75,7 @@ impl Tracker {
     }
 
     fn accepted(&mut self, bytes: &[u8]) -> Option<Snapshot> {
+        self.epoch = self.epoch.wrapping_add(1);
         if bytes.len() == KEYBOARD_REPORT_BYTES && bytes[0] == KEYBOARD_REPORT_ID {
             self.accepted.copy_from_slice(bytes);
             self.sent = self.sent.wrapping_add(1);
@@ -127,6 +131,57 @@ impl Events {
         }
     }
 
+    pub fn release_log(&self) -> (usize, bool) {
+        let tracker = self.tracked.borrow();
+        (tracker.releases.len(), tracker.incomplete.is_some())
+    }
+
+    pub async fn replay_batched_expiry(&self, budget: usize, separate_commit: bool) -> bool {
+        assert!(budget > 0);
+        let (mut remaining, epoch) = {
+            let tracker = self.tracked.borrow();
+            (tracker.accepted, tracker.epoch)
+        };
+        // Only the first release of each accepted bit can change the host state.
+        let mut keep = heapless::Vec::<(u16, u8), { (KEYBOARD_REPORT_BYTES - 1) * 8 }>::new();
+        let mut cursor = 0usize;
+        let mut commit = !separate_commit;
+        loop {
+            {
+                let mut tracker = self.tracked.borrow_mut();
+                if !self.online()
+                    || self.invalidate_hid.signaled()
+                    || tracker.incomplete.is_some()
+                    || tracker.epoch != epoch
+                {
+                    return false;
+                }
+                let end = tracker.releases.len().min(cursor.saturating_add(budget));
+                for i in cursor..end {
+                    let (seq, bit) = *tracker.releases.get(i).unwrap();
+                    let byte = &mut remaining[usize::from(bit / 8)];
+                    let mask = 1 << (bit % 8);
+                    if *byte & mask != 0 {
+                        *byte &= !mask;
+                        keep.push((seq, bit)).unwrap();
+                    }
+                }
+                cursor = end;
+                if cursor == tracker.releases.len() {
+                    if commit {
+                        tracker.releases.clear();
+                        tracker.releases.extend(keep.iter().copied());
+                        break;
+                    }
+                    commit = true;
+                }
+            }
+            embassy_futures::yield_now().await;
+        }
+        self.replay_tracked_expiry();
+        true
+    }
+
     pub fn replay_tracked_expiry(&self) {
         if !self.online() || self.invalidate_hid.signaled() {
             return;
@@ -135,6 +190,10 @@ impl Events {
             return;
         }
         self.cancel_hid();
+        {
+            let mut tracker = self.tracked.borrow_mut();
+            tracker.epoch = tracker.epoch.wrapping_add(1);
+        }
         let mut keyboard = self.keyboard.borrow_mut();
         let mut live = UP;
         let mut consumer = [0; 9];
@@ -211,6 +270,62 @@ mod tests {
         state.observe(high);
         assert_eq!(recover(&mut state, high).as_slice(), [UP]);
         assert_eq!(state.accepted(&UP), Some(high));
+    }
+
+    #[test]
+    fn batched_expiry_keeps_grouped_releases_and_includes_late_arrivals() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+
+        let events = Events::new();
+        events.set_configured(true);
+        events.invalidate_hid.reset();
+        let first = chord(1, 16, 32);
+        let last = chord(0, 0, 32);
+        {
+            let mut tracker = events.tracked.borrow_mut();
+            tracker.reset();
+            tracker.observe(first);
+            tracker.accepted(&first);
+            tracker.observe(last);
+        }
+        let mut recovery = pin!(events.replay_batched_expiry(1, true));
+        assert!(poll_once(recovery.as_mut()).is_pending());
+        assert!(poll_once(recovery.as_mut()).is_pending());
+        events.output(Output::Keyboard(UP));
+        assert_eq!(poll_once(recovery.as_mut()), Poll::Ready(true));
+        for expected in [last, UP] {
+            let Poll::Ready(report) = poll_once(events.reports.receive()) else {
+                panic!()
+            };
+            assert_eq!(report.bytes(), expected);
+        }
+    }
+
+    #[test]
+    fn abandoned_batch_cannot_replace_a_new_session_or_a_successful_write() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+
+        for reset in [false, true] {
+            let events = Events::new();
+            events.set_configured(true);
+            events.invalidate_hid.reset();
+            let mut recovery = pin!(events.replay_batched_expiry(8, true));
+            assert!(poll_once(recovery.as_mut()).is_pending());
+            if reset {
+                events.set_configured(false);
+                events.set_configured(true);
+                events.invalidate_hid.reset();
+            } else {
+                events.accepted(&UP);
+            }
+            events.output(Output::Keyboard(chord(1, 16, 0)));
+            events.output(Output::Keyboard(UP));
+            assert_eq!(poll_once(recovery.as_mut()), Poll::Ready(false));
+            assert!(!events.invalidate_hid.signaled());
+            assert_eq!(events.release_log(), (2, false));
+        }
     }
 
     #[test]

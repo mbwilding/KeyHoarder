@@ -2,6 +2,9 @@ use super::*;
 use core::fmt::{Arguments, Write};
 use embassy_futures::yield_now;
 use usb::Traffic;
+#[cfg(feature = "rearm-tracked")]
+#[path = "expiry.rs"]
+mod expiry;
 #[path = "policy.rs"]
 mod policy;
 #[path = "stall.rs"]
@@ -116,6 +119,8 @@ async fn profile(case: u32) {
         (248, 1, 40, Gesture),
         (248, 1, 80, Keypad),
     ];
+    #[cfg(feature = "rearm-tracked")]
+    let expiry_case = (case as usize).checked_sub(44);
     let drain_case = DRAINS.get(case as usize).copied();
     let p = unsafe { embassy_nrf::Peripherals::steal() };
     let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
@@ -155,7 +160,9 @@ async fn profile(case: u32) {
         #[cfg(feature = "rearm-recovery")]
         if blocked_since.is_some_and(|start| now().wrapping_sub(start) >= 1000) {
             #[cfg(feature = "rearm-tracked")]
-            events.replay_tracked_expiry();
+            if expiry_case.is_none() {
+                events.replay_tracked_expiry();
+            }
             #[cfg(not(feature = "rearm-tracked"))]
             events.replay_hid_expiry(traffic.keyboard.get(), traffic.pending_keyboard.get());
         }
@@ -189,6 +196,8 @@ async fn profile(case: u32) {
         Some(Gesture) => &MAP,
         Some(Layer) => &LAYER_MAP,
         Some(Keypad) => &HIGH_MAP,
+        #[cfg(feature = "rearm-tracked")]
+        None if expiry_case.is_some() => &expiry::MAP,
         None => &MIXED_MAP,
     };
     for input in [map, b"keymap.onlyCustom 1\n"] {
@@ -201,6 +210,13 @@ async fn profile(case: u32) {
             }
         }
         assert_eq!(traffic.replies.get(), 1);
+    }
+    #[cfg(feature = "rearm-tracked")]
+    if let Some(index) = expiry_case {
+        yield_now().await;
+        expiry::measure(index, &events, &traffic, &mut service, &mut usb);
+        yield_now().await;
+        passed()
     }
     let mut stats = Stats::default();
     let policy_case = (case as usize).checked_sub(DRAINS.len() + 14);

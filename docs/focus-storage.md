@@ -593,3 +593,9 @@ Cuts 1 through 70 kept factory brightness 255. Cuts 71 through 212 selected 42. 
 The same `CUTS=1 SPLIT=1 tools/rearm/journal.sh` command now restarts the mock USB driver, Focus parser and both socket tasks during repair. Both builds passed 1,704 restarts each. Every boundary and scheduling variant runs twice with opposite release orders.
 
 The host requests brightness during startup. CDC remains blocked for 16 turns. During the last eight the guest also blocks HID, presses Ctrl on one half, presses P on the other, then releases both in the chosen order. The guest requires four exact keyboard reports including a neutral final report, one complete CDC response for the selected brightness and the full expected primary image after repair. Each restart creates fresh volatile state. This is a RAM simulation with stock wire frames.
+
+## Power cuts during cold repair
+
+Use `CUTS=repeat SPLIT=1 tools/rearm/journal.sh` and repeat with `N2=1`. The [recovery guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/recovery.rs) interrupts each of the two original saves after publication, after one primary page erase, midway through programming, after writing the header or before retirement. In the first three cases it interrupts each of 71 recovery boundaries. In the other two, primary already matches staging and only the two retirement boundaries remain.
+
+Each build passed 2,604 double interruptions across the three arrival schedules and both final key release orders. Each restart recreates the volatile state and checks the selected 8,192 bytes. Only the retirement effect may switch selection back to primary during repair. A final uninterrupted repair must restore the full primary, send the expected brightness and release both keys. Both single interruption suites still passed 1,704 cases each.

@@ -1,8 +1,12 @@
+#[path = "settings_journal/recovery.rs"]
+mod recovery;
 use super::*;
 use image::{
     journal::{Journal, Progress, Runtime},
     writer::Input,
 };
+pub(crate) use recovery::cuts;
+use recovery::repair;
 
 #[inline(always)]
 fn arrive() {
@@ -110,7 +114,11 @@ pub(crate) enum Arrival {
 
 pub(crate) enum Work {
     Save(u64),
-    Repair { expected: u8, ctrl_first: bool },
+    Repair {
+        expected: u8,
+        ctrl_first: bool,
+        cut: u64,
+    },
 }
 
 #[inline(never)]
@@ -123,14 +131,14 @@ pub(crate) fn wired(
     use core::cell::Cell;
     let (cut, expected_cdc) = match work {
         Work::Save(cut) => (cut, None),
-        Work::Repair { expected, .. } => {
+        Work::Repair { expected, cut, .. } => {
             let reply: &[u8] = match expected {
                 255 => b"255 \r\n.\r\n",
                 42 => b"42 \r\n.\r\n",
                 61 => b"61 \r\n.\r\n",
                 _ => unreachable!(),
             };
-            (0, Some(reply))
+            (cut, Some(reply))
         }
     };
     let storage = crate::storage::Storage::<true>::new(controller, cut);
@@ -382,99 +390,4 @@ fn verify_reply(offset: usize, bytes: &[u8]) {
         };
         assert_eq!(*byte, expected);
     }
-}
-
-#[inline(never)]
-pub(crate) fn cuts(runtime: &mut Runtime, slot: &mut core::mem::MaybeUninit<Journal>) {
-    assert!(option_env!("DEFY_SETTINGS_LATER").is_some());
-    let mut expected = *Journal::factory_in(slot).selected();
-    let mut checked = 0;
-    for arrival in [Arrival::Combined, Arrival::Usb, Arrival::Storage] {
-        for ctrl_first in [false, true] {
-            for cut in 1..=284 {
-                let journal = Journal::factory_in(slot);
-                *runtime = Runtime::default();
-                let (focus, controller) = runtime.open(journal).unwrap();
-                wired(focus, controller, arrival, Work::Save(cut));
-                expected[1896] = match cut {
-                    1..=70 => 255,
-                    71..=212 => 42,
-                    _ => 61,
-                };
-                assert_eq!(journal.recovering(), matches!(cut, 71..142 | 213..284));
-                assert!(journal.selected() == &expected);
-                *runtime = Runtime::default();
-                let (focus, controller) = runtime.open(journal).unwrap();
-                wired(
-                    focus,
-                    controller,
-                    arrival,
-                    Work::Repair {
-                        expected: expected[1896],
-                        ctrl_first,
-                    },
-                );
-                assert!(!journal.recovering());
-                assert!(journal.selected() == &expected);
-                checked += 1;
-            }
-        }
-    }
-    crate::memory::print(format_args!("wired recovered {checked} interrupted saves"));
-}
-
-#[inline(never)]
-fn repair(
-    storage: &crate::storage::Storage<'_, true>,
-    traffic: &Traffic,
-    ctrl_first: bool,
-    mut turn: impl FnMut(u32, Option<[bool; 2]>),
-) {
-    traffic.input.set(b"led.brightness\n");
-    let mut baseline = 0;
-    let mut observed = 0;
-    let chords = [
-        [true, false],
-        [true, true],
-        [!ctrl_first, ctrl_first],
-        [false, false],
-    ];
-    for now in 0..512 {
-        storage.clock.set(now);
-        if now == 8 {
-            assert!(traffic.initial_layer.get());
-            baseline = traffic.keyboard_reports.get();
-            assert!(!traffic.keys_down.get());
-        }
-        traffic.pause.set(now < 16);
-        traffic.blocked.set((8..16).contains(&now));
-        let chord =
-            ((9..=15).contains(&now) && now % 2 == 1).then(|| chords[(now as usize - 9) / 2]);
-        turn(now, chord);
-        if now < 16 {
-            assert_eq!(traffic.output_len.get(), 0);
-        }
-        if now >= 8 && traffic.keyboard_reports.get() != baseline + observed {
-            let [ctrl, p] = chords[observed];
-            let mut keys = [0u8; 30];
-            keys[0] = 1;
-            keys[1] = u8::from(ctrl);
-            keys[4] = if p { 8 } else { 0 };
-            assert_eq!(traffic.keyboard.get(), keys);
-            observed += 1;
-            assert_eq!(traffic.keyboard_reports.get(), baseline + observed);
-        }
-        if now >= 32 && storage.idle.get() {
-            break;
-        }
-    }
-    assert!(storage.idle.get());
-    assert_eq!(observed, 4);
-    assert!(traffic.blocked_polls.get() > 0);
-    assert!(!traffic.keys_down.get());
-    assert_eq!(
-        traffic.output_len.get(),
-        traffic.expected_cdc.unwrap().len()
-    );
-    assert_eq!(traffic.replies.get(), 1);
 }

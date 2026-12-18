@@ -8,7 +8,7 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 The active work is [settings persistence](docs/focus-storage.md). The [blocked CDC replay](docs/focus-storage.md#queued-edit-after-blocked-cdc) passed on both ARM builds, including 4,119 reply bytes, keyboard report ordering and 48 USB disruptions. Device settings are still volatile. The proposed journal has no assigned flash space. [Connection replay](docs/connection.md) models both RF pipes, BLE metadata and wired takeover. Keep actual radios disabled.
 
-[Fixed settings](docs/focus-timing.md#fixed-setting-lookups) passed 662 standard and 379 tracking tests, private checks, both builds, Clippy and 178 ARM cases. [Live repair](docs/focus-storage.md#usb-and-spi-during-cold-repair) passed 1,704 simulated restarts per build, both Ctrl and P release orders, RF replay and ARM Clippy. Next cut power again mid repair and check the next restart.
+[Fixed settings](docs/focus-timing.md#fixed-setting-lookups) passed 662 standard and 379 tracking tests, private checks, both builds, Clippy and 178 ARM cases. [Live repair](docs/focus-storage.md#usb-and-spi-during-cold-repair) passed 1,704 simulated restarts per build, both Ctrl and P release orders, RF replay and ARM Clippy. [Repeat cuts](docs/focus-storage.md#power-cuts-during-cold-repair) passed 2,604 cases per build and Clippy. Next extend the offline export replay to check second interruptions during repair.
 
 Update this section in place with the latest results and next task. Put detailed measurements in the topic documents and completed milestones in the plan. [Earlier handovers](docs/handover-history.md) retain prior findings and superseded tasks.
 

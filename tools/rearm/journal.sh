@@ -25,9 +25,9 @@ if [[ ${SPLIT:-0} == 1 ]]; then
     trace_mode=--settings-split
     runs=3
 fi
-unset DEFY_SETTINGS_LATER DEFY_SETTINGS_CUTS
+unset DEFY_SETTINGS_LATER DEFY_SETTINGS_CUTS DEFY_SETTINGS_REPEAT
 trace_args=("$trace_mode")
-if [[ ${LATER:-0} == 1 || ${CUTS:-0} == 1 ]]; then
+if [[ ${LATER:-0} == 1 || ${CUTS:-0} != 0 ]]; then
     export DEFY_SETTINGS_LATER=1
     trace_args+=(--later)
 fi
@@ -55,12 +55,17 @@ done
 cmp "$out/open.keys" "$out/blocked.keys"
 
 unset DEFY_SETTINGS_AUDIT
-if [[ ${CUTS:-0} == 1 ]]; then
+if [[ ${CUTS:-0} != 0 ]]; then
     export DEFY_SETTINGS_CUTS=1
+    case "$CUTS" in
+        1) expected=1704 ;;
+        repeat) expected=2604; export DEFY_SETTINGS_REPEAT=1 ;;
+        *) exit 2 ;;
+    esac
     build_guest
     timeout 120s "${guest[@]}" 2>"$out/cuts.log"
-    grep -x 'wired recovered 1704 interrupted saves' "$out/cuts.log"
-    unset DEFY_SETTINGS_CUTS
+    grep -x "wired recovered $expected interrupted saves" "$out/cuts.log"
+    unset DEFY_SETTINGS_CUTS DEFY_SETTINGS_REPEAT
 fi
 
 if [[ ${TRACE:-0} == 1 || ${TRACE_STACK:-0} == 1 ]]; then

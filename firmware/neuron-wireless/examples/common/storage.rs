@@ -37,8 +37,12 @@ impl<'a, const MARKERS: bool> Storage<'a, MARKERS> {
         deferred
     }
 
+    pub(crate) fn expects_cut(&self) -> bool {
+        self.cut != 0
+    }
+
     pub(crate) fn interrupted(&self) -> bool {
-        self.cut != 0 && self.boundary.get() == self.cut
+        self.expects_cut() && self.boundary.get() == self.cut
     }
 
     fn transaction(&self, save: &mut Controller<'_>, input: &mut Input<'_>, now: u32) -> Progress {

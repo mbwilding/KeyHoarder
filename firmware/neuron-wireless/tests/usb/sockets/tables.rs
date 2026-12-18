@@ -199,6 +199,21 @@ fn dense_layout(io: &crate::Io, poll: &mut dyn FnMut()) {
     request(io, poll, "keymap.onlyCustom 1\n");
 }
 
+fn transfer_colours(io: &crate::Io, write: &str, response: &[u8], mut type_packet: impl FnMut()) {
+    for chunk in write.as_bytes().chunks(64) {
+        io.send(1, chunk);
+        type_packet();
+    }
+    assert_eq!(io.recv(0x82).unwrap(), END);
+    io.limit_in(0x82, 1);
+    io.send(1, b"colormap.map\n");
+    for chunk in response.chunks(64) {
+        type_packet();
+        assert_eq!(io.recv(0x82).unwrap(), chunk);
+    }
+    assert_eq!(io.recv(0x82), None);
+}
+
 #[test]
 fn dense_typing_and_macro_taps_survive_large_table_transfers() {
     staggered_session(|io, events, _, halves, poll| {
@@ -214,7 +229,7 @@ fn dense_typing_and_macro_taps_survive_large_table_transfers() {
 
         let mut down = false;
         let mut now = 0;
-        let mut type_packet = |poll: &mut dyn FnMut()| {
+        transfer_colours(io, &write, &response, || {
             now += 1;
             events.tick(now);
             let rows: &[u8] = if down { UP } else { &[255; 5] };
@@ -224,19 +239,7 @@ fn dense_typing_and_macro_taps_survive_large_table_transfers() {
             down = !down;
             dense_report(io, down, down, down);
             assert_eq!(io.recv(0x83), None);
-        };
-        for chunk in write.as_bytes().chunks(64) {
-            io.send(1, chunk);
-            type_packet(poll);
-        }
-        assert_eq!(io.recv(0x82).unwrap(), END);
-        io.limit_in(0x82, 1);
-        io.send(1, b"colormap.map\n");
-        for chunk in response.chunks(64) {
-            type_packet(poll);
-            assert_eq!(io.recv(0x82).unwrap(), chunk);
-        }
-        assert_eq!(io.recv(0x82), None);
+        });
 
         events.tick(now + 1);
         staggered_keys(halves, poll, &[&[255; 5]], &[&[255; 5]], 0);
@@ -364,5 +367,49 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
         dense_report(io, false, false, false);
         assert_eq!(io.recv(0x83), None);
         assert_eq!(io.recv(0x82), None);
+    });
+}
+
+#[test]
+fn superkey_holds_and_cross_hand_combos_survive_colour_map_transfers() {
+    staggered_session(|io, events, _, halves, poll| {
+        request(io, poll, "superkeys.map 100 101 1 1 1 0\n");
+        request(io, poll, "superkeys.holdstart 0\n");
+        let keys = format!("53980 {}", "4 ".repeat(799));
+        request(io, poll, &format!("keymap.custom {keys}\n"));
+        request(io, poll, "keymap.onlyCustom 1\n");
+        request(io, poll, "combos.idleTime 0\n");
+        let combos = format!("1 1 15 255 255 255 255 0 1 102 {}", "0 ".repeat(279));
+        request(io, poll, &format!("combos.map {combos}\n"));
+
+        let mut now = 0;
+        let values = table("colormap.map");
+        let write = format!("colormap.map {values}\n");
+        let response = [values.as_bytes(), END].concat();
+        transfer_colours(io, &write, &response, || {
+            let phase = now % 4;
+            let late = (now / 4 % 2) as usize;
+            now += 1;
+            events.tick(now);
+            let left = [[1, 3, 1, 0][phase as usize], 0, 0, 0, 0];
+            let right = [u8::from(phase == 1), 0, 0, 0, 0];
+            staggered_keys(halves, poll, &[&right], &[&left], late);
+            let mut report = [0; 30];
+            report[0] = 1;
+            let hold = 1 << (101 % 8);
+            let combo = 1 << (102 % 8);
+            let expected: &[u8] = match phase {
+                0 => &[],
+                1 => &[hold, hold | combo],
+                2 => &[hold],
+                _ => &[0],
+            };
+            for &bits in expected {
+                report[2 + 101 / 8] = bits;
+                assert_eq!(io.recv(0x83).unwrap(), report);
+            }
+            assert_eq!(io.recv(0x83), None);
+        });
+        assert_eq!(now, 168);
     });
 }

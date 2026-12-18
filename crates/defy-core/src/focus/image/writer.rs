@@ -7,6 +7,17 @@ const TIMEOUT_MS: u32 = 500;
 const RETRY_MS: u32 = 50;
 const ATTEMPTS: u8 = 3;
 
+fn equal_blocks(a: &[u8], b: &[u8]) -> bool {
+    let (left, left_tail) = a.as_chunks::<16>();
+    let (right, right_tail) = b.as_chunks::<16>();
+    left_tail == right_tail
+        && left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(x, y)| u128::from_ne_bytes(*x) == u128::from_ne_bytes(*y))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Image(Error),
@@ -240,12 +251,12 @@ impl Transfer {
     fn check(&mut self, now: u32, pages: &[u8; SIZE], check: Check, offset: usize) {
         let end = offset + CHUNK;
         let matches = match check {
-            Check::Erased => pages[offset..end] == [0xff; CHUNK],
+            Check::Erased => equal_blocks(&pages[offset..end], &[0xff; CHUNK]),
             Check::Body if offset == 0 => {
                 pages[..HEADER] == [0xff; HEADER]
-                    && pages[HEADER..end] == self.snapshot[HEADER..end]
+                    && equal_blocks(&pages[HEADER..end], &self.snapshot[HEADER..end])
             }
-            _ => pages[offset..end] == self.snapshot[offset..end],
+            _ => equal_blocks(&pages[offset..end], &self.snapshot[offset..end]),
         };
         if !matches {
             match check {

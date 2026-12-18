@@ -389,3 +389,31 @@ fn interrupted_erase_can_silently_change_the_macro_table() {
         assert!(Writer::open(&pages).is_err());
     }
 }
+
+#[test]
+fn verification_detects_a_changed_byte_at_every_offset_in_each_phase() {
+    let mut rig = Rig::new();
+    let transfer = &mut rig.writer.save.transfer;
+    for check in [Check::Unchanged, Check::Erased, Check::Body, Check::Final] {
+        rig.pages = transfer.snapshot;
+        match check {
+            Check::Erased => rig.pages.fill(255),
+            Check::Body => rig.pages[..HEADER].fill(255),
+            _ => {}
+        }
+        for index in 0..SIZE {
+            let offset = index / CHUNK * CHUNK;
+            transfer.phase = Phase::Check(check, offset);
+            rig.pages[index] ^= 1 << (index % 8);
+            transfer.check(rig.now, &rig.pages, check, offset);
+            assert!(
+                match check {
+                    Check::Unchanged => matches!(transfer.phase, Phase::Erase),
+                    _ => matches!(transfer.phase, Phase::Retry(_)),
+                },
+                "byte {index}"
+            );
+            rig.pages[index] ^= 1 << (index % 8);
+        }
+    }
+}

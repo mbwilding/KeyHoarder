@@ -4,6 +4,7 @@ use neuron_wireless::HidResume;
 const RESUME_CASES: usize = 208 - 154;
 const EARLY_CASES: usize = 232 - 154;
 const CANCEL_CASES: usize = 256 - 154;
+const SERVICE_CASES: usize = 268 - 154;
 
 pub(super) fn mixed(case: usize) -> bool {
     (EARLY_CASES..CANCEL_CASES).contains(&case) && (case - EARLY_CASES) % 6 >= 4
@@ -59,6 +60,12 @@ pub(super) fn measure(
     expected: &[[u8; 2]],
 ) {
     use Scenario::*;
+    let service_commit = case >= SERVICE_CASES;
+    let case = if service_commit {
+        CANCEL_CASES + 4 + (case - SERVICE_CASES)
+    } else {
+        case
+    };
     let cancel = case.checked_sub(CANCEL_CASES);
     let restart = cancel.is_some_and(|v| (4..10).contains(&v));
     let drain = cancel.is_some() && !restart;
@@ -169,6 +176,12 @@ pub(super) fn measure(
                     .as_mut()
                     .poll(&mut Context::from_waker(Waker::noop()))
             };
+            if service_commit && result == Poll::Ready(true) {
+                service();
+                for base in BASE {
+                    assert_eq!(get(base + RELEASE), 1);
+                }
+            }
             usb();
             service();
             expiry_end();

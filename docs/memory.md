@@ -218,6 +218,34 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 | Application byte SHA256 | `c947afa87ecdfb7e613e514444a54af31e50804e8aa10470380735340c49ac03` |
 | Simulated combined byte SHA256 | `1921cd48c5c54386d8977e05a3699ae6397a62b47e0d3b8695b598c170fa4b24` |
 
+## HID drain stack measurements
+
+Run `TRACE_STACK=1 bash tools/rearm/run.sh` for the [drain cases](spis-comparison.md#draining-hid-during-active-typing) at `601f1de`. The QEMU guest uses static Embassy task storage for the bridge, events and transport. The harness fills 128 KiB below the simulated stack top up to the current MSP with a marker before each measured phase. The exercise uses the larger AN386 RAM layout. This measurement window is separate from Neuron RAM allocation.
+
+| Guest phase | Deepest modified word across six cases | Deepest sampled SP in the 240 report case at 2 ms |
+| --- | ---: | ---: |
+| Task setup, connection and keymap upload | 7,128 bytes | 7,128 bytes |
+| Blocked writes, drain, Lens and Focus | 3,708 bytes | 3,736 bytes |
+
+Both runs matched. The [trace reader](../tools/rearm/count.rs) compares R13 at translated block boundaries with the guest vector's initial stack pointer, between the paint and peak functions. Untouched stack space can escape the fill check. Register samples can miss changes within a block. The sample includes the harness and simulated SPIS exceptions. USB hardware interrupts and radio activity are absent.
+
+**The release binary has different stack frames.** The largest compiler reported frame is the Embassy main task poll, 7,832 bytes by default and 7,848 with N2 reboot. The default binary calls `Events::scan_rows` at `0x305C8`, `0x308E6` and `0x314F6`. That function can call `Events::release` at `0x40A1A` during overflow. Their 536 and 1,264 byte frames bring that partial chain to 9,632 bytes before other calls or interrupts. This is neither a measured peak nor an upper bound. The default image leaves 47,340 bytes above static RAM. Actual maximum stack usage remains unverified.
+
+For an optional offline frame audit with LLVM tools on PATH, repeat with `features=device,n2-reboot` for the second build. The unstable metadata flag is confined to the application crate in the audit build. The load bytes matched both [candidate hashes](#focus-candidate).
+
+```sh
+export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=target/stack-sizes
+features=device
+elf=$CARGO_TARGET_DIR/thumbv7em-none-eabihf/release/neuron-wireless
+args=(--locked --release --target thumbv7em-none-eabihf -p neuron-wireless --features "$features" --bin neuron-wireless)
+cargo build "${args[@]}"
+objcopy -I elf32-little -O binary "$elf" "$CARGO_TARGET_DIR/release.bin"
+RUSTC_BOOTSTRAP=neuron_wireless cargo rustc "${args[@]}" -- -Zemit-stack-sizes
+objcopy -I elf32-little -O binary "$elf" "$CARGO_TARGET_DIR/frames.bin"
+cmp "$CARGO_TARGET_DIR/release.bin" "$CARGO_TARGET_DIR/frames.bin"
+llvm-readelf --stack-sizes "$elf" | llvm-cxxfilt | sort -rn
+```
+
 ## Focus candidate
 
 At `e962d66` the complete HID record queue adds 760 load bytes and 6,976 static RAM bytes to the default build relative to `6f6148f`. The default still uses 23 application pages. The optional N2 build now uses 24. The remaining RAM includes the stack and has no measured high water mark.

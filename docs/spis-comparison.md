@@ -1,5 +1,26 @@
 # SPI rearming on stock and Embassy
 
+## Draining HID during active typing
+
+At `601f1de` the [drain replay](../firmware/neuron-wireless/examples/rearm/profile.rs) delivered all 2,760 keyboard reports and 48 Layer Lens reports across six cases. **Layer Lens can starve while the keyboard queue stays nonempty.** Even with no initial backlog, one new keyboard report per USB opportunity held the first Lens notification until typing stopped. This measures raw HID delivery. It does not measure the time until the halves display new colours.
+
+| Initial reports | New key interval (ms) | Keyboard caught up (ms) | New key mean (ms) | New key p95 (ms) | New key max (ms) | Lens max (ms) | Focus reads |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 2 | 0 | 0 | 0 | 0 | 1 | 12 |
+| 120 | 2 | 239 | 22.7 | 104 | 120 | 241 | 12 |
+| 240 | 4 | 319 | 30.4 | 192 | 240 | 321 | 23 |
+| 240 | 2 | 479 | 90.4 | 224 | 240 | 481 | 12 |
+| 240 | 1 | 559 | 240 | 240 | 240 | 560 | 6 |
+| 0 | 1 | 0 | 0 | 0 | 0 | 320 | 6 |
+
+Each guest blocks HID while alternating Escape and Backspace edges on the two sockets, one per simulated millisecond. The initial count includes the pending write. The mock host then accepts one HID write per millisecond starting at turn zero. A further 320 edges alternate sockets at the stated interval. A second left key mapped to `54114` adds four Lens presses and releases. The replay checks every keyboard bitmap and Lens packet, including final releases. Each socket uses the ARM SPIS handlers with preflight, request, grant poll, DATA and confirmation. The bridge also services housekeeping.
+
+Times are simulated USB poll intervals. A zero means the mock accepted a report in the same turn as the SPI packet. Initial reports each waited the length of the stall. The table counts only newly arriving keys for latency and uses nearest rank for p95. Catch up is the first turn when all keys submitted so far have reached HID. At the highest rate with a backlog this happens after input stops. The [sender](../firmware/neuron-wireless/src/lib.rs) polls queued reports before Lens on every write. Compare bounded Lens service against this baseline before changing that order.
+
+All 71 `colormap.map` reads finished. The longest took 57 turns including the request. The replay checks input consumption, 56 CDC writes and 3,565 output bytes per read. It leaves payload verification to the host tests. The USB and socket futures are polled manually inside an Embassy thread task. This simulation does not include physical USB polling jitter or real DMA time.
+
+Run `TRACE_STACK=1 bash tools/rearm/run.sh` in the cached shell. The [stack measurements](memory.md#hid-drain-stack-measurements) use a separate QEMU guest for each case. The trace option also streams register samples for the 240 report case at 2 ms. Two runs matched. The 39 instruction cases still reached the second release at 427 for paired READY polls and 401 for paired DATA on the thread executor. The shorter burst reached the first and last keyboard writes at 30,213 and 74,449 guest instructions.
+
 ## HID queue and pending writes
 
 Run `bash tools/rearm/run.sh` offline. The [stock guest](../firmware/neuron-wireless/examples/rearm/stock_hid.rs) at `95456f8` runs code from the pinned 2.6.0 HEX. The [host test](../firmware/neuron-wireless/tests/usb/typing.rs) feeds equivalent key changes through the Rust bridge and Embassy USB. P is pending when Ctrl joins it on the other half. Escape taps alternate under both held keys, then either Ctrl or P releases first. Each accepted report is checked byte for byte.

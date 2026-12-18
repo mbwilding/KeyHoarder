@@ -1,5 +1,10 @@
 #![forbid(unsafe_code)]
 
+#[path = "recovery/history.rs"]
+mod history;
+#[path = "recovery/identity.rs"]
+mod identity;
+
 use neuron_inspect::{Result, build_image};
 use serde_json::Value;
 use std::{
@@ -9,7 +14,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const USAGE: &str = "cargo check-recovery <release.hex> <radio.hex> <export.json> <private-copy.json> [--watch <seconds>]";
+const USAGE: &str = "cargo check-recovery --identify
+cargo check-recovery --history <export.json> < journal.jsonl
+cargo check-recovery <release.hex> <radio.hex> <export.json> <private-copy.json> [--watch <seconds>]";
 const DEVICE: &[u8] = include_bytes!("../../../fixtures/defy-usb/descriptors.bin");
 const HID: &[u8] = include_bytes!("../../../fixtures/defy-usb/report_descriptor.bin");
 
@@ -121,10 +128,7 @@ fn application(dir: &Path) -> Result<String> {
             continue;
         }
         match attribute(&iface, "bInterfaceNumber")?.as_str() {
-            "00" => {
-                cdc = fs::read_dir(iface.join("tty"))?
-                    .any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with("ttyACM")))
-            }
+            "00" => cdc = identity::acm(&iface)?,
             "02" => {
                 for node in fs::read_dir(iface)? {
                     let report = node?.path().join("report_descriptor");
@@ -146,6 +150,7 @@ fn watch(root: &Path, port: &Path, serial: &str, mut poll: impl FnMut() -> bool)
     let started = Instant::now();
     let mut last = Mode::Application;
     let mut saw_boot = false;
+    let mut waiting_for_acm = false;
     while poll() {
         let mode = match detect(root) {
             Err(e)
@@ -162,7 +167,24 @@ fn watch(root: &Path, port: &Path, serial: &str, mut poll: impl FnMut() -> bool)
         if mode == last {
             continue;
         }
-        if mode == Mode::Application {
+        if mode == Mode::Bootloader {
+            let bound = identity::bound(port)?;
+            if !waiting_for_acm || bound {
+                identity::describe(port, mode)?;
+            }
+            if !bound {
+                waiting_for_acm = true;
+                continue;
+            }
+            if port.join("serial").try_exists()? {
+                if !attribute(port, "serial")?.eq_ignore_ascii_case(serial) {
+                    return Err("cannot correlate different USB serials across modes".into());
+                }
+                println!("Bootloader serial matches the application.");
+            } else {
+                println!("No bootloader serial available. Port correlation only.");
+            }
+        } else if mode == Mode::Application {
             let Ok(current) = application(port) else {
                 continue;
             };
@@ -172,9 +194,12 @@ fn watch(root: &Path, port: &Path, serial: &str, mut poll: impl FnMut() -> bool)
         }
         println!("{} ms: {mode:?}", started.elapsed().as_millis());
         last = mode;
+        waiting_for_acm = false;
         saw_boot |= mode == Mode::Bootloader;
         if saw_boot && mode == Mode::Application {
-            println!("Observed USB mode cycle only. No proof of flash or settings restoration.");
+            println!(
+                "Observed a same-port USB cycle only. No proof of bootloader build, flash or settings restoration."
+            );
             return Ok(());
         }
     }
@@ -186,6 +211,19 @@ fn main() -> Result<()> {
     if args.len() == 1 && args[0] == "--help" {
         println!("{USAGE}");
         return Ok(());
+    }
+    let root = Path::new("/sys/bus/usb/devices");
+    if args.len() == 1 && args[0] == "--identify" {
+        return identity::identify(root);
+    }
+    if args.len() == 2 && args[0] == "--history" {
+        let json: Value =
+            serde_json::from_slice(&fs::read(&args[1])?).map_err(|_| "invalid backup JSON")?;
+        let id = json["neuronID"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("missing backup identity")?;
+        return history::audit(std::io::stdin().lock(), id);
     }
     let [release, rf, original, copy, tail @ ..] = args.as_slice() else {
         return Err(USAGE.into());
@@ -203,7 +241,6 @@ fn main() -> Result<()> {
         None,
     )?;
     let data = copies(original.as_ref(), copy.as_ref())?;
-    let root = Path::new("/sys/bus/usb/devices");
     let Some((port, Mode::Application)) = detect(root)? else {
         return Err("expected one running Defy Wireless application on Linux".into());
     };
@@ -257,29 +294,63 @@ mod tests {
         fs::create_dir_all(cdc.join("tty/ttyACM1"))?;
         fs::create_dir_all(hid.join("hid"))?;
         fs::write(cdc.join("bInterfaceNumber"), "00")?;
+        fs::write(cdc.join("bInterfaceClass"), "02")?;
+        fs::write(cdc.join("bInterfaceSubClass"), "02")?;
         fs::write(hid.join("bInterfaceNumber"), "02")?;
         fs::write(hid.join("hid/report_descriptor"), HID)?;
         fs::write(port.join("idVendor"), "35ef")?;
         fs::write(port.join("serial"), "synthetic")?;
         fs::write(port.join("descriptors"), DEVICE)?;
-        let replay = |sequence: &[&str]| {
+        let mut boot = DEVICE.to_vec();
+        boot[10] = 0x13;
+        let replay = |sequence: &[(&str, &[u8], &str)]| {
             let mut steps = sequence.iter();
             watch(&root, &port, "synthetic", || {
-                let Some(pid) = steps.next() else {
+                let Some((pid, descriptors, serial)) = steps.next() else {
                     return false;
                 };
                 fs::write(port.join("idProduct"), pid).unwrap();
+                fs::write(port.join("serial"), serial).unwrap();
+                fs::write(port.join("descriptors"), descriptors).unwrap();
                 true
             })
         };
-        assert!(replay(&["0012", "0000", "0012"]).is_err());
-        assert!(replay(&["0013"]).is_err());
-        replay(&["0000", "0013", "0000", "0012"])?;
-        fs::write(port.join("serial"), "different")?;
-        assert!(replay(&["0013", "0012"]).is_err());
-        fs::write(port.join("serial"), "synthetic")?;
-        fs::write(port.join("descriptors"), [0])?;
-        assert!(replay(&["0013", "0012"]).is_err());
+        let app = ("0012", DEVICE, "synthetic");
+        let absent = ("0000", DEVICE, "synthetic");
+        let loader = ("0013", boot.as_slice(), "synthetic");
+        assert!(replay(&[app, absent, app]).is_err());
+        assert!(replay(&[loader]).is_err());
+        identity::identify(&root)?;
+        replay(&[absent, loader, absent, app])?;
+        identity::identify(&root)?;
+        assert!(replay(&[("0013", DEVICE, "synthetic"), app]).is_err());
+        assert!(replay(&[("0013", &boot, "different"), app]).is_err());
+        assert!(replay(&[loader, ("0012", DEVICE, "different")]).is_err());
+        assert!(replay(&[loader, ("0012", &[0], "synthetic")]).is_err());
+        fs::write(cdc.join("bInterfaceSubClass"), "01")?;
+        assert!(replay(&[loader]).is_err());
+        assert!(identity::identify(&root).is_err());
+        let mut steps = 0;
+        watch(&root, &port, "synthetic", || {
+            steps += 1;
+            match steps {
+                1 => fs::remove_file(port.join("serial")).unwrap(),
+                2 => fs::write(cdc.join("bInterfaceSubClass"), "02").unwrap(),
+                3 => {
+                    fs::write(port.join("idProduct"), "0012").unwrap();
+                    fs::write(port.join("serial"), "synthetic").unwrap();
+                    fs::write(port.join("descriptors"), DEVICE).unwrap();
+                }
+                _ => return false,
+            }
+            true
+        })?;
+        let other = root.join("1-3");
+        fs::create_dir(&other)?;
+        fs::write(other.join("idVendor"), "35ef")?;
+        fs::write(other.join("idProduct"), "0013")?;
+        assert!(identity::identify(&root).is_err());
+        fs::remove_dir_all(other)?;
         fs::rename(&port, root.join("1-3"))?;
         let mut polls = std::iter::once(());
         let err = watch(&root, &port, "synthetic", || polls.next().is_some()).unwrap_err();

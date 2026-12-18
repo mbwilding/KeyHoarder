@@ -101,6 +101,41 @@ mod integration {
     }
 
     #[test]
+    fn storage_and_inactive_updater() {
+        let mut client = start(1);
+        assert_eq!(client.settings_crc().unwrap(), "7418/0");
+        assert_eq!(client.eeprom_free().unwrap(), "-6856");
+        assert!(client.eeprom_contents_get().unwrap().is_empty());
+        client.eeprom_contents_set("12 34 56").unwrap();
+        assert!(client.eeprom_contents_get().unwrap().is_empty());
+        assert!(!client.settings_valid().unwrap());
+        for side in [Side::Right, Side::Left] {
+            assert!(!client.upgrade_keyscanner_is_connected(side).unwrap());
+            assert!(matches!(
+                client.upgrade_keyscanner_is_bootloader(side),
+                Err(FocusError::EmptyResponseError)
+            ));
+            assert!(matches!(
+                client.upgrade_keyscanner_begin(side),
+                Err(FocusError::SideDisconnectedError { .. })
+            ));
+        }
+        assert!(!client.upgrade_is_ready().unwrap());
+        assert!(matches!(
+            client.upgrade_keyscanner_is_ready(),
+            Err(FocusError::DeviceNotReadyError)
+        ));
+        assert!(client.upgrade_keyscanner_get_info().unwrap().is_empty());
+        assert_eq!(client.upgrade_keyscanner_finish().unwrap(), "false");
+        assert!(matches!(
+            client.wireless_rf_sync_pairing(),
+            Err(FocusError::EmptyResponseError)
+        ));
+        client.upgrade_end().unwrap();
+        assert_eq!(client.serial.calls.last().unwrap(), "upgrade.start");
+    }
+
+    #[test]
     fn defaults() {
         for mtu in [1, 64, 1024] {
             let mut f = start(mtu);

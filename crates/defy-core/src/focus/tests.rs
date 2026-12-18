@@ -114,12 +114,7 @@ fn help_tracks_stock_commands_and_excludes_unimplemented_operations() {
         let omitted = (name.starts_with("upgrade.") && name != "upgrade.keyscanner.isConnected")
             || matches!(
                 name,
-                "settings.crc"
-                    | "eeprom.contents"
-                    | "eeprom.free"
-                    | "hardware.side_power"
-                    | "hardware.keyscanInterval"
-                    | "wireless.rf.syncPairing"
+                "hardware.side_power" | "hardware.keyscanInterval" | "wireless.rf.syncPairing"
             );
         assert_eq!(help.lines().any(|line| line == name), !omitted, "{name}");
         count += 1;

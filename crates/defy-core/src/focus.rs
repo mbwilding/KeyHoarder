@@ -1,4 +1,5 @@
 mod settings;
+mod storage;
 mod upgrade;
 
 use crate::{keyboard::Keyboard, layout::default_code};
@@ -341,7 +342,7 @@ impl Focus {
             | "layer.state" => true,
             "hardware.chip_id" => has_id,
             "hardware.chip_info" => has_id && has_info,
-            _ => Settings::handles(name),
+            _ => storage::handles(name) || Settings::handles(name),
         }
     }
 
@@ -469,7 +470,7 @@ impl Focus {
             }
             ("macros.trigger", &[id]) if id < 128 => self.trigger = Some(id as u8),
             _ => {
-                if !self.settings.command(name, args, out) {
+                if !storage::command(name, args, out) && !self.settings.command(name, args, out) {
                     return false;
                 }
                 if !args.is_empty() {

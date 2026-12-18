@@ -1,3 +1,6 @@
+mod key;
+pub use key::{ConsumerKey, Key};
+
 const KEYBOARD: u8 = 1;
 const MOUSE: u8 = 2;
 const SYSTEM: u8 = 4;

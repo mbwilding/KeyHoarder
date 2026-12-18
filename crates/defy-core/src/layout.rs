@@ -1,3 +1,5 @@
+use crate::hid::{ConsumerKey, Key as KeyCode, Key::*};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Layer {
     #[default]
@@ -9,31 +11,34 @@ pub enum Layer {
 pub enum Action {
     #[default]
     None,
-    Key(u8),
-    Consumer(u16),
+    Key(KeyCode),
+    Consumer(ConsumerKey),
     NextEffect,
     Qwerty,
 }
 
-use Action::{Consumer, Key as K, NextEffect, None as X, Qwerty};
+use Action::{Consumer, Key, NextEffect, None as No, Qwerty};
+
+const VOL_UP: Action = Consumer(ConsumerKey::VolumeUp);
+const VOL_DOWN: Action = Consumer(ConsumerKey::VolumeDown);
 
 // HID usages in matrix order after expanding PER_KEY_DATA_STACKED for Defy 2.6.0.
 #[rustfmt::skip]
 const QWERTY: [[Action; 16]; 5] = [
-    [K(0x29), K(0x1e), K(0x1f), K(0x20), K(0x21), K(0x22), K(0x23),        X, X, K(0x24), K(0x25), K(0x26), K(0x27), K(0x2d), K(0x2e), K(0x2a)],
-    [K(0x2b), K(0x14), K(0x1a), K(0x08), K(0x15), K(0x17), Consumer(0xe9), X, X, K(0x1c), K(0x18), K(0x0c), K(0x12), K(0x13), K(0x2f), K(0x30)],
-    [K(0x39), K(0x04), K(0x16), K(0x07), K(0x09), K(0x0a), Consumer(0xea), X, X, K(0x0b), K(0x0d), K(0x0e), K(0x0f), K(0x33), K(0x34), K(0xe5)],
-    [K(0x31), K(0x1d), K(0x1b), K(0x06), K(0x19), K(0x05), X,              X, X, X,       K(0x11), K(0x10), K(0x36), K(0x37), K(0x38), K(0xe5)],
-    [K(0xe0), K(0xe3), K(0x2a), K(0x4c), K(0x2c), K(0x28), K(0xe2), K(0xe1), K(0x4f), K(0x51), K(0x50), K(0x28), NextEffect, K(0x4a), K(0x52), K(0x4d)],
+    [Key(Esc),       Key(N1),   Key(N2),        Key(N3),     Key(N4),    Key(N5),    Key(N6),   No,          No,         Key(N7),   Key(N8),   Key(N9),    Key(N0),    Key(Minus),     Key(Equal),    Key(Backspace)],
+    [Key(Tab),       Key(Q),    Key(W),         Key(E),      Key(R),     Key(T),     VOL_UP,    No,          No,         Key(Y),    Key(U),    Key(I),     Key(O),     Key(P),         Key(LBracket), Key(RBracket)],
+    [Key(CapsLock),  Key(A),    Key(S),         Key(D),      Key(F),     Key(G),     VOL_DOWN,  No,          No,         Key(H),    Key(J),    Key(K),     Key(L),     Key(Semicolon), Key(Quote),    Key(RShift)],
+    [Key(Backslash), Key(Z),    Key(X),         Key(C),      Key(V),     Key(B),     No,        No,          No,         No,        Key(N),    Key(M),     Key(Comma), Key(Dot),       Key(Slash),    Key(RShift)],
+    [Key(LCtrl),     Key(LGui), Key(Backspace), Key(Delete), Key(Space), Key(Enter), Key(LAlt), Key(LShift), Key(Right), Key(Down), Key(Left), Key(Enter), NextEffect, Key(Home),      Key(Up),       Key(End)],
 ];
 
 #[rustfmt::skip]
 const NUMPAD: [[Action; 16]; 5] = [
-    [K(0x29), K(0x3a), K(0x3b), K(0x3c), K(0x3d), K(0x3e), K(0x3f), X, X, K(0x40), K(0x41), K(0x42), K(0x43), K(0x44), K(0x45), K(0x2a)],
-    [K(0x2b), X,       K(0x52), X,       X,       X,       X,       X, X, K(0x56), K(0x24), K(0x25), K(0x26), K(0x54), X,       K(0x28)],
-    [K(0x39), K(0x50), K(0x51), K(0x4f), X,       X,       X,       X, X, K(0x57), K(0x21), K(0x22), K(0x23), K(0x55), X,       K(0x31)],
-    [K(0xe1), K(0x31), X,       X,       X,       X,       X,       X, X, X,       K(0x63), K(0x1e), K(0x1f), K(0x20), K(0x52), K(0xe5)],
-    [K(0xe0), K(0xe3), K(0xe2), K(0x2c), K(0x4c), K(0x28), K(0x2a), K(0x2c), K(0x4f), K(0xe4), K(0x4c), Qwerty, K(0x27), K(0x2c), K(0x50), K(0x51)],
+    [Key(Esc),      Key(F1),        Key(F2),   Key(F3),    Key(F4),     Key(F5),    Key(F6),        No,         No,         Key(F7),      Key(F8),     Key(F9), Key(F10), Key(F11),        Key(F12),  Key(Backspace)],
+    [Key(Tab),      No,             Key(Up),   No,         No,          No,         No,             No,         No,         Key(KpMinus), Key(N7),     Key(N8), Key(N9),  Key(KpDivide),   No,        Key(Enter)],
+    [Key(CapsLock), Key(Left),      Key(Down), Key(Right), No,          No,         No,             No,         No,         Key(KpPlus),  Key(N4),     Key(N5), Key(N6),  Key(KpMultiply), No,        Key(Backslash)],
+    [Key(LShift),   Key(Backslash), No,        No,         No,          No,         No,             No,         No,         No,           Key(KpDot),  Key(N1), Key(N2),  Key(N3),         Key(Up),   Key(RShift)],
+    [Key(LCtrl),    Key(LGui),      Key(LAlt), Key(Space), Key(Delete), Key(Enter), Key(Backspace), Key(Space), Key(Right), Key(RCtrl),   Key(Delete), Qwerty,  Key(N0),  Key(Space),      Key(Left), Key(Down)],
 ];
 
 impl Layer {
@@ -57,9 +62,9 @@ pub fn default_code(index: usize) -> u16 {
         _ => return 0,
     };
     match layer.action(index % 80 / 16, index % 16) {
-        X => 0,
-        K(key) => key.into(),
-        Consumer(usage) => 0x4800 | usage,
+        No => 0,
+        Key(key) => key as u16,
+        Consumer(usage) => 0x4800 | usage as u16,
         NextEffect => 0x4300,
         Qwerty => 0x4454,
     }
@@ -83,22 +88,25 @@ mod tests {
 
     #[test]
     fn thumb_groups_follow_scanner_order() {
-        assert_eq!(Layer::Qwerty.action(4, 4), K(0x2c));
-        assert_eq!(Layer::Qwerty.action(4, 7), K(0xe1));
-        assert_eq!(Layer::Qwerty.action(4, 8), K(0x4f));
+        assert_eq!(Layer::Qwerty.action(4, 4), Key(Space));
+        assert_eq!(Layer::Qwerty.action(4, 7), Key(LShift));
+        assert_eq!(Layer::Qwerty.action(4, 8), Key(Right));
         assert_eq!(Layer::Qwerty.action(4, 12), NextEffect);
         assert_eq!(Layer::Numpad.action(4, 11), Qwerty);
-        assert_eq!(Layer::Numpad.action(4, 12), K(0x27));
+        assert_eq!(Layer::Numpad.action(4, 12), Key(N0));
     }
 
     #[test]
     fn qwerty_has_seventy_positions_and_no_out_of_bounds_actions() {
-        assert_eq!(QWERTY.iter().flatten().filter(|&&key| key != X).count(), 70);
+        assert_eq!(
+            QWERTY.iter().flatten().filter(|&&key| key != No).count(),
+            70
+        );
         for layer in [Layer::Qwerty, Layer::Numpad] {
-            assert_eq!(layer.action(0, 7), X);
-            assert_eq!(layer.action(3, 9), X);
-            assert_eq!(layer.action(5, 0), X);
-            assert_eq!(layer.action(0, 16), X);
+            assert_eq!(layer.action(0, 7), No);
+            assert_eq!(layer.action(3, 9), No);
+            assert_eq!(layer.action(5, 0), No);
+            assert_eq!(layer.action(0, 16), No);
         }
     }
 }

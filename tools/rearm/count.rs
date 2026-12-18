@@ -34,8 +34,49 @@ fn sustained(log: &str) {
     panic!("sustained traffic guest failed after {windows:?}");
 }
 
+fn stack(symbols: &str, vectors: &[u8]) {
+    use std::io::{self, BufRead};
+    let pc = |name: &str| {
+        let row = symbols.lines().find(|line| line.ends_with(name)).unwrap();
+        let addr = u32::from_str_radix(row.split_whitespace().next().unwrap(), 16).unwrap();
+        format!("R15={:08x}", addr & !1)
+    };
+    let start = pc("rearm::burst::profile::paint");
+    let end = pc("rearm::burst::profile::peak");
+    let top = u32::from_le_bytes(vectors[..4].try_into().unwrap());
+    let mut input = io::stdin().lock();
+    let mut line = String::new();
+    let mut peaks = Vec::new();
+    let mut low = None;
+    while input.read_line(&mut line).unwrap() != 0 {
+        if line.starts_with("R12=") {
+            let mut fields = line.split_ascii_whitespace();
+            let sp = fields.nth(1).unwrap().strip_prefix("R13=").unwrap();
+            let address = fields.nth(1).unwrap();
+            if address == start {
+                low = Some(top);
+            } else if address == end {
+                peaks.push(top - low.take().unwrap());
+            }
+            if let Some(min) = &mut low {
+                *min = (*min).min(u32::from_str_radix(sp, 16).unwrap());
+            }
+        }
+        line.clear();
+    }
+    assert_eq!(peaks.len(), 2);
+    assert!(peaks.iter().all(|&bytes| bytes > 0 && bytes < 128 * 1024));
+    eprintln!("sampled SP setup={} traffic={}", peaks[0], peaks[1]);
+}
+
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if args[1] == "--stack" {
+        return stack(
+            &fs::read_to_string(&args[2]).unwrap(),
+            &fs::read(&args[3]).unwrap(),
+        );
+    }
     let log = fs::read_to_string(&args[1]).unwrap();
     let config = args[2].parse::<usize>().unwrap();
     if config == 131 {

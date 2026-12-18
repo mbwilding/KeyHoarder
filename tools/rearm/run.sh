@@ -16,15 +16,26 @@ elf="$out/$target/release/examples/rearm"
 run_case() {
     local trace=(-accel tcg,one-insn-per-tb=on -d in_asm,exec,nochain)
     if (( $1 == 131 || $1 == 195 )); then trace=(-accel tcg -d exec,nochain); fi
-    timeout 5s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+    if (( ($1 & 4095) == 259 )); then trace=(-accel tcg -semihosting-config enable=on,target=native); fi
+    local guest=(qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
         -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
         -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
         -device loader,addr=0x20001000,data="$1",data-len=4 \
-        "${trace[@]}" -D "$out/log" 2>"$out/stderr" || {
-        cat "$out/stderr" >&2
-        exit 1
-    }
-    if (( $1 == 195 )); then
+        "${trace[@]}")
+    if [[ ${TRACE_STACK:-0} == 1 ]] && (( $1 == 259 + (3 << 12) )); then
+        nm -C "$elf" >"$out/symbols"
+        timeout 120s "${guest[@]}" -d cpu,nochain -D /dev/stdout 2>"$out/stderr" | \
+            "$out/count" --stack "$out/symbols" "$out/vectors.bin"
+    else
+        timeout 5s "${guest[@]}" -D "$out/log" 2>"$out/stderr" || {
+            cat "$out/stderr" >&2
+            exit 1
+        }
+    fi
+    if (( ($1 & 4095) == 259 )); then
+        grep -q "^drain " "$out/stderr" || { cat "$out/stderr" >&2; exit 1; }
+        grep -E '^(stack|drain) ' "$out/stderr" >&2
+    elif (( $1 == 195 )); then
         grep -q "^Trace .* passed$" "$out/log"
         echo "Stock HID retries, 242 reports in both release orders and partial overwrite passed" >&2
     elif (( $1 == 3 )); then
@@ -39,7 +50,10 @@ for features in device rearm-interrupt; do
     DEFY_MIXED_SUPERKEYS=1 RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
-    if [[ "$features" == device ]]; then run_case 195; fi
+    if [[ "$features" == device ]]; then
+        for case_id in {0..5}; do run_case "$((259 + (case_id << 12)))"; done
+        run_case 195
+    fi
     run_case 131
     run_case 67
     run_case 3

@@ -5,6 +5,8 @@ use core::{
 };
 use defy_core::hid::Key;
 use neuron_wireless::Usb;
+#[path = "profile.rs"]
+pub(super) mod profile;
 #[path = "sustained.rs"]
 mod sustained;
 #[path = "../spis-replay/traffic.rs"]

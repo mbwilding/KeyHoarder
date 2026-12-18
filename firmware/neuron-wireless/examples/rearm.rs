@@ -211,6 +211,9 @@ fn main() -> ! {
     interrupt::TWISPI1.set_priority(Priority::P6);
     interrupt::GPIOTE.set_priority(Priority::P6);
     put(0xe000e100, MASK[0] | MASK[1]);
+    if burst::profile::selected(config) {
+        burst::profile::run(thread, config >> 12);
+    }
     match mode {
         3 if config & (64 | 128) != 0 => burst::run(config & 128 != 0),
         3 => handoff::run(),
@@ -288,6 +291,9 @@ fn main() -> ! {
 }
 
 #[panic_handler]
-fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
+    if burst::profile::selected(get(CONFIG)) {
+        burst::profile::print(format_args!("failed {info}"));
+    }
     cortex_m::peripheral::SCB::sys_reset()
 }

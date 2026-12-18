@@ -20,6 +20,10 @@ fn drained() {
 
 fn send(i: usize, bytes: &[u8]) {
     put(RTC_COUNTER, get(RTC_COUNTER) + 33);
+    transfer(i, bytes);
+}
+
+pub(super) fn transfer(i: usize, bytes: &[u8]) {
     let regs = [embassy_nrf::pac::SPIS1, embassy_nrf::pac::SPIS2][i];
     assert!(regs.intenset().read().end());
     regs.intenset().write_value(Default::default());

@@ -1,0 +1,286 @@
+use super::*;
+use core::fmt::{Arguments, Write};
+use embassy_futures::yield_now;
+use usb::Traffic;
+
+const RTC: usize = 0x20004504;
+const STACK_WINDOW: usize = 128 * 1024;
+const PAINT: u32 = 0xa55ac33c;
+const LIVE: usize = 320;
+const LENS_INTERVAL: usize = 80;
+const TABLE: usize = 1780 * 2 + 5;
+const POLL: &[u8] = &[0xff; 2];
+
+pub(crate) fn print(args: Arguments<'_>) {
+    let mut text = heapless::String::<512>::new();
+    let _ = writeln!(text, "{args}");
+    if text.len() == text.capacity() {
+        text.pop();
+    }
+    text.push('\0').unwrap();
+    unsafe { core::arch::asm!("bkpt 0xab", inout("r0") 4u32 => _, in("r1") text.as_ptr()) }
+}
+
+fn top() -> usize {
+    get(0x80000) as usize
+}
+
+#[inline(never)]
+fn paint() {
+    assert!(cortex_m_rt::heap_start() as usize <= top() - STACK_WINDOW);
+    let limit = cortex_m::register::msp::read() as usize;
+    for address in (top() - STACK_WINDOW..limit).step_by(4) {
+        put(address, PAINT);
+    }
+}
+
+#[inline(never)]
+fn peak() -> usize {
+    let mut address = top() - STACK_WINDOW;
+    assert_eq!(get(address), PAINT);
+    while address < top() && get(address) == PAINT {
+        address += 4;
+    }
+    top() - address
+}
+
+pub(crate) fn selected(config: u32) -> bool {
+    config & 0xfff == 259
+}
+
+pub(crate) fn run(thread: &'static Executor, case: u32) -> ! {
+    let (backlog, interval) =
+        [(0, 2), (120, 2), (240, 4), (240, 2), (240, 1), (0, 1)][case as usize];
+    paint();
+    thread.spawner().spawn(profile(backlog, interval).unwrap());
+    unsafe { thread.poll() };
+    let setup = peak();
+    paint();
+    unsafe { thread.poll() };
+    let active = peak();
+    print(format_args!("stack setup={setup} traffic={active}"));
+    assert!(setup > 0 && active > 0);
+    unsafe { thread.poll() };
+    panic!()
+}
+
+#[derive(Default)]
+struct Stats {
+    keys: usize,
+    lens: usize,
+    waits: heapless::Vec<u16, LIVE>,
+    total_key: usize,
+    max_lens: usize,
+    total_lens: usize,
+    caught_up: Option<usize>,
+    tables: usize,
+    max_focus: usize,
+}
+
+#[embassy_executor::task]
+async fn profile(backlog: usize, interval: usize) {
+    let p = unsafe { embassy_nrf::Peripherals::steal() };
+    let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
+    let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
+    let events = Events::new();
+    events.set_configured(true);
+    let bridge = Bridge::new(&events);
+    frames::connect(&bridge);
+    drain(&bridge);
+    let traffic = Traffic::default();
+    let mut device = Usb::new([0; 2], &events, &traffic::Power);
+    let mut transport = pin!(device.run(usb::DriverMock {
+        traffic: &traffic,
+        next_in: 0
+    }));
+    let now = || embassy_time::Instant::now().as_millis() as u32;
+    let mut tick = None;
+    let mut sockets = pin!(bridge.run_with_housekeeping(one, two, now, |_, service| {
+        let ms = now();
+        if tick.replace(ms) != Some(ms) {
+            bridge.tick_with_service(ms, [true; 2], service);
+        }
+    }));
+    let mut service = || {
+        assert!(
+            sockets
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        )
+    };
+    let mut usb = || {
+        assert!(
+            transport
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        )
+    };
+    for _ in 0..6 {
+        service();
+        usb();
+    }
+    assert!(traffic.initial_layer.get());
+    const PREFIX: &[u8] = b"keymap.custom 41 54114 0 0 0 0 0 0 0 0 0 0 0 0 0 42";
+    static MAP: [u8; PREFIX.len() + 784 * 2 + 1] = traffic::line(PREFIX, b" 0");
+    for input in [&MAP[..], b"keymap.onlyCustom 1\n"] {
+        traffic.input.set(input);
+        traffic.replies.set(0);
+        for _ in 0..100 {
+            usb();
+            if traffic.replies.get() != 0 {
+                break;
+            }
+        }
+        assert_eq!(traffic.replies.get(), 1);
+    }
+    let mut stats = Stats::default();
+    // Each yield marks a separate stack measurement in run().
+    yield_now().await;
+    measure_queue(
+        &traffic,
+        &mut service,
+        &mut usb,
+        backlog,
+        interval,
+        &mut stats,
+    );
+    yield_now().await;
+    stats.waits.sort_unstable();
+    print(format_args!(
+        "drain backlog={backlog} interval={interval} caught={} live={} sum/p95/max={}/{}/{} lens={} sum/max={}/{} tables={} max_focus={}",
+        stats.caught_up.unwrap(),
+        stats.keys - backlog,
+        stats.total_key,
+        stats.waits[(LIVE * 95).div_ceil(100) - 1],
+        stats.waits[LIVE - 1],
+        stats.lens,
+        stats.total_lens,
+        stats.max_lens,
+        stats.tables,
+        stats.max_focus
+    ));
+    passed()
+}
+
+fn key(index: usize, lens: bool, service: &mut impl FnMut()) {
+    let i = index % 2;
+    let bits = u8::from(index & 2 == 0) | (u8::from(lens) << 1);
+    let frame = frames::frame(i as u8 + 1, HAS_KEYS, &[bits, 0, 0, 0, 0], 1);
+    sustained::transfer(i, POLL);
+    service();
+    sustained::transfer(i, &[2, 1]);
+    check(BASE[i], 0x80);
+    sustained::transfer(i, POLL);
+    service();
+    check(BASE[i], 0x80);
+    sustained::transfer(i, &frame[..2 + SLOT_SIZE]);
+    service();
+    check(BASE[i], 0x80);
+    sustained::transfer(i, POLL);
+    service();
+}
+
+#[inline(never)]
+fn measure_queue(
+    traffic: &Traffic,
+    service: &mut impl FnMut(),
+    usb: &mut impl FnMut(),
+    backlog: usize,
+    interval: usize,
+    stats: &mut Stats,
+) {
+    let reports = traffic.keyboard_reports.get();
+    traffic.blocked.set(true);
+    for index in 0..backlog {
+        put(RTC, ((index + 2) * 32768).div_ceil(1000) as u32);
+        key(index, false, service);
+        usb();
+    }
+    assert_eq!(traffic.keyboard_reports.get(), reports);
+    assert!(backlog == 0 || traffic.blocked_polls.get() > 0);
+    traffic.blocked.set(false);
+    let mut next = 0;
+    let mut start = 0;
+    let mut reading = false;
+    for turn in 0..LIVE * interval + backlog + 100 {
+        put(RTC, ((backlog + turn + 2) * 32768).div_ceil(1000) as u32);
+        if !reading && next < LIVE {
+            traffic.input.set(b"colormap.map\n");
+            traffic.output_len.set(0);
+            traffic.replies.set(0);
+            start = turn;
+            reading = true;
+        }
+        if next < LIVE && turn.is_multiple_of(interval) {
+            key(next, next.is_multiple_of(LENS_INTERVAL), service);
+            next += 1;
+        } else {
+            service();
+        }
+        let before = traffic.keyboard_reports.get();
+        usb();
+        if traffic.keyboard_reports.get() != before {
+            assert_eq!(traffic.keyboard_reports.get(), before + 1);
+            let mut expected = [0; 30];
+            expected[0] = 1;
+            for (side, key) in [Key::Esc, Key::Backspace].into_iter().enumerate() {
+                if matches!((stats.keys + 4 - side) % 4, 0 | 1) {
+                    let code = key as usize;
+                    expected[2 + code / 8] |= 1 << (code % 8);
+                }
+            }
+            assert_eq!(traffic.keyboard.get(), expected);
+            if stats.keys < backlog {
+                assert_eq!(turn, stats.keys);
+            } else {
+                let wait = turn.checked_sub((stats.keys - backlog) * interval).unwrap();
+                stats.waits.push(wait.try_into().unwrap()).unwrap();
+                stats.total_key += wait;
+            }
+            stats.keys += 1;
+        }
+        if let Some(packet) = traffic.lens.take() {
+            assert_eq!(before, traffic.keyboard_reports.get());
+            let mut expected = [0; 64];
+            expected[..4].copy_from_slice(&[
+                5,
+                0xaa,
+                4,
+                if stats.lens.is_multiple_of(2) { 2 } else { 0 },
+            ]);
+            assert_eq!(packet, expected);
+            let issued = (stats.lens / 2 * LENS_INTERVAL + stats.lens % 2 * 2) * interval;
+            let wait = turn.checked_sub(issued).unwrap();
+            stats.total_lens += wait;
+            stats.max_lens = stats.max_lens.max(wait);
+            stats.lens += 1;
+        }
+        if stats.keys == backlog + next {
+            stats.caught_up.get_or_insert(turn);
+        }
+        if reading && traffic.output_len.get() >= TABLE {
+            assert_eq!(traffic.output_len.get(), TABLE);
+            assert_eq!(traffic.replies.get(), TABLE.div_ceil(64));
+            assert!(traffic.input.get().is_empty());
+            stats.tables += 1;
+            stats.max_focus = stats.max_focus.max(turn - start + 1);
+            reading = false;
+        }
+        if next == LIVE
+            && !reading
+            && stats.keys == backlog + LIVE
+            && stats.lens == LIVE / LENS_INTERVAL * 2
+        {
+            break;
+        }
+    }
+    assert_eq!(stats.keys, backlog + LIVE);
+    assert_eq!(stats.lens, LIVE / LENS_INTERVAL * 2);
+    assert!(!reading && stats.tables > 0);
+    assert!(!traffic.keys_down.get());
+    assert_eq!(stats.waits.len(), LIVE);
+    assert_eq!(traffic.keyboard_reports.get() - reports, backlog + LIVE);
+    assert_eq!(stats.max_focus, TABLE.div_ceil(64) + 1);
+}

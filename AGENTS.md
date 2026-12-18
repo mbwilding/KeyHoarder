@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Superkey timing setters](docs/focus-storage.md#superkey-timing-setters) matched 393,216 stock writes twice. Passed 644 standard tests, 370 tracking tests, 13 legacy client tests, private checks, Clippy and both builds. Next verify the LED scalar setters and byte conversion. Stay offline.
+
 [ARM timing edits](docs/focus-storage.md#interrupted-arm-timing-edits) passed all 170 cuts with 12,816 sampled bytes spare. Side defaults and macro replay passed too. Continue with Superkey configuration. Stay offline.
 
 [Stock timing writes](docs/focus-storage.md#stock-timing-writes-and-backup-replay) matched 786,432 QEMU calls. All nine replay tests and the private export passed. Check Superkey hold start 65535 next. Stay offline.

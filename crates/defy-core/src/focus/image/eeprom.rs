@@ -4,13 +4,6 @@ use super::{Error, FIELDS, Focus, SIZE, State, encode};
 pub(super) const SAVE_DELAY_MS: u32 = 1000;
 
 impl Focus {
-    pub(in crate::focus) fn image_allows(&self, name: &str, args: &[u16]) -> bool {
-        match (name, args) {
-            ("superkeys.waitfor", [_]) => self.settings.value(name) < 2000,
-            _ => true,
-        }
-    }
-
     pub(in crate::focus) fn record_image_edit(&mut self) {
         if self.image_state == State::Volatile {
             return;

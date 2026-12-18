@@ -746,3 +746,7 @@ The device feature enables a 1,655 byte window in [Focus](../crates/defy-core/sr
 | --- | --- | ---: | --- |
 | Default | `0x44AC8` | 53,884 | `9594925aec3d4e44ffdd86e4e64217e33633b60259e2f4b7fbda6075b796b327` |
 | Optional N2 | `0x45448` | 53,852 | `bb6a4082e6ba68d438b07c2b502db96a64c444b2c51b1278f6b913c85de42917` |
+
+## Superkey timing guards
+
+Both builds retain the [compact Focus RAM margins](#compact-focus-replies). The default application ends at `0x44B88` with SHA256 `7072f927fda0f8bd56d7e755edf46258377f3e06a8b4fba21852623ae9971e83`. Optional N2 ends at `0x45508` with SHA256 `ca302f2ec6bf21507567c1bb71994717832d9af97c4f571e0ee38f64d4b2a30f`.

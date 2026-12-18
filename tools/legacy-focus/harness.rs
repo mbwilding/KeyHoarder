@@ -256,7 +256,7 @@ mod integration {
         f.settings_set(&data).unwrap();
         let got = f.settings_get().unwrap();
         assert_eq!(got.led_fade, original.led_fade);
-        assert_eq!(got.superkeys_repeat, original.superkeys_repeat);
+        assert_eq!(got.superkeys_repeat, 0);
         assert_eq!(got.mouse_delay, 57);
     }
 }

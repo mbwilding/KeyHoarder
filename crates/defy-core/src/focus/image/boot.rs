@@ -20,7 +20,7 @@ const TIMINGS: [(&str, usize, u16); 4] = [
 #[derive(Default)]
 pub(in crate::focus) struct Repairs {
     high: [u8; 4],
-    reset_delay: bool,
+    pub(in crate::focus) reset_delay: bool,
 }
 
 impl Repairs {
@@ -60,16 +60,7 @@ impl journal::Runtime {
             }
         }
         if word(selected, ROLES + 8) == 0xffff {
-            for name in [
-                "superkeys.waitfor",
-                "superkeys.holdstart",
-                "superkeys.repeat",
-                "superkeys.overlap",
-                "superkeys.timeout",
-            ] {
-                settings.reset_scalar(name);
-            }
-            settings.repairs.reset_delay = true;
+            settings.check_superkeys();
             focus.image_commit = true;
         }
         for (at, name) in [

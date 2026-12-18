@@ -114,7 +114,7 @@ The following references use [Kaleidoscope revision 9b1fc45](https://github.com/
 | Battery saving and RF power | 2 | `Battery_manager/Battery.cpp:162..163`, `RF_manager/Radio_manager.cpp:98..103` |
 | RF channel hopping | 1 | `RF_manager/Radio_manager.cpp:109..121` changes RAM only |
 
-The image replay also covers `hardware.keyscanInterval` outside the backup list (`KeyboardManager.cpp:273..282`). RF power uses the [low byte and accepts zero through two](connection.md#rf-startup-and-focus-power). Stock checks the **previous** `superkeys.waitfor` value against 2,000, so a write of 2,000 can prevent subsequent edits. The wait guard applies only to host image sessions. A query, transient action or final `led.mode 0` leaves the deadline alone.
+The image replay also covers `hardware.keyscanInterval` outside the backup list (`KeyboardManager.cpp:273..282`). RF power uses the [low byte and accepts zero through two](connection.md#rf-startup-and-focus-power). Stock checks the **previous** `superkeys.waitfor` value against 2,000, so a write of 2,000 can prevent subsequent edits. The [wait guard](#superkey-timing-setters) applies to live and image sessions. A query, transient action or final `led.mode 0` leaves the deadline alone.
 
 The [backup tests](../crates/defy-core/tests/bazecor.rs) follow [Bazecor ordering](bazecor-focus.md#backup-and-restore) with synthetic 10 ms intervals. At each of 43 synthetic and 35 private settings, independent copies simulate a planned reset and a pause past the deadline. Both yield identical pages. The uninterrupted run keeps the original pages until the final timeout. A power cut before a flush loses pending changes. A long pause can persist just the completed prefix of a restore.
 
@@ -452,3 +452,13 @@ Run `STARTUP=timings TRACE_STACK=all tools/connection/replay.sh` to exercise [17
 | 137 through 170 | Both explicit edits | 1, 306, 65344 |
 
 All cuts converged after a fresh boot. The full timing trace used 57,784 stack bytes and left 12,816 spare. The 204 side defaults and 68 macro interruption checks also passed, with stack tracing restricted to boundary cuts in those two runs. The guest uses RAM only.
+
+## Superkey timing setters
+
+The [QEMU guest](../tools/connection/timings.rs) invokes the released handler at 0x46A98 with all 65,536 parsed values for each setter and a second pass for the wait guard. All 393,216 calls matched the cached configuration, 14 simulated EEPROM bytes, active timing fields, dirty flag and commit count. The guest substitutes token input, end of line, help handling and commit recording. Bazecor `9ec3931` sends these preferences as single decimals.
+
+* The previous wait of 1,999 accepts an edit. A previous wait of 2,000 blocks it without a commit. This now applies to volatile and image sessions alike.
+* Repeat and overlap keep the low eight bits. All byte values persist. Timeout and hold start keep both bytes.
+* Hold start 65,535 causes a second commit at 0x4665C. It immediately resets wait, timeout, repeat, hold start and overlap to 500, 144, 20, 236 and 80. The delayed time word becomes zero. The storage metadata stays intact. Rust combines the requests at the same logical time.
+
+[USB tests](../firmware/neuron-wireless/tests/usb/persistence.rs) exercise both sessions, reset the group, change the wait again and verify the saved bytes and cold readback. An all ones overlap byte is valid. The explicit legacy importer rejects an entirely erased four byte word spanning hold start, repeat and overlap when the extensions are absent. This keeps the previously rejected cuts at 4,460, 4,464 and 4,468 bytes out of the legacy path.

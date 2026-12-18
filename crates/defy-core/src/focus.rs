@@ -798,10 +798,6 @@ impl Focus {
             return true;
         }
         let args = &self.line.args[..self.line.count];
-        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-        if self.image_state != image::State::Volatile && !self.image_allows(name, args) {
-            return false;
-        }
         let out = &mut self.reply;
         let layers = if self.only_custom { 10 } else { 12 };
         match (name, args) {
@@ -986,8 +982,12 @@ impl Focus {
                         self.role_map_dirty = true;
                         self.remap_remaining = Some(Remap::Keys(self.role_end));
                     } else {
-                        self.role_dirty |=
-                            name.starts_with("qukeys.") || name.starts_with("superkeys.");
+                        if name.starts_with("superkeys.") {
+                            self.settings.check_superkeys();
+                            self.role_dirty = true;
+                        } else {
+                            self.role_dirty |= name.starts_with("qukeys.");
+                        }
                     }
                     self.pointer_dirty |= name.starts_with("mouse.");
                     self.combo_dirty |= name.starts_with("combos.");

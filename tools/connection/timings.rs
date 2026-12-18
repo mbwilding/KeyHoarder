@@ -173,7 +173,75 @@ fn setters() {
             }
         }
     }
+    superkeys();
     redirect(0x3d6d4, super::radio::number as *const ());
     unsafe { core::arch::asm!("dsb", "isb") };
     print(b"timings matched 786432 Focus writes\n\0")
+}
+
+fn superkeys() {
+    const BASE: usize = 4460;
+    const CONFIG: usize = 0x200109bc;
+    const ACTIVE: usize = 0x200113a8;
+    let focus: extern "C" fn(usize, *const u8) -> u32 =
+        unsafe { core::mem::transmute(0x46a99usize) };
+    redirect(0x464d8, eol as *const ());
+    unsafe { core::arch::asm!("dsb", "isb") };
+    word(0x200109cc, BASE as u32);
+    let cache = core::array::from_fn(|i| CONFIG + i);
+    let saved = core::array::from_fn(|i| IMAGE + BASE + i);
+    let active = core::array::from_fn(|i| ACTIVE + i);
+    for (name, offset, guard) in [
+        (c"superkeys.waitfor", 6, false),
+        (c"superkeys.waitfor", 6, true),
+        (c"superkeys.holdstart", 8, false),
+        (c"superkeys.repeat", 10, false),
+        (c"superkeys.overlap", 11, false),
+        (c"superkeys.timeout", 12, false),
+    ] {
+        for value in 0..=u16::MAX {
+            let [a, b] = if guard { 2000u16 } else { 1999u16 }.to_le_bytes();
+            let before = [1, 2, 3, 4, 5, 6, a, b, 17, 18, 19, 20, 21, 22];
+            let mut expected = before;
+            let reset = offset == 8 && value == u16::MAX;
+            let [low, high] = value.to_le_bytes();
+            if reset {
+                expected[4..].copy_from_slice(&[0, 0, 244, 1, 236, 0, 20, 80, 144, 0]);
+            } else if !guard {
+                expected[offset] = low;
+                if !matches!(offset, 10 | 11) {
+                    expected[offset + 1] = high;
+                }
+            }
+            set(cache, before);
+            set(saved, before);
+            set(active, [17, 18, 21, 22, 20]);
+            word(ARGUMENTS, value.into());
+            put(NEXT, 0);
+            put(COUNT, 1);
+            put(EEPROM + 9, 0);
+            put(COMMIT, 0);
+            focus(INSTANCE, name.as_ptr().cast());
+            check(cache, expected, b"superkey cache\0");
+            check(saved, expected, b"superkey saved\0");
+            check(
+                active,
+                [
+                    expected[8],
+                    expected[9],
+                    expected[12],
+                    expected[13],
+                    expected[11],
+                ],
+                b"superkey active\0",
+            );
+            if get(NEXT) != 1
+                || get(COMMIT) != u8::from(!guard) + u8::from(reset)
+                || get(EEPROM + 9) != u8::from(before != expected)
+            {
+                fail(b"superkey setter effects\0");
+            }
+        }
+    }
+    print(b"timings matched 393216 Superkey writes\n\0");
 }

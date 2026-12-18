@@ -115,3 +115,62 @@ fn rf_power_uses_the_low_byte_and_only_channel_hop_is_volatile() {
         assert_eq!(request(io, poll, "wireless.rf.channelHop\n"), b"0 ");
     });
 }
+
+#[test]
+fn superkey_guard_and_live_group_reset_match_after_cdc_save() {
+    for persisted in [false, true] {
+        let (mut writer, pages) = start();
+        session_with(persisted.then_some(&mut writer.focus), |io, _, poll| {
+            for line in [
+                "superkeys.waitfor 1999\n",
+                "superkeys.waitfor 2000\n",
+                "superkeys.waitfor 10\n",
+                "superkeys.timeout 300\n",
+                "superkeys.repeat 256\n",
+                "superkeys.overlap 511\n",
+                "superkeys.holdstart 65534\n",
+            ] {
+                assert!(request(io, poll, line).is_empty());
+            }
+            for (name, expected) in [
+                ("waitfor", 2000),
+                ("timeout", 300),
+                ("repeat", 0),
+                ("overlap", 255),
+                ("holdstart", 65534),
+            ] {
+                assert_eq!(
+                    request(io, poll, &format!("superkeys.{name}\n")),
+                    format!("{expected} ").as_bytes()
+                );
+            }
+            request(io, poll, "superkeys.holdstart 65535\n");
+            for (name, expected) in [
+                ("waitfor", 500),
+                ("timeout", 144),
+                ("repeat", 20),
+                ("overlap", 80),
+                ("holdstart", 236),
+            ] {
+                assert_eq!(
+                    request(io, poll, &format!("superkeys.{name}\n")),
+                    format!("{expected} ").as_bytes()
+                );
+            }
+            request(io, poll, "superkeys.waitfor 301\n");
+            assert_eq!(request(io, poll, "superkeys.waitfor\n"), b"301 ");
+        });
+        if persisted {
+            let saved = flush(writer, pages);
+            assert_eq!(
+                &saved[4460..4474],
+                &[255, 255, 255, 255, 0, 0, 45, 1, 236, 0, 20, 80, 144, 0]
+            );
+            let mut cold = image::restore(&saved).unwrap();
+            session_with(Some(&mut cold), |io, _, poll| {
+                assert_eq!(request(io, poll, "superkeys.waitfor\n"), b"301 ");
+                assert_eq!(request(io, poll, "superkeys.holdstart\n"), b"236 ");
+            });
+        }
+    }
+}

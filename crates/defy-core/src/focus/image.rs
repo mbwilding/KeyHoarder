@@ -419,6 +419,9 @@ fn load_fresh(focus: &mut Focus, data: &[u8], allow_legacy: bool) -> Result<(), 
     if !appended && !allow_legacy {
         return Err(Error::MissingExtensions);
     }
+    if !appended && data[ROLES + 8..ROLES + 12] == [0xff; 4] {
+        return Err(Error::Field("superkeys.holdstart"));
+    }
     for (index, (name, at, _)) in FIELDS.iter().enumerate() {
         if !appended && *at >= COMBOS {
             continue;

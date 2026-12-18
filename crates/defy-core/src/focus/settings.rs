@@ -36,7 +36,7 @@ const FIELDS: &[Scalar] = &[
     scalar("superkeys.timeout", 144, 0, 65535),
     scalar("superkeys.repeat", 20, 0, 255),
     scalar("superkeys.holdstart", 236, 0, 65535),
-    scalar("superkeys.overlap", 80, 0, 100),
+    scalar("superkeys.overlap", 80, 0, 255),
     scalar("led.brightness", 255, 0, 255),
     scalar("led.brightnessUG", 255, 0, 255),
     scalar("led.brightness.wireless", 125, 0, 255),
@@ -96,6 +96,27 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub(super) fn check_superkeys(&mut self) {
+        const HOLD: usize = Settings::scalar_index("superkeys.holdstart");
+        if self.values[HOLD] != u16::MAX {
+            return;
+        }
+        const GROUP: [usize; 5] = [
+            Settings::scalar_index("superkeys.waitfor"),
+            Settings::scalar_index("superkeys.timeout"),
+            Settings::scalar_index("superkeys.repeat"),
+            HOLD,
+            Settings::scalar_index("superkeys.overlap"),
+        ];
+        for i in GROUP {
+            self.values[i] = FIELDS[i].initial;
+        }
+        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+        {
+            self.repairs.reset_delay = true;
+        }
+    }
+
     pub(super) fn brightness(&self) -> [[u8; 2]; 2] {
         let get = |name| self.value(name) as u8;
         [
@@ -113,7 +134,6 @@ impl Settings {
         (field.min..=field.max).contains(&value)
     }
 
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub(super) const fn scalar_index(name: &str) -> usize {
         let bytes = name.as_bytes();
         let mut i = 0;
@@ -200,6 +220,10 @@ impl Settings {
                 let f = &FIELDS[i];
                 match args {
                     [] => out.number(self.values[i]),
+                    [_] if name == "superkeys.waitfor" && self.values[i] >= 2000 => return false,
+                    &[v] if matches!(name, "superkeys.repeat" | "superkeys.overlap") => {
+                        self.values[i] = v & 0xff
+                    }
                     &[v] if (f.min..=f.max).contains(&v) => self.values[i] = v,
                     &[lo, hi]
                         if matches!(

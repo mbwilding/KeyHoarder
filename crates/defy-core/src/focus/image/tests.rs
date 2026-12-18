@@ -552,3 +552,17 @@ fn battery_saving_uses_the_low_byte_and_only_boot_repairs_the_erased_value() {
         assert_eq!(after.buffer[BATTERY], boot_mode);
     }
 }
+
+#[test]
+fn legacy_overlap_can_use_all_bits_without_matching_an_erased_timing_word() {
+    let mut data = *journal::Journal::factory().selected();
+    data[COMBOS..].fill(255);
+    data[ROLES + 11] = 255;
+    let mut focus = restore_legacy(&data).unwrap();
+    assert_eq!(send(&mut focus, "superkeys.overlap"), b"255 \r\n.\r\n");
+    data[ROLES + 8..ROLES + 12].fill(255);
+    assert_eq!(
+        restore_legacy(&data).err(),
+        Some(Error::Field("superkeys.holdstart"))
+    );
+}

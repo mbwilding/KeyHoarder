@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Peer list edits](docs/focus-storage.md#peer-lists-during-an-active-save) matched 3,159 QEMU passes twice, 1,053 coalesced pairs and 68 interrupted saves. Passed 591 standard tests, 337 tracking tests, private checks, trace tests, Clippy, formatting and both image checks. Next compare RF pipe parsing and backpressure with the published application. No active radio or hardware.
+
 [Forced startup](docs/connection.md#forced-startup-across-publication) passed all 136 interrupted flag transitions and host Clippy. Next combine changes to synthetic peer references with force clearing. Keep the real bond store untouched.
 
 [Channel switch interruption](docs/connection.md#channel-switch-interruption) passed 272 runs with dual socket polls and Focus readback. Passed 588 standard tests, 335 tracking tests, private checks, trace tests, Clippy, formatting, both image checks and the connection replay twice. Next check interrupted force flag saves and clears against the startup selector. Remain offline.

@@ -117,7 +117,22 @@ fn compare(image: &mut [u8; SIZE], peers: &[u16]) {
     }
     let init: extern "C" fn(usize) = unsafe { core::mem::transmute(0x421d5usize) };
     init(MANAGER);
+    let mut queued = *image;
+    let mut pending = ble::Pending::default();
+    pending
+        .queue(
+            image,
+            ble::Edit::Peers {
+                expected: peers.len(),
+                ids: Some(peers),
+            },
+        )
+        .unwrap();
+    pending.apply(&mut queued);
     let result = ble::reconcile(image, peers);
+    if queued != *image {
+        fail(b"pending peer resets\0");
+    }
     check(image, result.commit_requests);
 }
 

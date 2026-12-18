@@ -119,7 +119,7 @@ pub struct Controller<'a> {
 
 impl Controller<'_> {
     #[cfg(not(target_os = "none"))]
-    pub fn edit_ble(&mut self, edit: ble::Edit, now: u32) -> Result<(), ble::Error> {
+    pub fn edit_ble(&mut self, edit: ble::Edit<'_>, now: u32) -> Result<(), ble::Error> {
         self.save.edit_ble(edit, now)
     }
 

@@ -14,7 +14,7 @@ use std::{
 #[derive(Default)]
 struct Clock {
     idle: Cell<bool>,
-    edit: Cell<Option<Edit>>,
+    edit: Cell<Option<Edit<'static>>>,
     flush: Cell<bool>,
     now: Cell<u32>,
     recovering: Cell<bool>,
@@ -566,5 +566,53 @@ fn channel_flush_during_either_copy_preserves_blocked_focus_and_bond_references(
         assert_eq!(state.referenced, [true, true, true, false, false]);
         assert_eq!(&selected[1661..1893], &initial[1661..1893]);
         verify_brightness(&mut journal, b"77 ");
+    }
+}
+
+#[test]
+fn peer_reconciliation_and_force_clear_wait_for_a_frozen_channel_save() {
+    let mut initial = *Journal::factory().selected();
+    ble::replay(&mut initial).unwrap();
+    ble::set_force(&mut initial, true);
+    ble::reconcile(&mut initial, &[21, 22, 23, 24, 25]);
+    let mut expected = initial;
+    expected[1893] = 2;
+    ble::set_force(&mut expected, false);
+    let peers = &[21, 23, 25, 31, 32];
+    assert_eq!(ble::reconcile(&mut expected, peers).skipped, 2);
+    assert_eq!(ble::reconcile(&mut expected, peers).added, 2);
+    for ticket in 1..=2 * REQUESTS_PER_COPY {
+        let mut journal = Journal::new(initial).unwrap();
+        live(&mut journal, |io, clock, turn| {
+            clock.hold.set(Some(ticket));
+            clock.edit.set(Some(Edit::Channel(2)));
+            clock.flush.set(true);
+            settle(turn);
+            assert_eq!(clock.pending.get(), Some(ticket));
+            let list = Edit::Peers {
+                expected: peers.len(),
+                ids: Some(peers),
+            };
+            for edit in [list, Edit::Force(false), list] {
+                clock.now.set(57);
+                clock.edit.set(Some(edit));
+                settle(turn);
+                assert_eq!(clock.pending.get(), Some(ticket));
+            }
+            assert_eq!(
+                request(io, &mut || settle(turn), "led.brightness\n"),
+                b"255 "
+            );
+            clock.now.set(499);
+            clock.completed.set(Some(Completion::Success));
+            settle(turn);
+            assert_eq!(clock.submitted.get(), 2 * REQUESTS_PER_COPY);
+            assert_eq!(clock.delay.get(), Some(559));
+            clock.now.set(1058);
+            settle(turn);
+            assert_eq!(clock.submitted.get(), 4 * REQUESTS_PER_COPY);
+            assert!(clock.idle.get());
+        });
+        assert!(journal.selected() == &expected, "ticket {ticket}");
     }
 }

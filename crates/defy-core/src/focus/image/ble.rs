@@ -22,6 +22,8 @@ pub enum Error {
     Channel,
     ForceFlag,
     UnterminatedName,
+    IncompleteList,
+    InvalidPeer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,19 +40,24 @@ pub fn set_force(buffer: &mut [u8; SIZE], enabled: bool) {
 }
 
 #[derive(Clone, Copy)]
-pub enum Edit {
+pub enum Edit<'a> {
     Channel(u8),
     Force(bool),
+    Peers {
+        expected: usize,
+        ids: Option<&'a [u16]>,
+    },
 }
 
 #[derive(Default)]
 pub(super) struct Pending {
     channel: Option<u8>,
     force: Option<bool>,
+    resets: [Option<u16>; CHANNELS],
 }
 
 impl Pending {
-    pub(super) fn queue(&mut self, buffer: &[u8; SIZE], edit: Edit) -> Result<(), Error> {
+    pub(super) fn queue(&mut self, buffer: &[u8; SIZE], edit: Edit<'_>) -> Result<(), Error> {
         if buffer[CHANNEL] != 0xff {
             inspect(buffer, false)?;
         }
@@ -58,15 +65,28 @@ impl Pending {
             Edit::Channel(id) if usize::from(id) < CHANNELS => self.channel = Some(id),
             Edit::Channel(_) => return Err(Error::Channel),
             Edit::Force(value) => self.force = Some(value),
+            Edit::Peers { expected, ids } => {
+                let peers = ids
+                    .filter(|ids| ids.len() == expected)
+                    .ok_or(Error::IncompleteList)?;
+                for (i, id) in peers.iter().enumerate() {
+                    if *id == u16::MAX || peers[..i].contains(id) {
+                        return Err(Error::InvalidPeer);
+                    }
+                }
+                self.plan(buffer, peers);
+            }
         }
         Ok(())
     }
 
     pub(super) fn apply(&mut self, buffer: &mut [u8; SIZE]) {
-        if self.channel.is_none() && self.force.is_none() {
+        if self.channel.is_none() && self.force.is_none() && self.resets.iter().all(Option::is_none)
+        {
             return;
         }
         replay(buffer).expect("validated when queued");
+        self.apply_resets(buffer);
         if let Some(id) = self.channel.take() {
             buffer[CHANNEL] = id;
         }
@@ -119,35 +139,112 @@ pub struct Reconciliation {
 
 /// Simulate BLE initialisation after startup with a complete synthetic Peer Manager list.
 pub fn reconcile(buffer: &mut [u8; SIZE], peers: &[u16]) -> Reconciliation {
-    let slots = buffer[START..NAME].as_chunks_mut::<PEER>().0;
-    let mut result = Reconciliation::default();
-    for &id in peers {
-        if id != u16::MAX && slots.iter().any(|slot| word(slot, 0) == id) {
-            continue;
-        }
-        if let Some(slot) = slots.iter_mut().find(|slot| word(&slot[..], 0) == u16::MAX) {
-            reset(slot, id);
-            result.commit_requests += 1;
-            result.added += usize::from(id != u16::MAX);
-        } else {
-            result.skipped += 1;
-        }
-    }
-    for slot in slots {
-        let id = word(slot, 0);
-        if id == u16::MAX || !peers.contains(&id) {
-            reset(slot, u16::MAX);
-            result.commit_requests += 1;
-            result.removed += usize::from(id != u16::MAX);
-        }
-    }
+    let mut pending = Pending::default();
+    let result = pending.plan(buffer, peers);
+    pending.apply_resets(buffer);
     result
+}
+
+impl Pending {
+    fn apply_resets(&mut self, buffer: &mut [u8; SIZE]) {
+        for (slot, update) in buffer[START..NAME]
+            .as_chunks_mut::<PEER>()
+            .0
+            .iter_mut()
+            .zip(&mut self.resets)
+        {
+            if let Some(id) = update.take() {
+                reset(slot, id);
+            }
+        }
+    }
+
+    fn plan(&mut self, buffer: &[u8; SIZE], peers: &[u16]) -> Reconciliation {
+        let mut slots: [u16; CHANNELS] = core::array::from_fn(|i| {
+            self.resets[i].unwrap_or_else(|| {
+                if buffer[CHANNEL] == 0xff {
+                    u16::MAX
+                } else {
+                    word(buffer, START + i * PEER)
+                }
+            })
+        });
+        let mut result = Reconciliation::default();
+        for &id in peers {
+            if id != u16::MAX && slots.contains(&id) {
+                continue;
+            }
+            if let Some(i) = slots.iter().position(|slot| *slot == u16::MAX) {
+                slots[i] = id;
+                self.resets[i] = Some(id);
+                result.commit_requests += 1;
+                result.added += usize::from(id != u16::MAX);
+            } else {
+                result.skipped += 1;
+            }
+        }
+        for (i, id) in slots.into_iter().enumerate() {
+            if id == u16::MAX || !peers.contains(&id) {
+                self.resets[i] = Some(u16::MAX);
+                result.commit_requests += 1;
+                result.removed += usize::from(id != u16::MAX);
+            }
+        }
+        result
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::focus::image::eeprom::{Eeprom, Operation};
+
+    #[test]
+    fn failed_enumeration_preserves_queued_edits_but_confirmed_empty_resets_references() {
+        let mut image = [0xff; SIZE];
+        replay(&mut image).unwrap();
+        reconcile(&mut image, &[11, 12, 13]);
+        let mut pending = Pending::default();
+        pending.queue(&image, Edit::Force(true)).unwrap();
+        pending
+            .queue(
+                &image,
+                Edit::Peers {
+                    expected: 2,
+                    ids: Some(&[11, 13]),
+                },
+            )
+            .unwrap();
+        for (expected, ids, error) in [
+            (0, None, Error::IncompleteList),
+            (1, Some(&[][..]), Error::IncompleteList),
+            (1, Some(&[11, 13][..]), Error::IncompleteList),
+            (2, Some(&[11, 11][..]), Error::InvalidPeer),
+            (1, Some(&[u16::MAX][..]), Error::InvalidPeer),
+        ] {
+            assert_eq!(
+                pending.queue(&image, Edit::Peers { expected, ids }),
+                Err(error)
+            );
+        }
+        let mut expected = image;
+        set_force(&mut expected, true);
+        reconcile(&mut expected, &[11, 13]);
+        pending.apply(&mut image);
+        assert!(image == expected);
+        pending
+            .queue(
+                &image,
+                Edit::Peers {
+                    expected: 0,
+                    ids: Some(&[]),
+                },
+            )
+            .unwrap();
+        pending.apply(&mut image);
+        assert_eq!(replay(&mut image).unwrap().referenced, [false; CHANNELS]);
+        assert_eq!(image[FORCE], 1);
+    }
 
     #[test]
     fn every_occupancy_and_replacement_count_converges_in_two_passes() {
@@ -179,12 +276,27 @@ mod tests {
                         ids[next + i] = 10 + i as u16;
                     }
                     let peers = &ids[..next + added];
+                    let mut queued = image;
+                    let mut pending = Pending::default();
+                    for _ in 0..2 {
+                        pending
+                            .queue(
+                                &queued,
+                                Edit::Peers {
+                                    expected: peers.len(),
+                                    ids: Some(peers),
+                                },
+                            )
+                            .unwrap();
+                    }
+                    pending.apply(&mut queued);
                     let first = reconcile(&mut image, peers);
                     let free = CHANNELS - occupied.count_ones() as usize;
                     assert_eq!(first.skipped, added.saturating_sub(free));
                     cases += 1;
                     skipped += usize::from(first.skipped > 0);
                     let second = reconcile(&mut image, peers);
+                    assert!(queued == image);
                     assert_eq!(second.added, first.skipped);
                     assert_eq!(second.skipped, 0);
                     assert!(

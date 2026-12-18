@@ -1,5 +1,20 @@
 # SPI rearming on stock and Embassy
 
+## Cancelling an early release
+
+At `d7f374b`, the experimental writer remembers which presses it removed from a replacement report. If capture ends, the writer filters those same keys out of subsequent keyboard snapshots until each disappears. A later press then passes through. The final old snapshot restores any continuous hold before fresh input. A mixed report with no later old snapshot now defers. USB acceptance still advances the tracker only after a successful write. Reset and successful queue replacement clear the filter.
+
+Cases 256 to 259 cancel recovery after the second write starts. They use 171 entry scans, 511 logged releases, a 32 key chord, consecutive presses, a fresh tap and an optional overlapping hold. Both sockets receive simultaneous reads during Focus transfers. Each detailed trace matched on repeat.
+
+| Cancellation | First stale hold | First original chord release after resume | Peak left wait | Peak right wait |
+| --- | ---: | ---: | ---: | ---: |
+| Pending across a second USB stall | 2 ms | 161 ms | 10,150 | 10,971 |
+| Already accepted | 1 ms | 160 ms | 10,395 | 11,216 |
+
+Times are simulated. Waits count QEMU guest instructions during recovery and the first few fallback writes. Each case checked all 194 or 196 keyboard reports, completed four Focus reads and ended with no held keys or logged releases. The second stale group stayed hidden, but cancellation still drained later unrelated taps. Events grew by 36 bytes to 22,816 bytes. Painted traffic stack reached 8,484 bytes in this build.
+
+Host tests also cover mixed reports, modifier continuity, release log saturation after projection, fresh capture overflow, sequence wrap, reset and repeated presses. Run `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests` and `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. Production firmware retains the original backlog policy.
+
 ## Early release of accepted stale keys
 
 At `9a88b8f`, `HidResume::EarlyRelease` shortened the first stale hold from **11 or 12 simulated ms to 1 ms** when the next report added a press. The first stale group still reached USB. All successful recoveries suppressed the second group, preserved the original chord's release order and delivered the fresh tap. This remains an offline experiment.
@@ -23,7 +38,7 @@ Times start at simulated USB resumption. SPI peaks count guest instructions thro
 
 All 24 new cases repeated identically. Across 212 detailed traces, only case 191 differed. Its sixth poll took one extra guest instruction on the second run for both sockets. Peaks stayed at 11,501 and 12,322 instructions. Three isolated repeats matched the first run. The keyboard reports and stack measurements agreed throughout.
 
-Host tests cover modifier continuity, sequence wrap, fresh repeats, cutoff boundaries, oversized groups, saturation, reset and cancellation. If recovery is abandoned with a replacement write pending, USB can still accept it and the remaining original queue can expose a previously suppressed press. Investigate this fallback before deployment. Both production images still retain the backlog.
+At this revision, cancelling a pending replacement could expose a previously suppressed press. The [cancellation replay](#cancelling-an-early-release) covers the subsequent fix.
 
 Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. Compare `held`, `after` and `peak` for each policy. These measurements do not establish physical SPI margins or USB latency.
 

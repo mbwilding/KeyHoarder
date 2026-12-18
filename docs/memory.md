@@ -220,6 +220,23 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `c116ae4` idle lighting and side sleep are included. The default image grew by 1,576 load bytes and 40 static RAM bytes from `35243de`. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x3E378` | `0x2E000..0x3EE00` |
+| Load bytes | 66,424 | 69,120 |
+| Page ceiling | `0x3F000`, 17 pages | `0x3F000`, 17 pages |
+| Static RAM end | `0x200114A0` | `0x200114B8` |
+| Bytes above static RAM | 60,256 | 60,232 |
+| Application SHA256 | `7d654f6e2dbbd153912e9b86a16765b507a2c44f5712ac792ed2b641e18d8414` | `1ca72a28b16b6fe76424b3c13b01f137e81915796d817d5b729ea29d3a3585a6` |
+
+The default combined simulation spans 24 pages from `0x27000` with SHA256 `3296397ccf5b01483cfb3cefacade90969d368afbce522790f77acf2b5e5b900`. All four stock and default dry runs passed. Neither image has been tried on hardware.
+
+The optional guard with `sha2` 0.11.3 initially ended at `0x40808` (19 pages). The [Thumb configuration](../.cargo/config.toml) selects its compact software backend and saves 6,664 bytes. The default image excludes SHA-2 and retained the same hash. The known digest, stock image checks and guard tests passed on the host with the compact backend forced. The 93 socket replays and 178 functional Focus cases produced identical output before and after the dependency updates. The fast Focus trace used `one-insn-per-tb=off` and cannot establish timing.
+
+### Earlier measurements
+
 At `35243de` the default build with LED toggle occupies 64,848 bytes at `0x2E000..0x3DD50`. The extra 280 bytes leave page count, static RAM and vectors unchanged. Offline inspection, packaging and four simulated uploads passed. Application SHA256 is `84035e3d8d13a6c6db52fd4520b2e53feb968d291f484dd6b5d9b71aa5d38163`. The simulated combined SHA256 is `457f8211c36c71af254d259317cb3919fbe50044149a0c9c4952d14330df3927`.
 
 At `8e1e9bb` the default build with unified keys occupies 64,568 bytes at `0x2E000..0x3DC38`. This saves 16 bytes with unchanged page count, static RAM and vectors. Offline inspection and packaging passed. Application SHA256 is `c73a0c787bcc4c7a15783def74a95570decee8b0c1e03fab784103c6dd9fd7fe`. The simulated combined SHA256 is `28b9411a25b965cc170a7bbc80ded4a64c05bd0e4a071a1dd71803b780d7b127`.

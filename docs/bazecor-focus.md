@@ -52,7 +52,7 @@ git -C official/dygma-focus checkout --detach c5fe46e7977a522d292b0e022c5195c177
 cargo test --locked --manifest-path tools/legacy-focus/Cargo.toml
 ```
 
-On 18 December 2026 the six original helper tests and five loopback tests passed. Client reads split at 1, 64 and 1024 bytes all decoded the same settings. The client makes 37 reads for 36 names because it tries two palette formats. It reads 16 RGBW colours. A separate restore changed all 35 mutable settings in the old client. That set overlaps 33 of the 43 Bazecor settings. It differs from the 35 valued entries in the private export.
+On 18 December 2026 the six original helper tests and six loopback tests passed. Client reads split at 1, 64 and 1024 bytes all decoded the same settings. The client makes 37 reads for 36 names because it tries two palette formats. It reads 16 RGBW colours. A separate restore changed all 35 mutable settings in the old client. That set overlaps 33 of the 43 Bazecor settings. It differs from the 35 valued entries in the private export.
 
 The client can report success when `keymap.default` stays read only or when values above 255 for `led.fade` and `superkeys.repeat` are rejected. Later settings can still change. Verify each value after a restore. The private export also passed an independent round trip across an emulated USB reset. With the same local environment variable set, run the following.
 
@@ -71,7 +71,18 @@ cargo test --locked -p neuron-wireless --test usb private_backup_over_emulated_c
 
 ## Coverage and remaining work
 
-With factory information supplied, the [inventory test](../crates/defy-core/src/focus/tests.rs) checks 71 of 89 stock names appear in Rust help. The 18 omissions are all twelve `upgrade.*` names in stock help, `settings.crc`, `eeprom.contents`, `eeprom.free`, `hardware.side_power`, `hardware.keyscanInterval` and `wireless.rf.syncPairing`. Do not use the list as a script.
+With factory information supplied, the [inventory test](../crates/defy-core/src/focus/tests.rs) checks all 89 stock names. The Rust image advertises 77. Help describes available protocol handlers. It cannot establish whether a physical action works. Never replay the list against a keyboard.
+
+The remaining 18 names from the first comparison break down as follows.
+
+| Group | Names | Added to help | What the prototype does |
+| --- | ---: | ---: | --- |
+| [Storage](focus-storage.md) | 3 | 3 | Models the released slice order and logical EEPROM length. Returns an unsealed CRC pair and accepts no raw writes. |
+| [Hardware](focus-hardware.md) | 2 | 2 | Reports the initial side power flag without driving reset pins. Caches the scan interval and queues command 11 for wired peers. No scan rate change has been established. |
+| [Updater](focus-upgrade.md) | 12 | 1 | Reports no cached upgrade connection. Keeps the other eleven names out of help. Discards binary writes and refuses to validate, reset, erase or jump. |
+| [Pairing](focus-hardware.md#wirelessrfsyncpairing) | 1 | 0 | Ignores the request. The original can alter the address stored on each half. |
+
+The original client author reported unsuccessful calls during earlier testing. The exact firmware build and affected commands were not established by the offline tests. Treat the code paths and emulated responses as separate evidence from observed device behaviour.
 
 * Configuration lives in RAM. It survives USB resets while powered. Power loss or a CPU reset discards changes. Settings validity is false. EEPROM layout, CRC and writes remain open.
 * The keyboard uses custom keymaps, layer actions, combos, macro playback, Auto Shift, Caps Word, Qukeys, Superkeys and relative pointer actions. The role queue holds eight positions and drains resolved events within a scan. Validate nested roles, overlapping modifiers, timing, absolute pointer actions and all plugin interactions against stock.

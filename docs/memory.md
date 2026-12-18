@@ -220,14 +220,14 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
-At `7570b36` the default image includes volatile Focus settings, wired telemetry, key roles, macro playback and relative pointer reports. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`. Static RAM starts at `0x20009400`. Space above static RAM is a budget. Stack high water still requires measurement.
+At `d8e89b0` the default image includes volatile Focus settings, wired telemetry, key roles, macro playback and relative pointer reports. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`. Static RAM starts at `0x20009400`. Space above static RAM is a budget. Stack high water still requires measurement.
 
 | Measurement | Default | Optional N2 reboot |
 | --- | --- | --- |
-| Load range | `0x2E000..0x3B428` | `0x2E000..0x3C630` |
+| Load range | `0x2E000..0x3BA58` | `0x2E000..0x3CBB8` |
 | Page ceiling | `0x3C000`, 14 pages | `0x3D000`, 15 pages |
-| Static RAM end | `0x20010E40` | `0x20010E58` |
-| Bytes above static RAM | 61,888 | 61,864 |
-| Application SHA256 | `f364439e0f6e294c7c09bd45a73c9ae85538cd2da43c438db4dd558a607e2c5b` | `f0f4de6759e404454703137afaeffb027e12f5026e1313168b1c343a4b1f4ac8` |
+| Static RAM end | `0x20010E50` | `0x20010E68` |
+| Bytes above static RAM | 61,872 | 61,848 |
+| Application SHA256 | `9411383dbb55bf4d1973a6a5d84b7736f4f18be1edcdf67d74cc23415702a794` | `7dddd878d424c91f6df0a496ae78b770824606bdab810d493b8c6562fb2b9f6f` |
 
-The default application is 54,312 bytes. The simulated combined image starts at `0x27000`, spans 21 pages and hashes to `0e43346255085c7e81a16720194be71788cb74190a7f44e5abbd50848c03133c`. All four dry runs passed with the stock and default Rust images. The optional build received layout inspection only. Its [bootloader request](n2-reboot.md) can modify the last page separately. Installed erase behaviour and [physical recovery](physical-recovery.md) remain unverified.
+The default application is 55,896 bytes. The simulated combined image starts at `0x27000`, spans 21 pages and hashes to `6e92b991dc51df9b457ff43a0cc23a47c8f0d434cf44c76c58e75cf96a731c9f`. All four dry runs passed with the stock and default Rust images. The optional build received layout inspection only. Its [bootloader request](n2-reboot.md) can modify the last page separately. Installed erase behaviour and [physical recovery](physical-recovery.md) remain unverified.

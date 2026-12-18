@@ -1,5 +1,32 @@
 # SPI rearming on stock and Embassy
 
+## Early release of accepted stale keys
+
+At `9a88b8f`, `HidResume::EarlyRelease` shortened the first stale hold from **11 or 12 simulated ms to 1 ms** when the next report added a press. The first stale group still reached USB. All successful recoveries suppressed the second group, preserved the original chord's release order and delivered the fresh tap. This remains an offline experiment.
+
+The [tracker](../firmware/neuron-wireless/src/tracked.rs) compares the candidate second write with the accepted keyboard bitmap. If the candidate mixes releases with new presses, the [writer](../firmware/neuron-wireless/src/lib.rs) sends their intersection, which contains only the keys held across both reports. If the candidate only adds presses, the tracker looks for the first release group in the immediately following keyboard snapshot. The evidence must come from before capture and fit within 32 release bits. Without a complete qualifying group, the writer keeps the existing pause. Only a successful USB write advances the accepted state.
+
+### Comparison with ReleaseOnly
+
+Cases 232 to 255 replay the same 32 key chord, 511 release entries, fresh tap and optional overlapping left hold with both SPI sockets and Focus traffic. Each pair compares ReleaseOnly with EarlyRelease. The first stale press adds six letters in the release and consecutive cases. In the mixed cases it adds three letters, then the half replaces all three in a single scan. Every measured turn includes two simultaneous foreground SPI reads and a 64 byte Focus packet.
+
+| Scan budget | Next report | Stale hold before | Stale hold after | First chord release before | First chord release after | SPI peak before | SPI peak after |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 256 | Release | 1 ms | 1 ms | 10 ms | 10 ms | 13,312 | 13,312 |
+| 256 | Additional press | 11 ms | 1 ms | 12 ms | 10 ms | 13,312 | 13,312 |
+| 256 | Mixed | 11 ms | 1 ms | 12 ms | 10 ms | 13,312 | 13,312 |
+| 171 | Release | 1 ms | 1 ms | 11 ms | 11 ms | 12,376 | 12,376 |
+| 171 | Additional press | 12 ms | 1 ms | 13 ms | 11 ms | 12,467 | 12,376 |
+| 171 | Mixed | 12 ms | 1 ms | 13 ms | 11 ms | 12,386 | 12,376 |
+
+Times start at simulated USB resumption. SPI peaks count guest instructions through the second socket's release store across both fresh input patterns. EarlyRelease increased the second write turn from 7,221 to 9,193 instructions for consecutive presses. That turn stayed below the overall peak. The guest verified all 36 or 38 keyboard snapshots and completed each Focus read with 3,565 bytes over 56 packets. Events remained at 22,780 bytes and painted traffic stack reached 8,460 bytes.
+
+All 24 new cases repeated identically. Across 212 detailed traces, only case 191 differed. Its sixth poll took one extra guest instruction on the second run for both sockets. Peaks stayed at 11,501 and 12,322 instructions. Three isolated repeats matched the first run. The keyboard reports and stack measurements agreed throughout.
+
+Host tests cover modifier continuity, sequence wrap, fresh repeats, cutoff boundaries, oversized groups, saturation, reset and cancellation. If recovery is abandoned with a replacement write pending, USB can still accept it and the remaining original queue can expose a previously suppressed press. Investigate this fallback before deployment. Both production images still retain the backlog.
+
+Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. Compare `held`, `after` and `peak` for each policy. These measurements do not establish physical SPI margins or USB latency.
+
 ## Servicing SPI before HID resumes
 
 At `3304d95`, the best experimental result for limiting stale input and peak SPI delay was **171 entries per scan with a release check on the second write**. It reduced the largest wait from 14,402 to 12,467 guest instructions and prevented the second stale press. The first stale group could still stay down for 12 simulated ms. Keep production retention unchanged.

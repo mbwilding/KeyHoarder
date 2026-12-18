@@ -111,6 +111,23 @@ impl Transmitter {
         Ok(true)
     }
 
+    fn pop_front(&mut self) {
+        self.count -= 1;
+        self.head = (self.head + 1) % QUEUE_CAPACITY as u8;
+    }
+
+    pub fn cancel_front_if(&mut self, matches: impl FnOnce(Packet<'_>) -> bool) -> bool {
+        if self.count == 0 {
+            return false;
+        }
+        let slot = &self.packets[usize::from(self.head)];
+        if !Packet::from_spi_slot(slot).is_ok_and(matches) {
+            return false;
+        }
+        self.pop_front();
+        true
+    }
+
     pub fn transmit<T>(&mut self, free: usize, send: impl FnOnce(&[u8]) -> T) -> Transmit<T> {
         let Ok(result) = self.try_transmit(free, |bytes| {
             Ok::<_, core::convert::Infallible>(send(bytes))
@@ -137,8 +154,7 @@ impl Transmitter {
         frame[..DELIMITER.len()].copy_from_slice(&DELIMITER);
         frame[DELIMITER.len()..len].copy_from_slice(&slot[..size]);
         let result = send(&frame[..len])?;
-        self.count -= 1;
-        self.head = (self.head + 1) % QUEUE_CAPACITY as u8;
+        self.pop_front();
         Ok(Transmit::Submitted(result))
     }
 }

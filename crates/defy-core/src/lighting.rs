@@ -3,6 +3,7 @@ use defy_protocol::{MAX_PAYLOAD, Packet, Side};
 const NEURON: u8 = 5;
 pub(crate) const EFFECT_BOUNDARY: u8 = 11 - 3;
 pub const RETRY_LAYERS: u8 = 28;
+pub const SLEEP: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Update {
@@ -85,7 +86,7 @@ impl Lighting {
                 (20, 4)
             }
             Update::Mode => (21, self.mode_bytes(buf)?),
-            Update::Sleep => (4, 0),
+            Update::Sleep => (SLEEP, 0),
             Update::Palette(chunk @ 0..=2) => {
                 let start = usize::from(chunk) * 24;
                 let end = (start + 24).min(self.palette.len());

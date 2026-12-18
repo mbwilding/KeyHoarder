@@ -22,6 +22,15 @@ fn stream(retry: bool) -> Vec<Update> {
     frames
 }
 
+fn drain(pair: &mut Pair, events: &Events, updates: impl IntoIterator<Item = Update>) {
+    for update in updates {
+        assert_eq!(pair.poll_lighting(events), [Some(update); 2]);
+        for hand in SIDES {
+            read(pair, hand, update);
+        }
+    }
+}
+
 fn read(pair: &mut Pair, side: Side, expected: Update) {
     let (_, tx) = pair
         .pipe(side)
@@ -182,12 +191,7 @@ fn idle_sleep_and_key_wake_cancel_a_blocked_hands_pending_request() {
             upload_colours(io, poll);
             let mut pair = Pair::default();
             connect(&mut pair, events);
-            for update in stream(false) {
-                assert_eq!(pair.poll_lighting(events), [Some(update); 2]);
-                for side in SIDES {
-                    read(&mut pair, side, update);
-                }
-            }
+            drain(&mut pair, events, stream(false));
             for line in [
                 "idleleds.wireless 1\n",
                 "idleleds.true_sleep 1\n",
@@ -228,12 +232,7 @@ fn idle_sleep_and_key_wake_cancel_a_blocked_hands_pending_request() {
             if let Some(side) = blocked {
                 outgoing(&mut pair, side, 20, &[0, 0, 0, 1], false);
             }
-            for update in [Brightness, Mode] {
-                assert_eq!(pair.poll_lighting(events), [Some(update); 2]);
-                for side in SIDES {
-                    read(&mut pair, side, update);
-                }
-            }
+            drain(&mut pair, events, [Brightness, Mode]);
             assert_eq!(pair.poll_lighting(events), [None; 2]);
         });
     }
@@ -250,12 +249,7 @@ fn only_a_fresh_rf_connection_restarts_the_idle_clock() {
             bridge.tick(1001, [false; 2]);
             let mut pair = Pair::default();
             connect_at(&mut pair, events, 0, 1_100_000);
-            for update in stream(false) {
-                assert_eq!(pair.poll_lighting(events), [Some(update); 2]);
-                for hand in SIDES {
-                    read(&mut pair, hand, update);
-                }
-            }
+            drain(&mut pair, events, stream(false));
             bridge.tick(2100, [false; 2]);
             assert_eq!(pair.poll_lighting(events), [None; 2]);
             bridge.tick(2101, [false; 2]);
@@ -294,5 +288,58 @@ fn only_a_fresh_rf_connection_restarts_the_idle_clock() {
                 outgoing(&mut pair, hand, 20, &[0, 0, 0, 1], false);
             }
         });
+    }
+}
+
+#[test]
+fn wake_between_queueing_and_submission_preserves_following_focus_edits() {
+    use neuron_wireless::wired::Bridge;
+    for release in [Release::Stock, Release::OnDetach, Release::LatchedLoss] {
+        for blocked in SIDES {
+            session(|io, events, poll| {
+                let bridge = Bridge::new(events);
+                upload_colours(io, poll);
+                let mut pair = Pair::new(release);
+                connect(&mut pair, events);
+                drain(&mut pair, events, stream(false));
+                for line in [
+                    "idleleds.wireless 1\n",
+                    "idleleds.true_sleep 1\n",
+                    "idleleds.true_sleep_time 0\n",
+                ] {
+                    crate::request(io, poll, line);
+                }
+                bridge.tick(1001, [false; 2]);
+                assert_eq!(pair.poll_lighting(events), [Some(Brightness); 2]);
+                for side in SIDES {
+                    outgoing(&mut pair, side, 20, &[0, 0, 0, 1], false);
+                }
+                bridge.tick(1002, [false; 2]);
+                assert_eq!(pair.poll_lighting(events), [Some(Sleep); 2]);
+                let (other, keys, held) = if blocked == Right {
+                    (Left, CTRL, (1, 0))
+                } else {
+                    (Right, P, (0, 8))
+                };
+                gateway(&mut pair, other, &[], Some(4));
+                let (_, tx) = pair
+                    .pipe(blocked)
+                    .gateway([&[], &[]], 64, 0, |_| panic!())
+                    .unwrap();
+                assert_eq!(tx, Transmit::Blocked);
+                crate::request(io, poll, "hardware.keyscanInterval 97\n");
+                gateway(&mut pair, other, &frame(other, HAS_KEYS, keys), None);
+                turn(&mut pair, events, 1_003_000);
+                reports(io, poll, &[held]);
+                if release != Release::LatchedLoss {
+                    gateway(&mut pair, blocked, &[], Some(4));
+                }
+                for side in SIDES {
+                    outgoing(&mut pair, side, 11, &[97], false);
+                }
+                drain(&mut pair, events, [Brightness, Mode]);
+                assert_eq!(pair.poll_lighting(events), [None; 2]);
+            });
+        }
     }
 }

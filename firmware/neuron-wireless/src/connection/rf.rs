@@ -8,7 +8,7 @@ use defy_core::focus::SideEvent;
 use defy_core::{
     battery::Battery,
     delivery::radio::RadioLighting,
-    lighting::{Lighting, RETRY_LAYERS, Update},
+    lighting::{Lighting, RETRY_LAYERS, SLEEP, Update},
     wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
 };
 use defy_protocol::{
@@ -329,7 +329,17 @@ impl Pair {
         );
     }
 
+    fn cancel_sleep(&mut self, events: &crate::Events) {
+        if self.release == Release::LatchedLoss && events.display.borrow().radio_sleep_cancelled() {
+            for pipe in &mut self.pipes {
+                pipe.tx
+                    .cancel_front_if(|p| p.command == SLEEP && p.payload.is_empty() && !p.more);
+            }
+        }
+    }
+
     pub fn poll_lighting(&mut self, events: &crate::Events) -> [Option<Update>; 2] {
+        self.cancel_sleep(events);
         let both_wired = self.status[2] != 0 && self.status[1] == 0;
         self.delivery.service(
             &mut events.display.borrow_mut(),
@@ -402,6 +412,7 @@ impl Pair {
             .radio(&self.hands, callbacks.map(|c| c == Ok(Some(HAS_KEYS))));
         events.telemetry.set(events.inputs.borrow().telemetry());
         events.scan_rows(rows, &mut || {});
+        self.cancel_sleep(events);
         callbacks
     }
 

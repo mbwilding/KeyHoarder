@@ -198,3 +198,36 @@ fn confirmed_rejection_retains_only_the_unsent_head_until_retry_or_disconnect() 
     tx.set_connected(true);
     assert_eq!(tx.queued(), 0);
 }
+
+#[test]
+fn cancelling_a_blocked_head_never_skips_or_reorders_a_wrapped_tail() {
+    use defy_protocol::rf::{QUEUE_CAPACITY, Transmit, Transmitter};
+    let mut tx = Transmitter::default();
+    tx.set_connected(true);
+    let (packet, _) = Packet::from_rf(KEYS).unwrap();
+    for _ in 0..QUEUE_CAPACITY {
+        assert!(!tx.cancel_front_if(|_| panic!()));
+        for command in 0..QUEUE_CAPACITY as u8 {
+            assert_eq!(tx.enqueue(Packet { command, ..packet }), Ok(true));
+        }
+        assert_eq!(tx.transmit(0, |_| panic!()), Transmit::Blocked);
+        assert!(!tx.cancel_front_if(|p| p.command == 1));
+        assert!(tx.cancel_front_if(|p| p.command == 0));
+        assert_eq!(
+            tx.enqueue(Packet {
+                command: 255,
+                ..packet
+            }),
+            Ok(true)
+        );
+        for command in (1..QUEUE_CAPACITY as u8).chain([255]) {
+            assert_eq!(
+                tx.transmit(MAX_RF_SIZE, |bytes| Packet::from_rf(bytes)
+                    .unwrap()
+                    .0
+                    .command),
+                Transmit::Submitted(command)
+            );
+        }
+    }
+}

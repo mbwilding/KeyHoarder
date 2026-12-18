@@ -4,6 +4,12 @@ use defy_protocol::{MAX_PAYLOAD, Packet, Side, rf};
 #[derive(Default)]
 pub struct RadioLighting([Delivery; 2]);
 
+impl Display {
+    pub fn radio_sleep_cancelled(&self) -> bool {
+        self.radio_sleep == Some(false)
+    }
+}
+
 impl RadioLighting {
     fn hand(&mut self, side: Side) -> &mut Delivery {
         &mut self.0[usize::from(side == Side::Right)]

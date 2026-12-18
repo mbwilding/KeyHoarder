@@ -5,7 +5,7 @@ mod history;
 #[path = "recovery/identity.rs"]
 mod identity;
 
-use neuron_inspect::{Result, build_image};
+use neuron_inspect::{APP, RF, Result, build_image};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -19,6 +19,32 @@ cargo check-recovery --history <export.json> < journal.jsonl
 cargo check-recovery <release.hex> <radio.hex> <export.json> <private-copy.json> [--watch <seconds>]";
 const DEVICE: &[u8] = include_bytes!("../../../fixtures/defy-usb/descriptors.bin");
 const HID: &[u8] = include_bytes!("../../../fixtures/defy-usb/report_descriptor.bin");
+const HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt");
+
+fn release_evidence(app: &[u8]) -> Result<()> {
+    let offset = 0x50048 - APP;
+    let mut device = <[u8; 18]>::try_from(
+        app.get(offset..offset + 18)
+            .ok_or("missing TinyUSB device template")?,
+    )?;
+    if device[4..7] != [0; 3] {
+        return Err("unexpected initial USB class".into());
+    }
+    device[4..7].copy_from_slice(&[0xef, 2, 1]);
+    if device != DEVICE[..18] {
+        return Err("TinyUSB device template differs from application capture".into());
+    }
+    let mut count = 0;
+    for group in HELP.trim_end().split("\n\n") {
+        let text = format!("{group}\0");
+        if !app.windows(text.len()).any(|w| w == text.as_bytes()) {
+            return Err("missing captured Focus help group in application".into());
+        }
+        count += group.lines().count();
+    }
+    println!("Pinned application matches the USB device template and {count} cached Focus names.");
+    Ok(())
+}
 
 fn backup(data: &[u8], serial: &str) -> Result<()> {
     let json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
@@ -240,11 +266,12 @@ fn main() -> Result<()> {
         )),
         _ => return Err(USAGE.into()),
     };
-    build_image(
+    let stock = build_image(
         &fs::read_to_string(release)?,
         &fs::read_to_string(rf)?,
         None,
     )?;
+    release_evidence(&stock[APP - RF..])?;
     let data = copies(original.as_ref(), copy.as_ref())?;
     let Some((port, Mode::Application)) = detect(root)? else {
         return Err("expected one running Defy Wireless application on Linux".into());
@@ -267,6 +294,31 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn application_evidence_requires_template_and_complete_help_groups() {
+        let mut app = vec![0; 0x50048 - APP];
+        let base = app.len();
+        app.extend_from_slice(&DEVICE[..18]);
+        app[base + 4..base + 7].fill(0);
+        for group in HELP.trim_end().split("\n\n") {
+            app.extend_from_slice(group.as_bytes());
+            app.push(0);
+        }
+        assert_eq!(
+            HELP.split_whitespace()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            89
+        );
+        assert!(release_evidence(&app).is_ok());
+        app[base + 10] = 0x13;
+        assert!(release_evidence(&app).is_err());
+        app[base + 10] = 0x12;
+        app.pop();
+        assert!(release_evidence(&app).is_err());
+        assert!(release_evidence(&[]).is_err());
+    }
 
     #[test]
     fn checks_identity_and_rejects_duplicate_or_truncated_backup_fields() {

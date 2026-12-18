@@ -1,5 +1,25 @@
 # SPI rearming on stock and Embassy
 
+## Conditional SPI polling on recovery commit
+
+At `3d6f9e4`, the [replay](../firmware/neuron-wireless/examples/rearm.rs) checks the existing Embassy completion signals on both sockets with `Signal::signaled()`. This leaves each completion queued for its waiter. A pending signal triggers at most one more bridge poll before USB. The bridge still runs after USB. Production scheduling is unchanged.
+
+The [comparison](../firmware/neuron-wireless/examples/rearm/retry.rs) uses the same recording waker for all three policies. Each group covers five matched arrival offsets, both socket orders and both replacement write states. The offsets were 1,449, 1,874, 1,901, 1,939 and 1,987 guest instructions from the service marker in this build.
+
+| Policy | Cases | Second polls | Reads delayed through USB | Worst late read wait | Mean service span | Maximum service span |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Single | 294 to 313 | 0 | 8 | 4,743 | 2,772.5 | 3,466 |
+| Always repeat | 314 to 333 | 20 | 0 | 1,035 | 4,117.8 | 4,124 |
+| Conditional | 334 to 353 | 8 | 0 | 1,119 | 3,617.6 | 4,199 |
+
+Waits and service spans count QEMU guest instructions. The span measures the work between the two markers before USB. Checking all eight signals added 121 instructions to a single poll when no work remained. Conditional polling saved 500.2 instructions on average against always polling twice, but increased the worst late read wait by 84. The overall measured peak stayed at 11,268 for all policies. These averages weight each synthetic case equally.
+
+Cases 354 to 361 clear the [recording waker](../firmware/neuron-wireless/examples/rearm/profile.rs) after a negative check. They inject a read immediately afterwards or during USB. All eight observed a wake and a pending completion before the regular post USB poll, then an empty signal queue. Late reads waited up to 4,734 or 3,137 instructions respectively. This checks wake delivery in the replay. It does not exercise a sleeping executor or every interrupt point inside the signal scan.
+
+Each case delivered 38 keyboard reports in order and completed two colour table reads. First chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,556 bytes. The 28 new traces repeated with identical commit waits and peaks. Case 349 varied by one instruction on the first left poll. Three isolated repeats matched its second run.
+
+Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. Compare `repolled`, `serviced`, `span` and `wait` across matching cases.
+
 ## Arrivals during SPI service
 
 Cases 294 to 313 inject the second read while the bridge services the first, after the first socket has rearmed. Cases 314 to 333 repeat the same arrivals with one additional bridge poll before USB. Both policies still poll after USB. The workload retains the overlapping hold, fresh tap, Focus traffic and both replacement write states from the [staggered replay](#staggered-arrivals-around-spi-service-on-commit).

@@ -3,8 +3,17 @@ use super::*;
 pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     let hooks = [0x44054, 0x44068, 0x4b9ac, 0x49098, 0x40d28, 0x40ca8];
     crate::with_hooks(hooks.map(|at| (at, no as *const ())), || {
-        for reverse in [false, true] {
-            replay_profile(pages, reverse);
+        replay_profile(pages, false, None);
+        let previous = replay_profile(pages, true, None);
+        assert_ne!(pages, &previous);
+        #[cfg(bazecor_template)]
+        {
+            let template = include_str!("../../../target/connection/public-template.txt");
+            assert_eq!(template.lines().count(), 30);
+            for base in [pages, &previous] {
+                replay_profile(base, false, Some(template));
+            }
+            print(b"seal matched 60 template edits and 172 readbacks\n\0");
         }
     });
     print(b"seal matched 86 profile edits and 172 readbacks\n\0");
@@ -22,7 +31,11 @@ fn load(pages: &[u8; image::SIZE]) {
 }
 
 #[inline(never)]
-fn replay_profile(pages: &[u8; image::SIZE], reverse: bool) {
+fn replay_profile(
+    pages: &[u8; image::SIZE],
+    reverse: bool,
+    template: Option<&str>,
+) -> [u8; image::SIZE] {
     let mut rust = image::restore(pages).unwrap();
     let mut store = Eeprom::begin(*pages);
     load(pages);
@@ -40,23 +53,37 @@ fn replay_profile(pages: &[u8; image::SIZE], reverse: bool) {
             rust = image::restore(store.pages()).unwrap();
             load(store.pages());
         }
-        for step in 0..43 {
-            let name = image::backup_commands()
-                .nth(if reverse { 42 - step } else { step })
-                .unwrap();
+        let mut last = None;
+        let writing = matches!(phase, Phase::Write);
+        let supplied = template.filter(|_| writing);
+        for step in 0..if supplied.is_some() { 30 } else { 43 } {
+            let (name, input) = if let Some(lines) = supplied {
+                let (name, args) = lines.lines().nth(step).unwrap().split_once(' ').unwrap();
+                (name, args.as_bytes())
+            } else {
+                let name = image::backup_commands()
+                    .nth(if reverse { 42 - step } else { step })
+                    .unwrap();
+                let len = if writing {
+                    fixture::input(name, &mut args)
+                } else {
+                    0
+                };
+                (name, &args[..len])
+            };
             let mut buf = [0; 32];
             buf[..name.len()].copy_from_slice(name.as_bytes());
             let cmd = core::ffi::CStr::from_bytes_until_nul(&buf).unwrap();
             let now = start.wrapping_add(step as u32);
-            let len = if matches!(phase, Phase::Write) {
+            if writing {
                 eeprom::set_time(now);
-                fixture::input(name, &mut args)
-            } else {
-                0
-            };
+                if name != "wireless.rf.channelHop" {
+                    last = Some(now);
+                }
+            }
             put(header::MOVED, 255);
-            compare(&mut rust, cmd, &args[..len]);
-            if matches!(phase, Phase::Write) {
+            compare(&mut rust, cmd, input);
+            if writing {
                 assert_eq!(
                     store.capture(&mut rust, now).unwrap(),
                     name != "wireless.rf.channelHop"
@@ -70,8 +97,8 @@ fn replay_profile(pages: &[u8; image::SIZE], reverse: bool) {
             }
             eeprom::check(&store);
         }
-        if matches!(phase, Phase::Write) {
-            let last = start.wrapping_add(if reverse { 42 } else { 41 });
+        if writing {
+            let last = last.unwrap();
             assert_eq!(store.timer_start(), Some(last));
             eeprom::poll_upload(&mut store, last.wrapping_add(1000));
             assert_eq!(store.pages(), pages);
@@ -79,4 +106,5 @@ fn replay_profile(pages: &[u8; image::SIZE], reverse: bool) {
             assert_eq!(store.pages(), store.buffer());
         }
     }
+    *store.pages()
 }

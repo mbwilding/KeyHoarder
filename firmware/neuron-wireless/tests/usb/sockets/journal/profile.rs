@@ -22,6 +22,10 @@ fn readback(io: &Io, turn: &mut dyn FnMut() -> bool, reference: &mut Focus) {
 fn replay(lines: &[String], start: u32, wait: u32) -> Journal {
     let mut initial = *Journal::factory().selected();
     initial[0] = 128;
+    replay_over(initial, lines, start, wait)
+}
+
+fn replay_over(initial: [u8; image::SIZE], lines: &[String], start: u32, wait: u32) -> Journal {
     let mut journal = Journal::new(initial).unwrap();
     let mut reference = image::restore(&initial).unwrap();
     let mut store = image::eeprom::Eeprom::begin(initial);
@@ -47,7 +51,7 @@ fn replay(lines: &[String], start: u32, wait: u32) -> Journal {
         let last = due.unwrap_or(start);
         clock.now.set(last.wrapping_add(wait));
         settle(turn);
-        let saved = due.is_some() && wait > 1000;
+        let saved = due.is_some() && wait > 1000 && store.buffer() != &initial;
         assert_eq!(
             clock.submitted.get(),
             if saved {
@@ -207,4 +211,33 @@ fn stalled_table_packets_keep_the_next_query_and_save_while_replies_are_blocked(
         }
     }
     assert_eq!(cases, 512);
+}
+
+#[test]
+#[ignore = "TEMPLATE=1 tools/connection/run.sh generates the pinned public data"]
+fn bundled_wireless_template_after_each_acknowledgement() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/connection/public-template.txt");
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut lines: Vec<_> = text.split_inclusive('\n').map(String::from).collect();
+    assert_eq!(lines.len(), 30);
+    lines.push("led.mode 0\n".into());
+    let mut prior = profile();
+    prior.reverse();
+    let previous = replay(&prior, u32::MAX - 20, 1001);
+    let mut factory = *Journal::factory().selected();
+    factory[0] = 128;
+    for initial in [factory, *previous.selected()] {
+        let expected = replay_over(initial, &lines, 0, 1001);
+        for end in 1..=lines.len() {
+            for wait in [1000, 1001] {
+                let partial = replay_over(initial, &lines[..end], u32::MAX - 15, wait);
+                let (retried, _) = continue_restore(partial, &lines);
+                assert!(
+                    retried.selected() == expected.selected(),
+                    "prefix {end}, wait {wait}"
+                );
+            }
+        }
+    }
 }

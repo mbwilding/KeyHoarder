@@ -11,7 +11,15 @@ CARGO_PROFILE_RELEASE_LTO=false cargo build --offline --locked --release --targe
     --target-dir "$out/build" -p defy-core -p defy-protocol --features defy-core/settings-replay,defy-core/compact-focus
 libs="$out/build/$target/release"
 deps=(-L "dependency=$libs/deps" --extern defy_protocol="$libs/libdefy_protocol.rlib" --extern defy_core="$libs/libdefy_core.rlib")
-rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O "${deps[@]}" -C link-arg=-Ttools/connection/link.x tools/connection/guest.rs -o "$out/guest.elf"
+options=()
+pairs=7962
+if [[ ${TEMPLATE:-0} == 1 ]]; then
+    cargo run --locked --offline -p neuron-inspect --features recovery --example bazecor-template
+    cargo test --locked --offline -p neuron-wireless --test usb -- --ignored --exact sockets::journal::profile::bundled_wireless_template_after_each_acknowledgement
+    options+=(--cfg bazecor_template)
+    pairs=8194
+fi
+rustc --edition 2024 --target thumbv7em-none-eabihf "${options[@]}" -C panic=abort -O "${deps[@]}" -C link-arg=-Ttools/connection/link.x tools/connection/guest.rs -o "$out/guest.elf"
 timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -kernel "$out/guest.elf" -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
     -semihosting-config enable=on,target=native 2>"$out/result" || { cat "$out/result"; exit 1; }
@@ -30,7 +38,10 @@ grep -qx "seal matched 256 packet boundary stalls with 96 stock shifts" "$out/re
 grep -qx "seal matched 160 table stalls with 48 stock shifts" "$out/result"
 grep -qx "seal matched 416 decimal input stalls with 144 stock divergences" "$out/result"
 grep -qx "seal matched 86 profile edits and 172 readbacks" "$out/result"
-grep -qx "seal matched 7962 queued command pairs" "$out/result"
+if [[ ${TEMPLATE:-0} == 1 ]]; then
+    grep -qx "seal matched 60 template edits and 172 readbacks" "$out/result"
+fi
+grep -qx "seal matched $pairs queued command pairs" "$out/result"
 grep -qx "seal confirmed 38 interrupted command names" "$out/result"
 grep -qx "seal covered 43 backup commands in both directions" "$out/result"
 grep -qx "seal matched 400 other serial preference edits" "$out/result"

@@ -26,3 +26,7 @@ object = { version = "0.41", default-features = false, features = ["read_core", 
 sha2.workspace = true
 serialport = { version = "4.10.1", default-features = false, optional = true }
 serde_json = { workspace = true, optional = true }
+
+[[example]]
+name = "bazecor-template"
+required-features = ["recovery"]

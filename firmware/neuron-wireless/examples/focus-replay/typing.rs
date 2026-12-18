@@ -306,7 +306,7 @@ fn scenario(
     static SUPER: [u8; 14 + 774 * 6] = line(b"superkeys.map", b" 65534");
     request(&COLOURS, 5, 0);
     request(b"colormap.map\n", 1780 * 3 + 5, 0);
-    if bindings.is_some() {
+    if let Some(keys) = bindings {
         static MACROS: [u8; 11 + 2048 * 4] = line(b"macros.map", b" 255");
         request(&MACROS, 5, 0);
         request(b"macros.map\n", 2048 * 4 + 5, 0);
@@ -317,7 +317,10 @@ fn scenario(
         }
         assert_eq!(turn, bindings::TURNS);
         assert_eq!(now.get() as usize, turn / 2);
-        assert_eq!(traffic.reports.get(), 4 + bindings::CYCLES * 4);
+        assert_eq!(
+            traffic.reports.get(),
+            4 + bindings::CYCLES * keys.reports_per_cycle()
+        );
         assert_eq!(traffic.tap_edges.get(), bindings::CYCLES * 2);
         assert!(!traffic.keys_down.get());
         return;

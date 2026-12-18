@@ -42,25 +42,38 @@ impl Bindings {
         }
     }
 
+    pub(super) fn reports_per_cycle(self) -> usize {
+        if self.combo { 4 } else { 6 }
+    }
+
     pub(super) fn observe(self, traffic: &Traffic, odd_report: bool) -> impl FnMut(usize) {
         let mut count = traffic.reports.get();
         assert_eq!(count, 4);
         let phase = usize::from(odd_report);
-        let turns = [
-            if self.superkey { 6 + phase } else { 2 },
-            if self.combo { 20 + phase } else { 10 },
-            24,
-            26,
-        ];
+        let first = if self.superkey { 6 + phase } else { 2 };
         move |turn| {
             if traffic.reports.get() == count {
                 return;
             }
-            assert_eq!(turn, (count - 4) / 4 * 28 + turns[count % 4]);
+            // Both halves press usage 102 unless the combo consumes the pair.
+            let reports: &[(usize, u8)] = if self.combo {
+                &[(first, 0x10), (20 + phase, 0x30), (24, 0x10), (26, 0)]
+            } else {
+                &[
+                    (first, 0x10),
+                    (10, 0x50),
+                    (11, 0x10),
+                    (12, 0x50),
+                    (24, 0x10),
+                    (26, 0),
+                ]
+            };
+            let len = reports.len();
+            let (offset, keys) = reports[(count - 4) % len];
+            assert_eq!(turn, (count - 4) / len * 28 + offset);
             let mut expected = [0; 30];
             expected[0] = 1;
-            let chord = if self.combo { 0x30 } else { 0x50 };
-            expected[2 + 100 / 8] = [0x10, chord, 0x10, 0][count % 4];
+            expected[2 + 100 / 8] = keys;
             count += 1;
             assert_eq!(traffic.reports.get(), count);
             assert_eq!(traffic.keyboard.get(), expected);

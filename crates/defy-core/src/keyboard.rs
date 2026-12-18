@@ -42,6 +42,8 @@ pub struct Keyboard {
     momentary: [u16; ROWS],
     keys: [u8; 29],
     injected_modifiers: u8,
+    allowed_flags: u8,
+    last_usage: u8,
     consumer: [u16; 4],
 }
 
@@ -227,16 +229,31 @@ impl Keymap {
     }
 }
 
+fn hid_modifiers(flags: u8) -> u8 {
+    (flags & 1) | ((flags & 2) << 1) | ((flags & 4) << 4) | ((flags & 8) >> 2) | ((flags & 16) >> 1)
+}
+
 fn add_usage(raw: u16, keys: &mut [u8; 29], media: &mut core::slice::IterMut<'_, u16>) {
+    let mut flags = 0;
+    add_held(raw, keys, media, &mut flags);
+    keys[0] |= hid_modifiers(flags);
+}
+
+fn add_held(
+    raw: u16,
+    keys: &mut [u8; 29],
+    media: &mut core::slice::IterMut<'_, u16>,
+    requested: &mut u8,
+) {
     match raw {
         raw @ 0..=0x1fff => {
             if raw > 0xff {
                 let flags = (raw >> 8) as u8;
-                keys[0] |= (flags & 1)
-                    | ((flags & 2) << 1)
-                    | ((flags & 4) << 4)
-                    | ((flags & 8) >> 2)
-                    | ((flags & 16) >> 1);
+                if (0xe0..=0xe7).contains(&(raw as u8)) {
+                    keys[0] |= hid_modifiers(flags);
+                } else {
+                    *requested |= flags;
+                }
             }
             match raw as u8 {
                 code @ 0xe0..=0xe7 => keys[0] |= 1 << (code - 0xe0),
@@ -477,6 +494,16 @@ impl Keyboard {
         let row = position / 16;
         let column = position % 16;
         self.held[row][column] = code;
+        // Releases never restore the previous press's flags.
+        if (1..=0x1fff).contains(&code) {
+            if self.last_usage == 0 {
+                self.allowed_flags = 0;
+            }
+            self.allowed_flags |= (code >> 8) as u8;
+            if !(0xe0..=0xe7).contains(&(code as u8)) {
+                self.last_usage = code as u8;
+            }
+        }
         if code != 0 && reaches_idle(code) {
             self.idle.press(position);
         }
@@ -531,6 +558,7 @@ impl Keyboard {
         let mut consumer = [0; 4];
         let mut media = consumer.iter_mut();
         let mut processed = 0;
+        let mut requested = 0;
         self.injected_modifiers = 0;
         self.roles.scan_mapped(
             self.now,
@@ -599,7 +627,12 @@ impl Keyboard {
                     self.hold(position, code, &mut emit);
                     rebuild |= self.role_events(&mut emit);
                 }
-                add_usage(self.held[row][column], &mut keys, &mut media);
+                add_held(
+                    self.held[row][column],
+                    &mut keys,
+                    &mut media,
+                    &mut requested,
+                );
                 processed += 1;
                 if processed == 8 {
                     service();
@@ -608,6 +641,7 @@ impl Keyboard {
             }
         }
         if rebuild {
+            requested = 0;
             keys.fill(0);
             consumer.fill(0);
             media = consumer.iter_mut();
@@ -615,13 +649,21 @@ impl Keyboard {
                 while bits != 0 {
                     let column = bits.trailing_zeros() as usize;
                     bits &= bits - 1;
-                    add_usage(self.held[row][column], &mut keys, &mut media);
+                    add_held(
+                        self.held[row][column],
+                        &mut keys,
+                        &mut media,
+                        &mut requested,
+                    );
                 }
                 service();
             }
         }
         if self.burst.restored != 0 {
-            add_usage(self.burst.restored, &mut keys, &mut media);
+            add_held(self.burst.restored, &mut keys, &mut media, &mut requested);
+        }
+        if requested != 0 {
+            keys[0] |= hid_modifiers(requested & self.allowed_flags);
         }
         if self.combo != combo {
             if let Some(old) = self.combo {
@@ -656,6 +698,15 @@ impl Keyboard {
         }
 
         keys[0] |= self.injected_modifiers;
+        let usage = core::mem::take(&mut self.last_usage);
+        if (4..=0xdd).contains(&usage) {
+            let byte = 1 + usize::from(usage / 8);
+            let bit = 1 << (usage % 8);
+            if self.keys[byte] & keys[byte] & bit != 0 {
+                self.keys[byte] &= !bit;
+                emit(self.keyboard_report());
+            }
+        }
         if self.keys[0] != keys[0] {
             // Release old usages before changing modifiers, then add new usages.
             let mut retained = self.keys;
@@ -681,6 +732,8 @@ impl Keyboard {
         self.shift.reset();
         self.roles.reset();
         self.injected_modifiers = 0;
+        self.allowed_flags = 0;
+        self.last_usage = 0;
         self.combos.reset();
         self.keys = [0; 29];
         self.consumer = [0; 4];

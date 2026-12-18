@@ -38,8 +38,8 @@ impl Keyboard {
             return false;
         }
         for (row, &bits) in rows.iter().enumerate() {
-            if self.burst.dual_keys[row] & !bits != 0 {
-                return true;
+            if self.burst.dual_keys[row] != 0 {
+                return rows != &self.previous;
             }
             let mut pressed = bits & !self.previous[row];
             while pressed != 0 {

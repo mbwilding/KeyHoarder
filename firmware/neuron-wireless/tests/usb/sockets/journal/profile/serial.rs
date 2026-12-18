@@ -173,3 +173,92 @@ fn overlapping_queries_can_deliver_battery_data_to_a_backup_callback() {
         assert_eq!(wrong, 43);
     });
 }
+
+#[derive(Default)]
+struct SerialParser {
+    queue: SerialQueue,
+    line: Vec<u8>,
+    result: Vec<u8>,
+}
+
+impl SerialParser {
+    fn receive(&mut self, bytes: &[u8]) -> Option<(Option<usize>, Vec<u8>)> {
+        let mut reply = None;
+        for &byte in bytes {
+            self.line.push(byte);
+            if !self.line.ends_with(b"\r\n") {
+                continue;
+            }
+            self.line.truncate(self.line.len() - 2);
+            if self.line.ends_with(b".") {
+                assert!(reply.is_none());
+                reply = Some((self.queue.reply(), self.result.trim_ascii().to_vec()));
+                self.result.clear();
+            } else {
+                if !self.result.is_empty() {
+                    self.result.extend_from_slice(b"\r\n");
+                }
+                self.result.extend_from_slice(&self.line);
+            }
+            self.line.clear();
+        }
+        reply
+    }
+}
+
+#[test]
+fn partial_help_across_timeout_reconnect_and_fresh_client() {
+    let mut journal = Journal::factory();
+    live(&mut journal, |io, _, turn| {
+        let body = request(io, &mut || settle(turn), "help\n");
+        let help = [body.as_slice(), b"\r\n.\r\n"].concat();
+        let expected = body.trim_ascii();
+        let mut retained = 0;
+        for cut in 1..help.len() {
+            for reconnect in [false, true] {
+                let mut device = SerialParser::default();
+                device.queue.submit(0);
+                assert!(device.receive(&help[..cut]).is_none());
+                device.queue.timeout();
+                device.queue.submit(1);
+                if reconnect {
+                    device.line.clear();
+                    let prior = !device.result.is_empty();
+                    let (id, reply) = device.receive(&help).unwrap();
+                    assert_eq!(id, None);
+                    assert_eq!(reply != expected, prior);
+                    retained += usize::from(prior);
+                    device.queue.timeout();
+                    assert_eq!(device.queue.callbacks.len(), 1);
+                } else {
+                    let (id, reply) = device.receive(&help[cut..]).unwrap();
+                    assert_eq!(id, None);
+                    assert!(reply == expected);
+                    let (id, reply) = device.receive(&help).unwrap();
+                    assert_eq!(id, Some(1));
+                    assert!(reply == expected);
+                    assert!(device.queue.callbacks.is_empty());
+                }
+            }
+        }
+        let mut fresh = SerialParser::default();
+        fresh.queue.submit(0);
+        let (id, reply) = fresh.receive(&help).unwrap();
+        assert_eq!(id, Some(0));
+        assert!(reply == expected);
+        assert_eq!((help.len() - 1, retained), (1346, 1292));
+        for packets in 1..=help.len() / 64 {
+            io.limit_in(0x82, packets);
+            io.send(1, b"help\n");
+            settle(turn);
+            let prefix: Vec<_> = std::iter::from_fn(|| io.recv(0x82)).flatten().collect();
+            assert!(prefix == help[..packets * 64]);
+            io.event(Event::Reset);
+            settle(turn);
+            io.limit_in(0x82, usize::MAX);
+            address_and_configure(io, &mut || settle(turn));
+            assert_eq!(io.recv(0x82), None);
+            assert!(request(io, &mut || settle(turn), "help\n") == body);
+        }
+    });
+}

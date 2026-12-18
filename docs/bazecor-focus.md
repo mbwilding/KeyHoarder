@@ -287,3 +287,11 @@ All 86 runs saved the expected image. A fresh queue received help correctly. Thi
 A simulated left half reported level 63 over SPI. Each of 43 backup reads shared a CDC packet with the battery query in both orders, with and without an expired resolver at the head of the queue. All 172 USB reply pairs arrived in the correct order. In 43 stale cases with the backup query first, its callback received the battery value while the battery callback timed out. Reversing the order misdirected the backup data to the battery callback. With a clean queue both responses reached their intended recipients.
 
 The offline export checker rejected a single 63 in place of any of the six full tables. Substituting 63 for brightness 41 passed validation and restored 63 after cold start. A valid export alone cannot establish which value was intended.
+
+### Partial help responses
+
+The [serial parser test](../firmware/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) uses the 1,347 byte help frame from simulated Embassy CDC. It models the pinned delimiter parser splitting CRLF, accumulating complete lines on the Device object and resolving the oldest callback on a line ending in a full stop.
+
+Each of 1,346 nonempty incomplete prefixes timed out. Delivering the remaining bytes on the same stream cleared the expired callback and let a second request receive its own response. Attaching a fresh delimiter parser to the same client discarded the incomplete line but kept the callback. In 1,292 cases earlier complete lines were also retained. The next complete help frame went to the expired resolver in every reuse case. A new client accepted the entire frame. These outcomes assume no cleanup outside the pinned methods.
+
+The USB simulation separately reset after each of 21 full packets with the remaining reply blocked. No old bytes appeared on reconfiguration. A fresh help query returned the original body in every case. Reusing a host callback queue across reconnect is distinct from firmware sending stale bytes.

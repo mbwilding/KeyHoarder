@@ -1,5 +1,23 @@
 # SPI rearming on stock and Embassy
 
+## Sustained staggered traffic
+
+At `6f6148f` the [QEMU replay](../firmware/neuron-wireless/examples/rearm/sustained.rs) alternates socket roles. One half writes 24 batches of four key slots and one batch of three. The other requests a lighting refresh and repeats the request after five reads. Both runs check all 25 packets in order against the Rust encoder, including the final effect and continuation flags. Each direction also checks the byte count of a 3,565 byte Focus colour read. The lighting fixture uses default colours.
+
+The earlier two header slots could fill before DATA when a stock preflight preceded the request and grant poll. Even a serviced idle poll could occupy a slot until the next bank switch. Each socket now has three header slots. The task recycles them together under interrupt masking only when it has consumed every published header and the transfer is still active. It keeps waiting on the armed bank. A queued bank or unread header prevents reuse.
+
+The replay inserts zero to three serviced idle polls. Every fifth batch latches the confirmation in the spare bank while END is masked, then checks reactivation and READY. Batches 11, 16 and 21 also withhold socket service from preflight through DATA. No extra bank is available if another transfer arrives before the task drains the handoff.
+
+| Mock HID stall per socket assignment | Input transitions | Delivered transitions |
+| --- | ---: | ---: |
+| First two batches | 8 | 8 |
+| Remaining batches | 91 | 7 |
+| Separate final release | 1 | 1 |
+
+The [report queue](../firmware/neuron-wireless/src/lib.rs) discards stale reports on overflow and rescans held keys. After the long stall the first keyboard report was neutral, the correct held key returned and its final release arrived. This lost 84 intermediate transitions on each side. Compare stock USB queue behaviour before changing this policy.
+
+Run `bash tools/rearm/run.sh`. Both builds repeated these results twice. The 39 timing cases retained the release counts below. Paired full transfers resumed the foreground at 442 thread and 30,982 interrupt instructions. The shorter manual burst released at 171 and 371 and delivered eight keyboard writes from 30,836 to 70,376 instructions. The sustained case counts transitions with basic block markers. It manually polls the futures, advances the simulated RTC by 33 ticks per scripted send and explicitly pends latched END. It measures neither physical spacing nor executor wake latency.
+
 ## Three consecutive transfers per socket
 
 At `95c4155` both sockets can accept the stock [send request, grant poll and DATA](stock-half.md) before the async task runs. The previous implementation received the poll but left both sockets unarmed for the payload in this replay. The production build still uses the Embassy thread executor.
@@ -14,7 +32,7 @@ The 39 timing cases matched across two runs. Counts include the release store an
 
 ### Bounded handoff
 
-The [SPIS handler](../firmware/neuron-wireless/src/spis.rs) keeps up to two predictable two byte headers in separate Embassy signals. It reuses the current RX bank after saving each header. A third signal passes the completed bank to the async task. The consumer waits for each signal in order. Only bank completion advances the bank index. The ISR obtains the bank pointers and pending state in one critical section. An earlier channel experiment took 512 instructions for paired polls and 468 for paired data.
+At `95c4155` the [SPIS handler](../firmware/neuron-wireless/src/spis.rs) keeps up to two predictable two byte headers in separate Embassy signals. It reuses the current RX bank after saving each header. A third signal passes the completed bank to the async task. The consumer waits for each signal in order. Only bank completion advances the bank index. The ISR obtains the bank pointers and pending state in one critical section. An earlier channel experiment took 512 instructions for paired polls and 468 for paired data.
 
 [Protocol tests](../crates/defy-protocol/tests/spi.rs) check that a pending batch still allows a grant and wait poll while deferring the DATA acknowledgement to the controller. Idle polls recheck the outbound state each time. Reads, uncertain replies, overflow, startup polls and stale activity still take the deferred path. The [handoff replay](../firmware/neuron-wireless/examples/rearm/handoff.rs) verifies that an overflow latched after a bank completion survives a stale interrupt and delayed semaphore acquisition. This remains a bounded queue. Further traffic can still outrun the foreground task.
 
@@ -22,7 +40,7 @@ The [SPIS handler](../firmware/neuron-wireless/src/spis.rs) keeps up to two pred
 
 The [burst replay](../firmware/neuron-wireless/examples/rearm/burst.rs) invalidates an armed READY poll through USB session changes. Both ports wait for controller service and return DATA_READY. It then polls a Focus colour table read between paired write requests, wait polls and four slot key payloads, withholding socket task service until all three transfers finish. It checks four Escape edges, four Backspace edges, an empty final report and a valid lighting slot on each socket.
 
-With manual polling and a no-op waker the two bank releases occurred at 169 and 367 guest instructions. The eight keyboard IN writes occurred at 30,689, 41,884, 46,622, 51,233, 56,148, 60,880, 65,618 and 70,229 from the first DATA interrupt. These counts include the test loop and USB work. This replay uses a mock USB endpoint and does not measure physical host delivery or include an executor wake. Both builds repeated the same trace twice. Next test sustained staggered traffic beyond this burst with HID backpressure and lighting retries.
+With manual polling and a no-op waker the two bank releases occurred at 169 and 367 guest instructions. The eight keyboard IN writes occurred at 30,689, 41,884, 46,622, 51,233, 56,148, 60,880, 65,618 and 70,229 from the first DATA interrupt. These counts include the test loop and USB work. This replay uses a mock USB endpoint and does not measure physical host delivery or include an executor wake. Both builds repeated the same trace twice.
 
 ## Immediate rearming with async dispatch
 

@@ -877,3 +877,9 @@ The [Embassy replay](../firmware/neuron-wireless/tests/usb/sockets/journal/profi
 The same 172 cases now restart the RAM controller and compare two retry strategies. Sending the entire synthetic profile restored the expected image and live channel value all 172 times. Continuing from the next line lost persistent edits in 85 of the 86 stops at 1,000 ms. The exception had sent only the volatile channel value. At 1,001 ms all 86 prefixes had the intended durable state. In both groups a channel value sent before restart returned to zero unless sent again.
 
 For a known interrupted restore, retry the whole validated profile in its original replay order. An acknowledgement establishes that a line was processed. It provides no evidence of publication. These results concern the RAM journal simulation only.
+
+### Resume risk in an export
+
+`cargo check-recovery --replay <export.json>` now compares the final 8,192 bytes when continuing after each acknowledged command. It models starting again from the original image, saving every acknowledged edit and saving only an earlier prefix. It counts skipped nonzero volatile channel settings separately. These diagnostics leave the input file untouched. A differing result describes what would happen with an incomplete retry. The checker still requires a full retry to restore the expected image.
+
+In the 35 setting private rehearsal, all 35 resumes before the first save differed, as did 581 of 595 resumes with some earlier commands saved. Saving through the acknowledged setting gave zero differences. Reapplying the export over itself gave zero differences across all 665 combinations. The full retries passed all 60 original interruptions and all 35 repeated interruptions.

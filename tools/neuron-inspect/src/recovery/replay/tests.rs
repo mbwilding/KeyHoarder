@@ -99,11 +99,15 @@ fn retries_cover_publication_and_retirement_only_for_changed_images() {
     let mirrored_then_restored = 2;
     apply(&mut journal, &bytes, false).unwrap();
     assert_eq!(
-        interrupted_restores(initial.clone(), &entries, journal.selected()).unwrap(),
+        interrupted_restores(initial.clone(), &entries, journal.selected())
+            .unwrap()
+            .retries,
         entries.len() + mirrored_then_restored + 1
     );
     assert_eq!(
-        interrupted_restores(journal.clone(), &entries, journal.selected()).unwrap(),
+        interrupted_restores(journal.clone(), &entries, journal.selected())
+            .unwrap()
+            .retries,
         entries.len() + mirrored_then_restored
     );
     assert_eq!(
@@ -291,4 +295,44 @@ fn detects_superkey_overlap_overwritten_by_a_later_minimum_hold_or_missing_from_
     assert_eq!(replay(&profile).unwrap_err().to_string(), mismatch);
     profile["backup"].as_array_mut().unwrap().remove(0);
     assert_eq!(replay(&profile).unwrap_err().to_string(), mismatch);
+}
+
+#[test]
+fn suffix_replay_separates_unsaved_edits_from_volatile_values() {
+    let start = Journal::factory();
+    let entries = [
+        Entry::new("led.brightness", "17").unwrap(),
+        Entry::new(VOLATILE, "9").unwrap(),
+        Entry::new("led.fade", "1").unwrap(),
+    ];
+    let mut saved = start.clone();
+    let mut session = Session::open(&mut saved).unwrap();
+    for entry in &entries {
+        write(session.focus(), entry).unwrap();
+    }
+    flush(&mut session).unwrap();
+    let result = interrupted_restores(start, &entries, saved.selected()).unwrap();
+    assert_eq!(
+        result,
+        Restarts {
+            retries: 5,
+            lost_before: 3,
+            partial: 3,
+            lost_partial: 2,
+            lost_after: 0,
+            volatile: 2
+        }
+    );
+    let repeat = interrupted_restores(saved.clone(), &entries, saved.selected()).unwrap();
+    assert_eq!(
+        repeat,
+        Restarts {
+            retries: 3,
+            lost_before: 0,
+            partial: 3,
+            lost_partial: 0,
+            lost_after: 0,
+            volatile: 2
+        }
+    );
 }

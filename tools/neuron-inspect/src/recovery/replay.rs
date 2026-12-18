@@ -175,7 +175,7 @@ fn flush(session: &mut Session<'_>) -> Result<()> {
     Err("settings save incomplete".into())
 }
 
-fn retry(journal: &Journal, entries: &[Entry<'_>], expected: &[u8; image::SIZE]) -> Result<()> {
+fn restart(journal: &Journal, entries: &[Entry<'_>], verify: bool) -> Result<Journal> {
     let mut interrupted = journal.clone();
     let mut session =
         Session::open(&mut interrupted).map_err(|_| "cannot restart interrupted restore")?;
@@ -183,9 +183,15 @@ fn retry(journal: &Journal, entries: &[Entry<'_>], expected: &[u8; image::SIZE])
         write(session.focus(), entry)?;
     }
     command(session.focus(), "led.mode 0")?;
-    check(session.focus(), entries, "retry readback", false)?;
+    if verify {
+        check(session.focus(), entries, "retry readback", false)?;
+    }
     flush(&mut session)?;
-    if interrupted.selected() != expected {
+    Ok(interrupted)
+}
+
+fn retry(journal: &Journal, entries: &[Entry<'_>], expected: &[u8; image::SIZE]) -> Result<()> {
+    if restart(journal, entries, true)?.selected() != expected {
         return Err("retry changed the final saved image".into());
     }
     Ok(())
@@ -302,14 +308,24 @@ fn drive_transaction(
     Err("transaction did not settle".into())
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Restarts {
+    retries: usize,
+    lost_before: usize,
+    lost_after: usize,
+    lost_partial: usize,
+    partial: usize,
+    volatile: usize,
+}
+
 fn interrupted_restores(
-    mut initial: Journal,
+    initial: Journal,
     entries: &[Entry<'_>],
     expected: &[u8; image::SIZE],
-) -> Result<usize> {
-    let mut session =
-        Session::open(&mut initial).map_err(|_| "cannot start interrupted restore")?;
-    let mut cases = 0;
+) -> Result<Restarts> {
+    let mut saved = initial.clone();
+    let mut session = Session::open(&mut saved).map_err(|_| "cannot start interrupted restore")?;
+    let mut result = Restarts::default();
     for (index, entry) in entries.iter().enumerate() {
         write(session.focus(), entry)?;
         let now = index as u32 * 2000;
@@ -328,17 +344,34 @@ fn interrupted_restores(
                 _ => return Err(format!("interrupted save failed after {}", entry.name).into()),
             };
             retry(session.journal(), entries, expected)?;
-            cases += 1;
+            result.retries += 1;
             if done {
                 break;
             }
             published = true;
         }
+        let remaining = &entries[index + 1..];
+        if restart(&initial, remaining, false)?.selected() != expected {
+            result.lost_before += 1;
+        }
+        for skipped in 0..=remaining.len() {
+            let resumed = restart(session.journal(), &remaining[skipped..], false)?;
+            let differs = usize::from(resumed.selected() != expected);
+            if skipped == 0 {
+                result.lost_after += differs;
+            } else {
+                result.partial += 1;
+                result.lost_partial += differs;
+            }
+        }
+        if entry.name == VOLATILE && entry.expected != [0] {
+            result.volatile = entries.len() - index;
+        }
     }
     if session.journal().selected() != expected {
         return Err("pausing between setters changed the saved image".into());
     }
-    Ok(cases)
+    Ok(result)
 }
 
 fn apply(journal: &mut Journal, data: &[u8], repeat: bool) -> Result<()> {
@@ -386,8 +419,30 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool) -> Result<()> {
         println!("{repairs} repair boundaries checked after a second interruption.");
     }
     println!("{cuts} transaction boundaries checked across the complete restore.");
-    let cases = interrupted_restores(initial, &entries[..supplied], pages)?;
-    println!("{cases} interrupted restores converged on the same saved image after a full retry.");
+    let restarts = interrupted_restores(initial, &entries[..supplied], pages)?;
+    println!(
+        "{} interrupted restores converged on the same saved image after a full retry.",
+        restarts.retries
+    );
+    println!(
+        "Resuming after the last acknowledgement produced a different saved image at {} of {supplied} stops before any save and {} after saving each command.",
+        restarts.lost_before, restarts.lost_after
+    );
+    if restarts.partial > 0 {
+        println!(
+            "With some earlier commands saved, {} of {} resumes produced a different image.",
+            restarts.lost_partial, restarts.partial
+        );
+    }
+    if restarts.volatile != 0 {
+        println!(
+            "{} stops also skipped a volatile setting that needs resending.",
+            restarts.volatile
+        );
+    }
+    if restarts.lost_before + restarts.lost_after + restarts.lost_partial + restarts.volatile > 0 {
+        println!("After an interruption, replay the whole validated profile in the same order.");
+    }
     println!(
         "Offline replay passed for {} settings through a RAM save, cold start and two modelled stock starts.",
         supplied

@@ -232,6 +232,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Check 256 additional split timing stalls and all 416 simulated stops before the remaining digits arrive.
 * [x] Compare [complete serial profiles](docs/focus-storage.md#complete-serial-profiles) across 86 release edits and 172 USB save boundaries.
 * [x] Compare [172 full retries and 172 suffix retries](docs/focus-storage.md#restart-after-acknowledgement) after acknowledged writes with both sockets active.
+* [x] Check [665 combinations of acknowledged and saved commands](docs/focus-storage.md#resume-risk-in-an-export) per private restore from factory and over an identical profile.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

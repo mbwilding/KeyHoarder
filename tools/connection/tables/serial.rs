@@ -3,6 +3,8 @@ use super::*;
 mod batch;
 #[path = "preferences.rs"]
 mod preferences;
+#[path = "stalls.rs"]
+mod stalls;
 
 const STREAM: usize = 0x2000ca70;
 const METHODS: usize = 0x2003f200;
@@ -238,6 +240,7 @@ fn decimal(out: &mut [u8], value: u16) -> usize {
 pub(super) fn tables(pages: &mut [u8; image::SIZE]) {
     crate::with_hooks([(0x482b0, allocate as *const ())], || uploads(pages));
     preferences::exercise(pages);
+    stalls::exercise(pages);
     preferences::other(pages);
 }
 

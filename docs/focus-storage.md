@@ -779,3 +779,9 @@ All 624 bodies matched for `settings.crc`, `settings.version`, `settings.valid?`
 The guest also provides the USB stream read and peek methods, holds the clock fixed and calls the unmodified release integer parser at `0x3d6d4`. Each pass sets up two factory and ten custom layers. It writes `keymap.onlyCustom` twice and then sends five digit `settings.defaultLayer` values from 2 through 511 plus 999, 1,000, 32,767, 32,768 and 65,535. The two passes end in different layer modes.
 
 All 1,034 edits consumed the decimal bytes, left the newline for the dispatcher and requested a commit. Rust captured each edit into the disposable EEPROM buffer. The four stored bytes and all 3,102 serial responses for validity, default layer and layer mode matched, including repeated values and out of range layer numbers. The first mode write sets validity even when it leaves the header unchanged.
+
+### Serial table transfers
+
+The same stream runs the release macro and custom keymap handlers with decimal text for 20 uploads each. Lengths range from two values to the full 2,048 bytes or 800 words. The guest checks consumption, one commit, the complete affected EEPROM slice including untouched tails, and `settings.valid?` staying false. All 40 transfers matched. The pinned image produced the same body as both live Rust and Rust restored from the captured buffer for all 80 readbacks.
+
+Rust drains responses in 64 byte packets, including a final empty packet when the framed length is divisible by 64. The last three uploads per table use 58, 59 and 60 two digit values followed by zeros. Framed macro lengths are 4,159, 4,160 and 4,161 bytes. Keymap lengths are 1,663, 1,664 and 1,665 bytes. The guest checks stock body bytes and the Rust terminator separately. It does not simulate USB scheduling or measure packet timing here.

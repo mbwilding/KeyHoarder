@@ -1,7 +1,9 @@
 use super::*;
 
 const STREAM: usize = 0x2000ca70;
-const METHODS: usize = 0x2003f000;
+const METHODS: usize = 0x2003f200;
+const TX: usize = 0x2003d100;
+const CAPACITY: usize = SIZE * 4;
 
 extern "C" fn peek(at: usize) -> u32 {
     assert_eq!(at, STREAM);
@@ -23,8 +25,8 @@ extern "C" fn take(at: usize) -> u32 {
 extern "C" fn byte(at: usize, value: u8) -> usize {
     assert_eq!(at, STREAM);
     let i = read(OUTPUT);
-    assert!(i < SIZE);
-    put(EXPECTED + i, value);
+    assert!(i < CAPACITY);
+    put(TX + i, value);
     word(OUTPUT, (i + 1) as u32);
     1
 }
@@ -75,6 +77,7 @@ pub(super) fn queries(pages: &mut [u8], fresh: bool) {
 
 fn compare(rust: &mut Focus, entry: usize, name: &core::ffi::CStr, args: &[u8]) {
     let handler: extern "C" fn(usize, *const u8) -> u32 = unsafe { core::mem::transmute(entry) };
+    assert!(args.len() <= CAPACITY);
     word(OUTPUT, 0);
     word(INDEX, 0);
     word(LENGTH, args.len() as u32);
@@ -88,15 +91,28 @@ fn compare(rust: &mut Focus, entry: usize, name: &core::ffi::CStr, args: &[u8]) 
         feed(rust, b" ");
         feed(rust, args);
     }
-    let reply = rust
-        .push(b'\n')
-        .unwrap()
-        .strip_suffix(b"\r\n.\r\n")
-        .unwrap();
-    assert_eq!(read(OUTPUT), reply.len());
-    for (i, &b) in reply.iter().enumerate() {
-        assert_eq!(get(EXPECTED + i), b);
+    let mut reply = rust.push_stream(b'\n').unwrap();
+    let body = read(OUTPUT);
+    let end = b"\r\n.\r\n";
+    let mut pos = 0;
+    loop {
+        let packet = reply.next_packet(64);
+        for &b in packet {
+            assert_eq!(
+                b,
+                if pos < body {
+                    get(TX + pos)
+                } else {
+                    end[pos - body]
+                }
+            );
+            pos += 1;
+        }
+        if packet.len() < 64 {
+            break;
+        }
     }
+    assert_eq!(pos, body + end.len());
 }
 
 pub(super) fn edits(pages: &mut [u8; image::SIZE]) {
@@ -149,4 +165,114 @@ pub(super) fn edits(pages: &mut [u8; image::SIZE]) {
         }
     }
     print(b"seal matched 1034 decimal edits and 3102 readbacks\n\0");
+}
+
+fn decimal(out: &mut [u8], value: u16) -> usize {
+    let mut pos = if value < 10 {
+        0
+    } else {
+        decimal(out, value / 10)
+    };
+    out[pos] = b'0' + (value % 10) as u8;
+    pos += 1;
+    pos
+}
+
+#[inline(never)]
+pub(super) fn tables(pages: &mut [u8; image::SIZE]) {
+    let saved = [read(0x482b0), read(0x482b4)];
+    redirect(0x482b0, allocate as *const ());
+    unsafe {
+        core::arch::asm!("dsb", "isb");
+    }
+    let mut rust = image::restore(pages).unwrap();
+    let mut store = image::eeprom::Eeprom::begin(*pages);
+    let mut args = [0; CAPACITY];
+    put(header::VALID, 0);
+    for (macros, entry, name, offset, size, reserve, count) in [
+        (
+            true,
+            0x462ed,
+            c"macros.map",
+            START,
+            SIZE,
+            0x46049usize,
+            SIZE,
+        ),
+        (
+            false,
+            0x48025,
+            c"keymap.custom",
+            KEYMAP,
+            KEYS * 2,
+            0x47ee1usize,
+            KEYS,
+        ),
+    ] {
+        for i in offset..offset + size {
+            put(IMAGE + i, pages[i]);
+        }
+        let setup: extern "C" fn(u32) = unsafe { core::mem::transmute(reserve) };
+        setup(if macros { SIZE as u32 } else { 10 });
+        let lengths = [
+            count,
+            2,
+            3,
+            4,
+            15,
+            16,
+            31,
+            32,
+            63,
+            64,
+            65,
+            127,
+            128,
+            255,
+            256,
+            count - 1,
+            count,
+        ];
+        for (len, prefix) in lengths
+            .into_iter()
+            .map(|n| (n, None))
+            .chain((58..=60).map(|n| (count, Some(n))))
+        {
+            let mut used = 0;
+            for i in 0..len {
+                if i != 0 {
+                    args[used] = b' ';
+                    used += 1;
+                }
+                let value = if let Some(n) = prefix {
+                    if i < n { 11 } else { 0 }
+                } else if macros {
+                    if i + 2 >= len { 0 } else { 11 }
+                } else {
+                    [0, 65535, 0x104, 5, 0xe5, 0x48e9, 0x1b, 0x404][(i + len) % 8]
+                };
+                used += decimal(&mut args[used..], value);
+            }
+            put(COMMIT, 0);
+            compare(&mut rust, entry, name, &args[..used]);
+            assert!(store.capture(&mut rust, len as u32).unwrap());
+            for i in offset..offset + size {
+                assert_eq!(get(IMAGE + i), store.buffer()[i]);
+            }
+            compare(&mut rust, entry, name, b"");
+            if let Some(n) = prefix {
+                assert_eq!(read(OUTPUT) + 5, count * 2 + n + 5);
+            }
+            let mut cold = image::restore(store.buffer()).unwrap();
+            compare(&mut cold, entry, name, b"");
+            compare(&mut rust, 0x48405, c"settings.valid?", b"");
+            assert_eq!(get(COMMIT), 1);
+        }
+    }
+    word(0x482b0, saved[0] as u32);
+    word(0x482b4, saved[1] as u32);
+    unsafe {
+        core::arch::asm!("dsb", "isb");
+    }
+    print(b"seal matched 40 serial table transfers and 80 readbacks\n\0");
 }

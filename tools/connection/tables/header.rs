@@ -210,6 +210,7 @@ pub(super) fn seal() {
         }
     }
     serial::edits(&mut pages);
+    serial::tables(&mut pages);
     serial::restore(saved);
     print(b"seal matched 624 serial replies\n\0");
     assert_eq!(regular(1), 0);

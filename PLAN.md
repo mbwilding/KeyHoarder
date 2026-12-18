@@ -214,6 +214,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare both release allocators and [196,608 header cases](docs/focus-storage.md#release-header-sealing) in QEMU. Keep strict rejection for 920 unavailable layer requests.
 * [x] Match [624 storage replies](docs/focus-storage.md#serial-storage-replies) using stock serial formatting and all accepted headers.
 * [x] Compare [1,034 decimal edits and 3,102 readbacks](docs/focus-storage.md#decimal-header-writes) through the original integer parser in both layer modes.
+* [x] Match [40 serial table uploads and 80 readbacks](docs/focus-storage.md#serial-table-transfers) across exact packet boundaries and Rust restores.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

@@ -420,6 +420,26 @@ mod deferred {
     }
 
     #[test]
+    fn immediate_success_restarts_only_an_active_periodic_clock() {
+        for active in [false, true] {
+            let mut store = initial();
+            if active {
+                assert_eq!(store.poll(u32::MAX - 10), Idle);
+            }
+            brightness(&mut store, 18);
+            store.commit(u32::MAX - 5);
+            assert_eq!(store.flush(), Erase);
+            assert_eq!(store.finish(Completed), Write);
+            assert_eq!(store.finish_at(Completed, 7), Idle);
+            assert_eq!(store.timer_start(), active.then_some(7));
+            assert_eq!(store.poll(1007), Idle);
+            assert_eq!(store.timer_start(), Some(if active { 7 } else { 1007 }));
+            assert_eq!(store.poll(1008), Idle);
+            assert_eq!(store.timer_start(), (!active).then_some(1007));
+        }
+    }
+
+    #[test]
     fn reset_flushes_only_if_pending_and_writes_the_current_buffer() {
         let mut store = initial();
         brightness(&mut store, 18);

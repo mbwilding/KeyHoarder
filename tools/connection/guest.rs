@@ -8,6 +8,7 @@ mod callbacks;
 mod channels;
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
 mod connection;
+mod eeprom;
 mod gateway;
 mod hands;
 mod hardware;
@@ -209,6 +210,7 @@ pub extern "C" fn start() -> ! {
         interrupts::exercise();
         exit(0);
     }
+    eeprom::exercise();
     callbacks::exercise();
     getters();
     broadcast::exercise();

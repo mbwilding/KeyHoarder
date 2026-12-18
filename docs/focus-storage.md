@@ -623,3 +623,13 @@ With two different valid settings images, the reader rejected all 64 single bit 
 Run `PARTS=1 tools/rearm/journal.sh` and repeat with `N2=1`. The [reserved runtime](../crates/defy-core/src/focus/image/journal/cooperative.rs) accepts two borrowed buffers and a marker. It checks the marker, opens only the selected settings in the existing parser and copies both buffers directly into the reserved journal. An invalid marker or selected image leaves the runtime available for a retry. Opening a second valid image while active fails.
 
 Both ARM builds refused a damaged marker and an erased selected primary, then repaired the erased primary from staging. The guest checks all 8,192 bytes before accepting reset readiness. Both sampled 16,960 bytes of stack with 29,056 bytes spare, including an extra 8,192 byte static fixture. Factory startup sampled 16,896 bytes. The buffers are synthetic and no physical storage address is involved.
+
+## Released EEPROM timing
+
+Run `tools/connection/run.sh` offline with the pinned HEX. The [QEMU guest](../tools/connection/eeprom.rs) calls stock commit at `0x3F640`, periodic polling at `0x3F7B8`, manual update at `0x3F700` and the event handler at `0x3F470`. It substitutes a cycle clock, storage address, busy check, logging, yield and storage requests. Two simulated pages erase together and programming only clears bits. No physical address or timing is inferred.
+
+All 256 schedules matched the [shared Rust model](../crates/defy-core/src/focus/image/eeprom/model.rs) on pending state, active timer, requests, wait counts and 8,192 stored bytes. The schedules vary clock wrap, first poll, repeated commit, an additional edit, periodic or manual flush, both request rejections and callback delays. The guest seeds the dirty flag alongside changed RAM bytes. Rejected erases still lead to a write attempt. Rejected writes leave the update pending.
+
+A manual success restarts an active timer using the completion cycle clock. The previous model retained the commit time. Use `finish_at` when execution continues after a manual update. A periodic expiry still leaves the next poll to restart the timer.
+
+An unsuccessful event left the stock completion flag clear through eight waits. The guest then supplied a synthetic success to leave the loop. There is no timeout in the observed loop. The model reports a blocked operation on the error alone. The cooperative Rust writer retains its bounded timeout.

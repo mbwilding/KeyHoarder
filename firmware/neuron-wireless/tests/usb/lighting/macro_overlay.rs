@@ -253,3 +253,97 @@ fn a_child_can_release_a_physical_smart_press_on_either_side_of_the_hold_deadlin
         });
     }
 }
+
+#[test]
+fn replacing_a_waiting_child_releases_sent_controls_without_inventing_a_tap() {
+    for (smart, before, after) in [
+        ("3 211 96", &[(4, 2)][..], &[(4, 0)][..]),
+        ("5 211 96", &[(4, 2)], &[(4, 0)]),
+        ("5 211 96 3 211 96", &[(4, 2), (1, 3)], &[(1, 0), (4, 0)]),
+    ] {
+        let program = format!("3 210 93 8 5 0 9 3 211 98 {smart} 2 1 44");
+        run(&program, |io, events, poll, focus| {
+            let bits = start(io, events, poll, focus, START, 0);
+            advance(events, START, bits);
+            gestures(io, poll, before);
+            request(io, poll, "macros.map 8 4 0 0\n");
+            gestures(io, poll, after);
+            advance(events, START + 500, 0);
+            gestures(io, poll, &[]);
+        });
+    }
+}
+
+#[test]
+fn replacing_a_finished_program_preserves_the_pending_tap() {
+    run("5 211 96", |io, events, poll, focus| {
+        let bits = start(io, events, poll, focus, START, 0);
+        advance(events, START, bits);
+        request(io, poll, "macros.map 8 4 0 0\n");
+        advance(events, START + 101, 0);
+        gestures(io, poll, &[(1, 1)]);
+    });
+}
+
+#[test]
+fn reset_discards_a_pending_tap_and_releases_only_a_delivered_hold() {
+    for delivered in [true, false] {
+        run(
+            "3 210 93 8 5 0 9 3 211 98 5 211 96 2 1 44",
+            |io, events, poll, focus| {
+                let bits = start(io, events, poll, focus, START, 0);
+                if !delivered {
+                    io.limit_in(0x83, 0);
+                }
+                advance(events, START, bits);
+                gestures(io, poll, if delivered { &[(4, 2)] } else { &[] });
+                io.event(super::Event::Reset);
+                poll();
+                io.limit_in(0x83, 16);
+                super::super::mount(io, poll);
+                super::super::release_reports(io);
+                gestures(io, poll, if delivered { &[(4, 0)] } else { &[] });
+                advance(events, START + 500, 0);
+                gestures(io, poll, &[]);
+            },
+        );
+    }
+}
+
+#[test]
+fn stalled_nested_taps_keep_all_overlay_and_keyboard_edges_in_order() {
+    let program = format!("9 {}0 5 211 98", "6 5 3 210 93 7 5 11 ".repeat(20));
+    run(&program, |io, events, poll, focus| {
+        let bits = start(io, events, poll, focus, START, 0);
+        io.limit_in(0x83, 0);
+        for now in START..START + 200 {
+            scan(events, now, bits);
+            poll();
+        }
+        assert_eq!(request(io, poll, "macros.memory\n"), b"2048 ");
+        io.limit_in(0x83, 1);
+        let mut packets = Vec::new();
+        for now in START + 200..START + 600 {
+            scan(events, now, bits);
+            poll();
+            if let Some(bytes) = io.recv(0x83) {
+                packets.push(bytes);
+            }
+        }
+        assert_eq!(packets.len(), 80);
+        let mut down = vec![0; 64];
+        down[..4].copy_from_slice(&[5, 0xaa, 4, 2]);
+        let mut up = down.clone();
+        up[3] = 0;
+        let mut empty = vec![0; 30];
+        empty[0] = 1;
+        let mut b = empty.clone();
+        b[2] = 1 << Key::B as u8;
+        for [hold, key, release, clear] in packets.as_chunks::<4>().0 {
+            assert_eq!(hold, &down);
+            assert_eq!(key, &b);
+            assert_eq!(release, &up);
+            assert_eq!(clear, &empty);
+        }
+    });
+}

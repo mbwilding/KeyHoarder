@@ -225,3 +225,112 @@ mod tests {
         scan(&mut k, 2, 0, &[]);
     }
 }
+
+#[cfg(test)]
+mod macro_comparison {
+    extern crate std;
+    use super::super::{Keyboard, Output};
+    use std::vec::Vec;
+
+    #[derive(Clone, Copy, Debug)]
+    enum Stock {
+        Idle,
+        Pressed,
+        FirstUp,
+        Hold,
+        Double,
+    }
+
+    use Stock::*;
+
+    impl Stock {
+        fn edge(&mut self, edge: u8) -> Option<[u8; 2]> {
+            let down = edge.is_multiple_of(2);
+            match (edge / 2, down, *self) {
+                (1, true, _) => return Some([3, 1]),
+                (1, false, _) => return Some([3, 0]),
+                (2, true, _) => return Some([4, 2]),
+                (2, false, _) => return Some([4, 0]),
+                (0, true, Idle) => *self = Pressed,
+                (0, false, Pressed) => *self = FirstUp,
+                (0, true, FirstUp) => {
+                    *self = Double;
+                    return Some([1, 3]);
+                }
+                (0, false, Hold | Double) => {
+                    *self = Idle;
+                    return Some([1, 0]);
+                }
+                _ => {}
+            }
+            None
+        }
+    }
+
+    #[test]
+    fn all_four_edge_sequences_across_a_waiting_child_follow_the_overlay_plugin() {
+        for initial in [Idle, Pressed, FirstUp, Hold, Double] {
+            for mut id in 0..6usize.pow(4) {
+                let edges: [u8; 4] = core::array::from_fn(|_| {
+                    let edge = id % 6;
+                    id /= 6;
+                    edge as u8
+                });
+                let mut stock = initial;
+                let mut expected: Vec<_> =
+                    edges.iter().filter_map(|&edge| stock.edge(edge)).collect();
+                let mut k = Keyboard::default();
+                let mut ignore = |_| {};
+                if !matches!(initial, Idle) {
+                    k.lens.edge(54112, true, 100, &mut ignore);
+                    if matches!(initial, FirstUp | Double) {
+                        k.lens.edge(54112, false, 101, &mut ignore);
+                    }
+                    if matches!(initial, Double) {
+                        k.lens.edge(54112, true, 102, &mut ignore);
+                    }
+                    if matches!(initial, Hold) {
+                        k.lens.resolve(301, &mut ignore);
+                    }
+                }
+                let start = if matches!(initial, Hold) { 301 } else { 110 };
+                let mut bytes = [0; 2048];
+                // Parent calls ID 1. Its child waits 300 ms between edges.
+                bytes[3..6].copy_from_slice(&[3, 210, 93]);
+                bytes[13..16].copy_from_slice(&[2, 1, 44]);
+                for (offset, edge) in [0, 10, 16, 6].into_iter().zip(edges) {
+                    bytes[offset..offset + 3].copy_from_slice(&[3 + edge % 2, 211, 96 + edge / 2]);
+                }
+                k.playback.replace(&bytes);
+                k.playback.start(0, start);
+                let mut actual = Vec::new();
+                let mut cycle = |now, out: &mut Vec<_>| {
+                    k.tick(now);
+                    k.scan_rows(
+                        [0; 5],
+                        || {},
+                        |event| match event {
+                            Output::MacroLens([0xaa, kind, value])
+                            | Output::Lens([0xaa, kind, value]) => out.push([kind, value]),
+                            other => panic!("unexpected output {other:?}"),
+                        },
+                    );
+                    k.playback.active()
+                };
+                for delta in [0, 0, 0, 250, 300, 300, 300, 300] {
+                    if !cycle(start + delta, &mut actual) {
+                        break;
+                    }
+                }
+                assert_eq!(actual, expected, "{initial:?} {edges:?}");
+                match stock {
+                    Pressed => expected.push([1, 2]),
+                    FirstUp => expected.push([1, 1]),
+                    _ => {}
+                }
+                assert!(!cycle(start + 301, &mut actual));
+                assert_eq!(actual, expected, "{initial:?} {edges:?}");
+            }
+        }
+    }
+}

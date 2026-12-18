@@ -43,16 +43,26 @@ const fn mapping() -> [u8; MAP_LEN] {
     buf
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Arrival {
+    Entry,
+    Late,
+    Deferred,
+    Serviced,
+}
+
 pub(super) fn run() {
     for dense in [false, true] {
         for playback in [false, true] {
             for tick_on_data in [false, true] {
-                scenario(dense, playback, tick_on_data, false);
+                scenario(dense, playback, tick_on_data, Arrival::Entry);
             }
         }
     }
-    for tick_on_data in [false, true] {
-        scenario(true, true, tick_on_data, true);
+    for arrival in [Arrival::Late, Arrival::Deferred, Arrival::Serviced] {
+        for tick_on_data in [false, true] {
+            scenario(true, true, tick_on_data, arrival);
+        }
     }
 }
 
@@ -63,7 +73,8 @@ fn complete_pair() {
 }
 
 #[inline(never)]
-fn scenario(dense: bool, playback: bool, tick_on_data: bool, late: bool) {
+fn scenario(dense: bool, playback: bool, tick_on_data: bool, mode: Arrival) {
+    let late = mode == Arrival::Late;
     let events = Events::new();
     events.set_configured(true);
     let bridge = Bridge::new(&events);
@@ -78,23 +89,44 @@ fn scenario(dense: bool, playback: bool, tick_on_data: bool, late: bool) {
         [1, 2].map(|id| [0, 0x0f, 0xff].map(|mask| frames::frame(id, HAS_KEYS, &[mask; 5], 1)));
     let left = Cell::new(&[2, 1][..]);
     let right = Cell::new(&[2, 1][..]);
-    let now = Cell::new(0);
+    let now = Cell::new(0u32);
     let arrival = Cell::new(None);
-    let housekeeping = poll_fn(|_| {
-        if let Some(tick) = arrival.take() {
-            if !late {
-                complete_pair();
-            }
-            if tick {
-                now.set(now.get() + 1);
-                bridge.tick(now.get(), [true; 2]);
-                if !late {
-                    housekeeping_done();
-                }
-            }
+    let housekeeping = |_: &mut Context<'_>, service: &mut dyn FnMut()| {
+        let Some(tick) = arrival.take() else {
+            return;
+        };
+        let mid = tick && now.get() > 0 && matches!(mode, Arrival::Deferred | Arrival::Serviced);
+        if !late && !mid {
+            complete_pair();
         }
-        Poll::Pending
-    });
+        if !tick {
+            return;
+        }
+        now.set(now.get() + 1);
+        if mid {
+            let step = now.get() - 2;
+            let checkpoints: u32 = if (step / 2).is_multiple_of(2) { 5 } else { 10 };
+            let target = [1, checkpoints.div_ceil(2), checkpoints - 1][(step % 3) as usize];
+            let mut point = 0;
+            bridge.tick_with_service(now.get(), [true; 2], &mut || {
+                point += 1;
+                if mode == Arrival::Serviced {
+                    service();
+                }
+                if point == target {
+                    scan_inject();
+                    interrupt::TWISPI1.pend();
+                    interrupt::GPIOTE.pend();
+                }
+            });
+            assert_eq!(point, checkpoints);
+        } else {
+            bridge.tick_with_service(now.get(), [true; 2], service);
+        }
+        if !late {
+            housekeeping_done();
+        }
+    };
     let mut sockets = pin!(bridge.run_with_housekeeping(
         Half {
             ready: &ONE,

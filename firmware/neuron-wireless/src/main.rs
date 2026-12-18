@@ -4,7 +4,7 @@
 mod power;
 mod spis;
 
-use core::panic::PanicInfo;
+use core::{panic::PanicInfo, pin::Pin, task::Context};
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
 use embassy_nrf::{
@@ -52,11 +52,19 @@ async fn main(_spawner: Spawner) {
     let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
     let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
     let now_ms = || Instant::now().as_millis() as u32;
-    let housekeeping = async {
-        loop {
+    let mut timer = None::<Timer>;
+    let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
+        while timer
+            .as_mut()
+            .is_none_or(|delay| Pin::new(delay).poll(cx).is_ready())
+        {
             events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
-            bridge.tick(now_ms(), [reset_one.is_high(), reset_two.is_high()]);
-            Timer::after_millis(1).await;
+            bridge.tick_with_service(
+                now_ms(),
+                [reset_one.is_high(), reset_two.is_high()],
+                service,
+            );
+            timer = Some(Timer::after_millis(1));
         }
     };
     join(

@@ -267,7 +267,7 @@ fn dense_typing_and_macro_taps_survive_large_table_transfers() {
 
 #[test]
 fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
-    use super::{Bridge, Cell, Context, HAS_KEYS, Half, Poll, Port, Waker, pin, poll_fn};
+    use super::{Bridge, Cell, Context, HAS_KEYS, Half, Port, Waker, pin};
     use std::sync::{Arc, atomic::Ordering};
 
     crate::session(|io, events, usb| {
@@ -294,26 +294,46 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
         let mut cx = Context::from_waker(&waker);
         let turn = Cell::new(None::<usize>);
         let now = Cell::new(0);
-        let housekeeping = poll_fn(|_| {
+        let housekeeping = |_: &mut Context<'_>, service: &mut dyn FnMut()| {
             if let Some(index) = turn.take() {
-                for (half, port) in halves.iter().zip([Port::One, Port::Two]) {
-                    assert!(!half.armed.borrow().is_empty());
-                    let frame = if index % 2 == 0 {
-                        vec![2, 1]
-                    } else {
-                        let rows = if index % 4 == 1 { &[255; 5] } else { UP };
-                        typing::frame(port, HAS_KEYS, &[rows])
-                    };
-                    half.request.set(Some(frame));
-                }
+                let arrivals = if index % 4 == 3 {
+                    [[2, 8], [8, 2], [5, 5]][index / 4 % 3]
+                } else {
+                    [0, 0]
+                };
+                let inject = |checkpoint| {
+                    for (side, half) in halves.iter().enumerate() {
+                        if arrivals[side] != checkpoint {
+                            continue;
+                        }
+                        assert!(!half.armed.borrow().is_empty());
+                        let frame = if index % 2 == 0 {
+                            vec![2, 1]
+                        } else {
+                            let rows = if index % 4 == 1 { &[255; 5] } else { UP };
+                            typing::frame([Port::One, Port::Two][side], HAS_KEYS, &[rows])
+                        };
+                        half.request.set(Some(frame));
+                    }
+                };
+                inject(0);
                 if index % 2 == 1 {
                     now.set(now.get() + 1);
-                    bridge.tick(now.get(), [true; 2]);
+                    let mut checkpoint = 0;
+                    bridge.tick_with_service(now.get(), [true; 2], &mut || {
+                        checkpoint += 1;
+                        inject(checkpoint);
+                        service();
+                        for half in &halves {
+                            assert!(half.request.take().is_none());
+                            assert_eq!(*half.armed.borrow(), [2, 0x80]);
+                        }
+                    });
+                    assert!(arrivals.iter().all(|&point| point <= checkpoint));
                 }
             }
             ready.0.store(false, Ordering::Relaxed);
-            Poll::Pending
-        });
+        };
         let mut sockets =
             pin!(bridge.run_with_housekeeping(&halves[0], &halves[1], || now.get(), housekeeping));
         for (index, packet) in packets.enumerate() {

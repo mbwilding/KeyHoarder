@@ -3,7 +3,7 @@ use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
     pin::pin,
-    task::Poll,
+    task::{Context, Poll},
 };
 use defy_core::{controller::Controller, wired::Port};
 use defy_protocol::{
@@ -31,6 +31,10 @@ impl<'a> Bridge<'a> {
     }
 
     pub fn tick(&self, now_ms: u32, reset_high: [bool; 2]) {
+        self.tick_with_service(now_ms, reset_high, &mut || {});
+    }
+
+    pub fn tick_with_service(&self, now_ms: u32, reset_high: [bool; 2], service: &mut dyn FnMut()) {
         let mut controller = self.controller.borrow_mut();
         controller.set_host_connected(self.events.online());
         controller.set_both_wired(reset_high == [true; 2]);
@@ -39,8 +43,10 @@ impl<'a> Bridge<'a> {
             controller.set_keyscan_interval(value);
         }
         self.events.telemetry.set(controller.telemetry());
+        let rows = controller.matrix().rows();
+        drop(controller);
         self.events.tick(now_ms);
-        self.events.scan(controller.matrix());
+        self.events.scan_rows(rows, service);
     }
 
     pub fn connected(&self, port: Port) -> Option<Side> {
@@ -63,8 +69,13 @@ impl<'a> Bridge<'a> {
     }
 
     pub async fn run(&self, one: impl Socket, two: impl Socket, now_ms: impl Fn() -> u32) -> ! {
-        self.drive(one, two, now_ms, None::<core::future::Pending<()>>)
-            .await
+        self.drive(
+            one,
+            two,
+            now_ms,
+            None::<fn(&mut Context<'_>, &mut dyn FnMut())>,
+        )
+        .await
     }
 
     pub async fn run_with_housekeeping(
@@ -72,7 +83,7 @@ impl<'a> Bridge<'a> {
         one: impl Socket,
         two: impl Socket,
         now_ms: impl Fn() -> u32,
-        housekeeping: impl Future<Output = ()>,
+        housekeeping: impl FnMut(&mut Context<'_>, &mut dyn FnMut()),
     ) -> ! {
         self.drive(one, two, now_ms, Some(housekeeping)).await
     }
@@ -82,9 +93,8 @@ impl<'a> Bridge<'a> {
         one: impl Socket,
         two: impl Socket,
         now_ms: impl Fn() -> u32,
-        housekeeping: Option<impl Future<Output = ()>>,
+        mut housekeeping: Option<impl FnMut(&mut Context<'_>, &mut dyn FnMut())>,
     ) -> ! {
-        let mut housekeeping = pin!(housekeeping);
         let completed = [Cell::new(false), Cell::new(false)];
         let mut sockets = pin!(join(
             self.serve(Port::One, one, &now_ms, &completed[0]),
@@ -125,10 +135,13 @@ impl<'a> Bridge<'a> {
             self.events
                 .telemetry
                 .set(self.controller.borrow().telemetry());
-            if let Some(task) = housekeeping.as_mut().as_pin_mut() {
-                if task.poll(cx).is_ready() {
-                    housekeeping.set(None);
-                }
+            if let Some(task) = &mut housekeeping {
+                let mut socket_cx = Context::from_waker(cx.waker());
+                task(cx, &mut || {
+                    if !completed.iter().all(Cell::get) {
+                        let _ = sockets.as_mut().poll(&mut socket_cx);
+                    }
+                });
                 // Rearm now and defer slot dispatch to the next bounded turn.
                 let _ = sockets.as_mut().poll(cx);
                 if completed.iter().any(Cell::get) {

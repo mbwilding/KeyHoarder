@@ -66,6 +66,10 @@ fn usb_poll() {
     black_box(8);
 }
 #[inline(never)]
+fn scan_inject() {
+    black_box(9);
+}
+#[inline(never)]
 fn success() {
     black_box(6);
 }

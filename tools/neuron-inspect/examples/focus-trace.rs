@@ -4,6 +4,7 @@ use std::io::{self, BufRead};
 enum Marker {
     Begin,
     Inject,
+    ScanInject,
     Housekeeping,
     Usb,
     One,
@@ -34,6 +35,7 @@ fn markers(mut input: impl BufRead) -> io::Result<Vec<(Marker, usize)>> {
         let marker = match name {
             _ if name.ends_with(b"focus_replay17housekeeping_done") => Some(Housekeeping),
             _ if name.ends_with(b"focus_replay8usb_poll") => Some(Usb),
+            _ if name.ends_with(b"focus_replay11scan_inject") => Some(ScanInject),
             b"TWISPI1" => Some(One),
             b"GPIOTE" => Some(Two),
             _ if name.ends_with(b"focus_replay5begin") => Some(Begin),
@@ -71,8 +73,10 @@ fn main() -> io::Result<()> {
     ];
     println!("case table direction polls first_in packets socket1 socket2 later2 through_tick");
     let mut turn = 0;
-    for n in 1usize..=74 {
+    let mut scans = [[(0, 0, 0); 3]; 2];
+    for n in 1usize..=90 {
         if n > 34 && (n - 35) % 4 == 0 {
+            turn = 0;
             for _ in 0..2 {
                 assert_eq!(trace.next().map(|v| v.0), Some(Armed));
             }
@@ -84,7 +88,7 @@ fn main() -> io::Result<()> {
         );
         let (mut polls, mut first, mut packets, mut one, mut two, mut tail) = (0, 0, 0, 0, 0, 0);
         let mut through_tick = 0;
-        while let Some((Inject, start)) = trace.next_if(|v| v.0 == Inject) {
+        while let Some((kind, start)) = trace.next_if(|v| matches!(v.0, Inject | ScanInject)) {
             polls += 1;
             let mut expect = |marker| {
                 let (m, i) = trace.next().expect("truncated poll");
@@ -93,19 +97,33 @@ fn main() -> io::Result<()> {
             };
             expect(One);
             expect(Two);
-            if n > 66 {
+            let late = (67..=74).contains(&n);
+            let tick = n > 34 && !late && turn % 2 == (n - 35) / 4 % 2;
+            let mid = n > 74 && tick && turn >= 2;
+            assert_eq!(kind == ScanInject, mid, "request {n} poll {polls}");
+            let in_scan = tick && turn >= 2 && ((59..=66).contains(&n) || n > 82);
+            if late {
                 expect(Usb);
-            } else if n > 34 {
-                if turn % 2 == (n - 35) / 4 % 2 {
-                    through_tick = through_tick.max(expect(Housekeeping));
-                }
-                turn += 1;
             }
-            one = one.max(expect(Armed));
+            if tick && !in_scan {
+                through_tick = through_tick.max(expect(Housekeeping));
+            }
+            let first_arm = expect(Armed);
             let second = expect(Armed);
-            if (35..=66).contains(&n) {
+            if in_scan {
+                through_tick = through_tick.max(expect(Housekeeping));
+            }
+            if n > 34 && !late {
                 expect(Usb);
             }
+            if mid {
+                let stats = &mut scans[usize::from(in_scan)][(turn / 2 - 1) % 3];
+                stats.0 += 1;
+                stats.1 = stats.1.max(first_arm);
+                stats.2 = stats.2.max(second);
+            }
+            turn += 1;
+            one = one.max(first_arm);
             two = two.max(second);
             if packets > 0 {
                 tail = tail.max(second);
@@ -122,7 +140,9 @@ fn main() -> io::Result<()> {
         let idx = (n - 1) % 15;
         let (name, write) = if n > 34 {
             let group = (n - 35) / 4;
-            let workload = ["empty", "macro", "dense", "both", "late"][group / 2];
+            let workload = [
+                "empty", "macro", "dense", "both", "late", "deferred", "serviced",
+            ][group / 2];
             let phase = ["grant", "data"][group % 2];
             let table = ["colormap", "superkeys"][(n - 35) % 4 / 2];
             let direction = if n % 2 == 1 { "write" } else { "read" };
@@ -146,5 +166,11 @@ fn main() -> io::Result<()> {
         "missing success marker"
     );
     assert!(trace.next().is_none());
+    for (mode, points) in ["deferred", "serviced"].into_iter().zip(scans) {
+        for (point, (pairs, one, two)) in ["early", "middle", "last"].into_iter().zip(points) {
+            assert!(pairs > 0);
+            eprintln!("scan {mode} {point} pairs={pairs} socket1={one} socket2={two}");
+        }
+    }
     Ok(())
 }

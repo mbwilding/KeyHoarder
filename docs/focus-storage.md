@@ -929,3 +929,9 @@ The table gives socket two rearming delays in guest instructions for the mode se
 | 347, select mode 0 | 5,249 | 4,705 | 5,233 | 4,692 |
 
 Both controls had identical peaks to their mode runs. The combined peak occurred on turn 290 and the split peak on turn 343. The mode sequence added 4,505 guest instructions on default and 4,477 on N2 over the first save. The second save was unchanged. Split reduced the first save delay on 171 turns by default and 170 with N2, increasing five and six turns respectively by up to 376 instructions. These comparisons concern simulated storage work only.
+
+### Volatile modes during ARM repair
+
+Run `MODE=1 SPLIT=1 CUTS=edit tools/rearm/journal.sh` with and without `N2=1`. Repeat with `CUTS=1` and `CUTS=repeat`. The guest requests the mode before reading brightness on each restart. During the edit case a single 64 byte CDC packet queries the mode, sets brightness 83, selects mode 257 and queries both results. The guest requires mode 0 on reopening, mode 1 while live, all five replies by turn 24 during repair, and the original four keyboard reports in either release order. It checks the full selected image after each interruption.
+
+Both builds passed 1,704 interrupted saves, 2,604 second interruptions and 1,752 repair edit cases each. Mode changes stayed volatile. Only published brightness edits survived restart.

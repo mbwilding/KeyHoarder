@@ -143,6 +143,11 @@ pub(crate) fn wired(
         Work::Save(cut) => (cut, None),
         Work::Repair { expected, cut, .. } => {
             let reply: &[u8] = match expected {
+                None if MODE => b"0 \r\n.\r\n\r\n.\r\n\r\n.\r\n1 \r\n.\r\n83 \r\n.\r\n",
+                Some(83) if MODE => b"0 \r\n.\r\n83 \r\n.\r\n",
+                Some(255) if MODE => b"0 \r\n.\r\n255 \r\n.\r\n",
+                Some(42) if MODE => b"0 \r\n.\r\n42 \r\n.\r\n",
+                Some(61) if MODE => b"0 \r\n.\r\n61 \r\n.\r\n",
                 None => b"\r\n.\r\n83 \r\n.\r\n",
                 Some(83) => b"83 \r\n.\r\n",
                 Some(255) => b"255 \r\n.\r\n",

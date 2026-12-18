@@ -125,11 +125,14 @@ pub(super) fn repair(
     edit: bool,
     mut turn: impl FnMut(u32, Option<[bool; 2]>),
 ) {
-    traffic.input.set(if edit {
-        b"led.brightness 83\nled.brightness\n"
-    } else {
-        b"led.brightness\n"
-    });
+    let input: &[u8] = match (super::MODE, edit) {
+        (true, true) => b"led.mode\nled.brightness 83\nled.mode 257\nled.mode\nled.brightness\n",
+        (true, false) => b"led.mode\nled.brightness\n",
+        (false, true) => b"led.brightness 83\nled.brightness\n",
+        (false, false) => b"led.brightness\n",
+    };
+    let replies = input.iter().filter(|&&b| b == b'\n').count();
+    traffic.input.set(input);
     let mut baseline = 0;
     let mut observed = 0;
     let chords = [
@@ -152,7 +155,7 @@ pub(super) fn repair(
         turn(now, chord);
         if edit && now == 24 {
             assert!(storage.controller.borrow().journal().recovering());
-            assert_eq!(traffic.replies.get(), 2);
+            assert_eq!(traffic.replies.get(), replies);
         }
         if storage.interrupted() {
             return;
@@ -183,7 +186,7 @@ pub(super) fn repair(
         traffic.output_len.get(),
         traffic.expected_cdc.unwrap().len()
     );
-    assert_eq!(traffic.replies.get(), if edit { 2 } else { 1 });
+    assert_eq!(traffic.replies.get(), replies);
     if edit {
         assert_eq!(storage.boundary.get(), PUBLISH + SAVE);
     }

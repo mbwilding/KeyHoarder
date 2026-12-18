@@ -6,13 +6,17 @@ mkdir -p "$out"
 hex="official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex"
 echo "786e733734d1680d2929b780a0007c140bf91345a5ca5a790627b90125c19678  $hex" | sha256sum -c -
 objcopy -I ihex -O binary "$hex" "$out/stock.bin"
-rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O --crate-type rlib --crate-name defy_protocol crates/defy-protocol/src/lib.rs -o "$out/libdefy_protocol.rlib"
-rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O --extern defy_protocol="$out/libdefy_protocol.rlib" -C link-arg=-Ttools/connection/link.x tools/connection/guest.rs -o "$out/guest.elf"
+target=thumbv7em-none-eabihf
+CARGO_PROFILE_RELEASE_LTO=false cargo build --offline --locked --release --target "$target" \
+    --target-dir "$out/build" -p defy-core -p defy-protocol --features defy-core/settings-replay
+libs="$out/build/$target/release"
+deps=(-L "dependency=$libs/deps" --extern defy_protocol="$libs/libdefy_protocol.rlib" --extern defy_core="$libs/libdefy_core.rlib")
+rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O "${deps[@]}" -C link-arg=-Ttools/connection/link.x tools/connection/guest.rs -o "$out/guest.elf"
 timeout 20s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -kernel "$out/guest.elf" -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
     -semihosting-config enable=on,target=native 2>"$out/result" || { cat "$out/result"; exit 1; }
 head -c 28672 "$out/stock.bin" >"$out/rf.bin"
-rustc --edition 2024 --target thumbv7em-none-eabihf --cfg irq_replay -C panic=abort -O --extern defy_protocol="$out/libdefy_protocol.rlib" -C link-arg=-Ttools/connection/interrupts.x tools/connection/guest.rs -o "$out/interrupts.elf"
+rustc --edition 2024 --target thumbv7em-none-eabihf --cfg irq_replay -C panic=abort -O "${deps[@]}" -C link-arg=-Ttools/connection/interrupts.x tools/connection/guest.rs -o "$out/interrupts.elf"
 timeout 20s qemu-system-arm -machine mps2-an511 -nographic -monitor none -serial none -nic none -no-reboot \
     -kernel "$out/interrupts.elf" -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
     -semihosting-config enable=on,target=native 2>>"$out/result" || { cat "$out/result"; exit 1; }
@@ -21,6 +25,7 @@ grep -qx "eeprom matched 2048 schedules and 56320 stock yields" "$out/result"
 grep -q "^callbacks matched" "$out/result"
 grep -q "^interrupts matched 7296" "$out/result"
 grep -q "^interrupts matched 4096" "$out/result"
+grep -qx "keymaps matched 32 role tables" "$out/result"
 grep -qx "keymaps matched 800 uploads and readbacks" "$out/result"
 grep -qx "macros matched 2303 uploads and readbacks" "$out/result"
 grep -q "^poll matched" "$out/result"

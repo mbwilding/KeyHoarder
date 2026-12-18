@@ -1,3 +1,5 @@
+#[path = "tables/roles.rs"]
+mod roles;
 use super::{
     fail, get, print, put,
     radio::{COMMIT, EEPROM, IMAGE, commit, no},
@@ -181,4 +183,5 @@ fn keymaps() {
         compare::<2>(index + 1);
     }
     print(b"keymaps matched 800 uploads and readbacks\n\0");
+    roles::exercise();
 }

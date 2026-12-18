@@ -689,3 +689,9 @@ The [Rust replay](../crates/defy-core/src/focus/image/tests.rs) uses actual Focu
 The [table guest](../tools/connection/tables.rs) reserves ten layers through `0x47EE0` and calls the stock Focus handler at `0x48024`. It starts with transparent keys and submits every prefix length from one through 800. Inputs include no key, transparent, flagged keys, a modifier and a consumer usage. It checks high byte first storage, guard bytes, dirty state, one commit and every decimal field and space on readback.
 
 The [Rust test](../crates/defy-core/src/focus/image/tests.rs) checks every saved byte and all 800 fields after cold restore. Both passed all 800 cases. These inputs avoid dynamic role conversion.
+
+## Keymap role conversion
+
+The [role guest](../tools/connection/tables/roles.rs) links the Rust settings replay alongside the pinned release. It seeds matching synthetic Superkey rows, counts active rows at `0x46F8E` and rebuilds stock aliases at `0x46FEE`. Rust restores the equivalent settings image. Each run uploads all 128 binding IDs, two ranges of numeric Qukeys and repeated boundary and collision values to both implementations. Stock receives parsed numbers. Rust receives decimal Focus lines.
+
+All 32 combinations of tap rotation and hold family matched across 25,600 positions, both stored bytes and decimal readback. These cover plain and flagged modifiers, layer shifts and moves, including bindings beyond the active alias limit. Each case starts with empty alias history.

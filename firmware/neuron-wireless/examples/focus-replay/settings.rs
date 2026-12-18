@@ -21,11 +21,22 @@ fn edit(focus: &mut Focus, command: &[u8]) {
 }
 
 pub(super) fn run() {
+    if option_env!("DEFY_SETTINGS_USB").is_some() {
+        for mode in [live::Mode::Combined, live::Mode::Usb, live::Mode::Storage] {
+            session(Some(mode));
+        }
+    } else {
+        session(None);
+    }
+}
+
+#[inline(never)]
+fn session(mode: Option<live::Mode>) {
     let mut pages = [0xff; image::SIZE];
     setup(&mut pages);
     let mut session = Writer::open(&pages);
-    if option_env!("DEFY_SETTINGS_USB").is_some() {
-        live::run(session.as_mut().unwrap(), &mut pages);
+    if let Some(mode) = mode {
+        live::run(session.as_mut().unwrap(), &mut pages, mode);
     } else {
         replay(session.as_mut().unwrap(), &mut pages);
     }

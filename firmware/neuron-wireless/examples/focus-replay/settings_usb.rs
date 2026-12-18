@@ -3,18 +3,26 @@ use core::cell::RefCell;
 use defy_core::focus::image::writer::Save;
 use neuron_wireless::FocusReplay;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Mode {
+    Combined,
+    Usb,
+    Storage,
+}
+
 struct Storage<'a> {
     pages: &'a mut [u8; image::SIZE],
     save: &'a mut Save,
     now: u32,
     polled: bool,
+    separate: bool,
     programs: usize,
     erase: Option<u64>,
 }
 
 impl Storage<'_> {
     fn step(&mut self, focus: Option<&mut Focus>) {
-        if self.polled {
+        if self.polled || (self.separate && focus.is_some() && self.save.active().is_some()) {
             return;
         }
         self.polled = true;
@@ -57,13 +65,14 @@ impl FocusReplay for Session<'_, '_> {
 }
 
 #[inline(never)]
-pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
+pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE], mode: Mode) {
     let (focus, save) = writer.parts();
     let storage = RefCell::new(Storage {
         pages,
         save,
         now: 0,
         polled: false,
+        separate: mode != Mode::Combined,
         programs: 0,
         erase: None,
     });
@@ -93,7 +102,6 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
                 .poll(&mut Context::from_waker(Waker::noop()))
                 .is_pending()
         );
-        storage.borrow_mut().step(None);
     };
     for _ in 0..6 {
         usb_turn();
@@ -132,10 +140,18 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
         traffic.output_len.set(0);
         begin();
         for _ in 0..512 {
-            inject();
-            interrupt::TWISPI1.pend();
-            interrupt::GPIOTE.pend();
+            if mode != Mode::Storage {
+                arrivals();
+            }
             usb_turn();
+            if mode != Mode::Combined {
+                assert!(sockets.as_mut().poll(&mut cx).is_pending());
+                assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
+            }
+            if mode == Mode::Storage {
+                arrivals();
+            }
+            storage.borrow_mut().step(None);
             assert!(sockets.as_mut().poll(&mut cx).is_pending());
             assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
             let mut state = storage.borrow_mut();
@@ -152,4 +168,10 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
         assert_eq!(traffic.output_len.get(), length);
         assert!(traffic.input.get().is_empty());
     }
+}
+
+fn arrivals() {
+    inject();
+    interrupt::TWISPI1.pend();
+    interrupt::GPIOTE.pend();
 }

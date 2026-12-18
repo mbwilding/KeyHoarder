@@ -64,7 +64,7 @@ pub struct Events {
     keyboard: RefCell<Keyboard>,
     display: RefCell<Display>,
     lens: lens::Lens,
-    scanned: Cell<[u16; defy_protocol::ROWS]>,
+    scanned: [Cell<u16>; defy_protocol::ROWS],
     overflow: Cell<bool>,
     rescan: Cell<bool>,
     reports: Channel<NoopRawMutex, Report, 16>,
@@ -86,7 +86,7 @@ impl Default for Events {
             keyboard: RefCell::default(),
             display: RefCell::default(),
             lens: lens::Lens::new(),
-            scanned: Cell::default(),
+            scanned: Default::default(),
             overflow: Cell::new(false),
             rescan: Cell::new(true),
             reports: Channel::new(),
@@ -169,16 +169,20 @@ impl Events {
     }
 
     fn scan_rows(&self, rows: [u16; defy_protocol::ROWS], service: &mut dyn FnMut()) {
-        let previous = self.scanned.replace(rows);
+        let mut changed = false;
+        let mut pressed = false;
+        for (saved, &now) in self.scanned.iter().zip(&rows) {
+            let old = saved.replace(now);
+            changed |= old != now;
+            pressed |= now & !old != 0;
+        }
         if !self.online() {
-            if self.wake_enabled.get()
-                && rows.iter().zip(previous).any(|(now, old)| now & !old != 0)
-            {
+            if self.wake_enabled.get() && pressed {
                 self.wake.signal(());
             }
             return;
         }
-        if previous == rows && !self.rescan.get() {
+        if !changed && !self.rescan.get() {
             return;
         }
         // Reserve three modifier transitions and one consumer report per scan.

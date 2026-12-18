@@ -397,7 +397,7 @@ impl Keyboard {
         if code >> 8 == 0x50 {
             self.mouse_positions[row] |= 1 << column;
         }
-        if self.action(code, emit) {
+        if code > u8::MAX.into() && self.action(code, emit) {
             self.momentary[row] |= 1 << column;
         }
     }

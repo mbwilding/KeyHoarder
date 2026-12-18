@@ -194,6 +194,11 @@ impl Combos {
         mut lookup: impl FnMut(usize) -> u16,
     ) -> State {
         let f = &mut self.flight;
+        if self.count == 0 && f.owned == [0; ROWS] {
+            f.previous = rows;
+            f.owned_release = false;
+            return (rows, None);
+        }
         f.owned_release = f
             .owned
             .iter()
@@ -472,6 +477,22 @@ mod tests {
         assert_eq!(c.status(), [0, 5, 0, 0, 0, 1000]);
         assert_eq!(c.update(both, 0, 1), (NONE, None));
         c.update(NONE, 0, 2);
+        assert!(c.owned_release());
         assert_eq!(c.update(both, 0, 3), (both, None));
+        assert!(!c.owned_release());
+    }
+
+    #[test]
+    fn enabling_combos_does_not_recapture_held_keys() {
+        let mut c = Combos::default();
+        let both = rows(&[1, 2]);
+        assert_eq!(c.update(both, 0, 0), (both, None));
+        let mut map = [0; 289];
+        map[0] = 1;
+        map[1..10].copy_from_slice(&combo(&[1, 2], 4));
+        c.configure(&map, 10, 0);
+        assert_eq!(c.update(both, 0, 1), (both, None));
+        assert_eq!(c.update(NONE, 0, 2), (NONE, None));
+        assert_eq!(c.update(both, 0, 3), (NONE, Some(4)));
     }
 }

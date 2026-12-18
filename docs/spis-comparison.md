@@ -1,5 +1,30 @@
 # SPI rearming on stock and Embassy
 
+## Fresh taps during expiry retries
+
+At `9ab2d6f`, both scan budgets preserved a tap made during reconstruction. The host received the 32 original releases followed by the new press and release. The matched controls in cases 156 and 168 discarded the tap. Preserving it added one simulated millisecond to the first original release. Keep this experimental. The default and optional reboot images still retain the backlog.
+
+The [tracker](../firmware/neuron-wireless/src/tracked.rs) takes a snapshot of the keyboard state and release log length when the caller starts capture. The capture guard spans both attempts. Only releases before that boundary enter the old filter. After reconstructing the accepted chord, the tracker applies changes between successive captured bitmaps, so an earlier unaccepted hold cannot appear in the middle of a new tap. A final yield allows SPI and USB service before replacing the queue. Dropping the guard, a USB acceptance or a reset invalidates outstanding work.
+
+### Results with both sockets and Focus active
+
+The [guest](../firmware/neuron-wireless/examples/rearm/retry.rs) uses the [same timing model](#scan-budgets-and-first-accepted-release) as the earlier scan comparison. Each recovery turn includes paired foreground reads and a 64 byte Focus packet. A new tap during reconstruction brings the release log to 512 entries. The first attempt stops, and a single retry starts with capture still active. Peak waits count guest instructions through the second SPI release store. Times measure simulated milliseconds from the first poll until the mock writer accepts the first original chord release.
+
+| Cases | Scenario | 256 peak | 171 peak | First at 256 | First at 171 | Keyboard reports |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 184, 190 | Fresh tap | 13,310 | 11,931 | 12 ms | 14 ms | 34 |
+| 185, 191 | Fresh hold | 13,310 | 12,306 | 8 ms | 9 ms | 34 |
+| 186, 192 | USB progress during retry | 13,310 | 10,912 | 164 ms | 165 ms | 194 |
+| 187, 193 | Left hold across right tap | 13,310 | 12,322 | 12 ms | 14 ms | 36 |
+| 188, 194 | Release log overflow | 13,310 | 10,912 | 164 ms | 165 ms | 194 |
+| 189, 195 | Tap an original chord key again | 13,310 | 11,931 | 12 ms | 14 ms | 34 |
+
+The guest compared every keyboard bitmap, including the left hold during both right key transitions. It checked that all keys finished up, the release log emptied and every Focus read completed with 3,565 bytes in 56 packets. USB progress and overflow preserved the original queue, so 160 stale snapshots preceded the first original release. These timings depend on simulated poll order and cadence.
+
+Capture holds up to four changed keyboard reports. Staging reserves 932 bytes for encoded changes and retains at most 232 released bits. Exceeding any limit abandons recovery without cancelling the pending write. Events grew by 164 bytes to 22,752 bytes and the new retry cases used 8,380 bytes of painted traffic stack. Host tests cover two fresh taps, a continuous modifier, a stale hold, sequence wrap, all keys initially up, reset, cancellation, fresh input during the final yield and both staging limits.
+
+Reproduce with `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. The new guest cases print `preserve=true`.
+
 ## Scan budgets and first accepted release
 
 At `230ab19`, **171 entries per scan** gave the lowest scan peak among the schedules that avoided stale replay when USB resumed at 7 simulated ms. It took one extra turn compared with 256 entries. Both 171 and 192 took three scans, but 171 distributed the work more evenly. Use 171 as the next experimental comparison point. Keep production retention unchanged because retrying expiry can discard a fresh tap.

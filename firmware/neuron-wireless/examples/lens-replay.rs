@@ -134,8 +134,14 @@ fn main() -> ! {
         unsafe { irq.enable() };
     }
     for reverse in [false, true] {
-        for (compact, reload) in [(false, 600), (true, 600), (true, 800), (true, 1000)] {
-            scenario(reverse, compact, reload);
+        let phases = if reverse {
+            [540, 580, 620]
+        } else {
+            [500, 540, 580]
+        };
+        scenario(reverse, false, phases[0]);
+        for reload in phases {
+            scenario(reverse, true, reload);
         }
     }
     success();

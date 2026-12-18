@@ -1,8 +1,14 @@
-use core::cell::Cell;
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel};
+use core::{
+    cell::{Cell, RefCell},
+    future::poll_fn,
+    task::Poll,
+};
+use embassy_sync::waitqueue::WakerRegistration;
+use heapless::Deque;
 
 pub(super) struct Lens {
-    queue: Channel<NoopRawMutex, [u8; 3], 16>,
+    queue: RefCell<Deque<[u8; 3], 16>>,
+    reader: RefCell<WakerRegistration>,
     layer: Cell<Option<u8>>,
     holds: Cell<u8>,
 }
@@ -10,36 +16,52 @@ pub(super) struct Lens {
 impl Lens {
     pub fn new() -> Self {
         Self {
-            queue: Channel::new(),
+            queue: RefCell::new(Deque::new()),
+            reader: RefCell::new(WakerRegistration::new()),
             layer: Cell::new(None),
             holds: Cell::new(0),
         }
     }
 
     pub fn enqueue(&self, event: [u8; 3]) {
-        if self.queue.try_send(event).is_ok() {
-            return;
-        }
-        // A later tap must not replace the release of an earlier hold.
-        let group = |[_, kind, value]: [u8; 3]| if (kind, value) == (1, 0) { 5 } else { kind };
-        let mut latest = [[0; 3]; 5];
-        for old in core::iter::from_fn(|| self.queue.try_receive().ok()).chain([event]) {
-            let pos = latest
-                .iter()
-                .position(|&e| group(e) == group(old))
-                .unwrap_or(0);
-            latest[pos..].rotate_left(1);
-            latest[4] = old;
-        }
-        for old in latest {
-            if old[0] != 0 {
-                let _ = self.queue.try_send(old);
+        let mut queue = self.queue.borrow_mut();
+        if queue.push_back(event).is_err() {
+            // A later tap must not replace the release of an earlier hold.
+            let group = |[_, kind, value]: [u8; 3]| {
+                if (kind, value) == (1, 0) {
+                    1u8
+                } else {
+                    1 << kind
+                }
+            };
+            let mut seen = group(event);
+            // Move the newest event per group ahead of the unread entries.
+            for _ in 0..queue.len() {
+                let old = queue.pop_back().unwrap();
+                let bit = group(old);
+                if seen & bit == 0 {
+                    seen |= bit;
+                    queue.push_front(old).unwrap();
+                }
             }
+            queue.push_back(event).unwrap();
+        }
+        if queue.len() == 1 {
+            drop(queue);
+            self.reader.take().wake();
         }
     }
 
     pub async fn receive(&self) -> [u8; 3] {
-        self.queue.receive().await
+        poll_fn(|cx| {
+            if let Some(event) = self.queue.borrow_mut().pop_front() {
+                Poll::Ready(event)
+            } else {
+                self.reader.borrow_mut().register(cx.waker());
+                Poll::Pending
+            }
+        })
+        .await
     }
 
     pub fn delivered(&self, [_, kind, value]: [u8; 3]) {
@@ -52,7 +74,7 @@ impl Lens {
     }
 
     pub fn resync(&self, layer: u8) {
-        self.queue.clear();
+        self.queue.borrow_mut().clear();
         for kind in [1, 4] {
             if self.holds.get() & (1 << kind) != 0 {
                 self.enqueue([0xaa, kind, 0]);
@@ -66,9 +88,42 @@ impl Lens {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
+    use self::std::{sync::Arc, task::Wake};
     use super::Lens;
     use core::task::Poll;
     use embassy_futures::poll_once;
+
+    #[test]
+    fn cancelled_receive_does_not_consume_the_next_wake_or_event() {
+        use core::{
+            pin::pin,
+            sync::atomic::{AtomicUsize, Ordering::Relaxed},
+            task::{Context, Waker},
+        };
+        #[derive(Default)]
+        struct Counter(AtomicUsize);
+        impl Wake for Counter {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Relaxed);
+            }
+        }
+
+        let lens = Lens::new();
+        let counter = Arc::new(Counter::default());
+        let waker = Waker::from(counter.clone());
+        let mut cx = Context::from_waker(&waker);
+        for layer in [2, 3] {
+            {
+                let mut pending = pin!(lens.receive());
+                assert!(pending.as_mut().poll(&mut cx).is_pending());
+                lens.enqueue([0xaa, 2, layer]);
+                assert_eq!(counter.0.load(Relaxed), usize::from(layer - 1));
+            }
+            deliver(&lens, 2, layer);
+        }
+    }
 
     fn deliver(lens: &Lens, kind: u8, value: u8) {
         let event = [0xaa, kind, value];

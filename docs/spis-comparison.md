@@ -1,5 +1,26 @@
 # SPI rearming on stock and Embassy
 
+## Interrupts during the completion scan
+
+The [replay](../firmware/neuron-wireless/examples/rearm/retry.rs) injects the second read before each of the eight Embassy signal checks and immediately after the last check. Each boundary runs with both socket orders and both replacement write states. The first socket has already rearmed. The [probe](../firmware/neuron-wireless/examples/rearm.rs) checks four completion signals per socket, left first. These reads use the first signal of each socket. An arrival after its signal has been checked can therefore leave work pending even when the scan returns false.
+
+Cases 362 to 397 rely on the scan alone. Cases 398 to 433 check the [socket wake flag](../firmware/neuron-wireless/examples/rearm/profile.rs) once if the scan finds nothing. Both clear the earlier wake before scanning, leave completion signals intact and allow at most one extra bridge poll before USB. All 36 pairs inject at matching offsets.
+
+| Policy | Reads serviced before USB | Worst late wait | Mean service span | Maximum service span |
+| --- | ---: | ---: | ---: | ---: |
+| Scan only | 12 of 36 | 4,860 | 2,984.5 | 4,210 |
+| Scan plus wake check | 36 of 36 | 1,084 | 4,246.2 | 4,272 |
+
+Waits and spans count QEMU guest instructions. The service span includes the injection hook. The fallback added 1,892 instructions before USB when it caught a missed read and one instruction when the scan already found the completion. The overall peak across measured turns remained 11,266 instructions. Each synthetic boundary has equal weight here. These counts do not estimate real arrival frequencies.
+
+Cases 434 to 441 inject after the last wake check or during USB. All eight left the wake flag set and a completion pending until the normal post USB poll. Late waits peaked at 4,740 and 3,144 instructions respectively. The checks establish wake delivery in this replay. They do not cover an executor going to sleep or arrivals inside a critical section.
+
+All 80 cases delivered 38 keyboard reports in order, completed two colour table reads and advanced Focus by 64 bytes per measured turn. The first original chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes. Painted traffic stack reached 8,572 bytes. The fallback remains experimental.
+
+Both runs matched on all 80 commit windows and guest checks. Cases 363, 369, 375, 424, 428 and 433 varied by one instruction on the first left poll before commit. The overall peak was unchanged.
+
+Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. Pair each case from 362 to 397 with its case number plus 36. Compare `offset`, `serviced`, `span` and `wait`.
+
 ## Conditional SPI polling on recovery commit
 
 At `3d6f9e4`, the [replay](../firmware/neuron-wireless/examples/rearm.rs) checks the existing Embassy completion signals on both sockets with `Signal::signaled()`. This leaves each completion queued for its waiter. A pending signal triggers at most one more bridge poll before USB. The bridge still runs after USB. Production scheduling is unchanged.

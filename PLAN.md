@@ -75,7 +75,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] [Measure staggered SPI arrivals around service on commit](docs/spis-comparison.md#staggered-arrivals-around-spi-service-on-commit) in both socket orders and during USB. Verify fresh reports and Focus progress.
 * [x] [Measure arrivals during SPI service](docs/spis-comparison.md#arrivals-during-spi-service) across the last socket checks in both orders. Compare one and two polls with Focus active.
 * [x] [Compare conditional SPI polling](docs/spis-comparison.md#conditional-spi-polling-on-recovery-commit) with a single poll and an unconditional second poll. Check wake delivery after the decision and during USB.
-* [ ] Inject arrivals during the completion signal scan on both sockets. Check wake delivery after a slot has already been examined and measure the remaining USB delay.
+* [x] [Inject reads during the completion scan](docs/spis-comparison.md#interrupts-during-the-completion-scan) at all nine signal boundaries and compare a bounded wake check. Verify later wake delivery through USB.
+* [ ] Exercise a real Embassy task waker across executor sleep and resume. Check that the wake probe preserves task scheduling and measure spurious polls and USB delay.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

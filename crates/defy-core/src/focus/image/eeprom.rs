@@ -14,6 +14,9 @@ impl Focus {
         }
         let name = core::str::from_utf8(&self.line.head[..self.line.len]).unwrap();
         self.settings.repairs.edited(name);
+        if !self.image_commit {
+            self.image_alias_write = false;
+        }
         self.image_commit |= match name {
             "keymap.onlyCustom" | "settings.defaultLayer" => {
                 self.image_state = State::Saved;
@@ -40,6 +43,9 @@ impl Eeprom {
         let mut next = *self.buffer();
         encode(focus, &mut next)?;
         self.put(&next);
+        if core::mem::take(&mut focus.image_alias_write) {
+            self.mark_dirty();
+        }
         self.commit(now_ms);
         focus.image_commit = false;
         Ok(true)

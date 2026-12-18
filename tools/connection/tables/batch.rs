@@ -24,6 +24,40 @@ fn value(table: usize, i: usize) -> u16 {
     }
 }
 
+fn initialise(pages: &[u8; image::SIZE]) {
+    for (i, &b) in pages.iter().enumerate() {
+        put(IMAGE + i, b);
+    }
+    colour::initialise();
+    combos::initialise(pages);
+    roles::initialise();
+    let load: extern "C" fn(usize) = unsafe { core::mem::transmute(0x470c9usize) };
+    unsafe {
+        core::ptr::write_bytes(roles::MANAGER as *mut u8, 0, 2392);
+    }
+    load(roles::MANAGER);
+    put(header::VALID, 0);
+}
+
+fn arguments(index: usize, len: usize, bound: bool, args: &mut [u8; CAPACITY]) -> usize {
+    let mut used = 0;
+    for i in 0..len {
+        if i != 0 {
+            args[used] = b' ';
+            used += 1;
+        }
+        used += decimal(
+            &mut args[used..],
+            if index == 1 && !bound {
+                4
+            } else {
+                value(index, i)
+            },
+        );
+    }
+    used
+}
+
 #[inline(never)]
 fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
     let mut rust = image::restore(pages).unwrap();
@@ -38,30 +72,12 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
     } else {
         assert_eq!(store.poll(base), Operation::Idle);
     }
-    for (i, &b) in pages.iter().enumerate() {
-        put(IMAGE + i, b);
-    }
-    colour::initialise();
-    combos::initialise(pages);
-    roles::initialise();
-    let load: extern "C" fn(usize) = unsafe { core::mem::transmute(0x470c9usize) };
-    unsafe {
-        core::ptr::write_bytes(roles::MANAGER as *mut u8, 0, 2392);
-    }
-    load(roles::MANAGER);
-    put(header::VALID, 0);
+    initialise(pages);
     let mut args = [0; CAPACITY];
     for step in 0..6 {
         let index = (start + if reverse { 6 - step } else { step }) % 6;
         let (entry, name, len, commits) = TABLES[index];
-        let mut used = 0;
-        for i in 0..len {
-            if i != 0 {
-                args[used] = b' ';
-                used += 1;
-            }
-            used += decimal(&mut args[used..], value(index, i));
-        }
+        let used = arguments(index, len, start < 3, &mut args);
         let now = time(step as u32);
         eeprom::set_time(now);
         put(COMMIT, 0);
@@ -99,6 +115,37 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
         compare(&mut rust, entry, name, b"");
         compare(&mut cold, entry, name, b"");
     }
+    if timed {
+        for restart in [false, true] {
+            for (index, (entry, name, len, _)) in TABLES.into_iter().enumerate() {
+                if restart {
+                    store = Eeprom::begin(*store.pages());
+                    cold = image::restore(store.pages()).unwrap();
+                    initialise(store.pages());
+                    eeprom::begin_upload(&store);
+                }
+                let focus = if restart { &mut cold } else { &mut rust };
+                let now = time(2000 + index as u32 * 2000);
+                eeprom::poll_upload(&mut store, now);
+                let used = arguments(index, len, start < 3, &mut args);
+                eeprom::set_time(now);
+                compare(focus, entry, name, &args[..used]);
+                assert!(store.capture(focus, now).unwrap());
+                assert_eq!(store.pages(), store.buffer());
+                assert_eq!(
+                    store.pending(),
+                    !restart || (name == c"superkeys.map" && start < 3)
+                );
+                for (i, &b) in store.buffer().iter().enumerate() {
+                    assert_eq!(get(IMAGE + i), b);
+                }
+                eeprom::check(&store);
+                eeprom::poll_upload(&mut store, now.wrapping_add(1001));
+                assert!(!store.pending());
+                compare(focus, entry, name, b"");
+            }
+        }
+    }
 }
 
 pub(super) fn exercise(pages: &[u8; image::SIZE], timed: bool) {
@@ -123,6 +170,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE], timed: bool) {
         core::arch::asm!("dsb", "isb");
     }
     if timed {
+        print(b"seal matched 72 warm and 72 cold repeated uploads\n\0");
         print(b"seal matched 12 release saves and 72 timed uploads\n\0");
     } else {
         print(b"seal matched 12 save orders and 72 complete buffers\n\0");

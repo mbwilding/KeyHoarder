@@ -106,8 +106,12 @@ impl Eeprom {
         assert_eq!(self.operation, Operation::Idle);
         if self.buffer != *data {
             self.buffer = *data;
-            self.dirty = true;
+            self.mark_dirty();
         }
+    }
+
+    pub(super) fn mark_dirty(&mut self) {
+        self.dirty = true;
     }
 
     pub fn commit(&mut self, now_ms: u32) {

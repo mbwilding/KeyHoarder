@@ -320,6 +320,8 @@ pub struct Focus {
     image_state: image::State,
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     image_commit: bool,
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    image_alias_write: bool,
     discard: upgrade::Discard,
     line: Line,
     reply: Reply,
@@ -363,6 +365,8 @@ impl Default for Focus {
             image_state: image::State::Volatile,
             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             image_commit: false,
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            image_alias_write: false,
             discard: Default::default(),
             line: Line {
                 head: [0; 48],
@@ -667,7 +671,12 @@ impl Focus {
         };
         let start = end.saturating_sub(8);
         for code in &mut self.custom[start..end] {
-            let next = aliases::store(self.aliases.read(*code), &self.settings.superkeys);
+            let binding = self.aliases.read(*code);
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            {
+                self.image_alias_write |= binding != *code;
+            }
+            let next = aliases::store(binding, &self.settings.superkeys);
             self.keymap_dirty |= next != *code;
             *code = next;
         }

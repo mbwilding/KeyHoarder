@@ -63,6 +63,27 @@ impl Rig {
 }
 
 #[test]
+fn unchanged_alias_rewrite_does_not_erase_the_rust_snapshot() {
+    let mut rig = Rig::new();
+    let command = "superkeys.map 4 224 1 1 1 1";
+    send(&mut rig.writer.focus, command);
+    send(&mut rig.writer.focus, "keymap.custom 53980");
+    save(&mut rig.writer.focus, &mut rig.pages).unwrap();
+    rig.writer = Writer::open(&rig.pages).unwrap();
+    send(&mut rig.writer.focus, command);
+    assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(1001));
+    rig.advance(1001);
+    for _ in 0..200 {
+        match rig.writer.poll(rig.now, &rig.pages) {
+            Step::Progress => (),
+            Step::Idle => return,
+            step => panic!("{step:?}"),
+        }
+    }
+    panic!("unchanged role still pending");
+}
+
+#[test]
 fn unchanged_image_skips_erase_even_after_timer_wrap() {
     let mut rig = Rig::new();
     send(&mut rig.writer.focus, "led.brightness 17");

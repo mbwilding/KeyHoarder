@@ -481,6 +481,33 @@ mod deferred {
     }
 
     #[test]
+    fn identical_superkeys_only_dirty_a_clean_store_when_an_alias_was_rewritten() {
+        let command = "superkeys.map 4 224 1 1 1 1";
+        for (keys, bound) in [("keymap.custom 4", false), ("keymap.custom 53980", true)] {
+            let mut data = [0xff; SIZE];
+            let mut focus = Focus::default();
+            send(&mut focus, command);
+            send(&mut focus, keys);
+            save(&mut focus, &mut data).unwrap();
+            for finish_early in [false, true] {
+                let mut store = Eeprom::begin(data);
+                let mut boot = restore(&data).unwrap();
+                send(&mut boot, command);
+                if finish_early {
+                    while boot.remap_step() {}
+                }
+                assert!(store.capture(&mut boot, 1).unwrap());
+                assert_eq!(store.pages(), store.buffer());
+                assert_eq!(store.pending(), bound);
+                let mut clean = Eeprom::begin(data);
+                send(&mut boot, keys);
+                assert!(clean.capture(&mut boot, 2).unwrap());
+                assert!(!clean.pending());
+            }
+        }
+    }
+
+    #[test]
     fn clean_commit_is_free_but_stock_keeps_dirty_after_a_successful_update() {
         let mut store = initial();
         let unchanged = *store.pages();

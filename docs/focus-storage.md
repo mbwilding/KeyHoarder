@@ -797,3 +797,11 @@ All 72 complete 8,192 byte buffers matched after capture. The Rust model polls a
 The second pass restores the stock commit routine at `0x3f640` before repeating all 12 orders. The six reverse sequences cross a 32 bit clock wrap. Six runs poll before any edits and six defer the first poll until 23 ms. Each edit drives the release dirty flag and commit directly. The guest compares pending state, timer start and stored pages with the same Rust EEPROM instance used to capture the Focus edits.
 
 All 72 timed uploads matched. The timer starts at the last edit (5 ms) when polling is active or at 23 ms when polling begins later. The release kept the old pages through exactly 1,000 ms of elapsed time in each case. One millisecond later all 12 saves matched through simulated busy waits, delayed callbacks and both stored pages. Storage services operate exclusively on disposable guest RAM.
+
+### Identical uploads and temporary writes
+
+The batch guest repeats all six uploads after each successful save and again from a clean EEPROM session for each command. Six of the twelve maps bind converted Superkeys. The other six contain ordinary keys. Every repeated upload leaves all 8,192 bytes unchanged.
+
+Stock requests another delayed save on all 72 warm repeats. Its dirty flag persists through a successful write. On cold repeats, only the six Superkey table uploads with bound aliases schedule another save. The two conversion passes temporarily restore Superkey IDs before reapplying the numeric Qukeys. This matters even when the final stored bytes match. Both the stored pages and the timer state matched through all 144 repeats after the replay fix.
+
+The [EEPROM replay](../crates/defy-core/src/focus/image/eeprom.rs) records the temporary change as each bounded remap step resolves an alias. The [cooperative writer](../crates/defy-core/src/focus/image/writer/tests.rs) compares the final snapshot and skips an unnecessary erase. Device builds omit the replay flag.

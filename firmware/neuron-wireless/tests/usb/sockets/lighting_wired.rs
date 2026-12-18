@@ -1236,3 +1236,33 @@ fn persistence_halves_connect_before_usb_with_saved_layer_and_held_key() {
         typing::reports(&io, &mut poll, &[(0, 0)]);
     }
 }
+
+pub(super) fn check_cold_colours(image: &[u8; 8192], new_palette: bool, new_map: bool) {
+    boot_halves(
+        || Some(defy_core::focus::image::restore(image).unwrap()),
+        |_, _, halves, _, poll| {
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                if new_palette {
+                    palette(&mut peer, 1);
+                } else {
+                    assert_eq!(read_palette(&mut peer), [0; 64]);
+                }
+                for command in [24, 25] {
+                    for layer in 0..10 {
+                        let packet = peer.read(command, true);
+                        check_layer(
+                            &packet,
+                            hand,
+                            command,
+                            layer,
+                            if new_map { colour } else { |_, _| 0 },
+                        );
+                    }
+                }
+                assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
+                mode(&mut peer, 0);
+            }
+        },
+    );
+}

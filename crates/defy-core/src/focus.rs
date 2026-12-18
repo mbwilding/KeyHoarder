@@ -90,7 +90,14 @@ impl<'a> Response<'a> {
 
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub fn acknowledgement(&self) -> Option<&'static [u8]> {
-        (self.out.len == 0 && matches!(self.values, Values::Bytes([]))).then_some(END)
+        if !matches!(self.values, Values::Bytes([])) || self.sent != 0 {
+            return None;
+        }
+        match &self.out.bytes[..self.out.len] {
+            b"" => Some(END),
+            b"false " => Some(b"false \r\n.\r\n"),
+            _ => None,
+        }
     }
 
     pub fn has_table_values(&self) -> bool {

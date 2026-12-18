@@ -360,3 +360,37 @@ fn partial_table_reads_keep_the_original_reply_and_persist_the_edited_tables() {
         });
     }
 }
+
+#[test]
+fn blocked_rejection_of_a_binary_half_write_preserves_the_prior_edit() {
+    let clock = Clock::default();
+    let mut boot = live(&clock, |io, turn| {
+        request(io, &mut || settle(turn), "led.brightness 55\n");
+        io.limit_in(0x82, 0);
+        let mut frame = b"upgrade.keyscanner.sendWrite ".to_vec();
+        frame.extend_from_slice(&0u32.to_le_bytes());
+        frame.extend_from_slice(&256u32.to_le_bytes());
+        let start = frame.len();
+        frame.extend_from_slice(b"\nled.brightness 99\n");
+        frame.resize(start + 256 + 4, 0);
+        for packet in frame.chunks(64) {
+            io.send(1, packet);
+            settle(turn);
+        }
+        clock.now.set(1001);
+        settle(turn);
+        assert_eq!(clock.erases.get(), 1);
+        assert_eq!(clock.programs.get(), 33);
+        assert_eq!(io.recv(0x82), None);
+        io.limit_in(0x82, 1);
+        settle(turn);
+        assert_eq!(io.recv(0x82).unwrap(), b"false \r\n.\r\n");
+        assert_eq!(
+            request(io, &mut || settle(turn), "led.brightness\n"),
+            b"55 "
+        );
+    });
+    session_with(Some(&mut boot), |io, _, poll| {
+        assert_eq!(request(io, poll, "led.brightness\n"), b"55 ");
+    });
+}

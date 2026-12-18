@@ -4,6 +4,7 @@ use super::{
 use defy_core::hid::Key;
 
 const DOWN: &[u8] = &[1, 0, 0, 0, 0];
+const P_BINDING: [u8; 5] = [4, 0, 0, 0, 0];
 const P: u8 = 1 << (Key::P as u8 % 8);
 const Q: u8 = 1 << (Key::Q as u8 % 8);
 const R: u8 = 1 << (Key::R as u8 % 8);
@@ -137,30 +138,40 @@ fn equal_superkey_deadlines_finish_on_separate_scans_in_press_order() {
     }
 }
 
+fn prepare_interruption(
+    io: &Io,
+    halves: &[Half; 2],
+    poll: &mut dyn FnMut(),
+    release_first: bool,
+    seed: Port,
+) -> u8 {
+    startup_both(halves, poll);
+    let shift = usize::from(!release_first);
+    let letter = 1 - shift;
+    let mut map = [0; 16];
+    map[2] = 53980;
+    map[shift] = Key::LShift as u16;
+    map[letter] = Key::R as u16;
+    map[15] = Key::Q as u16;
+    request(io, poll, "superkeys.map 19 21 22 23 24 1\n");
+    crate::lighting::map_keys(io, poll, &map);
+
+    let with_shift = [P_BINDING[0] | (1 << shift), 0, 0, 0, 0];
+    master(halves, LEFT, poll).send(HAS_KEYS, &P_BINDING);
+    master(halves, LEFT, poll).send(HAS_KEYS, &with_shift);
+    master(halves, seed, poll).send(HAS_KEYS, if seed == LEFT { &with_shift } else { UP });
+    typing::reports(io, poll, &[(2, 0)]);
+    P_BINDING[0] | (1 << letter)
+}
+
 #[test]
 fn paired_letter_presses_and_shift_release_follow_scan_order() {
     for release_first in [false, true] {
         for seed in [LEFT, RIGHT] {
             with_halves(|io, bridge, halves, ms, poll| {
-                startup_both(halves, poll);
-                let shift = usize::from(!release_first);
-                let letter = 1 - shift;
-                let mut map = [0; 16];
-                map[2] = 53980;
-                map[shift] = Key::LShift as u16;
-                map[letter] = Key::R as u16;
-                map[15] = Key::Q as u16;
-                request(io, poll, "superkeys.map 19 21 22 23 24 1\n");
-                crate::lighting::map_keys(io, poll, &map);
-                let sk = [4, 0, 0, 0, 0];
-                let with_shift = [4 | (1 << shift), 0, 0, 0, 0];
-                master(halves, LEFT, poll).send(HAS_KEYS, &sk);
-                master(halves, LEFT, poll).send(HAS_KEYS, &with_shift);
-                master(halves, seed, poll)
-                    .send(HAS_KEYS, if seed == LEFT { &with_shift } else { UP });
-                typing::reports(io, poll, &[(2, 0)]);
+                let left = prepare_interruption(io, halves, poll, release_first, seed);
 
-                paired_keys(halves, poll, 4 | (1 << letter), 1);
+                paired_keys(halves, poll, left, 1);
                 if release_first {
                     typing::reports(io, poll, &[(0, 0), (0, P)]);
                 } else {
@@ -184,7 +195,7 @@ fn paired_letter_presses_and_shift_release_follow_scan_order() {
                 }
                 let held = if release_first { P } else { 0 };
                 master(halves, RIGHT, poll).send(HAS_KEYS, UP);
-                master(halves, LEFT, poll).send(HAS_KEYS, &sk);
+                master(halves, LEFT, poll).send(HAS_KEYS, &P_BINDING);
                 typing::reports(io, poll, &[(0, held | R), (0, held)]);
                 master(halves, LEFT, poll).send(HAS_KEYS, UP);
                 tick(146);
@@ -200,6 +211,77 @@ fn paired_letter_presses_and_shift_release_follow_scan_order() {
                     typing::reports(io, poll, &[(0, P), (0, 0)]);
                 }
             });
+        }
+    }
+}
+
+fn poll_both(halves: &[Half; 2], poll: &mut dyn FnMut()) {
+    for half in halves {
+        assert!(half.request.replace(Some(super::POLL.to_vec())).is_none());
+    }
+    poll();
+    for half in halves {
+        assert!(half.request.take().is_none());
+        assert_eq!(*half.armed.borrow(), [2, 0x82]);
+    }
+}
+
+#[test]
+fn mixed_interruptions_drain_at_the_host_hid_poll_interval() {
+    const HID_IN: u8 = 0x83;
+    for release_first in [false, true] {
+        for seed in [LEFT, RIGHT] {
+            for missed in [0, 3] {
+                with_halves(|io, bridge, halves, ms, poll| {
+                    let left = prepare_interruption(io, halves, poll, release_first, seed);
+                    io.limit_in(HID_IN, 1);
+                    let reports: &[(u32, u8, u8)] = if release_first {
+                        &[
+                            (missed, 0, 0),
+                            (missed + 1, 0, P),
+                            (missed + 2, 0, P | Q | R),
+                            (missed + 3, 0, P | R),
+                            (missed + 4, 0, P),
+                            (missed + 5, 0, 0),
+                        ]
+                    } else {
+                        &[
+                            (missed, 2, R),
+                            (missed + 1, 2, Q | R),
+                            (missed + 2, 0, Q | R),
+                            (missed + 3, 0, R),
+                            (missed + 4, 0, 0),
+                            (147, 0, P),
+                            (148, 0, 0),
+                        ]
+                    };
+                    let mut reports = reports.iter().peekable();
+                    for frame in 0..=149 {
+                        ms.set(frame);
+                        bridge.tick(frame, [true; 2]);
+                        match frame {
+                            0 => paired_keys(halves, poll, left, 1),
+                            2 => {
+                                master(halves, RIGHT, poll).send(HAS_KEYS, UP);
+                                master(halves, LEFT, poll).send_slots(HAS_KEYS, &[&P_BINDING, UP]);
+                            }
+                            _ => poll_both(halves, poll),
+                        }
+                        if frame < missed {
+                            continue;
+                        }
+                        if let Some(&(_, modifier, bits)) =
+                            reports.next_if(|entry| entry.0 == frame)
+                        {
+                            typing::reports(io, poll, &[(modifier, bits)]);
+                        } else {
+                            typing::reports(io, poll, &[]);
+                        }
+                    }
+                    assert!(reports.next().is_none());
+                    typing::reports(io, poll, &[]);
+                });
+            }
         }
     }
 }

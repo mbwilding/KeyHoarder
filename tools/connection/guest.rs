@@ -4,6 +4,7 @@
 mod battery;
 mod brightness;
 mod broadcast;
+mod callbacks;
 mod channels;
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
 mod connection;
@@ -201,6 +202,7 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
+    callbacks::exercise();
     getters();
     broadcast::exercise();
     link::exercise();

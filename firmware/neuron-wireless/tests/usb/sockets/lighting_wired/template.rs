@@ -119,7 +119,7 @@ fn persistence_partial_template_uses_previous_hold_and_macro_after_restart() {
             request(
                 io,
                 poll,
-                &format!("macros.map 8 5 0 8 {} 0 0\n", letter as u8),
+                &format!("macros.map 5 0 5 0 8 {} 0 0\n", letter as u8),
             );
             request(
                 io,
@@ -128,48 +128,50 @@ fn persistence_partial_template_uses_previous_hold_and_macro_after_restart() {
             );
         });
         let pages = flush(writer, pages);
-        boot_halves(
-            || {
-                let mut writer = Writer::open(&pages).unwrap();
-                crate::session_with(Some(&mut writer.focus), |io, _, poll| {
-                    request(io, poll, "macros.map 8 4 0\n");
-                    request(io, poll, "superkeys.map 4 7 1 1 1 1 6\n");
-                    let mut keys = [0; 16];
-                    keys[0] = 53981;
-                    keys[15] = 53853;
-                    crate::lighting::map_keys(io, poll, &keys);
-                });
-                let cold = reboot(writer, pages);
-                let supplied = Supplied {
-                    macro_bytes: 3,
-                    superkey_words: 7,
-                };
-                assert_eq!(
-                    supplied.references(&cold),
-                    References {
-                        retained_macros: 1,
-                        incomplete_superkeys: 1,
-                        missing_macros: 0
-                    }
-                );
-                Some(cold)
-            },
-            |io, bridge, halves, ms, poll| {
-                startup_both(halves, poll);
-                for (hand, duration, key) in
-                    [(LEFT, 0, Key::C), (LEFT, 300, hold), (RIGHT, 0, letter)]
-                {
-                    gesture(
-                        &mut master(halves, hand, poll),
-                        bridge,
-                        ms,
-                        &[1, 0, 0, 0, 0],
-                        duration,
+        for binding in [53853, 53852, 53980] {
+            boot_halves(
+                || {
+                    let mut writer = Writer::open(&pages).unwrap();
+                    crate::session_with(Some(&mut writer.focus), |io, _, poll| {
+                        request(io, poll, "macros.map 5 210 93 0\n");
+                        request(io, poll, "superkeys.map 53852 7 1 1 1 1 6\n");
+                        let mut keys = [0; 16];
+                        keys[0] = 53981;
+                        keys[15] = binding;
+                        crate::lighting::map_keys(io, poll, &keys);
+                    });
+                    let cold = reboot(writer, pages);
+                    let supplied = Supplied {
+                        macro_bytes: 4,
+                        superkey_words: 7,
+                    };
+                    assert_eq!(
+                        supplied.references(&cold),
+                        References {
+                            retained_macros: 1,
+                            incomplete_superkeys: 1,
+                            missing_macros: 0
+                        }
                     );
-                    tap(io, key, None);
-                    assert_eq!(io.recv(0x83), None);
-                }
-            },
-        );
+                    Some(cold)
+                },
+                |io, bridge, halves, ms, poll| {
+                    startup_both(halves, poll);
+                    for (hand, duration, key) in
+                        [(LEFT, 0, Key::C), (LEFT, 300, hold), (RIGHT, 0, letter)]
+                    {
+                        gesture(
+                            &mut master(halves, hand, poll),
+                            bridge,
+                            ms,
+                            &[1, 0, 0, 0, 0],
+                            duration,
+                        );
+                        tap(io, key, None);
+                        assert_eq!(io.recv(0x83), None);
+                    }
+                },
+            );
+        }
     }
 }

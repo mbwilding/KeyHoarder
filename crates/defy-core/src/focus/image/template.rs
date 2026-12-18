@@ -1,5 +1,5 @@
 use super::{Focus, SUPER};
-use crate::macros::{Player, macro_id};
+use crate::macros::{dependencies::Dependencies, macro_id};
 
 #[derive(Default)]
 pub struct Supplied {
@@ -17,21 +17,21 @@ pub struct References {
 impl Supplied {
     pub fn references(&self, focus: &Focus) -> References {
         let mut result = References::default();
-        let mut player = Player::default();
-        let map = &focus.settings.macros;
-        let supplied = &map[..self.macro_bytes.min(map.len())];
+        let mut roles = crate::roles::Roles::default();
+        roles.install_map(&focus.settings.superkeys, &focus.aliases);
+        let macros = Dependencies::new(&focus.settings.macros, self.macro_bytes);
         for &key in &focus.custom {
             let code = focus.aliases.read(key);
-            if let Some(id) = macro_id(code) {
-                if !player.start(supplied, id, 0) {
-                    if player.start(map, id, 0) {
-                        result.retained_macros += 1;
-                    } else {
-                        result.missing_macros += 1;
-                    }
-                }
-                player.cancel();
-            } else if (SUPER..=54107).contains(&code) {
+            let mut retained = false;
+            let mut missing = false;
+            for id in roles.binding_actions(key).into_iter().filter_map(macro_id) {
+                let (uses_tail, missing_call) = macros.check(id);
+                retained |= uses_tail;
+                missing |= missing_call;
+            }
+            result.retained_macros += usize::from(retained);
+            result.missing_macros += usize::from(missing);
+            if (SUPER..=54107).contains(&code) {
                 let end = (usize::from(code - SUPER) + 1) * 6;
                 result.incomplete_superkeys += usize::from(end > self.superkey_words);
             }
@@ -44,6 +44,29 @@ impl Supplied {
 mod tests {
     use super::*;
     use crate::focus::image::tests::send;
+
+    #[test]
+    fn superkey_actions_share_one_count_and_stop_at_erased_rows() {
+        let mut focus = Focus::default();
+        send(&mut focus, "macros.map 5 210 93 0 8 23 0 0");
+        send(
+            &mut focus,
+            "superkeys.map 53852 53853 53854 1 1 1 65535 65535 65535 65535 65535 65535 53852 4 1 1 1 1",
+        );
+        send(&mut focus, "keymap.custom 53980 53982 54107");
+        let supplied = Supplied {
+            macro_bytes: 4,
+            superkey_words: 774,
+        };
+        assert_eq!(
+            supplied.references(&focus),
+            References {
+                retained_macros: 1,
+                missing_macros: 1,
+                incomplete_superkeys: 0
+            }
+        );
+    }
 
     #[test]
     fn direct_bindings_count_partial_programs_records_and_aliases() {

@@ -1,3 +1,5 @@
+#[cfg(not(target_os = "none"))]
+pub(crate) mod dependencies;
 mod keyboard;
 use keyboard::MacroKeyboard;
 

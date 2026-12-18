@@ -167,6 +167,15 @@ impl Roles {
         }
     }
 
+    #[cfg(not(target_os = "none"))]
+    pub(crate) fn binding_actions(&self, code: u16) -> [u16; 5] {
+        match self.role(code) {
+            Role::Plain(action) => [action, 0, 0, 0, 0],
+            Role::Dual(tap, hold) => [tap, hold, 0, 0, 0],
+            Role::Super(_) => self.map[usize::from(code - SUPER)],
+        }
+    }
+
     fn role(&self, code: u16) -> Role {
         if let Some([tap, hold]) = self.aliases.actions(code) {
             return Role::Dual(tap, hold);

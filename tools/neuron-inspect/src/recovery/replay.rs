@@ -470,7 +470,7 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Re
     if let Some(template) = template {
         let refs = template.references(&cold);
         println!(
-            "Direct keymap positions after cold start include {} macros requiring retained bytes, {} missing macros and {} Superkeys without a full supplied record.",
+            "After cold start, {} keymap positions reach retained macro bytes, {} reach missing macros and {} reference incomplete Superkey records. Counts include nested macros and can overlap.",
             refs.retained_macros, refs.missing_macros, refs.incomplete_superkeys
         );
     }

@@ -1,6 +1,6 @@
-/// Keyboard and keypad keys on HID usage page 0x07.
+/// Kaleidoscope key codes for keyboard, keypad and consumer controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
+#[repr(u16)]
 pub enum Key {
     A = 0x04,
     B = 0x05,
@@ -126,8 +126,8 @@ pub enum Key {
     Paste = 0x7d,
     Find = 0x7e,
     Mute = 0x7f,
-    VolumeUp = 0x80,
-    VolumeDown = 0x81,
+    KeyboardVolumeUp = 0x80,
+    KeyboardVolumeDown = 0x81,
     LockingCapsLock = 0x82,
     LockingNumLock = 0x83,
     LockingScrollLock = 0x84,
@@ -217,12 +217,6 @@ pub enum Key {
     RShift = 0xe5,
     RAlt = 0xe6,
     RGui = 0xe7,
-}
-
-/// Consumer controls used by the stock layouts on HID usage page 0x0c.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u16)]
-pub enum ConsumerKey {
-    VolumeUp = 0xe9,
-    VolumeDown = 0xea,
+    VolumeUp = 0x48e9,
+    VolumeDown = 0x48ea,
 }

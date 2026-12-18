@@ -1,4 +1,4 @@
-use crate::hid::{ConsumerKey, Key as KeyCode, Key::*};
+use crate::hid::{Key as KeyCode, Key::*};
 use defy_protocol::ROWS;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,14 +15,13 @@ pub enum Action {
     None,
     Trans,
     Key(KeyCode),
-    Consumer(ConsumerKey),
     NextEffect,
     MoveToLayer(Layer),
     ToggleLayer(Layer),
     MomentaryLayer(Layer),
 }
 
-use Action::{Consumer, Key, MoveToLayer, NextEffect, None as No, Trans};
+use Action::{Key, MoveToLayer, NextEffect, None as No, Trans};
 use Layer::Qwerty;
 
 pub(crate) const TOGGLE: u16 = 0x4400;
@@ -31,17 +30,14 @@ pub(crate) const MOVE: u16 = SHIFT + 42;
 
 type Layout = [[Action; 16]; ROWS];
 
-const VOL_UP: Action = Consumer(ConsumerKey::VolumeUp);
-const VOL_DOWN: Action = Consumer(ConsumerKey::VolumeDown);
-
 // HID usages in matrix order after expanding PER_KEY_DATA_STACKED for Defy 2.6.0.
 #[rustfmt::skip]
 const QWERTY: Layout = [
-    [Key(Esc),       Key(N1),   Key(N2),        Key(N3),     Key(N4),    Key(N5),    Key(N6),   No,          No,         Key(N7),   Key(N8),   Key(N9),    Key(N0),    Key(Minus),     Key(Equal),    Key(Backspace)],
-    [Key(Tab),       Key(Q),    Key(W),         Key(E),      Key(R),     Key(T),     VOL_UP,    No,          No,         Key(Y),    Key(U),    Key(I),     Key(O),     Key(P),         Key(LBracket), Key(RBracket)],
-    [Key(CapsLock),  Key(A),    Key(S),         Key(D),      Key(F),     Key(G),     VOL_DOWN,  No,          No,         Key(H),    Key(J),    Key(K),     Key(L),     Key(Semicolon), Key(Quote),    Key(RShift)],
-    [Key(Backslash), Key(Z),    Key(X),         Key(C),      Key(V),     Key(B),     No,        No,          No,         No,        Key(N),    Key(M),     Key(Comma), Key(Dot),       Key(Slash),    Key(RShift)],
-    [Key(LCtrl),     Key(LGui), Key(Backspace), Key(Delete), Key(Space), Key(Enter), Key(LAlt), Key(LShift), Key(Right), Key(Down), Key(Left), Key(Enter), NextEffect, Key(Home),      Key(Up),       Key(End)],
+    [Key(Esc),       Key(N1),   Key(N2),        Key(N3),     Key(N4),    Key(N5),    Key(N6),         No,          No,         Key(N7),   Key(N8),   Key(N9),    Key(N0),    Key(Minus),     Key(Equal),    Key(Backspace)],
+    [Key(Tab),       Key(Q),    Key(W),         Key(E),      Key(R),     Key(T),     Key(VolumeUp),   No,          No,         Key(Y),    Key(U),    Key(I),     Key(O),     Key(P),         Key(LBracket), Key(RBracket)],
+    [Key(CapsLock),  Key(A),    Key(S),         Key(D),      Key(F),     Key(G),     Key(VolumeDown), No,          No,         Key(H),    Key(J),    Key(K),     Key(L),     Key(Semicolon), Key(Quote),    Key(RShift)],
+    [Key(Backslash), Key(Z),    Key(X),         Key(C),      Key(V),     Key(B),     No,              No,          No,         No,        Key(N),    Key(M),     Key(Comma), Key(Dot),       Key(Slash),    Key(RShift)],
+    [Key(LCtrl),     Key(LGui), Key(Backspace), Key(Delete), Key(Space), Key(Enter), Key(LAlt),       Key(LShift), Key(Right), Key(Down), Key(Left), Key(Enter), NextEffect, Key(Home),      Key(Up),       Key(End)],
 ];
 
 #[rustfmt::skip]
@@ -82,7 +78,6 @@ impl Action {
             No => 0,
             Trans => 0xffff,
             Key(key) => key as u16,
-            Consumer(usage) => 0x4800 | usage as u16,
             NextEffect => 0x4300,
             MoveToLayer(layer) => MOVE + layer as u16,
             Self::ToggleLayer(layer) => TOGGLE + layer as u16,
@@ -98,6 +93,8 @@ mod tests {
     #[test]
     fn focus_defaults_use_kaleidoscope_key_codes() {
         assert_eq!(default_code(0), 0x29);
+        assert_eq!(Key(KeyboardVolumeUp).code(), 0x80);
+        assert_eq!(Key(KeyboardVolumeDown).code(), 0x81);
         assert_eq!(default_code(22), 0x48e9);
         assert_eq!(default_code(38), 0x48ea);
         assert_eq!(default_code(76), 0x4300);

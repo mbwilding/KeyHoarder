@@ -69,5 +69,79 @@ pub fn exercise() {
             fail(b"interval cache\0")
         }
     }
-    print(b"hardware matched both version replies and 65536 scan intervals\n\0")
+    print(b"hardware matched both version replies and 65536 scan intervals\n\0");
+    startup()
+}
+
+const BATTERY: usize = 1659;
+const SAVING: usize = 0x2000fde6;
+const BRIGHT: usize = 0x2000ff7a;
+const ALLOC: usize = COUNT + 2;
+
+extern "C" fn allocate(bytes: u32) -> u32 {
+    let n = get(ALLOC);
+    put(ALLOC, n + 1);
+    match (n, bytes) {
+        (0, 1) => BATTERY as u32,
+        (1, 1) => OFFSET as u32,
+        (2, 5) => (OFFSET + 1) as u32,
+        _ => fail(b"side allocation\0"),
+    }
+}
+
+fn startup() {
+    let battery: extern "C" fn(usize) -> u32 = unsafe { core::mem::transmute(0x42019usize) };
+    let hands: extern "C" fn() = unsafe { core::mem::transmute(0x4425dusize) };
+    for addr in [0x43640, 0x400fc, 0x3ee12] {
+        redirect(addr, super::ignore as *const ());
+    }
+    redirect(0x482b0, allocate as *const ());
+    unsafe { core::arch::asm!("dsb", "isb") };
+    for value in 0..=255u8 {
+        for brightness in 0..=255u8 {
+            for (flag, stored) in [(0, value), (1, value), (0, !value), (255, !value)] {
+                let mut levels = [brightness, 77, 31, 106, flag];
+                put(IMAGE + BATTERY, stored);
+                put(IMAGE + OFFSET, value);
+                for (i, b) in levels.iter().enumerate() {
+                    put(IMAGE + OFFSET + 1 + i, *b);
+                }
+                put(CACHE, 15);
+                put(SAVING, 0);
+                put(COMMIT, 0);
+                put(EEPROM + 9, 0);
+                put(ALLOC, 0);
+                put(COUNT, 0);
+                battery(0);
+                hands();
+                let erased = stored == 255;
+                let reset = value == 255 && brightness == 0;
+                let mode = if erased { 0 } else { stored };
+                let interval = if reset { 15 } else { value };
+                let writes = u8::from(erased) + u8::from(reset) + u8::from(flag != 0);
+                if get(SAVING) != mode || get(IMAGE + BATTERY) != mode {
+                    fail(b"startup battery\0")
+                }
+                if get(CACHE) != interval || get(IMAGE + OFFSET) != interval {
+                    fail(b"startup interval\0")
+                }
+                if flag != 0 {
+                    levels = [255, 255, 125, 125, 0];
+                }
+                for (i, b) in levels.iter().enumerate() {
+                    if get(BRIGHT + i) != *b || get(IMAGE + OFFSET + 1 + i) != *b {
+                        fail(b"startup brightness\0")
+                    }
+                }
+                if get(ALLOC) != 3
+                    || get(COMMIT) != writes
+                    || get(EEPROM + 9) != u8::from(writes != 0)
+                    || get(COUNT) != 0
+                {
+                    fail(b"startup side effects\0")
+                }
+            }
+        }
+    }
+    print(b"hardware matched 262144 battery, interval and brightness starts\n\0")
 }

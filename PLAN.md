@@ -137,6 +137,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [side versions and scan intervals](docs/focus-hardware.md#released-hardware-handler) and mixed RF broadcasts.
 * [x] Interrupt [RF settings delivery](docs/focus-storage.md#interrupted-rf-settings-delivery) at every journal submission during two saves.
 * [x] Check [RF deadline ordering](docs/connection.md#rf-deadline-ordering) before both side callbacks and connector selection.
+* [x] Verify [side defaults during journal recovery](docs/focus-storage.md#side-defaults-during-journal-recovery) and inspect RF startup after cuts.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

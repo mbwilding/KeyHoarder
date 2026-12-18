@@ -408,3 +408,13 @@ All 3,159 single passes matched stock in QEMU. Two queued passes matched two sep
 The [RF and USB replay](../firmware/neuron-wireless/tests/usb/rf.rs) cuts the RAM journal at every one of 136 submissions across two saves. Both RF queues see the new interval and battery saving mode before the blocked acknowledgement drains. A trailing command stays unread and a simulated bus reset separates the two saves. A submission changes the RAM page before the callback is withheld.
 
 Every cut restored the expected 8,192 bytes before and after repair. Cuts 1 through 34 kept the defaults, 35 through 102 selected the first edit and 103 through 136 selected the second. After restart each hand received only its selected mode alongside the handshake traffic. Interval readback matched the selected image without a reconnect broadcast. This checks the disposable journal and mock gateway only.
+
+## Side defaults during journal recovery
+
+[QEMU](../tools/connection/hardware.rs) calls the released Battery setup at 0x42018 and KeyboardHands setup at 0x4425C. It redirects initialisation of the two hands, callback registration and cleanup, allocation, packet output and commits. The original reads and updates run on simulated EEPROM. All 262,144 starts matched the expected cache and buffer bytes, commit counts and dirty flag, with no interval broadcasts. Every interval and adjacent brightness byte was paired with matching or inverted battery values and both valid and invalid brightness flags.
+
+Mode 255 becomes zero. Interval 255 becomes 15 only when the first brightness byte is zero, even when a later brightness repair changes that byte. Each repair requests a commit. An invalid brightness flag restores 255, 255, 125, 125 and flag zero.
+
+The explicit [open_with_side_defaults](../crates/defy-core/src/focus/image/boot.rs) host path accepts only strictly valid journal images. It applies the battery and interval rules in the running parser, leaving the recovery snapshot unchanged. It combines the edits under the usual save delay. Ordinary open still restores exact bytes. The wider startup comparison handles invalid brightness separately.
+
+The [RF replay](../firmware/neuron-wireless/tests/usb/rf.rs) interrupts each of 102 submissions with brightness zero and one. All 204 starts sent corrected battery mode on connection, exposed the expected interval without sending it, and kept the original selected bytes until the replacement was validated. Reopening after each cut converged on the expected full image. A further 36 boundary cases checked the timer through wrap, including no save for unchanged settings. No device storage was accessed.

@@ -6,6 +6,31 @@ pub struct Boot {
     pub buffer: [u8; SIZE],
 }
 
+fn reset_interval(data: &[u8; SIZE]) -> bool {
+    word(data, KEYSCAN) == 0x00ff
+}
+
+impl journal::Runtime {
+    /// Apply side defaults to a strictly decoded session while recovery keeps the selected image.
+    pub fn open_with_side_defaults<'a>(
+        &'a mut self,
+        journal: &'a mut journal::Journal,
+    ) -> Result<(&'a mut Focus, journal::Controller<'a>), Error> {
+        let (focus, controller) = self.open(journal)?;
+        let selected = controller.journal().selected();
+        if selected[BATTERY] == 0xff {
+            let name = "wireless.battery.savingMode";
+            assert!(focus.settings.command(name, &[0], &mut focus.reply));
+            focus.image_commit = true;
+        }
+        if reset_interval(selected) {
+            focus.keyscan = 15;
+            focus.image_commit = true;
+        }
+        Ok((focus, controller))
+    }
+}
+
 pub fn replay(image: &[u8; SIZE]) -> Result<Boot, Error> {
     header(image, false)?;
     let mut data = *image;
@@ -21,7 +46,7 @@ pub fn replay(image: &[u8; SIZE]) -> Result<Boot, Error> {
         data[IDLE] = defaults[IDLE];
         data[IDLE + 4..MOUSE].copy_from_slice(&defaults[IDLE + 4..MOUSE]);
     }
-    if word(&data, KEYSCAN) == 0xff {
+    if reset_interval(&data) {
         data[KEYSCAN] = defaults[KEYSCAN];
     }
     if data[BRIGHTNESS + 4] != 0 {
@@ -120,6 +145,47 @@ mod tests {
             assert_eq!(boot.buffer[QUKEYS + 2..ROLES], [80, 50, 75]);
         }
         assert!(second.buffer == first.buffer);
+    }
+
+    #[test]
+    fn side_defaults_only_queue_a_save_when_a_sentinel_matches() {
+        use journal::{Journal, Progress, Runtime};
+        use writer::Input;
+        for saving in [0, 254, 255] {
+            for interval in [0, 15, 254, 255] {
+                for brightness in [0, 1, 255] {
+                    let mut data = initial();
+                    data[BATTERY] = saving;
+                    data[KEYSCAN] = interval;
+                    data[BRIGHTNESS] = brightness;
+                    let expected = replay(&data).unwrap();
+                    let mut journal = Journal::new(data).unwrap();
+                    let mut runtime = Runtime::default();
+                    let (focus, mut controller) =
+                        runtime.open_with_side_defaults(&mut journal).unwrap();
+                    assert_eq!(focus.saving_mode(), expected.focus.saving_mode());
+                    assert_eq!(focus.keyscan, expected.focus.keyscan);
+                    assert_eq!(focus.take_keyscan_interval(), None);
+                    let changed = expected.buffer != data;
+                    let mut input = Input::Live(focus);
+                    for elapsed in [0, 1000, 1001] {
+                        let progress =
+                            controller.poll(&mut input, (u32::MAX - 500).wrapping_add(elapsed));
+                        assert_eq!(
+                            progress,
+                            if !changed {
+                                Progress::Idle
+                            } else if elapsed <= 1000 {
+                                Progress::Wait(1001 - elapsed)
+                            } else {
+                                Progress::More
+                            }
+                        );
+                    }
+                    assert!(controller.journal().selected() == &data);
+                }
+            }
+        }
     }
 
     #[test]

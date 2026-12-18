@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Side defaults](docs/focus-storage.md#side-defaults-during-journal-recovery) matched 262,144 QEMU starts twice. Passed 204 cuts, 619 standard tests, 354 tracking tests, private checks, Clippy and unchanged builds. Next check RF brightness packets on connection and edits. Stay offline.
+
 [RF deadline ordering](docs/connection.md#rf-deadline-ordering) matched 36,864 battery sequences twice. Passed 617 standard and 353 tracking tests, private checks, Clippy and both unchanged builds. Next compare released startup repairs for battery and scan settings. Stay offline.
 
 [RF settings delivery](docs/focus-storage.md#interrupted-rf-settings-delivery) passed 136 cuts, 615 standard tests, 351 tracking tests, private checks, Clippy, unchanged builds and QEMU twice. The 178 ARM Focus cases also passed. Next check timer order relative to RF callbacks. Stay offline.

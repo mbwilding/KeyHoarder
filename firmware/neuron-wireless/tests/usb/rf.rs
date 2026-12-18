@@ -689,3 +689,80 @@ fn expired_disconnect_is_visible_to_connector_selection_in_the_same_cycle() {
         }
     }
 }
+
+#[test]
+fn startup_defaults_reach_rf_before_an_interrupted_repair_becomes_durable() {
+    use super::sockets::journal::REQUESTS_PER_COPY as COPY;
+    use defy_core::focus::image::{
+        boot,
+        journal::{Journal, Outcome, Progress, Runtime},
+        writer::{Completion, Input},
+    };
+    for brightness in [0, 1] {
+        let mut source = Journal::factory();
+        let mut selected = *source.selected();
+        selected[1659] = 255;
+        selected[1895] = 255;
+        selected[1896] = brightness;
+        let expected = boot::replay(&selected).unwrap().buffer;
+        assert_eq!(
+            source.install(&selected, |j| !j.recovering()).unwrap(),
+            Outcome::Interrupted
+        );
+        for cut in 1..=3 * COPY {
+            let mut journal = source.clone();
+            {
+                let mut runtime = Runtime::default();
+                let (focus, mut controller) =
+                    runtime.open_with_side_defaults(&mut journal).unwrap();
+                assert!(focus.take_keyscan_interval().is_none());
+                super::session_with(Some(focus), |io, events, poll| {
+                    let mut pair = Pair::default();
+                    connect_with_mode(&mut pair, events, 0);
+                    assert_eq!(
+                        super::request(io, poll, "hardware.keyscanInterval\n"),
+                        format!("{} ", expected[1895]).as_bytes()
+                    );
+                    turn(&mut pair, events, 6);
+                    for side in SIDES {
+                        gateway(&mut pair, side, &[], None);
+                    }
+                });
+                let mut reached = false;
+                for step in 0..512 {
+                    let now = if step == 0 { 0 } else { 1001 };
+                    match controller.poll_deferred(&mut Input::Live(focus), now) {
+                        Progress::More => (),
+                        Progress::Submitted(ticket) if ticket == cut => {
+                            reached = true;
+                            break;
+                        }
+                        Progress::Submitted(ticket) => {
+                            assert!(controller.complete(now, ticket, Completion::Success))
+                        }
+                        other => panic!("unexpected repair step {other:?}"),
+                    }
+                }
+                assert!(reached);
+            }
+            assert!(
+                journal.selected()
+                    == if cut <= 2 * COPY {
+                        &selected
+                    } else {
+                        &expected
+                    },
+                "cut {cut}"
+            );
+            let mut runtime = Runtime::default();
+            let (focus, mut controller) = runtime.open_with_side_defaults(&mut journal).unwrap();
+            assert_eq!(focus.saving_mode(), 0);
+            assert!((0..512).any(|step| {
+                controller.poll(&mut Input::Live(focus), if step == 0 { 0 } else { 1001 })
+                    == Progress::Idle
+            }));
+            assert!(!controller.journal().recovering());
+            assert!(controller.journal().selected() == &expected);
+        }
+    }
+}

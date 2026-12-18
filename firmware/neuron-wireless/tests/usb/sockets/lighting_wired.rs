@@ -76,23 +76,33 @@ fn palette(peer: &mut Master<'_>, first: u8) {
 }
 
 fn layers(peer: &mut Master<'_>, command: u8) {
-    let (start, len): (usize, usize) = match (command, peer.port) {
+    for layer in 0..10 {
+        let packet = peer.read(command, true);
+        check_layer(&packet, peer.port, command, layer, colour);
+    }
+}
+
+fn check_layer(
+    packet: &[u8],
+    hand: Port,
+    command: u8,
+    layer: usize,
+    index_at: fn(usize, usize) -> u8,
+) {
+    let (start, len): (usize, usize) = match (command, hand) {
         (24, LEFT) => (0, 35),
         (24, RIGHT) => (35, 35),
         (25, LEFT) => (70, 53),
         (25, RIGHT) => (123, 53),
         _ => unreachable!(),
     };
-    for layer in 0..10 {
-        let packet = peer.read(command, true);
-        assert_eq!(packet.len(), 1 + len.div_ceil(2));
-        assert_eq!(packet[0], layer as u8);
-        for i in 0..len {
-            let index = (packet[1 + i / 2] >> (4 * (i % 2))) & 15;
-            assert_eq!(index, colour(layer, start + i));
-        }
-        assert_eq!(packet.last().unwrap() >> 4, 0);
+    assert_eq!(packet.len(), 1 + len.div_ceil(2));
+    assert_eq!(packet[0], layer as u8);
+    for i in 0..len {
+        let index = (packet[1 + i / 2] >> (4 * (i % 2))) & 15;
+        assert_eq!(index, index_at(layer, start + i));
     }
+    assert_eq!(packet.last().unwrap() >> 4, 0);
 }
 
 fn mode(peer: &mut Master<'_>, layer: u8) {
@@ -336,5 +346,120 @@ fn live_map_edits_and_host_requests_refresh_both_stock_receivers() {
             assert_eq!(peer.read(52, true), [1, 0, 1, 0]);
             assert_eq!(peer.read(21, false), RAINBOW_WAVE);
         }
+    });
+}
+
+fn paired_layers(
+    halves: &[Half; 2],
+    command: u8,
+    mut turn: impl FnMut(),
+    index_at: fn(usize, usize) -> u8,
+) {
+    for layer in 0..10 {
+        for mosi in [&POLL[..], &[2, 2], &[0xff; 34]] {
+            for hand in [LEFT, RIGHT] {
+                let half = &halves[hand.index()];
+                let data = half.armed.borrow();
+                if mosi.len() == 34 {
+                    assert_eq!(&data[..2], [34, 3]);
+                    let packet = Packet::from_spi_slot(data[2..].try_into().unwrap()).unwrap();
+                    assert_eq!(
+                        (packet.device, packet.command, packet.more),
+                        (5, command, true)
+                    );
+                    check_layer(packet.payload, hand, command, layer, index_at);
+                } else {
+                    assert_eq!(data.as_slice(), [2, 0x85]);
+                }
+                assert!(half.request.replace(Some(mosi.to_vec())).is_none());
+            }
+            turn();
+            for half in halves {
+                assert!(half.request.take().is_none());
+                assert!(!half.armed.borrow().is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn paired_layer_reads_progress_during_focus_upload_blocked_readback_and_retry() {
+    fn edited(layer: usize, position: usize) -> u8 {
+        10 + ((layer + position) % 6) as u8
+    }
+
+    with_halves(|io, _, halves, _, poll| {
+        for hand in [LEFT, RIGHT] {
+            palette(&mut master(halves, hand, poll), 1);
+        }
+        let values = (0..1780)
+            .map(|i| format!("{} ", edited(i / 178, i % 178)))
+            .collect::<String>();
+        let write = format!("colormap.map {values}\n");
+        let mut upload = write.as_bytes().chunks(64);
+        for command in [24, 25] {
+            paired_layers(
+                halves,
+                command,
+                || {
+                    io.send(1, upload.next().unwrap());
+                    poll();
+                    assert_eq!(io.recv(0x82), None);
+                },
+                colour,
+            );
+        }
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
+            mode(&mut peer, 0);
+        }
+        for chunk in upload {
+            io.send(1, chunk);
+            poll();
+        }
+        assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+        io.limit_in(0x82, 0);
+        io.send(1, b"colormap.map\n");
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.send(28, &[]);
+            peer.clock(&POLL);
+        }
+        let response = format!("{values}\r\n.\r\n");
+        let mut readback = response.as_bytes().chunks(64);
+        paired_layers(
+            halves,
+            24,
+            || {
+                poll();
+                assert_eq!(io.recv(0x82), None);
+            },
+            edited,
+        );
+        for hand in [LEFT, RIGHT] {
+            palette(&mut master(halves, hand, poll), 1);
+        }
+        io.limit_in(0x82, 1);
+        paired_layers(
+            halves,
+            25,
+            || {
+                poll();
+                assert_eq!(io.recv(0x82).unwrap(), readback.next().unwrap());
+            },
+            edited,
+        );
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
+            mode(&mut peer, 0);
+        }
+        for chunk in readback {
+            poll();
+            assert_eq!(io.recv(0x82).unwrap(), chunk);
+        }
+        poll();
+        assert_eq!(io.recv(0x82), None);
     });
 }

@@ -248,6 +248,22 @@ llvm-readelf --stack-sizes "$elf" | llvm-cxxfilt | sort -rn
 
 ## Focus candidate
 
+At `95937d1` [bounded Lens service](spis-comparison.md#bounded-layer-lens-scheduling) adds 728 load bytes to the default build relative to `e962d66`. Both builds retain their previous static RAM boundaries and application page counts. All four offline simulations passed. The combined default simulation uses 30 pages from `0x27000` with SHA256 `b0096f8cad5b23765271fc9ee8c2f14b0f580808dea11bfc059b89da4d07dfdf`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x44B00` | `0x2E000..0x45410` |
+| Load bytes | 92,928 | 95,248 |
+| Page ceiling | `0x45000` | `0x46000` |
+| Static RAM end | `0x20014714` | `0x20014734` |
+| Bytes above static RAM | 47,340 | 47,308 |
+| Main poll frame | 7,840 | 7,848 |
+| Application SHA256 | `30d839cda3530becf4f688787fa869e4cbb434cd814524f5f2ede3a575a793e8` | `b56e3694329c9695d55d8906c69166bdc05a3686483bc3fd2dab3b986afff4f3` |
+
+Both builds with frame metadata had identical load bytes to their respective release builds. The [QEMU stack check](#hid-drain-stack-measurements) found 7,160 bytes modified during setup and 3,764 during traffic across ten cases. The register trace for 240 waiting reports and 2 ms input sampled 7,160 and 3,792 bytes. Passing only the case index into the replay task avoids a temporary copy of the entire future during spawning. Device peak remains unmeasured.
+
+### Complete HID records
+
 At `e962d66` the complete HID record queue adds 760 load bytes and 6,976 static RAM bytes to the default build relative to `6f6148f`. The default still uses 23 application pages. The optional N2 build now uses 24. The remaining RAM includes the stack and has no measured high water mark.
 
 | Measurement | Default | Optional N2 reboot |

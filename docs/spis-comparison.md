@@ -1,5 +1,32 @@
 # SPI rearming on stock and Embassy
 
+## Bounded Layer Lens scheduling
+
+At `95937d1`, the [HID sender](../firmware/neuron-wireless/src/lib.rs) offers a waiting Lens event a turn after four successful ordinary writes. When the report pipe is empty, Lens can go immediately. A pending USB write always keeps its place. The [queue guards](lighting-hid.md#rust-usb-delivery) defer Lens for older macro notifications and low space. Actual latency also depends on USB availability.
+
+Run `TRACE_STACK=1 bash tools/rearm/run.sh` offline. The [ten cases](../firmware/neuron-wireless/examples/rearm/profile.rs) delivered all 4,648 keyboard reports and 96 Lens notifications per run. All 107 Focus colour reads completed within 57 turns. The first six cases match the [keyboard priority baseline](#draining-hid-during-active-typing). Times are simulated milliseconds, with one HID write available per turn. Key latency covers the 320 new transitions per case.
+
+| Initial reports | Key interval | Lens events | Key p95 | Key max | Lens max | Largest press to release gap |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 2 | 8 | 0 | 0 | 1 | 4 |
+| 120 | 2 | 8 | 106 | 122 | 5 | 5 |
+| 240 | 4 | 8 | 194 | 242 | 4 | 8 |
+| 240 | 2 | 8 | 228 | 244 | 5 | 5 |
+| 240 | 1 | 8 | 248 | 248 | 7 | 5 |
+| 0 | 1 | 8 | 8 | 8 | 7 | 5 |
+| 248 | 1 | 8 | 256 | 256 | 324 | 5 |
+| 120 | 2 | 16 | 108 | 124 | 5 | 5 |
+| 0 | 1 | 16 | 16 | 16 | 7 | 5 |
+| 240 | 2 | 8 layer changes | 228 | 244 | 5 | 5 |
+
+Each case alternates both sockets, verifies the full bitmap and checks each notification in order. The last case uses momentary layer key `17451` with transparent upper layers. The others use overlay hold `54114`. These are raw HID notifications. The replay does not measure physical LED updates.
+
+With 240 waiting and a new transition every 2 ms, limits of four, eight and sixteen ordinary reports gave maximum Lens waits of 5, 13 and 29 ms. Keyboard p95 was 228 ms for all three and keyboard catch up took 495, 493 and 491 ms respectively. Four gave the shortest Lens wait at the same keyboard p95 and maximum. Under [keyboard priority](#draining-hid-during-active-typing) Lens waited 481 ms, keyboard p95 was 224 ms and catch up took 479 ms. To repeat the comparison change `REPORTS_BEFORE_LENS` in the [scheduler](../firmware/neuron-wireless/src/lens.rs) and rerun the same profiles.
+
+At 248 reports and one new transition every millisecond the pipe cannot safely give up every fifth write. The first trial allowed a hold through and then delayed its release until typing stopped. Requiring space for two incoming keyboard records before the hold kept the pair within five turns of each other. Continuous saturation can still defer Lens indefinitely. Next test whether more compact keyboard storage can reduce this delay without losing transitions.
+
+Two runs matched across the ten profiles and 39 timing cases. Paired READY and DATA releases stayed at 427 and 401 thread instructions. The shorter burst delivered the first and last keyboard writes at 30,389 and 74,899 instructions. See the [stack and image results](memory.md#focus-candidate).
+
 ## Draining HID during active typing
 
 At `601f1de` the [drain replay](../firmware/neuron-wireless/examples/rearm/profile.rs) delivered all 2,760 keyboard reports and 48 Layer Lens reports across six cases. **Layer Lens can starve while the keyboard queue stays nonempty.** Even with no initial backlog, one new keyboard report per USB opportunity held the first Lens notification until typing stopped. This measures raw HID delivery. It does not measure the time until the halves display new colours.
@@ -15,7 +42,7 @@ At `601f1de` the [drain replay](../firmware/neuron-wireless/examples/rearm/profi
 
 Each guest blocks HID while alternating Escape and Backspace edges on the two sockets, one per simulated millisecond. The initial count includes the pending write. The mock host then accepts one HID write per millisecond starting at turn zero. A further 320 edges alternate sockets at the stated interval. A second left key mapped to `54114` adds four Lens presses and releases. The replay checks every keyboard bitmap and Lens packet, including final releases. Each socket uses the ARM SPIS handlers with preflight, request, grant poll, DATA and confirmation. The bridge also services housekeeping.
 
-Times are simulated USB poll intervals. A zero means the mock accepted a report in the same turn as the SPI packet. Initial reports each waited the length of the stall. The table counts only newly arriving keys for latency and uses nearest rank for p95. Catch up is the first turn when all keys submitted so far have reached HID. At the highest rate with a backlog this happens after input stops. The [sender](../firmware/neuron-wireless/src/lib.rs) polls queued reports before Lens on every write. Compare bounded Lens service against this baseline before changing that order.
+Times are simulated USB poll intervals. A zero means the mock accepted a report in the same turn as the SPI packet. Initial reports each waited the length of the stall. The table counts only newly arriving keys for latency and uses nearest rank for p95. Catch up is the first turn when all keys submitted so far have reached HID. At the highest rate with a backlog this happens after input stops. The original sender polled queued reports before Lens on every write. See the [bounded scheduler](#bounded-layer-lens-scheduling) for the current behaviour.
 
 All 71 `colormap.map` reads finished. The longest took 57 turns including the request. The replay checks input consumption, 56 CDC writes and 3,565 output bytes per read. It leaves payload verification to the host tests. The USB and socket futures are polled manually inside an Embassy thread task. This simulation does not include physical USB polling jitter or real DMA time.
 

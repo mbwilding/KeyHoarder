@@ -173,3 +173,90 @@ fn invalid_last_field_cannot_commit_a_partial_upload() {
         }
     });
 }
+
+fn dense_report(io: &crate::Io, left: bool, right: bool, tap: bool) {
+    let mut expected = [0; 30];
+    expected[0] = 1;
+    for position in 0..80 {
+        if [left, right][position % 16 / 8] {
+            let usage = 4 + position;
+            expected[2 + usage / 8] |= 1 << (usage % 8);
+        }
+    }
+    if tap {
+        expected[2 + 100 / 8] |= 1 << (100 % 8);
+    }
+    assert_eq!(io.recv(0x83).unwrap(), expected);
+}
+
+#[test]
+fn dense_typing_and_macro_taps_survive_large_table_transfers() {
+    staggered_session(|io, events, _, halves, poll| {
+        let mut keys = String::new();
+        for usage in 4..84 {
+            write!(keys, "{usage} ").unwrap();
+        }
+        keys.push_str(&"0 ".repeat(720));
+        request(io, poll, &format!("keymap.custom {keys}\n"));
+        request(io, poll, "keymap.onlyCustom 1\n");
+        let values = table("colormap.map");
+        let write = format!("colormap.map {values}\n");
+        let response = [values.as_bytes(), END].concat();
+        let packets = write.as_bytes().chunks(64).len() + response.chunks(64).len();
+        assert!(packets.is_multiple_of(2));
+        let taps = "8 100 ".repeat(packets / 2);
+        request(io, poll, &format!("macros.map {taps}6 100 2 255 255 0 0\n"));
+        request(io, poll, "macros.trigger 0\n");
+
+        let mut down = false;
+        let mut now = 0;
+        let mut type_packet = |poll: &mut dyn FnMut()| {
+            now += 1;
+            events.tick(now);
+            let rows: &[u8] = if down { UP } else { &[255; 5] };
+            staggered_keys(halves, poll, &[rows], &[rows], usize::from(down));
+            dense_report(io, down, down, !down);
+            dense_report(io, true, false, !down);
+            down = !down;
+            dense_report(io, down, down, down);
+            assert_eq!(io.recv(0x83), None);
+        };
+        for chunk in write.as_bytes().chunks(64) {
+            io.send(1, chunk);
+            type_packet(poll);
+        }
+        assert_eq!(io.recv(0x82).unwrap(), END);
+        io.limit_in(0x82, 1);
+        io.send(1, b"colormap.map\n");
+        for chunk in response.chunks(64) {
+            type_packet(poll);
+            assert_eq!(io.recv(0x82).unwrap(), chunk);
+        }
+        assert_eq!(io.recv(0x82), None);
+
+        events.tick(now + 1);
+        staggered_keys(halves, poll, &[&[255; 5]], &[&[255; 5]], 0);
+        dense_report(io, false, false, true);
+        dense_report(io, true, false, true);
+        dense_report(io, true, true, true);
+        let replace = format!("macros.map {}\n", table("macros.map"));
+        let chunks = replace.as_bytes().chunks(64);
+        let count = chunks.len();
+        for (index, chunk) in chunks.enumerate() {
+            io.send(1, chunk);
+            poll();
+            events.tick(now + 2 + index as u32);
+            staggered_keys(halves, poll, &[&[255; 5]], &[&[255; 5]], index % 2);
+            if index + 1 == count {
+                dense_report(io, true, true, false);
+                assert_eq!(io.recv(0x82).unwrap(), END);
+            }
+            assert_eq!(io.recv(0x82), None);
+            assert_eq!(io.recv(0x83), None);
+        }
+        staggered_keys(halves, poll, &[UP], &[UP], 1);
+        dense_report(io, true, false, false);
+        dense_report(io, false, false, false);
+        assert_eq!(io.recv(0x83), None);
+    });
+}

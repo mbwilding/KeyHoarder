@@ -300,3 +300,41 @@ fn brightness_follows_focus_settings_and_the_reset_inputs() {
         }
     });
 }
+
+#[test]
+fn live_map_edits_and_host_requests_refresh_both_stock_receivers() {
+    with_halves(|io, _, halves, _, poll| {
+        startup_both(halves, poll);
+        for line in ["led.mode 11\n", "palette 255\n", "colormap.map 1\n"] {
+            assert!(request(io, poll, line).is_empty());
+        }
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.clock(&POLL), [2, 0x82]);
+        }
+        request(io, poll, &format!("colormap.map {}\n", "9 ".repeat(1780)));
+        request(io, poll, "led.fade 1\n");
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            for (command, size) in [(24, 19), (25, 28)] {
+                for layer in 0..10 {
+                    let mut expected = vec![0x99; size];
+                    expected[0] = layer;
+                    expected[size - 1] = 9;
+                    assert_eq!(peer.read(command, true), expected);
+                }
+            }
+            assert_eq!(&peer.read(21, false)[8..], [0, 1]);
+        }
+        request(io, poll, "led.mode 1\n");
+        master(halves, LEFT, poll).send(53, &[0]);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(52, true), [1, 0, 1, 0]);
+            assert_eq!(peer.read(21, false), RAINBOW_WAVE);
+        }
+    });
+}

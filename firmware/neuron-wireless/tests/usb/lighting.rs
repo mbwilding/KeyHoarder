@@ -40,7 +40,7 @@ fn focus_colour_indices_project_to_two_stock_half_layouts() {
             );
         }
 
-        // Project the stock sender offline. No SPI lighting queue exists yet.
+        // Project the stock sender independently of the runtime codec.
         for (command, start, len) in [(24, 0, 35), (25, 70, 53), (24, 35, 35), (25, 123, 53)] {
             for (layer, row) in colours.as_chunks::<178>().0.iter().enumerate() {
                 let mut bytes = vec![layer as u8];

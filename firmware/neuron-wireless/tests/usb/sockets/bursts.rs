@@ -14,10 +14,20 @@ const DESCRIPTOR: [u8; 8] = [0x81, 6, 0, 0x22, 2, 0, 255, 0];
 const REPORT: &[u8] = include_bytes!("../../../../../fixtures/defy-usb/report_descriptor.bin");
 
 pub(super) fn with_turns(test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool)) {
+    with_focus_turns(None, test);
+}
+
+pub(super) fn with_focus_turns(
+    focus: Option<&mut defy_core::focus::Focus>,
+    test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool),
+) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0; 2], &events, &io);
+    if let Some(focus) = focus {
+        device.set_replay_focus(focus);
+    }
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let mut task = pin!(join(

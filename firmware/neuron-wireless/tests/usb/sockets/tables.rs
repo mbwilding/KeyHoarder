@@ -702,3 +702,73 @@ fn persistence_keeps_the_inflight_image_stable_during_usb_reset_and_dense_typing
         });
     }
 }
+
+#[test]
+fn reset_at_each_dense_alias_batch_preserves_the_completed_map_on_both_sockets() {
+    let mut keys = String::new();
+    for index in 0..800 {
+        write!(keys, "{} ", 53980 + index % 70).unwrap();
+    }
+    let mut rows = String::new();
+    for tap in 4..74 {
+        write!(rows, "{tap} 224 1 1 1 1 ").unwrap();
+    }
+    let command = format!("superkeys.map {rows}\n");
+    for (batch, reconnect) in (0..=9).flat_map(|batch| [(batch, false), (batch, true)]) {
+        let (mut writer, pages) = crate::persistence::start();
+        super::bursts::with_focus_turns(Some(&mut writer.focus), |io, _, turn| {
+            let mut poll = || assert!((0..256).any(|_| !turn()));
+            request(io, &mut poll, &format!("keymap.custom {keys}\n"));
+            if batch == 0 {
+                io.limit_in(0x82, 0);
+            }
+            for packet in command.as_bytes().chunks(64) {
+                io.send(1, packet);
+            }
+            for _ in 0..=(command.len() - 1).div_ceil(32) {
+                assert!(turn());
+                assert_eq!(io.recv(0x82), None);
+            }
+            turn();
+            if batch == 0 {
+                assert_eq!(io.recv(0x82), None);
+            } else {
+                assert_eq!(io.recv(0x82).as_deref(), Some(END));
+                for _ in 1..(800usize.div_ceil(8) + batch - 1) {
+                    assert!(turn());
+                    assert_eq!(io.recv(0x82), None);
+                }
+            }
+            io.event(Event::Reset);
+            if !reconnect {
+                turn();
+                return;
+            }
+            io.limit_in(0x82, 256);
+            let mut poll = || assert!((0..256).any(|_| !turn()));
+            address_and_configure(io, &mut poll);
+            assert_eq!(io.recv(0x82), None);
+            assert_eq!(request(io, &mut poll, "keymap.custom\n"), keys.as_bytes());
+            let map = request(io, &mut poll, "superkeys.map\n");
+            assert!(map.starts_with(rows.as_bytes()));
+        });
+        let saved = crate::persistence::flush(writer, pages);
+        const KEYMAP: usize = 1901;
+        for i in 0..800 {
+            let at = KEYMAP + i * 2;
+            let dual = 0xc015u16 + (i % 70) as u16;
+            assert_eq!(
+                saved[at..at + 2],
+                dual.to_be_bytes(),
+                "key {i} after batch {batch}"
+            );
+        }
+        let mut boot = defy_core::focus::image::restore(&saved).unwrap();
+        crate::session_with(Some(&mut boot), |io, _, poll| {
+            assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
+            assert!(request(io, poll, "superkeys.map\n").starts_with(rows.as_bytes()));
+            request(io, poll, "superkeys.map 5 225 1 1 1 1\n");
+            assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
+        });
+    }
+}

@@ -14,7 +14,11 @@ pub(super) fn start() -> (Writer, [u8; image::SIZE]) {
     (Writer::open(&pages).unwrap(), pages)
 }
 
-pub(super) fn reboot(mut writer: Writer, mut pages: [u8; image::SIZE]) -> Focus {
+pub(super) fn reboot(writer: Writer, pages: [u8; image::SIZE]) -> Focus {
+    image::restore(&flush(writer, pages)).unwrap()
+}
+
+pub(super) fn flush(mut writer: Writer, mut pages: [u8; image::SIZE]) -> [u8; image::SIZE] {
     writer.request_reset();
     for now in 0..512 {
         let ticket = match writer.poll(now, &pages) {
@@ -31,7 +35,7 @@ pub(super) fn reboot(mut writer: Writer, mut pages: [u8; image::SIZE]) -> Focus 
                 pages[offset..offset + bytes.len()].copy_from_slice(bytes);
                 ticket
             }
-            Step::ResetReady => return image::restore(&pages).unwrap(),
+            Step::ResetReady => return pages,
             _ => panic!("unexpected settings operation"),
         };
         assert!(writer.complete(now, ticket, Completion::Success));

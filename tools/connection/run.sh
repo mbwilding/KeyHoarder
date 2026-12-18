@@ -11,7 +11,13 @@ rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O --extern d
 timeout 20s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -kernel "$out/guest.elf" -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
     -semihosting-config enable=on,target=native 2>"$out/result" || { cat "$out/result"; exit 1; }
+head -c 28672 "$out/stock.bin" >"$out/rf.bin"
+rustc --edition 2024 --target thumbv7em-none-eabihf --cfg irq_replay -C panic=abort -O --extern defy_protocol="$out/libdefy_protocol.rlib" -C link-arg=-Ttools/connection/interrupts.x tools/connection/guest.rs -o "$out/interrupts.elf"
+timeout 20s qemu-system-arm -machine mps2-an511 -nographic -monitor none -serial none -nic none -no-reboot \
+    -kernel "$out/interrupts.elf" -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
+    -semihosting-config enable=on,target=native 2>>"$out/result" || { cat "$out/result"; exit 1; }
 grep -q "^callbacks matched" "$out/result"
+grep -q "^interrupts matched" "$out/result"
 grep -q '^selector passed' "$out/result"
 grep -q '^channels passed' "$out/result"
 grep -q '^pipe passed' "$out/result"
@@ -24,4 +30,4 @@ grep -q '^battery matched' "$out/result"
 grep -q '^hardware matched both' "$out/result"
 grep -q '^hardware matched 262144' "$out/result"
 grep -q '^link passed' "$out/result"
-grep -E '^(callbacks|selector|radio|peers|channels|pipe|gateway|link|hands|broadcast|battery|hardware|brightness) ' "$out/result"
+grep -E '^(interrupts|callbacks|selector|radio|peers|channels|pipe|gateway|link|hands|broadcast|battery|hardware|brightness) ' "$out/result"

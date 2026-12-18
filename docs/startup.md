@@ -68,3 +68,11 @@ The RF README prohibits initialising the gateway after enabling S140 and prohibi
 1. Inspect each linked build for the stack switch, handler addresses, segment bounds and resolved runtime features. Preserve the exact RF prefix for any candidate combined image.
 2. Establish the installed boot path, storage boundaries, settings backup and a tested recovery route on a spare unit. The pinned TinyUSB nRF port has a commented out DFU hook. Do not assume a serial reset will recover a failed application.
 3. Only with explicit approval and available debug access, observe the stock reset and application entry state on cold and warm boots. Record masks, VTOR, MSP, pending IRQs, clocks, watchdog, power and UICR configuration. Stop if access is protected. Keep identifiers and private settings out of Git.
+
+## RF vector replay
+
+The [interrupt guest](../tools/connection/interrupts.rs) uses QEMU MPS2 AN511 because the usual AN386 exposes only 32 IRQs. AN511 runs a Cortex M3 and supports both SPI2 at IRQ 35 and USBD at IRQ 39. The guest uses the integer instruction subset shared with the M4. It loads the first 28 KiB of the hash checked release, sets VTOR to 0x27000, supplies five application vector entries and replaces only the terminal RF handlers at 0x2AF08, 0x2BA5C and 0x28A98 with recorders. Each recorder checks IPSR against its own expected IRQ.
+
+The test pends all eight lines with PRIMASK set. CLOCK_POWER, SPIS1, RTC1 and SPIS2 use P6, USBD uses P2 and the three RF lines sweep P0 through P7 independently. All 512 assignments crossed with eight BASEPRI thresholds delivered 32,768 interrupts in 4,096 bursts. Each burst stayed quiet while masked, delivered exactly the eligible subset when PRIMASK cleared and drained the remainder when BASEPRI cleared. Priority ties resolved by IRQ number.
+
+This demonstrates vector routing under the chosen VTOR and priorities. Actual gateway priorities, the installed boot chain, the behaviour of the final handlers and timing on nRF hardware remain unverified. Run the two guests with [run.sh](../tools/connection/run.sh).

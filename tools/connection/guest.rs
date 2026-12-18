@@ -11,6 +11,7 @@ mod connection;
 mod gateway;
 mod hands;
 mod hardware;
+mod interrupts;
 mod link;
 mod peers;
 mod pipe;
@@ -202,6 +203,10 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
+    if cfg!(irq_replay) {
+        interrupts::exercise();
+        exit(0);
+    }
     callbacks::exercise();
     getters();
     broadcast::exercise();

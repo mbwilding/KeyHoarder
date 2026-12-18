@@ -951,3 +951,18 @@ The checker follows the [macro call graph](../crates/defy-core/src/macros/depend
 Configured combo actions have separate counts. The checker uses the firmware combo loader, so disabled rows, duplicate members and rows above the count do not contribute. It does not simulate whether a layer and its members are currently reachable. The public template reported zero in both categories from both starting profiles.
 
 A saved A+B combo spanning the sockets called macro zero, which called macro one after the edit. With the combo table omitted, a four byte macro prefix replayed the old T. A following zero terminated the table and Rust emitted no key. Explicitly replacing the second program produced Y. Both press orders and both socket assignments passed. The termination check describes Rust playback only.
+
+### Playback after shortening a macro table
+
+The [QEMU guest](../tools/connection/tables.rs) loads 61 synthetic taps and shortens the table to each length from one through 60 programs. Each program has either three bytes or four with an initial explicit report instruction. Macro zero taps F, the rest tap G. The extra zero after the last complete program ends the index. This keeps both terminators inside the 63 entry cache. The guest checks all 63 offsets, full storage and decimal readbacks and calls release playback at `0x46100` for IDs 0 through 60. It captures the tap at `0x46068`, skips delays and supplies inactive OneShot state. The cold comparison clears the cache and repeats storage reservation against unchanged RAM. It does not boot the whole application.
+
+Across 14,640 comparisons, all 7,320 present bindings matched the injected key and Rust sent press then release. Rust rejected all 7,320 absent bindings. The release behaved as follows in each set of 3,660 absent bindings.
+
+| Position after last present binding | Count | Live after shortening | Cache rebuilt |
+| --- | ---: | --- | --- |
+| First | 120 | Silent | Silent |
+| Second, three byte programs | 59 | Silent | Silent |
+| Second, four byte programs | 59 | G | G |
+| Later | 3,422 | G | F |
+
+The release stores an offset after each end marker before testing for two consecutive ends. Its second missing ID can start inside the old program. The four byte fixture leaves a complete tap there. Later slots keep old offsets until the cache is cleared, then point to macro zero. This matches the pinned DynamicMacros source. Keep the bounded Rust behaviour. Remove absent references or supply complete programs before relying on a profile. The test never indexes outside the released cache and makes no prediction for larger IDs.

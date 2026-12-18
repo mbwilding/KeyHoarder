@@ -245,6 +245,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Measure [mode changes during queued saves](docs/focus-storage.md#mode-changes-during-queued-saves) on both ARM builds with split and combined SPI service.
 * [x] Check [volatile mode recovery](docs/focus-storage.md#volatile-modes-during-arm-repair) through 6,060 simulated ARM interruptions per build.
 * [x] Check [partial template bindings](docs/focus-storage.md#bindings-in-partial-templates) across two prior profiles and both socket assignments after restart.
+* [x] Compare [shortened macro playback](docs/focus-storage.md#playback-after-shortening-a-macro-table) over 14,640 release and Rust cases. Reject missing bindings in Rust.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

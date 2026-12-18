@@ -82,7 +82,7 @@ extern "C" fn space(_: usize, value: u32) {
     put(SPACE, 0);
 }
 
-fn compare<const WIDTH: usize>(len: usize) {
+fn compare<const WIDTH: usize>(len: usize, offsets: &[usize]) {
     let (entry, cmd, table, size) = if WIDTH == 1 {
         (0x462edusize, c"macros.map", TABLE, SIZE)
     } else {
@@ -110,13 +110,11 @@ fn compare<const WIDTH: usize>(len: usize) {
         }
     }
     assert_eq!((get(table - 1), get(table + size)), (0x55, 0xaa));
-    if WIDTH == 1 {
-        for (i, pos) in [0, len - 1, len].into_iter().enumerate() {
-            assert_eq!(
-                unsafe { core::ptr::read_volatile((CACHE + 2 * i) as *const u16) },
-                pos as u16
-            );
-        }
+    for (i, &pos) in offsets.iter().enumerate() {
+        assert_eq!(
+            unsafe { core::ptr::read_volatile((CACHE + 2 * i) as *const u16) },
+            pos as u16
+        );
     }
     focus(0, cmd.as_ptr().cast());
     if read(OUTPUT) != size / WIDTH || get(SPACE) != 0 || get(COMMIT) != 1 {
@@ -156,16 +154,24 @@ pub fn exercise() {
         }
         put(INPUT + len - 2, 0);
         put(INPUT + len - 1, 0);
-        compare::<1>(len);
+        compare::<1>(len, &[0, len - 1, len]);
     }
     put(INPUT, 8);
     put(INPUT + 2, 0);
     put(INPUT + 3, 0);
     for key in 0..=255 {
         put(INPUT + 1, key);
-        compare::<1>(4);
+        compare::<1>(4, &[0, 3, 4]);
     }
     print(b"macros matched 2303 uploads and readbacks\n\0");
+    super::with_hooks(
+        [
+            (0x46068, capture_tap as *const ()),
+            (0x2e720, no as *const ()),
+            (0x4a1d4, no as *const ()),
+        ],
+        || shortened_macros(reserve),
+    );
     keymaps();
     roles::exercise();
     combos::exercise();
@@ -174,6 +180,81 @@ pub fn exercise() {
     header::exercise();
     layout::exercise();
     colour::exercise();
+}
+
+const TAP: usize = SPACE + 1;
+extern "C" fn capture_tap(key: u32, state: u32, explicit: u32) {
+    assert_eq!((get(TAP), state, explicit), (0, 3, 0));
+    put(TAP, key as u8);
+}
+
+fn shortened_macros(reserve: extern "C" fn(u32)) {
+    use defy_core::macros::Player;
+    const PROGRAMS: usize = 61;
+    for width in [3, 4] {
+        let full: [usize; PROGRAMS + 2] =
+            core::array::from_fn(|id| (id * width).min(PROGRAMS * width + 1));
+        let play: extern "C" fn(usize, u32) = unsafe { core::mem::transmute(0x46101usize) };
+        let mut player = Player::default();
+        for keep in 1..PROGRAMS {
+            for id in 0..PROGRAMS {
+                let key = if id == 0 { 9 } else { 10 };
+                let program = [9, 8, key, 0];
+                for (i, &byte) in program[4 - width..].iter().enumerate() {
+                    put(INPUT + id * width + i, byte);
+                }
+            }
+            put(INPUT + PROGRAMS * width, 0);
+            compare::<1>(PROGRAMS * width + 1, &full);
+            let len = keep * width + 1;
+            put(INPUT + len - 1, 0);
+            let mut warm = full;
+            warm[keep + 1] = len;
+            compare::<1>(len, &warm);
+            for cold in [false, true] {
+                if cold {
+                    for i in 0..2 * full.len() {
+                        put(CACHE + i, 0);
+                    }
+                    reserve(SIZE as u32);
+                    for (id, offset) in warm.into_iter().enumerate() {
+                        let actual =
+                            unsafe { core::ptr::read_volatile((CACHE + 2 * id) as *const u16) };
+                        assert_eq!(actual as usize, if id <= keep + 1 { offset } else { 0 });
+                    }
+                }
+                let map = unsafe { core::slice::from_raw_parts(TABLE as *const u8, SIZE) };
+                for id in 0..PROGRAMS {
+                    put(TAP, 0);
+                    play(0, id as u32);
+                    let expected = if id == keep || (width == 3 && id == keep + 1) {
+                        0
+                    } else if id == 0 || (cold && id > keep + 1) {
+                        9
+                    } else {
+                        10
+                    };
+                    assert_eq!(get(TAP), expected);
+                    assert_eq!(player.start(map, id as u8, 0), id < keep);
+                    if id < keep {
+                        use defy_core::macros::Event;
+                        for pressed in [true, false] {
+                            assert_eq!(
+                                player.poll(map, 0),
+                                Some(Event::Key {
+                                    code: u16::from(expected),
+                                    pressed,
+                                    report: true
+                                })
+                            );
+                        }
+                        assert_eq!(player.poll(map, 0), Some(Event::End));
+                    }
+                }
+            }
+        }
+    }
+    print(b"macros checked 120 shortened tables and 14640 playback comparisons\n\0");
 }
 
 fn keymaps() {
@@ -200,7 +281,7 @@ fn keymaps() {
         let [flags, code] = codes[index % codes.len()].to_be_bytes();
         put(INPUT + 2 * index, flags);
         put(INPUT + 2 * index + 1, code);
-        compare::<2>(index + 1);
+        compare::<2>(index + 1, &[]);
     }
     print(b"keymaps matched 800 uploads and readbacks\n\0");
 }

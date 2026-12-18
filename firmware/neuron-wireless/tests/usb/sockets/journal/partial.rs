@@ -1,0 +1,120 @@
+use super::*;
+
+const COPY: u64 = REQUESTS_PER_COPY;
+
+fn previous() -> Journal {
+    let mut journal = Journal::factory();
+    live(&mut journal, |io, clock, turn| {
+        request(io, &mut || settle(turn), "led.brightness 61\n");
+        clock.now.set(1001);
+        settle(turn);
+        assert!(clock.idle.get());
+        assert_eq!(clock.submitted.get(), 2 * COPY);
+    });
+    journal
+}
+
+#[test]
+fn partial_effects_and_false_success_preserve_newer_edits_with_blocked_cdc() {
+    let initial = previous();
+    for ticket in [1, 2, COPY, COPY + 1, COPY + 2, 2 * COPY] {
+        for outcome in [
+            Completion::Rejected,
+            Completion::Failed,
+            Completion::Success,
+        ] {
+            let mut journal = initial.clone();
+            live(&mut journal, |io, clock, turn| {
+                clock.manual.set(true);
+                clock.hold.set(Some(ticket));
+                request(io, &mut || settle(turn), "led.brightness 42\n");
+                clock.now.set(1001);
+                settle(turn);
+                assert_eq!(clock.pending.get(), Some(ticket));
+                let prefix = match (ticket - 1) % COPY {
+                    0 => 1,
+                    1 => 62,
+                    _ => 0,
+                };
+                if outcome != Completion::Rejected {
+                    clock.apply.set(Some(0..prefix));
+                }
+                clock.now.set(1100);
+                io.limit_in(0x82, 0);
+                io.send(1, b"qukeys.minimumHoldTime 57\nsuperkeys.overlap 19\n");
+                settle(turn);
+                assert_eq!(clock.delay.get(), Some(401));
+                clock.now.set(1500);
+                clock.completed.set(Some(outcome));
+                settle(turn);
+                assert_eq!(clock.accepted.get(), Some(true));
+                assert_eq!(clock.delay.get(), Some(50));
+                assert_eq!(clock.recovering.get(), ticket > COPY);
+                clock.now.set(1550);
+                settle(turn);
+                assert_eq!(clock.delay.get(), Some(551));
+                assert_eq!(io.recv(0x82), None);
+                clock.now.set(2101);
+                settle(turn);
+                assert!(clock.idle.get());
+                assert_eq!(clock.fault.get(), None);
+                assert_eq!(io.recv(0x82), None);
+            });
+            let mut expected = *initial.selected();
+            expected[1896] = 42;
+            expected[4458] = 57;
+            expected[4471] = 57;
+            assert!(
+                *journal.selected() == expected,
+                "ticket {ticket} {outcome:?}"
+            );
+            assert!(!journal.recovering());
+        }
+    }
+}
+
+#[test]
+fn timeout_between_pages_or_words_keeps_the_selected_copy_and_cancels_a_late_ack() {
+    let initial = previous();
+    for copy in [0, COPY] {
+        for (index, prefix) in [(1, 1), (2, 31), (COPY, 0)] {
+            let ticket = copy + index;
+            let mut journal = initial.clone();
+            live(&mut journal, |io, clock, turn| {
+                clock.manual.set(true);
+                clock.hold.set(Some(ticket));
+                request(io, &mut || settle(turn), "led.brightness 42\n");
+                clock.now.set(1001);
+                settle(turn);
+                assert_eq!(clock.pending.get(), Some(ticket));
+                io.limit_in(0x82, 0);
+                io.send(1, b"qukeys.minimumHoldTime 57\n");
+                clock.apply.set(Some(0..prefix));
+                clock.now.set(1500);
+                settle(turn);
+                assert_eq!(clock.delay.get(), Some(1));
+                clock.now.set(1501);
+                settle(turn);
+                assert_eq!(clock.fault.get(), Some(Failure::Timeout));
+                clock.completed.set(Some(Completion::Success));
+                settle(turn);
+                assert_eq!(clock.accepted.get(), Some(false));
+                assert_eq!(clock.submitted.get(), ticket);
+                assert_eq!(io.recv(0x82), None);
+            });
+            let mut expected = *initial.selected();
+            if copy == COPY {
+                expected[1896] = 42;
+            }
+            assert!(*journal.selected() == expected);
+            live(&mut journal, |io, clock, turn| {
+                assert_eq!(
+                    request(io, &mut || settle(turn), "led.brightness\n"),
+                    format!("{} ", expected[1896]).as_bytes()
+                );
+                assert!(!clock.recovering.get());
+            });
+            assert!(*journal.selected() == expected);
+        }
+    }
+}

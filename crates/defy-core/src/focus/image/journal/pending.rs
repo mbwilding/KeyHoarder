@@ -54,15 +54,17 @@ impl<'a> Pending<'a> {
         if units.start > units.end || units.end > self.units() {
             return false;
         }
-        let bytes = units.start * self.stride()..units.end * self.stride();
         match self.operation {
-            Operation::Erase => self.destination[bytes].fill(0xff),
+            Operation::Erase => {
+                for page in &mut self.destination.as_chunks_mut::<PAGE>().0[units] {
+                    page.fill(0xff);
+                }
+            }
             Operation::Program { .. } => {
-                for (to, &from) in self.destination[bytes.clone()]
-                    .iter_mut()
-                    .zip(&self.source[bytes])
-                {
-                    *to &= from;
+                let dst = &mut self.destination.as_chunks_mut::<WORD>().0[units.clone()];
+                let src = &self.source.as_chunks::<WORD>().0[units];
+                for (to, &from) in dst.iter_mut().zip(src) {
+                    *to = (u32::from_ne_bytes(*to) & u32::from_ne_bytes(from)).to_ne_bytes();
                 }
             }
         }
@@ -71,7 +73,7 @@ impl<'a> Pending<'a> {
 
     pub(super) fn finish(self) {
         match self.operation {
-            Operation::Erase => self.destination.fill(0xff),
+            Operation::Erase => self.destination[..SIZE].fill(0xff),
             Operation::Program { .. } => self.destination.copy_from_slice(self.source),
         }
     }

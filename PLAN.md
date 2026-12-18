@@ -166,6 +166,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Verify [byte setters and coupled overlap](docs/focus-storage.md#byte-setters-and-coupled-overlap) with QEMU and both CDC restore orders.
 * [x] Check [interrupted minimum hold changes](docs/focus-storage.md#interrupted-minimum-hold-changes) during dual socket USB replay.
 * [x] Separate [simulated submission and mutation](docs/focus-storage.md#staged-ram-operations) and restart after every erase page and program word in both directions.
+* [x] Compare [partial operations with two sockets](docs/focus-storage.md#partial-operations-with-two-sockets) including failed writes, false success and stalled CDC.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

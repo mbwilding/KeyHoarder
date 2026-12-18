@@ -484,3 +484,19 @@ All 272 interrupted sessions selected the expected complete image before and aft
 The tests restarted from both copies before each request and after each unit, in ascending and descending order within each request. All 8,336 checks recovered the expected full image. Rejection left the target untouched. Timeout across clock wrap invalidated a pending ticket. False success with a missing erase page, last body word or header word failed readback and prevented reset after three attempts on either copy. This does not simulate electrical behaviour within a single word or page.
 
 The earlier 412 turn wired QEMU trace now reaches 4,164 guest instructions on socket two for a simulated erase and 1,716 elsewhere. The previous compact trace reached 4,079 and 1,709. Sampled stack stayed at 45,856 bytes with 24,744 spare. Both device hashes remain unchanged.
+
+## Partial operations with two sockets
+
+[USB pressure tests](../firmware/neuron-wireless/tests/usb/sockets/journal/partial.rs) withheld the erase, first body chunk or header of either copy with a subsequent Qukey edit blocked on CDC IN. In all 18 cases the writer retried after 50 ms, including rejections without mutation, failures with partial effects and false success after partial writes. The accepted edit survived and the trailing command remained unread. Six timeouts at 500 ms ignored a late callback and recovered exactly the prior selection. Both SPI sockets serviced status polls throughout.
+
+To repeat the [ARM journal replay](#arm-journal-replay), set `DEFY_SETTINGS_WORDS` to the program batch size before building. Each simulated page erase, program batch and callback gets its own paired arrival. The instruction trace samples socket waits from injection, including the RAM mutation. Counts repeated twice per build.
+
+| Words per batch | Paired arrivals | Total guest instructions | Peak socket two | Peak outside erase | Peak write and verify |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unset, immediate RAM operation | 412 | 836,223 | 7,289 | 1,730 | 1,478 |
+| 64 | 617 | 1,148,845 | 3,944 | 1,720 | 1,404 |
+| 32 | 713 | 1,290,829 | 3,944 | 1,720 | 1,404 |
+| 16 | 905 | 1,574,797 | 3,944 | 1,720 | 1,404 |
+| 8 | 1,289 | 2,142,733 | 3,944 | 1,720 | 1,404 |
+
+The 64 word variant minimised turns among split cases. Applying bits one byte at a time had raised its write peak to 2,399. Four byte chunks brought it back below the preparation peak. All five traces used 45,856 sampled stack bytes with 24,744 spare. Rebuilding with the new harness changed the immediate erase cost substantially. Use the matched baseline in this table. The measured erase is a RAM fill and gives no bound on hardware latency.

@@ -1,5 +1,6 @@
 mod channel;
 mod overlap;
+mod partial;
 use super::bursts::with_replay_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
 use defy_core::focus::image::{
@@ -23,6 +24,8 @@ struct Clock {
     polled: Cell<bool>,
     hold: Cell<Option<u64>>,
     pending: Cell<Option<u64>>,
+    manual: Cell<bool>,
+    apply: Cell<Option<std::ops::Range<usize>>>,
     completed: Cell<Option<Completion>>,
     accepted: Cell<Option<bool>>,
     delay: Cell<Option<u32>>,
@@ -55,7 +58,13 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
         } else {
             clock.delay.set(None);
             clock.idle.set(false);
-            match controller.poll_deferred(input, now) {
+            let next = if clock.manual.get() && clock.hold.get() == Some(clock.submitted.get() + 1)
+            {
+                controller.poll_request(input, now)
+            } else {
+                controller.poll_deferred(input, now)
+            };
+            match next {
                 Progress::More => true,
                 Progress::Submitted(ticket) => {
                     assert_eq!(ticket, clock.submitted.get() + 1);
@@ -104,6 +113,17 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
             }
             if clock.flush.take() {
                 controller.borrow_mut().request_flush();
+            }
+            if let Some(units) = clock.apply.take() {
+                let ticket = clock.pending.get().unwrap();
+                assert!(clock.manual.get());
+                assert!(
+                    controller
+                        .borrow_mut()
+                        .pending(ticket)
+                        .unwrap()
+                        .apply(units)
+                );
             }
             if let Some(result) = clock.completed.take() {
                 let ticket = clock.pending.take().unwrap();

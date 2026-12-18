@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Partial operations](docs/focus-storage.md#partial-operations-with-two-sockets) passed 24 USB pressure cases, journal tests, Clippy and five repeated ARM traces. Use 64 words per batch for split replay. Next cover marker publication and retirement as separate simulated requests. Stay offline.
+
 [Staged RAM operations](docs/focus-storage.md#staged-ram-operations) passed 8,336 restart checks, 652 standard and 374 tracking tests, private checks, Clippy, both builds and the 412 turn trace. Next split ARM erase and program batches and test partial writes under USB pressure. Stay offline.
 
 [Interrupted minimum hold changes](docs/focus-storage.md#interrupted-minimum-hold-changes) passed 272 cuts and both acknowledgement order checks. USB Clippy passed. Next separate simulated journal submission from partial operation effects and callback delivery. Stay offline.

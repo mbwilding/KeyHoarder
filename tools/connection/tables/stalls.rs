@@ -133,10 +133,14 @@ fn transfer(
         crate::timings::initialise_serial(pages);
     }
     let prefix = name.len() + 1 + split;
+    let next = c"settings.crc";
+    let end = name.len() + digits.len() + 2;
     let line = name
         .bytes()
         .chain([b' '])
         .chain(digits.bytes())
+        .chain([b'\n'])
+        .chain(next.to_bytes().iter().copied())
         .chain([b'\n']);
     for (i, b) in line.enumerate() {
         put(RX + i, b);
@@ -148,10 +152,10 @@ fn transfer(
     word(INDEX, 0);
     word(OUTPUT, 0);
     word(LENGTH, prefix as u32);
-    word(END, (name.len() + digits.len() + 2) as u32);
+    word(END, (end + next.to_bytes().len() + 1) as u32);
     put(COMMIT, 0);
     cycle();
-    assert_eq!(read(INDEX), read(END));
+    assert_eq!(read(INDEX), end);
     assert_eq!(millis(), start.wrapping_add(delay));
     assert_eq!(
         get(COMMIT),
@@ -168,54 +172,44 @@ fn transfer(
     feed(&mut rust, &digits.as_bytes()[split..]);
     ack(&mut rust);
     assert!(store.capture(&mut rust, millis()).unwrap());
+    let commits = get(COMMIT);
+    feed(&mut rust, next.to_bytes());
+    frame(&mut rust, next, read(END));
+    assert_eq!(get(COMMIT), commits);
     store
 }
 
 fn tables(pages: &[u8; image::SIZE]) {
+    let mut aligned = 0;
+    let mut shifted = 0;
+    let mut buffer = [0; 320];
     let mut count = 0;
     let mut changed = 0;
     let mut seeded = *pages;
     seeded[START..START + 5].fill(11);
     seeded[KEYMAP + 8..KEYMAP + 10].copy_from_slice(&7u16.to_be_bytes());
     let pages = &seeded;
-    for (name, digits, at) in [
-        ("macros.map", "8 123 0 0", START),
-        ("keymap.custom", "4 260 5 6", KEYMAP),
-    ] {
+    for (name, digits) in [("macros.map", "8 123 0 0"), ("keymap.custom", "4 260 5 6")] {
         for start in [0, u32::MAX - 500] {
             for delay in [0, TIMEOUT - 1, TIMEOUT, TIMEOUT + 1] {
+                for packets in 1..=4 {
+                    for n in 0..=3 {
+                        let (input, split) = fixture::aligned(name, packets, n, &mut buffer);
+                        shifted +=
+                            usize::from(table(pages, name, input, split, start, delay, false));
+                        aligned += 1;
+                    }
+                }
                 for split in 0..=digits.len() {
-                    let store = transfer(pages, name, digits, split, start, delay);
-                    let insert = delay >= TIMEOUT
-                        && digits.as_bytes().get(split).is_some_and(u8::is_ascii_digit);
-                    let mut full = *pages;
-                    let mut expected = *pages;
-                    let (before, after) = digits.split_at(split);
-                    let mut pos = at;
-                    for token in digits.split(' ') {
-                        append(&mut full, &mut pos, at, token.parse().unwrap());
-                    }
-                    if insert {
-                        pos = at;
-                        for token in before.split(' ').chain(after.split(' ')) {
-                            append(&mut expected, &mut pos, at, token.parse().unwrap_or(0));
-                        }
-                    } else {
-                        expected = full;
-                    }
-                    assert_eq!(store.buffer(), &full);
-                    for (i, &b) in expected.iter().enumerate() {
-                        assert_eq!(get(IMAGE + i), b);
-                    }
-                    if expected != full {
-                        retry(at, digits, &expected, &full);
-                        changed += 1;
-                    }
+                    changed += usize::from(table(pages, name, digits, split, start, delay, true));
                     count += 1;
                 }
             }
         }
     }
+    assert_eq!(aligned, 256);
+    assert_eq!(shifted, 96);
+    print(b"seal matched 256 packet boundary stalls with 96 stock shifts\n\0");
     assert_eq!(count, 160);
     assert_eq!(changed, 48);
     print(b"seal matched 48 incomplete short retries and 48 full repairs\n\0");
@@ -270,4 +264,42 @@ fn retry(at: usize, digits: &str, shifted: &[u8; image::SIZE], full: &[u8; image
         compare(&mut rust, name, b"");
         assert_eq!(get(COMMIT), 1);
     }
+}
+
+fn table(
+    pages: &[u8; image::SIZE],
+    name: &str,
+    digits: &str,
+    split: usize,
+    start: u32,
+    delay: u32,
+    retry_short: bool,
+) -> bool {
+    let at = if name == "macros.map" { START } else { KEYMAP };
+    let store = transfer(pages, name, digits, split, start, delay);
+    let insert = delay >= TIMEOUT && digits.as_bytes().get(split).is_some_and(u8::is_ascii_digit);
+    let mut full = *pages;
+    let mut expected = *pages;
+    let (before, after) = digits.split_at(split);
+    let mut pos = at;
+    for token in digits.split(' ') {
+        append(&mut full, &mut pos, at, token.parse().unwrap());
+    }
+    if insert {
+        pos = at;
+        for token in before.split(' ').chain(after.split(' ')) {
+            append(&mut expected, &mut pos, at, token.parse().unwrap_or(0));
+        }
+    } else {
+        expected = full;
+    }
+    assert_eq!(store.buffer(), &full);
+    for (i, &b) in expected.iter().enumerate() {
+        assert_eq!(get(IMAGE + i), b);
+    }
+
+    if retry_short && expected != full {
+        retry(at, digits, &expected, &full);
+    }
+    expected != full
 }

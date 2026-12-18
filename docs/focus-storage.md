@@ -891,3 +891,9 @@ The [stall guest](../tools/connection/tables/stalls.rs) also sends short macro a
 The Rust parser matched the uninterrupted four fields and preserved the tail in every case. Embassy CDC also passed these 160 pauses and 160 stops with a previous brightness edit pending. These are bounded prefix edits in RAM. They do not test overflow beyond a table.
 
 In all 48 shifted cases, resending the original four fields left the fifth entry damaged. The guest checks the full reply and saved buffer after each retry. Supplying the entire intended table from the uninterrupted image repaired all 48 cases, including the fifth macro byte and fifth key. Recovery therefore needs a known good source for the untouched tail. The guest now compares 7,962 queued pairs.
+
+### CDC packet boundary pauses
+
+The [shared fixture](../tools/connection/tables/fixture.rs) ends packet one, two, three or four immediately before a three digit field or after each digit. For both tables and both clock origins the same four delays give 256 cases. All 96 cases at or beyond the timeout with digits remaining shifted the stock table. All 832 delayed serial inputs, including the earlier scalar and short table cases, now queue a CRC query in the suffix. The guest checks both framed replies and exact line consumption.
+
+The [Embassy replay](../firmware/neuron-wireless/tests/usb/sockets/journal/profile.rs) tests these 256 aligned inputs twice. In half the cases CDC IN stays blocked from the last packet until after the journal has saved the edit. All 512 runs returned the acknowledgement followed by the CRC reply, preserved the uninterrupted image and completed exactly one save while both sockets polled. Packet placement is synthetic.

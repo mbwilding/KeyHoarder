@@ -140,3 +140,71 @@ fn resume_after_acknowledgement_or_replay_the_entire_profile() {
         lines.reverse();
     }
 }
+
+fn aligned_restore(line: &str, split: usize, start: u32, delay: u32, blocked: bool) {
+    let mut journal = Journal::factory();
+    let mut expected = *journal.selected();
+    let mut reference = image::restore(&expected).unwrap();
+    for b in line.bytes() {
+        reference.push(b);
+    }
+    image::save(&mut reference, &mut expected).unwrap();
+    live(&mut journal, |io, clock, turn| {
+        clock.markers.set(true);
+        clock.now.set(start);
+        for chunk in line.as_bytes()[..split].chunks(64) {
+            assert_eq!(chunk.len(), 64);
+            io.send(1, chunk);
+            settle(turn);
+        }
+        let now = start.wrapping_add(delay);
+        clock.now.set(now);
+        settle(turn);
+        assert_eq!(io.recv(0x82), None);
+        assert_eq!(clock.submitted.get(), 0);
+        if blocked {
+            io.limit_in(0x82, 0);
+        }
+        io.send(1, &line.as_bytes()[split..]);
+        settle(turn);
+        clock.now.set(now.wrapping_add(1000));
+        settle(turn);
+        assert_eq!(clock.submitted.get(), 0);
+        clock.now.set(now.wrapping_add(1001));
+        settle(turn);
+        assert_eq!(clock.submitted.get(), 2 * (REQUESTS_PER_COPY + 1));
+        if blocked {
+            assert_eq!(io.recv(0x82), None);
+            io.limit_in(0x82, usize::MAX);
+            settle(turn);
+        }
+        let reply: Vec<_> = std::iter::from_fn(|| io.recv(0x82)).flatten().collect();
+        assert_eq!(reply, b"\r\n.\r\n7418/7418\r\n.\r\n");
+    });
+    assert!(journal.selected() == &expected);
+}
+
+#[test]
+fn stalled_table_packets_keep_the_next_query_and_save_while_replies_are_blocked() {
+    let mut buffer = [0; 320];
+    let mut cases = 0;
+    for name in ["macros.map", "keymap.custom"] {
+        for packets in 1..=4 {
+            for digits in 0..=3 {
+                let (data, split) = fixture::aligned(name, packets, digits, &mut buffer);
+                let line = format!("{name} {data}\nsettings.crc\n");
+                let at = name.len() + 1 + split;
+                assert_eq!(at, packets * 64);
+                for start in [0, u32::MAX - 500] {
+                    for delay in [0, 999, 1000, 1001] {
+                        for blocked in [false, true] {
+                            aligned_restore(&line, at, start, delay, blocked);
+                            cases += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 512);
+}

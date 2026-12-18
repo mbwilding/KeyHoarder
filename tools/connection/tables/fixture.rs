@@ -70,3 +70,33 @@ pub(super) fn decimal(out: &mut [u8], value: u16) -> usize {
     pos += 1;
     pos
 }
+
+pub(super) fn aligned<'a>(
+    name: &str,
+    packets: usize,
+    digits: usize,
+    buffer: &'a mut [u8],
+) -> (&'a str, usize) {
+    let tail = match name {
+        "macros.map" => b"8 123 0 0",
+        "keymap.custom" => b"4 260 5 6",
+        _ => unreachable!(),
+    };
+    let split = packets * 64 - name.len() - 1;
+    let padding = split - 2 - digits;
+    let mut used = 0;
+    for i in 0..padding / 3 {
+        if i < padding % 3 {
+            buffer[used] = b'0';
+            used += 1;
+        }
+        buffer[used..used + 3].copy_from_slice(b"11 ");
+        used += 3;
+    }
+    assert_eq!(used, padding);
+    buffer[used..used + tail.len()].copy_from_slice(tail);
+    (
+        core::str::from_utf8(&buffer[..used + tail.len()]).unwrap(),
+        split,
+    )
+}

@@ -1,4 +1,5 @@
-use super::{request, session};
+use super::{Event, Events, Io, address_and_configure, request, session};
+use defy_core::Matrix;
 use defy_protocol::{Packet, SLOT_SIZE};
 
 fn stock_slot(command: u8, payload: &[u8]) -> [u8; SLOT_SIZE] {
@@ -92,9 +93,30 @@ fn stock_palette_size_excludes_three_white_channels() {
     assert_eq!(missing, [5 * 4 + 3, 11 * 4 + 3, 15 * 4 + 3]);
 }
 
+fn map_keys(io: &Io, poll: &mut dyn FnMut(), keys: &[u16]) {
+    let map = keys.iter().map(|key| format!("{key} ")).collect::<String>()
+        + &"0 ".repeat(800 - keys.len());
+    request(io, poll, &format!("keymap.custom {map}\n"));
+    request(io, poll, "keymap.onlyCustom 1\n");
+}
+
+fn scan(events: &Events, now: u32, bits: u8) {
+    let mut matrix = Matrix::default();
+    matrix.update(defy_protocol::Side::Left, [bits, 0, 0, 0, 0]);
+    events.tick(now);
+    events.scan(&matrix);
+}
+
+fn lens(io: &Io, kind: u8, event: u8) {
+    let mut expected = [0; 64];
+    expected[..4].copy_from_slice(&[5, 0xaa, kind, event]);
+    assert_eq!(io.recv(0x83).unwrap(), expected);
+}
+
 #[test]
-fn synthetic_lens_notifications_share_usb_with_lighting_updates() {
+fn mapped_lens_gestures_share_usb_with_lighting_updates() {
     session(|io, events, poll| {
+        map_keys(io, poll, &[54112, 54113, 54114, 54112, 17409]);
         let settings = [
             ("led.brightness", 187),
             ("led.brightnessUG", 48),
@@ -107,67 +129,298 @@ fn synthetic_lens_notifications_share_usb_with_lighting_updates() {
             ("idleleds.true_sleep_time", 900),
             ("led.mode", 0),
         ];
-        let notifications = [
-            (2, 0),
-            (1, 1),
-            (1, 2),
-            (1, 0),
-            (1, 3),
-            (1, 0),
-            (3, 1),
-            (3, 0),
-            (4, 2),
-            (4, 0),
-        ];
-        for ((name, value), (kind, event)) in settings.into_iter().zip(notifications) {
-            assert!(events.raw(&[0xaa, kind, event]));
-            assert!(request(io, poll, &format!("{name} {value}\n")).is_empty());
-            let mut expected = [0; 64];
-            expected[..4].copy_from_slice(&[5, 0xaa, kind, event]);
-            assert_eq!(io.recv(0x83).unwrap(), expected);
-            assert_eq!(
-                request(io, poll, &format!("{name}\n")),
-                format!("{value} ").as_bytes()
-            );
-            assert_eq!(io.recv(0x83), None);
+        let mut settings = settings.into_iter();
+        for (now, bits, notification) in [
+            (0, 1, None),
+            (15, 0, None),
+            (115, 0, None),
+            (116, 0, Some((1, 1))),
+            (120, 1, None),
+            (320, 1, None),
+            (321, 1, Some((1, 2))),
+            (330, 1, None),
+            (340, 0, Some((1, 0))),
+            (350, 1, None),
+            (351, 0, None),
+            (360, 8, Some((1, 3))),
+            (361, 0, Some((1, 0))),
+            (370, 2, Some((3, 1))),
+            (371, 0, Some((3, 0))),
+            (380, 4, Some((4, 2))),
+            (381, 0, Some((4, 0))),
+            (390, 16, Some((2, 1))),
+        ] {
+            scan(events, now, bits);
+            if let Some((kind, event)) = notification {
+                let (name, value) = settings.next().unwrap();
+                assert!(request(io, poll, &format!("{name} {value}\n")).is_empty());
+                lens(io, kind, event);
+                assert_eq!(
+                    request(io, poll, &format!("{name}\n")),
+                    format!("{value} ").as_bytes()
+                );
+            } else {
+                poll();
+            }
+            assert_eq!(io.recv(0x83), None, "time {now}");
         }
+        assert_eq!(settings.next(), None);
+        assert_eq!(io.recv(0x83), None);
         assert_eq!(events.leds(), 0);
         assert_eq!(events.take_raw(), None);
     });
 }
 
 #[test]
-fn momentary_layer_changes_and_projected_lighting_and_lens_reports() {
+fn lens_key_edges_win_over_first_overdue_timer_scan() {
     session(|io, events, poll| {
-        let keys = format!("17451 {}", "0 ".repeat(799));
-        request(io, poll, &format!("keymap.custom {keys}\n"));
-        request(io, poll, "keymap.onlyCustom 1\n");
-        let mut matrix = defy_core::Matrix::default();
-        for layer in [1, 0] {
-            matrix.update(defy_protocol::Side::Left, [layer, 0, 0, 0, 0]);
-            events.scan(&matrix);
+        map_keys(io, poll, &[54112]);
+        scan(events, 0, 1);
+        scan(events, 201, 0);
+        scan(events, 302, 1);
+        scan(events, 303, 0);
+        poll();
+        lens(io, 1, 3);
+        lens(io, 1, 0);
+        assert_eq!(io.recv(0x83), None);
+    });
+}
+
+#[test]
+fn momentary_layer_changes_notify_lens_on_press_and_release() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[17451]);
+        for (now, layer) in [(1, 1), (2, 0)] {
+            scan(events, now, layer);
             let active = request(io, poll, "layer.isActive 1\n");
             assert_eq!(
                 active,
                 if layer == 1 { "true " } else { "false " }.as_bytes()
             );
             assert_eq!(request(io, poll, "layer.isActive 0\n"), b"true ");
-
-            // Inject the expected notifications until the port generates them.
-            let mut mode = [0u8; 10];
-            mode[..4].copy_from_slice(&0x244792f5u32.to_le_bytes());
-            mode[8] = layer;
-            let slot = stock_slot(21, &mode);
-            assert_eq!(
-                &slot[4..14],
-                &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, layer, 0]
-            );
-            assert!(events.raw(&[0xaa, 2, layer]));
-            poll();
-            let mut report = [0; 64];
-            report[..4].copy_from_slice(&[5, 0xaa, 2, layer]);
-            assert_eq!(io.recv(0x83).unwrap(), report);
+            lens(io, 2, layer);
             assert_eq!(io.recv(0x83), None);
         }
     });
+}
+
+#[test]
+fn focus_layer_edits_notify_lens_in_activation_order() {
+    session(|io, _, poll| {
+        for (command, layers) in [
+            ("layer.activate 5", &[5][..]),
+            ("layer.activate 2", &[2]),
+            ("layer.activate 5", &[]),
+            ("layer.deactivate 5", &[2]),
+            ("layer.deactivate 5", &[]),
+            ("layer.moveTo 2", &[2]),
+            ("layer.moveTo 2", &[2]),
+            ("layer.activate 12", &[]),
+            ("layer.state 1 0 2", &[]),
+            ("layer.state 0 1 0 1", &[0, 0, 1, 3]),
+            ("layer.state 0", &[0, 0]),
+            ("settings.defaultLayer 4", &[4]),
+        ] {
+            assert!(request(io, poll, &format!("{command}\n")).is_empty());
+            for &layer in layers {
+                lens(io, 2, layer);
+            }
+            assert_eq!(io.recv(0x83), None, "{command}");
+        }
+    });
+}
+
+#[test]
+fn combo_and_macro_actions_produce_lens_edges_without_keyboard_reports() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[4, 5]);
+        let combo = format!("1 0 1 255 255 255 255 0 1 54113 {}", "0 ".repeat(279));
+        request(io, poll, &format!("combos.map {combo}\n"));
+        scan(events, 1, 3);
+        scan(events, 2, 0);
+        poll();
+        lens(io, 3, 1);
+        lens(io, 3, 0);
+        assert_eq!(io.recv(0x83), None);
+        request(io, poll, "macros.map 5 211 98 0 0\n");
+        request(io, poll, "macros.trigger 0\n");
+        scan(events, 3, 0);
+        scan(events, 4, 0);
+        scan(events, 5, 0);
+        poll();
+        lens(io, 4, 2);
+        lens(io, 4, 0);
+        assert_eq!(io.recv(0x83), None);
+    });
+}
+
+#[test]
+fn pending_lens_taps_and_blocked_writes_do_not_cross_usb_sessions() {
+    for suspend in [false, true] {
+        session(|io, events, poll| {
+            map_keys(io, poll, &[54112, 54113]);
+            io.limit_in(0x83, 0);
+            scan(events, 1, 2);
+            poll();
+            scan(events, 2, 0);
+            scan(events, 3, 1);
+            scan(events, 4, 0);
+            poll();
+            assert_eq!(io.recv(0x83), None);
+            io.event(if suspend {
+                Event::Suspend
+            } else {
+                Event::Reset
+            });
+            poll();
+            assert!(!events.online());
+            io.limit_in(0x83, 16);
+            if suspend {
+                io.event(Event::Resume);
+                poll();
+                super::released(io);
+            } else {
+                address_and_configure(io, poll);
+            }
+            scan(events, 200, 0);
+            poll();
+            assert_eq!(io.recv(0x83), None);
+            scan(events, 201, 2);
+            scan(events, 202, 0);
+            poll();
+            lens(io, 3, 1);
+            lens(io, 3, 0);
+            assert_eq!(io.recv(0x83), None);
+        });
+    }
+}
+
+#[test]
+fn resume_closes_only_delivered_lens_holds() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[54112, 54114]);
+        scan(events, 1, 1);
+        scan(events, 202, 1);
+        poll();
+        lens(io, 1, 2);
+        io.limit_in(0x83, 0);
+        scan(events, 203, 3);
+        poll();
+        io.event(Event::Suspend);
+        poll();
+        scan(events, 210, 0);
+        io.limit_in(0x83, 16);
+        io.event(Event::Resume);
+        poll();
+        super::release_reports(io);
+        lens(io, 1, 0);
+        assert_eq!(io.recv(0x83), None);
+    });
+}
+
+#[test]
+fn lens_backpressure_preserves_typing_and_converges_on_final_state() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[54114, 4]);
+        io.limit_in(0x83, 0);
+        for now in 0..48 {
+            scan(events, now, 1 - (now % 2) as u8);
+            poll();
+        }
+        scan(events, 48, 2);
+        scan(events, 49, 0);
+        request(io, poll, "layer.moveTo 3\n");
+        request(io, poll, "layer.moveTo 1\n");
+        assert_eq!(io.recv(0x83), None);
+        io.limit_in(0x83, 64);
+        poll();
+        let mut keys = Vec::new();
+        let mut layer = None;
+        let mut hold = None;
+        while let Some(packet) = io.recv(0x83) {
+            match packet[..] {
+                [1, ..] => keys.push(packet[2]),
+                [5, 0xaa, 2, value, ..] => layer = Some(value),
+                [5, 0xaa, 4, value, ..] => hold = Some(value),
+                _ => panic!("unexpected HID packet {packet:?}"),
+            }
+        }
+        assert_eq!(keys, [16, 0]);
+        assert_eq!(layer, Some(1));
+        assert_eq!(hold, Some(0));
+    });
+}
+
+#[test]
+fn reset_replays_a_missed_layer_and_half_timeout_releases_it() {
+    use super::typing::{connect, frame};
+    use defy_core::wired::Port;
+    use neuron_wireless::wired::Bridge;
+
+    session(|io, events, poll| {
+        map_keys(io, poll, &[17451]);
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [true; 2]);
+        let left = Port::Two;
+        connect(&bridge, left, 0);
+        io.limit_in(0x83, 0);
+        bridge.transfer(left, 1, &[2, 1]).unwrap();
+        let keys = frame(left, defy_protocol::HAS_KEYS, &[&[1, 0, 0, 0, 0]]);
+        bridge.transfer(left, 1, &keys).unwrap();
+        poll();
+        assert_eq!(io.recv(0x83), None);
+
+        io.event(Event::Reset);
+        poll();
+        io.limit_in(0x83, 16);
+        super::mount(io, poll);
+        super::release_reports(io);
+        lens(io, 2, 1);
+        assert_eq!(io.recv(0x83), None);
+
+        bridge.tick(1001, [false; 2]);
+        poll();
+        lens(io, 2, 0);
+        assert_eq!(io.recv(0x83), None);
+    });
+}
+
+#[test]
+fn a_later_tap_cannot_displace_the_release_of_an_outstanding_hold() {
+    for delivered in [true, false] {
+        session(|io, events, poll| {
+            map_keys(io, poll, &[54112]);
+            if !delivered {
+                io.limit_in(0x83, 0);
+            }
+            scan(events, 1, 1);
+            scan(events, 202, 1);
+            poll();
+            if delivered {
+                lens(io, 1, 2);
+                io.limit_in(0x83, 0);
+                request(io, poll, "layer.moveTo 0\n");
+            }
+            scan(events, 203, 0);
+            for _ in 0..15 {
+                request(io, poll, "layer.moveTo 0\n");
+            }
+            scan(events, 204, 1);
+            scan(events, 205, 0);
+            scan(events, 306, 0);
+            poll();
+            assert_eq!(io.recv(0x83), None);
+            io.limit_in(0x83, 64);
+            poll();
+            if delivered {
+                lens(io, 2, 0);
+            } else {
+                lens(io, 1, 2);
+            }
+            lens(io, 1, 0);
+            lens(io, 2, 0);
+            lens(io, 1, 1);
+            assert_eq!(io.recv(0x83), None);
+        });
+    }
 }

@@ -54,25 +54,42 @@ fn configure(io: &Io, poll: &mut dyn FnMut()) {
     poll();
     assert!(io.power_available());
     io.event(Event::Reset);
-    address_and_configure(io, poll);
+    mount(io, poll);
+    initial_reports(io);
 }
 
 fn address_and_configure(io: &Io, poll: &mut dyn FnMut()) {
+    mount(io, poll);
+    released(io);
+}
+
+fn mount(io: &Io, poll: &mut dyn FnMut()) {
     io.setup([0, 5, 1, 0, 0, 0, 0, 0], &[]);
     io.setup([0, 9, 1, 0, 0, 0, 0, 0], &[]);
     poll();
     assert_eq!(io.control(), Some(Ok(vec![])));
     assert_eq!(io.control(), Some(Ok(vec![])));
-    released(io);
+}
+
+fn initial_reports(io: &Io) {
+    release_reports(io);
+    let mut initial = [0; 64];
+    initial[..4].copy_from_slice(&[5, 0xaa, 2, 0]);
+    assert_eq!(io.recv(0x83).unwrap(), initial);
+    assert_eq!(io.recv(0x83), None);
 }
 
 fn released(io: &Io) {
+    release_reports(io);
+    assert_eq!(io.recv(0x83), None);
+}
+
+fn release_reports(io: &Io) {
     for (id, len) in [(1, 30), (3, 9), (2, 6), (4, 2)] {
         let mut report = vec![0; len];
         report[0] = id;
         assert_eq!(io.recv(0x83), Some(report));
     }
-    assert_eq!(io.recv(0x83), None);
 }
 
 #[test]
@@ -172,7 +189,10 @@ fn suspend_and_unplug_drop_stale_input_and_partial_focus_commands() {
         io.set_vbus(false);
         poll();
         assert!(!events.online());
-        configure(io, poll);
+        io.set_vbus(true);
+        poll();
+        io.event(Event::Reset);
+        address_and_configure(io, poll);
         io.send(1, b"version\n");
         poll();
         assert_eq!(
@@ -268,7 +288,10 @@ fn focus_transfers_full_tables_and_drives_the_keyboard_across_resets() {
         poll();
         io.set_vbus(false);
         poll();
-        configure(io, poll);
+        io.set_vbus(true);
+        poll();
+        io.event(Event::Reset);
+        address_and_configure(io, poll);
         assert_eq!(request(io, poll, "keymap.onlyCustom\n"), b"1 ");
         assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
         let mut matrix = defy_core::Matrix::default();
@@ -444,5 +467,25 @@ fn rejected_half_writes_preserve_cdc_framing_across_fragments_and_reset() {
             b"false "
         );
         assert_eq!(request(io, poll, "mouse.speed\n"), b"1 ");
+    });
+}
+
+#[test]
+fn interrupted_layer_state_reply_only_resynchronises_the_final_layer() {
+    session(|io, _, poll| {
+        io.limit_in(0x82, 0);
+        io.send(1, b"layer.state 1 1 0 1\n");
+        poll();
+        assert_eq!(io.recv(0x83), None);
+        io.event(Event::Reset);
+        poll();
+        io.limit_in(0x82, 4);
+        mount(io, poll);
+        release_reports(io);
+        let mut expected = [0; 64];
+        expected[..4].copy_from_slice(&[5, 0xaa, 2, 3]);
+        assert_eq!(io.recv(0x83).unwrap(), expected);
+        assert_eq!(io.recv(0x83), None);
+        assert_eq!(request(io, poll, "layer.isActive 3\n"), b"true ");
     });
 }

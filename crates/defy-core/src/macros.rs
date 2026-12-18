@@ -192,6 +192,7 @@ pub(crate) struct Playback {
     visible: [u16; 32],
     count: usize,
     shown: usize,
+    overlay: u8,
     release: bool,
 }
 
@@ -207,9 +208,13 @@ impl Playback {
     }
     pub fn cancel(&mut self) {
         self.player.cancel();
-        self.release |= self.shown != 0;
+        self.release |= self.shown != 0 || self.overlay != 0;
+        self.overlay = 0;
         self.count = 0;
         self.shown = 0;
+    }
+    pub fn overlay(&self) -> u8 {
+        self.overlay
     }
     pub fn visible(&self) -> &[u16] {
         &self.visible[..self.shown]
@@ -224,7 +229,23 @@ impl Playback {
         }
         match self.player.poll(self.map.as_ref().unwrap(), now) {
             None => return false,
-            Some(Event::End) => self.count = 0,
+            Some(Event::End) => {
+                self.count = 0;
+                self.overlay = 0;
+            }
+            Some(Event::Key {
+                code: code @ 54112..=54114,
+                pressed,
+                ..
+            }) => {
+                let bit = 1 << (code - 54112);
+                if pressed {
+                    self.overlay |= bit;
+                } else {
+                    self.overlay &= !bit;
+                }
+                return true;
+            }
             Some(Event::Key {
                 code,
                 pressed,

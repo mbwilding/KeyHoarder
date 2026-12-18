@@ -189,9 +189,10 @@ fn scenario(
             assert!(sockets.as_mut().poll(&mut cx).is_pending());
         }
     };
-    for _ in 0..5 {
+    for _ in 0..6 {
         poll();
     }
+    assert!(traffic.initial_layer.get());
     static KEYS: [u8; MAP_LEN] = mapping();
     static TAPS: [u8; 11 + 80 * 6] = line(b"macros.map", b" 8 100");
     let mut setup = |input: &'static [u8]| {

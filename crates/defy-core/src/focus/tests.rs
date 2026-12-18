@@ -220,3 +220,67 @@ fn macro_readback_formats_only_the_requested_packet() {
     }
     assert_eq!(send(&mut f, b"mouse.speed"), b"1 \r\n.\r\n");
 }
+
+fn layer_command(f: &mut Focus, k: &mut Keyboard, command: &[u8], expected: &[u8]) {
+    f.update_keyboard(k);
+    assert_eq!(send(f, command), END);
+    let mut reports = expected.iter();
+    f.apply_keyboard_with(k, |out| {
+        assert_eq!(out, Output::Lens([0xaa, 2, *reports.next().unwrap()]));
+    });
+    assert_eq!(reports.next(), None);
+    assert_eq!(k.active_layers(), f.active);
+    f.apply_keyboard_with(k, |_| panic!("duplicate notification"));
+}
+
+#[test]
+fn lens_reports_changed_layer_membership_and_every_move() {
+    let mut f = Focus::default();
+    let mut k = Keyboard::default();
+    let mut command =
+        |input: &[u8], expected: &[u8]| layer_command(&mut f, &mut k, input, expected);
+    command(b"layer.activate 8", &[8]);
+    command(b"layer.activate 2", &[2]);
+    command(b"layer.activate 8", &[]);
+    command(b"layer.deactivate 8", &[2]);
+    command(b"layer.deactivate 8", &[]);
+    command(b"layer.moveTo 2", &[2]);
+    command(b"layer.moveTo 2", &[2]);
+    command(b"settings.defaultLayer 2", &[2]);
+    command(b"layer.deactivate 2", &[0]);
+    assert_eq!(k.active_layers(), 0);
+    assert_eq!(k.top_layer(), 0);
+}
+
+#[test]
+fn lens_reports_state_rebuild_in_stock_order_and_rejects_invalid_edits() {
+    let mut f = Focus::default();
+    let mut k = Keyboard::default();
+    let mut command =
+        |input: &[u8], expected: &[u8]| layer_command(&mut f, &mut k, input, expected);
+    command(b"layer.activate 3", &[3]);
+    command(b"layer.activate 1", &[1]);
+    command(b"layer.state 1 1 0 1", &[0, 0, 0, 1, 3]);
+    command(b"layer.state 0 1 2", &[]);
+    command(b"layer.activate 12", &[]);
+    assert_eq!(k.top_layer(), 3);
+    assert_eq!(k.active_layers(), 0b1011);
+    layer_command(&mut f, &mut k, b"layer.state 0", &[0, 0]);
+    assert_eq!(k.active_layers(), 0);
+}
+
+#[test]
+fn lens_applies_focus_actions_to_the_latest_physical_layer_stack() {
+    let mut f = Focus::default();
+    let mut k = Keyboard::default();
+    f.update_keyboard(&k);
+    send(&mut f, b"layer.activate 1");
+    k.set_active_layers(1 << 11);
+    f.apply_keyboard_with(&mut k, |out| assert_eq!(out, Output::Lens([0xaa, 2, 1])));
+    assert_eq!(k.active_layers(), (1 << 11) | 2);
+    assert_eq!(k.top_layer(), 1);
+    layer_command(&mut f, &mut k, b"keymap.onlyCustom 1", &[1]);
+    assert_eq!(k.active_layers(), 2);
+    layer_command(&mut f, &mut k, b"keymap.onlyCustom 1", &[]);
+    layer_command(&mut f, &mut k, b"layer.activate 11", &[]);
+}

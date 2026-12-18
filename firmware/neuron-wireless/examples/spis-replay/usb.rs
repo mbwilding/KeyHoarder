@@ -20,6 +20,7 @@ pub struct Traffic {
     pub keys_down: Cell<bool>,
     pub tap_edges: Cell<usize>,
     pub reports: Cell<usize>,
+    pub initial_layer: Cell<bool>,
 }
 
 pub struct DriverMock<'a> {
@@ -158,6 +159,13 @@ impl EndpointIn for Ep<'_> {
             }
             3 if self.traffic.blocked.get() => pending().await,
             3 => {
+                if data.first() == Some(&5) {
+                    let mut initial = [0; 64];
+                    initial[..4].copy_from_slice(&[5, 0xaa, 2, 0]);
+                    assert_eq!(data, initial);
+                    assert!(!self.traffic.initial_layer.replace(true));
+                    return Ok(());
+                }
                 if data.len() == 30 && data[0] == 1 {
                     self.traffic.keyboard.set(data.try_into().unwrap());
                     self.traffic

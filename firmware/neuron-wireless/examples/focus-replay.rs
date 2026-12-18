@@ -159,10 +159,11 @@ fn idle() {
     }));
     let mut sockets = pin!(bridge.run(Completion(&ONE), Completion(&TWO), || 1));
     let mut cx = Context::from_waker(Waker::noop());
-    for _ in 0..5 {
+    for _ in 0..6 {
         assert!(sockets.as_mut().poll(&mut cx).is_pending());
         assert!(transport.as_mut().poll(&mut cx).is_pending());
     }
+    assert!(traffic.initial_layer.get());
     assert_eq!(traffic.reports.get(), 4);
     let mut request = |input: &'static [u8], expected: usize, pause: bool| {
         traffic.input.set(input);

@@ -1,3 +1,5 @@
+mod lens;
+
 use crate::{
     Matrix,
     layout::{Layer, default_code},
@@ -10,11 +12,13 @@ pub enum Output {
     Keyboard([u8; 30]),
     Consumer([u8; 9]),
     NextEffect,
+    Lens([u8; 3]),
 }
 
 #[derive(Default)]
 pub struct Keyboard {
     map: Keymap,
+    lens: lens::Lens,
     mouse_positions: [u16; ROWS],
     pub(crate) pointer: crate::pointer::Pointer,
     pub(crate) combos: crate::combos::Combos,
@@ -67,20 +71,22 @@ impl Keymap {
         self.order[self.count.saturating_sub(1)]
     }
 
-    fn activate(&mut self, layer: u8) {
+    fn activate(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
         if layer < self.limit() && self.active & (1 << layer) == 0 {
             self.order[self.count] = layer;
             self.count += 1;
             self.active |= 1 << layer;
+            emit(Output::Lens([0xaa, 2, layer]));
         }
     }
 
-    fn deactivate(&mut self, layer: u8) {
+    fn deactivate(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
         if let Some(i) = self.order[..self.count].iter().position(|&l| l == layer) {
             self.order.copy_within(i + 1..self.count, i);
             self.count -= 1;
             self.order[self.count] = 0;
             self.active &= !(1 << layer);
+            emit(Output::Lens([0xaa, 2, self.top()]));
         }
     }
 
@@ -109,19 +115,22 @@ impl Keymap {
         }
     }
 
-    fn press_layer(&mut self, code: u16) -> bool {
+    fn move_to(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
+        self.count = 0;
+        self.active = 0;
+        self.activate(if layer < self.limit() { layer } else { 0 }, emit);
+    }
+
+    fn press_layer(&mut self, code: u16, emit: &mut impl FnMut(Output)) -> bool {
         if code >= MOVE {
-            let target = (code - MOVE) as u8;
-            self.count = 0;
-            self.active = 0;
-            self.activate(if target < self.limit() { target } else { 0 });
+            self.move_to((code - MOVE) as u8, emit);
         } else if code >= SHIFT {
             match (code - SHIFT) as u8 {
-                33 => self.deactivate(self.top()),
-                34 => self.activate(self.top() + 1),
+                33 => self.deactivate(self.top(), emit),
+                34 => self.activate(self.top() + 1, emit),
                 target if target < self.limit() => {
                     self.shifted[target as usize] += 1;
-                    self.activate(target);
+                    self.activate(target, emit);
                 }
                 _ => return false,
             }
@@ -129,23 +138,23 @@ impl Keymap {
         } else {
             let target = (code - TOGGLE) as u8;
             if target > 0 && target < self.limit() && self.active & (1 << target) != 0 {
-                self.deactivate(target);
+                self.deactivate(target, emit);
             } else {
-                self.activate(target);
+                self.activate(target, emit);
             }
         }
         false
     }
 
-    fn release_shift(&mut self, code: u16) {
+    fn release_shift(&mut self, code: u16, emit: &mut impl FnMut(Output)) {
         match (code - SHIFT) as u8 {
-            33 => self.activate(self.top() + 1),
-            34 => self.deactivate(self.top()),
+            33 => self.activate(self.top() + 1, emit),
+            34 => self.deactivate(self.top(), emit),
             target if target < LAYERS as u8 => {
                 let held = &mut self.shifted[target as usize];
                 *held -= 1;
                 if *held == 0 {
-                    self.deactivate(target);
+                    self.deactivate(target, emit);
                 }
             }
             _ => {}
@@ -214,7 +223,7 @@ impl Keyboard {
             self.held[position / 16][position % 16] = code;
             changed = true;
         }
-        changed || self.combos.pending() || self.roles.pending()
+        changed || self.combos.pending() || self.roles.pending() || self.lens.due(now)
     }
 
     pub fn configure_keymap(&mut self, custom: &[u16; 800], only_custom: bool) {
@@ -226,11 +235,23 @@ impl Keyboard {
     pub fn set_active_layers(&mut self, mask: u32) {
         for layer in 0..LAYERS as u8 {
             if layer < self.map.limit() && mask & (1 << layer) != 0 {
-                self.map.activate(layer);
+                self.map.activate(layer, &mut |_| {});
             } else {
-                self.map.deactivate(layer);
+                self.map.deactivate(layer, &mut |_| {});
             }
         }
+    }
+
+    pub(crate) fn activate(&mut self, layer: u8, mut emit: impl FnMut(Output)) {
+        self.map.activate(layer, &mut emit);
+    }
+
+    pub(crate) fn deactivate(&mut self, layer: u8, mut emit: impl FnMut(Output)) {
+        self.map.deactivate(layer, &mut emit);
+    }
+
+    pub(crate) fn move_to(&mut self, layer: u8, mut emit: impl FnMut(Output)) {
+        self.map.move_to(layer, &mut emit);
     }
 
     pub fn top_layer(&self) -> u8 {
@@ -273,12 +294,18 @@ impl Keyboard {
         while let Some((prior, action)) = self.combos.take_deferred() {
             self.process(prior, action, &mut service, &mut emit);
         }
-        self.process(effective, combo, service, emit);
+        self.process(effective, combo, service, &mut emit);
+        self.lens
+            .macro_edges(self.playback.overlay(), self.now, &mut emit);
+        self.lens.resolve(self.now, &mut emit);
     }
 
     fn tap(&mut self, code: u16, emit: &mut impl FnMut(Output)) {
         if self.action(code, emit) {
-            self.map.release_shift(code);
+            self.map.release_shift(code, emit);
+        } else if matches!(code, 54112..=54114) {
+            self.lens.edge(code, false, self.now, emit);
+            return;
         }
         let original = self.keys;
         let original_media = self.consumer;
@@ -297,9 +324,11 @@ impl Keyboard {
 
     fn action(&mut self, code: u16, emit: &mut impl FnMut(Output)) -> bool {
         if (TOGGLE..=0x44ff).contains(&code) {
-            return self.map.press_layer(code);
+            return self.map.press_layer(code, emit);
         }
-        if code == 0x4300 {
+        if matches!(code, 54112..=54114) {
+            self.lens.edge(code, true, self.now, emit);
+        } else if code == 0x4300 {
             emit(Output::NextEffect);
         } else if let Some(id) = crate::macros::macro_id(code) {
             self.playback.start(id, self.now);
@@ -334,11 +363,11 @@ impl Keyboard {
                         let layer = (modifier - SHIFT) as u8;
                         let temporary = self.map.active & (1 << layer) == 0;
                         if temporary {
-                            self.map.activate(layer);
+                            self.map.activate(layer, emit);
                         }
                         self.tap(self.map.lookup(position), emit);
                         if temporary {
-                            self.map.deactivate(layer);
+                            self.map.deactivate(layer, emit);
                         }
                     } else {
                         let mut modified = self.keys;
@@ -386,7 +415,10 @@ impl Keyboard {
                 }
                 if self.momentary[row] & (1 << col) != 0 {
                     self.momentary[row] &= !(1 << col);
-                    self.map.release_shift(self.held[row][col]);
+                    self.map.release_shift(self.held[row][col], &mut emit);
+                } else if matches!(self.held[row][col], 54112..=54114) {
+                    self.lens
+                        .edge(self.held[row][col], false, self.now, &mut emit);
                 }
                 self.mouse_positions[row] &= !(1 << col);
                 released &= released - 1;
@@ -406,14 +438,17 @@ impl Keyboard {
                 let mask = 1 << column;
                 if self.previous[row] & mask == 0 {
                     let position = row * 16 + column;
-                    self.shift.set_role_pending(self.roles.pending());
-                    let action =
-                        self.shift
-                            .transform(self.map.lookup(position), position, self.now);
-                    if let Some(tap) = self.shift.take_tap() {
-                        self.tap(tap, &mut emit);
-                    }
-                    let code = self.roles.press(action, position, self.now);
+                    let mapped = self.map.lookup(position);
+                    let code = if matches!(mapped, 54112..=54114) {
+                        mapped
+                    } else {
+                        self.shift.set_role_pending(self.roles.pending());
+                        let action = self.shift.transform(mapped, position, self.now);
+                        if let Some(tap) = self.shift.take_tap() {
+                            self.tap(tap, &mut emit);
+                        }
+                        self.roles.press(action, position, self.now)
+                    };
                     self.hold(position, code, &mut emit);
                     rebuild |= self.role_events(&mut emit);
                 }
@@ -439,21 +474,15 @@ impl Keyboard {
             }
         }
         if self.combo != combo {
-            if let Some(old) = self.combo
-                && self.combo_shift
-            {
-                self.map.release_shift(old);
+            if let Some(old) = self.combo {
+                if self.combo_shift {
+                    self.map.release_shift(old, &mut emit);
+                } else {
+                    self.lens.edge(old, false, self.now, &mut emit);
+                }
             }
-            self.combo_shift = false;
             self.combo = combo;
-            if let Some(code) = combo {
-                if (0x4400..=0x44ff).contains(&code) {
-                    self.combo_shift = self.map.press_layer(code);
-                }
-                if let Some(id) = crate::macros::macro_id(code) {
-                    self.playback.start(id, self.now);
-                }
-            }
+            self.combo_shift = combo.is_some_and(|code| self.action(code, &mut emit));
         }
         if let Some(code) = combo {
             add_usage(code, &mut keys, &mut media);
@@ -483,6 +512,7 @@ impl Keyboard {
     pub fn reconnect(&mut self, mut emit: impl FnMut(Output)) {
         self.pointer.update(self.now, core::iter::empty());
         self.playback.cancel();
+        self.lens = lens::Lens::default();
         self.shift.reset();
         self.roles.reset();
         self.combos.reset();

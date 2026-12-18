@@ -5,6 +5,7 @@
 mod bootloader;
 mod cdc;
 mod ep0;
+mod lens;
 pub mod vbus;
 pub mod wired;
 
@@ -62,6 +63,7 @@ pub struct Events {
     invalidate_hid: Signal<NoopRawMutex, ()>,
     keyboard: RefCell<Keyboard>,
     display: RefCell<Display>,
+    lens: lens::Lens,
     scanned: Cell<[u16; defy_protocol::ROWS]>,
     overflow: Cell<bool>,
     rescan: Cell<bool>,
@@ -83,6 +85,7 @@ impl Default for Events {
             invalidate_hid: Signal::new(),
             keyboard: RefCell::default(),
             display: RefCell::default(),
+            lens: lens::Lens::new(),
             scanned: Cell::default(),
             overflow: Cell::new(false),
             rescan: Cell::new(true),
@@ -113,6 +116,7 @@ impl Events {
         let report = match output {
             Output::Keyboard(data) => Report::Keyboard(data),
             Output::Consumer(data) => Report::Consumer(data),
+            Output::Lens(event) => return self.lens.enqueue(event),
             Output::NextEffect => return self.display.borrow_mut().next_effect(),
         };
         if self.reports.try_send(report).is_err() {
@@ -127,6 +131,7 @@ impl Events {
         self.keyboard.borrow_mut().reconnect(|out| self.output(out));
         self.mouse(0, 0, 0, 0, 0);
         self.system(SystemControl::Released);
+        self.lens.resync(self.keyboard.borrow().top_layer());
     }
 
     pub fn tick(&self, now: u32) {
@@ -379,13 +384,21 @@ impl<'a> Usb<'a> {
                 events.changed.reset();
                 let send = async {
                     loop {
-                        let report = events.reports.receive().await;
+                        let (report, lens) =
+                            match select(events.reports.receive(), events.lens.receive()).await {
+                                Either::First(report) => (report, None),
+                                Either::Second(event) => {
+                                    (Report::Raw(raw_report(&event).unwrap()), Some(event))
+                                }
+                            };
                         events.invalidate_hid.reset();
                         let sent =
                             select(events.invalidate_hid.wait(), writer.write(report.bytes()))
                                 .await;
-                        if matches!(sent, Either::Second(Err(_))) {
-                            break;
+                        match (sent, lens) {
+                            (Either::Second(Err(_)), _) => break,
+                            (Either::Second(Ok(())), Some(event)) => events.lens.delivered(event),
+                            _ => {}
                         }
                         yield_now().await;
                     }

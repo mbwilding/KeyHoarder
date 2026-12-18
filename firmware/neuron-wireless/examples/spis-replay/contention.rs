@@ -74,9 +74,10 @@ fn scenario(
         next_in: 0
     }));
     let mut cx = Context::from_waker(Waker::noop());
-    for _ in 0..5 {
+    for _ in 0..6 {
         assert!(transport.as_mut().poll(&mut cx).is_pending());
     }
+    assert!(traffic.initial_layer.get());
     assert_eq!(traffic.reports.take(), 4);
     for port in [Port::One, Port::Two] {
         bridge.transfer(port, 1, &[2, 1]).unwrap();

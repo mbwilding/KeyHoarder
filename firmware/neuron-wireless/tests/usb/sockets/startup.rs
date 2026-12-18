@@ -1,5 +1,5 @@
 use super::{Bridge, Half, Port, staggered_keys, typing, verify_reconnected};
-use crate::{Events, Io, MockDriver, Usb, address_and_configure, drain};
+use crate::{Events, Io, MockDriver, Usb, drain, initial_reports, mount};
 use embassy_futures::join::join;
 use embassy_usb::driver::Event;
 use neuron_wireless::vbus::PowerEvents;
@@ -61,7 +61,8 @@ fn startup(test: impl FnOnce(&Io, &mut dyn FnMut(usize))) -> usize {
     assert_eq!(io.powered_writes(), 1);
     assert!(!events.online());
     io.event(Event::Reset);
-    address_and_configure(&io, &mut poll);
+    mount(&io, &mut poll);
+    initial_reports(&io);
     assert!(io.pullup());
     verify_reconnected(&io, &events, &bridge, &halves, &mut poll);
     peak.get()

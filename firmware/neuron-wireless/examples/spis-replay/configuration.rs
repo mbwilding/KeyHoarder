@@ -136,9 +136,10 @@ fn replay(global: bool, pending: bool, count: usize) {
                 .is_pending()
         )
     };
-    for _ in 0..5 {
+    for _ in 0..6 {
         poll();
     }
+    assert!(traffic.initial_layer.get());
     traffic.configurations.set(count);
     poll();
     assert_eq!(traffic.accepted.get(), 1);

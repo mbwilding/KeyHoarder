@@ -2,7 +2,11 @@ mod settings;
 mod storage;
 mod upgrade;
 
-use crate::{delivery::Display, keyboard::Keyboard, layout::default_code};
+use crate::{
+    delivery::Display,
+    keyboard::{Keyboard, Output},
+    layout::default_code,
+};
 use core::fmt::{self, Write};
 use settings::Settings;
 
@@ -181,6 +185,14 @@ struct LightingEdits {
     mode: bool,
 }
 
+enum LayerEdit {
+    Activate(u8),
+    Deactivate(u8),
+    Move(u8),
+    State,
+    Limit,
+}
+
 pub struct Focus {
     discard: upgrade::Discard,
     line: Line,
@@ -202,7 +214,7 @@ pub struct Focus {
     macro_dirty: bool,
     trigger: Option<u8>,
     keymap_dirty: bool,
-    layers_dirty: bool,
+    layer_edit: Option<LayerEdit>,
     keyscan: u8,
     keyscan_pending: bool,
     telemetry: crate::wired::Telemetry,
@@ -249,7 +261,7 @@ impl Default for Focus {
             macro_dirty: false,
             trigger: None,
             keymap_dirty: false,
-            layers_dirty: false,
+            layer_edit: None,
             keyscan: 15,
             keyscan_pending: false,
             telemetry: Default::default(),
@@ -317,11 +329,16 @@ impl Focus {
         self.combo_state = keyboard.combos.status();
         self.auto_state = keyboard.shift.auto_state();
         self.caps_state = keyboard.shift.caps_state();
-        if !self.layers_dirty {
+        if self.layer_edit.is_none() {
             self.active = keyboard.active_layers();
         }
     }
     pub fn apply_keyboard(&mut self, keyboard: &mut Keyboard) {
+        self.apply_keyboard_with(keyboard, |_| {});
+    }
+
+    /// Apply each completed Focus command before parsing the next one.
+    pub fn apply_keyboard_with(&mut self, keyboard: &mut Keyboard, mut emit: impl FnMut(Output)) {
         let get = |name| self.settings.value(name);
         if core::mem::take(&mut self.combo_dirty) {
             keyboard.combos.configure(
@@ -381,12 +398,33 @@ impl Focus {
         if let Some(id) = self.trigger.take() {
             keyboard.playback.start(id, keyboard.now);
         }
+        let previous = keyboard.active_layers();
         if core::mem::take(&mut self.keymap_dirty) {
             keyboard.configure_keymap(&self.custom, self.only_custom);
         }
-        if core::mem::take(&mut self.layers_dirty) {
-            keyboard.set_active_layers(self.active);
+        match self.layer_edit.take() {
+            None => return,
+            Some(LayerEdit::Activate(layer)) => keyboard.activate(layer, emit),
+            Some(LayerEdit::Deactivate(layer)) => keyboard.deactivate(layer, emit),
+            Some(LayerEdit::Move(layer)) => keyboard.move_to(layer, emit),
+            Some(LayerEdit::State) => {
+                keyboard.move_to(0, &mut emit);
+                keyboard.deactivate(0, &mut emit);
+                let mut selected = self.active;
+                while selected != 0 {
+                    keyboard.activate(selected.trailing_zeros() as u8, &mut emit);
+                    selected &= selected - 1;
+                }
+            }
+            Some(LayerEdit::Limit) => {
+                if keyboard.active_layers() == 0 {
+                    keyboard.activate(0, emit);
+                } else if previous != keyboard.active_layers() {
+                    emit(Output::Lens([0xaa, 2, keyboard.top_layer()]));
+                }
+            }
         }
+        self.active = keyboard.active_layers();
     }
 
     pub fn has_bulk_arguments(&self) -> bool {
@@ -598,7 +636,7 @@ impl Focus {
             ("settings.defaultLayer", &[n]) if n < layers => {
                 self.default_layer = n;
                 self.active = 1 << n;
-                self.layers_dirty = true;
+                self.layer_edit = Some(LayerEdit::Move(n as u8));
             }
             ("keymap.onlyCustom", []) => out.number(self.only_custom as u16),
             ("keymap.onlyCustom", &[n]) if n <= 1 => {
@@ -612,7 +650,7 @@ impl Focus {
                     if self.default_layer >= 10 {
                         self.default_layer = 0;
                     }
-                    self.layers_dirty = true;
+                    self.layer_edit = Some(LayerEdit::Limit);
                 }
             }
             ("keymap.custom", a) if a.len() == 800 => {
@@ -629,7 +667,7 @@ impl Focus {
                     return false;
                 }
                 self.active = mask;
-                self.layers_dirty = true;
+                self.layer_edit = Some(LayerEdit::State);
             }
             ("layer.isActive", &[n]) if n < 32 => out
                 .write_str(if self.active & (1 << n) != 0 {
@@ -639,12 +677,20 @@ impl Focus {
                 })
                 .unwrap(),
             ("layer.activate" | "layer.deactivate" | "layer.moveTo", &[n]) if n < layers => {
-                match name {
-                    "layer.activate" => self.active |= 1 << n,
-                    "layer.deactivate" => self.active &= !(1 << n),
-                    _ => self.active = 1 << n,
-                }
-                self.layers_dirty = true;
+                self.layer_edit = Some(match name {
+                    "layer.activate" => {
+                        self.active |= 1 << n;
+                        LayerEdit::Activate(n as u8)
+                    }
+                    "layer.deactivate" => {
+                        self.active &= !(1 << n);
+                        LayerEdit::Deactivate(n as u8)
+                    }
+                    _ => {
+                        self.active = 1 << n;
+                        LayerEdit::Move(n as u8)
+                    }
+                });
             }
             ("macros.trigger", &[id]) if id < 128 => self.trigger = Some(id as u8),
             _ => {

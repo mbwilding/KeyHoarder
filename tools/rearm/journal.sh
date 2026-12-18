@@ -25,7 +25,7 @@ if [[ ${SPLIT:-0} == 1 ]]; then
     trace_mode=--settings-split
     runs=3
 fi
-unset DEFY_SETTINGS_LATER DEFY_SETTINGS_CUTS DEFY_SETTINGS_REPEAT
+unset DEFY_SETTINGS_LATER DEFY_SETTINGS_CUTS DEFY_SETTINGS_REPEAT DEFY_SETTINGS_EDIT
 trace_args=("$trace_mode")
 if [[ ${LATER:-0} == 1 || ${CUTS:-0} != 0 ]]; then
     export DEFY_SETTINGS_LATER=1
@@ -59,13 +59,14 @@ if [[ ${CUTS:-0} != 0 ]]; then
     export DEFY_SETTINGS_CUTS=1
     case "$CUTS" in
         1) expected=1704 ;;
+        edit) expected=1752; export DEFY_SETTINGS_EDIT=1 ;;
         repeat) expected=2604; export DEFY_SETTINGS_REPEAT=1 ;;
         *) exit 2 ;;
     esac
     build_guest
     timeout 120s "${guest[@]}" 2>"$out/cuts.log"
     grep -x "wired recovered $expected interrupted saves" "$out/cuts.log"
-    unset DEFY_SETTINGS_CUTS DEFY_SETTINGS_REPEAT
+    unset DEFY_SETTINGS_CUTS DEFY_SETTINGS_REPEAT DEFY_SETTINGS_EDIT
 fi
 
 if [[ ${TRACE:-0} == 1 || ${TRACE_STACK:-0} == 1 ]]; then

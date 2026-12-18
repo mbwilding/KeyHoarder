@@ -115,7 +115,7 @@ pub(crate) enum Arrival {
 pub(crate) enum Work {
     Save(u64),
     Repair {
-        expected: u8,
+        expected: Option<u8>,
         ctrl_first: bool,
         cut: u64,
     },
@@ -133,9 +133,11 @@ pub(crate) fn wired(
         Work::Save(cut) => (cut, None),
         Work::Repair { expected, cut, .. } => {
             let reply: &[u8] = match expected {
-                255 => b"255 \r\n.\r\n",
-                42 => b"42 \r\n.\r\n",
-                61 => b"61 \r\n.\r\n",
+                None => b"\r\n.\r\n83 \r\n.\r\n",
+                Some(83) => b"83 \r\n.\r\n",
+                Some(255) => b"255 \r\n.\r\n",
+                Some(42) => b"42 \r\n.\r\n",
+                Some(61) => b"61 \r\n.\r\n",
                 _ => unreachable!(),
             };
             (cut, Some(reply))
@@ -208,18 +210,29 @@ pub(crate) fn wired(
         assert!(sockets.as_mut().poll(&mut cx).is_pending());
         assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
     };
-    if let Work::Repair { ctrl_first, .. } = work {
-        return repair(&storage, &traffic, ctrl_first, |now, chord| {
-            for (i, frame) in [&left, &right].into_iter().enumerate() {
-                frame.set(match chord {
-                    Some(keys) => &matrices[i][usize::from(keys[i])][..34],
-                    None => &[2, 1],
-                });
-            }
-            clock.set(now);
-            bridge.tick(now, [true; 2]);
-            wired_turn(&storage, arrival, &mut poll, &mut service);
-        });
+    if let Work::Repair {
+        expected,
+        ctrl_first,
+        ..
+    } = work
+    {
+        return repair(
+            &storage,
+            &traffic,
+            ctrl_first,
+            expected.is_none(),
+            |now, chord| {
+                for (i, frame) in [&left, &right].into_iter().enumerate() {
+                    frame.set(match chord {
+                        Some(keys) => &matrices[i][usize::from(keys[i])][..34],
+                        None => &[2, 1],
+                    });
+                }
+                clock.set(now);
+                bridge.tick(now, [true; 2]);
+                wired_turn(&storage, arrival, &mut poll, &mut service);
+            },
+        );
     }
     for _ in 0..6 {
         storage.begin_turn(false);

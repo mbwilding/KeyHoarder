@@ -1,4 +1,4 @@
-use super::{Arrival, Journal, Runtime, Traffic, Work, wired};
+use super::{Arrival, Journal, Runtime, Traffic, Work, image, wired};
 use core::mem::MaybeUninit;
 
 const BRIGHTNESS: usize = 1896;
@@ -24,6 +24,9 @@ fn repair_boundaries(first: u64) -> u64 {
 pub(crate) fn cuts(runtime: &mut Runtime, slot: &mut MaybeUninit<Journal>) {
     assert!(option_env!("DEFY_SETTINGS_LATER").is_some());
     let mut expected = *Journal::factory_in(slot).selected();
+    if option_env!("DEFY_SETTINGS_EDIT").is_some() {
+        return edits(runtime, slot, &mut expected);
+    }
     let mut checked = 0;
     let repeated = option_env!("DEFY_SETTINGS_REPEAT").is_some();
     for first in 1..=2 * SAVE {
@@ -40,7 +43,7 @@ pub(crate) fn cuts(runtime: &mut Runtime, slot: &mut MaybeUninit<Journal>) {
                     assert_eq!(journal.recovering(), first % SAVE >= PUBLISH);
                     assert!(journal.selected() == &expected);
                     let repair = |ctrl_first, cut| Work::Repair {
-                        expected: brightness,
+                        expected: Some(brightness),
                         ctrl_first,
                         cut,
                     };
@@ -61,13 +64,72 @@ pub(crate) fn cuts(runtime: &mut Runtime, slot: &mut MaybeUninit<Journal>) {
 }
 
 #[inline(never)]
+fn edits(runtime: &mut Runtime, slot: &mut MaybeUninit<Journal>, expected: &mut [u8; image::SIZE]) {
+    let mut checked = 0;
+    for (first, original) in [(107, 42), (SAVE + PUBLISH, 61)] {
+        for arrival in [Arrival::Combined, Arrival::Usb, Arrival::Storage] {
+            for ctrl_first in [false, true] {
+                for cut in [0, 32, PUBLISH - 1, PUBLISH]
+                    .into_iter()
+                    .chain(PUBLISH + 1..=PUBLISH + SAVE)
+                {
+                    let journal = Journal::factory_in(slot);
+                    restart(runtime, journal, arrival, Work::Save(first));
+                    expected[BRIGHTNESS] = original;
+                    assert!(journal.recovering());
+                    assert!(journal.selected() == expected);
+                    restart(
+                        runtime,
+                        journal,
+                        arrival,
+                        Work::Repair {
+                            expected: None,
+                            ctrl_first,
+                            cut,
+                        },
+                    );
+                    let published = cut == 0 || cut >= PUBLISH * 2;
+                    if published {
+                        expected[BRIGHTNESS] = 83;
+                    }
+                    assert_eq!(
+                        journal.recovering(),
+                        cut != 0 && (cut < PUBLISH || (published && cut < PUBLISH + SAVE))
+                    );
+                    assert!(journal.selected() == expected);
+                    restart(
+                        runtime,
+                        journal,
+                        arrival,
+                        Work::Repair {
+                            expected: Some(expected[BRIGHTNESS]),
+                            ctrl_first: !ctrl_first,
+                            cut: 0,
+                        },
+                    );
+                    assert!(!journal.recovering());
+                    assert!(journal.selected() == expected);
+                    checked += 1;
+                }
+            }
+        }
+    }
+    crate::memory::print(format_args!("wired recovered {checked} interrupted saves"));
+}
+
+#[inline(never)]
 pub(super) fn repair(
     storage: &crate::storage::Storage<'_, true>,
     traffic: &Traffic,
     ctrl_first: bool,
+    edit: bool,
     mut turn: impl FnMut(u32, Option<[bool; 2]>),
 ) {
-    traffic.input.set(b"led.brightness\n");
+    traffic.input.set(if edit {
+        b"led.brightness 83\nled.brightness\n"
+    } else {
+        b"led.brightness\n"
+    });
     let mut baseline = 0;
     let mut observed = 0;
     let chords = [
@@ -76,7 +138,7 @@ pub(super) fn repair(
         [!ctrl_first, ctrl_first],
         [false, false],
     ];
-    for now in 0..512 {
+    for now in 0..1600 {
         storage.clock.set(now);
         if now == 8 {
             assert!(traffic.initial_layer.get());
@@ -88,6 +150,10 @@ pub(super) fn repair(
         let chord =
             ((9..=15).contains(&now) && now % 2 == 1).then(|| chords[(now as usize - 9) / 2]);
         turn(now, chord);
+        if edit && now == 24 {
+            assert!(storage.controller.borrow().journal().recovering());
+            assert_eq!(traffic.replies.get(), 2);
+        }
         if storage.interrupted() {
             return;
         }
@@ -117,5 +183,8 @@ pub(super) fn repair(
         traffic.output_len.get(),
         traffic.expected_cdc.unwrap().len()
     );
-    assert_eq!(traffic.replies.get(), 1);
+    assert_eq!(traffic.replies.get(), if edit { 2 } else { 1 });
+    if edit {
+        assert_eq!(storage.boundary.get(), PUBLISH + SAVE);
+    }
 }

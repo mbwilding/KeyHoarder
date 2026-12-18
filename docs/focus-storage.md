@@ -605,3 +605,9 @@ Each build passed 2,604 double interruptions across the three arrival schedules 
 Append `--repeat-cuts` to either offline export replay command, after any `--over <previous.json>`. For every interrupted save with a published staging copy, the checker interrupts recovery again at each request submission and mutation. It checks all 8,192 selected bytes before and after another cold repair. Recovery may retire the marker but must never publish a new one.
 
 The private export passed 142 save boundaries, 4,903 second interruptions and 60 setter retries from factory defaults. Of the 71 first interruptions with staging selected, 69 required 71 repair boundaries each and two needed only the two retirement boundaries. Restoring the same 35 settings again needed zero writes and passed 35 setter retries. These are RAM checks only.
+
+## Edits during cold repair
+
+Use `CUTS=edit SPLIT=1 tools/rearm/journal.sh` and repeat with `N2=1`. Interrupt the first save midway through primary programming or the second immediately after publication. During repair, set brightness to 83 and read it back. Both CDC replies must arrive by turn 24 while the previous image still needs repair. Keep the same blocked CDC and HID intervals, both sockets, three arrival schedules and both release orders.
+
+Each build exercises 1,752 cases. Each starting state and schedule includes an uninterrupted run, three cuts in repair and all 142 boundaries of the subsequent save. Check the entire image, then restart with the opposite release order and query brightness. The acknowledged edit is volatile until publication. Earlier cuts recover 42 or 61 and later cuts recover 83.

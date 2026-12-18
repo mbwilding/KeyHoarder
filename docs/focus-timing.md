@@ -194,3 +194,7 @@ The late macro upload peak fell by 1,568 instructions. Early grants still cost m
 Each build matched across two runs of 146 cases and 12,283 paired completions. The 1,784 additional pairs comprise 562 grants, 560 full slot reads and 662 other transactions. Each paused group ends with a reply armed. The analyser reports these phases separately on stderr. Poll counts, first IN turns and packet counts match across builds. The [host test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) additionally checks distinct hand mappings in both socket orders, full readback bytes, CRC, retries and progress with CDC blocked.
 
 The lighting cases keep the clock fixed and drive both sockets in lockstep. They exclude staggered requests, simultaneous typing on one socket while the other reads lighting, real DMA latency and physical rendering. No timing margin is established.
+
+## Automatic Lens build
+
+At `bb347a6` both ARM replays check the initial [Lens layer report](lighting-hid.md#rust-usb-delivery) separately from the four ordinary release reports. Two Focus runs matched across 146 cases and 12,283 paired completions. Poll counts, first IN turns and packet counts matched `f18a493`. The socket two peak fell from 7,276 to 7,056 guest instructions in case 125 and rose from 8,749 to 8,783 in cases 141 and 145. The standalone 93 SPI cases also matched twice. Their largest staggered wait was 5,517. These measurements cover the updated firmware with the initial notification drained. Lens bursts during the measured interval still need profiling.

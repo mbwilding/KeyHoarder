@@ -2,7 +2,7 @@
 
 The wireless 2.6.0 firmware sends **key gestures and layer notifications to [Dygma Lens](lighting-bazecor.md)**. These packets carry no colours, LED positions or lighting commands. USB Focus uses CDC. The same HID report ID also has a separate use for Focus over Bluetooth.
 
-This is a static trace of the [pinned sources](defy-2.6.0.md#source-revisions) and the saved USB descriptors. No device access or packet capture was performed for this audit. Paths below are relative to the indicated Git repositories under `official/NeuronWireless_defy`.
+The stock behaviour below comes from the [pinned sources](defy-2.6.0.md#source-revisions) and the saved USB descriptors. No device access or packet capture was performed for this audit. Paths below are relative to the indicated Git repositories under `official/NeuronWireless_defy`.
 
 ## USB report 5
 
@@ -46,7 +46,7 @@ The plugin attempts an initial type 2 notification once when BLE is connected or
 
 * `src/kaleidoscope/layers.cpp` lines 151 to 216 always notify on a move. Activation of an already active layer and deactivation of an inactive layer return early. Removing a lower layer can notify without changing the top layer.
 * `src/kaleidoscope/plugin/LayerFocus.cpp` lines 35 to 74 route Focus edits through these same functions. A `layer.state` write first moves to zero, deactivates zero, then activates each selected layer in ascending order. This can produce intermediate notifications.
-* **Stock edge case.** `src/kaleidoscope/layers.h` line 109 indexes the activation array at count minus one without an empty check. The temporary empty stack above has no defined layer byte. The Rust port should avoid reading outside the stack and document any fallback. The observed descriptor cannot settle the value emitted by a particular binary.
+* **Stock edge case.** `src/kaleidoscope/layers.h` line 109 indexes the activation array at count minus one without an empty check. The temporary empty stack above has no defined layer byte. The Rust port uses zero for an empty stack. The observed descriptor cannot settle the value emitted by a particular binary.
 
 ## Transport boundaries
 
@@ -55,3 +55,19 @@ In `libraries` at `10edd2a`, `KeyboardioHID/src/hidDefy.cpp` lines 101 to 173 qu
 The nRF HID setup installs no USB output callback. In `libraries/Arduino/libraries/Adafruit_TinyUSB_Arduino` at `492de6f`, `src/class/hid/hid_device.c` lines 330 to 352 handle a control `SET_REPORT` and strip a matching ID when present. `src/arduino/hid/Adafruit_USBD_HID.cpp` lines 79 to 81 and 219 to 231 leave the callback null and return without forwarding the data. The advertised output field provides no evidence for uploading lighting overlays over USB.
 
 For BLE, `libraries/Ble_composite_dev` at `01ea9ab` defines 200 byte input and output values in `ble_hid_service.h`. Its `ble_hid_service.c` registers raw report 5 and calls `callBackRawHID` for received raw data. The overlay plugin sends the same three payload bytes padded to 200 bytes when connected over BLE. The separate `KeyboardioHID/src/MultiReport/RawHID.cpp` stream buffers incoming text and flushes outgoing text over BLE. In the pinned Kaleidoscope tree, `src/kaleidoscope/device/dygma/keyboardManager/KeyboardManager.h` selects that stream when BLE is initialised and otherwise returns `Serial`. `src/kaleidoscope/plugin/FocusSerial.cpp` reads that selected stream. BLE behaviour remains untested.
+
+## Rust USB delivery
+
+The [keyboard](../crates/defy-core/src/keyboard.rs) emits three byte payloads automatically. The [gesture state](../crates/defy-core/src/keyboard/lens.rs) observes press and release edges before resolving overdue timers. A timer can request a scan when the matrix has not changed. Both physical halves retain their stock key packets. The Neuron resolves the active mapping, consumes the Lens codes and handles combos, Superkeys and macro actions.
+
+The [Focus path](../crates/defy-core/src/focus.rs) applies each accepted layer operation in order. A move always reports, including a repeated move or a default layer write. An inactive removal and a repeated activation stay silent. A state write reports zero for both the move to zero and the temporarily empty stack, then each selected layer in ascending order. The final top drives [wired layer lighting](lighting-stock.md#asynchronous-wired-delivery). A change of effect alone sends no Lens event.
+
+The [USB queue](../firmware/neuron-wireless/src/lens.rs) has 16 entries separate from the ordinary HID reports. The writer prioritises ordinary reports when choosing the next transfer. It never interrupts a blocked transfer just to prioritise another report. A successful write records the last layer and outstanding holds. USB acceptance cannot establish whether Bazecor processed the event.
+
+The following are Rust recovery choices.
+
+* On overflow, keep the latest event per type in relative order, retaining a separate type 1 release so a newer tap cannot displace it. Intermediate taps and layer changes can be lost under sustained pressure.
+* Report the initial layer after the four ordinary release reports. Across reset or suspend discard pending gestures, close previously sent holds on return and resend a layer if its last write was missed. An interrupted Focus reply restores only the final layer. A held Lens key that triggers permitted remote wake can be observed on the resumed scan.
+* Balance Superkey taps and release macro holds on end or cancellation. Repeated macro presses of the same held Lens code coalesce. These policies need physical comparison.
+
+The [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs) check exact 64 byte packets, strict timing, blocked writes, resume, half timeout and synthetic edges. The [socket tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check both wiring orders alongside lighting. Run `direnv exec . cargo test --locked -p neuron-wireless --test usb` and `direnv exec . cargo test --locked -p defy-core lens`. No live Lens session was opened. [Bazecor version gating](lighting-bazecor.md#layer-lens-over-raw-hid) still applies. Bluetooth delivery remains open.

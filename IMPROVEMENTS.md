@@ -42,3 +42,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## RF send failures
 
 - [ ] Extend the [two confirmed rejection cases](docs/connection.md#confirmed-gateway-rejections) to disconnect and concurrency before enabling retries. The [stock queue](docs/connection.md#rf-transmission-and-routing) removes a packet even when the gateway returns an error. Test whether an error guarantees that nothing was accepted before retrying any command that could run twice.
+
+## RF handshake releases
+
+- [ ] Verify the [missing disconnect callback](docs/connection.md#missing-release-during-a-new-handshake) on actual halves after hardware approval. Preserve the other hand and any alternative path while releasing stale keys on a confirmed detach.

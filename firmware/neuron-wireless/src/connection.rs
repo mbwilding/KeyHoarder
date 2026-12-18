@@ -6,6 +6,8 @@ pub mod channel;
 pub mod hands;
 #[path = "connection/link.rs"]
 pub mod link;
+#[cfg(not(target_os = "none"))]
+pub mod rf;
 
 const CHECK_MS: u32 = 250;
 const USB_TIMEOUT_MS: u32 = 500;

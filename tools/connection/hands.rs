@@ -29,7 +29,7 @@ fn check(hands: &Hands, changed: [bool; 2]) {
     }
 }
 
-fn event(hands: &mut Hands, device: u8, command: u8, ble: bool) {
+pub(super) fn event(hands: &mut Hands, device: u8, command: u8, ble: bool) {
     let packet = Packet {
         device,
         command,
@@ -75,16 +75,7 @@ pub fn exercise() {
         put(IO + 4, ble as u8);
         for mask in 0..64u8 {
             for device in 0..=255 {
-                for i in 0..6 {
-                    put(CONNECTIONS + i, 0);
-                }
-                for (i, hand) in HAND.into_iter().enumerate() {
-                    put(hand, 1 - i as u8);
-                    for j in 0..=8 {
-                        put(hand + ROWS + j, 0);
-                    }
-                }
-                let mut hands = Hands::default();
+                let mut hands = reset();
                 for (i, id) in DEVICES.into_iter().enumerate() {
                     if mask & (1 << i) != 0 {
                         event(&mut hands, id, 2, ble);
@@ -105,4 +96,17 @@ pub fn exercise() {
         fail(b"hand count\0")
     }
     print(b"hands passed 32768 connection, key and release sequences\n\0")
+}
+
+pub(super) fn reset() -> Hands {
+    for i in 0..6 {
+        put(CONNECTIONS + i, 0);
+    }
+    for (i, hand) in HAND.into_iter().enumerate() {
+        put(hand, 1 - i as u8);
+        for j in 0..=8 {
+            put(hand + ROWS + j, 0);
+        }
+    }
+    Hands::default()
 }

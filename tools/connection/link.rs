@@ -159,5 +159,57 @@ pub fn exercise() {
             }
         }
     }
+    restart_loss();
     print(b"link passed 131072 paired handshake and transport turns\n\0")
+}
+
+fn restart_loss() {
+    use super::hands;
+    use defy_protocol::Side;
+    redirect(0x492a4, super::ignore as *const ());
+    unsafe { core::arch::asm!("dsb", "isb") };
+    let init: extern "C" fn(usize, u32) = unsafe { core::mem::transmute(0x4bf55usize) };
+    let enable_rf: extern "C" fn(usize, usize) = unsafe { core::mem::transmute(0x4bfb5usize) };
+    for (id, side) in [(1, Side::Left), (2, Side::Right)] {
+        for cut in 7..=10 {
+            init(SIDE, id);
+            enable_rf(SIDE, RF);
+            let mut link = Link::default();
+            link.enable(Backend::Rf);
+            let mut state = hands::reset();
+            for turn in 0..=12 {
+                let command = match turn {
+                    5 | 9 => Some(2),
+                    6 => Some(10),
+                    7 => Some(1),
+                    _ => None,
+                };
+                compare(
+                    &mut link,
+                    turn,
+                    Signals {
+                        rf: turn < cut,
+                        can_send: true,
+                        command,
+                        ..Signals::default()
+                    },
+                );
+                let callback = get(CALLBACK);
+                if callback != 255 {
+                    hands::event(&mut state, id as u8 + 2, callback, false);
+                }
+                if turn == 6 && state.rows(side) == [0; 5] {
+                    fail(b"missing held keys\0")
+                }
+            }
+            let stale = matches!(cut, 8 | 9);
+            if link.state != State::Detached
+                || (state.rows(side) != [0; 5]) != stale
+                || state.preferred(side).is_some() != stale
+            {
+                fail(b"RF restart release\0")
+            }
+        }
+    }
+    print(b"link found 4 stale holds in 8 RF restart cuts\n\0")
 }

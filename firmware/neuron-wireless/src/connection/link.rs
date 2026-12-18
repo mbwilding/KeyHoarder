@@ -1,7 +1,7 @@
 //! One stock ComSide turn followed by its ComN2Side transport decision.
-const IS_ALIVE: u8 = 1;
-const CONNECTED: u8 = 2;
-const DISCONNECTED: u8 = 3;
+pub(super) const IS_ALIVE: u8 = 1;
+pub(super) const CONNECTED: u8 = 2;
+pub(super) const DISCONNECTED: u8 = 3;
 const PROBE_US: u64 = 100_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

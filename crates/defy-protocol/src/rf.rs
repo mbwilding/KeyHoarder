@@ -145,7 +145,7 @@ impl Transmitter {
 
 const BROADCAST: u8 = 0;
 const NEURON: u8 = 6;
-fn side_device(side: super::Side) -> u8 {
+pub fn side_device(side: super::Side) -> u8 {
     match side {
         super::Side::Left => 3,
         super::Side::Right => 4,

@@ -1,5 +1,6 @@
 mod lighting;
 mod persistence;
+mod rf;
 mod sockets;
 mod support;
 mod typing;

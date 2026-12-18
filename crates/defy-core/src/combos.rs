@@ -7,6 +7,7 @@ type State = (Rows, Option<u16>);
 struct Flight {
     previous: Rows,
     owned: Rows,
+    owned_release: bool,
     members: Rows,
     candidates: u32,
     exact: Option<u16>,
@@ -148,6 +149,10 @@ impl Combos {
         self.flight = Flight::default();
     }
 
+    pub(crate) fn owned_release(&self) -> bool {
+        self.flight.owned_release
+    }
+
     pub fn pending(&self) -> bool {
         self.flight.candidates != 0
     }
@@ -189,12 +194,15 @@ impl Combos {
         mut lookup: impl FnMut(usize) -> u16,
     ) -> State {
         let f = &mut self.flight;
+        f.owned_release = f
+            .owned
+            .iter()
+            .zip(rows)
+            .any(|(&owned, down)| owned & !down != 0);
         f.deferred = None;
         f.released = None;
         let released = (0..ROWS).any(|i| f.members[i] & !rows[i] != 0);
-        if f.candidates != 0
-            && (released || f.layer != layer || now.wrapping_sub(f.since) >= self.window.into())
-        {
+        if f.candidates != 0 && (released || f.layer != layer) {
             if f.layer != layer {
                 f.exact = None;
             }
@@ -211,32 +219,34 @@ impl Combos {
         for (owned, &down) in f.owned.iter_mut().zip(&rows) {
             *owned &= down;
         }
-        if self.count == 0 || f.previous == rows {
-            f.previous = rows;
-            return f.snapshot(rows);
-        }
         if ended && held != rows {
             f.released = Some(f.snapshot(held).0);
         }
         let previous = core::mem::replace(&mut f.previous, rows);
-        for (row, &bits) in rows.iter().enumerate() {
-            let mut presses = bits & !previous[row];
-            while presses != 0 {
-                let column = presses.trailing_zeros() as usize;
-                presses &= presses - 1;
-                let position = row * 16 + column;
-                self.press(position, lookup(position), layer, now, held);
-                held[row] |= 1 << column;
+        if self.count != 0 && previous != rows {
+            for (row, &bits) in rows.iter().enumerate() {
+                let mut presses = bits & !previous[row];
+                while presses != 0 {
+                    let column = presses.trailing_zeros() as usize;
+                    presses &= presses - 1;
+                    let position = row * 16 + column;
+                    self.press(position, lookup(position), layer, now, held);
+                    held[row] |= 1 << column;
+                }
             }
         }
-        self.flight.snapshot(rows)
+        let f = &mut self.flight;
+        if f.candidates != 0 && now.wrapping_sub(f.since) > self.window.into() {
+            f.resolve();
+        }
+        f.snapshot(rows)
     }
 
     fn press(&mut self, position: usize, code: u16, layer: u8, now: u32, held: Rows) {
         let f = &mut self.flight;
-        let idle = f
-            .last_press
-            .is_none_or(|last| now.wrapping_sub(last) >= self.idle.into());
+        let idle = self.idle == 0
+            || f.last_press
+                .is_none_or(|last| now.wrapping_sub(last) > self.idle.into());
         if counts_as_typing(code) {
             f.last_press = Some(now);
         }
@@ -359,7 +369,8 @@ mod tests {
         c.reset();
         assert_eq!(c.update(rows(&[4, 5]), 0, u32::MAX - 5), (NONE, None));
         assert_eq!(c.update(rows(&[4, 5]), 0, 3), (NONE, None));
-        assert_eq!(c.update(rows(&[4, 5]), 0, 4), (NONE, Some(9)));
+        assert_eq!(c.update(rows(&[4, 5]), 0, 4), (NONE, None));
+        assert_eq!(c.update(rows(&[4, 5]), 0, 5), (NONE, Some(9)));
         assert!(!c.pending());
     }
 
@@ -395,9 +406,17 @@ mod tests {
         c.update(rows(&[0]), 0, 1);
         assert_eq!(c.update(rows(&[0, 2]), 0, 2), (rows(&[0]), None));
         assert_eq!(c.take_deferred(), Some((rows(&[0]), None)));
-        assert_eq!(c.update(rows(&[0, 2]), 0, 12), (rows(&[0, 2]), None));
-        assert_eq!(c.update(rows(&[0, 2, 3]), 0, 13), (rows(&[0, 2]), None));
-        assert_eq!(c.update(rows(&[0, 2, 3]), 0, 23), (rows(&[0, 2, 3]), None));
+        assert_eq!(c.update(rows(&[0, 2]), 0, 12), (rows(&[0]), None));
+        assert_eq!(c.update(rows(&[0, 2]), 0, 13), (rows(&[0, 2]), None));
+        assert_eq!(c.update(rows(&[0, 2, 3]), 0, 14), (rows(&[0, 2]), None));
+        assert_eq!(c.update(rows(&[0, 2, 3]), 0, 25), (rows(&[0, 2, 3]), None));
+    }
+
+    #[test]
+    fn last_member_in_the_expiry_scan_precedes_window_resolution() {
+        let mut c = configured(&[combo(&[0, 1], 4)], 0);
+        assert_eq!(c.update(rows(&[0]), 0, 10), (NONE, None));
+        assert_eq!(c.update(rows(&[0, 1]), 0, 21), (NONE, Some(4)));
     }
 
     #[test]
@@ -410,7 +429,9 @@ mod tests {
             if code == 4 {
                 assert_eq!(got, (matrix, None));
                 c.update(NONE, 0, 2);
-                assert_eq!(c.update(rows(&[2, 3]), 0, 101), (NONE, Some(4)));
+                assert_eq!(c.update(rows(&[2, 3]), 0, 101), (rows(&[2, 3]), None));
+                c.update(NONE, 0, 102);
+                assert_eq!(c.update(rows(&[2, 3]), 0, 202), (NONE, Some(4)));
             } else {
                 assert_eq!(got, (rows(&[0]), Some(4)));
             }

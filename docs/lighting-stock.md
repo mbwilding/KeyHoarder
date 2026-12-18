@@ -158,7 +158,7 @@ The [timer state](../crates/defy-core/src/keyboard/idle.rs) follows Kaleidoscope
 
 Both lighting limits accept zero to disable automatic blanking. Writes preserve elapsed time. `Runtime.h:121..125` uses wrapping subtraction and a strict greater than comparison. At 1,000 ms a one second timer is still active. At 1,001 ms it expires. The existing millisecond housekeeping task runs these checks without waiting on SPI or USB. In the USB build the two GPIO inputs select the branch independently of which halves have completed a handshake.
 
-* The stock scanner dispatches holds and releases as well as presses in `device/dygma/keyboardManager/KeyboardManager.cpp:533..578`. Ordinary input restarts both timers and wakes automatic blanking while retaining the first report. It leaves a manual toggle off. The Rust bridge remembers held positions between scans. Earlier plugins can consume events, so injected macros, combos and delayed key roles still need comparison.
+* The stock scanner dispatches holds and releases as well as presses in `device/dygma/keyboardManager/KeyboardManager.cpp:533..578`. Ordinary input restarts both timers and wakes automatic blanking while retaining the first report. It leaves a manual toggle off. The Rust bridge remembers held positions between scans.
 * `src/mainDefy.cpp:367..376` registers LED control before the idle plugins. `plugin/LEDControlDefy.cpp:29..32,205..249` consumes LED controls and resets timers on press. A next or previous effect alone does not wake automatic blanking. The pending effect uses the modifier state when lighting returns.
 * The sleep clock restarts on activity, wireless blanking and leaving the fully wired state. The delay also applies to manual disable. A fresh registration followed by CONNECTED resets timers and enables the lights. An in-place handshake or duplicate CONNECTED enables them without resetting elapsed time. See Communications `bd2d9b0:src/device/neuron/defyN2/CommunicationsN2.cpp:112..136,170..177` and `common/Communications_side.cpp:197..220,244..253` under the Neuron directory. Rust tracks fresh registrations per port. Stock shares one flag across callbacks.
 * `CommunicationsN2.cpp:626..644` broadcasts an empty SLEEP (4) to connected sides. `src/device/keyScanner/CommunicationsKS.cpp:56..64,171..178` turns off LEDs and RF and calls battery management. WAKE_UP (5) is deprecated. Rust queues one request per connected SPI peer, after lighting, without adding sleep to the normal startup or retry sequence. Input cancels unsent requests. An armed slot remains immutable. The tests inject a subsequent key to check the Neuron path. They cannot prove how a sleeping half wakes or whether its first physical key reaches the Neuron.
@@ -166,6 +166,23 @@ Both lighting limits accept zero to disable automatic blanking. Writes preserve 
 **USB suspend is separate.** The timer runs while the USB session is online. The [host wake path](spis.md#wired-lifecycle-and-wake) retains its permission checks. Embassy enables lighting on resume. The stock application declares that intent at `src/mainDefy.cpp:275..296`, but the pinned `plugin/HostPowerManagement.cpp:40..88` has AVR and SAMD branches only. Stock nRF callback execution is unconfirmed. The half also has an independent disconnected host timer in `CommunicationsKS.cpp:119..156,331..379` controlled by host status byte 2. No RF transport, BLE transport or physical power transition was tested.
 
 Run `cargo test --locked -p defy-core --lib keyboard::idle` and `cargo test --locked -p neuron-wireless --test usb lighting_wired`. The [socket replay](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) exercises both assignments with advancing time, repeated SPI polls, Focus settings, command 20, one empty command 4 per peer, cancellation and fresh versus repeated handshakes.
+
+## Idle activity during key processing
+
+In Defy 2.6.0, `src/mainDefy.cpp:354..376` places Combos, OverlayKey, CapsWord, AutoShift, KeyRoleManager and LEDControl before IdleLEDsDefy. DynamicMacros comes later. At Kaleidoscope `9b1fc45`, `plugin/IdleLEDsDefy.cpp:129..139` resets both clocks for every event that reaches it. A physical position can be down without sending an event to this hook.
+
+| Input | When activity reaches idle | Stock evidence under `plugin/` |
+| --- | --- | --- |
+| Combo | Buffered members stay silent. A match counts while held. The first release ends the action. A remaining member stays silent until its release. An unmatched buffer counts when replayed. | `CombosDygma.cpp:318..345,397..438,476..549,602..760` |
+| Qukey, Superkey or AutoShift | A pending decision stays silent. A resolved tap wakes once. Ordinary resolved holds keep the lights on through release. | `Qukeys.cpp:40..153,304..325`, `SuperkeysHandler.cpp:221..319,369..401`, `Superkeys/Actions/ActionsDriver.cpp:103..130`, `AutoshiftDygma.cpp:54..90,164..226` |
+| Macro | A physical trigger counts. A Focus trigger alone does not. Injected key presses and releases count even with explicit HID reporting. A sequence also injects its zero terminator. Waits, report instructions and an unchanged virtual key do not refresh the clock. | `DynamicMacros.cpp:33..65,163..282,320..325` |
+| Consumed commands | Overlay and CapsWord triggers bypass ordinary activity. LED actions reset on press and retain their own enable rules. An ordinary unbound position can still count. | `OverlayKeyDygma.cpp:91..116,152..153`, `CapsWordDygma.cpp:73..103`, `LEDControlDefy.cpp:205..230` |
+
+The combo idle gate and match window use strict elapsed time checks. Zero disables the idle gate. Stock scans incoming keys before expiring the window in the reporting hook, so a final member arriving in that scan can still complete a match. See `CombosDygma.cpp:249..253,751` and `Runtime.cpp:39..51`.
+
+The [core tests](../crates/defy-core/src/keyboard/idle.rs) check activity separately from HID reports. The [USB test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) blanks both halves and checks the brightness and mode packets after a Qukey tap, combo match or buffered macro press in both socket assignments.
+
+**Timing limits.** Stock blocks during macro playback while the cycle timestamp stays fixed. Rust deliberately keeps USB, SPI and idle checks running. A long wait can blank the lights before the next injected event wakes them. Stock Superkey tap timing uses the last held scan while Rust measures from release. Nested plugin interactions and physical wake latency remain unverified.
 
 ## Effect identity
 

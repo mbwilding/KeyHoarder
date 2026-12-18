@@ -48,7 +48,7 @@ impl Bindings {
         let phase = usize::from(odd_report);
         let turns = [
             if self.superkey { 6 + phase } else { 2 },
-            if self.combo { 18 + phase } else { 10 },
+            if self.combo { 20 + phase } else { 10 },
             24,
             26,
         ];

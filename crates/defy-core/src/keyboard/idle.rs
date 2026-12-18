@@ -1,4 +1,4 @@
-use super::Output;
+use super::{Output, ROWS};
 
 pub(crate) const WIRED_SECONDS: u16 = 600;
 pub(crate) const WIRELESS_SECONDS: u16 = 300;
@@ -19,6 +19,7 @@ pub(crate) struct Idle {
     wired: bool,
     sleeping: bool,
     lights: Lights,
+    positions: [u16; ROWS],
     held: bool,
 }
 
@@ -32,6 +33,7 @@ impl Default for Idle {
             wired: false,
             sleeping: false,
             lights: Lights::On,
+            positions: [0; ROWS],
             held: false,
         }
     }
@@ -80,14 +82,31 @@ impl Idle {
         }
     }
 
-    pub(super) fn scan(&mut self, now: u32, held: bool, emit: &mut impl FnMut(Output)) {
-        if self.held || held {
+    pub(super) fn press(&mut self, position: usize) {
+        self.positions[position / 16] |= 1 << (position % 16);
+    }
+
+    pub(super) fn scan(
+        &mut self,
+        now: u32,
+        rows: &[u16; ROWS],
+        combo: bool,
+        emit: &mut impl FnMut(Output),
+    ) {
+        let mut held = combo;
+        let mut activity = self.held;
+        for (active, down) in self.positions.iter_mut().zip(rows) {
+            activity |= *active != 0;
+            *active &= down;
+            held |= *active != 0;
+        }
+        if activity || combo {
             self.input(now, emit);
         }
         self.held = held;
     }
 
-    fn input(&mut self, now: u32, emit: &mut impl FnMut(Output)) {
+    pub(super) fn input(&mut self, now: u32, emit: &mut impl FnMut(Output)) {
         self.reset(now, emit);
         if self.lights == Lights::Idle {
             self.enable(emit);
@@ -233,5 +252,167 @@ mod tests {
         k.half_connected(65_595_100, |out| events.push(out));
         assert_eq!(events, [Sleep(false), LightingEnabled(true)]);
         assert!(tick(&mut k, 65_605_100, false).is_empty());
+    }
+
+    fn blanked(keys: &[u16]) -> Keyboard {
+        let mut k = Keyboard::default();
+        let mut custom = [0; 800];
+        custom[..keys.len()].copy_from_slice(keys);
+        k.configure_keymap(&custom, true);
+        k.idle.configure(1, 1, Some(1));
+        assert_eq!(tick(&mut k, 1001, true), [LightingEnabled(false)]);
+        k
+    }
+
+    fn cycle(k: &mut Keyboard, now: u32, bits: u16) -> Vec<Output> {
+        let mut events = tick(k, now, true);
+        events.extend(scan(k, bits));
+        events
+    }
+
+    fn play(k: &mut Keyboard, program: &[u8]) {
+        let mut bytes = [0; 2048];
+        bytes[..program.len()].copy_from_slice(program);
+        k.playback.replace(&bytes);
+        k.playback.start(0, k.now);
+    }
+
+    #[test]
+    fn explicit_macro_edges_wake_even_without_a_report() {
+        let mut k = blanked(&[]);
+        play(&mut k, &[9, 6, 4, 2, 3, 233, 7, 4, 11, 0]);
+        assert!(k.tick(1002));
+        assert_eq!(scan(&mut k, 0), [LightingEnabled(true)]);
+        assert!(cycle(&mut k, 1003, 0).is_empty());
+        assert!(cycle(&mut k, 2002, 0).is_empty());
+        assert_eq!(cycle(&mut k, 2003, 0), [LightingEnabled(false)]);
+        assert!(k.tick(2004));
+        assert_eq!(scan(&mut k, 0), [LightingEnabled(true)]);
+        assert!(cycle(&mut k, 3004, 0).is_empty());
+        assert_eq!(cycle(&mut k, 3005, 0), [LightingEnabled(false)]);
+    }
+
+    #[test]
+    fn physical_trigger_counts_but_macro_holds_and_waits_do_not_refresh_idle() {
+        let mut k = blanked(&[53852]);
+        let mut bytes = [0; 2048];
+        bytes[..8].copy_from_slice(&[6, 4, 2, 7, 208, 7, 4, 0]);
+        k.playback.replace(&bytes);
+        assert_eq!(scan(&mut k, 1), [LightingEnabled(true)]);
+        assert!(matches!(
+            cycle(&mut k, 1002, 1).as_slice(),
+            [Output::Keyboard(_)]
+        ));
+        assert!(cycle(&mut k, 1003, 0).is_empty());
+        assert_eq!(cycle(&mut k, 2004, 0), [LightingEnabled(false)]);
+        assert!(matches!(
+            cycle(&mut k, 3003, 0).as_slice(),
+            [LightingEnabled(true), Output::Keyboard(_)]
+        ));
+    }
+
+    #[test]
+    fn macro_sentinels_and_consumed_controls_follow_their_own_hooks() {
+        let mut k = blanked(&[]);
+        play(&mut k, &[11, 2, 0, 5, 13, 0, 0]);
+        assert!(cycle(&mut k, 1002, 0).is_empty());
+        assert!(cycle(&mut k, 1003, 0).is_empty());
+        assert_eq!(cycle(&mut k, 1008, 0), [LightingEnabled(true)]);
+        let mut k = blanked(&[]);
+        play(&mut k, &[5, 0xd3, 0x61, 5, 0x43, 0, 5, 0x43, 2, 0]);
+        assert!(matches!(
+            cycle(&mut k, 1002, 0).as_slice(),
+            [Output::Lens(_)]
+        ));
+        assert!(matches!(
+            cycle(&mut k, 1003, 0).as_slice(),
+            [Output::Lens(_)]
+        ));
+        assert!(cycle(&mut k, 1004, 0).is_empty());
+        assert!(cycle(&mut k, 1005, 0).is_empty());
+        assert_eq!(
+            cycle(&mut k, 1006, 0),
+            [
+                LightingEnabled(true),
+                Output::Effect(crate::lighting::Direction::Next)
+            ]
+        );
+    }
+
+    #[test]
+    fn delayed_keys_wake_at_the_decision_and_keep_resolved_holds_active() {
+        for (code, limit) in [(0xc015, 250), (0xd367, 175), (53980, 236)] {
+            let mut k = blanked(&[code]);
+            let mut bindings = [u16::MAX; 774];
+            bindings[..6].copy_from_slice(&[4, 5, 6, 7, 8, 1]);
+            k.roles.set_map(&bindings);
+            assert!(scan(&mut k, 1).is_empty());
+            assert!(cycle(&mut k, 1001 + limit, 1).is_empty());
+            let event = cycle(&mut k, 1002 + limit, 1);
+            assert_eq!(event.first(), Some(&LightingEnabled(true)), "{code}");
+            assert!(tick(&mut k, 4000, true).is_empty());
+            scan(&mut k, 0);
+            assert_eq!(tick(&mut k, 5001, true), [LightingEnabled(false)]);
+        }
+    }
+
+    #[test]
+    fn delayed_taps_and_consumed_triggers_are_distinct_from_an_unbound_key() {
+        for code in [0xc015, 0xd367] {
+            let mut k = blanked(&[code]);
+            assert!(scan(&mut k, 1).is_empty());
+            let events = cycle(&mut k, 1020, 0);
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|out| **out == LightingEnabled(true))
+                    .count(),
+                1
+            );
+        }
+        let mut k = blanked(&[53980]);
+        let mut bindings = [u16::MAX; 774];
+        bindings[..6].copy_from_slice(&[4, 5, 6, 7, 8, 1]);
+        k.roles.set_map(&bindings);
+        assert!(scan(&mut k, 1).is_empty());
+        assert!(cycle(&mut k, 1020, 0).is_empty());
+        assert!(cycle(&mut k, 1164, 0).is_empty());
+        assert!(matches!(
+            cycle(&mut k, 1165, 0).as_slice(),
+            [
+                LightingEnabled(true),
+                Output::Keyboard(_),
+                Output::Keyboard(_)
+            ]
+        ));
+        let mut k = blanked(&[0xd463, 54113, 0]);
+        assert!(scan(&mut k, 1).is_empty());
+        assert!(matches!(scan(&mut k, 2).as_slice(), [Output::Lens(_)]));
+        assert!(matches!(scan(&mut k, 0).as_slice(), [Output::Lens(_)]));
+        assert_eq!(scan(&mut k, 4), [LightingEnabled(true)]);
+    }
+
+    #[test]
+    fn combo_activity_tracks_the_action_and_the_final_member_release() {
+        let mut k = blanked(&[4, 5]);
+        let mut combos = [0; 289];
+        combos[..10].copy_from_slice(&[1, 0, 1, 255, 255, 255, 255, 0, 1, 6]);
+        k.combos.configure(&combos, 10, 0);
+        assert!(scan(&mut k, 1).is_empty());
+        assert!(cycle(&mut k, 1011, 1).is_empty());
+        assert!(matches!(
+            cycle(&mut k, 1012, 3).as_slice(),
+            [LightingEnabled(true), Output::Keyboard(_)]
+        ));
+        assert!(tick(&mut k, 3012, true).is_empty());
+        assert!(matches!(scan(&mut k, 2).as_slice(), [Output::Keyboard(_)]));
+        assert_eq!(cycle(&mut k, 4013, 2), [LightingEnabled(false)]);
+        assert_eq!(cycle(&mut k, 4014, 0), [LightingEnabled(true)]);
+        assert_eq!(cycle(&mut k, 5015, 1), [LightingEnabled(false)]);
+        assert!(cycle(&mut k, 5025, 1).is_empty());
+        assert!(matches!(
+            cycle(&mut k, 5026, 1).as_slice(),
+            [LightingEnabled(true), Output::Keyboard(_)]
+        ));
     }
 }

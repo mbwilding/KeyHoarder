@@ -130,6 +130,10 @@ impl Player {
     }
 
     pub fn poll(&mut self, map: &[u8], now: u32) -> Option<Event> {
+        self.poll_with_activity(map, now, &mut false)
+    }
+
+    fn poll_with_activity(&mut self, map: &[u8], now: u32, activity: &mut bool) -> Option<Event> {
         if !self.active() || (now.wrapping_sub(self.due) as i32) < 0 {
             return None;
         }
@@ -168,8 +172,11 @@ impl Player {
                         report: true,
                     });
                 }
-                // Stock waits once for the sentinel and once for the sequence instruction.
-                Some(Step::SequenceEnd) => delay *= 2,
+                Some(Step::SequenceEnd) => {
+                    // Stock injects the zero terminator before checking it.
+                    *activity = true;
+                    delay *= 2;
+                }
                 Some(Step::End) | None => {
                     self.cancel();
                     return Some(Event::End);
@@ -196,6 +203,8 @@ pub(crate) struct Playback {
     count: usize,
     shown: usize,
     overlay: u8,
+    pub(crate) activity: bool,
+    pub(crate) led_press: Option<u16>,
     release: bool,
 }
 
@@ -211,6 +220,8 @@ impl Playback {
     }
     pub fn cancel(&mut self) {
         self.player.cancel();
+        self.activity = false;
+        self.led_press = None;
         self.release |= self.shown != 0 || self.overlay != 0;
         self.overlay = 0;
         self.count = 0;
@@ -230,8 +241,11 @@ impl Playback {
         if !self.player.active() {
             return false;
         }
-        match self.player.poll(&self.map.as_ref().unwrap().0, now) {
-            None => return false,
+        match self
+            .player
+            .poll_with_activity(&self.map.as_ref().unwrap().0, now, &mut self.activity)
+        {
+            None => return self.activity,
             Some(Event::End) => {
                 self.count = 0;
                 self.overlay = 0;
@@ -249,11 +263,18 @@ impl Playback {
                 }
                 return true;
             }
+            Some(Event::Key { code, pressed, .. }) if crate::keyboard::led_control(code) => {
+                if pressed {
+                    self.led_press = Some(code);
+                }
+                return pressed || self.activity;
+            }
             Some(Event::Key {
                 code,
                 pressed,
                 report,
             }) => {
+                self.activity = true;
                 if pressed {
                     if self.count == self.keys.len() {
                         self.cancel();
@@ -266,7 +287,7 @@ impl Playback {
                     self.keys[i] = self.keys[self.count];
                 }
                 if !report {
-                    return false;
+                    return true;
                 }
             }
             Some(Event::Report) => {}

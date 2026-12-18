@@ -1024,3 +1024,73 @@ fn fresh_registration_resets_idle_but_repeating_the_handshake_does_not() {
         });
     }
 }
+
+#[test]
+fn resolved_input_wakes_both_halves_independently_of_hid_reporting() {
+    enum Input {
+        Qukey,
+        Combo,
+        Macro,
+    }
+    for input in [Input::Qukey, Input::Combo, Input::Macro] {
+        with_halves(|io, bridge, halves, ms, poll| {
+            startup_both(halves, poll);
+            request(io, poll, "idleleds.time_limit 1\n");
+            match input {
+                Input::Qukey => crate::lighting::map_keys(io, poll, &[0xc015]),
+                Input::Combo => {
+                    crate::lighting::map_keys(io, poll, &[4, 5]);
+                    let combo = format!("1 0 1 255 255 255 255 0 1 6 {}", "0 ".repeat(279));
+                    request(io, poll, &format!("combos.map {combo}\n"));
+                }
+                Input::Macro => {
+                    request(io, poll, "macros.map 9 6 4 11 7 4 11 0\n");
+                }
+            }
+            for time in [500, 1001] {
+                ms.set(time);
+                bridge.tick(time, [true; 2]);
+                for hand in [LEFT, RIGHT] {
+                    let mut peer = master(halves, hand, poll);
+                    peer.clock(&POLL);
+                    if time == 1001 {
+                        assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
+                    }
+                }
+            }
+            match input {
+                Input::Macro => {
+                    request(io, poll, "macros.trigger 0\n");
+                }
+                _ => master(halves, LEFT, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]),
+            }
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                peer.clock(&POLL);
+                assert_eq!(peer.clock(&POLL), [2, 0x82]);
+            }
+            assert_eq!(io.recv(0x83), None);
+            ms.set(1002);
+            bridge.tick(1002, [true; 2]);
+            match input {
+                Input::Qukey => master(halves, LEFT, poll).send(HAS_KEYS, UP),
+                Input::Combo => master(halves, LEFT, poll).send(HAS_KEYS, &[3, 0, 0, 0, 0]),
+                Input::Macro => assert_eq!(io.recv(0x83), None),
+            }
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                peer.clock(&POLL);
+                assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
+                mode(&mut peer, 0);
+            }
+            if matches!(input, Input::Macro) {
+                assert_eq!(io.recv(0x83), None);
+                ms.set(1003);
+                bridge.tick(1003, [true; 2]);
+                poll();
+            }
+            let usage = if matches!(input, Input::Combo) { 6 } else { 4 };
+            assert_eq!(&io.recv(0x83).unwrap()[..3], &[1, 0, 1 << usage]);
+        });
+    }
+}

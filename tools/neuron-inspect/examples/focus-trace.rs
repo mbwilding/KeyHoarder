@@ -313,9 +313,9 @@ fn main() -> io::Result<()> {
                 if n >= 91
                     && tick
                     && turn < 28 * BINDING_CYCLES
-                    && matches!(turn % 28, 6 | 7 | 18 | 19)
+                    && matches!(turn % 28, 6 | 7 | 20 | 21)
                 {
-                    let slot = &mut actions[(n - 91) / 8][usize::from(turn % 28 >= 18)];
+                    let slot = &mut actions[(n - 91) / 8][usize::from(turn % 28 >= 20)];
                     slot.0 += 1;
                     slot.1 = slot.1.max(first_arm);
                     slot.2 = slot.2.max(second);

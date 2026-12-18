@@ -43,8 +43,12 @@ pub struct Keyboard {
 
 const LAYERS: usize = 12;
 
-fn led_control(code: u16) -> bool {
+pub(crate) fn led_control(code: u16) -> bool {
     code >> 8 == Action::NextEffect.code() >> 8
+}
+
+fn reaches_idle(code: u16) -> bool {
+    !led_control(code) && !matches!(code, 54112..=54114)
 }
 
 struct Keymap {
@@ -234,6 +238,7 @@ impl Keyboard {
             && let Some((position, code)) = self.shift.tick(now)
         {
             self.held[position / 16][position % 16] = code;
+            self.idle.press(position);
             changed = true;
         }
         changed || self.combos.pending() || self.roles.pending() || self.lens.due(now)
@@ -301,9 +306,18 @@ impl Keyboard {
         mut service: impl FnMut(),
         mut emit: impl FnMut(Output),
     ) {
+        if core::mem::take(&mut self.playback.activity) {
+            self.idle.input(self.now, &mut emit);
+        }
+        if let Some(code) = self.playback.led_press.take() {
+            self.action(code, &mut emit);
+        }
         let (effective, combo) = self
             .combos
             .update_mapped(rows, self.map.top(), self.now, |pos| self.map.lookup(pos));
+        if self.combos.owned_release() {
+            self.idle.input(self.now, &mut emit);
+        }
         while let Some((prior, action)) = self.combos.take_deferred() {
             self.process(prior, action, &mut service, &mut emit);
         }
@@ -314,6 +328,9 @@ impl Keyboard {
     }
 
     fn tap(&mut self, code: u16, emit: &mut impl FnMut(Output)) {
+        if reaches_idle(code) {
+            self.idle.input(self.now, emit);
+        }
         if self.action(code, emit) {
             self.map.release_shift(code, emit);
         } else if matches!(code, 54112..=54114) {
@@ -373,6 +390,9 @@ impl Keyboard {
         let row = position / 16;
         let column = position % 16;
         self.held[row][column] = code;
+        if code != 0 && reaches_idle(code) {
+            self.idle.press(position);
+        }
         self.mouse_positions[row] &= !(1 << column);
         if code >> 8 == 0x50 {
             self.mouse_positions[row] |= 1 << column;
@@ -434,7 +454,6 @@ impl Keyboard {
         let mut consumer = [0; 4];
         let mut media = consumer.iter_mut();
         let mut processed = 0;
-        let mut held = false;
         self.roles.tick(self.now);
         self.role_events(&mut emit);
         for (row, &now) in rows.iter().enumerate() {
@@ -483,10 +502,12 @@ impl Keyboard {
                         }
                         self.roles.press(action, position, self.now)
                     };
+                    if mapped == 0 && !self.roles.pending() {
+                        self.idle.press(position);
+                    }
                     self.hold(position, code, &mut emit);
                     rebuild |= self.role_events(&mut emit);
                 }
-                held |= !led_control(self.held[row][column]);
                 add_usage(self.held[row][column], &mut keys, &mut media);
                 processed += 1;
                 if processed == 8 {
@@ -527,7 +548,8 @@ impl Keyboard {
         }
         self.previous = rows;
 
-        self.idle.scan(self.now, held, &mut emit);
+        self.idle
+            .scan(self.now, &rows, combo.is_some_and(reaches_idle), &mut emit);
         if self.idle.enabled()
             && let Some(direction) = self.pending_effect.take()
         {

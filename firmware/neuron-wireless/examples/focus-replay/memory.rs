@@ -78,7 +78,16 @@ fn journal_startup() {
     let journal = Journal::factory_in(slot);
     let (focus, mut controller) = runtime.open(journal).unwrap();
     if option_env!("DEFY_SETTINGS_USB").is_some() {
-        return super::settings::journal::wired(focus, controller);
+        use super::settings::journal::{Arrival, wired};
+        wired(focus, controller, Arrival::Combined);
+        if option_env!("DEFY_SETTINGS_SPLIT").is_some() {
+            for arrival in [Arrival::Usb, Arrival::Storage] {
+                *runtime = Runtime::default();
+                let (focus, controller) = runtime.open(Journal::factory_in(slot)).unwrap();
+                wired(focus, controller, arrival);
+            }
+        }
+        return;
     }
     for &byte in b"led.brightness 42\n" {
         let _ = focus.push_stream(byte);

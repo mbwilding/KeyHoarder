@@ -10,7 +10,7 @@ use defy_core::focus::image::{
 pub(crate) struct Storage<'a, const MARKERS: bool> {
     pub(crate) controller: RefCell<Controller<'a>>,
     pub(crate) clock: Cell<u32>,
-    pub(crate) polled: Cell<bool>,
+    polled: Cell<bool>,
     pub(crate) idle: Cell<bool>,
     pub(crate) tickets: Cell<u64>,
     pub(crate) boundary: Cell<u64>,
@@ -31,16 +31,29 @@ impl<'a, const MARKERS: bool> Storage<'a, MARKERS> {
             cut,
         }
     }
+    pub(crate) fn begin_turn(&self, split: bool) -> bool {
+        let deferred = split && self.pending.get().is_some();
+        self.polled.set(deferred);
+        deferred
+    }
+
     pub(crate) fn interrupted(&self) -> bool {
         self.cut != 0 && self.boundary.get() == self.cut
     }
 
     fn transaction(&self, save: &mut Controller<'_>, input: &mut Input<'_>, now: u32) -> Progress {
-        use defy_core::focus::image::journal::Operation;
-        let Some((ticket, first)) = self.pending.get() else {
+        if self.pending.get().is_none() {
             return save.poll_transaction(input, now);
-        };
+        }
         save.observe(input, now);
+        self.advance(save);
+        Progress::More
+    }
+
+    pub(crate) fn advance(&self, save: &mut Controller<'_>) {
+        use defy_core::focus::image::journal::Operation;
+        let (ticket, first) = self.pending.get().unwrap();
+        let now = self.clock.get();
         let mut request = save.pending(ticket).unwrap();
         if first == request.units() {
             assert!(save.complete(now, ticket, Completion::Success));
@@ -56,7 +69,6 @@ impl<'a, const MARKERS: bool> Storage<'a, MARKERS> {
             self.pending.set(Some((ticket, end)));
             self.boundary.set(self.boundary.get() + 1);
         }
-        Progress::More
     }
 
     pub(crate) fn service(&self, input: &mut Input<'_>, cx: &mut Context<'_>) {

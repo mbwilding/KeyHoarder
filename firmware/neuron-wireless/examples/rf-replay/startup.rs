@@ -123,7 +123,7 @@ fn boot(
             editing = true;
         }
         storage.clock.set(t * 1001);
-        storage.polled.set(false);
+        storage.begin_turn(false);
         for side in SIDES {
             assert_eq!(input(&mut pair, side, 40, &[75]), Receive::Accepted(7));
         }

@@ -129,16 +129,35 @@ pub(super) fn analyse(trace: Vec<(Marker, usize)>, usb: bool, stall: bool) {
     assert_eq!(trace.next(), None);
 }
 
-pub(super) fn wired(trace: Vec<(Marker, usize)>) {
+pub(super) fn wired(trace: Vec<(Marker, usize)>, split: bool) {
     let mut trace = trace.into_iter();
-    for _ in 0..2 {
-        assert_eq!(trace.next().unwrap().0, Armed);
-    }
-    let case = read(&mut trace);
-    assert_eq!(case.turns.len(), 490);
-    case.report("", "wired journal");
-    for _ in 0..4 {
-        assert_eq!(trace.next().unwrap().0, Armed);
+    let mut run = |mode| {
+        for _ in 0..2 {
+            assert_eq!(trace.next().unwrap().0, Armed);
+        }
+        let case = read(&mut trace);
+        assert_eq!(case.turns.len(), 490);
+        case.report(mode, "wired journal");
+        for _ in 0..4 {
+            assert_eq!(trace.next().unwrap().0, Armed);
+        }
+        case
+    };
+    let combined = run("combined ");
+    if split {
+        let usb = run("split USB ");
+        let storage = run("split storage ");
+        for socket in 0..2 {
+            let result = compare(&combined.turns, &usb.turns, &storage.turns, socket);
+            println!(
+                "socket {} faster={} equal={} slower={} worst_increase={}",
+                socket + 1,
+                result.faster,
+                result.equal,
+                result.slower,
+                result.worst_increase
+            );
+        }
     }
     assert_eq!(trace.next().unwrap().0, Success);
     assert_eq!(trace.next(), None);

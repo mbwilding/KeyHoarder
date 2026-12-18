@@ -155,7 +155,7 @@ fn replay(
         #[cfg(feature = "settings-replay")]
         {
             storage.clock.set(storage.clock.get() + 1);
-            storage.polled.set(false);
+            storage.begin_turn(false);
         }
         assert!(transport.as_mut().poll(&mut cx).is_pending());
     };
@@ -328,7 +328,7 @@ fn recover(events: &Events, (focus, controller): (&mut Focus, Controller<'_>), n
             [Ok(Some(HAS_KEYS)); 2]
         );
         storage.clock.set(t as u32);
-        storage.polled.set(false);
+        storage.begin_turn(false);
         storage.service(&mut Input::Live(focus), &mut cx);
         if storage.idle.get() {
             break;

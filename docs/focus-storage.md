@@ -557,3 +557,14 @@ At `7bba47a` the [wired replay](#wired-journal-under-usb-traffic) used a single 
 | Original with macros first in replay settings | 7,022 | 60 | 6,435,441 |
 
 Grouping bytes moved the bottleneck at best and increased total work for larger groups. Retain the simple slice copy and measure changes to concurrent CDC formatting separately.
+
+## SPI service before pending journal work
+
+Run `SPLIT=1 TRACE=1 tools/rearm/journal.sh` with and without `N2=1`. The same ELF runs three schedules. The first polls USB and storage together. The other two defer only a pending mutation or callback until after a socket poll. They inject both arrivals immediately before USB or immediately before that deferred work. CDC still records edits during its turn. Preparation, verification and submission remain inside the USB poll. The analyser compares the slower split phase at each matched turn against the combined result. Each schedule sends the same 452 keyboard reports in the same order with and without the stall.
+
+| Build | Combined peak one / two | Split peak one / two | Combined instructions | Split instructions across 490 turns |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 5,428 / 6,183 | 4,229 / 4,984 | 6,310,583 | 6,356,705 to 6,356,706 |
+| N2 | 5,424 / 6,179 | 4,230 / 4,985 | 6,309,360 | 6,355,482 to 6,355,483 |
+
+On both sockets and builds, 142 turns improved, 347 tied and one increased by two instructions. The peak moved from turn 290 to turn 60. An earlier trial that always polled both sockets twice added roughly 155,000 instructions and slowed 348 turns. Polling again only for pending work added about 46,000 instructions. These RAM effects are explicitly stepped by the harness. An actual driver would also need completion wakeups, deadlines and ownership of the hardware.

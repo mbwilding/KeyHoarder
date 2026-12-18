@@ -99,8 +99,19 @@ fn transfer((focus, mut controller): (&mut Focus, image::journal::Controller<'_>
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Arrival {
+    Combined,
+    Usb,
+    Storage,
+}
+
 #[inline(never)]
-pub(crate) fn wired(focus: &mut Focus, controller: image::journal::Controller<'_>) {
+pub(crate) fn wired(
+    focus: &mut Focus,
+    controller: image::journal::Controller<'_>,
+    arrival: Arrival,
+) {
     use core::cell::Cell;
     let storage = crate::storage::Storage::<true>::new(controller, 0);
     let mut session = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
@@ -139,7 +150,6 @@ pub(crate) fn wired(focus: &mut Focus, controller: image::journal::Controller<'_
     let stall = option_env!("DEFY_SETTINGS_UNBLOCKED").is_none();
     let mut poll = || {
         let before = traffic.keyboard_reports.get();
-        storage.polled.set(false);
         assert!(
             transport
                 .as_mut()
@@ -153,15 +163,26 @@ pub(crate) fn wired(focus: &mut Focus, controller: image::journal::Controller<'_
         }
     };
     for _ in 0..6 {
+        storage.begin_turn(false);
         poll();
     }
     assert!(traffic.initial_layer.get());
     traffic.input.set(b"led.brightness 42\n");
     for _ in 0..4 {
+        storage.begin_turn(false);
         poll();
     }
     assert_eq!(traffic.output_len.get(), 5);
     traffic.input.set(b"macros.map\n");
+    let arrive = || {
+        inject();
+        interrupt::TWISPI1.pend();
+        interrupt::GPIOTE.pend();
+    };
+    let mut service = || {
+        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
+    };
     let mut turns = 0;
     begin();
     for turn in 0..1024 {
@@ -177,12 +198,19 @@ pub(crate) fn wired(focus: &mut Focus, controller: image::journal::Controller<'_
         clock.set(turn);
         bridge.tick(turn, [true; 2]);
         traffic.blocked.set(stall && (10..58).contains(&turn));
-        inject();
-        interrupt::TWISPI1.pend();
-        interrupt::GPIOTE.pend();
+        let deferred = storage.begin_turn(arrival != Arrival::Combined);
+        if !deferred || arrival != Arrival::Storage {
+            arrive();
+        }
         poll();
-        assert!(sockets.as_mut().poll(&mut cx).is_pending());
-        assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
+        if deferred {
+            service();
+            if arrival == Arrival::Storage {
+                arrive();
+            }
+            storage.advance(&mut storage.controller.borrow_mut());
+        }
+        service();
         turns += 1;
         if storage.idle.get() && storage.tickets.get() == 70 {
             break;
@@ -205,12 +233,13 @@ pub(crate) fn wired(focus: &mut Focus, controller: image::journal::Controller<'_
         bridge.tick(clock.get(), [true; 2]);
         ONE.store(true, Ordering::Relaxed);
         TWO.store(true, Ordering::Relaxed);
-        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        service();
     }
     let mut last = 0;
     for i in 1..=128 {
         bridge.tick(clock.get() + i, [true; 2]);
         let before = traffic.keyboard_reports.get();
+        storage.begin_turn(false);
         poll();
         if traffic.keyboard_reports.get() != before {
             last = i;

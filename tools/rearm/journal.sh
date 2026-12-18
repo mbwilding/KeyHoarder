@@ -17,6 +17,14 @@ build_guest() {
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors"
 }
 
+unset DEFY_SETTINGS_SPLIT
+trace_mode=--settings-wired
+runs=1
+if [[ ${SPLIT:-0} == 1 ]]; then
+    export DEFY_SETTINGS_SPLIT=1
+    trace_mode=--settings-split
+    runs=3
+fi
 export DEFY_SETTINGS_AUDIT=1
 for mode in open blocked; do
     unset DEFY_SETTINGS_UNBLOCKED
@@ -25,7 +33,12 @@ for mode in open blocked; do
     timeout 10s "${guest[@]}" 2>"$out/$mode.log"
     if grep -q '^failed' "$out/$mode.log"; then tail "$out/$mode.log" >&2; exit 1; fi
     grep '^keyboard ' "$out/$mode.log" >"$out/$mode.keys"
-    [[ $(wc -l <"$out/$mode.keys") == 452 ]]
+    [[ $(wc -l <"$out/$mode.keys") == $((runs * 452)) ]]
+    if [[ $runs == 3 ]]; then
+        head -n 452 "$out/$mode.keys" >"$out/$mode.reference"
+        cmp "$out/$mode.reference" <(sed -n '453,904p' "$out/$mode.keys")
+        cmp "$out/$mode.reference" <(tail -n 452 "$out/$mode.keys")
+    fi
     grep '^drain=.* held=false$' "$out/$mode.log"
 done
 cmp "$out/open.keys" "$out/blocked.keys"
@@ -36,7 +49,7 @@ if [[ ${TRACE:-0} == 1 || ${TRACE_STACK:-0} == 1 ]]; then
     cargo build --offline --locked --release -p neuron-inspect --example focus-trace
     guest+=(-accel tcg,one-insn-per-tb=on -D /dev/stdout)
     if [[ ${TRACE:-0} == 1 ]]; then
-        timeout 90s "${guest[@]}" -d exec,nochain | target/release/examples/focus-trace --settings-wired
+        timeout 90s "${guest[@]}" -d exec,nochain | target/release/examples/focus-trace "$trace_mode"
     fi
     if [[ ${TRACE_STACK:-0} == 1 ]]; then
         floor=$(nm "$elf" | sed -n 's/ .* _stack_end$//p')

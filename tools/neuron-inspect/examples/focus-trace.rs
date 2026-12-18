@@ -14,6 +14,8 @@ enum Marker {
     One,
     Two,
     Armed,
+    TurnDone,
+    LensSent,
     Packet,
     Finish,
     Success,
@@ -54,6 +56,8 @@ fn markers(
             _ if name.ends_with(b"focus_replay5begin") => Some(Begin),
             _ if name.ends_with(b"focus_replay6inject") => Some(Inject),
             _ if name.ends_with(b"focus_replay5armed") => Some(Armed),
+            _ if name.ends_with(b"9turn_done") => Some(TurnDone),
+            _ if name.ends_with(b"9lens_sent") => Some(LensSent),
             _ if name.ends_with(b"focus_replay6packet") => Some(Packet),
             _ if name.ends_with(b"focus_replay6finish") => Some(Finish),
             _ if name.ends_with(b"focus_replay7success") => Some(Success),
@@ -103,6 +107,33 @@ fn markers(
     Ok(result)
 }
 
+#[derive(Default)]
+struct LensTurns {
+    count: usize,
+    first: usize,
+    last: usize,
+    one: usize,
+    two: usize,
+    through_turn: usize,
+    peak_poll: usize,
+}
+
+impl LensTurns {
+    fn record(&mut self, poll: usize, one: usize, two: usize, done: usize) {
+        if self.count == 0 {
+            self.first = poll;
+        }
+        self.last = poll;
+        self.count += 1;
+        self.one = self.one.max(one);
+        self.two = self.two.max(two);
+        if done > self.through_turn {
+            self.through_turn = done;
+            self.peak_poll = poll;
+        }
+    }
+}
+
 fn main() -> io::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let profile = match args.as_slice() {
@@ -137,8 +168,11 @@ fn main() -> io::Result<()> {
     let mut turn = 0;
     let mut scans = [[(0, 0, 0, 0); 3]; 2];
     let mut actions = [[(0, 0, 0, 0); 2]; 4];
-    for n in 1usize..=146 {
-        let lighting = n >= 131;
+    for n in 1usize..=178 {
+        let lighting = (131..=146).contains(&n);
+        let lens = n >= 147;
+        let late = matches!(n, 67..=74 | 123..=130 | 139..=146 | 163..);
+        let mut delivery = [LensTurns::default(), LensTurns::default()];
         let mut phases = [(0, 0, 0); 3];
         if n > 34 && (n - 35) % 4 == 0 {
             turn = 0;
@@ -174,8 +208,7 @@ fn main() -> io::Result<()> {
             };
             expect(One);
             expect(Two);
-            let late = (67..=74).contains(&n) || (123..=130).contains(&n) || n >= 139;
-            let tick = !lighting && n > 34 && !late && turn % 2 == (n - 35) / 4 % 2;
+            let tick = (35..=130).contains(&n) && !late && turn % 2 == (n - 35) / 4 % 2;
             let mid = (75..=90).contains(&n) && tick && turn >= 2;
             assert_eq!(kind == ScanInject, mid, "request {n} poll {polls}");
             let in_scan = tick && turn >= 2 && ((59..=66).contains(&n) || (83..=90).contains(&n));
@@ -213,6 +246,11 @@ fn main() -> io::Result<()> {
                     slot.3 = slot.3.max(usb);
                 }
             }
+            if lens {
+                let done = expect(TurnDone);
+                let sent = trace.next_if(|v| v.0 == LensSent).is_some();
+                delivery[usize::from(sent)].record(polls, first_arm, second, done);
+            }
             turn += 1;
             one = one.max(first_arm);
             two = two.max(second);
@@ -228,8 +266,36 @@ fn main() -> io::Result<()> {
         }
         assert!(packets > 0);
         assert_eq!(trace.next().map(|v| v.0), Some(Finish));
+        if lens {
+            let arrival = if late { "late" } else { "early" };
+            let (endpoint, reports) = [
+                ("control", 0),
+                ("ready", 24),
+                ("paused", 24),
+                ("overflow", 9),
+            ][(n - 147) / 4 % 4];
+            assert_eq!(delivery[1].count, reports, "request {n} HID reports");
+            let table = ["colormap", "macros"][(n - 147) % 4 / 2];
+            let direction = if n % 2 == 1 { "write" } else { "read" };
+            println!(
+                "{n} lens.{arrival}.{endpoint}.{table} {direction} {polls} {first} {packets} {one} {two} {tail} {through_tick}"
+            );
+            for (phase, turns) in ["other", "sent"].into_iter().zip(delivery) {
+                eprintln!(
+                    "lens {n} {phase} pairs={} first={} last={} socket1={} socket2={} through_turn={} peak_poll={}",
+                    turns.count,
+                    turns.first,
+                    turns.last,
+                    turns.one,
+                    turns.two,
+                    turns.through_turn,
+                    turns.peak_poll
+                );
+            }
+            continue;
+        }
         if lighting {
-            let arrival = if n < 139 { "early" } else { "late" };
+            let arrival = if late { "late" } else { "early" };
             let paused = (n - 131) / 4 % 2 == 1;
             let endpoint = if paused { "paused" } else { "ready" };
             let table = ["colormap", "macros"][(n - 131) % 4 / 2];

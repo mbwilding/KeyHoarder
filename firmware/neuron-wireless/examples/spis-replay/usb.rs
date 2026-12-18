@@ -21,6 +21,8 @@ pub struct Traffic {
     pub tap_edges: Cell<usize>,
     pub reports: Cell<usize>,
     pub initial_layer: Cell<bool>,
+    pub pause_lens: Cell<bool>,
+    pub lens: Cell<Option<[u8; 64]>>,
 }
 
 pub struct DriverMock<'a> {
@@ -160,6 +162,23 @@ impl EndpointIn for Ep<'_> {
             3 if self.traffic.blocked.get() => pending().await,
             3 => {
                 if data.first() == Some(&5) {
+                    if self.traffic.initial_layer.get() {
+                        core::future::poll_fn(|_| {
+                            if self.traffic.pause_lens.get() {
+                                core::task::Poll::Pending
+                            } else {
+                                core::task::Poll::Ready(())
+                            }
+                        })
+                        .await;
+                        assert!(
+                            self.traffic
+                                .lens
+                                .replace(Some(data.try_into().unwrap()))
+                                .is_none()
+                        );
+                        return Ok(());
+                    }
                     let mut initial = [0; 64];
                     initial[..4].copy_from_slice(&[5, 0xaa, 2, 0]);
                     assert_eq!(data, initial);

@@ -6,6 +6,8 @@ mod frames;
 #[path = "spis-replay/usb.rs"]
 mod usb;
 
+#[path = "focus-replay/lens.rs"]
+mod lens;
 #[path = "focus-replay/lighting.rs"]
 mod lighting;
 #[path = "focus-replay/typing.rs"]
@@ -141,6 +143,7 @@ fn main() -> ! {
     idle();
     typing::run();
     lighting::run();
+    lens::run();
     success();
     cortex_m::peripheral::SCB::sys_reset()
 }

@@ -175,15 +175,27 @@ fn flush(session: &mut Session<'_>) -> Result<()> {
     Err("settings save incomplete".into())
 }
 
-fn restart(journal: &Journal, entries: &[Entry<'_>], verify: bool) -> Result<Journal> {
+enum Replay {
+    Full,
+    Remaining,
+    SplitTimings,
+}
+
+fn restart(journal: &Journal, entries: &[Entry<'_>], mode: Replay) -> Result<Journal> {
     let mut interrupted = journal.clone();
     let mut session =
         Session::open(&mut interrupted).map_err(|_| "cannot restart interrupted restore")?;
     for entry in entries {
-        write(session.focus(), entry)?;
+        if matches!(mode, Replay::SplitTimings) && entry.truncates_on_stock {
+            let [low, high] = entry.expected[0].to_le_bytes();
+            let data = format!("{low} {high}");
+            write(session.focus(), &Entry::new(entry.name, &data)?)?;
+        } else {
+            write(session.focus(), entry)?;
+        }
     }
     command(session.focus(), "led.mode 0")?;
-    if verify {
+    if !matches!(mode, Replay::Remaining) {
         check(session.focus(), entries, "retry readback", false)?;
     }
     flush(&mut session)?;
@@ -191,7 +203,7 @@ fn restart(journal: &Journal, entries: &[Entry<'_>], verify: bool) -> Result<Jou
 }
 
 fn retry(journal: &Journal, entries: &[Entry<'_>], expected: &[u8; image::SIZE]) -> Result<()> {
-    if restart(journal, entries, true)?.selected() != expected {
+    if restart(journal, entries, Replay::Full)?.selected() != expected {
         return Err("retry changed the final saved image".into());
     }
     Ok(())
@@ -351,11 +363,11 @@ fn interrupted_restores(
             published = true;
         }
         let remaining = &entries[index + 1..];
-        if restart(&initial, remaining, false)?.selected() != expected {
+        if restart(&initial, remaining, Replay::Remaining)?.selected() != expected {
             result.lost_before += 1;
         }
         for skipped in 0..=remaining.len() {
-            let resumed = restart(session.journal(), &remaining[skipped..], false)?;
+            let resumed = restart(session.journal(), &remaining[skipped..], Replay::Remaining)?;
             let differs = usize::from(resumed.selected() != expected);
             if skipped == 0 {
                 result.lost_after += differs;
@@ -380,7 +392,7 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool) -> Result<()> {
     let mut entries = entries(&json)?;
     for entry in entries.iter().filter(|entry| entry.truncates_on_stock) {
         eprintln!(
-            "Stock 2.6.0 truncates {} when sent as one decimal. This replay uses Rust setter behaviour.",
+            "Stock 2.6.0 truncates {} when sent as one decimal. Use the low byte followed by the high byte.",
             entry.name
         );
     }
@@ -413,13 +425,22 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool) -> Result<()> {
     if first.buffer != *pages || second.buffer != first.buffer {
         return Err("stock startup changed the saved image".into());
     }
-    let (cuts, repairs) =
-        interrupted_transaction(initial.clone(), &entries[..supplied], pages, repeat)?;
+    let commands = &entries[..supplied];
+    if commands.iter().any(|entry| entry.truncates_on_stock) {
+        let split = restart(&initial, commands, Replay::SplitTimings)?;
+        if split.selected() != pages {
+            return Err("split timing replay changed the saved image".into());
+        }
+        println!(
+            "The stock split timing form matched the supplied decimal readbacks and saved image in Rust."
+        );
+    }
+    let (cuts, repairs) = interrupted_transaction(initial.clone(), commands, pages, repeat)?;
     if repeat {
         println!("{repairs} repair boundaries checked after a second interruption.");
     }
     println!("{cuts} transaction boundaries checked across the complete restore.");
-    let restarts = interrupted_restores(initial, &entries[..supplied], pages)?;
+    let restarts = interrupted_restores(initial, commands, pages)?;
     println!(
         "{} interrupted restores converged on the same saved image after a full retry.",
         restarts.retries

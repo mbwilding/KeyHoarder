@@ -336,3 +336,23 @@ fn suffix_replay_separates_unsaved_edits_from_volatile_values() {
         }
     );
 }
+
+#[test]
+fn split_rehearsal_preserves_unrelated_words_and_existing_byte_pairs() {
+    let initial = Journal::factory();
+    for value in [256, 257, 511, 512, 1000, 2000, 0x1234, 0xabcd, 65534, 65535] {
+        let decimal = value.to_string();
+        let entries = [
+            Entry::new("mouse.speedDelay", &decimal).unwrap(),
+            Entry::new("mouse.accelDelay", "0 2").unwrap(),
+            Entry::new("mouse.wheelDelay", "255").unwrap(),
+            Entry::new("qukeys.holdTimeout", &decimal).unwrap(),
+            Entry::new("superkeys.timeout", "4321").unwrap(),
+        ];
+        let original = restart(&initial, &entries, Replay::Full).unwrap();
+        let split = restart(&initial, &entries, Replay::SplitTimings).unwrap();
+        assert!(original.selected() == split.selected());
+        let mut cold = image::restore(split.selected()).unwrap();
+        check(&mut cold, &entries, "split", true).unwrap();
+    }
+}

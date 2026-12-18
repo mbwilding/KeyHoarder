@@ -44,3 +44,7 @@ required-features = ["device"]
 [[example]]
 name = "focus-replay"
 required-features = ["device"]
+
+[[example]]
+name = "lens-replay"
+required-features = ["device"]

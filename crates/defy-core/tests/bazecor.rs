@@ -168,6 +168,10 @@ fn restore(focus: &mut Focus, mut backup: Vec<(&str, String)>) {
     assert_eq!(storage.finish(Outcome::Completed), Operation::Write);
     assert_eq!(storage.finish(Outcome::Completed), Operation::Idle);
     let mut boot = image::restore(storage.pages()).unwrap();
+    let mut first = image::boot::replay(storage.pages()).unwrap();
+    let mut second = image::boot::replay(&first.buffer).unwrap();
+    assert!(first.buffer == *storage.pages());
+    assert!(first.buffer == second.buffer);
     for (name, data) in backup {
         let received = request(focus, name);
         assert!(
@@ -175,6 +179,12 @@ fn restore(focus: &mut Focus, mut backup: Vec<(&str, String)>) {
             "readback mismatch for {name}"
         );
         let restored = request(&mut boot, name);
+        for startup in [&mut first.focus, &mut second.focus] {
+            assert!(
+                request(startup, name) == restored,
+                "startup mismatch for {name}"
+            );
+        }
         if name == "wireless.rf.channelHop" {
             assert_eq!(restored, "0");
         } else {

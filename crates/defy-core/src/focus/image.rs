@@ -1,6 +1,8 @@
 //! Host model of the Defy 2.6.0 EEPROM buffer. No physical addresses or flash operations.
 use super::{Focus, LayerEdit, LightingEdits, SUPER, conversion, storage};
 
+#[cfg(not(target_os = "none"))]
+pub mod boot;
 pub mod eeprom;
 #[cfg(not(target_os = "none"))]
 pub mod journal;

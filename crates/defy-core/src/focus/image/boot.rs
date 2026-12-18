@@ -1,0 +1,199 @@
+//! Explicit host comparison of stock plugin startup on a sealed image.
+use super::*;
+
+pub struct Boot {
+    pub focus: Focus,
+    pub buffer: [u8; SIZE],
+}
+
+pub fn replay(image: &[u8; SIZE]) -> Result<Boot, Error> {
+    header(image, false)?;
+    let mut data = *image;
+    let mut defaults = [0xff; SIZE];
+    encode(&mut Focus::default(), &mut defaults)?;
+
+    for at in [FADE, BATTERY, RF_POWER] {
+        if data[at] == 0xff {
+            data[at] = defaults[at];
+        }
+    }
+    if data[IDLE + 8..IDLE + 12] == [0xff; 4] {
+        data[IDLE] = defaults[IDLE];
+        data[IDLE + 4..MOUSE].copy_from_slice(&defaults[IDLE + 4..MOUSE]);
+    }
+    if word(&data, KEYSCAN) == 0xff {
+        data[KEYSCAN] = defaults[KEYSCAN];
+    }
+    if data[BRIGHTNESS + 4] != 0 {
+        data[BRIGHTNESS..KEYMAP].copy_from_slice(&defaults[BRIGHTNESS..KEYMAP]);
+    }
+    if word(&data, ROLES + 8) == 0xffff {
+        data[ROLES + 4..ROLES + 6].fill(0);
+        data[ROLES + 6..MACROS].copy_from_slice(&defaults[ROLES + 6..MACROS]);
+    }
+
+    if data[MOUSE] == 255 {
+        data[MOUSE + 9] = defaults[MOUSE + 9];
+    }
+    for at in [MOUSE, MOUSE + 3, MOUSE + 6, QUKEYS + 3, QUKEYS + 4] {
+        if data[at] == 255 {
+            data[at] = defaults[at];
+        }
+    }
+    if data[QUKEYS + 2] > 100 {
+        data[QUKEYS + 2] = defaults[QUKEYS + 2];
+    }
+    let updates = [MOUSE + 1, MOUSE + 4, MOUSE + 7, QUKEYS];
+    for at in updates {
+        let limit = if at == QUKEYS { 60000 } else { 65534 };
+        if word(&data, at) > limit {
+            data[at..at + 2].copy_from_slice(&defaults[at..at + 2]);
+        }
+    }
+    appended(&mut data, &defaults);
+    let focus = restore(&data)?;
+    // Flash::update takes a byte even when the plugin passes a word.
+    for at in updates {
+        data[at + 1] = image[at + 1];
+    }
+    Ok(Boot {
+        focus,
+        buffer: data,
+    })
+}
+
+fn appended(data: &mut [u8; SIZE], defaults: &[u8; SIZE]) {
+    if data[COMBOS + 3] != COMBO_VERSION {
+        data[COMBOS + 2..AUTO_SHIFT].copy_from_slice(&defaults[COMBOS + 2..AUTO_SHIFT]);
+    }
+    for (at, valid) in [
+        (COMBOS, 5..=500),
+        (COMBOS + 4, 0..=1000),
+        (AUTO_SHIFT, 50..=2000),
+        (CAPS_WORD, 0..=30000),
+    ] {
+        if !valid.contains(&word(data, at)) {
+            data[at..at + 2].copy_from_slice(&defaults[at..at + 2]);
+        }
+    }
+    for (at, max) in [
+        (COMBOS + 2, 32),
+        (AUTO_SHIFT + 2, 1),
+        (CAPS_WORD + 2, 1),
+        (CAPS_WORD + 3, 7),
+    ] {
+        if data[at] > max {
+            data[at] = defaults[at];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn initial() -> [u8; SIZE] {
+        let mut data = [0xff; SIZE];
+        encode(&mut Focus::default(), &mut data).unwrap();
+        data
+    }
+
+    #[test]
+    fn delayed_mouse_values_change_on_the_second_boot_but_qukeys_repair_again() {
+        let mut data = initial();
+        data[MOUSE..BATTERY].fill(255);
+        data[QUKEYS..ROLES].fill(255);
+        let first = replay(&data).unwrap();
+        let second = replay(&first.buffer).unwrap();
+        for (name, at, default) in [
+            ("mouse.speedDelay", MOUSE + 1, 1),
+            ("mouse.accelDelay", MOUSE + 4, 64),
+            ("mouse.wheelDelay", MOUSE + 7, 50),
+        ] {
+            assert_eq!(first.focus.settings.value(name), default);
+            assert_eq!(word(&first.buffer, at), 0xff00 | default);
+            assert_eq!(second.focus.settings.value(name), 0xff00 | default);
+        }
+        assert_eq!(word(&first.buffer, QUKEYS), 0xfffa);
+        for boot in [&first, &second] {
+            assert_eq!(boot.focus.settings.value("qukeys.holdTimeout"), 250);
+            assert_eq!(boot.buffer[QUKEYS + 2..ROLES], [80, 50, 75]);
+        }
+        assert!(second.buffer == first.buffer);
+    }
+
+    #[test]
+    fn adjacent_fields_control_speed_limit_and_scan_interval() {
+        for (speed, limit, expected) in [(255, 10, 127), (1, 255, 255)] {
+            for (brightness, interval) in [(0, 15), (1, 255), (255, 255)] {
+                let mut data = initial();
+                data[MOUSE] = speed;
+                data[MOUSE + 9] = limit;
+                data[KEYSCAN] = 255;
+                data[BRIGHTNESS] = brightness;
+                data[BRIGHTNESS + 4] = 1;
+                let boot = replay(&data).unwrap();
+                assert_eq!(boot.buffer[KEYSCAN], interval);
+                assert_eq!(boot.buffer[MOUSE + 9], expected);
+                assert_eq!(boot.buffer[BRIGHTNESS..KEYMAP], [255, 255, 125, 125, 0]);
+            }
+        }
+    }
+
+    #[test]
+    fn startup_repairs_preserve_opaque_bytes_and_reset_only_triggered_groups() {
+        let defaults = initial();
+        let mut data = defaults;
+        data[FADE..MOUSE].fill(255);
+        data[IDLE + 1..IDLE + 4].fill(42);
+        data[ROLES..ROLES + 4].fill(33);
+        data[ROLES + 4..MACROS].fill(255);
+        data[RF_POWER] = 255;
+        data[BATTERY] = 255;
+        data[COMBOS..CAPS_WORD + 4].fill(255);
+        data[COMBOS] = 42;
+        data[COMBOS + 1] = 0;
+        data[AUTO_SHIFT + 3] = 77;
+        assert!(restore(&data).is_err());
+        let boot = replay(&data).unwrap();
+        let mut expected = defaults;
+        expected[IDLE + 1..IDLE + 4].fill(42);
+        expected[ROLES..ROLES + 4].fill(33);
+        expected[ROLES + 4..ROLES + 6].fill(0);
+        expected[COMBOS] = 42;
+        expected[AUTO_SHIFT + 3] = 77;
+        assert!(boot.buffer == expected);
+        assert!(replay(&boot.buffer).unwrap().buffer == expected);
+        assert_eq!(data[FADE], 255);
+    }
+
+    #[test]
+    fn wrong_count_keeps_entries_but_wrong_layout_blanks_them() {
+        let mut data = initial();
+        data[COMBOS + 2] = 33;
+        data[COMBOS + 6] = 15;
+        data[COMBOS + 4] = 7;
+        let current = replay(&data).unwrap();
+        assert_eq!(current.buffer[COMBOS + 2], 0);
+        assert_eq!(current.buffer[COMBOS + 6], 15);
+        assert_eq!(current.buffer[COMBOS + 4], 7);
+        data[COMBOS + 3] = 1;
+        assert!(replay(&data).unwrap().buffer == initial());
+    }
+
+    #[test]
+    fn sealed_header_required_and_valid_limits_survive() {
+        assert!(replay(&[0xff; SIZE]).is_err());
+        let mut data = initial();
+        data[QUKEYS..QUKEYS + 2].copy_from_slice(&60000u16.to_le_bytes());
+        data[QUKEYS + 2..ROLES].copy_from_slice(&[100, 254, 254]);
+        data[RF_POWER] = 3;
+        data[AUTO_SHIFT..AUTO_SHIFT + 2].copy_from_slice(&2000u16.to_le_bytes());
+        data[CAPS_WORD..CAPS_WORD + 2].copy_from_slice(&30000u16.to_le_bytes());
+        assert!(replay(&data).unwrap().buffer == data);
+        data[QUKEYS..QUKEYS + 2].copy_from_slice(&60001u16.to_le_bytes());
+        let boot = replay(&data).unwrap();
+        assert_eq!(boot.focus.settings.value("qukeys.holdTimeout"), 250);
+        assert_eq!(word(&boot.buffer, QUKEYS), 0xeafa);
+    }
+}

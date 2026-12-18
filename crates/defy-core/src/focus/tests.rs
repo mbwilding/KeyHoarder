@@ -8,6 +8,27 @@ fn send<'a>(focus: &'a mut Focus, command: &[u8]) -> &'a [u8] {
 }
 
 #[test]
+fn reset_during_alias_rebuild_finishes_before_readback_or_another_remap() {
+    for cut in 0..=9 {
+        let mut focus = Focus::default();
+        send(&mut focus, b"keymap.custom 53980 53981");
+        for row in focus.settings.superkeys.as_chunks_mut::<6>().0.iter_mut() {
+            *row = [8, 224, 1, 1, 1, 1];
+        }
+        send(&mut focus, b"superkeys.map 4 224 1 1 1 1 5 225 1 1 1 1");
+        for batch in 0..cut {
+            assert_eq!(focus.remap_step(), batch < 8);
+        }
+        focus.reset_line();
+        assert!(send(&mut focus, b"keymap.custom").starts_with(b"53980 53981 "));
+        send(&mut focus, b"superkeys.map 6 226 1 1 1 1 7 227 1 1 1 1");
+        while focus.remap_step() {}
+        assert_eq!(&focus.custom[..2], &[0xc217, 0xc318]);
+        assert!(send(&mut focus, b"keymap.custom").starts_with(b"53980 53981 "));
+    }
+}
+
+#[test]
 fn reboot_requires_exact_confirmation_and_a_verified_backend() {
     let mut f = Focus::default();
     let confirm = b"bootloader.reboot confirm";

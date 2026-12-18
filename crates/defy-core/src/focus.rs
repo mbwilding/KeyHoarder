@@ -248,6 +248,11 @@ enum LayerEdit {
     Limit,
 }
 
+enum Remap {
+    Keys(usize),
+    Aliases(aliases::Rebuild),
+}
+
 pub struct Focus {
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     image_state: image::State,
@@ -269,7 +274,7 @@ pub struct Focus {
     role_map_dirty: bool,
     role_end: usize,
     aliases: Aliases,
-    remap_remaining: Option<usize>,
+    remap_remaining: Option<Remap>,
     role_dirty: bool,
     pointer_dirty: bool,
     idle_dirty: bool,
@@ -574,8 +579,16 @@ impl Focus {
     #[inline(never)]
     /// Restore old aliases and re-encode a bounded slice before publishing the map.
     pub fn remap_step(&mut self) -> bool {
-        let Some(end) = self.remap_remaining else {
-            return false;
+        let end = match &mut self.remap_remaining {
+            None => return false,
+            Some(Remap::Keys(end)) => *end,
+            Some(Remap::Aliases(cursor)) => {
+                if self.aliases.rebuild_step(&self.settings.superkeys, cursor) {
+                    return true;
+                }
+                self.remap_remaining = None;
+                return false;
+            }
         };
         let start = end.saturating_sub(8);
         for code in &mut self.custom[start..end] {
@@ -583,13 +596,20 @@ impl Focus {
             self.keymap_dirty |= next != *code;
             *code = next;
         }
-        if start != 0 {
-            self.remap_remaining = Some(start);
-            return true;
+        if start == 0 {
+            let mut cursor = aliases::Rebuild::default();
+            if !self
+                .aliases
+                .rebuild_step(&self.settings.superkeys, &mut cursor)
+            {
+                self.remap_remaining = None;
+                return false;
+            }
+            self.remap_remaining = Some(Remap::Aliases(cursor));
+        } else {
+            self.remap_remaining = Some(Remap::Keys(start));
         }
-        self.aliases.rebuild(&self.settings.superkeys);
-        self.remap_remaining = None;
-        false
+        true
     }
 
     fn finish_line(&mut self) -> Response<'_> {
@@ -858,7 +878,7 @@ impl Focus {
                     self.lighting.mode |= matches!(name, "led.mode" | "led.fade");
                     if name == "superkeys.map" {
                         self.role_map_dirty = true;
-                        self.remap_remaining = Some(self.role_end);
+                        self.remap_remaining = Some(Remap::Keys(self.role_end));
                     } else {
                         self.role_dirty |=
                             name.starts_with("qukeys.") || name.starts_with("superkeys.");

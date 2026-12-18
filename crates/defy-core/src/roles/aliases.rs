@@ -13,6 +13,12 @@ pub(crate) struct Aliases {
     used: usize,
 }
 
+#[derive(Default)]
+pub(crate) struct Rebuild {
+    row: u8,
+    next: u8,
+}
+
 impl Default for Aliases {
     fn default() -> Self {
         Self {
@@ -31,24 +37,46 @@ pub(crate) fn store(code: u16, map: &[u16; 774]) -> u16 {
 }
 
 impl Aliases {
+    #[cfg(any(test, not(target_os = "none"), feature = "settings-replay"))]
     pub(crate) fn rebuild(&mut self, map: &[u16; 774]) {
-        let mut next = 0;
-        for (index, &row) in map.as_chunks::<6>().0[..ACTIVE].iter().enumerate() {
-            if row == [u16::MAX; 6] {
+        let mut cursor = Rebuild::default();
+        while self.rebuild_step(map, &mut cursor) {}
+    }
+
+    pub(crate) fn rebuild_step(&mut self, map: &[u16; 774], cursor: &mut Rebuild) -> bool {
+        let start = usize::from(cursor.row);
+        let mut budget = 8;
+        let mut next = usize::from(cursor.next);
+        cursor.row = ACTIVE as u8;
+        for (i, row) in map.as_chunks::<6>().0[..ACTIVE]
+            .iter()
+            .enumerate()
+            .skip(start)
+        {
+            match row[2] {
+                1 => (),
+                u16::MAX if *row == [u16::MAX; 6] => break,
+                _ => continue,
+            }
+            if budget == 0 {
+                cursor.row = i as u8;
                 break;
             }
-            let [tap, hold, a, b, c, _] = row;
+            budget -= 1;
+            let [tap, hold, a, b, c, _] = *row;
             if let Some(numeric) = conversion::registered([tap, hold, a, b, c]) {
                 self.entries[next] = Entry {
                     numeric,
-                    binding: SUPER + index as u16,
+                    binding: SUPER + i as u16,
                     flags: [(tap >> 8) as u8, (hold >> 8) as u8],
                 };
                 next += 1;
             }
         }
-        // Stock overwrites the compact prefix and still searches the old tail.
+        cursor.next = next as u8;
+        // Stock still searches the old tail after replacing a shorter prefix.
         self.used = self.used.max(next);
+        usize::from(cursor.row) < ACTIVE
     }
 
     fn find(&self, numeric: u16) -> Option<&Entry> {
@@ -77,6 +105,32 @@ impl Aliases {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_rebuild_preserves_binding_indices_and_stops_at_the_first_erased_row() {
+        for stop in 0..=ACTIVE {
+            let mut map = [0; 774];
+            let rows = map.as_chunks_mut::<6>().0;
+            for (i, row) in rows.iter_mut().take(ACTIVE).enumerate() {
+                if i % 3 != 0 {
+                    *row = [4 + i as u16, 224, 1, 1, 1, 1];
+                }
+            }
+            rows[stop] = [u16::MAX; 6];
+            let mut aliases = Aliases::default();
+            let mut cursor = Rebuild::default();
+            while aliases.rebuild_step(&map, &mut cursor) {
+                assert!(cursor.next.is_multiple_of(8));
+            }
+            for i in 0..ACTIVE {
+                let code = store(SUPER + i as u16, &map);
+                if i % 3 != 0 && i != stop {
+                    let expected = if i < stop { SUPER + i as u16 } else { code };
+                    assert_eq!(aliases.read(code), expected);
+                }
+            }
+        }
+    }
 
     #[test]
     fn storage_can_convert_rows_beyond_the_active_lookup() {

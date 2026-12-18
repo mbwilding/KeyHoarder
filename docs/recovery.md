@@ -38,6 +38,28 @@ An optional `--watch 30` suffix passively samples every 100 ms for up to 30 seco
 
 **Do not trigger a mode change to satisfy the watcher.** [Dygma's reset guide](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) warns of factory reset. It does not establish when settings are lost or document a safe exit without an upload. The standalone uploader sends its [application start request](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L333-L342) after programming. Its use in isolation is unverified. [Bazecor recovery](bazecor-recovery.md) can advance automatically and skip backup creation. Leave both uploaders closed during any future approved observation.
 
+## Bootloader identity in application mode
+
+**The installed build and address remain unknown.** On 18 December 2026 the connected application matched the USB and HID fixtures and private backup. The kernel history still contained 38 matching application sightings and zero bootloader sightings. This investigation used cached sysfs data, previous Bazecor logs, source and the public release. No serial port was opened. Neither candidate base can be ruled out.
+
+The full passive check above compares the pinned HEX against the [cached Focus help list](../fixtures/defy-usb/focus-help.txt). It matched all 89 distinct names in 21 groups from the 17 December Bazecor incoming data log. Blank lines separate groups. The fixture excludes the final protocol marker, timestamps, settings and identifiers. The check looks for each group followed by a zero byte. This establishes that those strings occur in the release. It cannot prove that every command is advertised or that the installed code is byte identical.
+
+| Observation | What it identifies |
+| --- | --- |
+| USB revision `0100` | The 2.6.0 template at `0x50048` already contains this value. [TinyUSB initialisation](https://github.com/Dygmalab/Adafruit_TinyUSB_Arduino/blob/492de6fd902d850b9440ccbd56836c9c8b78c276/src/arduino/Adafruit_USBD_Device.cpp#L286-L299) sets the class bytes to `EF 02 01`, completing the match with the cached descriptor. The [historical loader](n2-bootloader.md#usb-and-acknowledgements) independently uses `0100`. |
+| Application USB serial | The routine at `0x3E0B2` reads the two [FICR DEVICEID words](https://github.com/Dygmalab/Adafruit_TinyUSB_Arduino/blob/492de6fd902d850b9440ccbd56836c9c8b78c276/src/arduino/ports/nrf/Adafruit_TinyUSB_nrf.cpp#L84-L91). It identifies the chip and could support a private vendor lookup. |
+| `version`, `hardware.firmware`, `hardware.version` | Package, Neuron build and product respectively. The [hardware handler](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/universalModules/Focus.cpp#L31-L92) also has two unadvertised side queries. [Chip information](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/KeyboardManager.cpp#L318-L341) contains factory information only. |
+| `upgrade.keyscanner.isBootloader` and `upgrade.keyscanner.getInfo` | The [upgrade handler](https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L130-L232) targets the halves. The separate `upgrade.isReady` checks update state. Avoid all upgrade commands. |
+| Raw HID and CDC | [Defy HID setup](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/KeyboardioHID/src/hidDefy.cpp#L154-L171) installs no GET_REPORT handler for querying the loader. The [CDC control handler](https://github.com/Dygmalab/Adafruit_TinyUSB_Arduino/blob/492de6fd902d850b9440ccbd56836c9c8b78c276/src/class/cdc/cdc_device.c#L358-L416) handles line coding, control lines and break. |
+
+### Why settings cannot distinguish the layouts
+
+The released application resolves the base internally at `0x3F446..0x3F46E`. It reads `0xFF8`, falls back to `0x10001014` if erased and finally uses chip size if both are erased. The [EEPROM calculation](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/EEPROM/EEPROM.cpp#L147-L168) subtracts `0x2000`. Moving the base changes the backing address while retaining the same capacity.
+
+The [Focus storage handler](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/EEPROM-Settings.cpp#L218-L255) uses the storage driver's logical length. The tagged Defy inherits a zero length. In the release, `eeprom.contents` branches at `0x48514` to the end of line check at `0x48542` and returns without a data loop. This explains the empty response. At `0x48522..0x48532`, `eeprom.free` negates the allocated count from `0x20009BC4`. It cannot measure free physical flash. `settings.crc` covers storage allocation sizes. None returns the resolved base.
+
+Do not try commands merely because they take no arguments. For example, [wireless.rf.syncPairing](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/RF_manager/Radio_manager.cpp#L122-L133) sends a proposed RF address when called without data.
+
 ## Evidence still needed from Dygma
 
 For the standard Defy Wireless Neuron running package 2.6.0 and Neuron 2.2.1, ask Dygma to confirm the following before considering any hardware test.
@@ -51,7 +73,7 @@ Without a documented safe entry and exit, stop at the passive checks. Verifying 
 
 ### Vendor enquiry draft
 
-> I use a standard Dygma Defy Wireless Neuron on firmware 2.6.0, Neuron 2.2.1, nRF52833. I want to verify recovery over USB without uploading anything, resetting settings or losing pairing. Can you identify the installed bootloader revision and flash layout from manufacturing records if I supply the device identifier privately? Is there a documented read only USB query for this model?
+> I use a standard Dygma Defy Wireless Neuron on firmware 2.6.0, Neuron 2.2.1, nRF52833. I want to verify recovery over USB without uploading anything, resetting settings or losing pairing. Can you match the application USB serial derived from FICR DEVICEID to a factory bootloader build, base and image hash? Can any subsequent update have replaced it? Is there a documented read only query in normal application mode?
 >
 > Does pressing the physical boot button, connecting USB while holding it, waiting in bootloader mode, or exiting without an upload write or erase any flash? If there is a safe sequence, what are the entry, timeout and exit steps, and does recovery work if the application cannot enumerate?
 >
@@ -114,6 +136,6 @@ The tagged [SDK configuration](https://github.com/Dygmalab/NeuronWireless_defy/b
 
 ## Backup evidence on 17 December 2026
 
-Use the user supplied Bazecor JSON in the workspace as the settings restore source after an approved rollback. It parsed successfully. Its Neuron ID matched the connected USB serial. The export contained 36 command entries including 800 custom keymap values, macros, superkeys, lighting and wireless preferences. A separate copy was verified outside Git with owner access only. The read only Focus query `eeprom.contents` returned an empty payload and supplied no usable raw backup. Do not send arguments to this command as the tagged implementation writes settings when given data.
+Use the user supplied Bazecor JSON in the workspace as the settings restore source after an approved rollback. It parsed successfully. Its Neuron ID matched the connected USB serial. The export contained 36 command entries including 800 custom keymap values, macros, superkeys, lighting and wireless preferences. A separate copy was verified outside Git with owner access only. The read only Focus query `eeprom.contents` returned an empty payload and supplied no usable raw backup. Keep arguments out of this query. The [compiled handler](#why-settings-cannot-distinguish-the-layouts) omits both loops, but the source includes a write path for builds with nonzero storage length.
 
 The export has not been restored. No pairing database, Bluetooth bonds or complete device image have been verified. Keep settings files and device identifiers out of commits.

@@ -430,3 +430,7 @@ All 178 Focus cases retained poll counts, first IN turns and packet counts. Thes
 At `b579418` both general runs matched across 93 cases and both mixed runs matched across 30. Relative to `9fa9804`, 46 staggered waits improved and 30 increased. Case 10 had the largest increase from 4,507 to 4,569 guest instructions. Case 48 rose from 5,515 to 5,574. Mixed confirmation peaks rose from 4,261 and 4,670 to 4,283 and 4,689 on sockets one and two.
 
 All 178 Focus cases retained poll counts, first IN turns and packet counts. The [macro keyboard report tests](bazecor-focus.md#macro-keyboard-reports) check usage and modifier ordering separately. These replays measure general overhead. They do not establish physical timing margins or a bound on every explicit macro chord.
+
+### Mixed macro replay
+
+At `8aae6cc` both general runs matched across 93 cases and both mixed runs matched across 30. All 76 staggered waits increased relative to `b579418`, by at most 13 guest instructions in case 21. Case 10 rose from 4,569 to 4,577 and case 48 from 5,574 to 5,585. Mixed confirmation peaks rose from 4,283 and 4,689 to 4,286 and 4,695 on sockets one and two. All 178 Focus cases retained poll counts, first IN turns and packet counts. The [mixed macro tests](bazecor-focus.md#mixed-macro-reports) check report order separately.

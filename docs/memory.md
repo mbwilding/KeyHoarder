@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `8aae6cc` mixed macro reports add 224 load bytes to the default build and 56 to the optional build relative to `b579418`. Replacing both temporary key lists with button bits and consumer slots saves 120 static RAM bytes in each build. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x428B8` | `0x2E000..0x43398` |
+| Load bytes | 84,152 | 86,936 |
+| Page ceiling | `0x43000`, 21 pages | `0x44000`, 22 pages |
+| Static RAM end | `0x20012318` | `0x20012338` |
+| Bytes above static RAM | 56,552 | 56,520 |
+| Application SHA256 | `606e31f20e2901072b8b4a86708196636c03ba32ba2e24854884603ae88cfdc0` | `a8f6d9cb091250d507297ea68ece05c55dd65ad101d069e544c4da813b758b66` |
+
+The default combined simulation spans 28 pages from `0x27000` with SHA256 `80f1605ac4eda4f80ef78179e94c566c17c5af2e9a88fd4873c3a9b63954ad1a`. Four offline dry runs passed. Installed erase behaviour and stack usage remain unverified.
+
+### Macro keyboard reports
+
 At `b579418` macro keyboard handling adds 1,712 load bytes to the default build and 2,032 to the optional build relative to `9fa9804`. Static RAM increases by 112 bytes in both. The optional build occupies one extra page. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

@@ -1,5 +1,39 @@
 use super::{Frame, PROGRAMS, Player, Step, macro_id};
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub enum StockCache {
+    #[default]
+    Fits,
+    RetainedEnd,
+    TooManyOffsets,
+    UnverifiedEnd,
+}
+
+pub(crate) fn stock_cache(map: &[u8], supplied: usize) -> StockCache {
+    const ENTRIES: usize = 63;
+    let mut cursor = Frame::default();
+    let mut previous_end = false;
+    let mut offsets = 1;
+    while let Some(step) = cursor.step(map) {
+        let end = matches!(step, Step::End);
+        if end {
+            offsets += 1;
+            if offsets > ENTRIES {
+                return StockCache::TooManyOffsets;
+            }
+            if previous_end {
+                return if usize::from(cursor.pos) > supplied {
+                    StockCache::RetainedEnd
+                } else {
+                    StockCache::Fits
+                };
+            }
+        }
+        previous_end = end;
+    }
+    StockCache::UnverifiedEnd
+}
+
 pub(crate) struct Dependencies {
     calls: [u128; PROGRAMS],
     retained: u128,
@@ -62,6 +96,32 @@ impl Dependencies {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_counts_only_instruction_ends_and_reserves_the_final_offset() {
+        use StockCache::*;
+        let mut table = [0; 2048];
+        for count in 1..=128 {
+            let pos = (count - 1) * 7;
+            table[pos..pos + 7].copy_from_slice(&[12, 0, 4, 0, 0, 11, 0]);
+            assert_eq!(
+                stock_cache(&table, table.len()),
+                if count <= 61 { Fits } else { TooManyOffsets }
+            );
+        }
+        for bytes in [
+            &[8, 4, 0][..],
+            &[13, 4, 0, 0],
+            &[12, 0, 0],
+            &[255, 0, 0],
+            &[1, 0],
+        ] {
+            assert_eq!(stock_cache(bytes, bytes.len()), UnverifiedEnd);
+        }
+        let bytes = [1, 0, 0, 2, 0, 0, 13, 4, 0, 0, 0, 255];
+        assert_eq!(stock_cache(&bytes, 10), RetainedEnd);
+        assert_eq!(stock_cache(&bytes, 11), Fits);
+    }
 
     #[test]
     fn follows_taps_down_and_sequences_through_cycles_but_skips_up() {

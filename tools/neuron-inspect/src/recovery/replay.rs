@@ -485,6 +485,19 @@ fn apply(
             refs.retained_combo_macros, refs.missing_combo_macros
         );
     }
+    use image::template::StockCache;
+    match refs.stock_cache {
+        StockCache::Fits => (),
+        StockCache::RetainedEnd => eprintln!(
+            "Macro table termination depends on retained bytes. Supply the complete table including both end markers."
+        ),
+        StockCache::TooManyOffsets => eprintln!(
+            "Macro table exceeds the stock 2.6.0 index capacity. Avoid restoring this table to stock firmware."
+        ),
+        StockCache::UnverifiedEnd => eprintln!(
+            "Could not verify macro table termination. Check instruction encoding and both end markers before restoring."
+        ),
+    }
     if refs.missing_macros != 0 || refs.missing_combo_macros != 0 {
         eprintln!(
             "Missing macro targets affect {} keymap positions and {} configured combos. Rust skips missing calls. Stock 2.6.0 can play retained instructions or macro zero. Check these bindings before restoring.",

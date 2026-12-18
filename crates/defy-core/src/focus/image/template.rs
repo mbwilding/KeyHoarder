@@ -1,5 +1,9 @@
 use super::{Focus, SUPER};
-use crate::macros::{dependencies::Dependencies, macro_id};
+pub use crate::macros::dependencies::StockCache;
+use crate::macros::{
+    dependencies::{Dependencies, stock_cache},
+    macro_id,
+};
 
 #[derive(Default)]
 pub struct Supplied {
@@ -9,6 +13,7 @@ pub struct Supplied {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct References {
+    pub stock_cache: StockCache,
     pub retained_macros: usize,
     pub missing_macros: usize,
     pub incomplete_superkeys: usize,
@@ -18,7 +23,10 @@ pub struct References {
 
 impl Supplied {
     pub fn references(&self, focus: &Focus) -> References {
-        let mut result = References::default();
+        let mut result = References {
+            stock_cache: stock_cache(&focus.settings.macros, self.macro_bytes),
+            ..Default::default()
+        };
         let mut roles = crate::roles::Roles::default();
         roles.install_map(&focus.settings.superkeys, &focus.aliases);
         let macros = Dependencies::new(&focus.settings.macros, self.macro_bytes);
@@ -76,6 +84,7 @@ mod tests {
         assert_eq!(
             supplied.references(&focus),
             References {
+                stock_cache: StockCache::RetainedEnd,
                 retained_combo_macros: 1,
                 missing_combo_macros: 1,
                 ..Default::default()
@@ -99,6 +108,7 @@ mod tests {
         assert_eq!(
             supplied.references(&focus),
             References {
+                stock_cache: StockCache::RetainedEnd,
                 retained_macros: 1,
                 missing_macros: 1,
                 incomplete_superkeys: 0,
@@ -123,6 +133,7 @@ mod tests {
         assert_eq!(
             supplied.references(&focus),
             References {
+                stock_cache: StockCache::RetainedEnd,
                 retained_macros: 2,
                 missing_macros: 1,
                 incomplete_superkeys: 2,

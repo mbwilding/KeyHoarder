@@ -148,6 +148,7 @@ fn persistence_partial_template_uses_previous_hold_and_macro_after_restart() {
                     assert_eq!(
                         supplied.references(&cold),
                         References {
+                            stock_cache: image::template::StockCache::RetainedEnd,
                             retained_macros: 1,
                             incomplete_superkeys: 1,
                             missing_macros: 0,
@@ -214,6 +215,11 @@ fn persistence_omitted_combo_calls_retained_macro_on_both_halves() {
                 assert_eq!(
                     supplied.references(&cold),
                     References {
+                        stock_cache: if retained {
+                            image::template::StockCache::RetainedEnd
+                        } else {
+                            image::template::StockCache::Fits
+                        },
                         retained_combo_macros: usize::from(retained),
                         missing_combo_macros: usize::from(expected.is_none()),
                         ..Default::default()

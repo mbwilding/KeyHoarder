@@ -47,6 +47,8 @@ Keep `set-vtor` disabled. Pointing VTOR or the SoftDevice forwarding address dir
 
 ### Watchdog and clock handoff
 
+The [historical N2 startup path](n2-bootloader.md#startup-and-recovery) configures watchdog reload channels and contains refresh code. Its handoff goes through S140. The installed loader and watchdog state remain unknown.
+
 The tagged build disables the application watchdog by default. `Defy_v2.6.0:src/mainDefy.cpp` lines 400 to 401 call the wrapper. Both initialisation and feeding in `10edd2a:Watchdog_timer/Watchdog_timer.cpp` lines 42 to 68 require `NRFX_WDT_ENABLED`. The application `src/sdk_config.h` lines 2134 to 2153 set this to zero and define an inactive 2,000 ms reload value. The local SDK 17.1.0 `integration/nrfx/legacy/apply_old_config.h` overrides the flag only when `WDT_ENABLED` is defined. The tagged build files, pinned Arduino build definitions and application configuration supply no such override or `USE_APP_CONFIG`.
 
 In the released HEX, the WDT vector at `0x2E080` points to a loop at `0x4C96E`. The two literal references to WDT base `0x40010000` at `0x3B9A8` and `0x3BA50` lead to RUNSTATUS reads at `0x3B98C` and `0x3BA32`. This matches the LF clock checks in the local SDK `integration/nrfx/legacy/nrf_drv_clock.c` lines 129 and 197. A running watchdog can keep LFCLK active. A scan of the 178,008 decoded release bytes found no little endian reload literal `0x6E524635`. Code can construct a value without a literal. The release omits the installed bootloader.

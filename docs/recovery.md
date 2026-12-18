@@ -2,6 +2,8 @@
 
 **USB recovery is unproven.** The connected Defy still runs stock firmware. This [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery) assessment uses passive USB observations and offline simulation. Do not use the everyday keyboard to discover the erase boundary.
 
+The [historical N2 binary](n2-bootloader.md) can program erased MBR words on startup and rewrite the final page when entering update mode. Its unsized erase reaches `0x77000`. Its response framing conflicts with the current Rust client. No installed build match exists.
+
 ## Passive USB checks
 
 Keep the Neuron in application mode. Set `export_json` and `private_copy` to the paths of the original Bazecor export and a separate owner only copy. Run on Linux from the repository root.
@@ -29,8 +31,8 @@ journalctl --quiet --no-pager _TRANSPORT=kernel \
 ```
 
 * The current device was `35ef:0012` with USB revision `0100`. A descriptor hash or USB revision can identify a captured interface. Neither establishes the bootloader build.
-* All 38 retained application sightings matched the private backup identity. There were zero bootloader sightings and zero candidate cycles. History requires matching application serials around a bootloader observation on the same port within one boot. A different bootloader serial disqualifies the cycle. Missing records, reused ports or a missing bootloader serial limit the inference.
-* If `0013` is already present, `--identify` can report its descriptor fingerprint without a running application. It checks the descriptor VID, PID and lengths and requires a CDC ACM binding for success. The watcher now applies these checks and rejects conflicting serials. A missing bootloader serial leaves only path correlation. Tests use synthetic descriptors. No actual bootloader fingerprint was obtained.
+* All 38 retained application sightings matched the private backup identity. There were zero bootloader sightings and zero candidate cycles. History requires matching application serials around a bootloader observation on the same port within one boot. A conflicting bootloader serial disqualifies the cycle except for the historical twelve zero placeholder on PID `0013`. Journal entries lack full descriptors, so this is port correlation only. Missing records, reused ports or a missing bootloader serial limit the inference.
+* If `0013` is already present, `--identify` can report its descriptor fingerprint without a running application. It checks the descriptor VID, PID and lengths and requires a CDC ACM binding for success. The watcher now applies these checks and rejects conflicting serials. A missing bootloader serial leaves only path correlation. The watcher also permits the twelve zero placeholder for port correlation only when the entire 18 byte historical N2 device descriptor matches. Tests use synthetic descriptors. No actual bootloader fingerprint was obtained.
 
 An optional `--watch 30` suffix passively samples every 100 ms for up to 30 seconds. It expects the same USB path to show `35ef:0013` and then `35ef:0012` with the original serial, descriptors and CDC binding. It can miss short transitions. It rejects ordinary application reconnects and times out with a nonzero exit status when no cycle occurs. A two second passive run timed out as expected. Only synthetic tests have observed the full sequence. A successful observation would demonstrate enumeration and return only. It would say nothing about memory changes or the ability to restore a broken application.
 
@@ -43,6 +45,7 @@ For the standard Defy Wireless Neuron running package 2.6.0 and Neuron 2.2.1, as
 1. Can the physical button expose USB `35ef:0013` without erasing EEPROM, pairings or bonds, and exactly when does the factory reset take effect?
 2. Is there a supported way to leave that mode and resume an intact application without an upload or any flash write? Does it still enumerate if application USB is broken?
 3. Can the installed bootloader build, base address and accepted erase ranges be identified from normal USB mode or manufacturing records? Does the sized erase honour the requested page span and preserve the RF host, FDS and EEPROM?
+4. Does this unit use the [published N2 code](n2-bootloader.md#provenance) or a later revision? Confirm the USB reply framing, watchdog state at handoff and any writes to the MBR or `0x7F000`.
 
 Without a documented safe entry and exit, stop at the passive checks. Verifying a real rollback requires a separate authorised write trial.
 
@@ -51,6 +54,8 @@ Without a documented safe entry and exit, stop at the passive checks. Verifying 
 > I use a standard Dygma Defy Wireless Neuron on firmware 2.6.0, Neuron 2.2.1, nRF52833. I want to verify recovery over USB without uploading anything, resetting settings or losing pairing. Can you identify the installed bootloader revision and flash layout from manufacturing records if I supply the device identifier privately? Is there a documented read only USB query for this model?
 >
 > Does pressing the physical boot button, connecting USB while holding it, waiting in bootloader mode, or exiting without an upload write or erase any flash? If there is a safe sequence, what are the entry, timeout and exit steps, and does recovery work if the application cannot enumerate?
+>
+> Does this unit match the published Defy n2_bootloader_1.0.0.hex at 0x77000 or a different build, possibly at 0x75000? Can you share its source or binary, reply framing, watchdog behaviour and conditions for writes to the MBR and final flash page?
 >
 > Which image starts and erase ranges does this revision accept? In particular, does it support application only updates at `0x2E000` while preserving the RF host at `0x27000`? Please confirm the bootloader base, page rounding, protected regions, and how FDS, EEPROM and bonds are preserved.
 
@@ -86,7 +91,7 @@ The [Bazecor update action](https://github.com/Dygmalab/Bazecor/blob/d1760feba50
 | --- | --- |
 | Firmware data | `0x27000..0x52758`, 178,008 bytes |
 | Erase with `erasePairings = false` | `0x27000..0x72000`, 75 pages of 4096 bytes |
-| Erase with `erasePairings = true` | Starts at `0x27000` and supplies no length. The endpoint is unknown. |
+| Erase with `erasePairings = true` | Starts at `0x27000` and supplies no length. The installed endpoint is unknown. |
 
 The [two tagged GitHub flasher releases](installed-uploader.md#dygmalab-github-flasher) both select unsized erase even with `false`. Both [factory packages](installed-uploader.md#factory-tools) inspected also request unsized erase. The following applies only to main. The [standalone CLI](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L31-L56) requires a second argument of `true` or `false` and [passes it explicitly](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L96-L105) as `fullErase`. The library's default of `true` applies only to callers that omit the flag. The same two host requests apply. Neither option prevents the earlier software entry erase.
 
@@ -97,7 +102,7 @@ The tagged [SDK configuration](https://github.com/Dygmalab/NeuronWireless_defy/b
 | Bootloader start | FDS | EEPROM | Impact of sized erase |
 | --- | --- | --- | --- |
 | `0x75000` from the [N-2 overwrite fix](https://github.com/Dygmalab/NeuronWirelessLibs/commit/93fc02a81200489063f5d7311ac461f6e6e148bd) | `0x70000..0x73000` | `0x73000..0x75000` | First two FDS pages overlap |
-| `0x77000` implied by the tagged linker | `0x72000..0x75000` | `0x75000..0x77000` | No overlap if the bootloader honours that range |
+| `0x77000` confirmed in the historical N2 binary | `0x72000..0x75000` | `0x75000..0x77000` | No overlap if the bootloader honours that range |
 
 ## Approval and rollback checklist
 

@@ -36,6 +36,8 @@ The [tagged Makefile](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34
 
 The [22 July 2024 linker change](https://github.com/Dygmalab/NeuronWireless_defy/commit/79ad11df858e1ec74db47014076ee1bab29d6bbd) set the application end to `0x2E000 + 0x44000 = 0x72000`. On 23 August the [N-2 bootloader overwrite fix](https://github.com/Dygmalab/NeuronWirelessLibs/commit/93fc02a81200489063f5d7311ac461f6e6e148bd) changed the documented bootloader base from `0x77000` to `0x75000` and replaced the hardcoded EEPROM start at `0x75000` with a calculation relative to the bootloader. This fix is an ancestor of `10edd2a`. At the lower base the last two pages permitted by the tagged linker overlap FDS. The release omits all storage pages and both bootloader address sources, so it cannot identify the installed layout.
 
+Two [historical N2 files](n2-bootloader.md) confirm the upper base existed. Their identical bootloader code and UICR words cannot resolve the installed layout. Keep the conservative limit.
+
 ### Settings and MBR parameter pages
 
 In the [specified Nordic SDK](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/README.md#L8-L13), `components/libraries/bootloader/dfu/nrf_dfu_types.h` lines 104 to 131 define `BOOTLOADER_SETTINGS_ADDRESS` as `0x7F000` and `NRF_MBR_PARAMS_PAGE_ADDRESS` as `0x7E000` for `NRF52833_XXAA`. The [EEPROM comment](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/EEPROM/EEPROM.cpp#L77-L80) labels these pages in the opposite order. Reserve both. [Software entry](recovery.md#software-entry-can-erase-settings) uses the SDK settings constant. Verify the actual MBR pointer and bootloader implementation separately.

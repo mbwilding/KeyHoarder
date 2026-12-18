@@ -97,6 +97,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Check [torn headers and staged recovery](docs/focus-storage.md#torn-headers-and-staged-recovery) with a second interruption and both Bazecor fixtures.
 * [x] Compare [stock boot repairs](docs/focus-storage.md#stock-startup-repairs) with strict settings restoration through two starts and interrupted writes.
 * [x] Verify [timing setters and saved key bytes](docs/focus-storage.md#split-timing-setters-and-reset-during-remapping) after interrupted alias rebuilds on both sockets.
+* [ ] Prepare settings during an emulated CDC session, including idle gaps and interrupted uploads. Verify that only completed edits reach the snapshot.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.
@@ -150,7 +151,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [nested macro triggers and OneShot interactions](docs/bazecor-focus.md#nested-macros-and-oneshot) with the pinned plugins and test both trigger paths.
 * [x] Compare [injected layer actions](docs/bazecor-focus.md#injected-layer-actions) against the pinned layer handler, including explicit sends and held layer keys.
 * [x] Compare [overlay gestures during macro playback](docs/lighting-hid.md#overlay-gestures-during-macro-playback) against stock, including nested waits, saturated Qukeys and USB delivery order.
-* [ ] Compare overlay gestures driven by Superkey taps, holds and repeats with the pinned action handler.
+* [x] Compare [saved Superkey overlays](docs/lighting-hid.md#saved-superkey-overlays), holds and repeats with the pinned action handler. Keep matching releases for delayed taps.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.

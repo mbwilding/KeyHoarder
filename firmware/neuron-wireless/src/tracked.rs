@@ -925,6 +925,49 @@ mod tests {
     }
 
     #[test]
+    fn restarting_a_cancelled_scan_requires_the_original_fresh_boundary() {
+        let first = chord(1, 16, 0);
+        let both = chord(1, 16, 32);
+        let second = chord(1, 0, 32);
+        for pending in [false, true] {
+            for recapture in [false, true] {
+                let events = backlog(&[first, both, second, UP]);
+                let mut capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+                events.accepted(&next_keyboard(&events));
+                let replacement = events.early_release(&next_keyboard(&events)).unwrap();
+                if !pending {
+                    events.accepted(replacement.bytes());
+                }
+                events.output(Output::Keyboard(second));
+                events.output(Output::Keyboard(UP));
+                {
+                    let scan = events.replay_batched_expiry(1, true, 1);
+                    assert!(embassy_futures::poll_once(core::pin::pin!(scan)).is_pending());
+                }
+                if recapture {
+                    drop(capture);
+                    capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+                }
+                if pending {
+                    events.accepted(replacement.bytes());
+                }
+                assert!(events.tracked.borrow().suppressed.is_some());
+                events.output(Output::Keyboard(first));
+                events.output(Output::Keyboard(UP));
+                assert!(recover_fresh(&events));
+                assert!(events.tracked.borrow().suppressed.is_none());
+                drop(capture);
+                if recapture {
+                    drain(&events, &[UP, first, UP]);
+                } else {
+                    drain(&events, &[UP, second, UP, first, UP]);
+                }
+                assert_eq!(events.release_log(), (0, false));
+            }
+        }
+    }
+
+    #[test]
     fn release_log_saturation_after_projection_does_not_unmask_stale_input() {
         let first = chord(1, 16, 0);
         let both = chord(1, 16, 32);

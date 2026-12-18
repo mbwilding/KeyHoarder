@@ -6,7 +6,7 @@ const EARLY_CASES: usize = 232 - 154;
 const CANCEL_CASES: usize = 256 - 154;
 
 pub(super) fn mixed(case: usize) -> bool {
-    case >= EARLY_CASES && (case - EARLY_CASES) % 6 >= 4
+    (EARLY_CASES..CANCEL_CASES).contains(&case) && (case - EARLY_CASES) % 6 >= 4
 }
 
 pub(super) fn consecutive(case: usize) -> bool {
@@ -60,6 +60,8 @@ pub(super) fn measure(
 ) {
     use Scenario::*;
     let cancel = case.checked_sub(CANCEL_CASES);
+    let restart = cancel.is_some_and(|v| (4..10).contains(&v));
+    let drain = cancel.is_some() && !restart;
     let pending = cancel.is_some_and(|v| v.is_multiple_of(2));
     let preserve = case >= 30;
     let variant = case.checked_sub(RESUME_CASES);
@@ -90,7 +92,10 @@ pub(super) fn measure(
     let extended = consecutive && allowed == 2 && policy != HidResume::EarlyRelease;
     let deferred = policy != HidResume::Immediate;
     let (budget, scenario) = if let Some(v) = cancel {
-        (171, [Progress, Overlap][v / 2])
+        (
+            171,
+            [Progress, Overlap, Progress, Overlap, Repeat, Repeat][v / 2],
+        )
     } else if let Some(v) = early.or(variant) {
         ([256, 171][v / 12], [Progress, Overlap][v / 6 % 2])
     } else if writes > 0 {
@@ -122,7 +127,7 @@ pub(super) fn measure(
         attempts += 1;
         assert!(attempts <= 3);
         let mut recovery = pin!(events.replay_batched_expiry(budget, true, 8));
-        for step in 0..=scans + 6 {
+        for step in 0..=scans + 6 + usize::from(restart && pending) {
             time(1010 + turns);
             service();
             if attempts == 1 && step == scans + 1 && !matches!(scenario, Quiet | Deadline) {
@@ -151,14 +156,19 @@ pub(super) fn measure(
             }
             let prior = traffic.keyboard_reports.get() - baseline;
             if pending && prior == 1 {
-                traffic.blocked.set(true);
+                traffic.blocked.set(attempts == 2);
             }
             let bytes = traffic.output_len.get();
             expiry_begin();
             pair([&[2, 2]; 2]);
-            let result = recovery
-                .as_mut()
-                .poll(&mut Context::from_waker(Waker::noop()));
+            let result = if restart && prior == 1 && attempts == 3 {
+                // Let the pending write settle before taking the next scan's epoch.
+                Poll::Pending
+            } else {
+                recovery
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+            };
             usb();
             service();
             expiry_end();
@@ -170,12 +180,15 @@ pub(super) fn measure(
                 released = Some(turns);
             }
             turns += 1;
-            if cancel.is_some() && prior == 1 {
+            if cancel.is_some() && prior == 1 && attempts == 2 {
                 assert_eq!(
                     traffic.keyboard_reports.get() - baseline,
                     2 - usize::from(pending)
                 );
                 assert_eq!(traffic.keyboard.get(), stale(usize::from(!pending), false));
+                if restart {
+                    continue 'attempt;
+                }
                 break 'attempt false;
             }
             if writes > 0
@@ -219,14 +232,14 @@ pub(super) fn measure(
     drop(capture);
     assert_eq!(
         committed,
-        cancel.is_none()
+        !drain
             && (writes > 0
                 || matches!(scenario, Quiet | Hold | Retry | Overlap | Repeat)
                 || (scenario == Deadline && scans <= 3))
     );
     assert_eq!(
         attempts,
-        1 + usize::from(retry) + usize::from(writes > 0 && cancel.is_none())
+        1 + usize::from(retry) + usize::from(writes > 0 && !drain)
     );
     let resume = resume.unwrap_or(turns);
     traffic.blocked.set(false);
@@ -262,7 +275,7 @@ pub(super) fn measure(
             traffic.input.set(b"colormap.map\n");
         }
         let index = traffic.keyboard_reports.get() - baseline;
-        let timed = variant.is_some() && (ms == turns || (cancel.is_some() && index < 5));
+        let timed = variant.is_some() && (ms == turns || (drain && index < 5));
         let bytes = traffic.output_len.get();
         if timed {
             expiry_begin();
@@ -284,7 +297,7 @@ pub(super) fn measure(
                 if index == release_index {
                     released = Some(ms);
                 }
-                if cancel.is_some() && index == 2 {
+                if drain && index == 2 {
                     stale(1, false)
                 } else {
                     stale(index, extended)
@@ -315,7 +328,7 @@ pub(super) fn measure(
     let first = first.unwrap();
     assert_eq!(
         first,
-        if cancel.is_some() {
+        if drain {
             resume + stale_count + usize::from(pending)
         } else if writes > 0 {
             turns + usize::from(deferred) + 2 * usize::from(extended) - usize::from(allowed == 2)

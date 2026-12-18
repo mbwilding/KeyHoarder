@@ -198,3 +198,9 @@ The lighting cases keep the clock fixed and drive both sockets in lockstep. They
 ## Automatic Lens build
 
 At `bb347a6` both ARM replays check the initial [Lens layer report](lighting-hid.md#rust-usb-delivery) separately from the four ordinary release reports. Two Focus runs matched across 146 cases and 12,283 paired completions. Poll counts, first IN turns and packet counts matched `f18a493`. The socket two peak fell from 7,276 to 7,056 guest instructions in case 125 and rose from 8,749 to 8,783 in cases 141 and 145. The standalone 93 SPI cases also matched twice. Their largest staggered wait was 5,517. These measurements cover the updated firmware with the initial notification drained. Lens bursts during the measured interval still need profiling.
+
+## Legacy lighting build
+
+At `997bf51` the [legacy theme](lighting-stock.md#partial-edits-and-legacy-aliases) streams 178 RGB triples with the stock aliases. Index 175 reads black. The all 255 upload therefore produces a 2,135 byte response including the terminator, six bytes shorter than before. It still occupies 34 packets. The maximum wait on socket two for a ready theme read rose from 4,151 to 4,484 guest instructions and the write rose from 5,586 to 5,588.
+
+Both runs matched across 146 cases and 12,283 paired completions. Poll counts, first IN turns and IN packet counts matched `bb347a6`. Case 125 reached 7,058 guest instructions on socket two and cases 141 and 145 peaked at 8,785. The 93 standalone scenarios matched twice, with the largest staggered wait at 5,519. These are simulated counts for full transfers. The USB tests separately check partial writes, reset and both socket orders.

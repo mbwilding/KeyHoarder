@@ -22,6 +22,41 @@ The [application](https://github.com/Dygmalab/NeuronWireless_defy/blob/Defy_v2.6
 * `plugin/LEDControlDefy.cpp:274..489` and `plugin/FocusSerial.h:32,67` handle `led.at`, `led.setAll` and `led.theme` as RGB triples. The full theme is 534 values. These operate on a legacy colour buffer. In `device/dygma/keyboardManager/KeyboardManager.cpp:395..490`, sync handles brightness and the Neuron flag. The local PWM writes are commented out. There is no matching half buffer upload here. The legacy `LED_MAP` aliases entries 35 to 68 and 69 to 102. Index 176 writes a separate Neuron colour, but the getter uses the array where the final two entries default to zero. Preserve the separate palette and layer routing above.
 * `KeyboardManager.cpp:160..183,253..316,792..800` selects `led.brightness` and `led.brightnessUG` only when both reset inputs are high and BLE is not initialised. Otherwise it selects the two `.wireless` values. Defaults are 255 for both wired values and 125 for both wireless values. Setters apply the selected pair and persist settings. Disabling LEDs sends zero brightness. `plugin/IdleLEDsDefy.cpp` and the host power hook in `mainDefy.cpp` also change enablement. `led.fade` updates the stored layer effect flag. Its setter does not directly transmit a new mode.
 
+## Partial edits and legacy aliases
+
+The [Rust Focus parser](../crates/defy-core/src/focus.rs) accepts a prefix beginning at position zero. There is no offset field. With no values the same command reads the whole table. An edit replaces only the supplied groups, subject to the legacy aliases below.
+
+| Command | Smallest edit | Maximum | Delivery |
+| --- | --- | --- | --- |
+| `palette` | One RGBW colour, four bytes | 16 colours | All three chunks and a mode refresh for each half |
+| `colormap.map` | Two indices from 0 to 15 | 890 pairs | Ten key rows, ten underglow rows and a mode refresh for each half |
+| `led.theme` | One RGB colour, three bytes | 178 colours | Legacy buffer only |
+
+For example, `palette 255 0 0 0` replaces the first colour and preserves colours 1 through 15. `colormap.map 2 3` replaces the first two positions of layer zero. Neither shortens the SPI packets expected by a stock half. [Bazecor](lighting-bazecor.md) normally saves complete layers and the palette.
+
+The pinned loops in `LED-Palette-Theme-Defy.cpp:115..143`, `Colormap-Defy.cpp:109..148` and `LEDControlDefy.cpp:459..489` check for LF before each group. The tagged `FocusSerial.h:67..84` uses Arduino `parseInt`, which can skip line boundaries while searching for a missing field. The Rust port validates the entire line first. Incomplete groups, excess fields and out of range values leave the tables and pending lighting unchanged. An interrupted line is discarded on session reset. This deliberately avoids stream timeouts, truncation and accidental reads from the next command.
+
+The [legacy buffer](../crates/defy-core/src/focus/settings/legacy.rs) exposes 178 logical RGB entries backed by 141 distinct readable colours and a separate Neuron colour. The same mapping applies to `led.at`, `led.setAll` and `led.theme`. Later writes win when two logical indices share a pixel.
+
+| Legacy index | Read and write behaviour |
+| --- | --- |
+| 0 to 34 | Independent, except for the aliases of zero below |
+| 35 to 68 | Each shares a pixel with the index 34 higher |
+| 69 to 102 | Same pixels as 35 to 68 |
+| 103 to 174 | Independent |
+| 175 | Reads black and ignores writes |
+| 176 | Writes the local Neuron colour and reads pixel zero |
+| 177 | Reads and writes pixel zero |
+| 178 to 255 | `led.at` reads black and ignores writes |
+
+These aliases do not apply to the 178 positions in a colour map row. In layer mode the last two row entries select RGBW colours for legacy writes to 176 and 177. Position 177 can therefore change the readback of 0, 176 and 177. The legacy RGB commands omit white. A layer event refreshes these two positions, including repeated moves. A palette, map or mode write clears the legacy buffer before activating the current effect. The Rust port synchronises changes from key events before the next Focus command. It uses row zero outside the ten lighting rows. Legacy writes alone never schedule half uploads.
+
+### Release evidence
+
+`2fa34ea:src/keyboard_config.h:30..56` supplies 176 explicit values for the 178 byte array. `9b1fc45:src/kaleidoscope/device/dygma/keyboardManager/universalModules/Hand.h:39..40` defines 88 LEDs per hand. The [pinned release check](#effect-identity) compares all 178 bytes at Neuron address `0x512FA`, including the final `FF 00 00`. The setter at `0x43CD8` checks the range and handles 176 separately. The getter at `0x43DCC` uses the same table for all valid indices. The layer handler at `0x40608..0x40628` writes 176 then 177. See `LEDControlDefy.cpp:260..271` for clearing the buffer and `LED-Palette-Theme-Defy.cpp:38..48` for the two local writes.
+
+[USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs) exercise boundaries, reset and effect changes. The [paired socket tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) verify preserved suffixes, complete wire updates and retry isolation. Core tests compare every valid theme prefix against ordered individual writes.
+
 ## SPI payloads
 
 `Communications/src/Communications_protocol.h` assigns these commands. `CommunicationsN2.cpp` offers each packet to both sides. A connected wired model accepts its own destination or broadcast 0, then stamps sender 5. Route by logical side, independent of socket order. The [SPI frame](defy-2.6.0.md#half-protocol) carries a complete 32 byte slot. CRC covers the header and declared bytes only.

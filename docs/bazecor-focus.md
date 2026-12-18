@@ -21,6 +21,7 @@ The [layout editor](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc9
 | `keymap.custom` | 800 | Ten layers of 80 keys |
 | `keymap.onlyCustom` | 1 | Numeric flag |
 | `palette` | 64 | Sixteen RGBW colours |
+| `led.theme` | 534 | 178 legacy RGB triples with shared indices |
 | `colormap.map` | 1780 | Ten layers of palette indices |
 | `macros.map` | 2048 | Byte values |
 | `superkeys.map` | 774 | 129 records of six words |
@@ -34,7 +35,7 @@ The [macro](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351
 
 | Path | Rust today | Remaining work |
 | --- | --- | --- |
-| Focus settings | [Settings](../crates/defy-core/src/focus/settings.rs) store a 64 byte RGBW palette, 1,780 indices and 178 RGB triples in RAM. Full table writes are checked before replacement. | Stock also accepts partial edits. Review legacy index aliases and partial update semantics. Preserve the extra editor slot. |
+| Focus settings | [Partial writes and legacy aliases](lighting-stock.md#partial-edits-and-legacy-aliases) support complete RGBW entries, index pairs and RGB triples. | Verify legacy colour readbacks on hardware after recovery approval. Preserve the extra editor slot. |
 | Brightness and effects | Wired defaults are 255 and wireless defaults are 125. Numeric modes 0 to 10, the physical next effect key and fade feed the bridge. | Check Focus next and previous text arguments, animation synchronisation, ownership and sleep. |
 | Wired lighting | [Asynchronous delivery](lighting-stock.md#asynchronous-wired-delivery) handles both hands, command 28 retries, reconnect, mode requests and brightness. | Verify timing, physical rendering and the two receiver compatibility choices on stock halves after recovery approval. |
 | Lens | [Automatic USB reports](lighting-hid.md#rust-usb-delivery) cover initial state, layer changes and mapped gestures. Host output remains separate. | Verify actual rendering, synthetic releases, debounce and wake behaviour after recovery approval. Keep the prototype version truthful. |
@@ -67,7 +68,7 @@ git -C official/dygma-focus checkout --detach c5fe46e7977a522d292b0e022c5195c177
 cargo test --locked --manifest-path tools/legacy-focus/Cargo.toml
 ```
 
-On 18 December 2026 the six original helper tests and six loopback tests passed. Client reads split at 1, 64 and 1024 bytes all decoded the same settings. The client makes 37 reads for 36 names because it tries two palette formats. It reads 16 RGBW colours. A separate restore changed all 35 mutable settings in the old client. That set overlaps 33 of the 43 Bazecor settings. It differs from the 35 valued entries in the private export.
+On 18 December 2026 the six original helper tests and seven loopback tests passed. Client reads split at 1, 64 and 1024 bytes all decoded the same settings. The client makes 37 reads for 36 names because it tries two palette formats. It reads 16 RGBW colours. The nondefault restore writes 35 settings. Its later palette and map writes refresh the effect and clear the earlier legacy theme in cycle mode. The test checks this exception and all remaining settings. A separate seven byte loopback test checks prefix writes and shared LED indices.
 
 The client can report success when `keymap.default` stays read only or when values above 255 for `led.fade` and `superkeys.repeat` are rejected. Later settings can still change. Verify each value after a restore. The private export also passed an independent round trip across an emulated USB reset. With the same local environment variable set, run the following.
 

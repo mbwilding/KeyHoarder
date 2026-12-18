@@ -4,7 +4,7 @@ use crate::{
     keyboard::{Keyboard, Output},
 };
 
-fn send<'a>(focus: &'a mut Focus, command: &str) -> &'a [u8] {
+pub(super) fn send<'a>(focus: &'a mut Focus, command: &str) -> &'a [u8] {
     for byte in command.bytes() {
         assert!(focus.push(byte).is_none());
     }

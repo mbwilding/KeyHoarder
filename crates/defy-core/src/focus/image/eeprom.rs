@@ -1,7 +1,7 @@
 //! Host replay of WirelessLibs 10edd2a EEPROM.cpp using disposable pages.
 use super::{Error, FIELDS, Focus, SIZE, State, encode};
 
-const SAVE_DELAY_MS: u32 = 1000;
+pub(super) const SAVE_DELAY_MS: u32 = 1000;
 
 impl Focus {
     pub(in crate::focus) fn image_allows(&self, name: &str, args: &[u16]) -> bool {

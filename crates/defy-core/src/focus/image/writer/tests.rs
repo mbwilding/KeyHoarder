@@ -1,0 +1,300 @@
+use super::*;
+use crate::focus::image::{BRIGHTNESS, save, tests::send};
+
+struct Rig {
+    writer: Writer,
+    pages: [u8; SIZE],
+    now: u32,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let mut pages = [0xff; SIZE];
+        pages[5] = 7;
+        pages[SIZE - 1] = 9;
+        save(&mut Focus::default(), &mut pages).unwrap();
+        Self {
+            writer: Writer::open(&pages).unwrap(),
+            pages,
+            now: u32::MAX - 200,
+        }
+    }
+
+    fn edit(&mut self) {
+        send(&mut self.writer.focus, "led.brightness 17");
+        self.writer.request_reset();
+    }
+
+    fn advance(&mut self, ms: u32) {
+        self.now = self.now.wrapping_add(ms);
+    }
+
+    fn finish(&mut self, ticket: u64, result: Completion) {
+        assert!(self.writer.complete(self.now, ticket, result));
+        assert!(!self.writer.complete(self.now, ticket, result));
+    }
+
+    fn erase_request(&mut self) -> u64 {
+        for _ in 0..40 {
+            match self.writer.poll(self.now, &self.pages) {
+                Step::Progress => (),
+                Step::Erase { ticket } => return ticket,
+                step => panic!("{step:?}"),
+            }
+        }
+        panic!("erase missing");
+    }
+
+    fn backoff(&mut self) {
+        for _ in 0..40 {
+            match self.writer.poll(self.now, &self.pages) {
+                Step::Progress => (),
+                Step::Wait(RETRY_MS) => {
+                    self.advance(RETRY_MS - 1);
+                    assert_eq!(self.writer.poll(self.now, &self.pages), Step::Wait(1));
+                    self.advance(1);
+                    return;
+                }
+                step => panic!("{step:?}"),
+            }
+        }
+        panic!("retry missing");
+    }
+}
+
+#[test]
+fn unchanged_image_skips_erase_even_after_timer_wrap() {
+    let mut rig = Rig::new();
+    send(&mut rig.writer.focus, "led.brightness 17");
+    assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(1001));
+    rig.advance(900);
+    assert_eq!(rig.pages[BRIGHTNESS], 255);
+    send(&mut rig.writer.focus, "led.brightness 255");
+    assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(1001));
+    rig.advance(1000);
+    assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(1));
+    rig.advance(1);
+    for _ in 0..=SIZE / CHUNK {
+        assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Progress);
+    }
+    assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Idle);
+}
+
+#[test]
+fn every_programmed_word_before_the_header_is_unbootable() {
+    let mut rig = Rig::new();
+    rig.edit();
+    let mut written = 0;
+    for _ in 0..200 {
+        match rig.writer.poll(rig.now, &rig.pages) {
+            Step::Progress => (),
+            Step::Erase { ticket } => {
+                rig.pages.fill(0xff);
+                rig.finish(ticket, Completion::Success);
+            }
+            Step::Program {
+                ticket,
+                offset,
+                bytes,
+            } => {
+                assert!(bytes.len() <= CHUNK);
+                assert_eq!(offset, (written + HEADER) % SIZE);
+                for (i, word) in bytes.as_chunks::<4>().0.iter().enumerate() {
+                    assert!(restore(&rig.pages).is_err());
+                    let start = offset + i * 4;
+                    rig.pages[start..start + 4].copy_from_slice(word);
+                    written += 4;
+                }
+                rig.finish(ticket, Completion::Success);
+            }
+            Step::ResetReady => {
+                assert_eq!(written, SIZE);
+                let mut boot = restore(&rig.pages).unwrap();
+                assert_eq!(send(&mut boot, "led.brightness"), b"17 \r\n.\r\n");
+                assert_eq!([rig.pages[5], rig.pages[SIZE - 1]], [7, 9]);
+                return;
+            }
+            step => panic!("{step:?}"),
+        }
+    }
+    panic!("reset still pending");
+}
+
+#[test]
+fn rejection_and_failed_callbacks_exhaust_the_budget_without_programming() {
+    for (result, reason) in [
+        (Completion::Rejected, Failure::Rejected),
+        (Completion::Failed, Failure::Callback),
+    ] {
+        let mut rig = Rig::new();
+        rig.edit();
+        for attempt in 1..=ATTEMPTS {
+            let ticket = rig.erase_request();
+            assert!(
+                !rig.writer
+                    .complete(rig.now, ticket - 1, Completion::Success)
+            );
+            rig.finish(ticket, result);
+            if attempt < ATTEMPTS {
+                rig.backoff();
+            }
+        }
+        rig.advance(10000);
+        assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Fault(reason));
+    }
+}
+
+#[test]
+fn timeout_blocks_reset_and_discards_late_success_in_either_order() {
+    for callback_first in [false, true] {
+        let mut rig = Rig::new();
+        rig.edit();
+        let ticket = rig.erase_request();
+        rig.advance(TIMEOUT_MS - 1);
+        assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(1));
+        rig.advance(1);
+        if !callback_first {
+            assert_eq!(
+                rig.writer.poll(rig.now, &rig.pages),
+                Step::Fault(Failure::Timeout)
+            );
+        }
+        assert!(!rig.writer.complete(rig.now, ticket, Completion::Success));
+        assert_eq!(
+            rig.writer.poll(rig.now, &rig.pages),
+            Step::Fault(Failure::Timeout)
+        );
+    }
+}
+
+#[test]
+fn failed_readback_blocks_program_or_reset_at_each_phase() {
+    for stage in [Check::Erased, Check::Body, Check::Final] {
+        let mut rig = Rig::new();
+        rig.edit();
+        let mut erases = 0;
+        let mut headers = 0;
+        for _ in 0..600 {
+            match rig.writer.poll(rig.now, &rig.pages) {
+                Step::Progress => (),
+                Step::Wait(RETRY_MS) => rig.advance(RETRY_MS),
+                Step::Erase { ticket } => {
+                    erases += 1;
+                    rig.pages.fill(0xff);
+                    if matches!(stage, Check::Erased) {
+                        rig.pages[SIZE - 1] = 0;
+                    }
+                    rig.finish(ticket, Completion::Success);
+                }
+                Step::Program {
+                    ticket,
+                    offset,
+                    bytes,
+                } => {
+                    assert!(!matches!(stage, Check::Erased));
+                    rig.pages[offset..offset + bytes.len()].copy_from_slice(bytes);
+                    if offset == 0 {
+                        headers += 1;
+                        rig.pages[SIZE - 1] ^= 1;
+                    } else if matches!(stage, Check::Body) && offset == HEADER {
+                        rig.pages[HEADER] ^= 1;
+                    }
+                    rig.finish(ticket, Completion::Success);
+                }
+                Step::Fault(reason) => {
+                    assert_eq!(
+                        reason,
+                        if matches!(stage, Check::Erased) {
+                            Failure::EraseMismatch
+                        } else {
+                            Failure::WriteMismatch
+                        }
+                    );
+                    assert_eq!(erases, ATTEMPTS);
+                    assert_eq!(
+                        headers,
+                        if matches!(stage, Check::Final) {
+                            ATTEMPTS
+                        } else {
+                            0
+                        }
+                    );
+                    break;
+                }
+                step => panic!("{step:?}"),
+            }
+        }
+        assert!(matches!(
+            rig.writer.poll(rig.now, &rig.pages),
+            Step::Fault(_)
+        ));
+    }
+}
+
+#[test]
+fn edits_during_every_request_survive_retry_and_delay_reset_until_verified() {
+    const REQUESTS: usize = 2 + SIZE / CHUNK;
+    for interrupt in 1..=REQUESTS {
+        for result in [
+            Completion::Success,
+            Completion::Rejected,
+            Completion::Failed,
+        ] {
+            let mut rig = Rig::new();
+            send(&mut rig.writer.focus, "led.brightness 17");
+            assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(1001));
+            rig.advance(1001);
+            let mut request = 0;
+            let mut saved = 0;
+            for _ in 0..600 {
+                let (ticket, offset, data) = match rig.writer.poll(rig.now, &rig.pages) {
+                    Step::Progress => continue,
+                    Step::Wait(RETRY_MS) => {
+                        rig.advance(RETRY_MS);
+                        continue;
+                    }
+                    Step::Erase { ticket } => (ticket, None, &[][..]),
+                    Step::Program {
+                        ticket,
+                        offset,
+                        bytes,
+                    } => (ticket, Some(offset), bytes),
+                    Step::ResetReady => break,
+                    step => panic!("{step:?}"),
+                };
+                request += 1;
+                let outcome = if request == interrupt {
+                    result
+                } else {
+                    Completion::Success
+                };
+                if outcome != Completion::Rejected {
+                    if let Some(start) = offset {
+                        for (byte, source) in
+                            rig.pages[start..start + data.len()].iter_mut().zip(data)
+                        {
+                            *byte &= source;
+                        }
+                        if start == 0 && outcome == Completion::Success {
+                            assert_eq!(rig.pages[BRIGHTNESS], if saved == 0 { 17 } else { 33 });
+                            saved += 1;
+                        }
+                    } else {
+                        rig.pages.fill(0xff);
+                    }
+                }
+                if request == interrupt {
+                    send(&mut rig.writer.focus, "led.brightness 33");
+                    rig.writer.request_reset();
+                    assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(TIMEOUT_MS));
+                }
+                rig.advance(1);
+                rig.finish(ticket, outcome);
+            }
+            assert_eq!(saved, 2);
+            assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::ResetReady);
+            let mut boot = restore(&rig.pages).unwrap();
+            assert_eq!(send(&mut boot, "led.brightness"), b"33 \r\n.\r\n");
+        }
+    }
+}

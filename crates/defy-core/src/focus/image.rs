@@ -2,6 +2,7 @@
 use super::{Focus, LayerEdit, LightingEdits, SUPER, conversion, storage};
 
 pub mod eeprom;
+pub mod writer;
 
 pub const SIZE: usize = 8192;
 pub const LAYOUT_CRC: u16 = storage::layout().1;

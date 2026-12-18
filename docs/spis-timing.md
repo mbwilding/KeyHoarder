@@ -214,6 +214,23 @@ awk '
   i++
   if ($NF == last) next
   last = $NF
+  if ($NF ~ /13configuration6inject$/) {cfg=i; a=b=irq1=irq2=power=firstpower=0}
+  if (cfg && $NF=="TWISPI1") irq1=i-cfg
+  if (cfg && $NF=="GPIOTE") irq2=i-cfg
+  if (cfg && $NF=="CLOCK_POWER") {if (!power) firstpower=i-cfg; power++}
+  if (cfg && $NF ~ /spis_replay5armed$/) {
+    if (!a) a=i-cfg
+    else if (!b) b=i-cfg
+    else exit 1
+  }
+  if ($NF ~ /13configuration8complete$/) {
+    if (!cfg || !irq1 || !irq2 || !a || !b) exit 1
+    count=cases%3==0 ? 1 : (cases%3==1 ? 8 : 32)
+    if (power!=(cases%6>=3 ? count : 0) || irq1>=irq2 || irq2>=a) exit 1
+    if (power && (cases<6 ? firstpower>=irq1 : firstpower<=irq2)) exit 1
+    print "config", ++cases, irq1, irq2, a, b, power
+    cfg=0
+  }
   if ($NF ~ /spis_replay5begin$/) {start=i; arms=checks=gap=0}
   if (start && $NF ~ /spis_replay5armed$/) arm[++arms]=i-start
   if (start && $NF ~ /spis_replay4idle$/) {
@@ -236,7 +253,7 @@ awk '
   }
   if ($NF ~ /spis_replay7success$/) ok=1
 }
-END {if (!ok || rows!=5 || late!=44 || arrival) exit 1}' target/half/arm.log
+END {if (!ok || rows!=5 || cases!=12 || cfg || late!=44 || arrival) exit 1}' target/half/arm.log
 ```
 
 The first five rows follow the coincident table. The 44 late rows use the staggered table order. Each group lists the scan checks, then the last five USB columns. The one bit groups have nine rows each and the full half groups have thirteen. The parser relies on unstripped marker symbols and one guest instruction per trace block. Recheck markers after compiler or QEMU changes.

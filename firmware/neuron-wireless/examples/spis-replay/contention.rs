@@ -1,3 +1,4 @@
+mod configuration;
 #[path = "usb.rs"]
 mod usb;
 
@@ -122,6 +123,7 @@ fn scenario(
 }
 
 pub fn run() {
+    configuration::run();
     for reverse in [false, true] {
         for dense in [false, true] {
             let boundary = boundary(dense);

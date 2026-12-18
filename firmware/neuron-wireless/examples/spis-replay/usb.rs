@@ -6,6 +6,8 @@ use embassy_usb::driver::{
 
 #[derive(Default)]
 pub struct Traffic {
+    pub configurations: Cell<usize>,
+    pub accepted: Cell<usize>,
     pub descriptors: Cell<usize>,
     pub bytes: Cell<usize>,
     pub commands: Cell<bool>,
@@ -97,6 +99,10 @@ impl ControlPipe for Pipe<'_> {
                 self.0.descriptors.set(count);
                 core::task::Poll::Ready([0x81, 6, 0, 0x22, 2, 0, 255, 0])
             }
+            None if self.0.configurations.get() > 0 => {
+                self.0.configurations.set(self.0.configurations.get() - 1);
+                core::task::Poll::Ready([0, 9, 1, 0, 0, 0, 0, 0])
+            }
             None => core::task::Poll::Pending,
         })
         .await
@@ -109,7 +115,7 @@ impl ControlPipe for Pipe<'_> {
         Ok(())
     }
     async fn accept(&mut self) {
-        unreachable!()
+        self.0.accepted.set(self.0.accepted.get() + 1);
     }
     async fn reject(&mut self) {
         unreachable!()

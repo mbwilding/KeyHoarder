@@ -1,3 +1,5 @@
+mod mask;
+
 use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_nrf::{
     interrupt::{self, InterruptExt, Priority, typelevel},
@@ -83,7 +85,7 @@ pub struct Session;
 
 impl SessionPower for Session {
     fn begin_session(&self) -> bool {
-        cortex_m::interrupt::free(|_| {
+        mask::with_power_masked(|| {
             service_events();
             REMOVED.store(false, Ordering::Relaxed);
             live_power().present

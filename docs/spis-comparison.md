@@ -1,5 +1,35 @@
 # SPI rearming on stock and Embassy
 
+## Finalisation with larger chords
+
+At `54e61c5`, the slowest request waited **64,807 guest instructions** for SPI rearming. The slowest scan of the release log took 13,626. The remaining delay came mainly from rebuilding ordered keyboard reports in the final poll. Keep tracked expiry experimental and test yielding between complete reports. Combining distinct releases would change what the host sees.
+
+The [chord replay](../firmware/neuron-wireless/examples/rearm/chord.rs) splits the accepted keys evenly across both sockets, blocks HID and fills the log to 511 entries with stale taps followed by releases of the accepted keys. Individual releases alternate between halves starting on the left. The grouped control releases the entire left half and then the entire right half. Both 32 key cases retain the same 32 release entries. Only the grouping differs.
+
+After a simulated second the guest scans at most 256 entries per poll and finalises on the third poll. Each poll advances a `colormap.map` read by 64 bytes before servicing foreground SPI reads. The guest checks the final length of 3,565 bytes and 56 packets, compares every recovered keyboard report byte for byte and requires an empty release log and no held keys. The largest painted traffic stack was 5,084 bytes.
+
+| Cases | Accepted keys | Release reports | Final poll alone | Socket 1 together | Socket 2 together | Worst staggered wait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 56 to 62 | 2 | 2 | 8,799 | 13,496 | 14,317 | 14,415 |
+| 63 to 69 | 8 | 8 | 18,852 | 23,549 | 24,370 | 24,468 |
+| 70 to 76 | 16 | 16 | 32,265 | 36,962 | 37,783 | 37,880 |
+| 77 to 83 | 32 | 32 | 59,192 | 63,889 | 64,710 | 64,807 |
+| 84 to 90 | 32 | 2 | 13,379 | 18,076 | 18,897 | 18,995 |
+
+The first case in each row has simultaneous arrivals. The final poll column counts between the commit markers in that case. Both socket columns count from the first handler entry through each TASKS_RELEASE store, including the Focus poll. Without expiry, paired reads took 4,878 to 4,879 and 5,699 to 5,700 instructions. Warm status polls rearmed directly in the handlers at 182 and 400.
+
+### Staggered reads during 32 individual releases
+
+| Second arrival target | Socket 1 first | Socket 2 late | Socket 2 first | Socket 1 late |
+| ---: | ---: | ---: | ---: | ---: |
+| 10% | 63,986 | 58,623 | 64,807 | 57,802 |
+| 50% | 63,986 | 34,943 | 64,807 | 34,122 |
+| 90% | 63,985 | 11,267 | 64,806 | 10,446 |
+
+The first socket interrupts before finalisation. A one shot SysTick pends the other socket partway through it. The bridge services socket one first in either direction. The [counter](../tools/rearm/count.rs) checks handler order and the second entry position within three percentage points of the target. Read the `chord case` waits from each socket's own handler entry. The `expiry case` counts share the leading handler origin. The staggered measurements include the timer stimulus and second interrupt. QEMU guest instructions cannot establish physical timing margins.
+
+Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` in the cached development shell. Cases 56 to 90 use QEMU instruction counting with shift 3. Recalibrate SysTick from the simultaneous spans if code generation changes the arrival positions.
+
 ## SPI rearming during tracked expiry
 
 At `ca218aa`, **two batches of 256 entries with a separate final poll** gave the lowest peak delay among the tested schedules at 511 releases. The second socket rearmed after 14,269 guest instructions at worst, down from 146,482 for the original tracker. Both default and optional release images keep their [previous hashes](memory.md#focus-candidate). This experiment only runs in the replay.
@@ -29,7 +59,7 @@ The [new scan](../firmware/neuron-wireless/src/tracked.rs) keeps only the first 
 * At 513 releases, case 50 refused expiry. Case 55 started with 511 and released two more keys on socket two between batches. It abandoned the partial scan. Both cases replayed all 174 keyboard snapshots in order, including the pending write, and cleared the incomplete flag only after the final release was accepted. This fallback can replay stale taps.
 * Host tests check a release group spanning a yield, new input before the final poll, USB progress and session reset. A successful write or reset invalidates the previous scan. Run `cargo test --locked -p neuron-wireless --features hid-tracking --lib --tests`.
 
-The tracked guest used 22,556 bytes for Events and up to 5,076 bytes of painted traffic stack in these cases. Only two accepted keys needed separate releases. The final poll may cost more with a larger accepted chord. Measure that case and staggered arrivals before considering deployment. Guest instructions do not establish a physical SPI timing margin.
+The tracked guest used 22,556 bytes for Events and up to 5,076 bytes of painted traffic stack in these cases. Only two accepted keys needed separate releases. See [larger chords](#finalisation-with-larger-chords) for the effect of additional reports and staggered arrivals.
 
 ## Tracking accepted key releases
 

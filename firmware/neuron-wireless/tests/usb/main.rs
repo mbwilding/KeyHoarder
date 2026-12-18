@@ -386,3 +386,34 @@ fn private_backup_over_emulated_cdc() {
         assert_eq!(io.recv(0x83), None);
     });
 }
+
+#[test]
+fn cdc_pointer_bindings_drag_repeat_and_release() {
+    session(|io, events, poll| {
+        request(
+            io,
+            poll,
+            &format!("keymap.custom {} {} {}\n", 0x5041, 0x5008, "0 ".repeat(798)),
+        );
+        request(io, poll, "keymap.onlyCustom 1\n");
+        request(io, poll, "mouse.speed 112\n");
+        request(io, poll, "mouse.speedDelay 4\n");
+        let mut matrix = defy_core::Matrix::default();
+        matrix.update(defy_protocol::Side::Left, [3, 0, 0, 0, 0]);
+        events.scan(&matrix);
+        poll();
+        assert_eq!(io.recv(0x83).unwrap(), [2, 1, 0, 0, 0, 0]);
+        events.tick(4);
+        poll();
+        assert_eq!(io.recv(0x83), None);
+        events.tick(5);
+        poll();
+        assert_eq!(io.recv(0x83).unwrap(), [2, 1, 7, 0, 0, 0]);
+        events.scan(&defy_core::Matrix::default());
+        poll();
+        assert_eq!(io.recv(0x83).unwrap(), [2, 0, 0, 0, 0, 0]);
+        events.tick(12);
+        poll();
+        assert_eq!(io.recv(0x83), None);
+    });
+}

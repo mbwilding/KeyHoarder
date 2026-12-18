@@ -2,3 +2,4 @@ official/
 /.direnv/
 /target/
 /dygma-defy-*.json
+/tools/legacy-focus/target/

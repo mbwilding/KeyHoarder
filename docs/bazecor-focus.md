@@ -39,3 +39,41 @@ cargo test --locked -p defy-core --test bazecor private_backup_in_memory -- --ig
 ```
 
 On 18 December 2026 the optional test passed against the private export in memory. It expects the existing 36 entry format, skips the pairing action and compares the other 35 settings numerically in memory. It does not print values, restore the keyboard or certify wireless bonds. Keep the export out of Git.
+
+## Legacy Rust client
+
+The [loopback test](../tools/legacy-focus/harness.rs) uses the original [dygma-focus 0.5.1 API](https://github.com/mbwilding/dygma-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs), types, helpers and derive macro. The [POSIX client](https://github.com/mbwilding/dygma-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/lib.rs#L83-L105) owns a private TTY and asserts DTR when opening it. The test supplies a Rust byte queue in place of that transport. No port discovery, serial opening or modem control occurs. All dependencies are test only. The separate manifest keeps a local source checkout optional for the main workspace.
+
+On Unix, use the following from the repository root. Clone only if absent. Keep the local reference clean at the indicated revision. Use rustfmt with `--config skip_children=true` on the harness to avoid formatting upstream files.
+
+```sh
+git clone https://github.com/mbwilding/dygma-focus.git official/dygma-focus
+git -C official/dygma-focus checkout --detach c5fe46e7977a522d292b0e022c5195c177f890dc
+cargo test --locked --manifest-path tools/legacy-focus/Cargo.toml
+```
+
+On 18 December 2026 the six original helper tests and five loopback tests passed. Client reads split at 1, 64 and 1024 bytes all decoded the same settings. The client makes 37 reads for 36 names because it tries two palette formats. It reads 16 RGBW colours. A separate restore changed all 35 mutable settings in the old client. That set overlaps 33 of the 43 Bazecor settings. It differs from the 35 valued entries in the private export.
+
+The client can report success when `keymap.default` stays read only or when values above 255 for `led.fade` and `superkeys.repeat` are rejected. Later settings can still change. Verify each value after a restore. The private export also passed an independent round trip across an emulated USB reset. With the same local environment variable set, run the following.
+
+```sh
+cargo test --locked -p neuron-wireless --test usb private_backup_over_emulated_cdc -- --ignored
+```
+
+## Commands outside help
+
+| Query | Evidence and behaviour |
+| --- | --- |
+| `upgrade.isReady` | The [upgrade plugin](https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp) reports its flashing flag. Rust returns false. |
+| `wireless.battery.forceRead` | The old client sends it without waiting. The [pinned battery handler](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/Battery_manager/Battery.cpp) has no matching handler. Rust returns an empty frame and sends no request. |
+| `hardware.sideLeft`, `hardware.sideRight` | The [keyboard manager](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/universalModules/Focus.cpp) reads device IDs. Rust returns 0 for unknown, 1 for wired left and 2 for wired right. |
+| `bootloader.reboot` | [Rust extension](n2-reboot.md). Disabled by default. Keep this separate from any client update procedure. |
+
+## Coverage and remaining work
+
+With factory information supplied, the [inventory test](../crates/defy-core/src/focus/tests.rs) checks 71 of 89 stock names appear in Rust help. The 18 omissions are all twelve `upgrade.*` names in stock help, `settings.crc`, `eeprom.contents`, `eeprom.free`, `hardware.side_power`, `hardware.keyscanInterval` and `wireless.rf.syncPairing`. Do not use the list as a script.
+
+* Configuration lives in RAM. It survives USB resets while powered. Power loss or a CPU reset discards changes. Settings validity is false. EEPROM layout, CRC and writes remain open.
+* The keyboard uses custom keymaps, layer actions, combos, macro playback, Auto Shift, Caps Word, Qukeys, Superkeys and relative pointer actions. The role queue holds eight positions and drains resolved events within a scan. Validate nested roles, overlapping modifiers, timing, absolute pointer actions and all plugin interactions against stock.
+* Wired battery levels and status depend on received packets. Missing samples return empty frames. Side versions default to zero. The ARM application reads chip information from FICR.
+* Lighting, idle and radio settings round trip in memory. Physical lighting, Layer Lens, sleep behaviour, RF, Bluetooth, pairing, stock updates and live Bazecor operation remain unverified or incomplete. Prototype version gating still applies.

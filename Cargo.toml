@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["official"]
 members = ["crates/defy-core", "crates/defy-protocol", "firmware/neuron-wireless", "tools/neuron-inspect"]
 default-members = ["crates/defy-core", "crates/defy-protocol", "firmware/neuron-wireless", "tools/neuron-inspect"]
 

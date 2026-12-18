@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "legacy-focus-probe"
+version = "0.0.0"
+edition = "2021"
+
+[[test]]
+name = "loopback"
+path = "harness.rs"
+
+[dev-dependencies]
+defy-core = { path = "../../crates/defy-core" }
+dygma_focus_proc_macros = { path = "../../official/dygma-focus/crates/proc_macros" }
+lazy_static = "1"
+log = "0.4"
+serialport = { version = "4.7", default-features = false }
+thiserror = "2"

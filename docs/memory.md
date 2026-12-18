@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `9c7c5c2` the SPI handoff adds 1,960 load bytes and 724 static RAM bytes to the default build relative to `770d7db`. The default build crosses one page boundary. The optional build remains at 23 application pages.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x44300` | `0x2E000..0x44DA8` |
+| Load bytes | 90,880 | 93,608 |
+| Page ceiling | `0x45000`, 23 pages | `0x45000`, 23 pages |
+| Static RAM end | `0x20012B1C` | `0x20012B34` |
+| Bytes above static RAM | 54,500 | 54,476 |
+| Application SHA256 | `f1684ac06b3fb20b0974528368a5bc45d8d92ab325895ce9fe6d06b3a164462f` | `84f9f40711ddccbf97f9801cb8008bcae6ad632e36cb9857462da0de719adec8` |
+
+The default combined simulation spans 30 pages from `0x27000` with SHA256 `c9deb73138781f4836bd2a2a182ea3c6e7ab348f5a561231a4483f3a0e4d8263`. Four offline simulations passed. Physical erase behaviour and stack usage remain unverified.
+
+### Macro overlay timing
+
 At `770d7db` macro overlay timing adds 624 load bytes to the default build and 864 to the optional build relative to `a803fdc`. The page counts and static RAM usage are unchanged. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

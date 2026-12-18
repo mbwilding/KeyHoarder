@@ -1,8 +1,28 @@
 # SPI rearming on stock and Embassy
 
-On 18 December 2026, QEMU ran the released Wireless Neuron 2.6.0 interrupt handlers and two Rust builds on the same Cortex M4 model. **Keep the thread executor for now.** Moving the entire bridge to an interrupt avoided waiting for foreground work, but added six instructions when idle and moved key processing into the interrupt as well.
+## Immediate rearming with async dispatch
 
-## Results
+At `9c7c5c2` the [board adapter](../firmware/neuron-wireless/src/spis.rs) releases each predictable reply in the SPIS interrupt. The default Embassy thread executor handles decoding, keyboard processing, lighting and USB. QEMU measured from the first interrupt instruction through TASKS_RELEASE with both sockets armed. Paired counts are cumulative from simultaneous arrival.
+
+| Transfer | Stock single | Rust single, either port | Stock paired | Rust paired |
+| --- | ---: | ---: | ---: | ---: |
+| Steady READY poll | 310 | 189 | 310 / 663 | 189 / 427 |
+| One key slot | 413 | 189 | 413 / 869 | 189 / 427 |
+| Four key slots | 413 | 189 | 413 / 869 | 189 / 427 |
+
+For paired full transfers the second release took 51% fewer guest instructions than stock and 79% fewer than the earlier Rust build. All three paired results held with 512 NOPs remaining in the foreground. Keeping the short reply copy inline reduced the paired count from 523 to 427. The interrupt executor experiment reached 189 / 433 and held the foreground until instruction 31,484 for paired full transfers. The default build resumed foreground execution after 458 instructions, before dispatch.
+
+### Ownership and limits
+
+* Embassy configures the peripherals and pins. Its handler masks END before the board handler runs. The board handler uses the nRF registers directly for DMA and waits for CPU semaphore ownership. It accepts at most one completion before the async task takes it via an Embassy signal.
+* Each port has two static RX banks and one TX buffer. The ISR can publish a two byte reply and release the spare bank immediately. The task copies the previous bank, completes the ordinary controller transaction and enables END again. A second transfer may finish meanwhile. Its END stays latched until the task can handle it. A third arrival can still miss a rearm under sustained load.
+* [Reply selection](../crates/defy-protocol/src/spi.rs) allows write grants, valid DATA with a grant and an empty input batch, polls preserving a grant and unchanged connected READY polls. The async path handles reads, invalid frames, overflow, startup polls, saturation and uncertain state. Changes to display, USB session, reset state, keyscan settings and slot dispatch invalidate cached idle polls. After 500 ms of inactivity the ISR defers to the task to leave half the disconnect interval for handoff. This margin is an assumption. A prolonged stall across a disconnect could still lose acknowledged input.
+* Two repetitions matched across all 39 timing cases. Both builds passed the [handoff replay](../firmware/neuron-wireless/examples/rearm/handoff.rs) on both ports, including delayed acquisition, a second END before consumption, a stale interrupt, all four slots, overflow, readback and the inactivity guard. The model explicitly pends an interrupt for a latched event. Confirm this behaviour on Nordic hardware. [Host tests](../crates/defy-protocol/tests/spi.rs) compare immediate replies with ordinary link processing over 76,800 combinations of link state, command, length and clock count.
+* These measurements cover the first release after an eligible completion. The fallback paths and the full cost to deliver HID reports remain separate. Next exercise three consecutive arrivals per socket during USB and lighting work, including invalidated READY polls and missed grants.
+
+## Baseline before immediate rearming
+
+At `10cbd0f` both Rust builds waited for the executor to release each socket. The following historical results use the same boundaries.
 
 Counts start at the first SPIS handler instruction and include the store to TASKS_RELEASE. Each paired row gives cumulative counts for socket 1 then socket 2 from a single simultaneous arrival. Both sockets are armed even in the individual tests.
 
@@ -34,8 +54,6 @@ The busy case leaves 512 NOPs plus four control instructions in the interrupted 
 
 With paired full transfers the interrupt executor saves 510 instructions to the second release under this load. It then spends another 26,397 instructions before returning to the foreground. P6 SPIS can interrupt P7, but the same executor must finish its current poll before servicing newly woken tasks. Higher priority USB interrupts can still run. Thread mode USB processing would wait. This experiment gives the interrupt task exclusive ownership of the bridge and events. Production shares those with USB and housekeeping through single context state.
 
-The next experiment should isolate buffer exchange and reply preparation, then hand off bounded batches to thread mode. Test backpressure and staggered arrivals during dispatch before considering a scheduling change. A buffer swap also targets the measured size penalty.
-
 ## Reproduce offline
 
 Run `bash tools/rearm/run.sh` from the repository root in the cached development shell with QEMU available. The [runner](../tools/rearm/run.sh) needs the pinned local HEX, cached Cargo dependencies and the ARM target. The recorded runs used Rust 1.100.1, QEMU 11.1.2, MPS2 AN386 and the release profile. All 39 cases repeated with identical counts.
@@ -43,6 +61,6 @@ Run `bash tools/rearm/run.sh` from the repository root in the cached development
 * The [guest](../firmware/neuron-wireless/examples/rearm.rs) occupies a separate QEMU memory region above the Neuron flash. The runner verifies the HEX digest, converts it with objcopy and redirects only the two SPIS base addresses in a temporary binary at `0x3C05C` and `0x3C074`. It reconstructs the link, HAL and nrfx objects and runs the released buffer, mutex and listening routines. It skips board startup. No vendor code is committed.
 * A private Cargo path override redirects SPIS, GPIO and RTC1 in nrf-pac under `target/rearm`. Both Rust builds use the [board adapter](../firmware/neuron-wireless/src/spis.rs), Embassy nRF driver, clock read and connected bridge with outbound traffic drained. One uses the raw thread poll with Embassy's SEV wake context. The other uses InterruptExecutor on EGU0_SWI0. They exclude the production USB and housekeeping futures. The thread count includes returning from the stimulus and entering the poll. It omits WFE.
 * Before timing, both drivers expose READY with RX capacity 130. A poll clocks two FF bytes. Data follows a separate successful SEND_START grant. The same [frames](../firmware/neuron-wireless/examples/spis-replay/frames.rs) clock 34 or 130 bytes with alternating press and release slots. The guest writes directly to the armed RX pointers, sets DMA amounts and END, models automatic acquisition for Embassy and pends IRQ 4 and substitute IRQ 6 together for paired transfers. It checks END clear, RELEASE, RX capacity, TX length and READY or OK. Stock data must also reach the input buffer and set the callback flag.
-* The [counter](../tools/rearm/count.rs) uses one guest instruction per translation block. It checks handler order, release count, the software interrupt and the guest success marker. Stock counts include both passes through `0x3C058` or `0x3C068` to the store at `0x3C020`, excluding the emulator glue outside the application. For Rust it identifies the release store at offset `0x28` immediately after clearing END at `0x104` on the same register base. The resume column counts to the first return to interrupted foreground code. For the thread build that happens before the executor poll.
+* The [counter](../tools/rearm/count.rs) uses one guest instruction per translation block. It checks handler order, release count, the software interrupt and the guest success marker. Stock counts include both passes through `0x3C058` or `0x3C068` to the store at `0x3C020`, excluding the emulator glue outside the application. For Rust it identifies the release store at offset `0x28` immediately after clearing END at `0x104` on the same register base. The current counter also requires the last release before foreground execution resumes. The resume column counts to the first return to interrupted foreground code. For the thread build that happens before the executor poll.
 
 These counts measure guest instruction paths. QEMU does not reproduce Nordic bus timing, exception cycle costs, EasyDMA arbitration, flash waits or the radio. The [earlier replay](spis-timing.md) uses different boundaries and mock transfers. Neither establishes a physical margin in microseconds.

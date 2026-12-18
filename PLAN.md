@@ -51,6 +51,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Compare [repeated configuration and interrupt masking](docs/spis-timing.md#repeated-configuration-and-interrupt-masking) with and without pending power. Mask only CLOCK_POWER and distinguish interrupt entry from rearming both sockets.
 * [x] [Yield between EP0 requests](docs/spis-timing.md#yielding-between-control-requests). Replay configuration and descriptor bursts, both SPI rearm waits, full replies and reset during the yield.
 * [x] Compare [stock and Embassy SPI rearming](docs/spis-comparison.md) through TASKS_RELEASE on both sockets. Check idle and busy thread scheduling, interrupt execution and both stock semaphore orders offline.
+* [x] [Rearm predictable replies in the SPIS interrupt](docs/spis-comparison.md#immediate-rearming-with-async-dispatch) with two RX banks per socket. Check deferred acquisition, a latched second END and unchanged async dispatch offline.
+* [ ] Measure three consecutive arrivals per socket during USB and lighting work. Check invalidated polls, missed grants and full HID delivery time.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

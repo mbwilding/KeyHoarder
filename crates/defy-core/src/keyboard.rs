@@ -2,7 +2,7 @@ mod lens;
 
 use crate::{
     Matrix,
-    layout::{Action, Layer, default_code},
+    layout::{Action, Layer, MOVE, SHIFT, TOGGLE, default_code},
     lighting::Direction,
     roles::{RoleEvent, Roles},
 };
@@ -37,9 +37,6 @@ pub struct Keyboard {
     consumer: [u16; 4],
 }
 
-const TOGGLE: u16 = 0x4400;
-const SHIFT: u16 = TOGGLE + 42;
-const MOVE: u16 = TOGGLE + 84;
 const LAYERS: usize = 12;
 
 struct Keymap {
@@ -759,6 +756,28 @@ mod tests {
         map.move_to(1, &mut |_| {});
         assert_eq!(map.lookup_with(0, factory), Action::Key(Key::A).code());
         assert_eq!(map.lookup_with(0, |_| Action::Trans.code()), 0xffff);
+    }
+
+    #[test]
+    fn named_layer_actions_match_stock_codes_and_release_behaviour() {
+        use Action::{MomentaryLayer, MoveToLayer, ToggleLayer};
+        use Layer::{Numpad, Qwerty};
+
+        let codes = [
+            MomentaryLayer(Numpad),
+            ToggleLayer(Numpad),
+            MoveToLayer(Qwerty),
+        ]
+        .map(Action::code);
+        assert_eq!(codes, [0x442b, 0x4401, 0x4454]);
+        let mut map = [Action::Trans.code(); 800];
+        map[..3].copy_from_slice(&codes);
+        let mut k = Keyboard::default();
+        k.configure_keymap(&map, true);
+        for (keys, layers) in [(1, 3), (0, 1), (2, 3), (0, 3), (4, 1), (0, 1)] {
+            scan(&mut k, keys);
+            assert_eq!(k.active_layers(), layers);
+        }
     }
 
     #[test]

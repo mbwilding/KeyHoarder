@@ -2,10 +2,11 @@ use crate::hid::{ConsumerKey, Key as KeyCode, Key::*};
 use defy_protocol::ROWS;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Layer {
     #[default]
-    Qwerty,
-    Numpad,
+    Qwerty = 0,
+    Numpad = 1,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,10 +17,17 @@ pub enum Action {
     Key(KeyCode),
     Consumer(ConsumerKey),
     NextEffect,
-    Qwerty,
+    MoveToLayer(Layer),
+    ToggleLayer(Layer),
+    MomentaryLayer(Layer),
 }
 
-use Action::{Consumer, Key, NextEffect, None as No, Qwerty, Trans};
+use Action::{Consumer, Key, MoveToLayer, NextEffect, None as No, Trans};
+use Layer::Qwerty;
+
+pub(crate) const TOGGLE: u16 = 0x4400;
+pub(crate) const SHIFT: u16 = TOGGLE + 42;
+pub(crate) const MOVE: u16 = SHIFT + 42;
 
 type Layout = [[Action; 16]; ROWS];
 
@@ -38,11 +46,11 @@ const QWERTY: Layout = [
 
 #[rustfmt::skip]
 const NUMPAD: Layout = [
-    [Key(Esc),      Key(F1),        Key(F2),   Key(F3),    Key(F4),     Key(F5),    Key(F6),        No,         No,         Key(F7),      Key(F8),     Key(F9), Key(F10), Key(F11),        Key(F12),  Key(Backspace)],
-    [Key(Tab),      No,             Key(Up),   No,         No,          No,         No,             No,         No,         Key(KpMinus), Key(N7),     Key(N8), Key(N9),  Key(KpDivide),   No,        Key(Enter)],
-    [Key(CapsLock), Key(Left),      Key(Down), Key(Right), No,          No,         No,             No,         No,         Key(KpPlus),  Key(N4),     Key(N5), Key(N6),  Key(KpMultiply), No,        Key(Backslash)],
-    [Key(LShift),   Key(Backslash), No,        No,         No,          No,         No,             No,         No,         No,           Key(KpDot),  Key(N1), Key(N2),  Key(N3),         Key(Up),   Key(RShift)],
-    [Key(LCtrl),    Key(LGui),      Key(LAlt), Key(Space), Key(Delete), Key(Enter), Key(Backspace), Key(Space), Key(Right), Key(RCtrl),   Key(Delete), Qwerty,  Key(N0),  Key(Space),      Key(Left), Key(Down)],
+    [Key(Esc),      Key(F1),        Key(F2),   Key(F3),    Key(F4),     Key(F5),    Key(F6),        No,         No,         Key(F7),      Key(F8),     Key(F9),             Key(F10), Key(F11),        Key(F12),  Key(Backspace)],
+    [Key(Tab),      No,             Key(Up),   No,         No,          No,         No,             No,         No,         Key(KpMinus), Key(N7),     Key(N8),             Key(N9),  Key(KpDivide),   No,        Key(Enter)],
+    [Key(CapsLock), Key(Left),      Key(Down), Key(Right), No,          No,         No,             No,         No,         Key(KpPlus),  Key(N4),     Key(N5),             Key(N6),  Key(KpMultiply), No,        Key(Backslash)],
+    [Key(LShift),   Key(Backslash), No,        No,         No,          No,         No,             No,         No,         No,           Key(KpDot),  Key(N1),             Key(N2),  Key(N3),         Key(Up),   Key(RShift)],
+    [Key(LCtrl),    Key(LGui),      Key(LAlt), Key(Space), Key(Delete), Key(Enter), Key(Backspace), Key(Space), Key(Right), Key(RCtrl),   Key(Delete), MoveToLayer(Qwerty), Key(N0),  Key(Space),      Key(Left), Key(Down)],
 ];
 
 impl Layer {
@@ -76,7 +84,9 @@ impl Action {
             Key(key) => key as u16,
             Consumer(usage) => 0x4800 | usage as u16,
             NextEffect => 0x4300,
-            Qwerty => 0x4454,
+            MoveToLayer(layer) => MOVE + layer as u16,
+            Self::ToggleLayer(layer) => TOGGLE + layer as u16,
+            Self::MomentaryLayer(layer) => SHIFT + layer as u16,
         }
     }
 }
@@ -103,7 +113,7 @@ mod tests {
         assert_eq!(Layer::Qwerty.action(4, 7), Key(LShift));
         assert_eq!(Layer::Qwerty.action(4, 8), Key(Right));
         assert_eq!(Layer::Qwerty.action(4, 12), NextEffect);
-        assert_eq!(Layer::Numpad.action(4, 11), Qwerty);
+        assert_eq!(Layer::Numpad.action(4, 11), MoveToLayer(Qwerty));
         assert_eq!(Layer::Numpad.action(4, 12), Key(N0));
     }
 

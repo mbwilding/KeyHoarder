@@ -143,6 +143,13 @@ impl Keymap {
     }
 
     fn lookup(&self, position: usize) -> u16 {
+        if self.active <= 1 {
+            return if self.only_custom {
+                self.custom_code(position)
+            } else {
+                default_code(position)
+            };
+        }
         self.lookup_with(position, default_code)
     }
 

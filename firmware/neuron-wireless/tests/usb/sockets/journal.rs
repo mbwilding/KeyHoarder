@@ -1,4 +1,5 @@
 mod channel;
+mod overlap;
 use super::bursts::with_replay_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
 use defy_core::focus::image::{

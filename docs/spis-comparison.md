@@ -1,5 +1,41 @@
 # SPI rearming on stock and Embassy
 
+## Timed HID recovery
+
+Keep backlog retention in production. In the [QEMU comparison](../firmware/neuron-wireless/examples/rearm/policy.rs) at `c4fb4b5`, expiry reduced the worst fresh key wait from 306 to 5 simulated ms but could generate a second Backspace press. Both release firmware images retained their [previous hashes](memory.md#focus-candidate).
+
+The [experimental build](../tools/rearm/run.sh) uses `rearm-recovery`. Only the replay calls the [expiry hook](../firmware/neuron-wireless/src/lib.rs). The mock records the last keyboard snapshot accepted by USB and the currently blocked write. The first blocked poll starts the clock. On the first USB poll at least 1,000 ms later, expiry takes priority over accepting that write. A replacement write starts its own clock. The timeout is a trial value. A sparse polling schedule can delay expiry.
+
+The prototype checks the pending record and up to four queued records for the first release of a key that USB had accepted. Intersecting that snapshot with the accepted keys excludes new presses. It cancels the pending write and clears the queues. Any intermediate release goes before the usual neutral reports, macro cancellation, Lens resynchronisation and matrix rescan. The mock can cancel a write before acceptance. No test here establishes whether a real endpoint has already committed a packet.
+
+### Ten second stalls
+
+Both SPI sockets ran the [same 14 mixed width cases](#prolonged-hid-stalls) under each policy. Each row covers both release orders. All waits are simulated milliseconds from fresh input to its accepted keyboard report.
+
+| Short taps | Wide taps | Fresh arrival turn | Retain | Expire |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 100 | 0 | 306 | 5 |
+| 51 | 100 | 0 | 5 | 5 |
+| 51 | 100 | 1 | 4 | 4 |
+| 51 | 100 | 2 | 306 | 3 |
+| 52 | 100 | 2 | 2 | 3 |
+| 51 | 101 | 2 | 4 | 3 |
+| 52 | 101 | 2 | 5 | 3 |
+
+Expiry always delivered the remaining high usage, then all keys up, then three auxiliary reports before the fresh tap. It discarded the intervening taps and second chord. Retention replayed the intact backlog or used the existing overflow path. A short wait after overflow can mean the two releases merged.
+
+### Pending writes, macros and Layer Lens
+
+The 13 additional cases per policy use both sockets. The replay checks the ordered keyboard bitmaps and Lens packets, counts auxiliary reports and verifies a final clear keyboard. Passing these checks includes reproducing the two known failure modes.
+
+* At 999 ms both policies delivered Escape and Backspace in order. At 1,000 ms the prototype cancelled the pending Escape and dropped the queued tap. Retention delivered both.
+* A physical macro trigger holds an overlay and A, waits two seconds, releases both and taps B. The opposite hand taps Backspace. Retention completed playback. Expiry cancelled the unfinished macro, including B. When A and the overlay were already accepted, A cleared before one matching overlay release. A blocked overlay press produced no unmatched release.
+* Physical overlay holds and momentary layer changes behaved similarly. Expiry returned a delivered hold or layer to zero once. Undelivered pairs disappeared together.
+* With Escape and Backspace already accepted, one queued A tap ahead of their releases defeated a trial that examined only the pending write. Looking ahead four records preserved both release orders. Three A taps pushed the first release beyond that bound and the host received a single neutral snapshot.
+* A Backspace held through expiry was released by the neutral snapshot and pressed again by the rescan. This happened even when it was physically released at 1,200 ms, before USB resumed at 1,510 ms. Retention preserved the original hold in these cases.
+
+Run `TRACE_STACK=1 bash tools/rearm/run.sh` in the cached shell. The 14 mixed width profiles used up to 4,300 bytes of painted traffic stack with retention and 4,448 with expiry. The figures include test state. The next experiment should track releases of accepted usages as they arrive, preserve continuous holds and check the latest state before submitting a replacement write. Increasing the lookahead alone cannot prevent repeat presses.
+
 ## Prolonged HID stalls
 
 At `543cb0b` the [stall replay](../firmware/neuron-wireless/examples/rearm/stall.rs) blocks HID IN for ten simulated seconds while USB stays configured. Both SPI sockets stay active. The host first sees keypad usages 220 and 221 held together. During the block the halves release both, alternate Escape and Backspace taps, press both high usages again and continue tapping. Each tap creates two snapshots, 16 bytes each without the high usages and 30 each with them. Unchanged key frames every 200 ms during pauses keep both links alive. The final two releases occur at guest offsets 8,000 and 8,010 ms. Both release orders run separately.

@@ -1,6 +1,6 @@
 use super::*;
 use core::cell::{Cell, RefCell};
-use defy_core::focus::image::writer::{Input, Save};
+use defy_core::focus::image::writer::Input;
 
 const TYPING: bool = option_env!("DEFY_SETTINGS_TYPING").is_some();
 const AUDIT: bool = option_env!("DEFY_SETTINGS_AUDIT").is_some();
@@ -126,7 +126,8 @@ impl Storage<'_> {
 
 #[inline(never)]
 pub(super) fn run(
-    writer: &mut Writer,
+    focus: &mut Focus,
+    save: &mut Save,
     pages: &mut [u8; image::SIZE],
     mode: Mode,
     audit: &mut Audit,
@@ -136,7 +137,6 @@ pub(super) fn run(
     if COMPARE_STALL {
         audit.last = None;
     }
-    let (focus, save) = writer.parts();
     let storage = RefCell::new(Storage {
         pages,
         save,

@@ -5,7 +5,7 @@ use defy_core::focus::{
     Focus,
     image::{
         self,
-        writer::{Completion as ResultEvent, Step, Writer},
+        writer::{Completion as ResultEvent, Save, Step, WriterStorage},
     },
 };
 
@@ -21,33 +21,35 @@ fn edit(focus: &mut Focus, command: &[u8]) {
 }
 
 pub(super) fn run() {
+    let storage = cortex_m::singleton!(: WriterStorage = WriterStorage::default()).unwrap();
     if option_env!("DEFY_SETTINGS_USB").is_some() {
         let mut audit = live::Audit::default();
         for mode in [live::Mode::Combined, live::Mode::Usb, live::Mode::Storage] {
-            session(Some((mode, &mut audit)));
+            session(storage, Some((mode, &mut audit)));
         }
         if live::COMPARE_STALL {
-            session(Some((live::Mode::Unblocked, &mut audit)));
+            session(storage, Some((live::Mode::Unblocked, &mut audit)));
         }
     } else {
-        session(None);
+        session(storage, None);
     }
 }
 
 #[inline(never)]
-fn session(mode: Option<(live::Mode, &mut live::Audit)>) {
+fn session(storage: &mut WriterStorage, mode: Option<(live::Mode, &mut live::Audit)>) {
     let mut pages = [0xff; image::SIZE];
     setup(&mut pages);
-    let mut session = Writer::open(&pages);
+    *storage = WriterStorage::default();
+    let (focus, save) = storage.open(&pages).unwrap();
     if let Some((mode, audit)) = mode {
-        live::run(session.as_mut().unwrap(), &mut pages, mode, audit);
+        live::run(focus, save, &mut pages, mode, audit);
     } else {
-        replay(session.as_mut().unwrap(), &mut pages);
+        replay(focus, save, &mut pages);
     }
 }
 
 #[inline(never)]
-fn replay(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
+fn replay(focus: &mut Focus, writer: &mut Save, pages: &mut [u8; image::SIZE]) {
     let events = Events::new();
     events.set_configured(true);
     let bridge = Bridge::new(&events);
@@ -61,13 +63,13 @@ fn replay(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
     for case in 0..5 {
         match case {
             0 => (),
-            1 => edit(&mut writer.focus, b"led.brightness 255\n"),
-            2 => edit(&mut writer.focus, b"led.brightness 42\n"),
+            1 => edit(focus, b"led.brightness 255\n"),
+            2 => edit(focus, b"led.brightness 42\n"),
             3 => {
-                edit(&mut writer.focus, &KEYS);
-                edit(&mut writer.focus, b"superkeys.map 4 224 1 1 1 1\n");
+                edit(focus, &KEYS);
+                edit(focus, b"superkeys.map 4 224 1 1 1 1\n");
             }
-            _ => edit(&mut writer.focus, &DENSE),
+            _ => edit(focus, &DENSE),
         }
         writer.request_reset();
         let mut writes = 0;
@@ -76,7 +78,7 @@ fn replay(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
             inject();
             interrupt::TWISPI1.pend();
             interrupt::GPIOTE.pend();
-            let step = writer.poll(now, black_box(pages));
+            let step = writer.poll(focus, now, black_box(pages));
             assert!(sockets.as_mut().poll(&mut cx).is_pending());
             assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
             let ticket = match step {
@@ -100,7 +102,7 @@ fn replay(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
             assert!(writer.complete(now, ticket, ResultEvent::Success));
         }
         finish();
-        assert_eq!(writer.poll(512, pages), Step::ResetReady);
+        assert_eq!(writer.poll(focus, 512, pages), Step::ResetReady);
         assert_eq!(writes, if case < 2 { 0 } else { 33 });
         if case == 3 {
             assert_eq!(&pages[1901..1905], &[0xc0, 0x15, 0xc0, 0x15]);

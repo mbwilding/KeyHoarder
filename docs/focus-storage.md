@@ -617,3 +617,9 @@ Each build exercises 1,752 cases. Each starting state and schedule includes an u
 In the disposable journal, an erased word selects primary and `0xa5a5a5a5` selects staging. The patterns differ in 16 bits. Programming needs one word, retirement still needs an isolated erase page and stock settings bytes are unchanged. No deployed journal needs migration.
 
 With two different valid settings images, the reader rejected all 64 single bit flips, the all zero word and all 65,534 intermediate values formed by changing a strict nonempty subset of the 16 bits in either direction. An incomplete marker can prevent startup. Guessing between two valid copies risks reverting an acknowledged save. This test assumes stable reads. It cannot detect corruption within the selected settings, a whole erased marker page or a fault that produces the other exact pattern.
+
+## Opening raw buffers on ARM
+
+Run `PARTS=1 tools/rearm/journal.sh` and repeat with `N2=1`. The [reserved runtime](../crates/defy-core/src/focus/image/journal/cooperative.rs) accepts two borrowed buffers and a marker. It checks the marker, opens only the selected settings in the existing parser and copies both buffers directly into the reserved journal. An invalid marker or selected image leaves the runtime available for a retry. Opening a second valid image while active fails.
+
+Both ARM builds refused a damaged marker and an erased selected primary, then repaired the erased primary from staging. The guest checks all 8,192 bytes before accepting reset readiness. Both sampled 16,960 bytes of stack with 29,056 bytes spare, including an extra 8,192 byte static fixture. Factory startup sampled 16,896 bytes. The buffers are synthetic and no physical storage address is involved.

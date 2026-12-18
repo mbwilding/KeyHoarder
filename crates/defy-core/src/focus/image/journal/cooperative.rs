@@ -1,4 +1,4 @@
-use super::{Error, Journal, PRIMARY, STAGED, validation::Validation};
+use super::{Error, Journal, PRIMARY, SIZE, STAGED, WORD, validation::Validation};
 #[cfg(not(target_os = "none"))]
 use crate::focus::image::ble;
 use crate::focus::{
@@ -51,6 +51,30 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    pub fn open_parts<'a>(
+        &'a mut self,
+        slot: &'a mut core::mem::MaybeUninit<Journal>,
+        primary: &[u8; SIZE],
+        staged: &[u8; SIZE],
+        marker: [u8; WORD],
+    ) -> Result<(&'a mut Focus, Controller<'a>), Error> {
+        let selected = Journal::select(primary, staged, marker)?;
+        let (focus, save) = self.storage.open(selected)?;
+        let journal = slot.write(Journal::erased());
+        journal.primary.copy_from_slice(primary);
+        journal.staged.copy_from_slice(staged);
+        journal.marker = marker;
+        self.phase = Phase::startup(journal);
+        Ok((
+            focus,
+            Controller {
+                journal,
+                save,
+                phase: &mut self.phase,
+            },
+        ))
+    }
+
     pub fn open<'a>(
         &'a mut self,
         journal: &'a mut Journal,

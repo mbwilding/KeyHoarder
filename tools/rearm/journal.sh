@@ -17,6 +17,22 @@ build_guest() {
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors"
 }
 
+trace_stack() {
+    local floor
+    floor=$(nm "$elf" | sed -n 's/ .* _stack_end$//p')
+    timeout 360s "${guest[@]}" -accel tcg,one-insn-per-tb=on -D /dev/stdout -d cpu,exec,nochain |
+        target/release/examples/focus-trace --settings-stack "$floor"
+}
+
+unset DEFY_SETTINGS_PARTS
+if [[ ${PARTS:-0} == 1 ]]; then
+    export DEFY_SETTINGS_PARTS=1
+    build_guest
+    cargo build --offline --locked --release -p neuron-inspect --example focus-trace
+    trace_stack
+    exit
+fi
+
 unset DEFY_SETTINGS_SPLIT
 trace_mode=--settings-wired
 runs=1
@@ -72,12 +88,10 @@ fi
 if [[ ${TRACE:-0} == 1 || ${TRACE_STACK:-0} == 1 ]]; then
     build_guest
     cargo build --offline --locked --release -p neuron-inspect --example focus-trace
-    guest+=(-accel tcg,one-insn-per-tb=on -D /dev/stdout)
     if [[ ${TRACE:-0} == 1 ]]; then
-        timeout 200s "${guest[@]}" -d exec,nochain | target/release/examples/focus-trace "${trace_args[@]}"
+        timeout 200s "${guest[@]}" -accel tcg,one-insn-per-tb=on -D /dev/stdout -d exec,nochain | target/release/examples/focus-trace "${trace_args[@]}"
     fi
     if [[ ${TRACE_STACK:-0} == 1 ]]; then
-        floor=$(nm "$elf" | sed -n 's/ .* _stack_end$//p')
-        timeout 360s "${guest[@]}" -d cpu,exec,nochain | target/release/examples/focus-trace --settings-stack "$floor"
+        trace_stack
     fi
 fi

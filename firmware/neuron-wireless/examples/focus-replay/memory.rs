@@ -75,6 +75,9 @@ fn journal_startup() {
     let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
     use core::mem::MaybeUninit;
     let slot = cortex_m::singleton!(: MaybeUninit<Journal> = MaybeUninit::uninit()).unwrap();
+    if option_env!("DEFY_SETTINGS_PARTS").is_some() {
+        return raw_startup(runtime, slot);
+    }
     if option_env!("DEFY_SETTINGS_CUTS").is_some() {
         return super::settings::journal::cuts(runtime, slot);
     }
@@ -113,6 +116,42 @@ fn journal_startup() {
                 return;
             }
             _ => panic!(),
+        }
+    }
+    panic!()
+}
+
+#[cfg(feature = "settings-replay")]
+#[inline(never)]
+fn raw_startup(
+    runtime: &mut defy_core::focus::image::journal::Runtime,
+    slot: &mut core::mem::MaybeUninit<defy_core::focus::image::journal::Journal>,
+) {
+    use defy_core::focus::image::{Error, SIZE, journal::Progress, writer::Input};
+    let staged = cortex_m::singleton!(: [u8; SIZE] = [0xff; SIZE]).unwrap();
+    super::settings::setup(staged);
+    staged[1896] = 42;
+    let torn = &[0xff; SIZE];
+    assert_eq!(
+        runtime
+            .open_parts(slot, torn, staged, [0xa4, 0xa5, 0xa5, 0xa5])
+            .err(),
+        Some(Error::InvalidMarker)
+    );
+    assert!(runtime.open_parts(slot, torn, staged, [0xff; 4]).is_err());
+    let (focus, mut controller) = runtime.open_parts(slot, torn, staged, [0xa5; 4]).unwrap();
+    assert!(controller.journal().recovering());
+    controller.request_reset();
+    for now in 0..512 {
+        match controller.poll(&mut Input::Live(focus), now) {
+            Progress::More => (),
+            Progress::ResetReady => {
+                assert!(!controller.journal().recovering());
+                assert!(controller.journal().selected() == staged);
+                print(format_args!("raw repair complete"));
+                return;
+            }
+            step => panic!("{step:?}"),
         }
     }
     panic!()

@@ -66,12 +66,7 @@ impl Journal {
         staged: [u8; SIZE],
         marker: [u8; WORD],
     ) -> Result<Self, Error> {
-        let selected = match marker {
-            PRIMARY => &primary,
-            STAGED => &staged,
-            _ => return Err(Error::InvalidMarker),
-        };
-        restore(selected)?;
+        restore(Self::select(&primary, &staged, marker)?)?;
         Ok(Self {
             primary,
             staged,
@@ -79,16 +74,24 @@ impl Journal {
         })
     }
 
+    fn select<'a>(
+        primary: &'a [u8; SIZE],
+        staged: &'a [u8; SIZE],
+        marker: [u8; WORD],
+    ) -> Result<&'a [u8; SIZE], Error> {
+        match marker {
+            PRIMARY => Ok(primary),
+            STAGED => Ok(staged),
+            _ => Err(Error::InvalidMarker),
+        }
+    }
+
     pub fn recovering(&self) -> bool {
         self.marker == STAGED
     }
 
     pub fn selected(&self) -> &[u8; SIZE] {
-        match self.marker {
-            PRIMARY => &self.primary,
-            STAGED => &self.staged,
-            _ => unreachable!(),
-        }
+        Self::select(&self.primary, &self.staged, self.marker).unwrap()
     }
 
     /// Return false at a word boundary to simulate losing power and all volatile state.
@@ -165,7 +168,7 @@ mod tests {
     use super::{Outcome::*, *};
     use crate::focus::{
         Focus,
-        image::{save, tests::send},
+        image::{save, tests::send, writer::Input},
     };
 
     const SWITCH: usize = 2 * SIZE / WORD + 1;
@@ -194,6 +197,47 @@ mod tests {
         assert!(journal.selected() == Journal::factory().selected());
         assert!(!journal.recovering());
         assert!(journal.staged == [0xff; SIZE]);
+    }
+
+    #[test]
+    fn reserved_runtime_opens_only_valid_selected_bytes_and_retries_after_errors() {
+        let (old, new) = fixture();
+        let torn = [0xff; SIZE];
+        let mut slot = core::mem::MaybeUninit::uninit();
+        for (primary, staged, marker, selected) in [
+            (&old, &torn, PRIMARY, &old),
+            (&torn, &new, STAGED, &new),
+            (&new, &new, STAGED, &new),
+        ] {
+            let mut runtime = Runtime::default();
+            assert_eq!(
+                runtime.open_parts(&mut slot, &old, &new, [0; WORD]).err(),
+                Some(Error::InvalidMarker)
+            );
+            assert_eq!(
+                runtime.open_parts(&mut slot, &torn, &torn, marker).err(),
+                restore(&torn).err()
+            );
+            let (focus, mut controller) = runtime
+                .open_parts(&mut slot, primary, staged, marker)
+                .unwrap();
+            assert_eq!(controller.journal().recovering(), marker == STAGED);
+            assert!(controller.journal().selected() == selected);
+            controller.request_reset();
+            assert!((0..512).any(|now| {
+                match controller.poll(&mut Input::Live(focus), now) {
+                    Progress::More => false,
+                    Progress::ResetReady => true,
+                    step => panic!("{step:?}"),
+                }
+            }));
+            assert!(!controller.journal().recovering());
+            assert!(controller.journal().selected() == selected);
+            assert_eq!(
+                runtime.open_parts(&mut slot, &old, &new, marker).err(),
+                Some(Error::AlreadyOpen)
+            );
+        }
     }
 
     #[test]

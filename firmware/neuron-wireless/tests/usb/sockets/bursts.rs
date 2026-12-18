@@ -51,7 +51,7 @@ fn with_turns(test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool)) {
 
 #[test]
 fn both_sockets_rearm_between_complete_requests_in_ready_bursts() {
-    for request in [CONFIGURE, DESCRIPTOR] {
+    for (request, expected) in [(CONFIGURE, &[][..]), (DESCRIPTOR, REPORT)] {
         with_turns(|io, events, turn| {
             io.limit_in(0x83, 0);
             for _ in 0..32 {
@@ -59,11 +59,6 @@ fn both_sockets_rearm_between_complete_requests_in_ready_bursts() {
             }
             for index in 0..32 {
                 let again = turn();
-                let expected = if request == CONFIGURE {
-                    &[][..]
-                } else {
-                    REPORT
-                };
                 assert_eq!(io.control().unwrap().unwrap(), expected);
                 assert_eq!(io.control(), None);
                 assert!(events.online());
@@ -82,14 +77,16 @@ fn bus_reset_between_requests_clears_blocked_reports_and_allows_reconfiguration(
     with_turns(|io, events, turn| {
         io.limit_in(0x83, 0);
         io.setup(CONFIGURE, &[]);
+        assert!(turn());
+        assert!(events.online());
+        assert_eq!(io.control(), Some(Ok(vec![])));
+        assert_eq!(io.control(), None);
+        assert_eq!(io.recv(0x83), None);
+
         io.event(Event::Reset);
         io.setup([0, 5, 1, 0, 0, 0, 0, 0], &[]);
         io.setup(CONFIGURE, &[]);
         io.setup(DESCRIPTOR, &[]);
-        assert!(turn());
-        assert_eq!(io.control(), Some(Ok(vec![])));
-        assert_eq!(io.control(), None);
-        assert_eq!(io.recv(0x83), None);
         assert!(turn());
         assert!(!events.online());
         assert_eq!(io.control(), Some(Ok(vec![])));

@@ -1,4 +1,5 @@
 mod bursts;
+mod lifecycle;
 mod removal;
 mod startup;
 
@@ -97,6 +98,7 @@ fn concurrent_sockets_rearm_independently_after_short_and_overflowed_requests() 
 const POLL: [u8; 2] = [0xff; 2];
 
 struct Master<'a> {
+    port: Port,
     half: &'a Half,
     poll: &'a mut dyn FnMut(),
 }
@@ -112,19 +114,14 @@ impl Master<'_> {
     }
 
     fn send(&mut self, command: u8, payload: &[u8]) {
-        let slot = defy_protocol::Packet {
-            command,
-            device: 2,
-            more: false,
-            payload,
-        }
-        .to_spi_slot()
-        .unwrap();
+        self.send_slots(command, &[payload]);
+    }
+
+    fn send_slots(&mut self, command: u8, payloads: &[&[u8]]) {
+        let data = typing::frame(self.port, command, payloads);
         assert!(matches!(self.clock(&POLL)[1], 0x80 | 0x82 | 0x85));
         assert!(!matches!(self.clock(&[2, 1])[1], 0 | 0xff));
         assert_eq!(self.clock(&POLL), [2, 0x80]);
-        let mut data = vec![34, 3];
-        data.extend(slot);
         assert_eq!(&self.clock(&data)[..2], [2, 0x80]);
         assert_eq!(self.clock(&POLL), [2, 0x80]);
     }
@@ -134,7 +131,7 @@ impl Master<'_> {
         assert!(!matches!(self.clock(&[2, 2])[1], 0 | 0xff));
     }
 
-    fn read(&mut self, command: u8, more: bool) {
+    fn read(&mut self, command: u8, more: bool) -> Vec<u8> {
         self.request();
         let data = self.clock(&[0xff; 34]);
         assert_eq!(&data[..2], [34, 3]);
@@ -143,15 +140,16 @@ impl Master<'_> {
             (packet.device, packet.command, packet.more),
             (5, command, more)
         );
+        packet.payload.to_vec()
     }
 
-    fn handshake(&mut self) {
+    fn handshake(&mut self) -> Vec<u8> {
         self.send(1, &[]);
         self.read(1, false);
         self.send(2, &[]);
         self.read(2, true);
         self.read(51, true);
-        self.read(52, false);
+        self.read(52, false)
     }
 }
 
@@ -175,6 +173,7 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
             };
             poll();
             let mut master = Master {
+                port: Port::One,
                 half: &half,
                 poll: &mut poll,
             };

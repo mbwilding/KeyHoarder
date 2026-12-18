@@ -1,3 +1,5 @@
+#[path = "tables/colour.rs"]
+mod colour;
 #[path = "tables/combos.rs"]
 mod combos;
 #[path = "tables/shift.rs"]
@@ -16,9 +18,9 @@ const KEYMAP: usize = 1901;
 const KEYS: usize = 800;
 const SIZE: usize = 2048;
 const TABLE: usize = IMAGE + START;
-const INPUT: usize = 0x20038000;
-const EXPECTED: usize = INPUT + SIZE;
-const LENGTH: usize = EXPECTED + SIZE;
+const INPUT: usize = 0x2003b000;
+const EXPECTED: usize = INPUT + 2 * SIZE;
+const LENGTH: usize = EXPECTED + 2 * SIZE;
 const INDEX: usize = LENGTH + 4;
 const OUTPUT: usize = INDEX + 4;
 const SPACE: usize = OUTPUT + 4;
@@ -60,11 +62,7 @@ extern "C" fn parse<const WIDTH: usize>() -> u32 {
 
 extern "C" fn number<const WIDTH: usize>(_: usize, value: u32, base: u32) {
     let index = read(OUTPUT);
-    if base != 10
-        || index >= SIZE / WIDTH
-        || get(SPACE) != 0
-        || value != field::<WIDTH>(EXPECTED, index)
-    {
+    if base != 10 || index >= SIZE || get(SPACE) != 0 || value != field::<WIDTH>(EXPECTED, index) {
         fail(b"table decimal\0");
     }
     put(SPACE, 1);
@@ -163,6 +161,10 @@ pub fn exercise() {
     }
     print(b"macros matched 2303 uploads and readbacks\n\0");
     keymaps();
+    roles::exercise();
+    combos::exercise();
+    shift::exercise();
+    colour::exercise();
 }
 
 fn keymaps() {
@@ -188,10 +190,8 @@ fn keymaps() {
         compare::<2>(index + 1);
     }
     print(b"keymaps matched 800 uploads and readbacks\n\0");
-    roles::exercise();
-    combos::exercise();
-    shift::exercise();
 }
+
 fn feed(focus: &mut Focus, bytes: &[u8]) {
     for &byte in bytes {
         assert!(focus.push(byte).is_none());

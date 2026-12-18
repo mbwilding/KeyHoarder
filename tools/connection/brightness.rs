@@ -94,6 +94,7 @@ fn setters() {
         unsafe { core::mem::transmute(0x49315usize) };
     redirect(0x48f78, no as *const ());
     redirect(0x3d6d4, number as *const ());
+    let saved: [u8; 8] = core::array::from_fn(|i| get(0x3fab0 + i));
     redirect(0x3fab0, fade as *const ());
     redirect(0x3f640, commit as *const ());
     unsafe { core::arch::asm!("dsb", "isb") };
@@ -169,5 +170,9 @@ fn setters() {
             }
         }
     }
+    for (i, b) in saved.into_iter().enumerate() {
+        put(0x3fab0 + i, b);
+    }
+    unsafe { core::arch::asm!("dsb", "isb") };
     print(b"brightness matched 327680 Focus LED writes\n\0");
 }

@@ -12,7 +12,7 @@ CARGO_PROFILE_RELEASE_LTO=false cargo build --offline --locked --release --targe
 libs="$out/build/$target/release"
 deps=(-L "dependency=$libs/deps" --extern defy_protocol="$libs/libdefy_protocol.rlib" --extern defy_core="$libs/libdefy_core.rlib")
 rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O "${deps[@]}" -C link-arg=-Ttools/connection/link.x tools/connection/guest.rs -o "$out/guest.elf"
-timeout 20s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -kernel "$out/guest.elf" -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
     -semihosting-config enable=on,target=native 2>"$out/result" || { cat "$out/result"; exit 1; }
 head -c 28672 "$out/stock.bin" >"$out/rf.bin"
@@ -25,6 +25,8 @@ grep -qx "eeprom matched 2048 schedules and 56320 stock yields" "$out/result"
 grep -q "^callbacks matched" "$out/result"
 grep -q "^interrupts matched 7296" "$out/result"
 grep -q "^interrupts matched 4096" "$out/result"
+grep -qx "colour matched 16 palette prefixes" "$out/result"
+grep -qx "colour matched 890 packed prefixes" "$out/result"
 grep -qx "shift matched 1558 Auto Shift and Caps Word edits" "$out/result"
 grep -qx "shift matched 1024 paired starts" "$out/result"
 grep -qx "combos matched 4096 stock starts" "$out/result"
@@ -56,4 +58,4 @@ grep -q '^timings matched 393216' "$out/result"
 grep -q '^timings matched 458752' "$out/result"
 grep -q '^brightness matched 327680' "$out/result"
 grep -q '^link passed' "$out/result"
-grep -E '^(shift|combos|keymaps|macros|eeprom|poll|interrupts|callbacks|selector|radio|peers|channels|pipe|gateway|link|hands|broadcast|battery|hardware|timings|brightness) ' "$out/result"
+grep -E '^(colour|shift|combos|keymaps|macros|eeprom|poll|interrupts|callbacks|selector|radio|peers|channels|pipe|gateway|link|hands|broadcast|battery|hardware|timings|brightness) ' "$out/result"

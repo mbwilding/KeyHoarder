@@ -279,3 +279,11 @@ The pinned [Device constructor](https://github.com/Dygmalab/Bazecor/blob/9ec3931
 The [USB test](../firmware/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) blocks the CDC reply to each of 43 synthetic setters separately. A Rust queue models one awaited request at a time, excluding cache hits and concurrent polling. In 43 late delivery cases the next callback was already queued when the acknowledgement arrived. The late frame consumed the expired resolver and subsequent replies matched. In 43 reset cases the acknowledgement disappeared. Retaining the queue caused every subsequent setter reply, the final mode acknowledgement and the CRC reply to reach the previous expired resolver. The model counted 989 additional timeouts across these 43 runs.
 
 All 86 runs saved the expected image. A fresh queue received help correctly. This models a missing reply after the command was processed. [Cached retries](focus-storage.md#cached-restore-retries) model a missing setter instead. An application timeout alone cannot distinguish these outcomes. No serial device or Bazecor process ran.
+
+### Overlapping replies
+
+[BatteryStatus](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/renderer/modules/Battery/BatteryStatus.tsx#L139-L165) checks the sending flag at poll entry. [Backup](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L242-L259) awaits each command. The overlap test assumes two independent callers with requests in flight. It does not establish that the UI normally schedules them together.
+
+A simulated left half reported level 63 over SPI. Each of 43 backup reads shared a CDC packet with the battery query in both orders, with and without an expired resolver at the head of the queue. All 172 USB reply pairs arrived in the correct order. In 43 stale cases with the backup query first, its callback received the battery value while the battery callback timed out. Reversing the order misdirected the backup data to the battery callback. With a clean queue both responses reached their intended recipients.
+
+The offline export checker rejected a single 63 in place of any of the six full tables. Substituting 63 for brightness 41 passed validation and restored 63 after cold start. A valid export alone cannot establish which value was intended.

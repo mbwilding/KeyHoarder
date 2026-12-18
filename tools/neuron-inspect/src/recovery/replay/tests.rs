@@ -63,6 +63,35 @@ fn complete_export_flags_missing_nested_and_combo_targets_without_rewriting_tabl
 }
 
 #[test]
+fn a_shifted_battery_reply_can_be_a_valid_brightness_but_not_a_complete_table() {
+    let original = export();
+    for name in [
+        "keymap.custom",
+        "macros.map",
+        "palette",
+        "colormap.map",
+        "superkeys.map",
+        "combos.map",
+    ] {
+        let mut shifted = original.clone();
+        replace(&mut shifted, name, "63");
+        assert!(replay(&shifted).is_err(), "{name}");
+    }
+    let mut shifted = original.clone();
+    replace(&mut shifted, "led.brightness", "63");
+    let mut journal = Journal::factory();
+    apply(
+        &mut journal,
+        &serde_json::to_vec(&shifted).unwrap(),
+        false,
+        Format::Export,
+    )
+    .unwrap();
+    let mut cold = image::restore(journal.selected()).unwrap();
+    assert_eq!(command(&mut cold, "led.brightness").unwrap().trim(), "63");
+}
+
+#[test]
 fn complete_and_partial_exports() {
     let mut json = export();
     assert_eq!(entries(&json, Format::Export).unwrap().len(), 43);

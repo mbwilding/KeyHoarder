@@ -247,3 +247,22 @@ The 16 byte comparison cut total combined work from 2,647,532 to 2,098,056 instr
 The standalone replay at `060dbff` repeated all 899 paired polls with 26,452 stack bytes spare. Both brightness peaks fell to 1,240 / 1,634. Other peaks were unchanged.
 
 To repeat the combined check, set `export DEFY_SETTINGS_USB=1` before the [ARM commands](#repeat-the-arm-checks), use `--settings-usb` instead of `--settings` and allow 180 seconds for the stack trace. Unset the variable and rebuild for standalone measurements.
+
+## Dense typing during ARM saves
+
+The [USB replay](../firmware/neuron-wireless/examples/focus-replay/settings_usb.rs) alternates paired grants with 278 paired key transfers. Both matrices switch between 40 and 80 held positions in total. Each data turn advances the keyboard by one millisecond, with a 140 tap macro on usage 100. The storage clock advances independently before each save. Setup, erase and final drain are outside the timing window.
+
+Peak guest instructions to rearm the second socket follow. At each turn the comparison takes the slower split result for each socket separately. Both sockets improved on all 557 turns with and without the stall. Only two arrival points were sampled. The upload includes turns after storage finishes, when the combined path still checks for work. Guest instruction counts do not establish physical latency.
+
+| Workload | Combined at `d649c8e` | Split USB | Split storage | Combined with HID stall build at `2a687c5` | Split USB | Split storage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Idle | 3,446 | 2,993 | 1,961 | 3,445 | 2,993 | 1,960 |
+| Macro read | 6,781 | 6,233 | 2,023 | 6,780 | 6,233 | 2,022 |
+| Colour read | 6,712 | 6,233 | 1,961 | 6,711 | 6,233 | 1,960 |
+| Colour upload | 6,359 | 5,859 | 2,023 | 6,358 | 5,859 | 2,022 |
+
+Only upload polls 11 through 58 block HID writes. The 16 report playback window slows the macro while physical input continues. After draining queued reports without advancing the keyboard clock, 235 macro edges had arrived versus 278 normally. Advancing the keyboard clock completed all 280 edges and releasing both halves cleared the keyboard. The shorter measured workload during the stall excludes deferred macro work.
+
+A separate audit compares keyboard bytes, report presence, CDC packet counts and cumulative reply lengths on every USB poll across schedules. With a stall it also checks against a fourth run without blocking. This comparison masks usage 100 and collapses consecutive identical physical states. Physical changes matched in order and CDC progress matched on every poll. The macro and physical keys can appear together differently. The audit does not compare CDC payload bytes.
+
+Set `DEFY_SETTINGS_TYPING=1` alongside `DEFY_SETTINGS_USB=1` for the ARM build. Add `DEFY_SETTINGS_HID_STALL=1` to block HID. Use `--settings-usb` for timing. Rebuild with `DEFY_SETTINGS_AUDIT=1` for delivery checks, using `--settings-stall` when both stall and audit are enabled. Keep audit instrumentation out of timing and stack comparisons. The timed typing build at `d649c8e` used 67,048 bytes of stack with 26,108 spare. The stall build at `2a687c5` used 67,056 bytes with 26,100 spare.

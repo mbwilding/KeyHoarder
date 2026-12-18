@@ -1,5 +1,25 @@
 # SPI rearming on stock and Embassy
 
+## Bounded report reconstruction
+
+At `2acfcd9`, staging eight reports per poll reduced the worst SPI wait for 32 individual releases from **64,858 to 13,329 guest instructions**. The slowest poll was now a scan of 256 log entries. Recovery took seven polls instead of three. Keep this prototype behind `hid-tracking`. Its temporary buffer raised painted traffic stack use from 5,084 bytes in the previous guest to 12,084 bytes.
+
+Cases 91 to 125 repeat [the larger chord experiment](#finalisation-with-larger-chords) with 511 entries, both sockets and a 64 byte Focus packet per turn. Cases 56 to 90 provide matched controls in the same binary. Each row takes the largest wait across simultaneous requests and six staggered final polls, counting each staggered request from its own handler. Both sockets arrive together for the scan and reconstruction polls. The final column includes every recovery poll.
+
+| Cases | Keys | Reports | Polls | Control peak | Reconstruction peak | Final poll peak | Overall peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 91 to 97 | 2 | 2 | 4 | 14,466 | 6,618 | 11,345 | 13,256 |
+| 98 to 104 | 8 | 8 | 4 | 24,519 | 9,032 | 11,573 | 13,256 |
+| 105 to 111 | 16 | 16 | 5 | 37,931 | 9,036 | 11,877 | 13,256 |
+| 112 to 118 | 32 | 32 | 7 | 64,858 | 9,035 | 12,485 | 13,329 |
+| 119 to 125 | 32 | 2 | 4 | 18,986 | 7,218 | 11,975 | 13,329 |
+
+The [tracker](../firmware/neuron-wireless/src/tracked.rs) stages complete release groups in the FIFO's compact format. The original queue and pending USB write stay intact across yields. USB progress, reset, an incomplete history or an additional release during reconstruction abandons the staged data. A successful commit cancels the pending write, rescans live keys and copies the replacement reports into the queue. Fresh presses wait for USB progress. Each simulated Focus read completed with 3,565 bytes in 56 packets. All recovered keyboard snapshots matched in order.
+
+The future reserves 6,960 bytes for up to 232 full width reports even when the replay selects the control path. Events still occupies 22,556 bytes. Host tests cover all 232 individual releases, sequence wrap, grouped releases, fresh input, cancellation, pending writes, reset and saturation. The QEMU timing cases use compact records and at most 32 keys. Before deployment, investigate reducing scratch space and measure the final copy with full width reports. The limit of eight counts reports, so a single large release group can still involve many bits.
+
+Reproduce with `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. Use the `rebuild` lines for reconstruction, `chord` waits for finalisation and `expiry` scan counts for filtering. These are emulated instruction counts only.
+
 ## Finalisation with larger chords
 
 At `54e61c5`, the slowest request waited **64,807 guest instructions** for SPI rearming. The slowest scan of the release log took 13,626. The remaining delay came mainly from rebuilding ordered keyboard reports in the final poll. Keep tracked expiry experimental and test yielding between complete reports. Combining distinct releases would change what the host sees.

@@ -45,6 +45,8 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 
 ## RF handshake releases
 
+- [ ] Verify whether a cabled hand can leave [stale RF replies](docs/connection.md#rf-queues-during-cable-takeover) queued across unplug. Check delayed replies after probe submission before adopting the optional guard.
+
 - [ ] Verify the [missing disconnect callback](docs/connection.md#missing-release-during-a-new-handshake) on actual halves after hardware approval. Preserve the other hand and any alternative path while releasing stale keys on a confirmed detach.
 
 ## Brightness packet framing

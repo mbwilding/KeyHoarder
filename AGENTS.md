@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[RF takeover](docs/connection.md#rf-queues-during-cable-takeover) passed 627 standard and 362 tracking tests, private checks, Clippy, both unchanged builds and QEMU twice. Next check RF wake and sleep delivery. Stay offline.
+
 [Mixed battery samples](docs/connection.md#mixed-battery-samples) passed 626 standard and 361 tracking tests, private checks, Clippy, unchanged builds and QEMU twice. Next exercise cable priority and RF queue cleanup during takeover. Keep everything offline.
 
 [Mixed input](docs/connection.md#mixed-cable-and-rf-input) fixed an unintended release. Passed 624 standard tests, 359 tracking tests, private checks, Clippy, both builds and QEMU twice. All 19 RF USB tests passed after adding outage coverage. Next share battery samples across overlapping links. Stay offline.

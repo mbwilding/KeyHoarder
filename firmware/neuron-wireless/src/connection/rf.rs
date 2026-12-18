@@ -58,6 +58,7 @@ pub struct Pipe {
     side: Side,
     online: bool,
     lost: bool,
+    parked: bool,
     link: Link,
     rx: Deque<[u8; SLOT_SIZE], QUEUE_CAPACITY>,
     tx: Transmitter,
@@ -71,6 +72,7 @@ impl Pipe {
             side,
             online: false,
             lost: false,
+            parked: false,
             link,
             rx: Deque::new(),
             tx: Transmitter::default(),
@@ -105,7 +107,14 @@ impl Pipe {
                 .push_back(packet.to_spi_slot().expect("decoded frame fits one slot"))
                 .is_ok()
         });
-        Some((received, self.tx.transmit(free, send)))
+        let sent = self.tx.transmit(free, send);
+        if self.parked {
+            self.rx.clear();
+            if matches!(sent, Transmit::Submitted(_)) {
+                self.parked = false;
+            }
+        }
+        Some((received, sent))
     }
 
     fn dispatch(
@@ -113,15 +122,23 @@ impl Pipe {
         now_us: u64,
         hands: &mut Hands,
         battery: &mut Battery,
+        cable: bool,
         release: Release,
     ) -> Result<(Option<u8>, bool), Error> {
+        if cable && self.link.state == State::Detached {
+            self.parked = release == Release::LatchedLoss;
+            if self.parked {
+                self.rx.clear();
+            }
+            return Ok((None, false));
+        }
         let lost = core::mem::take(&mut self.lost) && release == Release::LatchedLoss;
         let packet = self.rx.front().map(Packet::from_spi_slot).transpose()?;
         let effects = self.link.step(
             now_us,
             Signals {
                 rf: self.online && !lost,
-                spi: false,
+                spi: cable,
                 can_send: self.tx.queued() < QUEUE_CAPACITY,
                 command: packet.map(|p| p.command),
                 wrong_device: packet
@@ -171,6 +188,7 @@ impl Pipe {
             self.rx.pop_front();
         }
         if effects.detach {
+            self.parked |= cable && release == Release::LatchedLoss;
             if release != Release::Stock && effects.callback != Some(DISCONNECTED) {
                 hands.detach_rf(self.side);
             }
@@ -264,7 +282,8 @@ impl Pair {
         let notified = effects
             .notify_host
             .map(|host| self.notify_host(signals, host));
-        let callbacks = self.dispatch_sides(events, now_us);
+        let cable = events.inputs.borrow().registered();
+        let callbacks = self.dispatch_sides(events, now_us, cable);
         selector.host_requested |= callbacks.contains(&Ok(Some(HOST_CONNECTION_STATUS)));
         selector.mode_requested |= callbacks.contains(&Ok(Some(MODE_LED)));
         Turn {
@@ -324,12 +343,14 @@ impl Pair {
         &mut self,
         events: &crate::Events,
         now_us: u64,
+        cable: [bool; 2],
     ) -> [Result<Option<u8>, Error>; 2] {
         let callbacks = core::array::from_fn(|i| {
             let (result, more) = self.pipes[i].dispatch(
                 now_us,
                 &mut self.hands,
                 &mut events.inputs.borrow_mut().battery[i],
+                cable[i],
                 self.release,
             )?;
             let side = self.pipes[i].side;
@@ -403,6 +424,6 @@ impl Pair {
         now_us: u64,
     ) -> [Result<Option<u8>, Error>; 2] {
         self.before_reporting(events, now_us);
-        self.dispatch_sides(events, now_us)
+        self.dispatch_sides(events, now_us, [false; 2])
     }
 }

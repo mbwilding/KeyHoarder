@@ -208,3 +208,91 @@ fn alternating_status_samples_share_one_filter_and_a_cable_sample_cancels_rf_ref
         });
     }
 }
+
+#[test]
+fn takeover_delivers_one_last_sample_and_can_leave_a_stale_reply_after_detach() {
+    use neuron_wireless::connection::{Selector, Signals};
+    for (side, port, keys, held) in [
+        (Left, Port::Two, CTRL, (1, 0)),
+        (Right, Port::One, P, (0, 8)),
+    ] {
+        for release in [Release::Stock, Release::OnDetach, Release::LatchedLoss] {
+            for cut in 0..4 {
+                session(|io, events, poll| {
+                    let mut pair = Pair::new(release);
+                    connect(&mut pair, events);
+                    let mut selector = Selector::new(false);
+                    let signals = Signals {
+                        rf_started: true,
+                        usb_ready: true,
+                        ..Default::default()
+                    };
+                    let mut step = |pair: &mut Pair, t| {
+                        pair.step(events, &mut selector, t, signals).callbacks
+                            [usize::from(side == Right)]
+                        .unwrap()
+                    };
+                    let bridge = Bridge::new(events);
+                    bridge.tick(1, [port == Port::One, port == Port::Two]);
+                    typing::connect(&bridge, port, 1);
+                    gateway(&mut pair, side, &frame(side, HAS_KEYS, keys), None);
+                    assert_eq!(step(&mut pair, 1000), Some(HAS_KEYS));
+                    assert_eq!(pair.pipe(side).state(), State::Disconnecting);
+                    reports(io, poll, &[held]);
+                    let reply = |pair: &mut Pair| {
+                        gateway(pair, side, &frame(side, 2, &[]), None);
+                        gateway(pair, side, &frame(side, HAS_KEYS, keys), None);
+                    };
+                    if cut == 0 {
+                        reply(&mut pair);
+                    }
+                    assert_eq!(step(&mut pair, 1001), None);
+                    assert_eq!(step(&mut pair, 1002), Some(3));
+                    reports(io, poll, &[]);
+                    assert_eq!(pair.pipe(side).state(), State::Detached);
+                    if cut == 1 {
+                        reply(&mut pair);
+                    }
+                    typing::send(&bridge, port, 2, HAS_KEYS, &[UP]);
+                    reports(io, poll, &[(0, 0)]);
+                    for now in 2000..2004 {
+                        assert_eq!(step(&mut pair, now), None);
+                        assert_eq!(pair.pipe(side).state(), State::Detached);
+                    }
+                    typing::send(&bridge, port, 3, 3, &[&[]]);
+                    assert_eq!(step(&mut pair, 3000), None);
+                    if cut == 2 {
+                        reply(&mut pair);
+                    }
+                    assert_eq!(step(&mut pair, 3001), None);
+                    let guarded = release == Release::LatchedLoss;
+                    if cut == 3 {
+                        let ack = frame(side, 2, &[]);
+                        let (_, tx) = pair.pipe(side).gateway([&ack, &[]], 64, 0, |_| ()).unwrap();
+                        assert_eq!(tx, Transmit::Blocked);
+                        assert_eq!(step(&mut pair, 3001), (!guarded).then_some(2));
+                    }
+                    gateway(&mut pair, side, &[], Some(1));
+                    if cut == 3 && !guarded {
+                        return;
+                    }
+                    let reply_after_detach = cut != 0 && !guarded;
+                    assert_eq!(step(&mut pair, 3002), reply_after_detach.then_some(2));
+                    assert_eq!(
+                        step(&mut pair, 3003),
+                        reply_after_detach.then_some(HAS_KEYS)
+                    );
+                    if reply_after_detach {
+                        reports(io, poll, &[held]);
+                    } else {
+                        reports(io, poll, &[]);
+                        reply(&mut pair);
+                        assert_eq!(step(&mut pair, 3004), Some(2));
+                        assert_eq!(step(&mut pair, 3005), Some(HAS_KEYS));
+                        reports(io, poll, &[held]);
+                    }
+                });
+            }
+        }
+    }
+}

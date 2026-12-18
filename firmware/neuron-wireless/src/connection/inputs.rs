@@ -17,6 +17,10 @@ pub(crate) struct Inputs {
 }
 
 impl Inputs {
+    pub fn registered(&self) -> [bool; 2] {
+        [self.cable.left.connected, self.cable.right.connected]
+    }
+
     pub fn wired(&mut self, controller: &mut Controller) -> [u16; ROWS] {
         self.cable = controller.telemetry();
         let ports = [Port::One, Port::Two].map(|p| controller.connected(p));

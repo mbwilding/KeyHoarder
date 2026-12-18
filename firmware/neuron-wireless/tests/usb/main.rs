@@ -235,22 +235,24 @@ fn cdc_flood_and_hid_make_progress_one_reply_per_turn() {
     }
 }
 
+fn request(io: &Io, poll: &mut dyn FnMut(), line: &str) -> Vec<u8> {
+    for chunk in line.as_bytes().chunks(64) {
+        io.send(1, chunk);
+        poll();
+    }
+    let mut data = Vec::new();
+    while let Some(packet) = io.recv(0x82) {
+        data.extend_from_slice(&packet);
+    }
+    assert!(data.ends_with(b"\r\n.\r\n"));
+    data.truncate(data.len() - 5);
+    assert!(!data.windows(5).any(|w| w == b"\r\n.\r\n"));
+    data
+}
+
 #[test]
 fn focus_transfers_full_tables_and_drives_the_keyboard_across_resets() {
     session(|io, events, poll| {
-        fn request(io: &Io, poll: &mut dyn FnMut(), line: &str) -> Vec<u8> {
-            for chunk in line.as_bytes().chunks(64) {
-                io.send(1, chunk);
-                poll();
-            }
-            let mut data = Vec::new();
-            while let Some(packet) = io.recv(0x82) {
-                data.extend_from_slice(&packet);
-            }
-            assert!(data.ends_with(b"\r\n.\r\n"));
-            data.truncate(data.len() - 5);
-            data
-        }
         assert_eq!(
             request(io, poll, "hardware.chip_id\n"),
             b"0123456789ABCDEF "
@@ -276,5 +278,111 @@ fn focus_transfers_full_tables_and_drives_the_keyboard_across_resets() {
         expected[0] = 1;
         expected[2] = 1 << 4;
         assert_eq!(io.recv(0x83).unwrap(), expected);
+    });
+}
+
+fn macro_scan(io: &Io, events: &Events, poll: &mut dyn FnMut(), now: u32, expected: Option<u8>) {
+    events.tick(now);
+    events.scan(&defy_core::Matrix::default());
+    poll();
+    if let Some(bits) = expected {
+        let mut report = [0; 30];
+        report[0] = 1;
+        report[2] = bits;
+        assert_eq!(io.recv(0x83).unwrap(), report);
+    }
+    assert_eq!(io.recv(0x83), None);
+}
+
+#[test]
+fn cdc_macro_trigger_observes_wait_and_releases_on_map_replacement() {
+    session(|io, events, poll| {
+        request(io, poll, "macros.map 8 4 0 6 5 2 0 10 7 5 0 0\n");
+        request(io, poll, "macros.trigger 1\n");
+        macro_scan(io, events, poll, 1, Some(1 << 5));
+        macro_scan(io, events, poll, 2, None);
+        assert_eq!(request(io, poll, "macros.memory\n"), b"2048 ");
+        macro_scan(io, events, poll, 11, None);
+        macro_scan(io, events, poll, 12, Some(0));
+        macro_scan(io, events, poll, 13, None);
+        request(io, poll, "macros.trigger 1\n");
+        macro_scan(io, events, poll, 14, Some(1 << 5));
+        request(io, poll, "macros.map 8 6 0 0\n");
+        macro_scan(io, events, poll, 15, Some(0));
+        request(io, poll, "macros.trigger 0\n");
+        macro_scan(io, events, poll, 16, Some(1 << 6));
+        macro_scan(io, events, poll, 17, Some(0));
+    });
+}
+
+#[test]
+fn cdc_mapped_macro_stops_on_usb_reset_and_requires_another_press() {
+    session(|io, events, poll| {
+        request(io, poll, "macros.map 6 4 2 0 10 8 5 0 0\n");
+        let keys = format!("53852 {}", "0 ".repeat(799));
+        request(io, poll, &format!("keymap.custom {keys}\n"));
+        request(io, poll, "keymap.onlyCustom 1\n");
+        let mut matrix = defy_core::Matrix::default();
+        matrix.update(defy_protocol::Side::Left, [1, 0, 0, 0, 0]);
+        events.scan(&matrix);
+        macro_scan(io, events, poll, 1, Some(1 << 4));
+        io.event(Event::Reset);
+        address_and_configure(io, poll);
+        for t in [2, 12, 13, 14] {
+            macro_scan(io, events, poll, t, None);
+        }
+        events.scan(&matrix);
+        macro_scan(io, events, poll, 15, Some(1 << 4));
+    });
+}
+
+#[test]
+#[ignore = "requires the local Bazecor export via DYGMA_BACKUP"]
+fn private_backup_over_emulated_cdc() {
+    let path = std::env::var_os("DYGMA_BACKUP").expect("set DYGMA_BACKUP");
+    let bytes = std::fs::read(path).expect("cannot read export");
+    let document: serde_json::Value =
+        serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("invalid export"));
+    session(|io, _, poll| {
+        let help = request(io, poll, "help\n");
+        let help = std::str::from_utf8(&help).unwrap();
+        let mut backup = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for item in document["backup"].as_array().expect("missing settings") {
+            let name = item["command"].as_str().expect("missing command");
+            if name == "wireless.rf.syncPairing" {
+                continue;
+            }
+            assert!(help.lines().any(|line| line == name) && seen.insert(name));
+            let data = item["data"].as_str().expect("missing data").trim();
+            assert!(data.split(' ').all(|token| token.parse::<u16>().is_ok()));
+            backup.push((name, data));
+        }
+        assert_eq!(backup.len(), 35);
+        let index = |name| backup.iter().position(|(cmd, _)| *cmd == name).unwrap();
+        let (keys, supers) = (index("keymap.custom"), index("superkeys.map"));
+        if supers > keys {
+            let item = backup.remove(supers);
+            backup.insert(keys, item);
+        }
+        for (name, data) in &backup {
+            request(io, poll, &format!("{name} {data}\n"));
+        }
+        request(io, poll, "led.mode 0\n");
+        io.event(Event::Reset);
+        address_and_configure(io, poll);
+        for (name, data) in backup {
+            let reply = request(io, poll, &format!("{name}\n"));
+            let raw = std::str::from_utf8(&reply).unwrap();
+            let number = |token: &str| token.parse::<u16>().expect("invalid decimal field");
+            assert!(
+                raw.trim()
+                    .split(' ')
+                    .map(number)
+                    .eq(data.split(' ').map(number)),
+                "readback mismatch for {name}"
+            );
+        }
+        assert_eq!(io.recv(0x83), None);
     });
 }

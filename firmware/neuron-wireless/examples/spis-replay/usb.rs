@@ -10,6 +10,9 @@ pub struct Traffic {
     pub accepted: Cell<usize>,
     pub descriptors: Cell<usize>,
     pub bytes: Cell<usize>,
+    pub input: Cell<&'static [u8]>,
+    pub output_len: Cell<usize>,
+    pub pause: Cell<bool>,
     pub commands: Cell<bool>,
     pub blocked: Cell<bool>,
     pub replies: Cell<usize>,
@@ -136,7 +139,20 @@ impl EndpointIn for Ep<'_> {
     async fn write(&mut self, data: &[u8]) -> Result<(), EndpointError> {
         black_box(data);
         let sent = match self.info.addr.index() {
-            2 => &self.traffic.replies,
+            2 => {
+                core::future::poll_fn(|_| {
+                    if self.traffic.pause.take() {
+                        core::task::Poll::Pending
+                    } else {
+                        core::task::Poll::Ready(())
+                    }
+                })
+                .await;
+                self.traffic
+                    .output_len
+                    .set(self.traffic.output_len.get() + data.len());
+                &self.traffic.replies
+            }
             3 if self.traffic.blocked.get() => pending().await,
             3 => &self.traffic.reports,
             _ => unreachable!(),
@@ -149,13 +165,20 @@ impl EndpointIn for Ep<'_> {
 impl EndpointOut for Ep<'_> {
     async fn read(&mut self, buf: &mut [u8]) -> Result<usize, EndpointError> {
         core::future::poll_fn(|_| {
-            if self.traffic.commands.take() {
+            if !self.traffic.input.get().is_empty() || self.traffic.commands.take() {
                 core::task::Poll::Ready(())
             } else {
                 core::task::Poll::Pending
             }
         })
         .await;
+        let input = self.traffic.input.get();
+        if !input.is_empty() {
+            let n = buf.len().min(input.len());
+            buf[..n].copy_from_slice(&input[..n]);
+            self.traffic.input.set(&input[n..]);
+            return Ok(n);
+        }
         buf.fill(b'\n');
         Ok(buf.len())
     }

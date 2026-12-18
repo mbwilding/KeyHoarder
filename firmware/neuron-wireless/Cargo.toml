@@ -40,3 +40,7 @@ serde_json = "1"
 [[example]]
 name = "spis-replay"
 required-features = ["device"]
+
+[[example]]
+name = "focus-replay"
+required-features = ["device"]

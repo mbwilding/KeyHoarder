@@ -2,6 +2,7 @@ mod bursts;
 mod lifecycle;
 mod removal;
 mod startup;
+mod tables;
 mod wake;
 
 use super::typing;

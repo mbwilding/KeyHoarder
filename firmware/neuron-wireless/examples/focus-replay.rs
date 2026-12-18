@@ -1,0 +1,183 @@
+#![no_std]
+#![no_main]
+
+#[path = "spis-replay/frames.rs"]
+mod frames;
+#[path = "spis-replay/usb.rs"]
+mod usb;
+
+use core::{
+    future::poll_fn,
+    hint::black_box,
+    panic::PanicInfo,
+    pin::pin,
+    sync::atomic::{AtomicBool, Ordering},
+    task::{Context, Poll, Waker},
+};
+use embassy_nrf::interrupt::{self, InterruptExt, Priority};
+use neuron_wireless::{
+    Events, Usb,
+    vbus::SessionPower,
+    wired::{Bridge, Socket},
+};
+use usb::{DriverMock, Traffic};
+
+static ONE: AtomicBool = AtomicBool::new(false);
+static TWO: AtomicBool = AtomicBool::new(false);
+
+#[cortex_m_rt::interrupt]
+fn TWISPI1() {
+    ONE.store(true, Ordering::Relaxed);
+}
+
+#[cortex_m_rt::interrupt]
+fn GPIOTE() {
+    TWO.store(true, Ordering::Relaxed);
+}
+
+#[inline(never)]
+fn begin() {
+    black_box(1);
+}
+#[inline(never)]
+fn inject() {
+    black_box(2);
+}
+#[inline(never)]
+fn armed() {
+    black_box(3);
+}
+#[inline(never)]
+fn packet() {
+    black_box(4);
+}
+#[inline(never)]
+fn finish() {
+    black_box(5);
+}
+#[inline(never)]
+fn success() {
+    black_box(6);
+}
+
+struct Completion(&'static AtomicBool);
+
+impl Socket for Completion {
+    async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
+        black_box(tx);
+        armed();
+        poll_fn(|_| {
+            if self.0.swap(false, Ordering::Relaxed) {
+                rx[..2].fill(0xff);
+                Poll::Ready(Some(2))
+            } else {
+                Poll::Pending
+            }
+        })
+        .await
+    }
+}
+
+struct Power;
+impl SessionPower for Power {
+    fn begin_session(&self) -> bool {
+        true
+    }
+    fn take_removal(&self) -> bool {
+        false
+    }
+}
+
+const fn line<const N: usize>(prefix: &[u8], field: &[u8]) -> [u8; N] {
+    let mut buf = [0; N];
+    let mut i = 0;
+    while i < N - 1 {
+        buf[i] = if i < prefix.len() {
+            prefix[i]
+        } else {
+            field[(i - prefix.len()) % field.len()]
+        };
+        i += 1;
+    }
+    buf[N - 1] = b'\n';
+    buf
+}
+
+#[cortex_m_rt::entry]
+fn main() -> ! {
+    for irq in [interrupt::TWISPI1, interrupt::GPIOTE] {
+        irq.set_priority(Priority::P6);
+        // Both replay vectors only set their completion flag.
+        unsafe { irq.enable() };
+    }
+    let events = Events::new();
+    events.set_configured(true);
+    let bridge = Bridge::new(&events);
+    frames::connect(&bridge);
+    let traffic = Traffic::default();
+    let mut usb = Usb::new([0; 2], &events, &Power);
+    let mut transport = pin!(usb.run(DriverMock {
+        traffic: &traffic,
+        next_in: 0
+    }));
+    let mut sockets = pin!(bridge.run(Completion(&ONE), Completion(&TWO), || 1));
+    let mut cx = Context::from_waker(Waker::noop());
+    for _ in 0..5 {
+        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        assert!(transport.as_mut().poll(&mut cx).is_pending());
+    }
+    assert_eq!(traffic.reports.get(), 4);
+    let mut request = |input: &'static [u8], expected: usize, pause: bool| {
+        traffic.input.set(input);
+        traffic.pause.set(pause);
+        traffic.output_len.set(0);
+        traffic.replies.set(0);
+        begin();
+        for _ in 0..1024 {
+            let before = traffic.replies.get();
+            inject();
+            interrupt::TWISPI1.pend();
+            interrupt::GPIOTE.pend();
+            assert!(transport.as_mut().poll(&mut cx).is_pending());
+            assert!(sockets.as_mut().poll(&mut cx).is_pending());
+            assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
+            if traffic.replies.get() != before {
+                packet();
+                assert_eq!(traffic.replies.get(), before + 1);
+            }
+            if traffic.replies.get() == expected / 64 + 1 {
+                assert_eq!(traffic.output_len.get(), expected);
+                assert!(traffic.input.get().is_empty() && !traffic.pause.get());
+                finish();
+                return;
+            }
+        }
+        panic!();
+    };
+    for pause in [false, true] {
+        macro_rules! table {
+            ($name:literal,$field:literal,$count:literal) => {{
+                const NAME: &[u8] = $name.as_bytes();
+                const SIZE: usize = $field.len() * $count;
+                static WRITE: [u8; NAME.len() + SIZE + 1] = line(NAME, $field);
+                request(&WRITE, 5, pause);
+                request(concat!($name, "\n").as_bytes(), SIZE + 5, pause);
+            }};
+        }
+        request(b"hardware.version\n", 19, pause);
+        table!("macros.map", b" 255", 2048);
+        table!("keymap.custom", b" 65535", 800);
+        table!("colormap.map", b" 15", 1780);
+        table!("superkeys.map", b" 65534", 774);
+        table!("led.theme", b" 255", 534);
+        table!("combos.map", b" 0", 289);
+        table!("palette", b" 255", 64);
+    }
+    success();
+    cortex_m::peripheral::SCB::sys_reset()
+}
+
+#[panic_handler]
+fn panic(_: &PanicInfo<'_>) -> ! {
+    cortex_m::peripheral::SCB::sys_reset()
+}

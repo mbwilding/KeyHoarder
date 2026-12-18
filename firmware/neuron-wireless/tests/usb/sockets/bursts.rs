@@ -13,7 +13,7 @@ const CONFIGURE: [u8; 8] = [0, 9, 1, 0, 0, 0, 0, 0];
 const DESCRIPTOR: [u8; 8] = [0x81, 6, 0, 0x22, 2, 0, 255, 0];
 const REPORT: &[u8] = include_bytes!("../../../../../fixtures/defy-usb/report_descriptor.bin");
 
-fn with_turns(test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool)) {
+pub(super) fn with_turns(test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool)) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();

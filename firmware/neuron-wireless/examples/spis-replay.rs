@@ -3,6 +3,9 @@
 
 #[path = "spis-replay/contention.rs"]
 mod contention;
+#[path = "spis-replay/frames.rs"]
+mod frames;
+use frames::{connect, frame};
 #[path = "spis-replay/power.rs"]
 mod power;
 use core::{
@@ -14,7 +17,7 @@ use core::{
     task::{Context, Poll, Waker},
 };
 use defy_core::wired::Port;
-use defy_protocol::{HAS_KEYS, Packet, SLOT_SIZE, spi::MAX_TRANSFER};
+use defy_protocol::{HAS_KEYS, SLOT_SIZE, spi::MAX_TRANSFER};
 use embassy_nrf as _;
 use neuron_wireless::{
     Events,
@@ -81,53 +84,12 @@ impl Socket for &Mock {
     }
 }
 
-fn frame(device: u8, command: u8, payload: &[u8], count: usize) -> [u8; MAX_TRANSFER] {
-    let mut data = [0; MAX_TRANSFER];
-    data[..2].copy_from_slice(&[(2 + count * SLOT_SIZE) as u8, 3]);
-    for i in 0..count {
-        let packet = Packet {
-            command,
-            device,
-            more: i + 1 < count,
-            payload: if command == HAS_KEYS && i % 2 == 1 {
-                &[0; 5]
-            } else {
-                payload
-            },
-        };
-        let offset = 2 + i * SLOT_SIZE;
-        data[offset..offset + SLOT_SIZE].copy_from_slice(&packet.to_spi_slot().unwrap());
-    }
-    data
-}
-
 fn replay(command: u8, payload: &[u8], count: usize) {
     let events = Events::new();
     events.set_configured(true);
     let bridge = Bridge::new(&events);
     connect(&bridge);
     measure(&bridge, command, payload, count);
-}
-
-fn connect(bridge: &Bridge) {
-    bridge.tick(0, [true; 2]);
-    for (port, id) in [(Port::One, 1), (Port::Two, 2)] {
-        for cmd in [1, 2] {
-            bridge.transfer(port, 0, &[2, 1]).unwrap();
-            bridge
-                .transfer(port, 0, &frame(id, cmd, &[], 1)[..34])
-                .unwrap();
-            bridge.transfer(port, 0, &[2, 2]).unwrap();
-            bridge.transfer(port, 0, &[0xff; 34]).unwrap();
-        }
-        assert!(bridge.connected(port).is_some());
-    }
-    for port in [Port::One, Port::Two] {
-        for _ in 0..2 {
-            bridge.transfer(port, 0, &[2, 2]).unwrap();
-            bridge.transfer(port, 0, &[0xff; 34]).unwrap();
-        }
-    }
 }
 
 fn measure(bridge: &Bridge, command: u8, payload: &[u8], count: usize) {

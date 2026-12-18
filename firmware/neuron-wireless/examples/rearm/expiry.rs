@@ -2,6 +2,8 @@ use super::*;
 use core::task::Poll;
 #[path = "chord.rs"]
 mod chord;
+#[path = "executor.rs"]
+pub(super) mod executor;
 #[path = "retry.rs"]
 mod retry;
 

@@ -66,7 +66,7 @@ for features in device rearm-interrupt rearm-recovery rearm-tracked; do
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
     if [[ "$features" == rearm-recovery || "$features" == rearm-tracked ]]; then
         if [[ "$features" == rearm-tracked ]]; then
-            for case_id in {44..441}; do run_case "$((259 + (case_id << 12)))"; done
+            for case_id in {44..453}; do run_case "$((259 + (case_id << 12)))"; done
         fi
         for case_id in {13..43}; do run_case "$((259 + (case_id << 12)))"; done
         continue

@@ -108,6 +108,7 @@ fn expiry(case: usize) {
     let mut arrivals = [0; 2];
     let mut committed = false;
     let mut staggered = false;
+    let mut usb = None;
     let mut drain = Vec::new();
     while input.read_line(&mut line).unwrap() != 0 {
         let row = line.trim_end();
@@ -122,6 +123,21 @@ fn expiry(case: usize) {
                 inside = true;
             } else if inside && row.ends_with(" expiry_end") {
                 assert_eq!(stops.len(), 2);
+                if case >= 442 {
+                    let first = (case - 442) % 2;
+                    let late = 1 - first;
+                    let usb = usb.unwrap();
+                    assert_eq!(handlers, [first + 1, late + 1]);
+                    assert!(stops[0] < arrivals[late] && arrivals[late] < usb);
+                    assert_eq!(stops[1] < usb, case >= 450);
+                    println!(
+                        "wake case={case} first={} late={} usb={usb} span={count}",
+                        stops[0],
+                        stops[1] - arrivals[late]
+                    );
+                    io::copy(&mut input, &mut io::sink()).unwrap();
+                    return;
+                }
                 let draining = committed;
                 if case >= 274 && commit.is_some() {
                     assert!(!staggered);
@@ -219,6 +235,9 @@ fn expiry(case: usize) {
                 count = 0;
                 inside = false;
             } else if inside {
+                if row.ends_with(" wake_usb") {
+                    usb.get_or_insert(count);
+                }
                 if row.ends_with(" commit_begin") {
                     commit.get_or_insert(count);
                 }

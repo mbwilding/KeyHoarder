@@ -35,6 +35,25 @@ mod socket_wake {
     pub fn pending() -> bool {
         WOKEN.load(Ordering::Relaxed)
     }
+
+    static TASK: embassy_sync::waitqueue::AtomicWaker = embassy_sync::waitqueue::AtomicWaker::new();
+
+    fn forward(data: *const ()) {
+        wake(data);
+        TASK.wake();
+    }
+
+    const PROXY: RawWaker = RawWaker::new(
+        core::ptr::null(),
+        &RawWakerVTable::new(|_| PROXY, forward, forward, |_| {}),
+    );
+
+    pub fn forwarding(task: &Waker) -> &'static Waker {
+        // All clones forward to the single profile task for the lifetime of this guest.
+        static WAKER: Waker = unsafe { Waker::from_raw(PROXY) };
+        TASK.register(task);
+        &WAKER
+    }
 }
 
 const RTC: usize = 0x20004504;
@@ -97,6 +116,10 @@ struct Workload {
 }
 
 pub(crate) fn run(thread: &'static Executor, case: u32) -> ! {
+    #[cfg(feature = "rearm-tracked")]
+    if let Some(index) = case.checked_sub(442) {
+        expiry::executor::run(thread, index as usize);
+    }
     paint();
     thread.spawner().spawn(profile(case).unwrap());
     unsafe { thread.poll() };

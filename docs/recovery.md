@@ -19,6 +19,19 @@ The [checker](../tools/neuron-inspect/src/recovery.rs) reads Linux sysfs and loc
 * The two JSON files were distinct, byte identical and matched the connected serial. The checker found 36 distinct command entries and checked the expected lengths of custom keys, macros, palette, colour map and default layer plus presence of superkeys. It does not certify all settings or compare them against live settings.
 * Available Linux kernel logs from 7 September to 17 December included 38 application enumerations and no `35ef:0013` bootloader enumeration. Log retention limits this observation.
 
+On 18 December 2026 the passive recheck confirmed the same stock fixtures, CDC ACM interface, backup copies and package hashes. The following commands can run without a mode change. The first reads cached Linux sysfs descriptors and bindings. The second reads only the backup identity and kernel journal input. Keep raw journal lines private. Include all vendors so another device on the same port breaks the sequence.
+
+```sh
+cargo check-recovery --identify
+journalctl --quiet --no-pager _TRANSPORT=kernel \
+  --grep='^usb [^ :]+: (New USB device found,|SerialNumber: )' \
+  -o json --output-fields=_BOOT_ID,MESSAGE | cargo check-recovery --history "$export_json"
+```
+
+* The current device was `35ef:0012` with USB revision `0100`. A descriptor hash or USB revision can identify a captured interface. Neither establishes the bootloader build.
+* All 38 retained application sightings matched the private backup identity. There were zero bootloader sightings and zero candidate cycles. History requires matching application serials around a bootloader observation on the same port within one boot. A different bootloader serial disqualifies the cycle. Missing records, reused ports or a missing bootloader serial limit the inference.
+* If `0013` is already present, `--identify` can report its descriptor fingerprint without a running application. It checks the descriptor VID, PID and lengths and requires a CDC ACM binding for success. The watcher now applies these checks and rejects conflicting serials. A missing bootloader serial leaves only path correlation. Tests use synthetic descriptors. No actual bootloader fingerprint was obtained.
+
 An optional `--watch 30` suffix passively samples every 100 ms for up to 30 seconds. It expects the same USB path to show `35ef:0013` and then `35ef:0012` with the original serial, descriptors and CDC binding. It can miss short transitions. It rejects ordinary application reconnects and times out with a nonzero exit status when no cycle occurs. A two second passive run timed out as expected. Only synthetic tests have observed the full sequence. A successful observation would demonstrate enumeration and return only. It would say nothing about memory changes or the ability to restore a broken application.
 
 **Do not trigger a mode change to satisfy the watcher.** [Dygma's reset guide](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) warns of factory reset. It does not establish when settings are lost or document a safe exit without an upload. The standalone uploader sends its [application start request](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L333-L342) after programming. Its use in isolation is unverified. [Bazecor recovery](bazecor-recovery.md) can advance automatically and skip backup creation. Leave both uploaders closed during any future approved observation.
@@ -32,6 +45,14 @@ For the standard Defy Wireless Neuron running package 2.6.0 and Neuron 2.2.1, as
 3. Can the installed bootloader build, base address and accepted erase ranges be identified from normal USB mode or manufacturing records? Does the sized erase honour the requested page span and preserve the RF host, FDS and EEPROM?
 
 Without a documented safe entry and exit, stop at the passive checks. Verifying a real rollback requires a separate authorised write trial.
+
+### Vendor enquiry draft
+
+> I use a standard Dygma Defy Wireless Neuron on firmware 2.6.0, Neuron 2.2.1, nRF52833. I want to verify recovery over USB without uploading anything, resetting settings or losing pairing. Can you identify the installed bootloader revision and flash layout from manufacturing records if I supply the device identifier privately? Is there a documented read only USB query for this model?
+>
+> Does pressing the physical boot button, connecting USB while holding it, waiting in bootloader mode, or exiting without an upload write or erase any flash? If there is a safe sequence, what are the entry, timeout and exit steps, and does recovery work if the application cannot enumerate?
+>
+> Which image starts and erase ranges does this revision accept? In particular, does it support application only updates at `0x2E000` while preserving the RF host at `0x27000`? Please confirm the bootloader base, page rounding, protected regions, and how FDS, EEPROM and bonds are preserved.
 
 ## Preserve the stock setup
 
@@ -55,6 +76,8 @@ The documented physical method uses the button aligned with the small side hole.
 
 The [tagged CDC callback](https://github.com/Dygmalab/Adafruit_TinyUSB_Arduino/blob/492de6fd902d850b9440ccbd56836c9c8b78c276/src/arduino/Adafruit_USBD_CDC.cpp#L249-L265) calls a DFU hook on a 1200 baud disconnect. The [nRF implementation](https://github.com/Dygmalab/Adafruit_TinyUSB_Arduino/blob/492de6fd902d850b9440ccbd56836c9c8b78c276/src/arduino/ports/nrf/Adafruit_TinyUSB_nrf.cpp#L79-L82) leaves the reset call commented out. Do not rely on this for recovery.
 
+A [later nRF change](https://github.com/Dygmalab/Kaleidoscope-Dygma/commit/943e61c473cef32e7bb1ee2b7e1c9457a0f25720) removed an application erase call because the bootloader handles erasure. It is outside the pinned 2.6.0 revision and does not identify the trigger, affected pages or installed build. Do not assume that avoiding host writes makes entry safe.
+
 ## Why the updater is still blocked
 
 The [Bazecor update action](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/renderer/controller/FlashingProcedure/actions.ts#L270-L290) passes an erase pairing option to the [nRF52833 uploader](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/api/flash/defyFlasher/NRf52833-flasher.ts#L42-L177). The following ranges exclude the end address. These are host requests. The bootloader behaviour is unconfirmed.
@@ -65,7 +88,7 @@ The [Bazecor update action](https://github.com/Dygmalab/Bazecor/blob/d1760feba50
 | Erase with `erasePairings = false` | `0x27000..0x72000`, 75 pages of 4096 bytes |
 | Erase with `erasePairings = true` | Starts at `0x27000` and supplies no length. The endpoint is unknown. |
 
-The [standalone CLI](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L31-L56) requires a second argument of `true` or `false` and [passes it explicitly](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L96-L105) as `fullErase`. The library's default of `true` applies only to callers that omit the flag. The same two host requests apply. Neither option prevents the earlier software entry erase.
+The [two tagged GitHub flasher releases](installed-uploader.md#dygmalab-github-flasher) both select unsized erase even with `false`. Both [factory packages](installed-uploader.md#factory-tools) inspected also request unsized erase. The following applies only to main. The [standalone CLI](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L31-L56) requires a second argument of `true` or `false` and [passes it explicitly](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L96-L105) as `fullErase`. The library's default of `true` applies only to callers that omit the flag. The same two host requests apply. Neither option prevents the earlier software entry erase.
 
 The uploader concatenates records from the first address and advances by bytes sent in blocks up to [4096 bytes](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/api/flash/flasherConstants.ts). Gaps must be explicit. A shorter image or a higher start address still leaves the sized erase ending at `0x72000`. The [standalone flasher](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L182-L336) describes a CRC command. The inspected upload loops do not establish a successful final CRC comparison or provide flash readback.
 

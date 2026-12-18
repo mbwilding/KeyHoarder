@@ -42,7 +42,7 @@ In the [specified Nordic SDK](https://github.com/Dygmalab/NeuronWirelessLibs/blo
 
 ## Erase risk and trial requirements
 
-[Dygma's standalone CLI](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L31-L56) requires an explicit erase flag. In the [uploader](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L184-L265), `true` supplies only a start address and leaves the upper limit to the bootloader. With `false` the length is `0x72000` minus the first image address. For the stock HEX this requests `0x4B000` bytes from `0x27000`, including `0x70000..0x72000` even though the image ends well before FDS. Changing just the image start to `0x2E000` leaves the same erase end.
+For the [tagged flasher releases](installed-uploader.md#dygmalab-github-flasher) both flag values select unsized erase. The following applies only to main at `4966327`. [Dygma's standalone CLI](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L31-L56) requires an explicit erase flag. In the [uploader](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L184-L265), `true` supplies only a start address and leaves the upper limit to the bootloader. With `false` the length is `0x72000` minus the first image address. For the stock HEX this requests `0x4B000` bytes from `0x27000`, including `0x70000..0x72000` even though the image ends well before FDS. Changing just the image start to `0x2E000` leaves the same erase end.
 
 Before any trial, complete [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery).
 

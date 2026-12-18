@@ -31,6 +31,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Trace the [packaged Bazecor uploaders](docs/installed-uploader.md) and standalone Dygma flasher. Document the stock software entry erase and the N-2 layout correction.
 * [x] Add [Rust flash plans](docs/neuron-flash.md) for stock and Rust applications with optional RF inclusion. Test serial sequencing against a synthetic peer and pointer selection with synthetic words.
 * [x] Check stock USB descriptors, CDC binding, release files and private backup copies passively. Rehearse all four uploads against simulated flash.
+* [x] Correlate [passive USB history](docs/recovery.md#passive-usb-checks) against the private export. All 38 application sightings matched. No bootloader appeared. Check descriptor identity and CDC ACM before accepting a cycle.
+* [x] Audit the [GitHub flasher tags and factory tools](docs/installed-uploader.md#dygmalab-github-flasher). Both tagged sources select unsized erase even with `false`. No verified read only Defy bootloader query was found.
 * [x] Connect both [Embassy SPIS ports](docs/spis.md) to USB, run independent timeouts and check the linked interrupt vectors. Exercise the asynchronous socket loops and USB reports with simulated peers.
 * [x] Trace [stock half startup and reconnect](docs/stock-half.md). Replay fresh discovery with stale DMA replies, rapid half restarts, late data and a Neuron restart while the half is online.
 * [x] Trace [reset sequencing and the divider loop](docs/spis-timing.md), simulate delayed acquisition on either port and replay simultaneous batches on Cortex M4. Poll both sockets between slots.

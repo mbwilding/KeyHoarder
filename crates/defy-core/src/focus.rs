@@ -6,6 +6,7 @@ use crate::{
     delivery::Display,
     keyboard::{Keyboard, Output},
     layout::default_code,
+    lighting::Direction,
 };
 use core::fmt::{self, Write};
 use settings::Settings;
@@ -101,6 +102,13 @@ impl Response<'_> {
     }
 }
 
+enum Parse {
+    Head,
+    ModeStart,
+    Numbers,
+    Effect(Direction),
+}
+
 struct Line {
     head: [u8; 48],
     len: usize,
@@ -109,7 +117,7 @@ struct Line {
     byte_limit: Option<u16>,
     count: usize,
     number: Option<u16>,
-    numeric: bool,
+    parse: Parse,
     invalid: bool,
     cr: bool,
 }
@@ -119,7 +127,7 @@ impl Line {
         self.len = 0;
         self.count = 0;
         self.number = None;
-        self.numeric = false;
+        self.parse = Parse::Head;
         self.byte_limit = None;
         self.invalid = false;
         self.cr = false;
@@ -146,11 +154,24 @@ impl Line {
             self.invalid = true;
             return;
         }
+        match self.parse {
+            Parse::Effect(_) => return,
+            Parse::ModeStart if matches!(byte, b'n' | b'p') => {
+                self.parse = Parse::Effect(if byte == b'n' {
+                    Direction::Next
+                } else {
+                    Direction::Previous
+                });
+                return;
+            }
+            Parse::ModeStart => self.parse = Parse::Numbers,
+            _ => {}
+        }
         if byte == b'\r' {
             self.cr = true;
             return;
         }
-        if self.numeric {
+        if matches!(self.parse, Parse::Numbers) {
             match byte {
                 b' ' => self.separate(),
                 b'0'..=b'9' => {
@@ -164,7 +185,11 @@ impl Line {
                 _ => self.invalid = true,
             }
         } else if byte == b' ' && !self.head[..self.len].starts_with(b"bootloader.reboot") {
-            self.numeric = true;
+            self.parse = if &self.head[..self.len] == b"led.mode" {
+                Parse::ModeStart
+            } else {
+                Parse::Numbers
+            };
             self.byte_limit = match &self.head[..self.len] {
                 b"colormap.map" => Some(15),
                 b"macros.map" | b"palette" | b"led.theme" => Some(255),
@@ -239,7 +264,7 @@ impl Default for Focus {
                 byte_limit: None,
                 count: 0,
                 number: None,
-                numeric: false,
+                parse: Parse::Head,
                 invalid: false,
                 cr: false,
             },
@@ -463,7 +488,7 @@ impl Focus {
             });
         }
         if byte == b' '
-            && !self.line.numeric
+            && matches!(self.line.parse, Parse::Head)
             && !self.line.invalid
             && !self.line.cr
             && &self.line.head[..self.line.len] == upgrade::WRITE
@@ -482,6 +507,9 @@ impl Focus {
 
     #[inline(never)]
     fn finish_line(&mut self) -> Response<'_> {
+        if let Parse::Effect(direction) = self.line.parse {
+            self.line.number = Some(direction.select(self.settings.mode).into());
+        }
         self.line.separate();
         self.reply.len = 0;
         self.reboot = false;

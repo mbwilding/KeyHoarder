@@ -1,4 +1,4 @@
-use crate::lighting::{Lighting, Update};
+use crate::lighting::{Direction, Lighting, Update};
 
 const PALETTE: u32 = 0b111;
 const KEYS: u32 = 0x3ff << 3;
@@ -20,13 +20,9 @@ impl Display {
         self.state.mode
     }
 
-    pub fn next_effect(&mut self) {
+    pub fn step_effect(&mut self, direction: Direction) {
         self.effect_refresh = true;
-        self.state.mode = if self.state.mode >= 7 {
-            0
-        } else {
-            self.state.mode + 1
-        };
+        self.state.mode = direction.select(self.state.mode);
         self.dirty |= MODE;
     }
 

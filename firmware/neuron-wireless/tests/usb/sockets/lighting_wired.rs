@@ -263,6 +263,42 @@ fn momentary_layer_and_next_effect_update_both_hands_without_reuploading_tables(
 }
 
 #[test]
+fn focus_effect_steps_send_only_the_selected_mode_to_both_hands() {
+    let layer = &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 3, 1][..];
+    let black = &[0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 0, 0, 0][..];
+    let white = &[0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 0, 0, 255][..];
+    let pairing = &[0xd4, 0x8e, 0x80, 0x1f, 0, 0, 0, 20, 0, 5, 6, 0, 0][..];
+    let battery = &[0x07, 0x57, 0xb6, 0xe7, 0, 0, 0, 255, 0][..];
+    with_halves(|io, _, halves, _, poll| {
+        startup_both(halves, poll);
+        request(io, poll, "layer.moveTo 3\n");
+        request(io, poll, "led.fade 1\n");
+        for (argument, index, payload) in [
+            ("previous", 8, black),
+            ("p", 7, white),
+            ("next", 0, layer),
+            ("n", 1, &RAINBOW_WAVE),
+            ("prev", 0, layer),
+            ("10", 10, pairing),
+            ("p", 9, battery),
+            ("next", 0, layer),
+        ] {
+            assert!(request(io, poll, &format!("led.mode {argument}\n")).is_empty());
+            assert_eq!(
+                request(io, poll, "led.mode\n"),
+                format!("{index} ").as_bytes()
+            );
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                peer.clock(&POLL);
+                assert_eq!(peer.read(21, false), payload);
+                assert_eq!(peer.clock(&POLL), [2, 0x82]);
+            }
+        }
+    });
+}
+
+#[test]
 fn suspend_blanks_and_resume_restores_both_halves() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);

@@ -284,3 +284,45 @@ fn lens_applies_focus_actions_to_the_latest_physical_layer_stack() {
     layer_command(&mut f, &mut k, b"keymap.onlyCustom 1", &[]);
     layer_command(&mut f, &mut k, b"layer.activate 11", &[]);
 }
+
+#[test]
+fn mode_steps_follow_stock_from_every_numeric_mode() {
+    let mut f = Focus::default();
+    for (step, expected) in [
+        (
+            b"led.mode next".as_slice(),
+            [1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0],
+        ),
+        (b"led.mode previous", [8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
+    ] {
+        for (start, end) in expected.into_iter().enumerate() {
+            f.settings.mode = start as u8;
+            assert_eq!(send(&mut f, step), END);
+            assert_eq!(f.settings.mode, end);
+        }
+    }
+}
+
+#[test]
+fn effect_peek_is_scoped_to_the_first_mode_argument_byte() {
+    let mut f = Focus::default();
+    for &byte in b"led.mode next" {
+        assert!(f.push(byte).is_none());
+    }
+    f.reset_line();
+    for input in [
+        b"led.mode N".as_slice(),
+        b"led.mode  p",
+        b"led.mode 1p",
+        b"led.mode 1 n",
+        b"led.fade p",
+        b"led.mode 11",
+    ] {
+        assert_eq!(send(&mut f, input), END);
+        assert!(!f.lighting.mode);
+    }
+    assert_eq!(send(&mut f, b"led.mode nonsense 10\r"), END);
+    assert_eq!(send(&mut f, b"led.mode"), b"1 \r\n.\r\n");
+    assert_eq!(send(&mut f, b"led.mode p 3"), END);
+    assert_eq!(send(&mut f, b"led.mode"), b"0 \r\n.\r\n");
+}

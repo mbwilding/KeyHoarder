@@ -122,7 +122,7 @@ impl Events {
                 }
                 return self.lens.enqueue(event);
             }
-            Output::NextEffect => return self.display.borrow_mut().next_effect(),
+            Output::Effect(direction) => return self.display.borrow_mut().step_effect(direction),
         };
         if self.reports.try_send(report).is_err() {
             self.overflow.set(true);

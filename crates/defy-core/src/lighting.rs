@@ -12,6 +12,23 @@ pub enum Update {
     Mode,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Next,
+    Previous,
+}
+
+impl Direction {
+    pub(crate) fn select(self, mode: u8) -> u8 {
+        match self {
+            Self::Next if mode >= 7 => 0,
+            Self::Next => mode + 1,
+            Self::Previous if mode == 0 => 8,
+            Self::Previous => mode - 1,
+        }
+    }
+}
+
 pub struct Lighting {
     pub palette: [u8; 64],
     pub colors: [u8; 1780],

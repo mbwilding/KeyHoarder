@@ -484,6 +484,67 @@ fn legacy_layer_refresh_tracks_focus_and_physical_changes() {
 }
 
 #[test]
+fn focus_effect_steps_share_the_physical_key_state_and_refresh_legacy_colours() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[17152]);
+        request(io, poll, "palette 12 34 56 78\n");
+        request(io, poll, "led.setAll 1 2 3\n");
+        io.send(1, b"led.mode ne");
+        poll();
+        assert_eq!(io.recv(0x82), None);
+        assert!(request(io, poll, "xt\n").is_empty());
+        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"0 0 0 ");
+        scan(events, 1, 1);
+        scan(events, 2, 0);
+        request(io, poll, "led.mode previous\n");
+        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
+        request(io, poll, "led.setAll 4 5 6\n");
+        request(io, poll, "led.mode p\n");
+        assert_eq!(request(io, poll, "led.mode\n"), b"0 ");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"12 34 56 ");
+        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
+        assert_eq!(io.recv(0x83), None);
+    });
+}
+
+#[test]
+fn shift_reverses_either_effect_key_once_per_press() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[17152, 17153, 225, 229]);
+        for (i, (bits, modifier, expected)) in [
+            (2, 0, b"8 "),
+            (2 | 4, 2, b"0 "),
+            (1 | 8, 32, b"8 "),
+            (1, 0, b"0 "),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let now = i as u32 * 3;
+            scan(events, now, bits);
+            scan(events, now + 1, bits);
+            scan(events, now + 2, 0);
+            assert_eq!(request(io, poll, "led.mode\n"), expected);
+            if modifier != 0 {
+                for shift in [modifier, 0] {
+                    let mut report = [0; 30];
+                    report[..2].copy_from_slice(&[1, shift]);
+                    assert_eq!(io.recv(0x83).unwrap(), report);
+                }
+            }
+            assert_eq!(io.recv(0x83), None);
+        }
+        scan(events, 12, 4);
+        assert!(request(io, poll, "led.mode n\n").is_empty());
+        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
+        assert!(request(io, poll, "led.mode p\n").is_empty());
+        assert_eq!(request(io, poll, "led.mode\n"), b"0 ");
+        scan(events, 13, 0);
+    });
+}
+
+#[test]
 fn malformed_or_interrupted_edits_preserve_all_three_tables() {
     session(|io, _, poll| {
         request(io, poll, "palette 10 20 30 40\n");

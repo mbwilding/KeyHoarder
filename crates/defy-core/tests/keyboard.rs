@@ -2,6 +2,7 @@ use defy_core::{
     Matrix,
     keyboard::{Keyboard, Output},
     layout::Layer,
+    lighting::Direction::{Next, Previous},
 };
 use defy_protocol::Side::{Left, Right};
 
@@ -64,7 +65,7 @@ fn volume_and_effect_actions_stay_out_of_keyboard_report() {
     assert_eq!(
         scan(&mut k, &m),
         [
-            Output::NextEffect,
+            Output::Effect(Next),
             Output::Consumer([3, 0xe9, 0, 0xea, 0, 0, 0, 0, 0])
         ]
     );
@@ -74,6 +75,51 @@ fn volume_and_effect_actions_stay_out_of_keyboard_report() {
         scan(&mut k, &m),
         [Output::Consumer([3, 0, 0, 0, 0, 0, 0, 0, 0])]
     );
+}
+
+#[test]
+fn effect_keys_use_both_shifts_from_the_completed_scan() {
+    for (key, normal, reversed) in [(0x4300, Next, Previous), (0x4301, Previous, Next)] {
+        let mut k = Keyboard::default();
+        let mut map = [0; 800];
+        map[..4].copy_from_slice(&[key, 0xe1, 0xe5, 0xe0]);
+        k.configure_keymap(&map, true);
+        let mut m = Matrix::default();
+        for (bits, modifier, direction) in [
+            (3, 2, reversed),
+            (5, 32, reversed),
+            (7, 34, reversed),
+            (9, 1, normal),
+        ] {
+            m.update(Left, [bits, 0, 0, 0, 0]);
+            assert_eq!(
+                scan(&mut k, &m),
+                [Output::Effect(direction), keyboard(&[1, modifier])]
+            );
+            assert!(scan(&mut k, &m).is_empty());
+            m.update(Left, [bits ^ 1, 0, 0, 0, 0]);
+            assert!(scan(&mut k, &m).is_empty());
+            m.update(Left, [1, 0, 0, 0, 0]);
+            assert_eq!(scan(&mut k, &m), [Output::Effect(normal), keyboard(&[1])]);
+            m.release(Left);
+            assert!(scan(&mut k, &m).is_empty());
+        }
+    }
+}
+
+#[test]
+fn only_the_last_effect_press_in_a_scan_is_applied() {
+    let mut k = Keyboard::default();
+    let mut map = [0; 800];
+    map[..2].copy_from_slice(&[0x4300, 0x4301]);
+    k.configure_keymap(&map, true);
+    let mut m = Matrix::default();
+    m.update(Left, [3, 0, 0, 0, 0]);
+    assert_eq!(scan(&mut k, &m), [Output::Effect(Previous)]);
+    m.update(Left, [2, 0, 0, 0, 0]);
+    assert!(scan(&mut k, &m).is_empty());
+    m.update(Left, [3, 0, 0, 0, 0]);
+    assert_eq!(scan(&mut k, &m), [Output::Effect(Next)]);
 }
 
 #[test]

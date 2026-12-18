@@ -3,6 +3,7 @@ mod lens;
 use crate::{
     Matrix,
     layout::{Layer, default_code},
+    lighting::Direction,
     roles::{RoleEvent, Roles},
 };
 use defy_protocol::ROWS;
@@ -11,7 +12,7 @@ use defy_protocol::ROWS;
 pub enum Output {
     Keyboard([u8; 30]),
     Consumer([u8; 9]),
-    NextEffect,
+    Effect(Direction),
     Lens([u8; 3]),
 }
 
@@ -24,6 +25,7 @@ pub struct Keyboard {
     pub(crate) combos: crate::combos::Combos,
     combo: Option<u16>,
     combo_shift: bool,
+    pending_effect: Option<Direction>,
     pub(crate) shift: crate::shift::Shift,
     pub(crate) roles: Roles,
     pub(crate) playback: crate::macros::Playback,
@@ -329,7 +331,9 @@ impl Keyboard {
         if matches!(code, 54112..=54114) {
             self.lens.edge(code, true, self.now, emit);
         } else if code == 0x4300 {
-            emit(Output::NextEffect);
+            self.pending_effect = Some(Direction::Next);
+        } else if code == 0x4301 {
+            self.pending_effect = Some(Direction::Previous);
         } else if let Some(id) = crate::macros::macro_id(code) {
             self.playback.start(id, self.now);
         }
@@ -491,6 +495,15 @@ impl Keyboard {
             add_usage(key, &mut keys, &mut media);
         }
         self.previous = rows;
+
+        if let Some(direction) = self.pending_effect.take() {
+            let shifted = keys[0] & 0x22 != 0;
+            emit(Output::Effect(match (direction, shifted) {
+                (Direction::Next, true) => Direction::Previous,
+                (Direction::Previous, true) => Direction::Next,
+                _ => direction,
+            }));
+        }
 
         if self.keys[0] != keys[0] {
             // Release old usages before changing modifiers, then add new usages.

@@ -59,6 +59,7 @@ pub struct Pipe {
     online: bool,
     lost: bool,
     parked: bool,
+    fresh: bool,
     link: Link,
     rx: Deque<[u8; SLOT_SIZE], QUEUE_CAPACITY>,
     tx: Transmitter,
@@ -73,6 +74,7 @@ impl Pipe {
             online: false,
             lost: false,
             parked: false,
+            fresh: false,
             link,
             rx: Deque::new(),
             tx: Transmitter::default(),
@@ -81,6 +83,7 @@ impl Pipe {
 
     pub fn set_online(&mut self, online: bool) {
         self.lost |= self.online && !online;
+        self.fresh |= online && !self.online;
         self.online = online;
         self.tx.set_connected(online);
         if !online {
@@ -302,7 +305,7 @@ impl Pair {
         });
     }
 
-    fn brightness(&mut self) {
+    fn brightness(&mut self, events: &crate::Events) {
         let mut buf = [0; defy_protocol::MAX_PAYLOAD];
         let both_wired = self.status[2] != 0 && self.status[1] == 0;
         let packet = self
@@ -316,10 +319,14 @@ impl Pair {
                 &mut buf,
             )
             .unwrap();
-        let _ = self.send(Packet {
+        let accepted = self.send(Packet {
             device: 0,
             ..packet
         });
+        self.delivery.broadcast_brightness(
+            &mut events.display.borrow_mut(),
+            accepted.map(|r| r == Ok(true)),
+        );
     }
 
     pub fn poll_lighting(&mut self, events: &crate::Events) -> [Option<Update>; 2] {
@@ -355,13 +362,26 @@ impl Pair {
             )?;
             let side = self.pipes[i].side;
             if result == Some(CONNECTED) {
+                let fresh = self
+                    .pipes
+                    .each_mut()
+                    .map(|pipe| core::mem::take(&mut pipe.fresh));
+                if fresh.contains(&true) {
+                    events
+                        .keyboard
+                        .borrow_mut()
+                        .half_connected((now_us / 1000) as u32, |out| events.output(out));
+                    events.rescan.set(true);
+                } else {
+                    events.enable_lighting();
+                }
                 self.delivery.connected(side);
                 let status = self.status;
                 for packet in super::connection_frames(&status) {
                     let _ = self.send(packet);
                 }
                 self.lighting.disabled = false;
-                self.brightness();
+                self.brightness(events);
                 self.send_setting(
                     rf::side_device(self.pipes[i].side),
                     more,
@@ -370,7 +390,7 @@ impl Pair {
                 );
             } else if result == Some(DISCONNECTED) {
                 self.delivery.disconnected(side);
-                self.brightness();
+                self.brightness(events);
             } else if result == Some(RETRY_LAYERS) {
                 self.delivery.retry(side);
             }
@@ -396,7 +416,7 @@ impl Pair {
                 }
                 SideEvent::Brightness(levels) => {
                     [self.lighting.brightness, self.lighting.wireless] = levels;
-                    self.brightness();
+                    self.brightness(events);
                 }
                 SideEvent::BatteryStatus(_) => unreachable!(),
             }

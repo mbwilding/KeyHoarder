@@ -172,3 +172,127 @@ fn reading_the_same_display_over_spi_and_rf_keeps_independent_dirty_flags() {
         });
     }
 }
+
+#[test]
+fn idle_sleep_and_key_wake_cancel_a_blocked_hands_pending_request() {
+    use neuron_wireless::wired::Bridge;
+    for blocked in [None, Some(Left), Some(Right)] {
+        session(|io, events, poll| {
+            let bridge = Bridge::new(events);
+            upload_colours(io, poll);
+            let mut pair = Pair::default();
+            connect(&mut pair, events);
+            for update in stream(false) {
+                assert_eq!(pair.poll_lighting(events), [Some(update); 2]);
+                for side in SIDES {
+                    read(&mut pair, side, update);
+                }
+            }
+            for line in [
+                "idleleds.wireless 1\n",
+                "idleleds.true_sleep 1\n",
+                "idleleds.true_sleep_time 1\n",
+            ] {
+                crate::request(io, poll, line);
+            }
+            bridge.tick(1000, [false; 2]);
+            assert_eq!(pair.poll_lighting(events), [None; 2]);
+            bridge.tick(1001, [false; 2]);
+            assert_eq!(pair.poll_lighting(events), [Some(Brightness); 2]);
+            for side in SIDES {
+                if blocked != Some(side) {
+                    outgoing(&mut pair, side, 20, &[0, 0, 0, 1], false);
+                }
+            }
+            bridge.tick(2001, [false; 2]);
+            assert_eq!(pair.poll_lighting(events), [None; 2]);
+            bridge.tick(2002, [false; 2]);
+            assert_eq!(
+                pair.poll_lighting(events),
+                SIDES.map(|s| (Some(s) != blocked).then_some(Sleep))
+            );
+            for side in SIDES {
+                if blocked != Some(side) {
+                    gateway(&mut pair, side, &[], Some(4));
+                }
+            }
+            assert_eq!(pair.poll_lighting(events), [None; 2]);
+            let (side, keys, held) = if blocked == Some(Right) {
+                (Left, CTRL, (1, 0))
+            } else {
+                (Right, P, (0, 8))
+            };
+            gateway(&mut pair, side, &frame(side, HAS_KEYS, keys), None);
+            turn(&mut pair, events, 2_003_000);
+            reports(io, poll, &[held]);
+            if let Some(side) = blocked {
+                outgoing(&mut pair, side, 20, &[0, 0, 0, 1], false);
+            }
+            for update in [Brightness, Mode] {
+                assert_eq!(pair.poll_lighting(events), [Some(update); 2]);
+                for side in SIDES {
+                    read(&mut pair, side, update);
+                }
+            }
+            assert_eq!(pair.poll_lighting(events), [None; 2]);
+        });
+    }
+}
+
+#[test]
+fn only_a_fresh_rf_connection_restarts_the_idle_clock() {
+    use neuron_wireless::wired::Bridge;
+    for side in SIDES {
+        session(|io, events, poll| {
+            let bridge = Bridge::new(events);
+            upload_colours(io, poll);
+            crate::request(io, poll, "idleleds.wireless 1\n");
+            bridge.tick(1001, [false; 2]);
+            let mut pair = Pair::default();
+            connect_at(&mut pair, events, 0, 1_100_000);
+            for update in stream(false) {
+                assert_eq!(pair.poll_lighting(events), [Some(update); 2]);
+                for hand in SIDES {
+                    read(&mut pair, hand, update);
+                }
+            }
+            bridge.tick(2100, [false; 2]);
+            assert_eq!(pair.poll_lighting(events), [None; 2]);
+            bridge.tick(2101, [false; 2]);
+            assert_eq!(pair.poll_lighting(events), [Some(Brightness); 2]);
+            for hand in SIDES {
+                outgoing(&mut pair, hand, 20, &[0, 0, 0, 1], false);
+            }
+            gateway(&mut pair, side, &frame(side, 2, &[]), None);
+            turn(&mut pair, events, 2_102_000);
+            for hand in SIDES {
+                for cmd in [51, 52, 20] {
+                    gateway(&mut pair, hand, &[], Some(cmd));
+                }
+                if hand == side {
+                    gateway(&mut pair, hand, &[], Some(42));
+                }
+            }
+            for update in stream(false) {
+                let expected = SIDES.map(|s| {
+                    if s == side {
+                        Some(update)
+                    } else {
+                        (update == Palette(0)).then_some(Mode)
+                    }
+                });
+                assert_eq!(pair.poll_lighting(events), expected);
+                for (hand, frame) in SIDES.into_iter().zip(expected) {
+                    if let Some(frame) = frame {
+                        read(&mut pair, hand, frame);
+                    }
+                }
+            }
+            bridge.tick(2103, [false; 2]);
+            assert_eq!(pair.poll_lighting(events), [Some(Brightness); 2]);
+            for hand in SIDES {
+                outgoing(&mut pair, hand, 20, &[0, 0, 0, 1], false);
+            }
+        });
+    }
+}

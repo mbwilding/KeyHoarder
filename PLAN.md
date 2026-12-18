@@ -144,6 +144,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Merge [mixed cable and RF input](docs/connection.md#mixed-cable-and-rf-input) through overlapping links, USB reset and suspend.
 * [x] Check [mixed battery samples](docs/connection.md#mixed-battery-samples) with a cancelled refresh and cross transport status confirmation.
 * [x] Replay [RF queues during cable takeover](docs/connection.md#rf-queues-during-cable-takeover) and gate early replies in the optional loss model.
+* [x] Replay [RF idle lighting and side sleep](docs/connection.md#rf-idle-lighting-and-side-sleep) through both registration paths, blocked delivery and key wake.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

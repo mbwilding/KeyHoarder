@@ -23,6 +23,19 @@ impl RadioLighting {
         self.hand(side).retry();
     }
 
+    pub fn broadcast_brightness(&mut self, display: &mut Display, accepted: [bool; 2]) {
+        if display.radio_dirty & super::BRIGHTNESS != 0 {
+            display.radio_dirty &= !super::BRIGHTNESS;
+            for (hand, sent) in self.0.iter_mut().zip(accepted) {
+                if sent {
+                    hand.sent(Update::Brightness);
+                } else {
+                    hand.brightness();
+                }
+            }
+        }
+    }
+
     pub fn refresh_mode(&mut self) {
         for hand in &mut self.0 {
             hand.mode();
@@ -37,9 +50,13 @@ impl RadioLighting {
         mut accept: impl FnMut(Side, Packet<'_>) -> bool,
     ) -> [Option<Update>; 2] {
         let dirty = core::mem::take(&mut display.radio_dirty);
+        let sleep = display.radio_sleep.take();
         [Side::Left, Side::Right].map(|side| {
             let hand = self.hand(side);
             hand.mark(dirty);
+            if let Some(requested) = sleep {
+                hand.set_sleep(requested && !both_wired);
+            }
             let (update, _) = hand.next(online && display.state.mode_available())?;
             let mut buf = [0; MAX_PAYLOAD];
             let packet = display

@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[RF idle lighting](docs/connection.md#rf-idle-lighting-and-side-sleep) passed 629 standard and 364 tracking tests, private checks, Clippy, both unchanged builds and QEMU twice. Next check sleep queued before gateway submission. Stay offline.
+
 [RF takeover](docs/connection.md#rf-queues-during-cable-takeover) passed 627 standard and 362 tracking tests, private checks, Clippy, both unchanged builds and QEMU twice. Next check RF wake and sleep delivery. Stay offline.
 
 [Mixed battery samples](docs/connection.md#mixed-battery-samples) passed 626 standard and 361 tracking tests, private checks, Clippy, unchanged builds and QEMU twice. Next exercise cable priority and RF queue cleanup during takeover. Keep everything offline.

@@ -78,6 +78,10 @@ fn connect(pair: &mut Pair, events: &Events) {
 }
 
 fn connect_with_mode(pair: &mut Pair, events: &Events, mode: u8) {
+    connect_at(pair, events, mode, 0);
+}
+
+fn connect_at(pair: &mut Pair, events: &Events, mode: u8, start: u64) {
     assert_eq!(pair.notify_host(Default::default(), true), [Ok(false); 2]);
     for side in SIDES {
         pair.pipe(side).set_online(true);
@@ -92,7 +96,7 @@ fn connect_with_mode(pair: &mut Pair, events: &Events, mode: u8) {
             gateway(pair, side, &reply, matches!(i, 2 | 5).then_some(1));
         }
         assert_eq!(
-            turn(pair, events, i),
+            turn(pair, events, start + i),
             [if i == 5 { Some(2) } else { None }; 2]
         );
     }

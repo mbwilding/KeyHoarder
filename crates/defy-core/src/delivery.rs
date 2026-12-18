@@ -14,6 +14,8 @@ const ALL: u32 = PALETTE | KEYS | GLOW | BRIGHTNESS | MODE;
 pub struct Display {
     #[cfg(not(target_os = "none"))]
     radio_dirty: u32,
+    #[cfg(not(target_os = "none"))]
+    radio_sleep: Option<bool>,
     pub(crate) state: Lighting,
     pub(crate) dirty: u32,
     pub(crate) sleep: Option<bool>,
@@ -48,6 +50,10 @@ impl Display {
 
     pub fn set_sleep(&mut self, requested: bool) {
         self.sleep = Some(requested);
+        #[cfg(not(target_os = "none"))]
+        {
+            self.radio_sleep = Some(requested);
+        }
     }
 
     pub fn step_effect(&mut self, direction: Direction) {

@@ -134,11 +134,33 @@ fn expiry(case: usize) {
                     assert_eq!(handlers, [first + 1, late + 1]);
                     assert_eq!(arrivals[first], 0);
                     assert!(arrivals[late] > start);
-                    assert_eq!(arrivals[late] < end, phase < 2);
-                    assert_eq!(stops[0] < end, matches!(phase, 1 | 2 | 4));
-                    assert_eq!(stops[1] < end, phase == 1);
+                    let during = phase >= 5;
+                    assert_eq!(arrivals[late] < end, phase < 2 || during);
+                    assert_eq!(stops[0] < end, matches!(phase, 1 | 2 | 4) || during);
+                    if during {
+                        assert!(stops[0] < arrivals[late]);
+                        let serviced = stops[1] < end;
+                        let expected = match (case - 294) / 4 {
+                            0 | 1 => true,
+                            2 | 3 => late == 1,
+                            4 => false,
+                            5..=9 => true,
+                            _ => unreachable!(),
+                        };
+                        assert_eq!(
+                            serviced, expected,
+                            "recheck SysTick calibration for case {case}"
+                        );
+                        println!(
+                            "poll case={case} offset={} serviced={serviced} span={}",
+                            arrivals[late] - start,
+                            end - start
+                        );
+                    } else {
+                        assert_eq!(stops[1] < end, phase == 1);
+                    }
                     // A lone request serviced before USB always releases first.
-                    if matches!(phase, 2 | 4) && first == 1 {
+                    if (matches!(phase, 2 | 4) || during) && first == 1 {
                         stops.swap(0, 1);
                     }
                     for i in 0..2 {

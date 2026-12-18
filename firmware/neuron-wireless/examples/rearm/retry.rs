@@ -6,6 +6,9 @@ const EARLY_CASES: usize = 232 - 154;
 const CANCEL_CASES: usize = 256 - 154;
 const SERVICE_CASES: usize = 268 - 154;
 const STAGGER_CASES: usize = 274 - 154;
+const POLL_CASES: usize = 294 - 154;
+const POLL_RELOADS: [u32; 5] = [260, 345, 350, 358, 366];
+const REPOLL_CASES: usize = POLL_CASES + 4 * POLL_RELOADS.len();
 const USB_RELOAD: u32 = 320;
 const REPORTS_PER_POLL: usize = 8;
 
@@ -16,6 +19,7 @@ enum Arrival {
     AfterService,
     DuringUsb,
     DuringUsbAfterService,
+    DuringService(u32),
 }
 
 fn arrive(side: usize) {
@@ -79,18 +83,23 @@ pub(super) fn measure(
     use Arrival::*;
     use Scenario::*;
     let stagger = case.checked_sub(STAGGER_CASES).map(|v| {
-        let phase = [
-            BeforeUsb,
-            BeforeService,
-            AfterService,
-            DuringUsb,
-            DuringUsbAfterService,
-        ][v / 4];
+        let phase = if case >= POLL_CASES {
+            DuringService(POLL_RELOADS[(case - POLL_CASES) / 4 % POLL_RELOADS.len()])
+        } else {
+            [
+                BeforeUsb,
+                BeforeService,
+                AfterService,
+                DuringUsb,
+                DuringUsbAfterService,
+            ][v / 4]
+        };
         (phase, v % 2)
     });
     let service_commit = stagger.map_or(case >= SERVICE_CASES, |(phase, _)| {
         !matches!(phase, BeforeUsb | DuringUsb)
     });
+    let repoll = case >= REPOLL_CASES;
     let case = if stagger.is_some() {
         CANCEL_CASES + 6 + (case - STAGGER_CASES) / 2 % 2
     } else if service_commit {
@@ -222,10 +231,15 @@ pub(super) fn measure(
                 chord::commit_begin();
                 if matches!(phase, BeforeUsb | BeforeService) {
                     arrive(1 - first);
+                } else if let DuringService(reload) = phase {
+                    chord::late_socket(1 - first, reload).enable_counter();
                 }
             }
             if service_commit && result == Poll::Ready(true) {
                 service();
+                if repoll {
+                    service();
+                }
                 if let Some((_, first)) = split {
                     assert_eq!(get(BASE[first] + RELEASE), 1);
                 } else {
@@ -234,9 +248,17 @@ pub(super) fn measure(
                     }
                 }
             }
+            let mut serviced = false;
             if let Some((phase, first)) = split {
                 chord::commit_end();
                 match phase {
+                    DuringService(_) => {
+                        assert_eq!(get(BASE[1 - first] + END), 0);
+                        serviced = get(BASE[1 - first] + RELEASE) == 1;
+                        if repoll {
+                            assert!(serviced);
+                        }
+                    }
                     AfterService => arrive(1 - first),
                     DuringUsb | DuringUsbAfterService => {
                         chord::late_socket(1 - first, USB_RELOAD).enable_counter();
@@ -249,7 +271,7 @@ pub(super) fn measure(
             if let Some((phase, first)) = split {
                 assert_eq!(
                     get(BASE[1 - first] + RELEASE),
-                    u32::from(phase == BeforeService)
+                    u32::from(phase == BeforeService || serviced)
                 );
                 assert_eq!(get(BASE[1 - first] + END), 0);
             }

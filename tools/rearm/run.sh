@@ -14,11 +14,13 @@ target=thumbv7em-none-eabihf
 rustc --edition 2024 -O tools/rearm/count.rs -o "$out/count"
 elf="$out/$target/release/examples/rearm"
 run_case() {
+    local trace=(-accel tcg,one-insn-per-tb=on -d in_asm,exec,nochain)
+    if (( $1 == 131 )); then trace=(-accel tcg -d exec,nochain); fi
     timeout 5s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
         -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
         -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
         -device loader,addr=0x20001000,data="$1",data-len=4 \
-        -accel tcg,one-insn-per-tb=on -d in_asm,exec,nochain -D "$out/log" 2>"$out/stderr" || {
+        "${trace[@]}" -D "$out/log" 2>"$out/stderr" || {
         cat "$out/stderr" >&2
         exit 1
     }
@@ -34,6 +36,7 @@ for features in device rearm-interrupt; do
     DEFY_MIXED_SUPERKEYS=1 RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
+    run_case 131
     run_case 67
     run_case 3
     modes=(0 1)

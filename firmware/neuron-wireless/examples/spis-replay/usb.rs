@@ -15,10 +15,12 @@ pub struct Traffic {
     pub pause: Cell<bool>,
     pub commands: Cell<bool>,
     pub blocked: Cell<bool>,
+    pub blocked_polls: Cell<usize>,
     pub replies: Cell<usize>,
     pub keyboard: Cell<[u8; 30]>,
     pub keys_down: Cell<bool>,
     pub tap_edges: Cell<usize>,
+    pub keyboard_reports: Cell<usize>,
     pub reports: Cell<usize>,
     pub initial_layer: Cell<bool>,
     pub pause_lens: Cell<bool>,
@@ -165,8 +167,18 @@ impl EndpointIn for Ep<'_> {
                     .set(self.traffic.output_len.get() + data.len());
                 &self.traffic.replies
             }
-            3 if self.traffic.blocked.get() => pending().await,
             3 => {
+                core::future::poll_fn(|_| {
+                    if self.traffic.blocked.get() {
+                        self.traffic
+                            .blocked_polls
+                            .set(self.traffic.blocked_polls.get() + 1);
+                        core::task::Poll::Pending
+                    } else {
+                        core::task::Poll::Ready(())
+                    }
+                })
+                .await;
                 if data.first() == Some(&5) {
                     if self.traffic.initial_layer.get() {
                         core::future::poll_fn(|_| {
@@ -195,6 +207,9 @@ impl EndpointIn for Ep<'_> {
                     if option_env!("DEFY_MIXED_SUPERKEYS").is_some() {
                         mixed_hid();
                     }
+                    self.traffic
+                        .keyboard_reports
+                        .set(self.traffic.keyboard_reports.get() + 1);
                     self.traffic.keyboard.set(data.try_into().unwrap());
                     self.traffic
                         .keys_down

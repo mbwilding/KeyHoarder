@@ -66,8 +66,8 @@ enum Pending {
     Transfer(Flight),
 }
 
-// One grant and one wait poll can precede a full bank without task service.
-const HEADERS: usize = 2;
+// Reserve headers for the stock preflight, write request and grant poll.
+const HEADERS: usize = 3;
 
 enum Completion {
     Acquired,
@@ -97,6 +97,21 @@ impl Shared {
 
     fn set_pending(&self, pending: Pending) {
         free(|cs| self.pending.borrow(cs).set(pending));
+    }
+
+    fn retire(&self, consumed: usize) -> usize {
+        free(|cs| {
+            let pending = self.pending.borrow(cs);
+            // Reuse slots only once the reader catches the interrupt writer.
+            if let Pending::Transfer(mut flight) = pending.get()
+                && flight.headers == consumed
+            {
+                flight.headers = 0;
+                pending.set(Pending::Transfer(flight));
+                return 0;
+            }
+            consumed
+        })
     }
 
     // Static banks keep DMA pointers valid even if the async task stops.
@@ -212,12 +227,18 @@ impl Shared {
     }
 }
 
+enum Next {
+    Arm,
+    Armed,
+    Chained(usize),
+}
+
 pub struct Bus {
     _driver: Spis<'static>,
     shared: &'static Shared,
     regs: Registers,
     flight: Flight,
-    ahead: bool,
+    next: Next,
     exchanging: bool,
 }
 
@@ -234,7 +255,7 @@ impl Bus {
                 last: 0,
                 headers: 0,
             },
-            ahead: false,
+            next: Next::Arm,
         }
     }
 }
@@ -288,9 +309,11 @@ impl Socket for Bus {
     async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
         assert!(!self.exchanging, "cancelled SPIS exchange");
         self.exchanging = true;
-        if self.flight.headers == 0 {
+        let slot = if let Next::Chained(slot) = self.next {
+            slot
+        } else {
             let r = self.regs;
-            if !self.ahead && r.semstat().read().0 != 1 {
+            if matches!(self.next, Next::Arm) && r.semstat().read().0 != 1 {
                 r.events_acquired().write_value(0);
                 self.shared.set_pending(Pending::Acquire);
                 r.intenset().write(|w| w.set_acquired(true));
@@ -300,7 +323,7 @@ impl Socket for Bus {
                     Completion::Acquired
                 ));
             }
-            if !self.ahead {
+            if matches!(self.next, Next::Arm) {
                 r.events_acquired().write_value(0);
                 self.shared.memory().arm(r, self.flight.index, tx);
             }
@@ -312,20 +335,20 @@ impl Socket for Bus {
                     .set(Pending::Transfer(self.flight));
                 r.intenset().write(|w| w.set_end(true));
             });
-        }
-        let done = self.shared.done[self.flight.headers].wait().await;
+            0
+        };
+        let done = self.shared.done[slot].wait().await;
         self.exchanging = false;
         let (count, ahead) = match done {
             Completion::Acquired => unreachable!(),
             Completion::Header(header) => {
-                self.flight.headers += 1;
+                self.next = Next::Chained(self.shared.retire(slot + 1));
                 rx.get_mut(..2)?.copy_from_slice(&header);
                 return Some(2);
             }
             Completion::Bank { count, ahead } => (count, ahead),
         };
-        self.flight.headers = 0;
-        self.ahead = ahead;
+        self.next = if ahead { Next::Armed } else { Next::Arm };
         let source = self.shared.memory().rx(self.flight.index);
         self.flight.index ^= 1;
         let count = count?;

@@ -5,6 +5,8 @@ use core::{
 };
 use defy_core::hid::Key;
 use neuron_wireless::Usb;
+#[path = "sustained.rs"]
+mod sustained;
 #[path = "../spis-replay/traffic.rs"]
 mod traffic;
 #[path = "../spis-replay/usb.rs"]
@@ -23,7 +25,7 @@ fn pair(bytes: [&[u8]; 2]) {
     put(PEND, MASK[0] | MASK[1]);
 }
 
-pub(super) fn run() -> ! {
+pub(super) fn run(stress: bool) -> ! {
     let p = unsafe { embassy_nrf::Peripherals::steal() };
     let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
     let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
@@ -38,7 +40,8 @@ pub(super) fn run() -> ! {
         traffic: &traffic,
         next_in: 0
     }));
-    let mut sockets = pin!(bridge.run(one, two, || 1));
+    let mut sockets =
+        pin!(bridge.run(one, two, || embassy_time::Instant::now().as_millis() as u32));
     let mut service = || {
         assert!(
             sockets
@@ -60,6 +63,9 @@ pub(super) fn run() -> ! {
         usb();
     }
     assert!(traffic.initial_layer.get());
+    if stress {
+        sustained::run(&traffic, &mut service, &mut usb);
+    }
     pair([&[0xff; 2]; 2]);
     service();
     for base in BASE {

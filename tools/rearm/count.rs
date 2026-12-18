@@ -1,9 +1,46 @@
 use std::{env, fs};
 
+fn sustained(log: &str) {
+    let mut windows = Vec::new();
+    let mut edges = 0;
+    let mut previous = "";
+    for line in log.lines().filter(|line| line.starts_with("Trace ")) {
+        let name = line.split_ascii_whitespace().next_back().unwrap();
+        if name == previous {
+            continue;
+        }
+        previous = name;
+        match name {
+            "hid_edge" => edges += 1,
+            "drained" => windows.push(core::mem::take(&mut edges)),
+            "passed" => {
+                assert_eq!(windows.len(), 6);
+                for (key, group) in ["Escape", "Backspace"]
+                    .into_iter()
+                    .zip(windows.as_chunks::<3>().0)
+                {
+                    assert_eq!((group[0], group[2]), (8, 1));
+                    assert!((1..=91).contains(&group[1]));
+                    eprintln!(
+                        "{key} transitions after short stall {}/8, long stall {}/91, final release {}/1",
+                        group[0], group[1], group[2]
+                    );
+                }
+                return;
+            }
+            _ => {}
+        }
+    }
+    panic!("sustained traffic guest failed after {windows:?}");
+}
+
 fn main() {
     let args: Vec<_> = env::args().collect();
     let log = fs::read_to_string(&args[1]).unwrap();
     let config = args[2].parse::<usize>().unwrap();
+    if config == 131 {
+        return sustained(&log);
+    }
     let burst = config == 67;
     let mut reports = Vec::new();
     let mut in_report = false;

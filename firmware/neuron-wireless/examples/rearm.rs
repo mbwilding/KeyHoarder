@@ -207,7 +207,7 @@ fn main() -> ! {
     interrupt::GPIOTE.set_priority(Priority::P6);
     put(0xe000e100, MASK[0] | MASK[1]);
     match mode {
-        3 if config & 64 != 0 => burst::run(),
+        3 if config & (64 | 128) != 0 => burst::run(config & 128 != 0),
         3 => handoff::run(),
         0 => {
             put(0x200099f0, 0x20011000);

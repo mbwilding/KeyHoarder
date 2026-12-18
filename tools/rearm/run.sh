@@ -44,11 +44,11 @@ run_case() {
         }
     fi
     if (( ($1 & 4095) == 259 )); then
-        if grep -q '^failed ' "$out/stderr" || ! grep -Eq '^(drain|stall|policy|expiry|chord) ' "$out/stderr"; then
+        if grep -q '^failed ' "$out/stderr" || ! grep -Eq '^(drain|stall|policy|expiry|chord|retry) ' "$out/stderr"; then
             cat "$out/stderr" >&2
             exit 1
         fi
-        grep -E '^(stack|drain|stall|policy|expiry|chord) ' "$out/stderr" >&2
+        grep -E '^(stack|drain|stall|policy|expiry|chord|retry) ' "$out/stderr" >&2
     elif (( $1 == 195 )); then
         grep -q "^Trace .* passed$" "$out/log"
         echo "Stock HID retries, 242 reports in both release orders and partial overwrite passed" >&2
@@ -66,7 +66,7 @@ for features in device rearm-interrupt rearm-recovery rearm-tracked; do
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
     if [[ "$features" == rearm-recovery || "$features" == rearm-tracked ]]; then
         if [[ "$features" == rearm-tracked ]]; then
-            for case_id in {44..153}; do run_case "$((259 + (case_id << 12)))"; done
+            for case_id in {44..183}; do run_case "$((259 + (case_id << 12)))"; done
         fi
         for case_id in {13..43}; do run_case "$((259 + (case_id << 12)))"; done
         continue

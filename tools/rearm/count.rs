@@ -188,6 +188,17 @@ fn expiry(case: usize) {
         line.clear();
     }
     assert!(!inside && samples.len() >= 3);
+    if case >= 154 {
+        assert!(!committed);
+        let work = &samples[1..];
+        let peak = work.iter().max_by_key(|s| s[1]).unwrap();
+        let total: usize = work.iter().map(|s| s[1]).sum();
+        println!(
+            "retry case={case} polls={} peak={peak:?} sum={total} waits={work:?}",
+            work.len()
+        );
+        return;
+    }
     assert_eq!(case >= 56, committed);
     if case >= 56 {
         let peak = drain.iter().max_by_key(|s| s[1]).unwrap();

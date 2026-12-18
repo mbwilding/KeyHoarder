@@ -2,6 +2,8 @@ use super::*;
 use core::task::Poll;
 #[path = "chord.rs"]
 mod chord;
+#[path = "retry.rs"]
+mod retry;
 
 macro_rules! keymap {
     ($left:literal, $right:literal) => {
@@ -78,7 +80,14 @@ pub(super) fn measure(
         (512, 256),
         (511, 256),
     ];
-    let chord = index.checked_sub(EXPIRY.len()).map(chord::Case::new);
+    let retry = index.checked_sub(154 - 44);
+    let chord = index.checked_sub(EXPIRY.len()).map(|i| {
+        if retry.is_some() {
+            chord::Case::new(140 - 56)
+        } else {
+            chord::Case::new(i)
+        }
+    });
     let (entries, budget) = EXPIRY.get(index).copied().unwrap_or((511, 256));
     let separate = index >= 9;
     let inject = index == 11;
@@ -143,6 +152,10 @@ pub(super) fn measure(
     }
     service();
     expiry_end();
+
+    if let Some(case) = retry {
+        return retry::measure(case, events, traffic, service, usb, &expected);
+    }
 
     let extra = chord.map_or(0, chord::Case::extra_turns);
     let mut batches =

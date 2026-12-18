@@ -217,3 +217,17 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 | Static RAM | `0x20009400..0x2000A7C0`, 88,128 bytes remaining below initial SP |
 | Application byte SHA256 | `c947afa87ecdfb7e613e514444a54af31e50804e8aa10470380735340c49ac03` |
 | Simulated combined byte SHA256 | `1921cd48c5c54386d8977e05a3699ae6397a62b47e0d3b8695b598c170fa4b24` |
+
+## Focus candidate
+
+At `7570b36` the default image includes volatile Focus settings, wired telemetry, key roles, macro playback and relative pointer reports. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`. Static RAM starts at `0x20009400`. Space above static RAM is a budget. Stack high water still requires measurement.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | --- | --- |
+| Load range | `0x2E000..0x3B428` | `0x2E000..0x3C630` |
+| Page ceiling | `0x3C000`, 14 pages | `0x3D000`, 15 pages |
+| Static RAM end | `0x20010E40` | `0x20010E58` |
+| Bytes above static RAM | 61,888 | 61,864 |
+| Application SHA256 | `f364439e0f6e294c7c09bd45a73c9ae85538cd2da43c438db4dd558a607e2c5b` | `f0f4de6759e404454703137afaeffb027e12f5026e1313168b1c343a4b1f4ac8` |
+
+The default application is 54,312 bytes. The simulated combined image starts at `0x27000`, spans 21 pages and hashes to `0e43346255085c7e81a16720194be71788cb74190a7f44e5abbd50848c03133c`. All four dry runs passed with the stock and default Rust images. The optional build received layout inspection only. Its [bootloader request](n2-reboot.md) can modify the last page separately. Installed erase behaviour and [physical recovery](physical-recovery.md) remain unverified.

@@ -53,6 +53,10 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.
+* [x] Prepare the [physical recovery rehearsal](docs/physical-recovery.md) and test the [guarded N2 reboot](docs/n2-reboot.md) offline. Leave the command disabled in ordinary builds.
+* [x] Check [Focus and Bazecor compatibility](docs/bazecor-focus.md) offline. Compare the legacy Rust API, all 89 help names, 43 passive settings and 35 private values after an emulated USB reset. Connect volatile keymaps, macros, combos, roles, shift settings and relative mouse reports to the keyboard.
+* [x] Repeat the [ARM contention measurements](docs/spis-timing.md#focus-input-processing) with role handling and both sockets polled every eight positions. Verify both image layouts.
+* [ ] Measure rearming during large CDC tables and populated role, combo and macro processing. Trace lighting and raw HID overlays. Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
@@ -91,7 +95,7 @@ The ARM application now connects both SPIS peripherals to composite USB. Physica
 
 ## 4. Run the wired path on the wireless Neuron
 
-**Offline checks passed. Hardware acceptance blocked.** See the [pin map and validation notes](docs/spis.md) and [image measurements](docs/memory.md#stage-4-wired-candidate). Complete stage 3 recovery checks before any hardware trial. At `7ed01c5` all 120 host tests and 61 QEMU socket scenarios passed. Neither proves stock hardware operation. Both half reset lines remain inputs and the watchdog is untouched.
+**Offline checks passed. Hardware acceptance blocked.** See the [pin map and validation notes](docs/spis.md) and [image measurements](docs/memory.md#focus-candidate). Complete stage 3 recovery checks before any hardware trial. At `7570b36` all 186 host tests and 93 QEMU socket scenarios passed. Neither proves stock hardware operation. Both half reset lines remain inputs and the watchdog is untouched.
 
 1. Bring up the verified clock, watchdog and USB path first. Confirm safe reboot, host enumeration, Focus access and recovery with no halves attached.
 2. Connect the shared code to two Embassy SPIS instances with bounded buffers. Measure response timing against stock transactions. Avoid blocking the USB task or starving the watchdog.
@@ -108,6 +112,6 @@ The ARM application now connects both SPIS peripherals to composite USB. Physica
 
 ## 6. Reach replacement parity
 
-Inventory the 2.6.0 Focus commands and Kaleidoscope plugins against actual use. Prioritise saved keymaps, layers, key roles, macros, combos, LED state, battery and power management. Implement configuration reads first. Test the storage layout and CRC on disposable images before enabling writes. Keep Focus, Bazecor and the stock update path interoperable. Document any outstanding gaps.
+Continue the [2.6.0 Focus inventory](docs/bazecor-focus.md) and compare Kaleidoscope plugins against actual use. Prioritise saved keymaps, layers, key roles, macros, combos, LED state, battery and power management. Implement configuration reads first. Test the storage layout and CRC on disposable images before enabling writes. Keep Focus, Bazecor and the stock update path interoperable. Document any outstanding gaps.
 
 Run a regression matrix across both sockets, single and paired halves, cable swaps, RF, BLE, host sleep, battery states and cold boots. Compare latency and reliability with stock. Verify settings and bonds survive upgrades and rollback. A working replacement requires these results and a repeatable restore procedure.

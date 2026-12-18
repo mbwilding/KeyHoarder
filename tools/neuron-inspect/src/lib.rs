@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod bootloader;
 mod elf;
 pub mod layout;
 mod package;
@@ -93,6 +94,11 @@ fn check_hid(app: &[u8]) -> Result<()> {
 
 pub fn inspect() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [flag, path] = args.as_slice()
+        && flag == "--bootloader"
+    {
+        return bootloader::inspect(&fs::read_to_string(path)?);
+    }
     if let [flag, mbr, rest @ ..] = args.as_slice()
         && flag == "--layout"
         && rest.len() <= 1
@@ -119,7 +125,7 @@ pub fn inspect() -> Result<()> {
     }
     if !(2..=3).contains(&args.len()) || args[0].to_string_lossy().starts_with("--") {
         return Err(
-            "usage: cargo inspect-neuron <release.hex> <rf_host_device.hex> [flash.bin] or --layout <mbr-word.bin> [uicr-word.bin] or --elf <application.elf> or --verify <release.hex> <radio.hex> <application.elf>".into(),
+            "usage: cargo inspect-neuron <release.hex> <rf_host_device.hex> [flash.bin] or --bootloader <n2.hex> or --layout <mbr-word.bin> [uicr-word.bin] or --elf <application.elf> or --verify <release.hex> <radio.hex> <application.elf>".into(),
         );
     }
     let image = decode(&fs::read_to_string(&args[0])?, RELEASE_END_LIMIT)?;

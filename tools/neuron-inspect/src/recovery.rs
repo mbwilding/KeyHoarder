@@ -169,18 +169,23 @@ fn watch(root: &Path, port: &Path, serial: &str, mut poll: impl FnMut() -> bool)
         }
         if mode == Mode::Bootloader {
             let bound = identity::bound(port)?;
-            if !waiting_for_acm || bound {
-                identity::describe(port, mode)?;
-            }
             if !bound {
+                if !waiting_for_acm {
+                    identity::describe(port, mode)?;
+                }
                 waiting_for_acm = true;
                 continue;
             }
+            let historical = identity::describe(port, mode)?;
             if port.join("serial").try_exists()? {
-                if !attribute(port, "serial")?.eq_ignore_ascii_case(serial) {
+                let current = attribute(port, "serial")?;
+                if historical && current == identity::N2_PLACEHOLDER {
+                    println!("Historical N2 placeholder serial. Port correlation only.");
+                } else if current.eq_ignore_ascii_case(serial) {
+                    println!("Bootloader serial matches the application.");
+                } else {
                     return Err("cannot correlate different USB serials across modes".into());
                 }
-                println!("Bootloader serial matches the application.");
             } else {
                 println!("No bootloader serial available. Port correlation only.");
             }
@@ -323,6 +328,19 @@ mod tests {
         identity::identify(&root)?;
         replay(&[absent, loader, absent, app])?;
         identity::identify(&root)?;
+        let mut historical = boot.clone();
+        historical[..18].copy_from_slice(&neuron_inspect::bootloader::N2_USB);
+        let placeholder = identity::N2_PLACEHOLDER;
+        assert!(replay(&[("0013", &boot, placeholder), app]).is_err());
+        assert!(replay(&[("0013", &historical, "different"), app]).is_err());
+        assert!(
+            replay(&[
+                ("0013", &historical, placeholder),
+                ("0012", DEVICE, "different")
+            ])
+            .is_err()
+        );
+        replay(&[("0013", &historical, placeholder), app])?;
         assert!(replay(&[("0013", DEVICE, "synthetic"), app]).is_err());
         assert!(replay(&[("0013", &boot, "different"), app]).is_err());
         assert!(replay(&[loader, ("0012", DEVICE, "different")]).is_err());

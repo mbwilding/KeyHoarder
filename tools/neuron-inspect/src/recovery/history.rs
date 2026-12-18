@@ -70,7 +70,13 @@ fn scan(reader: impl BufRead, serial: &str) -> Result<Counts> {
             };
             ports.insert(port.to_owned(), phase);
         } else if let Some(value) = message.strip_prefix("SerialNumber: ") {
-            if !value.trim().eq_ignore_ascii_case(serial) {
+            let value = value.trim();
+            if matches!(ports.get(port), Some(Phase::Bootloader))
+                && value == super::identity::N2_PLACEHOLDER
+            {
+                continue;
+            }
+            if !value.eq_ignore_ascii_case(serial) {
                 ports.remove(port);
             } else if let Some(phase @ (Phase::Application | Phase::Returning)) =
                 ports.get_mut(port)
@@ -100,7 +106,7 @@ pub(super) fn audit(reader: impl BufRead, serial: &str) -> Result<()> {
         c.bootloaders, c.candidates
     );
     println!(
-        "Log evidence only. Bootloader identity, flash contents and recovery remain unverified."
+        "Port correlation only. Logs lack full descriptors. Missing or placeholder bootloader serials cannot identify a unit. Flash contents and recovery remain unverified."
     );
     Ok(())
 }
@@ -112,6 +118,22 @@ mod tests {
     const APP: &str = "New USB device found, idVendor=35ef, idProduct=0012, bcdDevice= 1.00";
     const BOOT: &str = "New USB device found, idVendor=35EF, idProduct=0013";
     const SERIAL: &str = "SerialNumber: abc";
+
+    #[test]
+    fn historical_placeholder_only_counts_between_matched_applications() {
+        let placeholder = "SerialNumber: 000000000000";
+        for (returning, expected) in [(SERIAL, 1), (placeholder, 0), ("SerialNumber: other", 0)] {
+            let c = replay(&[
+                ("a", "1", APP),
+                ("a", "1", SERIAL),
+                ("a", "1", BOOT),
+                ("a", "1", placeholder),
+                ("a", "1", APP),
+                ("a", "1", returning),
+            ]);
+            assert_eq!(c.candidates, expected);
+        }
+    }
 
     #[test]
     fn unusable_input_never_counts_as_evidence() {

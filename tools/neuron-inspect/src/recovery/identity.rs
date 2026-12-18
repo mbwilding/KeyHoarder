@@ -1,6 +1,9 @@
 use super::{Mode, Result, attribute, detect};
+use neuron_inspect::bootloader::N2_USB;
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
+
+pub(super) const N2_PLACEHOLDER: &str = "000000000000";
 
 fn revision(bytes: &[u8], mode: Mode) -> Result<u16> {
     let pid = match mode {
@@ -65,7 +68,7 @@ pub(super) fn bound(port: &Path) -> Result<bool> {
     Ok(false)
 }
 
-pub(super) fn describe(port: &Path, mode: Mode) -> Result<()> {
+pub(super) fn describe(port: &Path, mode: Mode) -> Result<bool> {
     let bytes = fs::read(port.join("descriptors"))?;
     let bcd = revision(&bytes, mode)?;
     println!(
@@ -73,12 +76,18 @@ pub(super) fn describe(port: &Path, mode: Mode) -> Result<()> {
         u16::from_le_bytes([bytes[10], bytes[11]]),
         Sha256::digest(&bytes)
     );
-    Ok(())
+    let historical = bytes.starts_with(&N2_USB);
+    if historical {
+        println!(
+            "The 18 byte device descriptor matches the historical N2 image. This cannot identify the build."
+        );
+    }
+    Ok(historical)
 }
 
 pub(super) fn identify(root: &Path) -> Result<()> {
     let (port, mode) = detect(root)?.ok_or("no Defy Wireless USB device detected")?;
-    describe(&port, mode)?;
+    let historical = describe(&port, mode)?;
     if !bound(&port)? {
         return Err("device enumerated without a confirmed CDC ACM binding".into());
     }
@@ -87,6 +96,12 @@ pub(super) fn identify(root: &Path) -> Result<()> {
         super::application(&port)?;
         println!("Stock application descriptors match. No bootloader observed.");
     } else {
+        if historical
+            && port.join("serial").try_exists()?
+            && attribute(&port, "serial")? == N2_PLACEHOLDER
+        {
+            println!("Historical N2 placeholder serial. No unique device identity.");
+        }
         println!("Bootloader USB candidate only. Build, flash layout and recovery are unverified.");
     }
     Ok(())

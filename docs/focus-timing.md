@@ -124,7 +124,7 @@ With both enabled the hold decision took up to 3,197 instructions through housek
 
 When both completions arrived **after** that poll, the largest waits were 6,704 / 7,320 on a macro write, 4,027 / 4,668 on a macro read, 6,587 / 7,203 on a colour write and 4,493 / 5,109 on a colour read. These intervals include USB processing. All ten runs of the four request sequence took 86, 84, 131 and 129 turns respectively in write then read order for colours then macros. The replay checked 600 keyboard reports per run of the suite. It does not cover replacing active bindings, simultaneous decision deadlines or real hardware timing.
 
-At `ace192f` all 178 Focus cases retained their CDC poll counts, first IN turns and packet counts from `c116ae4`. This functional run used `one-insn-per-tb=off` and cannot measure instruction delays. The separate [SPIS replay](spis-timing.md) used one instruction per block and passed all 93 cases. Its maximum staggered delay rose from 5,768 to 6,117 guest instructions in case 48. Isolate the extra scan work before drawing conclusions about hardware timing.
+At `ace192f` all 178 Focus cases retained their CDC poll counts, first IN turns and packet counts from `c116ae4`. This functional run used `one-insn-per-tb=off` and cannot measure instruction delays. The separate [SPIS replay](spis-timing.md) used one instruction per block and passed all 93 cases. Its maximum staggered delay rose from 5,768 to 6,117 guest instructions in case 48. See the subsequent [case 48 investigation](spis-timing.md#staggered-case-48).
 
 ## Reproduce offline
 

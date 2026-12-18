@@ -182,7 +182,15 @@ The combo idle gate and match window use strict elapsed time checks. Zero disabl
 
 The [core tests](../crates/defy-core/src/keyboard/idle.rs) check activity separately from HID reports. The [USB test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) blanks both halves and checks the brightness and mode packets after a Qukey tap, combo match or buffered macro press in both socket assignments.
 
-**Timing limits.** Stock blocks during macro playback while the cycle timestamp stays fixed. Rust deliberately keeps USB, SPI and idle checks running. A long wait can blank the lights before the next injected event wakes them. Stock Superkey tap timing uses the last held scan while Rust measures from release. Nested plugin interactions and physical wake latency remain unverified.
+**Timing limits.** Stock blocks during macro playback while the cycle timestamp stays fixed. Rust deliberately keeps USB, SPI and idle checks running. A long wait can blank the lights before the next injected event wakes them. Nested plugin interactions and physical wake latency remain unverified.
+
+### Superkey release timing
+
+In Kaleidoscope `9b1fc45`, `plugin/SuperkeysHandler.cpp:287..315,395..401` delivers the matrix event before the pending Superkey runs. In `plugin/Superkeys/Superkey/Superkey.cpp:110..125,133..207`, a press sets both clocks. Held scans refresh the tap clock. Release clears the pressed state and leaves the tap clock unchanged. A resolved hold ends on release. Qukey style bindings can finalise immediately when no earlier Superkey is pending.
+
+The [role queue](../crates/defy-core/src/roles.rs) checks the current matrix before deciding whether a hold has expired. An ordinary Superkey still down after `superkeys.holdstart` becomes a hold. If the first scan past that threshold shows release, the pending key remains a tap. A repeat press in the first scan past `superkeys.timeout` can extend the gesture before expiry. The tests cover wrapping milliseconds and keep Qukey overlap calculations tied to release.
+
+The [USB replay](../firmware/neuron-wireless/tests/usb/lighting.rs) sets a 10 ms hold threshold and 20 ms tap timeout over Focus. With press at 100 ms, held scan at 106 ms and release at 111 ms, there is no report through 126 ms. At 127 ms USB sends the tap and release. The [idle test](../crates/defy-core/src/keyboard/idle.rs) checks lighting at the default timeout of 144 ms. Exact physical scan cadence, remapping during a gesture and overlapping interruptions remain unverified.
 
 ## Effect identity
 

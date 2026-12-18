@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `0763603` the scan and Superkey changes added 256 load bytes and saved 32 static RAM bytes in the default build. Page ceilings are unchanged. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x3EA58` | `0x2E000..0x3F4F8` |
+| Load bytes | 68,184 | 70,904 |
+| Page ceiling | `0x3F000`, 17 pages | `0x40000`, 18 pages |
+| Static RAM end | `0x20011490` | `0x200114A8` |
+| Bytes above static RAM | 60,272 | 60,248 |
+| Application SHA256 | `4fcfcc90ef62d2dc98fa5e80035e6867434e230d924033eaa67690b6921034a5` | `3b3e6eb9d32efcd009b31bae1df6d7c7770824ac3c9ba210a3606068f9b69289` |
+
+The default combined simulation spans 24 pages from `0x27000` with SHA256 `4f32b097b5d2cce2c99b6d1a61d0dd3a8eb1dfed678d13d368f61475cc3a6619`. All four stock and default dry runs passed. Both builds remain untested on hardware.
+
+### Resolved input and macro idle events
+
 At `ace192f` the resolved input and macro idle changes added 1,504 load bytes and 16 static RAM bytes to the default build. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`. The optional reboot build now uses one additional application page.
 
 | Measurement | Default | Optional N2 reboot |

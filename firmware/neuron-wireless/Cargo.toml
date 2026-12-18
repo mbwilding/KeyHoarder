@@ -62,3 +62,7 @@ required-features = ["device"]
 [[example]]
 name = "rearm"
 required-features = ["device"]
+
+[[example]]
+name = "rf-samples"
+required-features = ["device"]

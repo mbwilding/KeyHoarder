@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Bounded telemetry](docs/connection.md#bounded-telemetry-drain) passed 635 standard and 369 tracking tests before extracting the shared loop. All 26 RF tests, ARM Clippy and repeat measurements passed after extraction. Next compare storing decoded packets. Stay offline.
+
 [Paired backlogs](docs/connection.md#paired-rf-backlogs) passed 634 standard and 368 tracking tests, private checks, Clippy, both builds and QEMU twice. Next measure bounded telemetry draining before a pending release. Stay offline.
 
 [Gateway polling](docs/connection.md#gateway-poll-and-shutdown) passed 1,056 delayed stops and 7,168 pipe opens twice. Next exercise accumulated receive work across polling gaps. Keep everything offline.

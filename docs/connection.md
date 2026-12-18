@@ -236,3 +236,17 @@ The [poll guest](../tools/connection/poll.rs) runs release enable, disable, poll
 The [release guest](../tools/connection/pipe.rs) ran both ComRfPipe instances with synthetic 128 byte rings. Each ring started with eleven key packets including a final release. One receive queue already held 127 battery levels. Across all 128 starting positions and both blocked hands, 5,632 key packets retained order. A full queue delayed consumption of the first frame by one poll. With one queue read per poll, the queued telemetry delayed the first key by 127 polls. The last release arrived on poll 138 compared with poll 11 on the other hand.
 
 [USB replay](../firmware/neuron-wireless/tests/usb/rf.rs) reproduced both release positions with Ctrl and P held. When HID writes resumed it reported only the surviving hold followed by all keys up. Ring size and backlog are synthetic. Counts measure polling turns and cannot establish elapsed latency.
+
+## Bounded telemetry drain
+
+After both ordinary callbacks, [optional host replay](../firmware/neuron-wireless/src/connection/rf.rs) can drain up to fifteen additional battery samples per hand. It stops before any other command, malformed or misdirected sample, cable registration or interrupted handshake. The default path is unchanged. The [USB tests](../firmware/neuron-wireless/tests/usb/rf.rs) check both release orders with blocked HID and the asymmetric battery filter. Batching advances sample visibility and may change which status or refresh the selector sees.
+
+The [ARM benchmark](../tools/connection/samples.sh) measures only the extra queue work across both pipes. It uses MPS2 AN386 with icount shift 3 and SysTick, 127 starting positions and both single byte sample types. Results are synthetic guest ticks including loop overhead. They exclude ordinary dispatch, selector work, interrupts and physical radio timing.
+
+| Extra samples per hand | Last queued release poll | Other release poll | Mean ticks | Peak ticks |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 138 | 11 | 9 | 10 |
+| 1 | 75 | 11 | 71 | 72 |
+| 3 | 43 | 11 | 182 | 186 |
+| 7 | 27 | 11 | 405 | 417 |
+| 15 | 19 | 11 | 851 | 877 |

@@ -1,4 +1,5 @@
 //! Host replay of two RF links, from gateway queues to keyboard callbacks.
+mod samples;
 use super::{
     hands::Hands,
     link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
@@ -120,6 +121,19 @@ impl Pipe {
         Some((received, sent))
     }
 
+    fn drain_samples(&mut self, battery: &mut Battery, limit: usize) -> usize {
+        if !self.online
+            || self.lost
+            || self.link.state != State::Connected
+            || self.link.handshake != Handshake::Ready
+            || self.link.mismatch
+            || self.link.disconnect
+        {
+            return 0;
+        }
+        samples::drain(&mut self.rx, self.side, battery, limit)
+    }
+
     fn dispatch(
         &mut self,
         now_us: u64,
@@ -167,20 +181,11 @@ impl Pipe {
                 battery.disconnected((now_us / 1000) as u32);
                 Ok(())
             }
-            Some(BATTERY_LEVEL | BATTERY_STATUS) => {
-                let packet = packet.expect("battery callback requires a received frame");
-                match (packet.command, packet.payload) {
-                    (BATTERY_LEVEL, [level] | [level, _, _]) => {
-                        battery.level_sample(*level);
-                        Ok(())
-                    }
-                    (BATTERY_STATUS, [status]) => {
-                        battery.status_sample(self.side, *status);
-                        Ok(())
-                    }
-                    _ => Err(Error::InvalidLength),
-                }
-            }
+            Some(BATTERY_LEVEL | BATTERY_STATUS) => samples::apply(
+                self.side,
+                battery,
+                packet.expect("battery callback requires a received frame"),
+            ),
             Some(HAS_KEYS) => hands
                 .keys(packet.expect("key callback requires a received frame"))
                 .map(|_| ()),
@@ -447,6 +452,22 @@ impl Pair {
                 payload: &[],
             });
         }
+    }
+
+    /// Optional extra work after both hands have had their ordinary turn.
+    pub fn drain_telemetry(&mut self, events: &crate::Events, extra_per_hand: usize) -> [usize; 2] {
+        let mut inputs = events.inputs.borrow_mut();
+        let registered = inputs.registered();
+        let counts = core::array::from_fn(|i| {
+            if registered[i] {
+                return 0;
+            }
+            self.pipes[i].drain_samples(&mut inputs.battery[i], extra_per_hand)
+        });
+        if counts != [0; 2] {
+            events.telemetry.set(inputs.telemetry());
+        }
+        counts
     }
 
     pub fn poll_usb(

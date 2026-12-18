@@ -1,6 +1,6 @@
 # SPI rearming during Focus table transfers
 
-[Polling during housekeeping scans](#arrivals-during-housekeeping-scans) reduced the maximum observed socket two wait from 5,942 to 1,664 guest instructions for paired arrivals inside a scan. The [Superkey and combo replay](#active-superkeys-and-combos) adds 40 cases with timed holds and overlapping combos, bringing the total to 130.
+[Polling during housekeeping scans](#arrivals-during-housekeeping-scans) reduced the maximum observed socket two wait from 5,942 to 1,664 guest instructions for paired arrivals inside a scan. The [Superkey and combo replay](#active-superkeys-and-combos) adds 40 cases with timed holds and overlapping combos, bringing the total to 130. The [paired lighting replay](#paired-lighting-reads) adds 16 cases and isolates a Focus parser regression.
 
 On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../firmware/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
 
@@ -143,7 +143,7 @@ Cases 1 through 15 are ready. Cases 16 through 30 repeat with a pause. Cases 31 
 
 ## Wired lighting build
 
-The existing 130 cases exercise the bridge with [wired lighting](lighting-stock.md#asynchronous-wired-delivery) enabled at `1dd3efb`. The 10,499 paired completions include key traffic while uploading colour maps. These cases do not measure simultaneous lighting read requests. The separate [host tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check the contents of those replies.
+The first 130 cases exercise the bridge with [wired lighting](lighting-stock.md#asynchronous-wired-delivery) enabled at `1dd3efb`. The 10,499 paired completions include key traffic while uploading colour maps. These cases do not measure simultaneous lighting read requests. The separate [host tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check the contents of those replies.
 
 | Socket two wait in guest instructions | Previous binding replay | Wired lighting build |
 | --- | ---: | ---: |
@@ -152,4 +152,45 @@ The existing 130 cases exercise the bridge with [wired lighting](lighting-stock.
 | Combined chord resolution | 4,146 | 4,287 |
 | Late grant during macro write, case 125 | 7,320 | 8,845 |
 
-The largest increase in this table occurs during a macro write. It cannot be attributed to encoding a lighting packet from this replay. Profile the CDC parsing and socket service paths separately. Add lighting read grants and full slot reads on both sockets while editing maps, including retries and a blocked CDC endpoint. Check physical timing independently after recovery approval.
+The largest increase in this table occurs during a macro write. The profile below separates this regression from lighting slot preparation.
+
+## Paired lighting reads
+
+The [ARM replay](../firmware/neuron-wireless/examples/focus-replay/lighting.rs) at `3c504fa` reproduces the previous 130 results exactly. At `f18a493`, the [parser](../crates/defy-core/src/focus.rs) keeps byte handling small and calls `finish_line` only at a text newline. Binary discard still runs first. The half protocol and USB scheduling are unchanged.
+
+### Where the regression came from
+
+In case 125, poll 18, a 64 byte macro upload packet with 48 digits and 16 spaces overlaps two incoming key frames. Grouping guest instructions by symbol from injection up to the second rearm gave the following results.
+
+| Replay build | USB poll and separately emitted push_stream | memcpy | Line::separate | Total wait |
+| --- | ---: | ---: | ---: | ---: |
+| `ce00a1f` | 4,465 | 1,301 | 400 | 7,320 |
+| `6dbf7de` | 1,847 + 4,032 | 1,301 | 400 | 8,845 |
+
+The USB and parser symbols account for 1,414 of the additional 1,525 instructions. The older replay inlined `push_stream`. The lighting replay called it once per byte, including the function setup for command completion. Neither half requested lighting in this window. To repeat this comparison, build each historical replay with its matching sources. Use the current analyser with `--profile 125 18` appended to the last command in [Reproduce offline](#reproduce-offline). Both numbers start at one. Profile mode reports one window and requires both rearms. Run the normal analyser separately for whole suite validation.
+
+Check the default production ELF with `llvm-objdump --demangle -d`. Both original production builds already called `push_stream` at addresses `0x3064A` and `0x30660` respectively. The compiler changed its decision in the replay. The new default image calls `finish_line` at `0x306B8` with no separate per-byte call. The observed regression cannot be extrapolated to the physical device.
+
+### Results with stock half reads
+
+Cases 131 to 138 service both sockets before USB. Cases 139 to 146 inject immediately before USB and rearm afterwards. Each group of four runs a full colour map write and read, then a full macro write and read. Cases 135 to 138 and 143 to 146 force eight consecutive pending CDC IN attempts per request. Each simulated half polls, requests a slot, clocks the 34 byte response and requests a new transfer with command 28 after the queue empties. Both halves use uniform synthetic colours so their replies must match. Validation runs outside the timing window.
+
+Each cell shows the maximum wait to rearm socket 1 / socket 2 in guest instructions. The late rows cover paired read grants, including building the two outgoing packets.
+
+| Activity | Before at `3c504fa` | After at `f18a493` |
+| --- | ---: | ---: |
+| Original case 125, macro upload with key frames | 8174 / 8845 | 6605 / 7276 |
+| Early lighting grants | 1950 / 3866 | 1950 / 3866 |
+| Early full slot completions | 598 / 1162 | 598 / 1162 |
+| Late colour upload, ready or paused | 8283 / 10199 | 6725 / 8641 |
+| Late macro upload, ready or paused | 8401 / 10317 | 6833 / 8749 |
+| Late colour readback, ready | 4709 / 6625 | 4710 / 6626 |
+| Late colour readback, paused | 4826 / 6742 | 4827 / 6743 |
+| Late macro readback, ready | 5572 / 7488 | 5328 / 7244 |
+| Late macro readback, paused | 5130 / 6627 | 4886 / 6383 |
+
+The late macro upload peak fell by 1,568 instructions. Early grants still cost more than clocking an already prepared reply. During case 141, the peak for full slot completions fell from 7,613 to 6,045 on socket two. An experimental numeric continuation loop reduced case 125 further to 6,521 but raised the paired macro upload peak to 9,129. The simpler split gave the lower worst case.
+
+Each build matched across two runs of 146 cases and 12,283 paired completions. The 1,784 additional pairs comprise 562 grants, 560 full slot reads and 662 other transactions. Each paused group ends with a reply armed. The analyser reports these phases separately on stderr. Poll counts, first IN turns and packet counts match across builds. The [host test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) additionally checks distinct hand mappings in both socket orders, full readback bytes, CRC, retries and progress with CDC blocked.
+
+The lighting cases keep the clock fixed and drive both sockets in lockstep. They exclude staggered requests, simultaneous typing on one socket while the other reads lighting, real DMA latency and physical rendering. No timing margin is established.

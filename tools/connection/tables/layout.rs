@@ -101,7 +101,7 @@ pub(super) fn exercise() {
                         };
                         arg(&mut rust, i, value);
                     }
-                    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+                    ack(&mut rust);
                     word(INDEX, 0);
                     word(LENGTH, KEYS as u32);
                     put(COMMIT, 0);
@@ -154,7 +154,7 @@ fn toggle(rust: &mut Focus, keyboard: &mut Keyboard, only: u16) {
         unsafe { core::mem::transmute(0x48025usize) };
     feed(rust, b"keymap.onlyCustom");
     arg(rust, 0, only);
-    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    ack(rust);
     word(INDEX, 0);
     word(LENGTH, 1);
     put(COMMIT, 0);

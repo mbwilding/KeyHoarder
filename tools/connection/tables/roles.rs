@@ -45,7 +45,7 @@ fn compare_map(seed: usize) {
         };
         arg(&mut rust, i, value);
     }
-    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    ack(&mut rust);
     image::save(&mut rust, &mut pages).unwrap();
     let focus: extern "C" fn(usize, *const u8) -> u32 =
         unsafe { core::mem::transmute(0x48025usize) };
@@ -71,7 +71,7 @@ fn compare_map(seed: usize) {
     for i in 0..70 {
         arg(&mut rust, i, 0xc095 + i as u16);
     }
-    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    ack(&mut rust);
     image::save(&mut rust, &mut pages).unwrap();
     word(LENGTH, 70);
     word(INDEX, 0);
@@ -115,7 +115,7 @@ fn replace(rust: &mut Focus, pages: &mut [u8; image::SIZE], len: usize) {
         };
         arg(rust, i, value);
     }
-    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    ack(rust);
     image::save(rust, pages).unwrap();
     word(LENGTH, len as u32);
     word(INDEX, 0);

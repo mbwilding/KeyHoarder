@@ -8,7 +8,7 @@ echo "786e733734d1680d2929b780a0007c140bf91345a5ca5a790627b90125c19678  $hex" | 
 objcopy -I ihex -O binary "$hex" "$out/stock.bin"
 target=thumbv7em-none-eabihf
 CARGO_PROFILE_RELEASE_LTO=false cargo build --offline --locked --release --target "$target" \
-    --target-dir "$out/build" -p defy-core -p defy-protocol --features defy-core/settings-replay
+    --target-dir "$out/build" -p defy-core -p defy-protocol --features defy-core/settings-replay,defy-core/compact-focus
 libs="$out/build/$target/release"
 deps=(-L "dependency=$libs/deps" --extern defy_protocol="$libs/libdefy_protocol.rlib" --extern defy_core="$libs/libdefy_core.rlib")
 rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O "${deps[@]}" -C link-arg=-Ttools/connection/link.x tools/connection/guest.rs -o "$out/guest.elf"

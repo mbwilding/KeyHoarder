@@ -99,7 +99,7 @@ fn compare(focus: &mut Focus, pages: &mut [u8; image::SIZE], palette: bool) {
             };
             arg(focus, i, u16::from(v));
         }
-        assert_eq!(focus.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+        ack(focus);
         image::save(focus, pages).unwrap();
         put(COUNT, 0);
         put(COMMIT, 0);

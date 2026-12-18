@@ -72,7 +72,7 @@ pub(super) fn exercise() {
         let mut rust = image::restore(&pages).unwrap();
         feed(&mut rust, b"keymap.onlyCustom");
         arg(&mut rust, 0, 1);
-        assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+        ack(&mut rust);
         image::save(&mut rust, &mut pages).unwrap();
         word(INDEX, 0);
         word(LENGTH, 1);

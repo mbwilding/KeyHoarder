@@ -16,7 +16,7 @@ fn compare(
         arg(rust, len, v);
         len += 1;
     }
-    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    ack(rust);
     image::save(rust, pages).unwrap();
     word(INDEX, 0);
     word(LENGTH, len as u32);

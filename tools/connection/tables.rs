@@ -207,7 +207,7 @@ fn keymaps() {
 
 fn feed(focus: &mut Focus, bytes: &[u8]) {
     for &byte in bytes {
-        assert!(focus.push(byte).is_none());
+        assert!(focus.push_stream(byte).is_none());
     }
 }
 
@@ -225,24 +225,43 @@ fn arg(rust: &mut Focus, i: usize, value: u16) {
     }
 }
 
-fn expect(rust: &mut Focus, len: usize) {
-    let reply = rust
-        .push(b'\n')
-        .unwrap()
-        .strip_suffix(b"\r\n.\r\n")
-        .unwrap();
-    let mut values = reply.split(|&b| b == b' ');
-    for i in 0..len {
-        let value = core::str::from_utf8(values.next().unwrap())
-            .unwrap()
-            .parse::<u16>()
-            .unwrap();
-        put(EXPECTED + 2 * i, (value >> 8) as u8);
-        put(EXPECTED + 2 * i + 1, value as u8);
-    }
-    assert_eq!(values.next(), Some(&b""[..]));
-    assert!(values.next().is_none());
+fn ack(rust: &mut Focus) {
+    let mut reply = rust.push_stream(b'\n').unwrap();
+    assert_eq!(reply.next_packet(64), b"\r\n.\r\n");
+}
 
+fn expect(rust: &mut Focus, len: usize) {
+    let mut response = rust.push_stream(b'\n').unwrap();
+    let mut digits = [0; 5];
+    let mut used = 0;
+    let mut values = 0;
+    let mut end = &b"\r\n.\r\n"[..];
+    loop {
+        let packet = response.next_packet(64);
+        for &b in packet {
+            if values == len {
+                assert_eq!(end.first(), Some(&b));
+                end = &end[1..];
+            } else if b == b' ' {
+                let value = core::str::from_utf8(&digits[..used])
+                    .unwrap()
+                    .parse::<u16>()
+                    .unwrap();
+                put(EXPECTED + 2 * values, (value >> 8) as u8);
+                put(EXPECTED + 2 * values + 1, value as u8);
+                values += 1;
+                used = 0;
+            } else {
+                assert!(b.is_ascii_digit());
+                digits[used] = b;
+                used += 1;
+            }
+        }
+        if packet.len() < 64 {
+            break;
+        }
+    }
+    assert!(end.is_empty());
     word(OUTPUT, 0);
 }
 
@@ -258,7 +277,7 @@ fn scalar(
     let focus: extern "C" fn(usize, *const u8) -> u32 = unsafe { core::mem::transmute(addr) };
     feed(rust, name.to_bytes());
     arg(rust, 0, v);
-    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    ack(rust);
     image::save(rust, pages).unwrap();
     word(INDEX, 0);
     word(LENGTH, 1);

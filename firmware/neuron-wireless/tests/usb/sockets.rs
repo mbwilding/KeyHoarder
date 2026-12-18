@@ -435,6 +435,13 @@ fn late_status_after_eighth_slot_is_serviced_before_usb_gets_a_turn() {
 fn staggered_session(
     test: impl FnOnce(&super::Io, &super::Events, &Bridge, &[Half; 2], &mut dyn FnMut()),
 ) {
+    staggered_with_focus(None, test);
+}
+
+fn staggered_with_focus(
+    focus: Option<&mut defy_core::focus::Focus>,
+    test: impl FnOnce(&super::Io, &super::Events, &Bridge, &[Half; 2], &mut dyn FnMut()),
+) {
     use super::{Events, MockDriver, Usb};
     use embassy_futures::join::join;
 
@@ -442,6 +449,9 @@ fn staggered_session(
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0; 2], &events, &io);
+    if let Some(focus) = focus {
+        device.set_replay_focus(focus);
+    }
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let mut task = pin!(join(

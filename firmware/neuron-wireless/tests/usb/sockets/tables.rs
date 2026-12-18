@@ -394,33 +394,44 @@ fn lens_overflow_coalesces_queued_edges_without_stalling_colour_tables() {
     lens_transfer(3);
 }
 
+fn dense_transfer(
+    io: &crate::Io,
+    events: &crate::Events,
+    halves: &[super::Half; 2],
+    poll: &mut dyn FnMut(),
+    mut service: impl FnMut(u32),
+) -> u32 {
+    dense_layout(io, poll);
+    let values = table("colormap.map");
+    let write = format!("colormap.map {values}\n");
+    let response = [values.as_bytes(), END].concat();
+    let packets = write.as_bytes().chunks(64).len() + response.chunks(64).len();
+    assert!(packets.is_multiple_of(2));
+    let taps = "8 100 ".repeat(packets / 2);
+    request(io, poll, &format!("macros.map {taps}6 100 2 255 255 0 0\n"));
+    request(io, poll, "macros.trigger 0\n");
+
+    let mut down = false;
+    let mut now = 0;
+    transfer_colours(io, &write, &response, || {
+        now += 1;
+        service(now);
+        events.tick(now);
+        let rows: &[u8] = if down { UP } else { &[255; 5] };
+        staggered_keys(halves, poll, &[rows], &[rows], usize::from(down));
+        dense_report(io, down, down, !down);
+        dense_report(io, true, false, !down);
+        down = !down;
+        dense_report(io, down, down, down);
+        assert_eq!(io.recv(0x83), None);
+    });
+    now
+}
+
 #[test]
 fn dense_typing_and_macro_taps_survive_large_table_transfers() {
     staggered_session(|io, events, _, halves, poll| {
-        dense_layout(io, poll);
-        let values = table("colormap.map");
-        let write = format!("colormap.map {values}\n");
-        let response = [values.as_bytes(), END].concat();
-        let packets = write.as_bytes().chunks(64).len() + response.chunks(64).len();
-        assert!(packets.is_multiple_of(2));
-        let taps = "8 100 ".repeat(packets / 2);
-        request(io, poll, &format!("macros.map {taps}6 100 2 255 255 0 0\n"));
-        request(io, poll, "macros.trigger 0\n");
-
-        let mut down = false;
-        let mut now = 0;
-        transfer_colours(io, &write, &response, || {
-            now += 1;
-            events.tick(now);
-            let rows: &[u8] = if down { UP } else { &[255; 5] };
-            staggered_keys(halves, poll, &[rows], &[rows], usize::from(down));
-            dense_report(io, down, down, !down);
-            dense_report(io, true, false, !down);
-            down = !down;
-            dense_report(io, down, down, down);
-            assert_eq!(io.recv(0x83), None);
-        });
-
+        let now = dense_transfer(io, events, halves, poll, |_| {});
         events.tick(now + 1);
         staggered_keys(halves, poll, &[&[255; 5]], &[&[255; 5]], 0);
         dense_report(io, false, false, true);
@@ -592,4 +603,102 @@ fn superkey_holds_and_cross_hand_combos_survive_colour_map_transfers() {
         });
         assert_eq!(now, 168);
     });
+}
+
+#[test]
+fn persistence_keeps_the_inflight_image_stable_during_usb_reset_and_dense_typing() {
+    use defy_core::focus::image::{
+        self,
+        writer::{Completion, Failure, Step},
+    };
+    for outcome in [Some(Completion::Success), Some(Completion::Rejected), None] {
+        let reject = outcome == Some(Completion::Rejected);
+        let (mut writer, mut pages) = crate::persistence::start();
+        for &byte in b"led.brightness 62\n" {
+            let _ = writer.focus.push(byte);
+        }
+        assert_eq!(writer.poll(0, &pages), Step::Wait(1001));
+        assert!(writer.split_active().is_none());
+        let ticket = (1001..1200)
+            .find_map(|now| match writer.poll(now, &pages) {
+                Step::Progress => None,
+                Step::Erase { ticket } => Some(ticket),
+                step => panic!("{step:?}"),
+            })
+            .unwrap();
+        let (focus, transfer) = writer.split_active().unwrap();
+        super::staggered_with_focus(Some(focus), |io, events, _, halves, poll| {
+            io.limit_in(0x82, 0);
+            io.limit_in(0x83, 0);
+            io.send(1, b"led.brightness 94\n");
+            staggered_keys(halves, poll, &[P], &[CTRL], usize::from(reject));
+            staggered_keys(halves, poll, &[UP], &[UP], usize::from(!reject));
+            assert!(io.recv(0x82).is_none() && io.recv(0x83).is_none());
+            io.event(Event::Reset);
+            io.limit_in(0x82, 256);
+            io.limit_in(0x83, 16);
+            address_and_configure(io, poll);
+            assert_eq!(request(io, poll, "led.brightness\n"), b"94 ");
+            if !reject {
+                pages.fill(0xff);
+            }
+            if let Some(result) = outcome {
+                assert!(transfer.complete(1200, ticket, result));
+            }
+            let mut writes = 0;
+            let mut retries = 0;
+            let mut idle = false;
+            let turns = dense_transfer(io, events, halves, poll, |index| {
+                let now = 1200 + index * 4;
+                match transfer.poll(now, &pages) {
+                    Step::Erase { ticket } => {
+                        retries += 1;
+                        pages.fill(0xff);
+                        assert!(transfer.complete(now, ticket, Completion::Success));
+                    }
+                    Step::Program {
+                        ticket,
+                        offset,
+                        bytes,
+                    } => {
+                        writes += 1;
+                        pages[offset..offset + bytes.len()].copy_from_slice(bytes);
+                        assert!(transfer.complete(now, ticket, Completion::Success));
+                    }
+                    Step::Progress | Step::Wait(_) => (),
+                    Step::Idle => idle = true,
+                    Step::Fault(Failure::Timeout) if outcome.is_none() => (),
+                    _ => panic!("unexpected storage state"),
+                }
+            });
+            assert_eq!(turns, 168);
+            assert_eq!(idle, outcome.is_some());
+            assert_eq!(writes, if idle { 33 } else { 0 });
+            assert_eq!(retries, usize::from(reject));
+        });
+        assert!(writer.split_active().is_none());
+        if outcome.is_none() {
+            assert!(!writer.complete(2000, ticket, Completion::Success));
+            writer.request_reset();
+            assert_eq!(writer.poll(2000, &pages), Step::Fault(Failure::Timeout));
+            assert!(image::restore(&pages).is_err());
+            continue;
+        }
+        let mut old = image::restore(&pages).unwrap();
+        crate::session_with(Some(&mut old), |io, _, poll| {
+            assert_eq!(request(io, poll, "led.brightness\n"), b"62 ");
+            assert_eq!(
+                request(io, poll, "colormap.map\n"),
+                "0 ".repeat(1780).as_bytes()
+            );
+        });
+        let mut boot = crate::persistence::reboot(writer, pages);
+        crate::session_with(Some(&mut boot), |io, _, poll| {
+            assert_eq!(request(io, poll, "led.brightness\n"), b"94 ");
+            assert_eq!(
+                request(io, poll, "colormap.map\n"),
+                table("colormap.map").as_bytes()
+            );
+        });
+    }
 }

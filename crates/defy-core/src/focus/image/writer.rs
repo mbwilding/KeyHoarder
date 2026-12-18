@@ -62,9 +62,13 @@ enum Phase {
 
 pub struct Writer {
     pub focus: Focus,
-    snapshot: [u8; SIZE],
+    transfer: Transfer,
     edited: Option<u32>,
     reset: bool,
+}
+
+pub struct Transfer {
+    snapshot: [u8; SIZE],
     phase: Phase,
     ticket: u64,
     started: Option<u32>,
@@ -78,13 +82,15 @@ impl Writer {
         load_fresh(&mut focus, pages, false)?;
         Ok(Self {
             focus,
-            snapshot: *pages,
+            transfer: Transfer {
+                snapshot: *pages,
+                phase: Phase::Idle,
+                ticket: 0,
+                started: None,
+                attempts: 0,
+            },
             edited: None,
             reset: false,
-            phase: Phase::Idle,
-            ticket: 0,
-            started: None,
-            attempts: 0,
         })
     }
 
@@ -92,6 +98,64 @@ impl Writer {
         self.reset = true;
     }
 
+    /// After erase submission CDC can borrow Focus while the frozen image is in flight.
+    pub fn split_active(&mut self) -> Option<(&mut Focus, &mut Transfer)> {
+        let transfer = &mut self.transfer;
+        if transfer.attempts == 0 || matches!(transfer.phase, Phase::Idle | Phase::Fault(_)) {
+            return None;
+        }
+        Some((&mut self.focus, transfer))
+    }
+
+    pub fn complete(&mut self, now: u32, ticket: u64, result: Completion) -> bool {
+        self.transfer.complete(now, ticket, result)
+    }
+
+    /// Poll after each completed Focus frame, completion, timer or cooperative yield.
+    pub fn poll(&mut self, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
+        let transfer = &mut self.transfer;
+        if core::mem::take(&mut self.focus.image_commit) {
+            self.edited = Some(now);
+            if matches!(
+                transfer.phase,
+                Phase::Encode(_) | Phase::Check(Check::Unchanged, _)
+            ) || (matches!(transfer.phase, Phase::Erase) && transfer.attempts == 0)
+            {
+                transfer.phase = Phase::Idle;
+            }
+        }
+        match transfer.phase {
+            Phase::Idle => {
+                let Some(last) = self.edited else {
+                    return if self.reset {
+                        Step::ResetReady
+                    } else {
+                        Step::Idle
+                    };
+                };
+                let elapsed = now.wrapping_sub(last);
+                if !self.reset && elapsed <= SAVE_DELAY_MS {
+                    return Step::Wait(SAVE_DELAY_MS + 1 - elapsed);
+                }
+                self.edited = None;
+                transfer.attempts = 0;
+                transfer.phase = Phase::Encode(Encoder::Start);
+                Step::Progress
+            }
+            Phase::Encode(encoder) => {
+                transfer.phase = match encoder.advance(&mut self.focus, &mut transfer.snapshot) {
+                    Ok(Some(next)) => Phase::Encode(next),
+                    Ok(None) => Phase::Check(Check::Unchanged, 0),
+                    Err(error) => Phase::Fault(Failure::Image(error)),
+                };
+                Step::Progress
+            }
+            _ => transfer.poll(now, pages),
+        }
+    }
+}
+
+impl Transfer {
     fn retry(&mut self, now: u32, reason: Failure) {
         self.phase = if self.attempts >= ATTEMPTS {
             Phase::Fault(reason)
@@ -175,18 +239,8 @@ impl Writer {
         }
     }
 
-    /// Poll after each completed Focus frame, completion, timer or cooperative yield.
+    /// Idle ends this transfer only. Rejoin the writer before testing reset readiness.
     pub fn poll(&mut self, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
-        if core::mem::take(&mut self.focus.image_commit) {
-            self.edited = Some(now);
-            if matches!(
-                self.phase,
-                Phase::Encode(_) | Phase::Check(Check::Unchanged, _)
-            ) || (matches!(self.phase, Phase::Erase) && self.attempts == 0)
-            {
-                self.phase = Phase::Idle;
-            }
-        }
         if let Some(start) = self.started {
             let elapsed = now.wrapping_sub(start);
             if elapsed < TIMEOUT_MS {
@@ -196,31 +250,8 @@ impl Writer {
         }
         match self.phase {
             Phase::Fault(reason) => Step::Fault(reason),
-            Phase::Idle => {
-                let Some(last) = self.edited else {
-                    return if self.reset {
-                        Step::ResetReady
-                    } else {
-                        Step::Idle
-                    };
-                };
-                let elapsed = now.wrapping_sub(last);
-                if !self.reset && elapsed <= SAVE_DELAY_MS {
-                    return Step::Wait(SAVE_DELAY_MS + 1 - elapsed);
-                }
-                self.edited = None;
-                self.attempts = 0;
-                self.phase = Phase::Encode(Encoder::Start);
-                Step::Progress
-            }
-            Phase::Encode(encoder) => {
-                self.phase = match encoder.advance(&mut self.focus, &mut self.snapshot) {
-                    Ok(Some(next)) => Phase::Encode(next),
-                    Ok(None) => Phase::Check(Check::Unchanged, 0),
-                    Err(error) => Phase::Fault(Failure::Image(error)),
-                };
-                Step::Progress
-            }
+            Phase::Idle => Step::Idle,
+            Phase::Encode(_) => unreachable!(),
             Phase::Retry(start) => {
                 let elapsed = now.wrapping_sub(start);
                 if elapsed < RETRY_MS {

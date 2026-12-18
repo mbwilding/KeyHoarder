@@ -3,6 +3,8 @@ use crate::roles::{
     aliases::{self, Aliases},
     conversion,
 };
+#[cfg(not(target_os = "none"))]
+pub mod image;
 mod settings;
 mod storage;
 mod upgrade;
@@ -247,6 +249,8 @@ enum LayerEdit {
 }
 
 pub struct Focus {
+    #[cfg(not(target_os = "none"))]
+    image_state: image::State,
     discard: upgrade::Discard,
     line: Line,
     reply: Reply,
@@ -286,6 +290,8 @@ pub struct Focus {
 impl Default for Focus {
     fn default() -> Self {
         Self {
+            #[cfg(not(target_os = "none"))]
+            image_state: image::State::Volatile,
             discard: Default::default(),
             line: Line {
                 head: [0; 48],
@@ -748,6 +754,15 @@ impl Focus {
             ("combos.state", []) => out.values(self.combo_state),
             ("capsword.state", []) => out.values(self.caps_state),
             ("autoshift.state", []) => out.values(self.auto_state),
+            #[cfg(not(target_os = "none"))]
+            ("settings.crc", []) if self.image_state != image::State::Volatile => {
+                let crc = image::LAYOUT_CRC;
+                write!(out, "{crc}/{crc}").unwrap();
+            }
+            #[cfg(not(target_os = "none"))]
+            ("settings.valid?", []) if self.image_state == image::State::Saved => {
+                out.write_str("true ").unwrap()
+            }
             ("settings.valid?", []) => out.write_str("false ").unwrap(),
             ("settings.version", []) => out.number(1),
             ("settings.defaultLayer", []) => out.number(self.default_layer),

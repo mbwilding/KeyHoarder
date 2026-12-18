@@ -1,0 +1,313 @@
+//! Host model of the Defy 2.6.0 EEPROM buffer. No physical addresses or flash operations.
+use super::{Focus, LayerEdit, LightingEdits, SUPER, conversion, storage};
+
+pub const SIZE: usize = 8192;
+pub const LAYOUT_CRC: u16 = storage::layout().1;
+
+#[derive(PartialEq, Eq)]
+pub(super) enum State {
+    Volatile,
+    Saved,
+    Loaded,
+}
+
+const VERSION: u8 = 1;
+const ONLY_CUSTOM: u8 = 0x80;
+const NO_LAYER: u8 = 0x7e;
+const fn offset(slice: usize) -> usize {
+    let mut pos = storage::HEADER as usize;
+    let mut i = 0;
+    while i < slice {
+        pos += storage::SLICES[i] as usize;
+        i += 1;
+    }
+    pos
+}
+
+const SUPERKEYS: usize = offset(1);
+const FADE: usize = offset(2);
+const IDLE: usize = offset(3);
+const MOUSE: usize = offset(4);
+const BATTERY: usize = offset(5);
+const RF_POWER: usize = offset(6);
+const KEYSCAN: usize = offset(8);
+const BRIGHTNESS: usize = offset(9);
+const KEYMAP: usize = offset(10);
+const PALETTE: usize = offset(11);
+const COLOURS: usize = offset(12);
+const QUKEYS: usize = offset(13);
+const ROLES: usize = offset(14);
+const MACROS: usize = offset(15);
+const COMBOS: usize = offset(storage::SLICES.len());
+const AUTO_SHIFT: usize = COMBOS + 326;
+const CAPS_WORD: usize = AUTO_SHIFT + 4;
+const COMBO_VERSION: u8 = 2;
+const _: () = assert!(CAPS_WORD + 4 == storage::layout().0 as usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Length,
+    Version(u8),
+    Unsealed,
+    Layout(u16),
+    Layer(u8),
+    Field(&'static str),
+}
+
+fn word(data: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([data[at], data[at + 1]])
+}
+
+fn header(data: &[u8], initialise: bool) -> Result<u8, Error> {
+    if data.len() != SIZE {
+        return Err(Error::Length);
+    }
+    let flags = match data[1] {
+        VERSION => data[0],
+        0xff if initialise => {
+            if data[0] == 0xff {
+                0
+            } else {
+                data[0]
+            }
+        }
+        version => return Err(Error::Version(version)),
+    };
+    match word(data, 2) {
+        LAYOUT_CRC => {}
+        0xffff if initialise => {}
+        0xffff => return Err(Error::Unsealed),
+        crc => return Err(Error::Layout(crc)),
+    }
+    let layer = flags & !ONLY_CUSTOM;
+    let layers = if flags & ONLY_CUSTOM == 0 { 12 } else { 10 };
+    if layer >= layers && layer < NO_LAYER {
+        return Err(Error::Layer(layer));
+    }
+    Ok(flags)
+}
+
+/// Initialise an undefined header and seal only an erased CRC. Payload bytes stay untouched.
+pub fn seal(data: &mut [u8]) -> Result<(), Error> {
+    let flags = header(data, true)?;
+    data[0] = flags;
+    data[1] = VERSION;
+    data[2..4].copy_from_slice(&LAYOUT_CRC.to_le_bytes());
+    Ok(())
+}
+
+enum Encoding {
+    Byte,
+    Word,
+    Milliseconds,
+}
+
+use Encoding::*;
+
+const FIELDS: &[(&str, usize, Encoding)] = &[
+    ("led.fade", FADE, Byte),
+    ("idleleds.true_sleep", IDLE, Byte),
+    ("idleleds.true_sleep_time", IDLE + 4, Milliseconds),
+    ("idleleds.time_limit", IDLE + 8, Milliseconds),
+    ("idleleds.wireless", IDLE + 12, Milliseconds),
+    ("mouse.speed", MOUSE, Byte),
+    ("mouse.speedDelay", MOUSE + 1, Word),
+    ("mouse.accelSpeed", MOUSE + 3, Byte),
+    ("mouse.accelDelay", MOUSE + 4, Word),
+    ("mouse.wheelSpeed", MOUSE + 6, Byte),
+    ("mouse.wheelDelay", MOUSE + 7, Word),
+    ("mouse.speedLimit", MOUSE + 9, Byte),
+    ("wireless.battery.savingMode", BATTERY, Byte),
+    ("wireless.rf.power", RF_POWER, Byte),
+    ("led.brightness", BRIGHTNESS, Byte),
+    ("led.brightnessUG", BRIGHTNESS + 1, Byte),
+    ("led.brightness.wireless", BRIGHTNESS + 2, Byte),
+    ("led.brightnessUG.wireless", BRIGHTNESS + 3, Byte),
+    ("qukeys.holdTimeout", QUKEYS, Word),
+    ("qukeys.overlapThreshold", QUKEYS + 2, Byte),
+    ("qukeys.minimumHoldTime", QUKEYS + 3, Byte),
+    ("qukeys.minimumPriorInterval", QUKEYS + 4, Byte),
+    ("superkeys.waitfor", ROLES + 6, Word),
+    ("superkeys.holdstart", ROLES + 8, Word),
+    ("superkeys.repeat", ROLES + 10, Byte),
+    ("superkeys.overlap", ROLES + 11, Byte),
+    ("superkeys.timeout", ROLES + 12, Word),
+    ("combos.window", COMBOS, Word),
+    ("combos.idleTime", COMBOS + 4, Word),
+    ("autoshift.timeout", AUTO_SHIFT, Word),
+    ("autoshift.enabled", AUTO_SHIFT + 2, Byte),
+    ("capsword.timeout", CAPS_WORD, Word),
+    ("capsword.enabled", CAPS_WORD + 2, Byte),
+    ("capsword.continuation", CAPS_WORD + 3, Byte),
+];
+
+/// Overlay committed settings, preserving unrelated slices and padding.
+pub fn save(focus: &mut Focus, data: &mut [u8]) -> Result<(), Error> {
+    seal(data)?;
+    while focus.remap_step() {}
+    let settings = &focus.settings;
+    data[0] = focus.default_layer as u8 | if focus.only_custom { ONLY_CUSTOM } else { 0 };
+    data[KEYSCAN] = focus.keyscan;
+    data[BRIGHTNESS + 4] = 0;
+    for (name, at, encoding) in FIELDS {
+        let value = settings.value(name);
+        match encoding {
+            Byte => data[*at] = value as u8,
+            Word => data[*at..at + 2].copy_from_slice(&value.to_le_bytes()),
+            Milliseconds => {
+                data[*at..at + 4].copy_from_slice(&(u32::from(value) * 1000).to_le_bytes())
+            }
+        }
+    }
+    for (bytes, key) in data[KEYMAP..PALETTE]
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(&focus.custom)
+    {
+        bytes.copy_from_slice(&key.to_be_bytes());
+    }
+    for (bytes, action) in data[SUPERKEYS..FADE]
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(&settings.superkeys)
+    {
+        bytes.copy_from_slice(&action.to_le_bytes());
+    }
+    for (byte, component) in data[PALETTE..COLOURS].iter_mut().zip(&settings.palette) {
+        *byte = !component;
+    }
+    for (byte, pair) in data[COLOURS..QUKEYS]
+        .iter_mut()
+        .zip(settings.colors.as_chunks::<2>().0)
+    {
+        *byte = (pair[0] << 4) | pair[1];
+    }
+    data[MACROS..COMBOS].copy_from_slice(&settings.macros);
+    data[COMBOS + 2] = settings.combos[0] as u8;
+    data[COMBOS + 3] = COMBO_VERSION;
+    for (bytes, entry) in data[COMBOS + 6..AUTO_SHIFT]
+        .as_chunks_mut::<10>()
+        .0
+        .iter_mut()
+        .zip(settings.combos[1..].as_chunks::<9>().0)
+    {
+        for (byte, value) in bytes[..8].iter_mut().zip(entry) {
+            *byte = *value as u8;
+        }
+        bytes[8..].copy_from_slice(&entry[8].to_le_bytes());
+    }
+    focus.image_state = State::Saved;
+    Ok(())
+}
+
+/// Decode into a fresh session. No partial state is returned on validation failure.
+pub fn restore(data: &[u8]) -> Result<Focus, Error> {
+    let flags = header(data, false)?;
+    let default_layer = flags & !ONLY_CUSTOM;
+    let layer = if default_layer < NO_LAYER {
+        default_layer
+    } else {
+        0
+    };
+    let mut focus = Focus {
+        image_state: State::Loaded,
+        default_layer: default_layer.into(),
+        only_custom: flags & ONLY_CUSTOM != 0,
+        active: 1 << layer,
+        layer,
+        layer_edit: Some(LayerEdit::Move(layer)),
+        keyscan: data[KEYSCAN],
+        keyscan_pending: true,
+        keymap_dirty: true,
+        combo_dirty: true,
+        role_map_dirty: true,
+        role_dirty: true,
+        pointer_dirty: true,
+        idle_dirty: true,
+        shift_dirty: true,
+        macro_dirty: true,
+        lighting: LightingEdits {
+            palette: true,
+            colors: true,
+            brightness: true,
+            mode: true,
+        },
+        ..Focus::default()
+    };
+    let settings = &mut focus.settings;
+    if data[BRIGHTNESS + 4] != 0 {
+        return Err(Error::Field("led.brightness"));
+    }
+    let appended = !data[COMBOS..CAPS_WORD + 4].iter().all(|&b| b == 0xff);
+    for (name, at, encoding) in FIELDS {
+        if !appended && *at >= COMBOS {
+            continue;
+        }
+        let value = match encoding {
+            Byte => data[*at].into(),
+            Word => word(data, *at),
+            Milliseconds => {
+                let ms = u32::from_le_bytes(data[*at..at + 4].try_into().unwrap());
+                if !ms.is_multiple_of(1000) {
+                    return Err(Error::Field(name));
+                }
+                u16::try_from(ms / 1000).map_err(|_| Error::Field(name))?
+            }
+        };
+        if !settings.command(name, &[value], &mut focus.reply) {
+            return Err(Error::Field(name));
+        }
+    }
+    for (index, key) in focus.custom.iter_mut().enumerate() {
+        *key = word(data, KEYMAP + index * 2).swap_bytes();
+        focus.transparency.set(index, *key);
+        if conversion::is_qukey(*key) || (SUPER..=54107).contains(key) {
+            focus.role_end = index + 1;
+        }
+    }
+    for (i, action) in settings.superkeys.iter_mut().enumerate() {
+        *action = word(data, SUPERKEYS + i * 2);
+    }
+    focus.aliases.rebuild(&settings.superkeys);
+    for (component, byte) in settings.palette.iter_mut().zip(&data[PALETTE..COLOURS]) {
+        *component = !byte;
+    }
+    for (pair, byte) in settings
+        .colors
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(&data[COLOURS..QUKEYS])
+    {
+        pair.copy_from_slice(&[byte >> 4, byte & 15]);
+    }
+    settings.refresh_theme(layer);
+    settings.macros.copy_from_slice(&data[MACROS..COMBOS]);
+    if appended {
+        if data[COMBOS + 3] != COMBO_VERSION {
+            return Err(Error::Field("combos.version"));
+        }
+        let mut combos = [0u16; 289];
+        combos[0] = data[COMBOS + 2].into();
+        for (entry, bytes) in combos[1..]
+            .as_chunks_mut::<9>()
+            .0
+            .iter_mut()
+            .zip(data[COMBOS + 6..AUTO_SHIFT].as_chunks::<10>().0)
+        {
+            for (value, byte) in entry[..8].iter_mut().zip(bytes) {
+                *value = (*byte).into();
+            }
+            entry[8] = word(bytes, 8);
+        }
+        if !settings.command("combos.map", &combos, &mut focus.reply) {
+            return Err(Error::Field("combos.map"));
+        }
+    }
+    Ok(focus)
+}
+
+#[cfg(test)]
+mod tests;

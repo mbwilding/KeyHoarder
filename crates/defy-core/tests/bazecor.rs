@@ -1,4 +1,4 @@
-use defy_core::focus::Focus;
+use defy_core::focus::{Focus, image};
 use std::collections::HashSet;
 
 const STOCK_HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt");
@@ -121,12 +121,24 @@ fn restore(focus: &mut Focus, mut backup: Vec<(&str, String)>) {
         request(focus, &format!("{name} {data}"));
     }
     request(focus, "led.mode 0");
+    let mut bytes = [0xff; image::SIZE];
+    image::save(focus, &mut bytes).unwrap();
+    let mut boot = image::restore(&bytes).unwrap();
     for (name, data) in backup {
         let received = request(focus, name);
         assert!(
             fields(&received) == fields(&data),
             "readback mismatch for {name}"
         );
+        let restored = request(&mut boot, name);
+        if name == "wireless.rf.channelHop" {
+            assert_eq!(restored, "0");
+        } else {
+            assert!(
+                fields(&restored) == fields(&data),
+                "reset mismatch for {name}"
+            );
+        }
     }
 }
 

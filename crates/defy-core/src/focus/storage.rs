@@ -1,14 +1,14 @@
 use super::Reply;
 use core::fmt::Write;
 
-const HEADER: u16 = 4;
-const SLICES: [u16; 16] = [
+pub(super) const HEADER: u16 = 4;
+pub(super) const SLICES: [u16; 16] = [
     80, 1548, 1, 16, 10, 1, 1, 234, 1, 5, 1600, 64, 890, 5, 14, 2048,
 ];
 const APPENDED: u16 = 326 + 4 + 4;
 const UNSEALED: u16 = 0;
 
-const fn layout() -> (u16, u16) {
+pub(super) const fn layout() -> (u16, u16) {
     let mut used = HEADER;
     let mut crc = 0u16;
     let mut i = 0;

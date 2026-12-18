@@ -1,0 +1,233 @@
+use super::*;
+use crate::{
+    focus::END,
+    keyboard::{Keyboard, Output},
+};
+
+fn send<'a>(focus: &'a mut Focus, command: &str) -> &'a [u8] {
+    for byte in command.bytes() {
+        assert!(focus.push(byte).is_none());
+    }
+    focus.push(b'\n').unwrap()
+}
+
+#[test]
+fn sealing_an_erased_or_legacy_header_only_changes_the_header() {
+    for (initial, expected) in [(0xff, 0), (0x83, 0x83), (0x7e, 0x7e)] {
+        let mut image = [0xff; SIZE];
+        image[0] = initial;
+        image[4] = 17;
+        let before = image;
+        seal(&mut image).unwrap();
+        assert_eq!(image[..4], [expected, 1, 0xfa, 0x1c]);
+        assert_eq!(image[4..], before[4..]);
+        let sealed = image;
+        seal(&mut image).unwrap();
+        assert_eq!(image, sealed);
+    }
+}
+
+#[test]
+fn bad_headers_cannot_be_read_or_overwritten() {
+    let mut f = Focus::default();
+    let mut short = [0xff; SIZE - 1];
+    assert_eq!(save(&mut f, &mut short), Err(Error::Length));
+    assert!(matches!(restore(&short), Err(Error::Length)));
+    assert!(matches!(restore(&[0; SIZE + 1]), Err(Error::Length)));
+    for (header, error) in [
+        ([0, 0, 255, 255], Error::Version(0)),
+        ([0, 2, 255, 255], Error::Version(2)),
+        ([0, 1, 1, 2], Error::Layout(513)),
+        ([0x8a, 1, 250, 28], Error::Layer(10)),
+        ([12, 1, 250, 28], Error::Layer(12)),
+    ] {
+        let mut data = [0xa5; SIZE];
+        data[..4].copy_from_slice(&header);
+        let before = data;
+        assert_eq!(restore(&data).err(), Some(error));
+        assert_eq!(save(&mut f, &mut data), Err(error));
+        assert_eq!(data, before);
+    }
+    assert_eq!(send(&mut f, "settings.crc"), b"7418/0\r\n.\r\n");
+}
+
+#[test]
+fn exact_stock_bytes_and_readback_survive_two_cold_starts() {
+    let mut data = [0xa5; SIZE];
+    data[..4].fill(0xff);
+    let mut f = Focus::default();
+    for command in [
+        "keymap.onlyCustom 1",
+        "settings.defaultLayer 3",
+        "keymap.custom 260 65535 4",
+        "superkeys.map 260 224 1 1 1 1",
+        "macros.map 3 4 0",
+        "palette 1 2 3 4",
+        "colormap.map 10 3 0 15",
+        "mouse.speedDelay 52 18",
+        "qukeys.holdTimeout 4660",
+        "superkeys.timeout 1000",
+        "idleleds.time_limit 90",
+        "idleleds.true_sleep 1",
+        "led.brightnessUG.wireless 71",
+        "hardware.keyscanInterval 21",
+        "capsword.continuation 4",
+        "autoshift.timeout 201",
+        "combos.window 42",
+        "combos.idleTime 123",
+    ] {
+        assert_eq!(send(&mut f, command), END);
+    }
+    save(&mut f, &mut data).unwrap();
+    assert_eq!(data[..4], [0x83, 1, 250, 28]);
+    assert_eq!(data[84..88], [4, 1, 224, 0]);
+    assert_eq!(data[1901..1907], [1, 4, 255, 255, 0, 4]);
+    assert_eq!(data[3501..3505], [254, 253, 252, 251]);
+    assert_eq!(data[3565..3567], [0xa3, 0x0f]);
+    assert_eq!(data[4474..4477], [3, 4, 0]);
+    assert_eq!(data[1650..1652], [52, 18]);
+    assert_eq!(data[4455..4457], [52, 18]);
+    assert_eq!(data[4472..4474], [232, 3]);
+    assert_eq!(data[1641..1645], 90000u32.to_le_bytes());
+    assert_eq!(data[1895..1901], [21, 255, 255, 125, 71, 0]);
+    assert_eq!(data[6522..6528], [42, 0, 0, 2, 123, 0]);
+    assert_eq!(data[6848..6851], [201, 0, 1]);
+    assert_eq!(data[6855], 4);
+    for range in [
+        4..84,
+        1634..1637,
+        1661..1895,
+        4460..4466,
+        6851..6852,
+        6856..8192,
+    ] {
+        assert!(data[range].iter().all(|&byte| byte == 0xa5));
+    }
+    let original = data;
+    for _ in 0..2 {
+        let mut boot = restore(&data).unwrap();
+        for command in [
+            "keymap.custom",
+            "superkeys.map",
+            "macros.map",
+            "palette",
+            "colormap.map",
+            "combos.map",
+            "settings.crc",
+            "settings.defaultLayer",
+            "keymap.onlyCustom",
+            "hardware.keyscanInterval",
+        ] {
+            assert_eq!(send(&mut boot, command), send(&mut f, command), "{command}");
+        }
+        for (name, _, _) in FIELDS {
+            assert_eq!(send(&mut boot, name), send(&mut f, name), "{name}");
+        }
+        let mut keyboard = Keyboard::default();
+        boot.apply_keyboard(&mut keyboard);
+        assert_eq!(keyboard.top_layer(), 3);
+        save(&mut boot, &mut data).unwrap();
+        assert_eq!(data, original);
+    }
+}
+
+#[test]
+fn restore_rebuilds_aliases_and_replays_the_active_keymap() {
+    let mut image = [0xff; SIZE];
+    let mut f = Focus::default();
+    send(&mut f, "keymap.onlyCustom 1");
+    send(&mut f, "keymap.custom 4 53980");
+    send(&mut f, "superkeys.map 4 224 1 1 1 1");
+    save(&mut f, &mut image).unwrap();
+    assert_eq!(image[1901..1905], [0, 4, 0xc0, 0x15]);
+    let mut boot = restore(&image).unwrap();
+    assert!(send(&mut boot, "keymap.custom").starts_with(b"4 53980 "));
+    let mut keyboard = Keyboard::default();
+    boot.apply_keyboard(&mut keyboard);
+    let mut reports = 0;
+    for pressed in [true, false] {
+        keyboard.scan_rows(
+            [u16::from(pressed), 0, 0, 0, 0],
+            || {},
+            |out| {
+                if let Output::Keyboard(keys) = out {
+                    assert_eq!(keys[2], if pressed { 16 } else { 0 });
+                    reports += 1;
+                }
+            },
+        );
+    }
+    assert_eq!(reports, 2);
+    send(&mut boot, "superkeys.map 5 225 1 1 1 1");
+    save(&mut boot, &mut image).unwrap();
+    assert_eq!(image[1903..1905], [0xc1, 0x16]);
+}
+
+#[test]
+fn invalid_payload_fails_without_repairing_the_source() {
+    let mut data = [0xff; SIZE];
+    save(&mut Focus::default(), &mut data).unwrap();
+    for (index, value, name) in [
+        (1633, 2, "idleleds.true_sleep"),
+        (1641, 1, "idleleds.time_limit"),
+        (4457, 101, "qukeys.overlapThreshold"),
+        (6525, 9, "combos.version"),
+        (6524, 33, "combos.map"),
+        (6528, 80, "combos.map"),
+        (6855, 8, "capsword.continuation"),
+    ] {
+        let mut bad = data;
+        bad[index] = value;
+        assert_eq!(restore(&bad).err(), Some(Error::Field(name)));
+        assert_eq!(bad[index], value);
+    }
+    data[2..4].fill(0xff);
+    assert_eq!(restore(&data).err(), Some(Error::Unsealed));
+    seal(&mut data).unwrap();
+    data[COMBOS..].fill(0xff);
+    let mut boot = restore(&data).unwrap();
+    assert_eq!(send(&mut boot, "combos.window"), b"10 \r\n.\r\n");
+}
+
+#[test]
+fn incomplete_focus_commands_and_transient_actions_do_not_survive_reset() {
+    let mut f = Focus::default();
+    let mut data = [0xff; SIZE];
+    send(&mut f, "led.brightness 42");
+    send(&mut f, "layer.moveTo 3");
+    send(&mut f, "macros.trigger 1");
+    for byte in b"led.brightness 90" {
+        f.push(*byte);
+    }
+    save(&mut f, &mut data).unwrap();
+    let mut boot = restore(&data).unwrap();
+    assert!(boot.trigger.is_none());
+    assert_eq!(boot.active, 1);
+    assert_eq!(send(&mut boot, "led.brightness"), b"42 \r\n.\r\n");
+    assert_eq!(send(&mut boot, "settings.crc"), b"7418/7418\r\n.\r\n");
+    assert_eq!(send(&mut boot, "eeprom.contents"), END);
+}
+
+#[test]
+fn layout_crc_does_not_authenticate_payload_or_set_boot_validity() {
+    let mut image = [0xff; SIZE];
+    let mut f = Focus::default();
+    f.settings.combos[..10].copy_from_slice(&[1, 4, 5, 255, 255, 255, 255, 0, 1, 0x1234]);
+    send(&mut f, "hardware.keyscanInterval 21");
+    save(&mut f, &mut image).unwrap();
+    assert_eq!(send(&mut f, "settings.valid?"), b"true \r\n.\r\n");
+    assert_eq!(
+        image[6528..6538],
+        [4, 5, 255, 255, 255, 255, 0, 1, 0x34, 0x12]
+    );
+    image[0] = NO_LAYER;
+    image[BRIGHTNESS] = 23;
+    let mut boot = restore(&image).unwrap();
+    assert_eq!(send(&mut boot, "settings.valid?"), b"false \r\n.\r\n");
+    assert_eq!(send(&mut boot, "settings.defaultLayer"), b"126 \r\n.\r\n");
+    assert_eq!(boot.active, 1);
+    assert_eq!(boot.take_keyscan_interval(), Some(21));
+    assert_eq!(boot.take_keyscan_interval(), None);
+    assert_eq!(send(&mut boot, "led.brightness"), b"23 \r\n.\r\n");
+    assert_eq!(boot.settings.combos, f.settings.combos);
+}

@@ -360,7 +360,7 @@ The checker announces both assumptions. Length alone cannot distinguish a legacy
 
 The checker also spaces commands two seconds apart, lets each accepted edit save after 1,001 ms and simulates a cold restart at every command boundary. Whenever the journal publishes a changed snapshot, it also restarts with recovery still pending. Each restart discards the parser, resends the whole export, checks readback and compares all 8,192 saved bytes with the uninterrupted restore. The spaced restore itself must also match. This does not assume that a partially applied export is atomic.
 
-The private export passed 61 cases from factory settings and 35 when repeated over the same profile. The second run published no changed snapshots. Both use disposable RAM and assume the journal survives interruption.
+The private export originally passed 61 cases from factory settings and 35 when repeated over the same profile. See [coupled overlap](#byte-setters-and-coupled-overlap) for the revised counts. The second run published no changed snapshots. Both use disposable RAM and assume the journal survives interruption.
 
 ## Interrupted USB restores
 
@@ -462,3 +462,11 @@ The [QEMU guest](../tools/connection/timings.rs) invokes the released handler at
 * Hold start 65,535 causes a second commit at 0x4665C. It immediately resets wait, timeout, repeat, hold start and overlap to 500, 144, 20, 236 and 80. The delayed time word becomes zero. The storage metadata stays intact. Rust combines the requests at the same logical time.
 
 [USB tests](../firmware/neuron-wireless/tests/usb/persistence.rs) exercise both sessions, reset the group, change the wait again and verify the saved bytes and cold readback. An all ones overlap byte is valid. The explicit legacy importer rejects an entirely erased four byte word spanning hold start, repeat and overlap when the extensions are absent. This keeps the previously rejected cuts at 4,460, 4,464 and 4,468 bytes out of the legacy path.
+
+## Byte setters and coupled overlap
+
+The [QEMU LED replay](../tools/connection/brightness.rs) invokes the stock Focus handler at 0x49314 with 65,536 parsed integers per command. All 327,680 calls kept the low byte in RAM and EEPROM. Each brightness edit sent one frame. All four payload bytes matched the Rust selection for the simulated connector, Bluetooth and lighting state. Fade sent no brightness frame and passed a boolean to the effect. Each setter requested a commit even if the stored value was unchanged.
+
+The [timing guest](../tools/connection/timings.rs) checked 458,752 mouse and Qukey byte writes. Each kept the low byte. At 0x4AE1A a minimum hold write calls 0x467F4, which copies the byte into Superkey overlap and saves the Superkey configuration. Two commits were seen on each such write. The Rust journal combines both changes in one snapshot. The Qukey overlap threshold accepts any byte while running. Plugin startup resets values above 100 to 80.
+
+The [CDC tests](../firmware/neuron-wireless/tests/usb/persistence.rs) check both command orders, saved bytes and independent restore. Bazecor `9ec3931` in `Preferences.tsx:462..472` writes the minimum hold before Superkey overlap. An export with the opposite order can silently change Superkey overlap. The [replay checker](../tools/neuron-inspect/src/recovery/replay/tests.rs) rejects a final mismatch, including an omitted field which should have been retained. The synthetic profile now publishes two extra intermediate snapshots when each command has time to save. The private export passed with 60 interruptions from factory settings and 35 when repeated.

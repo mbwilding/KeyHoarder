@@ -174,3 +174,77 @@ fn superkey_guard_and_live_group_reset_match_after_cdc_save() {
         }
     }
 }
+
+#[test]
+fn qukey_minimum_hold_mirrors_only_on_a_live_write_and_the_last_overlap_survives() {
+    for minimum_last in [false, true] {
+        let (mut writer, pages) = start();
+        let overlap = if minimum_last { 244 } else { 27 };
+        session_with(Some(&mut writer.focus), |io, _, poll| {
+            request(io, poll, "superkeys.overlap 27\n");
+            request(io, poll, "qukeys.minimumHoldTime 500\n");
+            assert_eq!(request(io, poll, "superkeys.overlap\n"), b"244 ");
+            if !minimum_last {
+                request(io, poll, "superkeys.overlap 27\n");
+            }
+            request(io, poll, "qukeys.minimumHoldTime 1 2\n");
+            assert_eq!(request(io, poll, "qukeys.minimumHoldTime\n"), b"244 ");
+            assert_eq!(
+                request(io, poll, "superkeys.overlap\n"),
+                format!("{overlap} ").as_bytes()
+            );
+        });
+        let saved = flush(writer, pages);
+        assert_eq!(saved[4458], 244);
+        assert_eq!(saved[4471], overlap);
+        let mut cold = image::restore(&saved).unwrap();
+        session_with(Some(&mut cold), |io, _, poll| {
+            assert_eq!(request(io, poll, "qukeys.minimumHoldTime\n"), b"244 ");
+            assert_eq!(
+                request(io, poll, "superkeys.overlap\n"),
+                format!("{overlap} ").as_bytes()
+            );
+        });
+    }
+}
+
+#[test]
+fn byte_setters_persist_the_low_byte_and_plugin_startup_checks_qukey_overlap() {
+    let (mut writer, pages) = start();
+    let fields = [
+        ("led.fade", 1632),
+        ("mouse.speed", 1649),
+        ("mouse.accelSpeed", 1652),
+        ("mouse.wheelSpeed", 1655),
+        ("mouse.speedLimit", 1658),
+        ("led.brightness", 1896),
+        ("led.brightnessUG", 1897),
+        ("led.brightness.wireless", 1898),
+        ("led.brightnessUG.wireless", 1899),
+        ("qukeys.overlapThreshold", 4457),
+        ("qukeys.minimumPriorInterval", 4459),
+    ];
+    session_with(Some(&mut writer.focus), |io, _, poll| {
+        for (name, _) in fields {
+            request(io, poll, &format!("{name} 65534\n"));
+            assert_eq!(request(io, poll, &format!("{name}\n")), b"254 ");
+        }
+    });
+    let saved = flush(writer, pages);
+    for (name, offset) in fields {
+        assert_eq!(saved[offset], 254, "{name}");
+    }
+    let mut journal = image::journal::Journal::new(saved).unwrap();
+    let mut runtime = image::journal::Runtime::default();
+    let (focus, _) = runtime.open_with_plugin_defaults(&mut journal).unwrap();
+    session_with(Some(focus), |io, _, poll| {
+        for (name, _) in fields {
+            let expected: &[u8] = if name == "qukeys.overlapThreshold" {
+                b"80 "
+            } else {
+                b"254 "
+            };
+            assert_eq!(request(io, poll, &format!("{name}\n")), expected);
+        }
+    });
+}

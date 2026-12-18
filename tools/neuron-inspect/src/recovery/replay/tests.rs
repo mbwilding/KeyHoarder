@@ -96,14 +96,15 @@ fn retries_cover_publication_and_retirement_only_for_changed_images() {
     let entries = entries(&data).unwrap();
     let bytes = serde_json::to_vec(&data).unwrap();
     let initial = journal.clone();
+    let mirrored_then_restored = 2;
     apply(&mut journal, &bytes).unwrap();
     assert_eq!(
         interrupted_restores(initial.clone(), &entries, journal.selected()).unwrap(),
-        entries.len() + 1
+        entries.len() + mirrored_then_restored + 1
     );
     assert_eq!(
         interrupted_restores(journal.clone(), &entries, journal.selected()).unwrap(),
-        entries.len()
+        entries.len() + mirrored_then_restored
     );
     assert!(retry(&journal, &entries, initial.selected()).is_err());
 }
@@ -262,4 +263,23 @@ fn timing_replay_checks_combined_words_and_identifies_stock_truncation() {
         }
         previous = Some(*journal.selected());
     }
+}
+
+#[test]
+fn detects_superkey_overlap_overwritten_by_a_later_minimum_hold_or_missing_from_backup() {
+    let mut profile = export();
+    replace(&mut profile, "qukeys.minimumHoldTime", "57");
+    replace(&mut profile, "superkeys.overlap", "42");
+    replay(&profile).unwrap();
+    let backup = profile["backup"].as_array_mut().unwrap();
+    let index = backup
+        .iter()
+        .position(|item| item["command"] == "superkeys.overlap")
+        .unwrap();
+    let item = backup.remove(index);
+    backup.insert(0, item);
+    let mismatch = "live readback mismatch for superkeys.overlap";
+    assert_eq!(replay(&profile).unwrap_err().to_string(), mismatch);
+    profile["backup"].as_array_mut().unwrap().remove(0);
+    assert_eq!(replay(&profile).unwrap_err().to_string(), mismatch);
 }

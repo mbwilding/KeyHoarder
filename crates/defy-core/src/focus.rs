@@ -981,13 +981,14 @@ impl Focus {
                     if name == "superkeys.map" {
                         self.role_map_dirty = true;
                         self.remap_remaining = Some(Remap::Keys(self.role_end));
-                    } else {
-                        if name.starts_with("superkeys.") {
-                            self.settings.check_superkeys();
-                            self.role_dirty = true;
-                        } else {
-                            self.role_dirty |= name.starts_with("qukeys.");
+                    } else if name.starts_with("superkeys.") {
+                        self.settings.check_superkeys();
+                        self.role_dirty = true;
+                    } else if name.starts_with("qukeys.") {
+                        if name == "qukeys.minimumHoldTime" {
+                            self.settings.mirror_minimum_hold();
                         }
+                        self.role_dirty = true;
                     }
                     self.pointer_dirty |= name.starts_with("mouse.");
                     self.combo_dirty |= name.starts_with("combos.");

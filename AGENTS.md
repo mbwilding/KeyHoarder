@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Byte setters](docs/focus-storage.md#byte-setters-and-coupled-overlap) passed 327,680 LED writes and 458,752 mouse and Qukey writes in QEMU, 647 standard and 372 tracking tests, 13 legacy tests, private checks, Clippy and both builds. Next exercise journal interruptions between the coupled writes. Stay offline.
+
 [Superkey timing setters](docs/focus-storage.md#superkey-timing-setters) matched 393,216 stock writes twice. Passed 644 standard tests, 370 tracking tests, 13 legacy client tests, private checks, Clippy and both builds. Next verify the LED scalar setters and byte conversion. Stay offline.
 
 [ARM timing edits](docs/focus-storage.md#interrupted-arm-timing-edits) passed all 170 cuts with 12,816 sampled bytes spare. Side defaults and macro replay passed too. Continue with Superkey configuration. Stay offline.

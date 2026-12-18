@@ -52,3 +52,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## Brightness packet framing
 
 Check how the stock halves handle an unexpected continuation flag on the final brightness packet. The [released handler](docs/lighting-stock.md#brightness-continuation-bit) can inherit it from stack data. Keep synthetic packets deterministic.
+
+## Independent hold and overlap preferences
+
+- [ ] Evaluate removing the [stock link between minimum hold and Superkey overlap](docs/focus-storage.md#byte-setters-and-coupled-overlap) after compatibility work. First check older clients and partial restores that may depend on setting both together.

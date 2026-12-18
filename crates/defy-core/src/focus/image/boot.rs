@@ -75,6 +75,9 @@ impl journal::Runtime {
                 settings.reset_scalar(name);
             }
         }
+        if selected[QUKEYS + 2] > 100 {
+            settings.reset_scalar("qukeys.overlapThreshold");
+        }
         for (i, (name, at, limit)) in TIMINGS.into_iter().enumerate() {
             if word(selected, at) > limit {
                 settings.reset_scalar(name);

@@ -750,3 +750,7 @@ The device feature enables a 1,655 byte window in [Focus](../crates/defy-core/sr
 ## Superkey timing guards
 
 Both builds retain the [compact Focus RAM margins](#compact-focus-replies). The default application ends at `0x44B88` with SHA256 `7072f927fda0f8bd56d7e755edf46258377f3e06a8b4fba21852623ae9971e83`. Optional N2 ends at `0x45508` with SHA256 `ca302f2ec6bf21507567c1bb71994717832d9af97c4f571e0ee38f64d4b2a30f`.
+
+## Byte setters
+
+Static RAM and the default application end match the [Superkey build](#superkey-timing-guards). Default SHA256 is `61382dc1eefdf574d69db9b746ec3f50ff85e40c5d8dc07db5b3c378d8bcbe37`. Optional N2 ends at `0x45510` with SHA256 `13098bf70efc582cba0b44be0af3cdf50db9fdbf693535610477be4245731055`.

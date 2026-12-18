@@ -173,16 +173,17 @@ fn setters() {
             }
         }
     }
+    byte_setters(mouse, qukeys);
     superkeys();
     redirect(0x3d6d4, super::radio::number as *const ());
     unsafe { core::arch::asm!("dsb", "isb") };
     print(b"timings matched 786432 Focus writes\n\0")
 }
 
+const BASE: usize = 4460;
+const CONFIG: usize = 0x200109bc;
+const ACTIVE: usize = 0x200113a8;
 fn superkeys() {
-    const BASE: usize = 4460;
-    const CONFIG: usize = 0x200109bc;
-    const ACTIVE: usize = 0x200113a8;
     let focus: extern "C" fn(usize, *const u8) -> u32 =
         unsafe { core::mem::transmute(0x46a99usize) };
     redirect(0x464d8, eol as *const ());
@@ -244,4 +245,71 @@ fn superkeys() {
         }
     }
     print(b"timings matched 393216 Superkey writes\n\0");
+}
+
+fn byte_setters(
+    mouse: extern "C" fn(usize, *const u8) -> u32,
+    qukeys: extern "C" fn(usize, *const u8) -> u32,
+) {
+    word(0x200109cc, BASE as u32);
+    let stored = core::array::from_fn(|i| IMAGE + BASE + i);
+    let roles = core::array::from_fn(|i| CONFIG + i);
+    for (call, name, offset, cache) in [
+        (mouse, c"mouse.speed", MOUSE, MOUSE_CACHE[0]),
+        (mouse, c"mouse.accelSpeed", MOUSE + 3, MOUSE_CACHE[3]),
+        (mouse, c"mouse.wheelSpeed", MOUSE + 6, MOUSE_CACHE[6]),
+        (mouse, c"mouse.speedLimit", MOUSE + 9, MOUSE_CACHE[9]),
+        (
+            qukeys,
+            c"qukeys.overlapThreshold",
+            QUKEYS + 2,
+            QUKEY_CACHE[2],
+        ),
+        (
+            qukeys,
+            c"qukeys.minimumHoldTime",
+            QUKEYS + 3,
+            QUKEY_CACHE[3],
+        ),
+        (
+            qukeys,
+            c"qukeys.minimumPriorInterval",
+            QUKEYS + 4,
+            QUKEY_CACHE[4],
+        ),
+    ] {
+        for value in 0..=u16::MAX {
+            let raw = value as u8;
+            let changed = value & 256 != 0;
+            word(ARGUMENTS, value.into());
+            put(COUNT, 1);
+            put(NEXT, 0);
+            put(COMMIT, 0);
+            put(EEPROM + 9, 0);
+            let overlap = if value & 512 == 0 { raw } else { !raw };
+            let coupled = offset == QUKEYS + 3;
+            let mut expected = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, overlap, 13, 14];
+            set(stored, expected);
+            set(roles, expected);
+            put(ACTIVE + 4, overlap);
+            if coupled {
+                expected[11] = raw;
+            }
+            put(cache, !raw);
+            put(IMAGE + offset, if changed { !raw } else { raw });
+            call(INSTANCE, name.as_ptr().cast());
+            check(roles, expected, b"minimum hold cache\0");
+            check(stored, expected, b"minimum hold snapshot\0");
+            if get(ACTIVE + 4) != expected[11]
+                || get(IMAGE + offset) != raw
+                || get(cache) != raw
+                || get(NEXT) != 1
+                || get(COMMIT) != 1 + u8::from(coupled)
+                || get(EEPROM + 9) != u8::from(changed || (coupled && raw != overlap))
+            {
+                fail(name.to_bytes_with_nul());
+            }
+        }
+    }
+    print(b"timings matched 458752 mouse and Qukey byte edits\n\0");
 }

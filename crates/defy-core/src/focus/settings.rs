@@ -9,6 +9,7 @@ struct Scalar {
     initial: u16,
     min: u16,
     max: u16,
+    byte: bool,
 }
 
 const fn scalar(name: &'static str, initial: u16, min: u16, max: u16) -> Scalar {
@@ -17,6 +18,14 @@ const fn scalar(name: &'static str, initial: u16, min: u16, max: u16) -> Scalar 
         initial,
         min,
         max,
+        byte: false,
+    }
+}
+
+const fn byte(name: &'static str, initial: u8) -> Scalar {
+    Scalar {
+        byte: true,
+        ..scalar(name, initial as u16, 0, u8::MAX as u16)
     }
 }
 
@@ -29,32 +38,32 @@ const FIELDS: &[Scalar] = &[
     scalar("autoshift.enabled", 1, 0, 1),
     scalar("autoshift.timeout", 175, 50, 2000),
     scalar("qukeys.holdTimeout", 250, 0, 65535),
-    scalar("qukeys.overlapThreshold", 80, 0, 100),
-    scalar("qukeys.minimumHoldTime", 50, 0, 255),
-    scalar("qukeys.minimumPriorInterval", 75, 0, 255),
+    byte("qukeys.overlapThreshold", 80),
+    byte("qukeys.minimumHoldTime", 50),
+    byte("qukeys.minimumPriorInterval", 75),
     scalar("superkeys.waitfor", 500, 0, 65535),
     scalar("superkeys.timeout", 144, 0, 65535),
-    scalar("superkeys.repeat", 20, 0, 255),
+    byte("superkeys.repeat", 20),
     scalar("superkeys.holdstart", 236, 0, 65535),
-    scalar("superkeys.overlap", 80, 0, 255),
-    scalar("led.brightness", 255, 0, 255),
-    scalar("led.brightnessUG", 255, 0, 255),
-    scalar("led.brightness.wireless", 125, 0, 255),
-    scalar("led.brightnessUG.wireless", 125, 0, 255),
-    scalar("led.fade", 0, 0, 255),
+    byte("superkeys.overlap", 80),
+    byte("led.brightness", 255),
+    byte("led.brightnessUG", 255),
+    byte("led.brightness.wireless", 125),
+    byte("led.brightnessUG.wireless", 125),
+    byte("led.fade", 0),
     scalar("idleleds.true_sleep", 0, 0, 1),
     scalar("idleleds.true_sleep_time", SLEEP_SECONDS, 0, 65535),
     scalar("idleleds.time_limit", WIRED_SECONDS, 0, 65535),
     scalar("idleleds.wireless", WIRELESS_SECONDS, 0, 65535),
-    scalar("mouse.speed", 1, 0, 255),
+    byte("mouse.speed", 1),
     scalar("mouse.speedDelay", 1, 0, 65535),
-    scalar("mouse.accelSpeed", 1, 0, 255),
+    byte("mouse.accelSpeed", 1),
     scalar("mouse.accelDelay", 64, 0, 65535),
-    scalar("mouse.wheelSpeed", 1, 0, 255),
+    byte("mouse.wheelSpeed", 1),
     scalar("mouse.wheelDelay", 50, 0, 65535),
-    scalar("mouse.speedLimit", 127, 0, 255),
-    scalar("wireless.battery.savingMode", 0, 0, 255),
-    scalar("wireless.rf.power", 0, 0, 255),
+    byte("mouse.speedLimit", 127),
+    byte("wireless.battery.savingMode", 0),
+    byte("wireless.rf.power", 0),
     scalar("wireless.rf.channelHop", 0, 0, u16::MAX),
 ];
 
@@ -96,6 +105,13 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub(super) fn mirror_minimum_hold(&mut self) {
+        const HOLD: usize = Settings::scalar_index("qukeys.minimumHoldTime");
+        const OVERLAP: usize = Settings::scalar_index("superkeys.overlap");
+        self.values[OVERLAP] = self.values[HOLD];
+        self.check_superkeys();
+    }
+
     pub(super) fn check_superkeys(&mut self) {
         const HOLD: usize = Settings::scalar_index("superkeys.holdstart");
         if self.values[HOLD] != u16::MAX {
@@ -221,9 +237,7 @@ impl Settings {
                 match args {
                     [] => out.number(self.values[i]),
                     [_] if name == "superkeys.waitfor" && self.values[i] >= 2000 => return false,
-                    &[v] if matches!(name, "superkeys.repeat" | "superkeys.overlap") => {
-                        self.values[i] = v & 0xff
-                    }
+                    &[v] if f.byte => self.values[i] = u16::from(v as u8),
                     &[v] if (f.min..=f.max).contains(&v) => self.values[i] = v,
                     &[lo, hi]
                         if matches!(

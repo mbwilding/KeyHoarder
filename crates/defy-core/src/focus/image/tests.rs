@@ -170,7 +170,6 @@ fn invalid_payload_fails_without_repairing_the_source() {
     for (index, value, name) in [
         (1633, 2, "idleleds.true_sleep"),
         (1641, 1, "idleleds.time_limit"),
-        (4457, 101, "qukeys.overlapThreshold"),
         (6525, 9, "combos.version"),
         (6524, 33, "combos.map"),
         (6528, 80, "combos.map"),
@@ -304,7 +303,7 @@ mod deferred {
             "keymap.custom",
             "keymap.custom 4 bad",
             "palette 1 2",
-            "led.brightness 256",
+            "led.brightness 65536",
             "led.mode 1",
             "layer.moveTo 1",
             "wireless.rf.channelHop 1",

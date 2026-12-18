@@ -249,13 +249,12 @@ mod integration {
     fn out_of_bounds_ack() {
         let mut f = start(64);
         let mut data = f.settings_get().unwrap();
-        let original = data.clone();
-        data.led_fade = Some(256);
+        data.led_fade = Some(257);
         data.superkeys_repeat = 256;
         data.mouse_delay = 57;
         f.settings_set(&data).unwrap();
         let got = f.settings_get().unwrap();
-        assert_eq!(got.led_fade, original.led_fade);
+        assert_eq!(got.led_fade, Some(1));
         assert_eq!(got.superkeys_repeat, 0);
         assert_eq!(got.mouse_delay, 57);
     }

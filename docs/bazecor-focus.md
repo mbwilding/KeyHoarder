@@ -237,7 +237,7 @@ cargo test --locked --manifest-path tools/legacy-focus/Cargo.toml
 
 On 18 December 2026 the six original helper tests and seven loopback tests passed. Client reads split at 1, 64 and 1024 bytes all decoded the same settings. The client makes 37 reads for 36 names because it tries two palette formats. It reads 16 RGBW colours. The nondefault restore writes 35 settings. Its later palette and map writes refresh the effect and clear the earlier legacy theme in cycle mode. The test checks this exception and all remaining settings. A separate seven byte loopback test checks prefix writes and shared LED indices.
 
-The client can report success when `keymap.default` stays read only or when large byte settings lose precision. For example, stock and Rust both store `superkeys.repeat 256` as zero. Later settings can still change. Verify each value after a restore. The private export also passed an independent round trip across an emulated USB reset. With the same local environment variable set, run the following.
+The client can report success when `keymap.default` stays read only or when large byte settings lose precision. For example, stock and Rust both store `superkeys.repeat 256` as zero and `led.fade 257` as one. Later settings can still change. Verify each value after a restore. The private export also passed an independent round trip across an emulated USB reset. With the same local environment variable set, run the following.
 
 ```sh
 cargo test --locked -p neuron-wireless --test usb private_backup_over_emulated_cdc -- --ignored

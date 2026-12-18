@@ -109,6 +109,36 @@ fn compare_map(seed: usize) {
     for len in [774, 420, 60, 7, 1] {
         replace(&mut rust, &mut pages, len);
     }
+    feed(&mut rust, b"keymap.custom");
+    for i in 0..70 {
+        arg(&mut rust, i, 0xc095 + i as u16);
+    }
+    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    image::save(&mut rust, &mut pages).unwrap();
+    word(LENGTH, 70);
+    word(INDEX, 0);
+    focus(0, c"keymap.custom".as_ptr().cast());
+    assert_eq!(get(COMMIT), 1);
+    feed(&mut rust, b"keymap.custom");
+    expect(&mut rust, KEYS);
+    focus(0, c"keymap.custom".as_ptr().cast());
+    assert_eq!(read(OUTPUT), KEYS);
+    for i in 0..70 {
+        let numeric = 0xc095 + i as u32;
+        assert_eq!(field::<2>(IMAGE + KEYMAP, i), numeric);
+        assert_eq!(
+            field::<2>(EXPECTED, i),
+            if i < 10 {
+                numeric
+            } else {
+                u32::from(FIRST) + i as u32
+            }
+        );
+    }
+    cold(&pages);
+    for i in 0..70 {
+        assert_eq!(field::<2>(EXPECTED, i), 0xc095 + i as u32);
+    }
 }
 
 fn replace(rust: &mut Focus, pages: &mut [u8; image::SIZE], len: usize) {
@@ -151,6 +181,29 @@ fn replace(rust: &mut Focus, pages: &mut [u8; image::SIZE], len: usize) {
     keys(0, c"keymap.custom".as_ptr().cast());
     assert_eq!(read(OUTPUT), KEYS);
     assert_eq!(get(COMMIT), 2);
+    cold(pages);
+}
+
+fn cold(pages: &[u8; image::SIZE]) {
+    let load: extern "C" fn(usize) = unsafe { core::mem::transmute(0x470c9usize) };
+    let keys: extern "C" fn(usize, *const u8) -> u32 =
+        unsafe { core::mem::transmute(0x48025usize) };
+    let mut saved = [0u8; 2392];
+    for (i, b) in saved.iter_mut().enumerate() {
+        *b = get(MANAGER + i);
+        put(MANAGER + i, 0);
+    }
+    put(COMMIT, 0);
+    load(MANAGER);
+    let mut boot = image::restore(pages).unwrap();
+    feed(&mut boot, b"keymap.custom");
+    expect(&mut boot, KEYS);
+    keys(0, c"keymap.custom".as_ptr().cast());
+    assert_eq!(read(OUTPUT), KEYS);
+    assert_eq!(get(COMMIT), 0);
+    for (i, b) in saved.into_iter().enumerate() {
+        put(MANAGER + i, b);
+    }
 }
 
 pub(super) fn exercise() {
@@ -164,6 +217,7 @@ pub(super) fn exercise() {
     for seed in 0..32 {
         compare_map(seed);
     }
+    print(b"keymaps matched 192 cold role rebuilds\n\0");
     print(b"keymaps matched 160 live role replacements\n\0");
     print(b"keymaps matched 32 role tables\n\0");
 }

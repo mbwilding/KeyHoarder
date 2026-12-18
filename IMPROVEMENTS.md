@@ -25,7 +25,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 
 ## Superkey edits
 
-- [ ] After parity, evaluate clearing stale [numeric Qukey aliases](docs/bazecor-focus.md#numeric-qukey-collisions) when the list shrinks. Check existing backups and both editor save orders before changing readback or modifier flags.
+- [ ] After parity, evaluate clearing stale [numeric Qukey aliases](docs/bazecor-focus.md#numeric-qukey-collisions) when the list shrinks. Check existing backups and both editor save orders before changing readback or modifier flags. See the [cold comparison](docs/focus-storage.md#cold-role-readback).
 
 ## BLE peer reconciliation
 

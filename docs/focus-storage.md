@@ -701,3 +701,7 @@ All 32 combinations of tap rotation and hold family matched across 25,600 positi
 At `0x3E7FE` stock passes ten layers to `0x46F68`. The guest sets that separate manager limit at `0x200113B6`. Reserving the keymap alone left the limit zero and skipped both conversion passes. The guest also sets the Superkey storage base to 84.
 
 Each of the 32 maps then receives 774, 420, 60, seven and one field through `0x47554` and Rust Focus, without clearing aliases between commands. Replacements introduce duplicate bindings, an erased row, extra actions and edits inside a row. All 160 matched both stored regions and all 774 Superkey and 800 keymap readback fields. Stock requests two commits per setter, one before and one after rewriting the keymap. The guest counts requests only. It does not model a durable intermediate image.
+
+## Cold role readback
+
+After each live replacement the ARM guest saves and clears the 2,392 byte stock manager, reloads the simulated EEPROM through `0x470C8`, compares all 800 keymap fields with a fresh Rust restore and resumes the live sequence. The final probe per sequence writes 70 numeric Qukeys starting at `0xC095`. All 70 stay numeric in storage. The live query returns ten numeric values and 60 stale Superkey IDs from the previous alias list. After a cold rebuild all 70 return numeric values on both implementations. The 192 cold queries requested no stock commits. This isolates manager startup from a whole device restart.

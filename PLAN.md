@@ -198,6 +198,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Check [custom keymap prefix uploads](docs/focus-storage.md#custom-keymap-prefix-uploads) across all 800 positions and cold readbacks.
 * [x] Compare [keymap role conversion](docs/focus-storage.md#keymap-role-conversion) on ARM for 32 Superkey tables across 25,600 positions.
 * [x] Compare [live role replacements](docs/focus-storage.md#live-role-replacements) through both Focus handlers on ARM.
+* [x] Compare [cold role readback](docs/focus-storage.md#cold-role-readback) with stale numeric aliases across 192 ARM rebuilds.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

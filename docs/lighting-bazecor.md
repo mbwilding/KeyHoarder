@@ -4,7 +4,7 @@ This is an offline source trace of [Bazecor v1.13.0](https://github.com/Dygmalab
 
 ## Effect keys
 
-`api/keymap/db/ledeffects.tsx:21..48` assigns Next to 17152, Previous to 17153 and Toggle to 17154. `lens/renderer/keycodes.ts:163..164` also labels both directions. The [effect selection tests](lighting-stock.md#effect-selection) load the first two codes through a custom map. Toggle remains open. The backup restore path uses numeric mode 0 independently.
+`api/keymap/db/ledeffects.tsx:21..48` assigns Next to 17152, Previous to 17153 and Toggle to 17154. `lens/renderer/keycodes.ts:163..164` also labels both directions. The [effect selection tests](lighting-stock.md#effect-selection) load the first two codes through a custom map. The [LED toggle tests](lighting-stock.md#led-toggle) exercise 17154 through the same path. The backup restore path uses numeric mode 0 independently.
 
 ## Lighting over USB serial
 

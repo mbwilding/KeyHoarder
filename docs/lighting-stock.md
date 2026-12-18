@@ -133,9 +133,17 @@ In Kaleidoscope `9b1fc45`, `plugin/LEDControlDefy.cpp:40..100,435..457` checks t
 | 1 to 6 | Add one | Subtract one |
 | 7 to 10 | 0 | Subtract one |
 
-`plugin/LEDControlDefy.h:23..27` and `key_defs.h:157,164,175` define the physical actions. The enabled path in `LEDControlDefy.cpp:205..249` keeps the last effect press until the modifier state is known. The [Rust keyboard](../crates/defy-core/src/keyboard.rs) resolves next (`0x4300`) and previous (`0x4301`) once per processed scan. Either Shift reverses the direction. Holding the action does not repeat it. Focus ignores Shift. The LED toggle (`0x4302`) and pending presses while disabled remain open.
+`plugin/LEDControlDefy.h:23..27` and `key_defs.h:157,164,175` define the physical actions. The enabled path in `LEDControlDefy.cpp:205..249` keeps the last effect press until the modifier state is known. The [Rust keyboard](../crates/defy-core/src/keyboard.rs) resolves next (`0x4300`) and previous (`0x4301`) once per processed scan. Either Shift reverses the direction. Holding the action does not repeat it. Focus ignores Shift. See [LED toggle](#led-toggle) for deferred presses.
 
 The [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs) check fragmented commands, physical actions, modifier reports and legacy colour refresh. The [wired tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check command 21 payloads on both socket assignments, including the active layer and fade on return to mode 0. Effect steps alone leave the palette and colour map queues untouched. These checks do not establish physical rendering or animation synchronisation.
+
+## LED toggle
+
+Kaleidoscope `9b1fc45:src/kaleidoscope/plugin/LEDControlDefy.h:27` defines `Key_LEDToggle` as `0x4302` (Bazecor 17154). In `LEDControlDefy.cpp:191..272` each press toggles once. Disabling clears the legacy colours and stops ordinary effect refresh. The last physical next or previous press remains pending until reporting resumes. Shift is sampled then. Focus can still change the selected mode. The refresh guard covers modes 0 through 7 because the plugin subtracts three from eleven registered modes. Modes 8 through 10 remain eligible for refresh.
+
+In `device/dygma/keyboardManager/KeyboardManager.cpp:160..184,312..316,395..405` a change in enabled state triggers a brightness check. The [wired implementation](../crates/defy-core/src/wired.rs) keeps the configured brightness and sends command 20 with `[0, 0, 0, 1]` while disabled. Focus edits still update readback. Tables remain transferable, and normal mode updates wait until lighting returns. The bridge sends the current brightness and mode without forcing a table upload. Already armed slots remain intact. USB resume and a new half connection enable lighting again, following `src/mainDefy.cpp:275..296` and `plugin/IdleLEDsDefy.cpp:144..156`.
+
+The [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs) cover pending effects, Shift, legacy readback, the mode 7 to 8 boundary and resume. The [socket tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check both assignments, brightness edits while dark and a fresh handshake. These are simulated packet checks. Automatic idle timers, special mode rendering and physical light output remain unverified.
 
 ## Effect identity
 

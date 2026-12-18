@@ -82,6 +82,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Support `Trans` in factory layouts. Kaleidoscope `9b1fc45:src/kaleidoscope/layers.cpp` checks layers in reverse activation order and defaults to layer zero. Stock Defy 2.6.0 NUMPAD uses `Key_NoKey` for its blocked positions. All 160 factory codes remain unchanged.
 * [x] Match factory layer actions to Kaleidoscope `9b1fc45:src/kaleidoscope/key_defs_keymaps.h`. Verify move, toggle and momentary codes, key release behaviour and all 160 factory positions. NUMPAD retains `MoveToLayer(Qwerty)` at index 155.
 * [x] Unify keyboard and consumer keys using Kaleidoscope codes. All 160 factory positions match. Volume presses and releases still use consumer report 3.
+* [x] Verify [LED toggle and pending effects](docs/lighting-stock.md#led-toggle), Focus edits while disabled, both socket assignments, USB resume and half reconnection offline.
+* [ ] Trace wired idle lighting timers, input wake conditions and manual toggle interactions in the stock firmware.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.

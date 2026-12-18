@@ -1,5 +1,27 @@
 # SPI rearming on stock and Embassy
 
+## Arrivals during SPI service
+
+Cases 294 to 313 inject the second read while the bridge services the first, after the first socket has rearmed. Cases 314 to 333 repeat the same arrivals with one additional bridge poll before USB. Both policies still poll after USB. The workload retains the overlapping hold, fresh tap, Focus traffic and both replacement write states from the [staggered replay](#staggered-arrivals-around-spi-service-on-commit).
+
+The table shows **one poll / two polls** in QEMU guest instructions from the late interrupt entry to that socket's release store. Offsets start at the service marker. A late left read means the right socket arrived first. Each row covers both socket orders and both write states.
+
+| SysTick reload | Entry offset | Late left wait | Late right wait | Reads carried through USB with one poll |
+| ---: | ---: | ---: | ---: | --- |
+| 260 | 1,451 | 824 / 824 | 910 / 910 | Neither |
+| 345 | 1,876 | 808 / 808 | 894 / 894 | Neither |
+| 350 | 1,901 | 4,723 / 1,026 | 869 / 869 | Left |
+| 358 | 1,941 | 4,683 / 986 | 829 / 829 | Left |
+| 366 | 1,985 | 4,639 / 942 | 4,725 / 1,028 | Both |
+
+The bridge polls left before right. At offsets 1,901 and 1,941 only a late right read still caught the final check. These samples bracket the transition for this build. They do not establish an exact hardware deadline.
+
+The second poll recovered all eight missed reads across the 20 matched pairs. The interval between service markers before USB grew by 1,885 instructions when it caught a missed read and by 650 or 1,150 when both sockets were already armed. First arrivals waited 8,054 instructions on the left and 8,140 on the right with either policy. The overall peak across measured turns stayed at 11,251. Keep the unconditional second poll in the replay only.
+
+Each case checked all 38 keyboard reports and completed two colour table reads. The first original chord release took 12 simulated ms pending or 11 ms accepted. Focus advanced 64 bytes per measured turn. Events occupied 22,816 bytes and painted traffic stack reached 8,532 bytes.
+
+Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. The [counter](../tools/rearm/count.rs) checks interrupt and release order and whether the late socket rearmed before USB. If code generation shifts the window, recalibrate the [timer reloads](../firmware/neuron-wireless/examples/rearm/retry.rs) against the observed offsets.
+
 ## Staggered arrivals around SPI service on commit
 
 Cases 274 to 293 repeat the [interrupted scan](#restarting-an-interrupted-recovery-scan) with an overlapping hold, a fresh tap, both socket orders and either a pending or accepted replacement write. One socket requests a read before the queue commits. The other arrives at a service boundary or during the USB poll. Every case still services both sockets after USB.

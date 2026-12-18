@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `e962d66` the complete HID record queue adds 760 load bytes and 6,976 static RAM bytes to the default build relative to `6f6148f`. The default still uses 23 application pages. The optional N2 build now uses 24. The remaining RAM includes the stack and has no measured high water mark.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x44828` | `0x2E000..0x452D0` |
+| Load bytes | 92,200 | 94,928 |
+| Page ceiling | `0x45000` | `0x46000` |
+| Static RAM end | `0x20014714` | `0x20014734` |
+| Bytes above static RAM | 47,340 | 47,308 |
+| Application SHA256 | `b1bcbd468552a3657696c33940eab76809ceb40a069ca867ac14d5fecc41fa30` | `ae659874841930e3554b86d1d9cdfd664039e8f73883e82dfdf1b14fba288365` |
+
+The default combined simulation spans 30 pages from `0x27000` with SHA256 `d5b82354c51ec4efcdfea5c191824fa158c792424cc697efedfd448058005f5e`. All four offline simulations passed.
+
+### Sustained SPI handoff
+
 At `6f6148f` the extra SPIS header slot and handoff changes add 160 load bytes and 96 static RAM bytes to the default build relative to `95c4155`. Both builds use 23 application pages.
 
 | Measurement | Default | Optional N2 reboot |

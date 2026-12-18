@@ -54,7 +54,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] [Rearm predictable replies in the SPIS interrupt](docs/spis-comparison.md#immediate-rearming-with-async-dispatch) with two RX banks per socket. Check deferred acquisition, a latched second END and unchanged async dispatch offline.
 * [x] Handle [three consecutive arrivals per socket](docs/spis-comparison.md#three-consecutive-transfers-per-socket) during USB and lighting work. Check invalidated polls, missed grants and all eight mock HID write times.
 * [x] Exercise [sustained staggered bursts](docs/spis-comparison.md#sustained-staggered-traffic) with blocked HID writes and lighting retries. Verify the latched confirmation, neutral report, restored hold and final release on both sockets.
-* [ ] Compare stock HID queue overflow and pending writes with Rust during prolonged stalls. Check both release orders with overlapping held keys.
+* [x] Compare [stock HID overflow and pending writes](docs/spis-comparison.md#hid-queue-and-pending-writes) in both release orders. Preserve 250 keyboard transitions in Rust and verify recovery beyond the scan reserve.
+* [ ] Profile draining the larger HID queue while typing continues on both sockets. Check Layer Lens latency, Focus progress and stack usage.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

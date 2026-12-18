@@ -1,5 +1,24 @@
 # SPI rearming on stock and Embassy
 
+## HID queue and pending writes
+
+Run `bash tools/rearm/run.sh` offline. The [stock guest](../firmware/neuron-wireless/examples/rearm/stock_hid.rs) at `95456f8` runs code from the pinned 2.6.0 HEX. The [host test](../firmware/neuron-wireless/tests/usb/typing.rs) feeds equivalent key changes through the Rust bridge and Embassy USB. P is pending when Ctrl joins it on the other half. Escape taps alternate under both held keys, then either Ctrl or P releases first. Each accepted report is checked byte for byte.
+
+| Blocked input | Stock in QEMU | Rust with mock USB |
+| --- | --- | --- |
+| 119 taps, 242 reports | Retried P on every busy attempt, then drained all 242 in order | Delivered all 242 in order |
+| One more press after those 242 | Lost the first 19 bytes of the oldest record | Fits within the tested 250 report capacity |
+| 123 taps, 250 reports | Beyond the intact FIFO limit | Delivered all 250 in order |
+| 125 taps, 254 reports | Beyond the intact FIFO limit | Recovery on report 252, then both releases in order |
+
+The stock guest calls FIFO configuration at `0x30D88`, enqueue at `0x4C754`, send at `0x4C7DC` and peek at `0x30E80`. The release sets depth 8,000 at `0x4C906` with overwrite enabled and byte elements. Buffer `0x2001B304` ends at FIFO state `0x2001D244`. Only this guest stubs the USB mounted and suspended queries, BLE connection and initialisation queries and USB report submission. USB stays active and BLE uninitialised. See the [tagged send conditions](bazecor-focus.md#macro-backpressure). No stock scanner or physical endpoint participates.
+
+Stock stores a four byte header and 29 payload bytes. TinyUSB at Arduino `56f19f0`, submodule `492de6f`, corrects the read index on overflow in `src/common/tusb_fifo.c`. The 243rd record brings the total to 8,019 bytes. The guest verified the corrected cursor and four zero bytes where the next header should be. It stopped before sending that record. Subsequent host behaviour is unknown.
+
+At `e962d66` the [Embassy pipe](../firmware/neuron-wireless/src/reports.rs) admits whole records. A byte stores length and the Layer Lens flag. The keyboard takes 31 bytes including report ID. One pending write sits outside the pipe. A scan requires room for four maximum records, so 250 queued keyboard records leave 250 bytes and trigger recovery on the next scan. The sender cancels an unsubmitted write, clears the queue, releases all report types and rescans. The test observes neutral reports, Ctrl, Ctrl+P, the surviving key and finally neither key. Earlier taps are lost at this limit. USB submissions already accepted cannot be withdrawn. [Mixed records](../firmware/neuron-wireless/tests/usb/main.rs) also wrap and reject partial writes.
+
+The sustained replay below now delivers **91 of 91** long stall transitions per socket, up from seven. The short stall, separate release, lighting and Focus checks still pass. In the shorter manual burst the first keyboard write moved from 30,836 to 30,252 guest instructions and the eighth from 70,376 to 74,473. Paired thread releases remain 427 for polls and 401 for DATA. The [memory cost](memory.md#focus-candidate) is 6,976 additional static RAM bytes. These tests leave real USB timing and maximum stack use open.
+
 ## Sustained staggered traffic
 
 At `6f6148f` the [QEMU replay](../firmware/neuron-wireless/examples/rearm/sustained.rs) alternates socket roles. One half writes 24 batches of four key slots and one batch of three. The other requests a lighting refresh and repeats the request after five reads. Both runs check all 25 packets in order against the Rust encoder, including the final effect and continuation flags. Each direction also checks the byte count of a 3,565 byte Focus colour read. The lighting fixture uses default colours.
@@ -14,7 +33,7 @@ The replay inserts zero to three serviced idle polls. Every fifth batch latches 
 | Remaining batches | 91 | 7 |
 | Separate final release | 1 | 1 |
 
-The [report queue](../firmware/neuron-wireless/src/lib.rs) discards stale reports on overflow and rescans held keys. After the long stall the first keyboard report was neutral, the correct held key returned and its final release arrived. This lost 84 intermediate transitions on each side. Compare stock USB queue behaviour before changing this policy.
+The [report queue](../firmware/neuron-wireless/src/lib.rs) discards stale reports on overflow and rescans held keys. After the long stall the first keyboard report was neutral, the correct held key returned and its final release arrived. This lost 84 intermediate transitions on each side. The [pending write comparison](#hid-queue-and-pending-writes) supersedes this result.
 
 Run `bash tools/rearm/run.sh`. Both builds repeated these results twice. The 39 timing cases retained the release counts below. Paired full transfers resumed the foreground at 442 thread and 30,982 interrupt instructions. The shorter manual burst released at 171 and 371 and delivered eight keyboard writes from 30,836 to 70,376 instructions. The sustained case counts transitions with basic block markers. It manually polls the futures, advances the simulated RTC by 33 ticks per scripted send and explicitly pends latched END. It measures neither physical spacing nor executor wake latency.
 

@@ -46,3 +46,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## RF handshake releases
 
 - [ ] Verify the [missing disconnect callback](docs/connection.md#missing-release-during-a-new-handshake) on actual halves after hardware approval. Preserve the other hand and any alternative path while releasing stale keys on a confirmed detach.
+
+## Brightness packet framing
+
+Check how the stock halves handle an unexpected continuation flag on the final brightness packet. The [released handler](docs/lighting-stock.md#brightness-continuation-bit) can inherit it from stack data. Keep synthetic packets deterministic.

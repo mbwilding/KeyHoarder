@@ -2,6 +2,7 @@
 #![no_main]
 
 mod battery;
+mod brightness;
 mod broadcast;
 mod channels;
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
@@ -312,6 +313,7 @@ pub extern "C" fn start() -> ! {
     hands::exercise();
     battery::exercise();
     hardware::exercise();
+    brightness::exercise();
     exit(0)
 }
 

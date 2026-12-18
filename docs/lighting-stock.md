@@ -281,3 +281,9 @@ With the two published images present, the [pinned image test](../tools/neuron-i
 ```sh
 direnv exec . cargo test --locked -p neuron-inspect --lib lighting_mode_ids_in_both_releases -- --ignored
 ```
+
+## Brightness continuation bit
+
+The [QEMU brightness comparison](../tools/connection/brightness.rs) calls the release at 0x4409C. It supplies the ordinary effect owner zero, connector inputs, BLE state and LED enable flag. It replaces the local status LED calls and captures the outgoing packet before routing. All 8,192 payloads matched the Rust lighting encoder with the host marked available. The test covers 256 distinct sets of four brightness values and both values of each input and stack seed.
+
+[KeyboardManager](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/KeyboardManager.cpp#L160-L183) clears the whole packet when LEDs are disabled. The enabled path calls updateBrigthness in Colormap-Defy.cpp at d81eb70. It declares a packet without initialisation. At 0x4009E the release reads the flags byte from its stack, changes only seven length bits and retains the high bit. Seeding that location set continuation for 2,048 enabled cases. The other 6,144 cases cleared it. This is a controlled demonstration of stack dependence. It does not estimate frequency or consequences on a real link. Rust sets continuation explicitly.

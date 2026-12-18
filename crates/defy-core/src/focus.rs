@@ -399,6 +399,7 @@ impl Focus {
         Some(&response.out.bytes[..response.out.len])
     }
 
+    #[inline]
     pub fn push_stream(&mut self, byte: u8) -> Option<Response<'_>> {
         if !matches!(self.discard, upgrade::Discard::Idle) {
             if !self.discard.push(byte) {
@@ -427,6 +428,11 @@ impl Focus {
             self.line.feed(byte);
             return None;
         }
+        Some(self.finish_line())
+    }
+
+    #[inline(never)]
+    fn finish_line(&mut self) -> Response<'_> {
         self.line.separate();
         self.reply.len = 0;
         self.reboot = false;
@@ -452,11 +458,11 @@ impl Focus {
             }
         };
         self.line.reset();
-        Some(Response {
+        Response {
             out: &mut self.reply,
             values,
             sent: 0,
-        })
+        }
     }
 
     fn supports(has_id: bool, has_info: bool, name: &str) -> bool {

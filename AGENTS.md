@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-[Concurrent USB and storage](docs/focus-storage.md#concurrent-usb-and-storage) at `a67605e` passed 507 standard tests, 299 tracking tests, private replays, formatting, host and ARM Clippy and both release image checks. Hashes remain unchanged. Next check interrupted erases and torn headers offline.
+[Torn headers and staged recovery](docs/focus-storage.md#torn-headers-and-staged-recovery) through `298d213` passed 512 standard tests, 299 tracking tests, the private core backup, formatting, Clippy and both image checks. The RAM journal assumes three additional pages with no assigned addresses. Next compare stock startup repairs. Keep physical storage untouched.
+
+[Concurrent USB and storage](docs/focus-storage.md#concurrent-usb-and-storage) at `a67605e` passed 507 standard tests, 299 tracking tests, private replays, formatting, host and ARM Clippy and both release image checks. Hashes remain unchanged.
 
 The [ARM settings replay](docs/focus-storage.md#arm-settings-replay) through `f32ed99` passed twice with 899 paired status polls and 26,460 bytes spare in the replay stack trace. Early startup now restores the saved palette before USB. The [alias change](docs/focus-timing.md#alias-rebuild-during-settings-saves) passed 1,184 matched upload turns and all 178 ordering cases. Formatting, 506 standard tests, 298 tracking tests, private core and CDC replays, Clippy and both release image checks passed. No physical writes or rollback capability.
 

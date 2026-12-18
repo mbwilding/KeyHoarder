@@ -382,3 +382,48 @@ Colour and macro uploads now take 170 and 259 executor turns, up from 86 and 131
 Both [full Focus runs](#reproduce-offline) matched across 178 cases and 23,423 paired completions. Reply packet counts and readback turns matched the previous build. Dense typing with playback covered 119 macro taps per sequence and each binding sequence covered 22 cycles. The 32 staggered Lens cases reproduced the previous counts twice, as did the 93 standalone SPI cases.
 
 The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) exercise seven table uploads, reset midway through a numeric token, multiple commands within a packet and rejected binary input containing command text. A reset discards the unfinished edit and unprocessed packet tail. A complete edit can still survive an interrupted acknowledgement. Check readback after reconnect.
+
+## Final acknowledgements and colour readback
+
+**Copying the completed table dominated both final writes.** With the [mixed workload](#repeat-the-mixed-replay), the colour copy occupied 69% of the key socket wait and the macro copy occupied 82%. The mock accepted each five byte acknowledgement in 45 guest instructions. These measurements use the unchanged `55d0501` firmware and the `8e4aa74` trace tools.
+
+| Mixed case and turn | Key IRQ to rearm | CDC write | Apply settings | Copy within apply | HID write |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 25, 170 colour | 6,140 | 45 | 4,340 | 4,220 | 482 |
+| 27, 259 macro | 5,930 | 45 | 4,979 | 4,844 | 0 |
+
+The key socket interrupt arrived just before USB. The lighting socket had already rearmed. Relative to the interrupt, the CDC endpoint ran from offset 288 to 333 and [settings application](../firmware/neuron-wireless/src/cdc.rs) began at 358. The [Focus edits](../crates/defy-core/src/focus.rs) copied 1,780 colour bytes into the display at offsets 445 to 4,665 or 2,048 macro bytes into playback at 432 to 5,276. End offsets are exclusive. Counts include nested calls and the copy shim. The colour turn also sent the previous key report from 5,106 to 5,588. These endpoint counts measure mock driver execution only.
+
+With both halves reading lighting, case 139 turn 170 spent the same 4,340 instructions applying colours. When the mock blocked IN in case 143, turn 170 returned pending without applying settings. Turn 178 applied them once the endpoint accepted the reply. The [USB test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) verifies both socket assignments. A refresh while blocked returns the old colours. Acceptance or USB reset and reconfiguration delivers all 20 edited rows to each half before another Focus query. Readback matches and no stale acknowledgement appears after reset.
+
+### Why the readback peak moved
+
+In case 140 turn 1, USB ran from offset 47 to 4,176 after injection. Formatting the first numeric fields started at 1,449 and the mock IN write began at 4,016. There was no settings application. Both halves requested lighting packets. Socket one rearmed at 5,919 and socket two at 7,660. Turn 4 also handled two grants but resumed an existing reply. USB returned at 2,931 and socket two rearmed at 6,415.
+
+To isolate the change, a temporary ARM replay ran only the [paired lighting scenario](../firmware/neuron-wireless/examples/focus-replay/lighting.rs) with USB first and IN ready. For each fresh pair, keep CDC input empty for 0, 1, 2, 3 or 84 initial turns while servicing both sockets. Then upload and read the colour map without resetting the lighting phase. Compare `55d0501` with just `cdc.rs` restored from `f74efe8`. Both runs of each build matched across 940 old and 1,360 new pairs. The isolated build changed code generation slightly.
+
+| First readback phase | Previous socket 1 / 2 | Bounded input socket 1 / 2 |
+| --- | ---: | ---: |
+| Status | 4,570 / 5,001 | 4,608 / 5,039 |
+| Grant | 5,880 / 7,621 | 5,918 / 7,659 |
+| Data | 4,703 / 5,267 | 4,741 / 5,305 |
+
+Without a delay the old upload ended on data and the new upload ended on status. The first read therefore moved from status to grant. Delaying the old upload by 84 turns matched all 84 new readback phases. Socket two then differed by just 38 instructions on the first turn and 2 to 5 thereafter. The original 6,640 peak was on turn 47. The new 7,660 peak reflects a different overlap. A fixed delay would only move the overlap for this particular schedule.
+
+### Reproduce the timelines
+
+Use the [Focus](#reproduce-offline) or [mixed](#repeat-the-mixed-replay) QEMU pipeline with the corresponding analyser invocation below. Keep the normal strict run for complete workload validation.
+
+```sh
+target/release/examples/mixed-trace --timeline 25 170
+target/release/examples/mixed-trace --timeline 27 259
+target/release/examples/focus-trace --timeline 139 170
+target/release/examples/focus-trace --timeline 143 170
+target/release/examples/focus-trace --timeline 143 178
+target/release/examples/focus-trace --timeline 140 1
+target/release/examples/focus-trace --timeline 140 4
+```
+
+Each row gives the offset, consecutive instruction count, first guest PC and symbol. Mixed timelines start at the key interrupt and stop before its rearm. Focus timelines start at injection and stop before the second rearm. Use LLVM disassembly of the same ELF to distinguish CDC and HID calls into the shared endpoint implementation. The existing `focus-trace --profile` sums by symbol across the same window. These totals matched the timelines for cases 139, 140 and both selected turns of 143. The strict 178 case Focus and 32 case mixed replays reproduced the previous counts.
+
+Next measure aligned table copies while retaining atomic settings changes. Separately measure yielding before formatting the first long numeric reply. Preserve pending replies, reset semantics and the old display until a complete edit can be applied. Treat all timings as simulated instruction counts.

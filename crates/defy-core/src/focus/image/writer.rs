@@ -80,6 +80,10 @@ pub struct Save {
     transfer: Transfer,
     edited: Option<u32>,
     reset: bool,
+    #[cfg(not(target_os = "none"))]
+    ble: super::ble::Pending,
+    #[cfg(not(target_os = "none"))]
+    flush: bool,
 }
 
 pub enum Input<'a> {
@@ -191,6 +195,10 @@ impl Save {
             },
             edited: None,
             reset: false,
+            #[cfg(not(target_os = "none"))]
+            ble: Default::default(),
+            #[cfg(not(target_os = "none"))]
+            flush: false,
         }
     }
 
@@ -213,7 +221,6 @@ impl Save {
 
     /// Record an accepted edit even when this turn already used its storage step.
     pub fn observe(&mut self, input: &mut Input<'_>, now: u32) -> bool {
-        let transfer = &mut self.transfer;
         let commit = match input {
             Input::Live(focus) => &mut focus.image_commit,
             #[cfg(not(target_os = "none"))]
@@ -223,15 +230,35 @@ impl Save {
         if !core::mem::take(commit) {
             return false;
         }
-        self.edited = Some(now);
-        if matches!(
+        self.changed(now);
+        true
+    }
+
+    #[cfg(not(target_os = "none"))]
+    pub fn edit_ble(&mut self, edit: super::ble::Edit, now: u32) -> Result<(), super::ble::Error> {
+        self.ble.queue(&self.transfer.snapshot, edit)?;
+        self.changed(now);
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "none"))]
+    pub fn request_flush(&mut self) {
+        self.flush = self.edited.is_some() || self.preparing();
+    }
+
+    fn preparing(&self) -> bool {
+        let transfer = &self.transfer;
+        matches!(
             transfer.phase,
             Phase::Encode(_) | Phase::Check(Check::Unchanged, _)
         ) || (matches!(transfer.phase, Phase::Erase) && transfer.attempts == 0)
-        {
-            transfer.phase = Phase::Idle;
+    }
+
+    fn changed(&mut self, now: u32) {
+        self.edited = Some(now);
+        if self.preparing() {
+            self.transfer.phase = Phase::Idle;
         }
-        true
     }
 
     pub fn poll_input(&mut self, input: &mut Input<'_>, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
@@ -246,10 +273,15 @@ impl Save {
                     return if reset { Step::ResetReady } else { Step::Idle };
                 };
                 let elapsed = now.wrapping_sub(last);
-                if !reset && elapsed <= SAVE_DELAY_MS {
+                let immediate = reset;
+                #[cfg(not(target_os = "none"))]
+                let immediate = immediate || self.flush;
+                if !immediate && elapsed <= SAVE_DELAY_MS {
                     return Step::Wait(SAVE_DELAY_MS + 1 - elapsed);
                 }
                 self.edited = None;
+                #[cfg(not(target_os = "none"))]
+                self.ble.apply(&mut transfer.snapshot);
                 transfer.attempts = 0;
                 transfer.phase = Phase::Encode(Encoder::Start);
                 Step::Progress
@@ -268,7 +300,21 @@ impl Save {
                 };
                 Step::Progress
             }
-            _ => transfer.poll(now, pages),
+            #[cfg(not(target_os = "none"))]
+            Phase::Check(Check::Unchanged, offset) => {
+                transfer.check(now, pages, Check::Unchanged, offset);
+                if matches!(transfer.phase, Phase::Idle) {
+                    self.flush = false;
+                }
+                Step::Progress
+            }
+            _ => {
+                #[cfg(not(target_os = "none"))]
+                if matches!(transfer.phase, Phase::Erase) && transfer.attempts == 0 {
+                    self.flush = false;
+                }
+                transfer.poll(now, pages)
+            }
         }
     }
 }

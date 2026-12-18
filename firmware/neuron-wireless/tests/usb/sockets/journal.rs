@@ -1,6 +1,7 @@
 use super::bursts::with_replay_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
 use defy_core::focus::image::{
+    ble::{self, Edit},
     journal::{Journal, Progress, Runtime},
     writer::{Completion, Failure, Input},
 };
@@ -11,6 +12,8 @@ use std::{
 
 #[derive(Default)]
 struct Clock {
+    edit: Cell<Option<Edit>>,
+    flush: Cell<bool>,
     now: Cell<u32>,
     recovering: Cell<bool>,
     active: Cell<bool>,
@@ -86,6 +89,15 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
     with_replay_turns(Some(&mut replay), Some(layer), |io, _, turn| {
         clock.active.set(true);
         test(io, &clock, &mut || {
+            if let Some(edit) = clock.edit.take() {
+                controller
+                    .borrow_mut()
+                    .edit_ble(edit, clock.now.get())
+                    .unwrap();
+            }
+            if clock.flush.take() {
+                controller.borrow_mut().request_flush();
+            }
             if let Some(result) = clock.completed.take() {
                 let ticket = clock.pending.take().unwrap();
                 let accepted = controller
@@ -513,4 +525,40 @@ fn full_retry_after_a_truncated_setter_or_blocked_acknowledgement() {
         ("colormap.map", colours.trim()),
         ("settings.defaultLayer", "3"),
     ]);
+}
+
+#[test]
+fn channel_flush_during_either_copy_preserves_blocked_focus_and_bond_references() {
+    let mut initial = *Journal::factory().selected();
+    ble::replay(&mut initial).unwrap();
+    ble::reconcile(&mut initial, &[21, 22, 23]);
+    for ticket in 1..=2 * REQUESTS_PER_COPY {
+        let mut journal = Journal::new(initial).unwrap();
+        live(&mut journal, |io, clock, turn| {
+            block_second_edit(io, clock, turn, ticket);
+            for edit in [Edit::Channel(1), Edit::Force(true), Edit::Channel(4)] {
+                clock.edit.set(Some(edit));
+                settle(turn);
+                assert_eq!(clock.pending.get(), Some(ticket));
+            }
+            clock.flush.set(true);
+            clock.completed.set(Some(Completion::Success));
+            clock.now.set(1500);
+            assert!((0..1024).any(|_| !turn()));
+            assert_eq!(clock.accepted.get(), Some(true));
+            assert_eq!(clock.submitted.get(), 4 * REQUESTS_PER_COPY);
+            assert_eq!(clock.fault.get(), None);
+            assert_eq!(clock.delay.get(), None);
+            assert!(!clock.recovering.get());
+            assert_eq!(io.recv(0x82), None);
+        });
+        let mut selected = *journal.selected();
+        let state = ble::replay(&mut selected).unwrap();
+        assert!(!state.initialised);
+        assert_eq!(state.channel, 4);
+        assert!(state.force_ble);
+        assert_eq!(state.referenced, [true, true, true, false, false]);
+        assert_eq!(&selected[1661..1893], &initial[1661..1893]);
+        verify_brightness(&mut journal, b"77 ");
+    }
 }

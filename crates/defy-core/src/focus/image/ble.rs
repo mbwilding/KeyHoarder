@@ -5,9 +5,9 @@ const START: usize = offset(7);
 const NAME_LEN: usize = 32;
 const CHANNELS: usize = 5;
 const PEER: usize = 2 + 6 + NAME_LEN;
-const NAME: usize = START + CHANNELS * PEER;
-const CHANNEL: usize = NAME + NAME_LEN;
-const FORCE: usize = CHANNEL + 1;
+pub(super) const NAME: usize = START + CHANNELS * PEER;
+pub(super) const CHANNEL: usize = NAME + NAME_LEN;
+pub(super) const FORCE: usize = CHANNEL + 1;
 const DEFAULT_NAME: &[u8] = b"Defy-BLE\0";
 const _: () = assert!(FORCE + 1 == KEYSCAN);
 
@@ -37,6 +37,45 @@ pub fn set_force(buffer: &mut [u8; SIZE], enabled: bool) {
     buffer[FORCE] = enabled.into();
 }
 
+#[derive(Clone, Copy)]
+pub enum Edit {
+    Channel(u8),
+    Force(bool),
+}
+
+#[derive(Default)]
+pub(super) struct Pending {
+    channel: Option<u8>,
+    force: Option<bool>,
+}
+
+impl Pending {
+    pub(super) fn queue(&mut self, buffer: &[u8; SIZE], edit: Edit) -> Result<(), Error> {
+        if buffer[CHANNEL] != 0xff {
+            inspect(buffer, false)?;
+        }
+        match edit {
+            Edit::Channel(id) if usize::from(id) < CHANNELS => self.channel = Some(id),
+            Edit::Channel(_) => return Err(Error::Channel),
+            Edit::Force(value) => self.force = Some(value),
+        }
+        Ok(())
+    }
+
+    pub(super) fn apply(&mut self, buffer: &mut [u8; SIZE]) {
+        if self.channel.is_none() && self.force.is_none() {
+            return;
+        }
+        replay(buffer).expect("validated when queued");
+        if let Some(id) = self.channel.take() {
+            buffer[CHANNEL] = id;
+        }
+        if let Some(value) = self.force.take() {
+            set_force(buffer, value);
+        }
+    }
+}
+
 /// Model startup without a specification name override on a disposable buffer.
 pub fn replay(buffer: &mut [u8; SIZE]) -> Result<Startup, Error> {
     let initialised = buffer[CHANNEL] == 0xff;
@@ -48,6 +87,10 @@ pub fn replay(buffer: &mut [u8; SIZE]) -> Result<Startup, Error> {
         buffer[CHANNEL] = 0;
         buffer[FORCE] = 0;
     }
+    inspect(buffer, initialised)
+}
+
+fn inspect(buffer: &[u8; SIZE], initialised: bool) -> Result<Startup, Error> {
     let channel = buffer[CHANNEL];
     if usize::from(channel) >= CHANNELS {
         return Err(Error::Channel);

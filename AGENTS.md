@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[BLE journal edits](docs/focus-storage.md#ble-edits-during-focus-saves) passed all 68 delayed callback positions and full image selection checks. Fixed debounce after an unchanged flush. Passed 587 standard tests, 334 tracking tests, private checks, trace tests, Clippy, formatting, both image checks and the connection replay twice. Next connect the asynchronous switch model to the simulated journal and inject callback timeouts. Keep all work offline.
+
 [Pairing holds](docs/connection.md#pairing-hold-timing) matched 9,216 stock events in QEMU including early requests after clock wrap. The USB channel test passed. Next save force and channel edits alongside Focus changes through the RAM journal. No live peer operations.
 
 [Channel switches](docs/connection.md#ble-channel-selection) passed 1,280 stock cases twice. Both sockets and Focus ran through delayed and failed flushes. Passed 583 standard tests, 333 tracking tests, private checks, trace tests, formatting, Clippy and both image checks. Next replay row one hold timing with peer removal stubbed out. Stay offline.

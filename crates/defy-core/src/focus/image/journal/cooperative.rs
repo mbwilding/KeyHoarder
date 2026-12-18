@@ -1,4 +1,6 @@
 use super::{Error, Journal, PRIMARY, STAGED, validation::Validation};
+#[cfg(not(target_os = "none"))]
+use crate::focus::image::ble;
 use crate::focus::{
     Focus,
     image::writer::{Completion, Failure, Input, Save, Step, Writer, WriterStorage},
@@ -116,6 +118,16 @@ pub struct Controller<'a> {
 }
 
 impl Controller<'_> {
+    #[cfg(not(target_os = "none"))]
+    pub fn edit_ble(&mut self, edit: ble::Edit, now: u32) -> Result<(), ble::Error> {
+        self.save.edit_ble(edit, now)
+    }
+
+    #[cfg(not(target_os = "none"))]
+    pub fn request_flush(&mut self) {
+        self.save.request_flush();
+    }
+
     pub fn request_reset(&mut self) {
         self.save.request_reset();
     }
@@ -322,5 +334,58 @@ mod tests {
             );
             assert!(session.journal.selected() == &old);
         }
+    }
+
+    #[test]
+    fn every_ble_publication_boundary_selects_a_whole_settings_image() {
+        use crate::focus::image::{ble::Edit, save};
+        let mut journal = Journal::factory();
+        let original = *journal.selected();
+        let mut first = original;
+        ble::replay(&mut first).unwrap();
+        ble::set_force(&mut first, true);
+        let mut focus = restore(&first).unwrap();
+        send(&mut focus, "led.brightness 43");
+        save(&mut focus, &mut first).unwrap();
+        let mut second = first;
+        second[ble::CHANNEL] = 4;
+        ble::set_force(&mut second, false);
+        send(&mut focus, "led.brightness 91");
+        save(&mut focus, &mut second).unwrap();
+        let mut session = Session::open(&mut journal).unwrap();
+        send(session.focus(), "led.brightness 43");
+        session.split().1.edit_ble(Edit::Force(true), 0).unwrap();
+        assert_eq!(session.poll(1000), Progress::Wait(1001));
+        let mut queued = false;
+        let mut published = 0;
+        let mut previous = false;
+        for _ in 0..1024 {
+            let progress = session.poll(2001);
+            let recovering = session.journal().recovering();
+            if recovering && !previous {
+                published += 1;
+            }
+            previous = recovering;
+            let expected = [&original, &first, &second][published];
+            assert!(session.journal().selected() == expected);
+            if !queued && session.phase == Phase::Stage {
+                queued = true;
+                send(session.focus(), "led.brightness 91");
+                let (_, mut ctrl) = session.split();
+                ctrl.edit_ble(Edit::Force(false), 2001).unwrap();
+                ctrl.edit_ble(Edit::Channel(4), 2001).unwrap();
+                ctrl.request_flush();
+            }
+            match progress {
+                Progress::More => (),
+                Progress::Idle => {
+                    assert_eq!(published, 2);
+                    assert!(!recovering);
+                    return;
+                }
+                step => panic!("{step:?}"),
+            }
+        }
+        panic!("save did not finish");
     }
 }

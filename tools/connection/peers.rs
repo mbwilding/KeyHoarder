@@ -134,7 +134,12 @@ pub fn exercise() {
         put(EEPROM + 9, 0);
         let changed = image[1894] != u8::from(force);
         set_force(MANAGER, force as u32);
-        ble::set_force(&mut image, force);
+        let mut pending = ble::Pending::default();
+        pending
+            .queue(&image, ble::Edit::Channel(image[1893]))
+            .unwrap();
+        pending.queue(&image, ble::Edit::Force(force)).unwrap();
+        pending.apply(&mut image);
         check(&image, 1);
         if get(EEPROM + 9) != u8::from(changed) {
             fail(b"BLE force dirty\0")

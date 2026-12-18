@@ -491,3 +491,64 @@ fn reserved_storage_matches_owned_writer_through_verification() {
     }
     panic!("save did not finish");
 }
+
+#[test]
+fn unchanged_forced_save_does_not_accelerate_a_later_edit() {
+    use crate::focus::image::ble::{self, Edit};
+    let mut rig = Rig::new();
+    ble::replay(&mut rig.pages).unwrap();
+    rig.writer = Writer::open(&rig.pages).unwrap();
+    rig.writer.save.edit_ble(Edit::Channel(0), rig.now).unwrap();
+    rig.writer.save.request_flush();
+    for _ in 0..160 {
+        assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Progress);
+        if rig.writer.save.finished() {
+            rig.writer
+                .save
+                .edit_ble(Edit::Force(true), rig.now)
+                .unwrap();
+            assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(1001));
+            return;
+        }
+    }
+    panic!("unchanged save never finished");
+}
+
+#[test]
+fn invalid_ble_edits_do_not_start_or_cancel_saves() {
+    use crate::focus::image::ble::{CHANNEL, Edit, Error, FORCE, NAME};
+    for (offset, value, error) in [
+        (CHANNEL, 5, Error::Channel),
+        (FORCE, 2, Error::ForceFlag),
+        (NAME, 1, Error::UnterminatedName),
+    ] {
+        let mut rig = Rig::new();
+        rig.pages[CHANNEL..=FORCE].fill(0);
+        rig.pages[NAME..CHANNEL].fill(0);
+        if offset == NAME {
+            rig.pages[NAME..CHANNEL].fill(value);
+        } else {
+            rig.pages[offset] = value;
+        }
+        rig.writer = Writer::open(&rig.pages).unwrap();
+        assert_eq!(
+            rig.writer.save.edit_ble(Edit::Force(true), rig.now),
+            Err(error)
+        );
+        assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Idle);
+        assert!(rig.writer.save.transfer.snapshot == rig.pages);
+    }
+    let mut rig = Rig::new();
+    rig.writer.save.edit_ble(Edit::Channel(3), rig.now).unwrap();
+    rig.advance(1000);
+    for id in 5..=255 {
+        assert_eq!(
+            rig.writer.save.edit_ble(Edit::Channel(id), rig.now),
+            Err(Error::Channel)
+        );
+    }
+    assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(1));
+    rig.advance(1);
+    rig.erase_request();
+    assert_eq!(rig.writer.save.transfer.snapshot[CHANNEL], 3);
+}

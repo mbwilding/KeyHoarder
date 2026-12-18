@@ -1,0 +1,98 @@
+# Stock Defy lighting pipeline
+
+## Evidence
+
+Use the [2.6.0 revisions](defy-2.6.0.md#source-revisions) plus the two nested Git objects below. Inspect the objects with `git show`. The checked out lighting library has a different implementation. This trace combines tagged source with constant searches in the published images. It does not establish installed behaviour. No keyboard was accessed.
+
+```sh
+lib=official/NeuronWireless_defy/libraries
+git -C "$lib" ls-tree 10edd2a NeuronLedLibrary
+git -C "$lib/NeuronLedLibrary" ls-tree d81eb70 LedModeSerializable
+git -C "$lib/NeuronLedLibrary" show d81eb70:Colormap-Defy.cpp
+git -C "$lib/NeuronLedLibrary/LedModeSerializable" show 2ba2c6c:src/LedModeSerializable-Layer.h
+git -C "$lib/Communications" show bd2d9b0:src/device/keyScanner/CommunicationsKS.cpp
+```
+
+## From Focus to the halves
+
+The [application](https://github.com/Dygmalab/NeuronWireless_defy/blob/Defy_v2.6.0/src/mainDefy.cpp#L344-L380) registers the effects. The [board configuration](https://github.com/Dygmalab/NeuronWireless_defy/blob/Defy_v2.6.0/src/keyboard_config.h) defines 178 positions per layer. Kaleidoscope paths below are relative to `src/kaleidoscope`. Lighting library paths are relative to `NeuronLedLibrary`.
+
+* `LED-Palette-Theme-Defy.cpp:103..176` reads and writes sixteen RGBW entries in that order. Storage complements each byte. The Focus response and the outgoing palette use normal values. A write commits, broadcasts the palette and refreshes the effect.
+* `Colormap-Defy.cpp:94..148,199..347` handles ten layers of 178 palette indices. Each layer uses positions 0 to 34 for left keys, 35 to 69 for right keys, 70 to 122 for left underglow, 123 to 175 for right underglow and 176 to 177 for the Neuron allocation. Storage packs the first index in the **high** nibble. A write commits, sends all key layers then all underglow layers to the left, repeats on the right and refreshes the effect. In layer mode a layer change sends `Layer.mostRecent()` and refreshes the last two local positions.
+* `plugin/LEDControlDefy.cpp:274..489` and `plugin/FocusSerial.h:32,67` handle `led.at`, `led.setAll` and `led.theme` as RGB triples. The full theme is 534 values. These operate on a legacy colour buffer. In `device/dygma/keyboardManager/KeyboardManager.cpp:395..490`, sync handles brightness and the Neuron flag. The local PWM writes are commented out. There is no matching half buffer upload here. The legacy `LED_MAP` aliases entries 35 to 68 and 69 to 102. Index 176 writes a separate Neuron colour, but the getter uses the array where the final two entries default to zero. Preserve the separate palette and layer routing above.
+* `KeyboardManager.cpp:160..183,253..316,792..800` selects `led.brightness` and `led.brightnessUG` only when both reset inputs are high and BLE is not initialised. Otherwise it selects the two `.wireless` values. Defaults are 255 for both wired values and 125 for both wireless values. Setters apply the selected pair and persist settings. Disabling LEDs sends zero brightness. `plugin/IdleLEDsDefy.cpp` and the host power hook in `mainDefy.cpp` also change enablement. `led.fade` updates the stored layer effect flag. Its setter does not directly transmit a new mode.
+
+## SPI payloads
+
+`Communications/src/Communications_protocol.h` assigns these commands. `CommunicationsN2.cpp` offers each packet to both sides. A connected wired model accepts its own destination or broadcast 0, then stamps sender 5. Route by logical side, independent of socket order. The [SPI frame](defy-2.6.0.md#half-protocol) carries a complete 32 byte slot. CRC covers the header and declared bytes only.
+
+| Command | Payload or action |
+| --- | --- |
+| 20 BRIGHTNESS | Key brightness, underglow brightness, effect owner, take control. The ordinary owner is 0 and take is 1. A zero take releases that owner. |
+| 21 MODE_LED | Serialised effect described below. |
+| 22 LED | The pinned keyscanner callback is empty. |
+| 23 PALETTE_COLORS | Starting palette entry 0, 6 or 12 followed by six, six or four RGBW entries. See the size discrepancy below. |
+| 24 LAYER_KEYMAP_COLORS | Layer number 0 to 9 and 18 bytes for 35 indices. |
+| 25 LAYER_UNDERGLOW_COLORS | Layer number 0 to 9 and 27 bytes for 53 indices. |
+| 28 RETRY_LAYERS | Empty request from the half when a mode arrives with incomplete configuration. |
+
+`Colormap-Defy.cpp:163..197` registers CONNECTED actions for the palette, key layers and underglow layers in that order. That is 23 packets per half before brightness, mode and other traffic. RETRY_LAYERS registers key layers, palette, underglow and mode reselection in that order. Other plugins also handle connection events. The exact bus sequence remains unverified. The half checks configuration and known host state before applying a mode in `CommunicationsKS.cpp:211..328,406..411`.
+
+**Packing hazards**
+
+* The ARM bitfields for commands 24 and 25 put the first index in the **low** nibble. For indices 3 and 12 expect storage byte `3C` and SPI byte `C3`. The sender leaves the unused final high nibble uninitialised. Use zero for deterministic synthetic frames.
+* Command 23 copies 24, 24 and 16 colour bytes after the offset, but declares only 24, 24 and 16 bytes **including** that offset. The last white byte can still occupy slot padding. The receiver copies `header.size - 1`, leaving white channels 5, 11 and 15 untouched. The release check below corroborates the discrepancy. Test complete 25, 25 and 17 byte payloads in an offline receiver model before choosing a compatibility policy.
+
+## Palette discrepancy in the release
+
+The [pinned images](defy-2.6.0.md#repeat-the-release-check) corroborate both sides of the source trace. Palette entries are numbered from zero. A stale white component at entries 5, 11 and 15 is a predicted consequence of this copy path. Physical output has not been observed.
+
+* Neuron application addresses `0x40684..0x4073C` set command `0x17`, insert size 24 in the low seven bits of header byte 2 and copy colours to packet offset 5 after writing start indices 0 and 6 to offset 4. The last chunk inserts size 16 and starts at index 12. The three copy calls are at `0x406B4`, `0x406FA` and `0x4073C`.
+* The [published half](stock-half.md#reproduce-the-trace) registers command `0x17` at file offsets `0x11186..0x111A4` and `0x115E4`. The Thumb pointer at `0x11494` is `0x10015335`, corresponding to offset `0x10334` after removing the Thumb bit and subtracting `0x10005000`. The handler masks the size to seven bits, multiplies the starting entry by four, subtracts one from the size at `0x10344` and calls the copy routine at `0x1034A` with source offset 5. The resulting lengths are 23, 23 and 15.
+* [Offline Rust tests](../firmware/neuron-wireless/tests/usb/lighting.rs) reproduce the missing bytes even when the last white byte is physically present in slot padding. They also project all 40 layer packets for two halves from a synthetic table. Sender ID 5 and zero unused nibbles are explicit test choices. These are reference calculations, separate from runtime transmission.
+
+To repeat the Neuron disassembly with LLVM, verify the original release hash first. The first line is a type 03 start record that LLVM rejects. Omit it only in the temporary disassembly input. Keep every data record. The Rust inspector reads the unmodified file.
+
+```sh
+release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
+mkdir -p target/lighting
+tail -n +2 "$release" >target/lighting/data.hex
+llvm-objcopy -I ihex -O binary target/lighting/data.hex target/lighting/neuron.bin
+llvm-objcopy -I binary -O elf32-littlearm -B arm \
+  --rename-section .data=.text,alloc,load,readonly,code,contents \
+  target/lighting/neuron.bin target/lighting/neuron.elf
+llvm-objdump --adjust-vma=0x27000 --triple=thumbv7em-none-eabihf \
+  -d --no-show-raw-insn target/lighting/neuron.elf >target/lighting/neuron.dis
+```
+
+## Momentary layer changes
+
+In layer mode, both activation and release reach `Colormap-Defy.cpp:44..55,82..87`. The new top layer is serialised as a mode update. The preloaded colour maps remain on the halves. `LedModeCommunication.h:42..56` gates sending on the host connection. The [Layer Lens notification](lighting-hid.md) follows its own plugin hook and travels to the host.
+
+In `LedModeSerializable-Layer.h` the keyscanner deserialiser sets `delay_ms` to 10. The update routine copies the selected palette colours into key and underglow outputs, marks them updated and handles a brightness fade when enabled. With fade disabled it sets the delay to zero. With fade enabled, returning to layer zero resets the fade state and delay. The field alone does not establish when the first frame is rendered. Check the scheduler, link backlog and actual refresh as part of the [later latency investigation](../IMPROVEMENTS.md#immediate-layer-lighting).
+
+## Effect identity
+
+`plugin/LEDControlDefy.cpp:40..100,435..457` accepts a numeric index or the first character `n` or `p` with `led.mode`. The eleven indices below follow plugin order and `src/kaleidoscope_internal/LEDModeManager.h`. Higher numeric indices are ignored. Next wraps to 0 when the increment reaches 8. Previous from 0 selects 8. Mode 0 is the startup default.
+
+`LedModeSerializable/src/LedModeCommunication.h` suppresses layer mode when the host is absent. Command 21 starts with a little endian 32 bit ID, little endian 16 bit step, brightness and delay in milliseconds. Each `LedModeSerializable-*.h` serialiser appends its fields. The effect class name determines the ID.
+
+| Focus | Class suffix | ID | Extra bytes | Neuron HEX address | Half BIN offset |
+| --- | --- | --- | --- | --- | --- |
+| 0 | Layer | `244792f5` | Layer, fade | `402b8` | `e58c` |
+| 1 | RainbowWave | `e50aa21e` | None | `40418` | `e568` |
+| 2 | Rainbow | `863116bf` | None | `4040c` | `e550` |
+| 3 | Stalker | `6c702ae3` | Gap then RGBW | `3ecc0` | `e580` |
+| 4 to 8 | SolidColor | `8c245e46` | RGBW for red, green, blue, white or black | `3ecbc` | `e574` |
+| 9 | BatteryStatus | `e7b65707` | One unwritten byte | `3ecb8` | `e59c` |
+| 10 | BluetoothPairing | `1f808ed4` | Paired channels, connected channel, advertising ID, side, erase flag | `40338` | `d60c`, `e5b0` |
+
+The outgoing packet is zero initialised. Stalker writes offsets 9 through 12, but its pinned deserialiser reads offsets 10, 12, 14 and 16. Treat actual rendering as unresolved.
+
+To repeat the offline Rust check, prepend `LedModeSerializable_` to each suffix and compute reflected CRC32 over the ASCII bytes without a terminator, polynomial `0xedb88320`, initial and final XOR `0xffffffff`. Search all four byte windows for each little endian ID in the address space decoded by `ihex` from `Wireless_neuron.hex` and in the raw `keyscanner.bin` from the same 2.6.0 release. The table gives hexadecimal locations. Mapper and Breathe IDs appeared only in the half at `e5bc` and `e55c`. A constant match alone cannot prove that an effect executes or that the two builds agree on its payload.
+
+With the two published images present, the [pinned image test](../tools/neuron-inspect/src/package.rs) verifies their hashes and one location per ID in each image. It passed offline.
+
+```sh
+direnv exec . cargo test --locked -p neuron-inspect --lib lighting_mode_ids_in_both_releases -- --ignored
+```

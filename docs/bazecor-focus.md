@@ -28,6 +28,19 @@ The [layout editor](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc9
 
 The [macro](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/macros.ts#L91-L136) and [superkey](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/superkeys.ts#L50-L79) editors also send short lists terminated by two zeroes. Each [combo](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/CombosDygma.cpp#L767-L844) has six position bytes, layer, flags and action. Unused positions are 255. Bazecor can translate an older 225 field backup on restore. The tests use the current format.
 
+## Lighting and Layer Lens
+
+[Bazecor v1.13.0](lighting-bazecor.md) edits physical colours through Focus over CDC. The [stock lighting pipeline](lighting-stock.md) translates settings into palette, layer, mode and brightness packets for the halves. [Layer Lens](lighting-hid.md) consumes gestures and layer indices on raw HID report 5. Bazecor renders the on-screen colours from a backup. A correct on-screen layer does not prove that the halves received a lighting update.
+
+| Path | Rust today | Remaining work |
+| --- | --- | --- |
+| Focus settings | [Settings](../crates/defy-core/src/focus/settings.rs) store a 64 byte RGBW palette, 1,780 indices and 178 RGB triples in RAM. Full table writes are checked before replacement. | Stock also accepts partial edits. Review legacy index aliases and partial update semantics. Preserve the extra editor slot. |
+| Brightness and effects | Wired defaults are 128 and wireless defaults are 64. Mode is an unrestricted byte. [Events](../firmware/neuron-wireless/src/lib.rs) discards `NextEffect`. | Compare stock defaults 255 and 125, mode bounds, next and previous, owner selection, sleep and fade. Keyboard LED output bits are host lock indicators. |
+| Wired lighting | [Wired peers](../crates/defy-core/src/wired.rs) currently schedule handshake, status and interval replies. | Add per-side lighting state and bounded asynchronous delivery for commands 20, 21 and 23 through 25. Handle command 28, reconnect and changing socket assignments. Resolve [palette lengths](lighting-stock.md#palette-discrepancy-in-the-release) before sending. |
+| Lens | The descriptor and raw report helper carry the expected bytes. One HID output can be held for a consumer. | Generate layer and gesture notifications from actual events. Keep host output separate. Test disconnect, wake, empty layers, queue pressure and synthetic releases. Keep the prototype version truthful. |
+
+Run `direnv exec . cargo test --locked -p neuron-wireless --test usb lighting`. The [offline tests](../firmware/neuron-wireless/tests/usb/lighting.rs) exercise the editor's save order and full readbacks, including both halves' layer layouts. They confirm the active layer via Focus when a momentary key is pressed and released. They construct the expected SPI slots separately and inject synthetic Lens messages into the real USB report path. They do not demonstrate automatic lighting or overlay generation. The [effect ID check](lighting-stock.md#effect-identity) additionally uses both published release files.
+
 ## Backup and restore
 
 [Backup.Commands](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L173-L264) filters the [89 captured names](../fixtures/defy-usb/focus-help.txt) by substring, adding `led.brightnessUG` if absent. This selects 44 names, including `wireless.rf.syncPairing`. That [stock command](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/RF_manager/Radio_manager.cpp#L122-L133) sends an RF address even without arguments. The tests deliberately exclude it and exercise the 43 remaining settings. Do not replay the help list against a physical keyboard.

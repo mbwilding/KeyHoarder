@@ -23,6 +23,8 @@ The [tagged application](https://github.com/Dygmalab/NeuronWireless_defy/tree/De
 | --- | --- |
 | `.` | `2fa34ead601bb6f257e3a9cb644f1125f73ba323` |
 | `libraries` | `10edd2a74eda112bb76fdafa1a11aa5d4a3a0136` |
+| `libraries/NeuronLedLibrary` | `d81eb705d01ffc0c7f3b3b85b0cc1453850c79cb` |
+| `libraries/NeuronLedLibrary/LedModeSerializable` | `2ba2c6c81a0a50a2db357aa0a0cb92d96dce9cef` |
 | `libraries/Communications` | `bd2d9b0f94764b793dd5e9f46671c403ccbdec02` |
 | `libraries/kaleidoscope_adapter/kaleidoscope` | `9b1fc45010916327337cd3275094ed904bab3cbd` |
 | `libraries/rf_host_device/rf_host_device` | `983721e1e6842bf4b51d4a8786db109f493c2fa5` |
@@ -102,4 +104,4 @@ Embassy emits an association for each function when composite associations are e
 
 The simulated host receives a Ctrl+P chord from two synthetic SPI peers. Losing the left peer releases Ctrl while P stays down. Reconfiguration and resume clear queued input and send released keyboard, consumer, mouse and system reports. A full queue can lose intermediate events. The next matrix scan prioritises clearing held state and resending current keys.
 
-The prototype advertises [77 stock Focus commands](bazecor-focus.md#coverage-and-remaining-work) with factory information present. Configuration changes are volatile. It identifies its own firmware version. CDC line changes never invoke the bootloader. LED bits and one pending raw output are available to firmware consumers. [Wired input and host authorised remote wake](spis.md#wired-lifecycle-and-wake) pass synthetic tests. Lighting and raw command handling remain incomplete. Before hardware use, review recovery and startup as described in [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery).
+The prototype advertises [77 stock Focus commands](bazecor-focus.md#coverage-and-remaining-work) with factory information present. Configuration changes are volatile. It identifies its own firmware version. CDC line changes never invoke the bootloader. LED bits and one pending raw output are available to firmware consumers. [Wired input and host authorised remote wake](spis.md#wired-lifecycle-and-wake) pass synthetic tests. [Physical lighting](lighting-stock.md) and automatic [Layer Lens notifications](lighting-hid.md) remain incomplete. Before hardware use, review recovery and startup as described in [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery).

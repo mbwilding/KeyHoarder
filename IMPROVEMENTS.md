@@ -6,7 +6,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 
 - [ ] Reproduce the owner's observation that the lights lag behind both pressing and releasing a momentary layer key. Record entry and return separately. This is a reported symptom. Its cause and duration are unknown.
 - [ ] Trace the time from a key transition to the active layer change, queued lighting update, receipt by each half and visible change on both halves and the Neuron. Distinguish physical lighting from the Bazecor Layer Lens window. Compare fade enabled and disabled, idle and busy USB, then wired, RF and mixed connections.
-- [ ] Aim for an immediate visible switch in both directions. Investigate preloading colour maps and sending only the changed layer or mode on the critical path. Check queue delays, deliberate fades and refresh scheduling before changing them. Preserve user settings.
+- [ ] Aim for an immediate visible switch in both directions. The [stock layer trace](docs/lighting-stock.md#momentary-layer-changes) uses preloaded maps and a mode update. Check the half’s 10 ms delay field and fade handling without assuming either causes the lag. Check queue delays, deliberate fades and refresh scheduling before changing them. Preserve user settings.
 - [ ] Test rapid taps, nested momentary layers, toggles, release in either order and reconnect while held. Both halves must settle on the actual active layer, with no stale flash, lost release or delayed typing. Compare typical and worst observed delays against stock.
 
 ## Asynchronous firmware

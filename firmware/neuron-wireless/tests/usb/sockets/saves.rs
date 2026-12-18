@@ -4,11 +4,14 @@ use defy_core::focus::{
     Focus,
     image::{
         self,
-        writer::{Completion, Step, Writer},
+        writer::{Completion, Save, Step},
     },
 };
 use neuron_wireless::FocusReplay;
-use std::{cell::Cell, task::Context};
+use std::{
+    cell::{Cell, RefCell},
+    task::Context,
+};
 
 #[derive(Default)]
 struct Clock {
@@ -17,37 +20,30 @@ struct Clock {
     programs: Cell<usize>,
 }
 
-struct Saving<'a> {
+struct Driver<'a> {
     clock: &'a Clock,
-    writer: Writer,
-    pages: [u8; image::SIZE],
+    save: &'a mut Save,
+    pages: &'a mut [u8; image::SIZE],
+    polled: bool,
 }
 
-impl<'a> Saving<'a> {
-    fn new(clock: &'a Clock) -> Self {
-        let (writer, pages) = persistence::start();
-        Self {
-            clock,
-            writer,
-            pages,
-        }
-    }
-}
-
-impl FocusReplay for Saving<'_> {
-    fn focus(&mut self) -> &mut Focus {
-        &mut self.writer.focus
-    }
-
-    fn poll_storage(&mut self, cx: &mut Context<'_>) {
+impl Driver<'_> {
+    fn step(&mut self, focus: Option<&mut Focus>) -> bool {
         let now = self.clock.now.get();
-        let ticket = match self.writer.poll(now, &self.pages) {
-            Step::Wait(_) | Step::Idle => return,
-            Step::Progress => None,
+        let step = match focus {
+            Some(focus) => self.save.poll(focus, now, self.pages),
+            None => match self.save.active() {
+                Some(active) => active.poll(now, self.pages),
+                None => return false,
+            },
+        };
+        let ticket = match step {
+            Step::Wait(_) | Step::Idle => return false,
+            Step::Progress => return true,
             Step::Erase { ticket } => {
                 self.clock.erases.update(|n| n + 1);
                 self.pages.fill(255);
-                Some(ticket)
+                ticket
             }
             Step::Program {
                 ticket,
@@ -56,17 +52,57 @@ impl FocusReplay for Saving<'_> {
             } => {
                 self.clock.programs.update(|n| n + 1);
                 self.pages[offset..offset + bytes.len()].copy_from_slice(bytes);
-                Some(ticket)
+                ticket
             }
             step => panic!("unexpected writer step {step:?}"),
         };
-        if let Some(ticket) = ticket {
-            assert!(self.writer.complete(now, ticket, Completion::Success));
-        }
-        cx.waker().wake_by_ref();
+        assert!(self.save.complete(now, ticket, Completion::Success));
+        true
     }
 }
 
+struct Saving<'a, 'b> {
+    focus: &'a mut Focus,
+    driver: &'a RefCell<Driver<'b>>,
+}
+
+impl FocusReplay for Saving<'_, '_> {
+    fn focus(&mut self) -> &mut Focus {
+        self.focus
+    }
+
+    fn poll_storage(&mut self, cx: &mut Context<'_>) {
+        let mut driver = self.driver.borrow_mut();
+        driver.polled = true;
+        if driver.step(Some(self.focus)) {
+            cx.waker().wake_by_ref();
+        }
+    }
+}
+
+fn live(clock: &Clock, test: impl FnOnce(&crate::Io, &mut dyn FnMut() -> bool)) -> Focus {
+    let (mut writer, mut pages) = persistence::start();
+    let (focus, save) = writer.parts();
+    let driver = RefCell::new(Driver {
+        clock,
+        save,
+        pages: &mut pages,
+        polled: false,
+    });
+    let mut saving = Saving {
+        focus,
+        driver: &driver,
+    };
+    with_focus_turns(Some(&mut saving), |io, _, turn| {
+        test(io, &mut || {
+            driver.borrow_mut().polled = false;
+            let again = turn();
+            let mut driver = driver.borrow_mut();
+            (!driver.polled && driver.step(None)) || again
+        });
+    });
+    image::restore(&pages).unwrap()
+}
 fn settle(turn: &mut dyn FnMut() -> bool) {
     assert!((0..512).any(|_| !turn()));
 }
@@ -75,8 +111,7 @@ fn settle(turn: &mut dyn FnMut() -> bool) {
 fn edit_during_preparation_restarts_quiet_time_and_excludes_partial_uploads() {
     for finish in [false, true] {
         let clock = Clock::default();
-        let mut saving = Saving::new(&clock);
-        with_focus_turns(Some(&mut saving), |io, _, turn| {
+        let mut boot = live(&clock, |io, turn| {
             request(io, &mut || settle(turn), "led.brightness 62\n");
             clock.now.set(1000);
             assert!(!turn());
@@ -108,11 +143,48 @@ fn edit_during_preparation_restarts_quiet_time_and_excludes_partial_uploads() {
             settle(turn);
             assert_eq!(clock.erases.get(), if finish { 2 } else { 1 });
         });
-        let mut boot = image::restore(&saving.pages).unwrap();
         session_with(Some(&mut boot), |io, _, poll| {
             assert_eq!(request(io, poll, "led.brightness\n"), b"94 ");
             let macros = request(io, poll, "macros.map\n");
             assert!(macros.starts_with(if finish { b"3 4 0 " } else { b"0 0 0 " }));
         });
     }
+}
+
+#[test]
+fn submitted_save_finishes_during_blocked_ack_and_collects_new_edit_after_reset() {
+    let clock = Clock::default();
+    let mut boot = live(&clock, |io, turn| {
+        request(io, &mut || settle(turn), "led.brightness 62\n");
+        clock.now.set(1001);
+        assert!((0..160).any(|_| {
+            assert!(turn());
+            clock.erases.get() == 1
+        }));
+        io.limit_in(0x82, 0);
+        io.send(1, b"led.brightness 94\nled.brightness 17\n");
+        settle(turn);
+        assert_eq!(io.recv(0x82), None);
+        assert_eq!(clock.programs.get(), 33);
+        clock.now.set(5000);
+        assert!(!turn());
+        assert_eq!(clock.erases.get(), 1);
+        io.event(Event::Reset);
+        io.limit_in(0x82, 16);
+        address_and_configure(io, &mut || settle(turn));
+        assert_eq!(io.recv(0x82), None);
+        assert_eq!(
+            request(io, &mut || settle(turn), "led.brightness\n"),
+            b"94 "
+        );
+        clock.now.set(6000);
+        assert!(!turn());
+        clock.now.set(6001);
+        settle(turn);
+        assert_eq!(clock.erases.get(), 2);
+        assert_eq!(clock.programs.get(), 66);
+    });
+    session_with(Some(&mut boot), |io, _, poll| {
+        assert_eq!(request(io, poll, "led.brightness\n"), b"94 ");
+    });
 }

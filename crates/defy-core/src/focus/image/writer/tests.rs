@@ -112,7 +112,7 @@ fn edits_before_every_preparation_boundary_replace_the_unsubmitted_snapshot() {
             assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Progress);
         }
         rig.erase_request();
-        let mut boot = restore(&rig.writer.transfer.snapshot).unwrap();
+        let mut boot = restore(&rig.writer.save.transfer.snapshot).unwrap();
         assert_eq!(send(&mut boot, "led.brightness"), b"30 \r\n.\r\n");
         assert!(send(&mut boot, "keymap.custom").starts_with(b"53980 5 "));
         assert!(send(&mut boot, "superkeys.map").starts_with(b"4 224 "));

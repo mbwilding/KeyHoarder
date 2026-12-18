@@ -62,6 +62,10 @@ enum Phase {
 
 pub struct Writer {
     pub focus: Focus,
+    save: Save,
+}
+
+pub struct Save {
     transfer: Transfer,
     edited: Option<u32>,
     reset: bool,
@@ -82,39 +86,60 @@ impl Writer {
         load_fresh(&mut focus, pages, false)?;
         Ok(Self {
             focus,
-            transfer: Transfer {
-                snapshot: *pages,
-                phase: Phase::Idle,
-                ticket: 0,
-                started: None,
-                attempts: 0,
+            save: Save {
+                transfer: Transfer {
+                    snapshot: *pages,
+                    phase: Phase::Idle,
+                    ticket: 0,
+                    started: None,
+                    attempts: 0,
+                },
+                edited: None,
+                reset: false,
             },
-            edited: None,
-            reset: false,
         })
     }
 
     pub fn request_reset(&mut self) {
-        self.reset = true;
+        self.save.reset = true;
+    }
+
+    pub fn parts(&mut self) -> (&mut Focus, &mut Save) {
+        (&mut self.focus, &mut self.save)
     }
 
     /// After erase submission CDC can borrow Focus while the frozen image is in flight.
     pub fn split_active(&mut self) -> Option<(&mut Focus, &mut Transfer)> {
+        Some((&mut self.focus, self.save.active()?))
+    }
+
+    pub fn complete(&mut self, now: u32, ticket: u64, result: Completion) -> bool {
+        self.save.complete(now, ticket, result)
+    }
+
+    /// Poll after each completed Focus frame, completion, timer or cooperative yield.
+    pub fn poll(&mut self, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
+        self.save.poll(&mut self.focus, now, pages)
+    }
+}
+
+impl Save {
+    pub fn active(&mut self) -> Option<&mut Transfer> {
         let transfer = &mut self.transfer;
         if transfer.attempts == 0 || matches!(transfer.phase, Phase::Idle | Phase::Fault(_)) {
             return None;
         }
-        Some((&mut self.focus, transfer))
+        Some(transfer)
     }
 
     pub fn complete(&mut self, now: u32, ticket: u64, result: Completion) -> bool {
         self.transfer.complete(now, ticket, result)
     }
 
-    /// Poll after each completed Focus frame, completion, timer or cooperative yield.
-    pub fn poll(&mut self, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
+    /// Use the paired parser from Writer::parts whenever CDC releases its borrow.
+    pub fn poll(&mut self, focus: &mut Focus, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
         let transfer = &mut self.transfer;
-        if core::mem::take(&mut self.focus.image_commit) {
+        if core::mem::take(&mut focus.image_commit) {
             self.edited = Some(now);
             if matches!(
                 transfer.phase,
@@ -143,7 +168,7 @@ impl Writer {
                 Step::Progress
             }
             Phase::Encode(encoder) => {
-                transfer.phase = match encoder.advance(&mut self.focus, &mut transfer.snapshot) {
+                transfer.phase = match encoder.advance(focus, &mut transfer.snapshot) {
                     Ok(Some(next)) => Phase::Encode(next),
                     Ok(None) => Phase::Check(Check::Unchanged, 0),
                     Err(error) => Phase::Fault(Failure::Image(error)),

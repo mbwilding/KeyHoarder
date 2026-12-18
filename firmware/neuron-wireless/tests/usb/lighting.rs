@@ -1,5 +1,5 @@
 use super::{Event, Events, Io, address_and_configure, request, session};
-use defy_core::Matrix;
+use defy_core::{Matrix, hid::Key};
 use defy_protocol::{Packet, SLOT_SIZE};
 
 fn stock_slot(command: u8, payload: &[u8]) -> [u8; SLOT_SIZE] {
@@ -629,6 +629,17 @@ fn resume_enables_lighting_and_processes_a_pending_effect_once() {
     });
 }
 
+fn keyboard_reports(io: &Io, poll: &mut dyn FnMut(), reports: &[(u8, u8)]) {
+    poll();
+    for &(modifiers, usages) in reports {
+        let mut expected = [0; 30];
+        expected[..3].copy_from_slice(&[1, modifiers, usages]);
+        assert_eq!(io.recv(0x83).unwrap(), expected);
+        poll();
+    }
+    assert_eq!(io.recv(0x83), None);
+}
+
 #[test]
 fn superkey_timeout_uses_the_last_down_scan_before_release() {
     session(|io, events, poll| {
@@ -642,14 +653,130 @@ fn superkey_timeout_uses_the_last_down_scan_before_release() {
             assert_eq!(io.recv(0x83), None, "unexpected report at {now}");
         }
         scan(events, 127, 0);
-        poll();
-        let mut expected = [0; 30];
-        expected[0] = 1;
-        for usage in [1 << 4, 0] {
-            expected[2] = usage;
-            assert_eq!(io.recv(0x83).unwrap(), expected);
-            poll();
+        keyboard_reports(io, poll, &[(0, 1 << 4), (0, 0)]);
+    });
+}
+
+#[test]
+fn delayed_superkey_tap_replays_only_modifiers_down_at_first_press() {
+    for (modifier, live, cached) in [
+        (Key::LCtrl, 0x01, 0x01),
+        (Key::LShift, 0x02, 0x02),
+        (Key::LAlt, 0x04, 0x04),
+        (Key::LGui, 0x08, 0x08),
+        (Key::RCtrl, 0x10, 0x01),
+        (Key::RShift, 0x20, 0x02),
+        (Key::RAlt, 0x40, 0x40),
+        (Key::RGui, 0x80, 0x08),
+    ] {
+        for modifier_first in [true, false] {
+            session(|io, events, poll| {
+                request(io, poll, "superkeys.map 4 5 6 7 8 1\n");
+                request(io, poll, "superkeys.timeout 20\n");
+                map_keys(io, poll, &[53980, modifier as u16]);
+                scan(events, 1, if modifier_first { 2 } else { 1 });
+                scan(events, 2, 3);
+                keyboard_reports(io, poll, &[(live, 0)]);
+                scan(events, 3, 1);
+                scan(events, 4, 0);
+                scan(events, 23, 0);
+                keyboard_reports(io, poll, &[(0, 0)]);
+                scan(events, 24, 0);
+                if modifier_first {
+                    keyboard_reports(
+                        io,
+                        poll,
+                        &[(cached, 0), (cached, 1 << 4), (cached, 0), (0, 0)],
+                    );
+                } else {
+                    keyboard_reports(io, poll, &[(0, 1 << 4), (0, 0)]);
+                }
+            });
         }
-        assert_eq!(io.recv(0x83), None);
+    }
+}
+
+#[test]
+fn cached_superkey_modifier_combines_with_live_modifier_then_releases() {
+    session(|io, events, poll| {
+        request(io, poll, "superkeys.map 4 5 6 7 8 1\n");
+        request(io, poll, "superkeys.timeout 20\n");
+        map_keys(io, poll, &[53980, Key::LShift as u16, Key::RAlt as u16]);
+        for (now, bits) in [(1, 2), (2, 3), (3, 7), (4, 5), (5, 4), (24, 4)] {
+            scan(events, now, bits);
+        }
+        keyboard_reports(io, poll, &[(2, 0), (0x42, 0), (0x40, 0)]);
+        scan(events, 25, 4);
+        keyboard_reports(io, poll, &[(0x42, 0), (0x42, 1 << 4), (0x42, 0), (0x40, 0)]);
+        scan(events, 26, 0);
+        keyboard_reports(io, poll, &[(0, 0)]);
+    });
+}
+
+#[test]
+fn intervening_held_shift_keeps_b_from_interrupting_a_superkey() {
+    session(|io, events, poll| {
+        request(io, poll, "superkeys.map 4 5 6 7 8 1\n");
+        request(io, poll, "superkeys.timeout 20\n");
+        map_keys(io, poll, &[53980, Key::LShift as u16, Key::B as u16]);
+        scan(events, 1, 1);
+        scan(events, 2, 3);
+        scan(events, 3, 7);
+        keyboard_reports(io, poll, &[(2, 0), (2, 1 << 5)]);
+        for (now, bits) in [(4, 3), (5, 1), (6, 0), (25, 0)] {
+            scan(events, now, bits);
+        }
+        keyboard_reports(io, poll, &[(2, 0), (0, 0)]);
+        scan(events, 26, 0);
+        keyboard_reports(io, poll, &[(0, 1 << 4), (0, 0)]);
+    });
+}
+
+#[test]
+fn interrupting_letter_follows_the_superkey_and_uses_its_own_release() {
+    for still_down in [true, false] {
+        session(|io, events, poll| {
+            request(io, poll, "superkeys.map 4 5 6 7 8 1\n");
+            map_keys(io, poll, &[53980, Key::B as u16]);
+            scan(events, 1, 1);
+            if !still_down {
+                scan(events, 2, 0);
+            }
+            let bits = u8::from(still_down) | 2;
+            scan(events, 3, bits);
+            if still_down {
+                keyboard_reports(io, poll, &[(0, 1 << 4)]);
+            } else {
+                keyboard_reports(io, poll, &[(0, 1 << 4), (0, 0)]);
+            }
+            scan(events, 4, bits);
+            let held = if still_down { 1 << 4 } else { 0 };
+            keyboard_reports(io, poll, &[(0, held | (1 << 5))]);
+            scan(events, 5, 2);
+            if still_down {
+                keyboard_reports(io, poll, &[(0, 1 << 5)]);
+            }
+            scan(events, 6, 0);
+            keyboard_reports(io, poll, &[(0, 0)]);
+        });
+    }
+}
+
+#[test]
+fn superkey_hold_injects_the_initial_modifier_for_one_scan_only() {
+    session(|io, events, poll| {
+        request(io, poll, "superkeys.map 4 5 6 7 8 1\n");
+        request(io, poll, "superkeys.holdstart 10\n");
+        map_keys(io, poll, &[53980, Key::LShift as u16]);
+        for (now, bits) in [(1, 2), (2, 3), (3, 1)] {
+            scan(events, now, bits);
+        }
+        keyboard_reports(io, poll, &[(2, 0), (0, 0)]);
+        scan(events, 13, 1);
+        keyboard_reports(io, poll, &[(2, 0), (2, 1 << 5)]);
+        scan(events, 14, 1);
+        keyboard_reports(io, poll, &[(0, 1 << 5)]);
+        scan(events, 15, 0);
+        keyboard_reports(io, poll, &[(0, 0)]);
     });
 }

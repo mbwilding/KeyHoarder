@@ -1,11 +1,15 @@
+use crate::hid::Key;
+
 const SUPER: u16 = 53980;
 const MODIFIER: u16 = 0xc011;
 const LAYER: u16 = 0xc812;
 const ACTIVE: usize = 70;
 const CAPACITY: usize = 8;
+const TIMELINE: usize = 10;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RoleEvent {
+    Modifiers(u8),
     Tap(u16),
     Hold(usize, u16),
     Chord {
@@ -30,6 +34,7 @@ struct Press {
     timestamp: u32,
     released: bool,
     superkey: bool,
+    cached: u8,
     taps: u8,
     modifier: u16,
 }
@@ -39,6 +44,9 @@ pub(crate) struct Roles {
     qu: [u16; 4],
     sk: [u16; 5],
     prior: Option<u32>,
+    modifiers: u8,
+    followers: [Option<(u8, bool)>; TIMELINE - 1],
+    deferred: Option<(u8, u16)>,
     queue: [Press; CAPACITY],
     length: usize,
     events: [Option<RoleEvent>; CAPACITY * 2],
@@ -52,6 +60,9 @@ impl Default for Roles {
             qu: [250, 80, 50, 75],
             sk: [500, 144, 20, 236, 80],
             prior: None,
+            modifiers: 0,
+            followers: [None; TIMELINE - 1],
+            deferred: None,
             queue: [Press::default(); CAPACITY],
             length: 0,
             events: [None; CAPACITY * 2],
@@ -64,8 +75,20 @@ fn layer(code: u16) -> bool {
     matches!(code, 17450..=17459 | 17492..=17501)
 }
 
+fn modifier_mask(code: u16) -> u8 {
+    match code as u8 {
+        0xe0 | 0xe4 => 1,
+        0xe1 | 0xe5 => 2,
+        0xe2 => 4,
+        0xe3 | 0xe7 => 8,
+        0xe6 => 64,
+        _ => 0,
+    }
+}
+
 fn interrupts(code: u16) -> bool {
-    !layer(code) && !matches!(code, 0xe0..=0xe7 | 256..=7935 | 17152..=17154 | 53852..=53979)
+    // The stock range search misses layer locks in its unsorted table.
+    modifier_mask(code) == 0 && !matches!(code, 256..=7935 | 17450..=17459)
 }
 
 impl Roles {
@@ -88,12 +111,15 @@ impl Roles {
 
     pub(crate) fn reset(&mut self) {
         self.prior = None;
+        self.modifiers = 0;
+        self.followers.fill(None);
+        self.deferred = None;
         self.length = 0;
         self.count = 0;
     }
 
     pub(crate) fn pending(&self) -> bool {
-        self.length > 0 || self.count > 0
+        self.length > 0 || self.count > 0 || self.deferred.is_some()
     }
 
     pub(crate) fn pop(&mut self) -> Option<RoleEvent> {
@@ -159,8 +185,15 @@ impl Roles {
     }
 
     pub(crate) fn press(&mut self, code: u16, position: usize, now: u32) -> u16 {
+        if self.length == 0 && code < Key::LCtrl as u16 {
+            self.record(code, now);
+            return code;
+        }
         self.tick(now);
         let role = self.role(code);
+        if let Role::Plain(key) = role {
+            self.modifiers |= modifier_mask(key);
+        }
         if self.length > 0 {
             let last = &mut self.queue[self.length - 1];
             if last.position == position
@@ -174,11 +207,26 @@ impl Roles {
                 last.timestamp = now;
                 return 0;
             }
-            if matches!(self.role(self.queue[0].code), Role::Super(..)) {
-                if !interrupts(code) {
+            if self.queue[0].superkey {
+                if matches!(code, 17152..=17154 | 53852..=53979) {
                     return code;
                 }
-                self.resolve(now, true);
+                // Stock checks the adjacent pair again on each insertion.
+                if self.followers[0].map_or_else(|| interrupts(code), |(_, interrupt)| interrupt) {
+                    self.resolve(now, true);
+                    if let Role::Plain(key) = role
+                        && self.deferred.is_none()
+                    {
+                        self.record(key, now);
+                        self.deferred = Some((position as u8, key));
+                        return 0;
+                    }
+                } else if let Role::Plain(key) = role {
+                    if let Some(slot) = self.followers.iter_mut().find(|slot| slot.is_none()) {
+                        *slot = Some((position as u8, interrupts(key)));
+                    }
+                    return key;
+                }
             }
         }
         if self.length == 0 {
@@ -200,6 +248,7 @@ impl Roles {
             start: now,
             timestamp: now,
             superkey: matches!(role, Role::Super(..)),
+            cached: self.modifiers,
             ..Press::default()
         };
         self.length += 1;
@@ -207,7 +256,20 @@ impl Roles {
         0
     }
 
+    pub(crate) fn release_modifier(&mut self, code: u16) {
+        self.modifiers &= !modifier_mask(code);
+    }
+
     pub(crate) fn release(&mut self, position: usize, now: u32) {
+        if self.followers[0].is_some()
+            && let Some(index) = self
+                .followers
+                .iter()
+                .position(|entry| entry.is_some_and(|(pos, _)| usize::from(pos) == position))
+        {
+            self.followers.copy_within(index + 1.., index);
+            self.followers[TIMELINE - 2] = None;
+        }
         if let Some(key) = self.queue[..self.length]
             .iter_mut()
             .find(|k| k.position == position && !k.released)
@@ -221,6 +283,12 @@ impl Roles {
     }
 
     pub(crate) fn scan(&mut self, now: u32, rows: &[u16; defy_protocol::ROWS]) {
+        if let Some((position, code)) = self.deferred.take() {
+            let position = usize::from(position);
+            if rows[position / 16] & (1 << (position % 16)) != 0 {
+                self.emit(RoleEvent::Hold(position, code));
+            }
+        }
         if self.length == 0 {
             return;
         }
@@ -245,23 +313,24 @@ impl Roles {
         let key = self.queue[0];
         let elapsed = now.wrapping_sub(key.start);
         let rest = &self.queue[1..self.length];
-        let mut tap = key.released;
+        let tap = key.released;
         let mut twice = false;
         let mut relook = false;
         let mut modifier = 0;
         let code = match self.role(key.code) {
             Role::Plain(code) => code,
             Role::Super(actions, fast) => {
-                if force || !rest.is_empty() {
-                    tap = true;
-                } else if key.released {
-                    if !fast && now.wrapping_sub(key.timestamp) <= u32::from(self.sk[1]) {
+                if !force {
+                    if key.released {
+                        if !fast && now.wrapping_sub(key.timestamp) <= u32::from(self.sk[1]) {
+                            return false;
+                        }
+                    } else if elapsed <= u32::from(self.sk[3]) {
                         return false;
                     }
-                } else if elapsed <= u32::from(self.sk[3]) {
-                    return false;
                 }
-                match (tap, key.taps) {
+                // The first interrupted press selects tap but stays mapped until release.
+                match (tap || (force && key.taps == 0), key.taps) {
                     (true, 0) => actions[0],
                     (false, 0) => actions[1],
                     (false, 1) => actions[2],
@@ -299,7 +368,15 @@ impl Roles {
         self.length -= 1;
         self.queue.copy_within(1..=self.length, 0);
         self.record(code, key.start);
+        if key.superkey {
+            self.followers.fill(None);
+        } else if !tap {
+            self.modifiers |= modifier_mask(code);
+        }
         if !matches!(code, 0 | 1) && (code != u16::MAX || (!tap && key.code == u16::MAX)) {
+            if key.superkey && key.cached != 0 {
+                self.emit(RoleEvent::Modifiers(key.cached));
+            }
             if !tap {
                 self.emit(RoleEvent::Hold(key.position, code));
             } else if key.modifier != 0 {
@@ -510,14 +587,117 @@ mod tests {
         assert_eq!(r.press(0xe1, 3, 100), 0xe1);
         assert_eq!(r.pop(), None);
         assert_eq!(r.press(9, 4, 105), 9);
+        assert_eq!(r.pop(), None);
+        r.release(4, 106);
+        r.release_modifier(0xe1);
+        r.release(3, 107);
+        assert_eq!(r.press(9, 4, 108), 0);
         assert_eq!(r.pop(), Some(Tap(4)));
         assert_eq!(r.pop(), Some(Tap(4)));
+        r.scan(109, &[16, 0, 0, 0, 0]);
+        assert_eq!(r.pop(), Some(Hold(4, 9)));
         r.press(SUPER, 2, 150);
         r.reset();
         r.tick(400);
         assert!(!r.pending());
         assert_eq!(r.press(SUPER, 2, 402), 0);
         assert!(r.pending());
+    }
+
+    #[test]
+    fn interruption_keeps_the_stock_press_count_and_defers_the_letter() {
+        for (completed, expected) in [(0, 4), (1, 6), (2, 8)] {
+            let mut r = configured([4, 5, 6, 7, 8]);
+            for i in 0..completed {
+                r.press(SUPER, 0, i * 10);
+                r.release(0, i * 10 + 5);
+            }
+            r.press(SUPER, 0, 30);
+            assert_eq!(r.press(9, 1, 31), 0);
+            assert_eq!(r.pop(), Some(Hold(0, expected)));
+            assert_eq!(r.pop(), None);
+            r.scan(32, &[3, 0, 0, 0, 0]);
+            assert_eq!(r.pop(), Some(Hold(1, 9)));
+            assert!(!r.pending());
+        }
+    }
+
+    #[test]
+    fn stock_interruption_exceptions_and_timeline_bypass_are_distinct() {
+        for code in [0xe0, 0xe7, 0x1fe1, 256, 7935, 17450, 17459] {
+            let mut r = configured([4, 5, 6, 7, 8]);
+            r.press(SUPER, 0, 0);
+            assert_eq!(r.press(code, 1, 2), code);
+            assert_eq!(r.press(9, 2, 3), 9);
+            assert_eq!(r.pop(), None);
+        }
+        for code in [17152, 17154, 53852, 53979] {
+            let mut r = configured([4, 5, 6, 7, 8]);
+            r.press(SUPER, 0, 0);
+            assert_eq!(r.press(code, 1, 2), code);
+            assert_eq!(r.press(9, 2, 3), 0);
+            assert_eq!(r.pop(), Some(Hold(0, 4)));
+        }
+        for code in [17492, 17501] {
+            let mut r = configured([4, 5, 6, 7, 8]);
+            r.press(SUPER, 0, 0);
+            assert_eq!(r.press(code, 1, 2), 0);
+            assert_eq!(r.pop(), Some(Hold(0, 4)));
+            r.reset();
+            r.scan(3, &[3, 0, 0, 0, 0]);
+            assert!(!r.pending());
+        }
+    }
+
+    #[test]
+    fn removing_a_modifier_exposes_the_next_neighbour_on_insertion() {
+        let mut r = configured([4, 5, 6, 7, 8]);
+        r.press(SUPER, 0, 0);
+        r.press(Key::LShift as u16, 1, 1);
+        assert_eq!(r.press(9, 2, 2), 9);
+        r.release_modifier(Key::LShift as u16);
+        r.release(1, 3);
+        assert_eq!(r.pop(), None);
+        assert_eq!(r.press(10, 3, 4), 0);
+        assert_eq!(r.pop(), Some(Hold(0, 4)));
+        r.scan(5, &[5, 0, 0, 0, 0]);
+        assert!(!r.pending());
+    }
+
+    #[test]
+    fn repeat_taps_keep_the_original_cache_and_reconnect_clears_it() {
+        let mut r = configured([4, 5, 6, 7, 8]);
+        r.press(Key::RShift as u16, 1, 0);
+        r.press(SUPER, 0, 1);
+        r.release(0, 2);
+        r.release_modifier(Key::RShift as u16);
+        r.release(1, 3);
+        r.press(SUPER, 0, 4);
+        r.release(0, 5);
+        r.tick(149);
+        assert_eq!(r.pop(), Some(RoleEvent::Modifiers(2)));
+        assert_eq!(r.pop(), Some(Tap(7)));
+        r.press(Key::LAlt as u16, 1, 150);
+        r.reset();
+        r.press(SUPER, 0, 151);
+        r.release(0, 152);
+        r.tick(296);
+        assert_eq!(r.pop(), Some(Tap(4)));
+    }
+
+    #[test]
+    fn releasing_one_shift_clears_the_shared_stock_cache_bit() {
+        let mut r = configured([4, 5, 6, 7, 8]);
+        r.press(Key::LShift as u16, 1, 0);
+        r.press(Key::RShift as u16, 2, 1);
+        r.release_modifier(Key::LShift as u16);
+        r.release(1, 2);
+        r.press(SUPER, 0, 3);
+        r.release(0, 4);
+        r.release_modifier(Key::RShift as u16);
+        r.release(2, 5);
+        r.tick(148);
+        assert_eq!(r.pop(), Some(Tap(4)));
     }
 
     #[test]

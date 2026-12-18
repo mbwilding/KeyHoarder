@@ -38,6 +38,7 @@ pub struct Keyboard {
     held: [[u16; 16]; ROWS],
     momentary: [u16; ROWS],
     keys: [u8; 29],
+    injected_modifiers: u8,
     consumer: [u16; 4],
 }
 
@@ -241,7 +242,11 @@ impl Keyboard {
             self.idle.press(position);
             changed = true;
         }
-        changed || self.combos.pending() || self.roles.pending() || self.lens.due(now)
+        changed
+            || self.injected_modifiers != 0
+            || self.combos.pending()
+            || self.roles.pending()
+            || self.lens.due(now)
     }
 
     pub fn configure_keymap(&mut self, custom: &[u16; 800], only_custom: bool) {
@@ -404,9 +409,19 @@ impl Keyboard {
 
     fn role_events(&mut self, emit: &mut impl FnMut(Output)) -> bool {
         let mut changed = false;
+        let mut cached = 0;
         while let Some(event) = self.roles.pop() {
             match event {
-                RoleEvent::Tap(code) => self.tap(code, emit),
+                RoleEvent::Modifiers(modifiers) => {
+                    cached = modifiers;
+                    let mut keys = self.keys;
+                    keys[0] |= modifiers;
+                    self.update_keys(keys, emit);
+                }
+                RoleEvent::Tap(code) => {
+                    self.tap(code, emit);
+                    cached = 0;
+                }
                 RoleEvent::Chord {
                     position,
                     code,
@@ -430,6 +445,7 @@ impl Keyboard {
                     }
                 }
                 RoleEvent::Hold(position, code) => {
+                    self.injected_modifiers |= core::mem::take(&mut cached);
                     let action = if code == u16::MAX {
                         self.map.lookup(position)
                     } else {
@@ -454,12 +470,14 @@ impl Keyboard {
         let mut consumer = [0; 4];
         let mut media = consumer.iter_mut();
         let mut processed = 0;
+        self.injected_modifiers = 0;
         self.roles.scan(self.now, &rows);
         self.role_events(&mut emit);
         for (row, &now) in rows.iter().enumerate() {
             let mut released = self.previous[row] & !now;
             while released != 0 {
                 let col = released.trailing_zeros() as usize;
+                self.roles.release_modifier(self.held[row][col]);
                 self.roles.release(row * 16 + col, self.now);
                 self.role_events(&mut emit);
                 self.shift.release(row * 16 + col, self.now);
@@ -561,6 +579,7 @@ impl Keyboard {
             }));
         }
 
+        keys[0] |= self.injected_modifiers;
         if self.keys[0] != keys[0] {
             // Release old usages before changing modifiers, then add new usages.
             let mut retained = self.keys;
@@ -584,6 +603,7 @@ impl Keyboard {
         self.lens = lens::Lens::default();
         self.shift.reset();
         self.roles.reset();
+        self.injected_modifiers = 0;
         self.combos.reset();
         self.keys = [0; 29];
         self.consumer = [0; 4];

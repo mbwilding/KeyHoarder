@@ -159,6 +159,21 @@ const SCALAR_INDICES: [usize; FIELDS.len()] = {
     indices
 };
 
+#[cfg(not(target_os = "none"))]
+pub fn backup_commands() -> impl Iterator<Item = &'static str> {
+    FIELDS.iter().map(|field| field.0).chain([
+        "keymap.custom",
+        "keymap.onlyCustom",
+        "settings.defaultLayer",
+        "combos.map",
+        "superkeys.map",
+        "macros.map",
+        "palette",
+        "colormap.map",
+        "wireless.rf.channelHop",
+    ])
+}
+
 /// Overlay committed settings, preserving unrelated slices and padding.
 pub fn save(focus: &mut Focus, data: &mut [u8]) -> Result<(), Error> {
     encode(focus, data)?;

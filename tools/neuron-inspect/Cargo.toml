@@ -16,10 +16,11 @@ path = "src/recovery.rs"
 required-features = ["recovery"]
 
 [features]
-recovery = ["dep:serde_json"]
+recovery = ["dep:defy-core", "dep:serde_json"]
 flash = ["dep:serialport"]
 
 [dependencies]
+defy-core = { workspace = true, optional = true }
 ihex = "3"
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 sha2.workspace = true

@@ -105,7 +105,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Connect the [cooperative journal](docs/focus-storage.md#cooperative-journal-recovery) to USB and test reset, interrupted recovery, queued edits and staged validation.
 * [x] Measure [ARM journal recovery](docs/focus-storage.md#arm-journal-replay) with both SPI sockets and isolate RAM erase emulation.
 * [x] Test [journal callbacks and updater overlap](docs/focus-storage.md#journal-callbacks-and-updater-overlap), including loss of staging during rollback.
-* [ ] Make offline Bazecor export replay available without a device or separate private test harness.
+* [x] Make [offline Bazecor export replay](docs/focus-storage.md#offline-export-replay) available without a device or separate private test harness.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

@@ -254,6 +254,10 @@ fn back_up_and_restore_advertised_settings() {
     let names = backup_names(&help);
     let expected = backup_names(STOCK_HELP);
     assert_eq!(expected.len(), 43);
+    assert_eq!(
+        image::backup_commands().collect::<HashSet<_>>(),
+        expected.iter().copied().collect()
+    );
     assert_eq!(names.len(), expected.len());
     assert!(expected.iter().all(|name| names.contains(name)));
     for name in &names {

@@ -4,6 +4,8 @@
 mod history;
 #[path = "recovery/identity.rs"]
 mod identity;
+#[path = "recovery/replay.rs"]
+mod replay;
 
 use neuron_inspect::{APP, RF, Result, build_image};
 use serde_json::Value;
@@ -15,6 +17,7 @@ use std::{
 };
 
 const USAGE: &str = "cargo check-recovery --identify
+cargo check-recovery --replay <export.json>
 cargo check-recovery --history <export.json> < journal.jsonl
 cargo check-recovery <release.hex> <radio.hex> <export.json> <private-copy.json> [--watch <seconds>]";
 const DEVICE: &[u8] = include_bytes!("../../../fixtures/defy-usb/descriptors.bin");
@@ -55,13 +58,24 @@ fn backup(data: &[u8], serial: &str) -> Result<()> {
     {
         return Err("backup identity differs from connected application".into());
     }
+    let entries = checked_entries(&json)?;
+    println!(
+        "Backup matches the USB identity. Checked {} distinct entries and key data dimensions.",
+        entries.len()
+    );
+    Ok(())
+}
+
+fn checked_entries(json: &Value) -> Result<Vec<(&str, &str)>> {
     let mut entries = HashMap::new();
+    let mut ordered = Vec::new();
     for item in json["backup"].as_array().ok_or("missing command list")? {
         let name = item["command"].as_str().ok_or("missing command name")?;
         let value = item["data"].as_str().ok_or("missing command data")?;
         if name.is_empty() || entries.insert(name, value).is_some() {
             return Err("empty or duplicate backup command".into());
         }
+        ordered.push((name, value));
     }
     for (name, count) in [
         ("keymap.custom", 800),
@@ -84,11 +98,7 @@ fn backup(data: &[u8], serial: &str) -> Result<()> {
     {
         return Err("missing superkeys data".into());
     }
-    println!(
-        "Backup matches the USB identity. Checked {} distinct entries and key data dimensions.",
-        entries.len()
-    );
-    Ok(())
+    Ok(ordered)
 }
 
 fn copies(original: &Path, copy: &Path) -> Result<Vec<u8>> {
@@ -242,6 +252,9 @@ fn main() -> Result<()> {
     if args.len() == 1 && args[0] == "--help" {
         println!("{USAGE}");
         return Ok(());
+    }
+    if args.len() == 2 && args[0] == "--replay" {
+        return replay::run(&fs::read(&args[1])?);
     }
     let root = Path::new("/sys/bus/usb/devices");
     if args.len() == 1 && args[0] == "--identify" {

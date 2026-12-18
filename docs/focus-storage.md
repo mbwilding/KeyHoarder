@@ -83,7 +83,7 @@ cargo test --offline --locked -p defy-core --test bazecor
 
 ## Deferred commits and reset
 
-The [stock replay](../crates/defy-core/src/focus/image/eeprom.rs) keeps the working buffer separate from two simulated pages. The [Bazecor test](../crates/defy-core/tests/bazecor.rs) serialises the final configuration, drives a timed erase and write, then boots from the pages. It supplies one explicit commit for the completed backup. Individual Focus setters still need tracing.
+The [stock replay](../crates/defy-core/src/focus/image/eeprom.rs) keeps the working buffer separate from two simulated pages. The [Bazecor replay](#focus-commit-requests) feeds it one completed command at a time.
 
 A changed buffer sets the dirty flag. A dirty commit marks an update pending and restarts the timer. On startup and after a periodic check expires, the next loop sample starts a fresh period. [Kaleidoscope time expiry](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/Runtime.h#L121-L125) uses unsigned subtraction and a strict greater than comparison. At 1,000 ms nothing happens. At 1,001 ms the next poll can request an erase. Tests cross the 32 bit timer wrap. A pending update writes the current buffer, including edits since the last commit. Success clears the pending flag but leaves the dirty flag set until a fresh boot, so another commit can schedule a redundant rewrite.
 
@@ -95,3 +95,27 @@ A changed buffer sets the dirty flag. A dirty commit marks an update pending and
 | Accepted operation with a failed callback | The [error path](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/EEPROM/EEPROM.cpp#L171-L205) leaves the completion flag clear. The replay reports a blocked wait. |
 
 The [failure tests](../crates/defy-core/src/focus/image/tests.rs) model control flow with injected outcomes. They do not predict flash contents after a callback error, watchdog timing or actual hardware behaviour. For production, stop on erase failure, bound waits, verify written bytes and avoid acknowledging a durable save or initiating a planned reset on failure.
+
+## Focus commit requests
+
+The [host replay](../crates/defy-core/src/focus/image/eeprom.rs) records accepted setters after an explicit image save or restore. Call `Eeprom::capture` after each completed frame. Its return value reports a commit request. Only a dirty buffer schedules an update. The model serialises the current settings into a copy of the buffer and retains unrelated bytes. It combines multiple commits within one command at the same simulated loop timestamp.
+
+The following references use [Kaleidoscope revision 9b1fc45](https://github.com/Dygmalab/Kaleidoscope-Dygma/tree/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin) and [WirelessLibs revision 10edd2a](https://github.com/Dygmalab/NeuronWirelessLibs/tree/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136).
+
+| Bazecor setters | Count | Source of commit |
+| --- | ---: | --- |
+| Default layer and custom layers only | 2 | `EEPROM-Settings.cpp:78..98,161..165` updates header validity |
+| Custom keymap and Superkey map | 2 | `EEPROM-Keymap.cpp:143..157`, `KeyRoleManager.cpp:364..367,599..600,654..671` includes remapping |
+| Superkey timing and Qukeys | 9 | `SuperkeysHandler.cpp:103..106,414..482`, `Qukeys.cpp:534..605` |
+| Combos, Auto Shift and Caps Word | 8 | `CombosDygma.cpp:797..843,854..883,989..1027` saves each entry then count. `AutoshiftDygma.cpp:422..437`, `CapsWordDygma.cpp:235..256` |
+| Brightness, fade, palette and colour map | 7 | `device/dygma/keyboardManager/KeyboardManager.cpp:267..308`, `LEDControlDefy.cpp:408..422`, `LED-Palette-Theme.cpp:122..179` |
+| Idle and sleep | 4 | `IdleLEDsDefy.cpp:176..257` |
+| Macros and mouse | 8 | `DynamicMacros.cpp:313..315`, `MouseKeys.cpp:203..330` |
+| Battery saving and RF power | 2 | `Battery_manager/Battery.cpp:162..163`, `RF_manager/Radio_manager.cpp:98..103` |
+| RF channel hopping | 1 | `RF_manager/Radio_manager.cpp:109..121` changes RAM only |
+
+The image replay also covers `hardware.keyscanInterval` outside the backup list (`KeyboardManager.cpp:273..282`). RF power above 2 is ignored. Stock checks the **previous** `superkeys.waitfor` value against 2,000, so a write of 2,000 can prevent subsequent edits. Both guards apply only to host image sessions. A query, transient action or final `led.mode 0` leaves the deadline alone.
+
+The [backup tests](../crates/defy-core/tests/bazecor.rs) follow [Bazecor ordering](bazecor-focus.md#backup-and-restore) with synthetic 10 ms intervals. At each of 43 synthetic and 35 private settings, independent copies simulate a planned reset and a pause past the deadline. Both yield identical pages. The uninterrupted run keeps the original pages until the final timeout. A power cut before a flush loses pending changes. A long pause can persist just the completed prefix of a restore.
+
+The Rust parser stages an unfinished keymap line without changing the buffer or delaying a previous save. [Stock FocusSerial](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/FocusSerial.cpp#L35-L55) dispatches after reading the command name and handlers consume arguments from serial. The replay does not establish stock behaviour inside a stalled line, exact scalar coercion, or physical write timing.

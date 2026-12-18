@@ -22,16 +22,20 @@ fn layer(bit: u16) -> u16 {
 }
 
 impl OneShot {
+    pub(super) fn armed(&self) -> bool {
+        self.active != 0
+    }
+
     pub(super) fn needs_finish(&self) -> bool {
-        self.active != 0 || self.rescan || self.fresh != 0
+        self.armed() || self.rescan || self.fresh != 0
     }
 
     pub(super) fn modifiers(&self) -> u8 {
         self.active as u8
     }
 
-    pub(super) fn pending(&self, now: u32) -> bool {
-        self.rescan || (self.released() != 0 && self.age(now) > TIMEOUT)
+    pub(super) fn pending(&self, now: u32, playing: bool) -> bool {
+        self.rescan || (!playing && self.released() != 0 && self.age(now) > TIMEOUT)
     }
 
     fn age(&self, now: u32) -> u16 {
@@ -88,8 +92,7 @@ impl OneShot {
     }
 
     pub(super) fn ordinary(&mut self, code: u16) {
-        if self.active == 0
-            || matches!(code, 0 | 0xc001..=0xc010 | 54112..=54114)
+        if matches!(code, 0 | 0xc001..=0xc010 | 54112..=54114)
             || crate::macros::macro_id(code).is_some()
             || super::led_control(code)
             || code >> 8 == 0x50

@@ -345,7 +345,7 @@ impl Keyboard {
             || self.injected_modifiers != 0
             || self.combos.pending()
             || self.roles.pending()
-            || self.oneshot.pending(now)
+            || self.oneshot.pending(now, self.playback.active())
             || self.lens.due(now)
     }
 
@@ -698,7 +698,9 @@ impl Keyboard {
                     self.hold(position, code, &mut emit);
                     rebuild |= self.role_events(&mut emit);
                 }
-                self.oneshot.ordinary(self.held[row][column]);
+                if self.oneshot.armed() {
+                    self.oneshot.ordinary(self.held[row][column]);
+                }
                 add_held(
                     self.held[row][column],
                     &mut keys,

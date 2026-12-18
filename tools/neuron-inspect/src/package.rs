@@ -40,6 +40,10 @@ fn hex(image: &[u8]) -> Result<String> {
 }
 
 pub fn build_image(release: &str, rf: &str, candidate: Option<&[u8]>) -> Result<Vec<u8>> {
+    Ok(checked(release, rf, candidate)?.0)
+}
+
+fn checked(release: &str, rf: &str, candidate: Option<&[u8]>) -> Result<(Vec<u8>, usize)> {
     let stock = pinned(release, RELEASE_HASH, elf::LIMIT)?;
     let radio = pinned(rf, RADIO_HASH, APP)?;
     let app = stock.get(APP - RF..).ok_or("missing stock application")?;
@@ -52,7 +56,7 @@ pub fn build_image(release: &str, rf: &str, candidate: Option<&[u8]>) -> Result<
         stock.len()
     );
     let Some(candidate) = candidate else {
-        return Ok(rebuilt);
+        return Ok((rebuilt, RF + stock.len()));
     };
     let image = elf::inspect(candidate)?;
     let combined = combine(&radio, &image)?;
@@ -66,11 +70,12 @@ pub fn build_image(release: &str, rf: &str, candidate: Option<&[u8]>) -> Result<
         RF + combined.len(),
         sha256_hex(&combined)
     );
-    Ok(combined)
+    Ok((combined, RF + stock.len()))
 }
 
 pub fn verify(release: &str, rf: &str, candidate: &[u8]) -> Result<()> {
-    build_image(release, rf, Some(candidate))?;
+    let (combined, stock_end) = checked(release, rf, Some(candidate))?;
+    crate::layout::compare_updates(stock_end, RF + combined.len());
     println!("No file generated. Trial blocked pending installed erase and recovery evidence.");
     Ok(())
 }

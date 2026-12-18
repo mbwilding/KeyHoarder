@@ -139,9 +139,53 @@ impl Events {
     }
 
     fn release(&self) {
+        self.cancel_hid();
+        self.restore_hid();
+    }
+
+    fn cancel_hid(&self) {
         self.invalidate_hid.signal(());
         self.rescan.set(true);
         self.reports.clear();
+    }
+
+    #[cfg(feature = "rearm-recovery")]
+    pub fn replay_hid_expiry(
+        &self,
+        prior: [u8; defy_core::hid::KEYBOARD_REPORT_BYTES],
+        pending: [u8; defy_core::hid::KEYBOARD_REPORT_BYTES],
+    ) {
+        if !self.online() || self.invalidate_hid.signaled() {
+            return;
+        }
+        use defy_core::hid::KEYBOARD_REPORT_ID;
+        let mut remaining = prior;
+        let mut project = |bytes: &[u8]| {
+            if bytes.first() != Some(&KEYBOARD_REPORT_ID) || bytes.len() != prior.len() {
+                return false;
+            }
+            remaining = core::array::from_fn(|i| prior[i] & bytes[i]);
+            remaining != prior
+        };
+        // Bound the search for the first release hidden behind a stale press.
+        if !project(&pending) {
+            for _ in 0..4 {
+                let Some(next) = self.reports.take_queued() else {
+                    break;
+                };
+                if project(next.bytes()) {
+                    break;
+                }
+            }
+        }
+        self.cancel_hid();
+        if remaining != prior && remaining[1..].iter().any(|&byte| byte != 0) {
+            self.reports.try_keyboard(remaining).unwrap();
+        }
+        self.restore_hid();
+    }
+
+    fn restore_hid(&self) {
         self.keyboard.borrow_mut().reconnect(|out| self.output(out));
         self.mouse(0, 0, 0, 0, 0);
         self.system(SystemControl::Released);

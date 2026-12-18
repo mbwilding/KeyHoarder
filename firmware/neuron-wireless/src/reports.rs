@@ -105,6 +105,17 @@ impl Reports {
         Ok(())
     }
 
+    #[cfg(feature = "rearm-recovery")]
+    pub fn take_queued(&self) -> Option<Report> {
+        if self.fifo.is_empty() {
+            return None;
+        }
+        let core::task::Poll::Ready(report) = embassy_futures::poll_once(self.receive()) else {
+            unreachable!()
+        };
+        Some(report)
+    }
+
     pub async fn receive(&self) -> Report {
         let mut report = Report([0; MAX_REPORT + 1]);
         self.fifo.read(&mut report.0[..1]).await;

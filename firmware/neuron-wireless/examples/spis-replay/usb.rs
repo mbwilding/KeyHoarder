@@ -15,6 +15,8 @@ pub struct Traffic {
     pub pause: Cell<bool>,
     pub commands: Cell<bool>,
     pub blocked: Cell<bool>,
+    #[cfg(feature = "rearm-recovery")]
+    pub pending_keyboard: Cell<[u8; 30]>,
     pub blocked_polls: Cell<usize>,
     pub replies: Cell<usize>,
     pub keyboard: Cell<[u8; 30]>,
@@ -170,6 +172,10 @@ impl EndpointIn for Ep<'_> {
             3 => {
                 core::future::poll_fn(|_| {
                     if self.traffic.blocked.get() {
+                        #[cfg(feature = "rearm-recovery")]
+                        self.traffic
+                            .pending_keyboard
+                            .set(data.try_into().unwrap_or_default());
                         self.traffic
                             .blocked_polls
                             .set(self.traffic.blocked_polls.get() + 1);

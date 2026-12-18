@@ -12,6 +12,7 @@ required-features = ["device"]
 
 [features]
 device = []
+rearm-recovery = ["device"]
 rearm-interrupt = ["device", "embassy-executor/executor-interrupt"]
 n2-reboot = ["dep:embedded-storage", "dep:sha2"]
 

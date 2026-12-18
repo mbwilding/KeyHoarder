@@ -38,6 +38,7 @@ enum Recovery {
     FirstRelease,
     Held,
     Fresh,
+    Timed,
 }
 
 #[inline(never)]
@@ -63,6 +64,11 @@ pub(super) fn measure(
     .nth(case / 2)
     .unwrap();
 
+    let recovery = if cfg!(feature = "rearm-recovery") {
+        Timed
+    } else {
+        recovery
+    };
     let mut held = UP;
     for side in 0..2 {
         time(side);
@@ -127,6 +133,9 @@ pub(super) fn measure(
         if matches!(recovery, Fresh) && arrival == 1 {
             expected.push(pending).unwrap();
         }
+        if matches!(recovery, Timed) {
+            expected.push(remaining).unwrap();
+        }
         expected.push(UP).unwrap();
         if matches!(recovery, Held) {
             expected.push(BOTH).unwrap();
@@ -140,7 +149,9 @@ pub(super) fn measure(
     traffic.blocked.set(false);
     let other_reports = if matches!(recovery, None) { 0 } else { 3 };
     let cancellation = usize::from(matches!(recovery, Fresh) && arrival == 0);
-    let neutral = if matches!(recovery, Fresh) {
+    let neutral = if matches!(recovery, Timed) {
+        1
+    } else if matches!(recovery, Fresh) {
         arrival
     } else {
         0

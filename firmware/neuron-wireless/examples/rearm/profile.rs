@@ -2,6 +2,8 @@ use super::*;
 use core::fmt::{Arguments, Write};
 use embassy_futures::yield_now;
 use usb::Traffic;
+#[path = "policy.rs"]
+mod policy;
 #[path = "stall.rs"]
 mod stall;
 
@@ -142,13 +144,27 @@ async fn profile(case: u32) {
                 .is_pending()
         )
     };
+    #[cfg(feature = "rearm-recovery")]
+    let mut blocked_since = None;
     let mut usb = || {
+        #[cfg(feature = "rearm-recovery")]
+        let before = traffic.blocked_polls.get();
+        #[cfg(feature = "rearm-recovery")]
+        if blocked_since.is_some_and(|start| now().wrapping_sub(start) >= 1000) {
+            events.replay_hid_expiry(traffic.keyboard.get(), traffic.pending_keyboard.get());
+        }
         assert!(
             transport
                 .as_mut()
                 .poll(&mut Context::from_waker(Waker::noop()))
                 .is_pending()
-        )
+        );
+        #[cfg(feature = "rearm-recovery")]
+        if traffic.blocked_polls.get() == before {
+            blocked_since = None;
+        } else {
+            blocked_since.get_or_insert_with(now);
+        }
     };
     for _ in 0..6 {
         service();
@@ -161,7 +177,7 @@ async fn profile(case: u32) {
     static LAYER_MAP: [u8; LAYER.len() + 784 * 6 + 1] = traffic::line(LAYER, b" 65535");
     const HIGH: &[u8] = b"keymap.custom 220 54114 0 0 0 0 0 0 0 0 0 0 0 0 0 221";
     static HIGH_MAP: [u8; HIGH.len() + 784 * 2 + 1] = traffic::line(HIGH, b" 0");
-    const MIXED: &[u8] = b"keymap.custom 220 41 0 0 0 0 0 0 0 0 0 0 0 0 42 221";
+    const MIXED: &[u8] = b"keymap.custom 220 41 54114 53852 17451 4 0 0 0 0 0 0 0 0 42 221";
     static MIXED_MAP: [u8; MIXED.len() + 784 * 2 + 1] = traffic::line(MIXED, b" 0");
     let map: &[u8] = match drain_case.map(|case| case.3) {
         Some(Gesture) => &MAP,
@@ -181,8 +197,24 @@ async fn profile(case: u32) {
         assert_eq!(traffic.replies.get(), 1);
     }
     let mut stats = Stats::default();
+    let policy_case = (case as usize).checked_sub(DRAINS.len() + 14);
+    if policy_case.is_some() {
+        traffic
+            .input
+            .set(b"macros.map 3 211 98 6 4 2 7 208 7 4 4 211 98 8 5 0 0\n");
+        traffic.replies.set(0);
+        for _ in 0..16 {
+            usb();
+        }
+        assert_eq!(traffic.replies.get(), 1);
+    }
     // Each yield marks a separate stack measurement in run().
     yield_now().await;
+    if let Some(index) = policy_case {
+        policy::measure(index, &traffic, &mut service, &mut usb);
+        yield_now().await;
+        passed()
+    }
     let Some((backlog, interval, lens_interval, binding)) = drain_case else {
         stall::measure(
             case as usize - DRAINS.len(),

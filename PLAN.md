@@ -102,7 +102,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Compare [stock HID buffering](docs/bazecor-focus.md#macro-backpressure) and test mixed macro groups, physical release and reset while polling stalls.
 * [x] Compare [nested macro triggers and OneShot interactions](docs/bazecor-focus.md#nested-macros-and-oneshot) with the pinned plugins and test both trigger paths.
 * [x] Compare [injected layer actions](docs/bazecor-focus.md#injected-layer-actions) against the pinned layer handler, including explicit sends and held layer keys.
-* [ ] Compare injected overlay gestures during macro waits and nested calls with the pinned OverlayKey plugin.
+* [x] Compare [overlay gestures during macro playback](docs/lighting-hid.md#overlay-gestures-during-macro-playback) against stock, including nested waits, saturated Qukeys and USB delivery order.
+* [ ] Compare overlay gestures driven by Superkey taps, holds and repeats with the pinned action handler.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.

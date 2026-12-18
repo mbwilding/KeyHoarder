@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `770d7db` macro overlay timing adds 624 load bytes to the default build and 864 to the optional build relative to `a803fdc`. The page counts and static RAM usage are unchanged. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x43B58` | `0x2E000..0x44588` |
+| Load bytes | 88,920 | 91,528 |
+| Page ceiling | `0x44000`, 22 pages | `0x45000`, 23 pages |
+| Static RAM end | `0x20012848` | `0x20012868` |
+| Bytes above static RAM | 55,224 | 55,192 |
+| Application SHA256 | `490aa30abb943c0828929efbb147d7038141c62cd4608038a36f467c80ee4e19` | `cbd5f1bfbb13f083448ed19b04130184d7cfe96450f45fb497d88d2c831fdc30` |
+
+The default combined simulation spans 29 pages from `0x27000` with SHA256 `86b0894361b022ad903e33237851152c288eaf40bc1c7c14c781a4d008c35156`. Four offline dry runs passed. Installed erase behaviour and stack usage remain unverified.
+
+### Injected layer actions
+
 At `a803fdc` injected layer handling adds 2,392 load bytes to the default build and 2,024 to the optional build relative to `dfaff38`. Each build uses one more application page and 16 additional static RAM bytes. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

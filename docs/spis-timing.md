@@ -450,3 +450,9 @@ Each build reproduced its counts across two runs of 93 general and 30 mixed case
 At `a803fdc` both 93 case runs matched and both 30 case mixed runs matched. Compared with `dfaff38`, eight staggered waits shortened, 24 stayed unchanged and 44 grew. The largest increase was 133 guest instructions in case 15. Case 10 rose from 4,634 to 4,662 and case 48 from 5,639 to 5,667. Mixed confirmation peaks rose from 4,314 and 4,720 to 4,375 and 4,781 on sockets one and two.
 
 All 178 Focus scenarios retained poll counts, first IN turns and packet counts. These are the existing workloads. The [layer tests](bazecor-focus.md#injected-layer-actions) check injected edges and stalled delivery separately. No hardware timing margin has been measured.
+
+### Macro overlay replay
+
+At `770d7db` the 93 general and 30 mixed scenarios each reproduced their counts in two runs. Relative to `a803fdc`, 24 staggered waits shortened, four stayed unchanged and 48 grew. The largest increase was 35 guest instructions in case 22. Case 10 rose from 4,662 to 4,696 and case 48 from 5,667 to 5,701. Mixed confirmation peaks went from 4,375 and 4,781 to 4,473 and 4,879 on the two sockets. Before handling early Qukey flushes, `be83c75` reached 5,672 in case 48 and 4,381 and 4,787 in the mixed runs.
+
+All 178 Focus cases retained poll counts, first IN turns and packet counts. The existing replays characterise the cost on those workloads. The [overlay tests](lighting-hid.md#overlay-gestures-during-macro-playback) exercise waiting child macros and stalled delivery separately. Physical timing remains unmeasured.

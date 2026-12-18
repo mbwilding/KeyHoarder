@@ -40,6 +40,23 @@ There is one gesture state shared by all `54112` bindings. The simple keys bypas
 * `CombosDygma.cpp` lines 158 to 168 exclude overlay keys as combo members. Its action filter at lines 88 to 97 allows overlay codes. A combo can therefore produce an overlay gesture through the rewritten or deferred action path.
 * `Superkeys/Actions/ActionsDriver.cpp` lines 103 to 130 and `DynamicMacros.cpp` lines 33 to 56 inject selected actions through `handleKeyswitchEvent`. In `src/kaleidoscope/key_events.cpp` lines 87 to 129, injected events still reach plugin hooks. OverlayKey checks the mapped code and edge without rejecting injected events. Check synthetic presses and releases separately. The Superkey action handler can inject a press alone, so a matching release cannot be inferred from that call.
 
+## Overlay gestures during macro playback
+
+The overlay plugin sees a single cycle timestamp throughout a macro. At `9b1fc45`, `Runtime.cpp:39..51` samples the clock before scanning and `Runtime.h:120..125` measures elapsed time against that sample. `plugin/DynamicMacros.cpp:33..55,163..282` plays a child synchronously and injects every edge before the optional keyboard and mouse sends. The delay loop does not run another overlay timer check. The tagged application's `src/mainDefy.cpp:539..556` services USB and queued HID traffic during yield.
+
+| Instructions for 54112 | Stock result |
+| --- | --- |
+| Down, wait 300 ms, up | No hold. One tap on the next eligible check after playback. |
+| Tap, child waits 300 ms, tap | Double tap on the second down, release on its up. |
+| Child waits 60 ms, tap, END | Tap eligibility starts 101 ms after the outer trigger. |
+| Down, END | The key remains down. If still pressed, hold eligibility starts 201 ms after the trigger. |
+
+`plugin/OverlayKeyDygma.cpp:91..153,158..191` shares one state between injected and physical edges. Both simple codes send every down and up, including duplicate downs and unmatched releases. Explicit keyboard reporting does not hide these packets. Neither a child return nor the outer END invents an up. After playback the next scan processes physical edges before checking the pending timer.
+
+**Trigger order matters.** In `src/mainDefy.cpp:353..381` at `2fa34ea`, OverlayKey runs before the key role manager and Focus. Normally an overdue first tap resolves before either trigger plays. See `plugin/FocusSerial.cpp:35..53`, `plugin/KeyRoleManager.cpp:680..686` and `plugin/Qukeys.cpp:40..79,109..139`. Filling the eight event queue can flush the trigger during scanning, before that check. With the first release 101 ms earlier and the macro at the head, seven queued presses produce separate taps. Eight allow the injected press to complete a double tap. A physical overlay is consumed before Qukeys and does not occupy the eighth slot.
+
+The [source model](../crates/defy-core/src/keyboard/lens.rs) checks 6,480 sequences across five initial states and four edges selected from the six possible overlay presses and releases. Two middle edges run in a child with a 300 ms wait. The [16 USB tests](../firmware/neuron-wireless/tests/usb/lighting/macro_overlay.rs) cover 62 sessions including timing boundaries, clock wrap, physical overlap, queue saturation, reset and replacement. A stalled endpoint receives all 80 mixed reports in order after polling resumes. Run `cargo test --locked -p defy-core --lib macro_comparison` and `cargo test --locked -p neuron-wireless --test usb lighting::macro_overlay`. The checks use source expectations and emulated endpoints. No vendor image runs in these tests.
+
 ## Layer events
 
 The plugin attempts an initial type 2 notification once when BLE is connected or TinyUSB is mounted. It sets its flag before sending and never clears it on host disconnect. Every `onLayerChange` separately attempts a notification. These paths can repeat the same value. The layer index is the last item in activation order, independent of its numerical rank.
@@ -62,7 +79,7 @@ The [keyboard](../crates/defy-core/src/keyboard.rs) emits three byte payloads au
 
 The [Focus path](../crates/defy-core/src/focus.rs) applies each accepted layer operation in order. A move always reports, including a repeated move or a default layer write. An inactive removal and a repeated activation stay silent. A state write reports zero for both the move to zero and the temporarily empty stack, then each selected layer in ascending order. The final top drives [wired layer lighting](lighting-stock.md#asynchronous-wired-delivery). A change of effect alone sends no Lens event.
 
-[Injected layer changes](bazecor-focus.md#injected-layer-actions) use the ordinary HID queue so a forced keyboard report cannot overtake its layer notification. Playback waits for older layer events to leave the separate Lens queue. Both routes update delivery state only after a successful write. A repeated move also queues a mode refresh for the stock halves when the layer effect is selected.
+[Injected layer changes](bazecor-focus.md#injected-layer-actions) and injected overlay edges use the ordinary HID queue so a forced keyboard report cannot overtake its Lens notification. Playback waits for older Lens events to leave the separate Lens queue. Both routes update delivery state only after a successful write. A repeated move also queues a mode refresh for the stock halves when the layer effect is selected.
 
 The [USB queue](../firmware/neuron-wireless/src/lens.rs) has 16 entries separate from the ordinary HID reports. The writer prioritises ordinary reports when choosing the next transfer. It never interrupts a blocked transfer just to prioritise another report. A successful write records the last layer and outstanding holds. USB acceptance cannot establish whether Bazecor processed the event.
 
@@ -74,7 +91,7 @@ The following are Rust recovery choices.
 
 * On overflow, keep the latest event per type in relative order, retaining a separate type 1 release so a newer tap cannot displace it. Intermediate taps and layer changes can be lost under sustained pressure.
 * Report the initial layer after the four ordinary release reports. Across reset or suspend discard pending gestures, close previously sent holds on return and resend a layer if its last write was missed. An interrupted Focus reply restores only the final layer. A held Lens key that triggers permitted remote wake can be observed on the resumed scan.
-* Balance Superkey taps and release macro holds on end or cancellation. Repeated macro presses of the same held Lens code coalesce. These policies need physical comparison.
+* Replacing a running macro table discards that playback's pending gesture and closes outstanding injected controls. Replacing it after normal completion preserves the gesture. Rust continues servicing physical input and Focus during waits. Stock blocks, so cancellation and input arriving during waits are Rust behaviour. Superkey taps still use a balanced pair pending separate comparison.
 
 The [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs) check exact 64 byte packets, strict timing, blocked writes, resume, half timeout and synthetic edges. The [socket tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check both wiring orders alongside lighting. Run `direnv exec . cargo test --locked -p neuron-wireless --test usb` and `direnv exec . cargo test --locked -p defy-core lens`. No live Lens session was opened. [Bazecor version gating](lighting-bazecor.md#layer-lens-over-raw-hid) still applies. Bluetooth delivery remains open.
 

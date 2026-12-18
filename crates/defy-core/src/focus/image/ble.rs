@@ -11,10 +11,11 @@ pub(super) const FORCE: usize = CHANNEL + 1;
 const DEFAULT_NAME: &[u8] = b"Defy-BLE\0";
 const _: () = assert!(FORCE + 1 == KEYSCAN);
 
-fn reset(peer: &mut [u8; PEER], id: u16) {
+fn empty(id: u16) -> [u8; PEER] {
+    let mut peer = [0; PEER];
     peer[..2].copy_from_slice(&id.to_le_bytes());
     peer[2..8].fill(0xff);
-    peer[8..].fill(0);
+    peer
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +44,11 @@ pub fn set_force(buffer: &mut [u8; SIZE], enabled: bool) {
 pub enum Edit<'a> {
     Channel(u8),
     Force(bool),
+    Connection {
+        id: u16,
+        address: [u8; 6],
+    },
+    Name(&'a [u8; NAME_LEN]),
     Peers {
         expected: usize,
         ids: Option<&'a [u16]>,
@@ -53,11 +59,11 @@ pub enum Edit<'a> {
 pub(super) struct Pending {
     channel: Option<u8>,
     force: Option<bool>,
-    resets: [Option<u16>; CHANNELS],
+    records: [Option<[u8; PEER]>; CHANNELS],
 }
 
 impl Pending {
-    pub(super) fn queue(&mut self, buffer: &[u8; SIZE], edit: Edit<'_>) -> Result<(), Error> {
+    pub(super) fn queue(&mut self, buffer: &[u8; SIZE], edit: Edit<'_>) -> Result<bool, Error> {
         if buffer[CHANNEL] != 0xff {
             inspect(buffer, false)?;
         }
@@ -65,6 +71,13 @@ impl Pending {
             Edit::Channel(id) if usize::from(id) < CHANNELS => self.channel = Some(id),
             Edit::Channel(_) => return Err(Error::Channel),
             Edit::Force(value) => self.force = Some(value),
+            Edit::Connection { id, address } => {
+                let mut bytes = [0; 8];
+                bytes[..2].copy_from_slice(&id.to_le_bytes());
+                bytes[2..].copy_from_slice(&address);
+                return Ok(self.update(buffer, 0, &bytes));
+            }
+            Edit::Name(name) => return Ok(self.update(buffer, 8, name)),
             Edit::Peers { expected, ids } => {
                 let peers = ids
                     .filter(|ids| ids.len() == expected)
@@ -77,16 +90,40 @@ impl Pending {
                 self.plan(buffer, peers);
             }
         }
-        Ok(())
+        Ok(true)
+    }
+
+    fn update(&mut self, buffer: &[u8; SIZE], offset: usize, bytes: &[u8]) -> bool {
+        let channel = self.channel.unwrap_or(if buffer[CHANNEL] == 0xff {
+            0
+        } else {
+            buffer[CHANNEL]
+        }) as usize;
+        let mut record = self.records[channel].unwrap_or_else(|| {
+            if buffer[CHANNEL] == 0xff {
+                empty(u16::MAX)
+            } else {
+                buffer[START..NAME].as_chunks::<PEER>().0[channel]
+            }
+        });
+        let field = &mut record[offset..offset + bytes.len()];
+        if field == bytes {
+            return false;
+        }
+        field.copy_from_slice(bytes);
+        self.records[channel] = Some(record);
+        true
     }
 
     pub(super) fn apply(&mut self, buffer: &mut [u8; SIZE]) {
-        if self.channel.is_none() && self.force.is_none() && self.resets.iter().all(Option::is_none)
+        if self.channel.is_none()
+            && self.force.is_none()
+            && self.records.iter().all(Option::is_none)
         {
             return;
         }
         replay(buffer).expect("validated when queued");
-        self.apply_resets(buffer);
+        self.apply_records(buffer);
         if let Some(id) = self.channel.take() {
             buffer[CHANNEL] = id;
         }
@@ -101,7 +138,7 @@ pub fn replay(buffer: &mut [u8; SIZE]) -> Result<Startup, Error> {
     let initialised = buffer[CHANNEL] == 0xff;
     if initialised {
         for peer in buffer[START..NAME].as_chunks_mut::<PEER>().0 {
-            reset(peer, u16::MAX);
+            *peer = empty(u16::MAX);
         }
         buffer[NAME..NAME + DEFAULT_NAME.len()].copy_from_slice(DEFAULT_NAME);
         buffer[CHANNEL] = 0;
@@ -141,33 +178,35 @@ pub struct Reconciliation {
 pub fn reconcile(buffer: &mut [u8; SIZE], peers: &[u16]) -> Reconciliation {
     let mut pending = Pending::default();
     let result = pending.plan(buffer, peers);
-    pending.apply_resets(buffer);
+    pending.apply_records(buffer);
     result
 }
 
 impl Pending {
-    fn apply_resets(&mut self, buffer: &mut [u8; SIZE]) {
+    fn apply_records(&mut self, buffer: &mut [u8; SIZE]) {
         for (slot, update) in buffer[START..NAME]
             .as_chunks_mut::<PEER>()
             .0
             .iter_mut()
-            .zip(&mut self.resets)
+            .zip(&mut self.records)
         {
-            if let Some(id) = update.take() {
-                reset(slot, id);
+            if let Some(record) = update.take() {
+                *slot = record;
             }
         }
     }
 
     fn plan(&mut self, buffer: &[u8; SIZE], peers: &[u16]) -> Reconciliation {
         let mut slots: [u16; CHANNELS] = core::array::from_fn(|i| {
-            self.resets[i].unwrap_or_else(|| {
-                if buffer[CHANNEL] == 0xff {
-                    u16::MAX
-                } else {
-                    word(buffer, START + i * PEER)
-                }
-            })
+            self.records[i]
+                .map(|record| word(&record, 0))
+                .unwrap_or_else(|| {
+                    if buffer[CHANNEL] == 0xff {
+                        u16::MAX
+                    } else {
+                        word(buffer, START + i * PEER)
+                    }
+                })
         });
         let mut result = Reconciliation::default();
         for &id in peers {
@@ -176,7 +215,7 @@ impl Pending {
             }
             if let Some(i) = slots.iter().position(|slot| *slot == u16::MAX) {
                 slots[i] = id;
-                self.resets[i] = Some(id);
+                self.records[i] = Some(empty(id));
                 result.commit_requests += 1;
                 result.added += usize::from(id != u16::MAX);
             } else {
@@ -185,7 +224,7 @@ impl Pending {
         }
         for (i, id) in slots.into_iter().enumerate() {
             if id == u16::MAX || !peers.contains(&id) {
-                self.resets[i] = Some(u16::MAX);
+                self.records[i] = Some(empty(u16::MAX));
                 result.commit_requests += 1;
                 result.removed += usize::from(id != u16::MAX);
             }
@@ -198,6 +237,56 @@ impl Pending {
 mod tests {
     use super::*;
     use crate::focus::image::eeprom::{Eeprom, Operation};
+
+    #[test]
+    fn queued_records_stay_on_the_channel_selected_when_each_edit_arrived() {
+        let mut image = [0xff; SIZE];
+        let mut pending = Pending::default();
+        for i in 0..CHANNELS {
+            let id = i as u8;
+            let connection = Edit::Connection {
+                id: id.into(),
+                address: [id; 6],
+            };
+            let name = [0x80 + id; NAME_LEN];
+            pending.queue(&image, Edit::Channel(id)).unwrap();
+            for edit in [Edit::Name(&name), connection] {
+                assert!(pending.queue(&image, edit).unwrap());
+                assert!(!pending.queue(&image, edit).unwrap());
+            }
+        }
+        pending
+            .queue(
+                &image,
+                Edit::Peers {
+                    expected: 3,
+                    ids: Some(&[0, 2, 4]),
+                },
+            )
+            .unwrap();
+        pending.queue(&image, Edit::Channel(1)).unwrap();
+        pending
+            .queue(&image, Edit::Name(&[0xaa; NAME_LEN]))
+            .unwrap();
+        pending.apply(&mut image);
+        for (i, slot) in image[START..NAME].as_chunks::<PEER>().0.iter().enumerate() {
+            let mut expected = empty(u16::MAX);
+            if i % 2 == 0 {
+                expected = empty(i as u16);
+                expected[2..8].fill(i as u8);
+                expected[8..].fill(0x80 + i as u8);
+            } else if i == 1 {
+                expected[8..].fill(0xaa);
+            }
+            assert_eq!(slot, &expected);
+        }
+        assert_eq!(image[CHANNEL], 1);
+        assert!(
+            !pending
+                .queue(&image, Edit::Name(&[0xaa; NAME_LEN]))
+                .unwrap()
+        );
+    }
 
     #[test]
     fn failed_enumeration_preserves_queued_edits_but_confirmed_empty_resets_references() {

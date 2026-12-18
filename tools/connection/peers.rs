@@ -136,6 +136,65 @@ fn compare(image: &mut [u8; SIZE], peers: &[u16]) {
     check(image, result.commit_requests);
 }
 
+fn saved_records(image: &mut [u8; SIZE]) {
+    const ADDRESS: usize = 0x2000a935;
+    const NAME: usize = 0x2000a93b;
+    const ID: usize = 0x2000adec;
+    let save_connection: extern "C" fn(usize) = unsafe { core::mem::transmute(0x423b1usize) };
+    let save_name: extern "C" fn(usize) = unsafe { core::mem::transmute(0x425c1usize) };
+    for channel in 0..5 {
+        let start = START + channel * 40;
+        for difference in 0..=40 {
+            image[1893] = channel as u8;
+            let mut record = core::array::from_fn::<_, 40, _>(|i| (i + channel) as u8);
+            record[10] = 0;
+            image[start..start + 40].copy_from_slice(&record);
+            load(image);
+            if difference < 40 {
+                record[difference] ^= 0x80;
+            }
+            for (i, byte) in record.iter().copied().enumerate() {
+                put(
+                    match i {
+                        0..=1 => ID + i,
+                        2..=7 => ADDRESS + i - 2,
+                        _ => NAME + i - 8,
+                    },
+                    byte,
+                );
+            }
+            let mut pending = ble::Pending::default();
+            for pass in 0..2 {
+                for (save, edit, changed) in [
+                    (
+                        save_connection,
+                        ble::Edit::Connection {
+                            id: u16::from_le_bytes([record[0], record[1]]),
+                            address: record[2..8].try_into().unwrap(),
+                        },
+                        difference < 8,
+                    ),
+                    (
+                        save_name,
+                        ble::Edit::Name(record[8..].try_into().unwrap()),
+                        (8..40).contains(&difference),
+                    ),
+                ] {
+                    put(COMMIT, 0);
+                    put(EEPROM + 9, 0);
+                    save(MANAGER);
+                    let expected = pass == 0 && changed;
+                    assert_eq!(pending.queue(image, edit).unwrap(), expected);
+                    pending.apply(image);
+                    check(image, expected as usize);
+                    assert_eq!(get(EEPROM + 9), expected as u8);
+                }
+            }
+        }
+    }
+    print(b"peers matched 820 connection and name saves\n\0");
+}
+
 pub fn exercise() {
     install();
     put(IMAGE + START - 1, 0xab);
@@ -160,6 +219,7 @@ pub fn exercise() {
             fail(b"BLE force dirty\0")
         }
     }
+    saved_records(&mut image);
     let mut cases = 0;
     for occupied in 0..32u8 {
         for retained in 0..32u8 {

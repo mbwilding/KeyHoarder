@@ -651,3 +651,9 @@ All 128 schedules matched the Rust EEPROM replay. They cover every combination o
 The host journal and EEPROM model share the two timers. Run `Controller::metadata_cycle` before storage polling for each enabled BLE manager cycle. An active timer moves the deadline for a waiting edit, including on expiry. The caller receives the due flags. The timers alone never request a write, alter a frozen snapshot or postpone an explicit flush or planned reset.
 
 The [dual socket test](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 erase and program requests in turn, accepted a later brightness edit with CDC blocked, then reset USB. All cases retained 77 and discarded the unprocessed 99. After reconnection, restarting only the name timer postponed the second save until 5,103 ms. Core tests also cover clock wrap and both immediate flush paths. These tests use RAM and simulated triggers.
+
+## Peer record saves
+
+The [peer guest](../tools/connection/peers.rs) calls `0x423B0` and `0x425C0` with synthetic connected device data. All 820 calls matched on the cached and EEPROM copies of the 234 byte slice, adjacent guard bytes, dirty flag and commit count. Each channel varies one of the 40 record bytes or leaves every byte unchanged. Each save runs twice. The connection comparison covers the reference and six address bytes. The name comparison includes all 32 bytes, including bytes after an embedded zero.
+
+The host writer queues full records for up to five slots. Later edits use the then selected channel. Repeated identical field values leave the pending deadline alone. Reconciliation can reset a pending record and a subsequent edit starts from that reset. All 68 blocked callback cases saved both channels and the accepted brightness byte, leaving the other bytes intact. This models cached metadata only. It cannot create or recover a bond.

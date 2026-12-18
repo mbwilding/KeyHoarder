@@ -263,8 +263,9 @@ impl Save {
         edit: super::ble::Edit<'_>,
         now: u32,
     ) -> Result<(), super::ble::Error> {
-        self.ble.queue(&self.transfer.snapshot, edit)?;
-        self.changed(now);
+        if self.ble.queue(&self.transfer.snapshot, edit)? {
+            self.changed(now);
+        }
         Ok(())
     }
 

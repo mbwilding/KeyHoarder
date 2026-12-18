@@ -713,3 +713,52 @@ fn peer_reconciliation_and_force_clear_wait_for_a_frozen_channel_save() {
         assert!(journal.selected() == &expected, "ticket {ticket}");
     }
 }
+
+#[test]
+fn queued_peer_edits_use_the_selected_channel_without_extending_the_deadline_on_repeats() {
+    const NAME: &[u8; 32] = &[0x77; 32];
+    const CONNECTION: Edit<'static> = Edit::Connection {
+        id: 15,
+        address: [0x34; 6],
+    };
+    let mut initial = *Journal::factory().selected();
+    ble::replay(&mut initial).unwrap();
+    let mut expected = initial;
+    expected[1661..1663].copy_from_slice(&15u16.to_le_bytes());
+    expected[1663..1669].fill(0x34);
+    expected[1669..1701].fill(0x77);
+    expected[1709..1741].fill(0x33);
+    expected[1893] = 1;
+    expected[1896] = 77;
+    for ticket in 1..=2 * REQUESTS_PER_COPY {
+        let mut journal = Journal::new(initial).unwrap();
+        live(&mut journal, |io, clock, turn| {
+            block_second_edit(io, clock, turn, ticket);
+            for edit in [
+                CONNECTION,
+                Edit::Name(NAME),
+                Edit::Channel(1),
+                Edit::Name(&[0x33; 32]),
+            ] {
+                clock.edit.set(Some(edit));
+                settle(turn);
+                assert_eq!(clock.pending.get(), Some(ticket));
+            }
+            clock.now.set(1300);
+            clock.completed.set(Some(Completion::Success));
+            settle(turn);
+            assert_eq!(clock.submitted.get(), 2 * REQUESTS_PER_COPY);
+            clock.now.set(2100);
+            clock.edit.set(Some(Edit::Name(&[0x33; 32])));
+            settle(turn);
+            assert_eq!(clock.delay.get(), Some(2));
+            clock.now.set(2102);
+            settle(turn);
+            assert!(clock.idle.get());
+            assert_eq!(clock.submitted.get(), 4 * REQUESTS_PER_COPY);
+            assert_eq!(io.recv(0x82), None);
+        });
+        assert!(journal.selected() == &expected, "ticket {ticket}");
+        verify_brightness(&mut journal, b"77 ");
+    }
+}

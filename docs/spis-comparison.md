@@ -1,5 +1,34 @@
 # SPI rearming on stock and Embassy
 
+## Tracking accepted key releases
+
+At `0f3a711` the [tracker](../firmware/neuron-wireless/src/tracked.rs) fixed the repeated Backspace and merged releases seen with [timed recovery](#timed-hid-recovery) in the tested cases. The one second deadline still belongs to the [QEMU replay](../firmware/neuron-wireless/examples/rearm/profile.rs). Both normal firmware images keep the [previous hashes](memory.md#focus-candidate) and retain the backlog.
+
+The tracker records each falling keyboard bit with the sequence number of its snapshot. The [HID sender](../firmware/neuron-wireless/src/lib.rs) advances the accepted keyboard state only after a successful keyboard write. The pending write stays in that history. Multiple bits released in one snapshot stay together.
+
+At expiry the prototype cancels the pending write, cancels macro playback and rescans the matrix. Starting from the last accepted keyboard bitmap, it removes released bits in order. Unseen presses cannot enter this sequence. A key held continuously stays down. Until the first successful HID write, the prototype continues to queue releases and remembers only the latest state for new presses. It then appends that state if it differs from the queued result. A second expiry can process the replacement reports again.
+
+### Comparison on both SPI sockets
+
+The [14 ten second stalls](../firmware/neuron-wireless/examples/rearm/stall.rs) and [17 shorter cases](../firmware/neuron-wireless/examples/rearm/policy.rs) run under all three policies. Latency is from a fresh physical key edge to mock USB acceptance in simulated milliseconds.
+
+| Observation | Retention | Timed recovery | Tracked recovery |
+| --- | --- | --- | --- |
+| Fresh key wait over 14 long stalls | 2 to 306 ms | 3 to 5 ms | 3 to 5 ms |
+| Three stale A taps before two releases, either order | Taps replay, order intact | Releases merge | Taps discarded, order intact |
+| Backspace held past expiry | One press | Extra press | One press |
+| Escape pressed again, released before USB resumes | Replays second press | Replays second press | Drops second press |
+| Escape pressed again and still held on resume | Delivers second press | Delivers second press | Delivers second press |
+| Both keys held through three expiries | Replays both stale taps | Repeats chord and replays last tap | Holds chord, drops both taps |
+
+In case 16 the host accepted Escape and Backspace before the stall. A taps at 10 and 3,300 ms finished before USB resumed at 3,510 ms. With tracking, the next keyboard reports were Backspace alone and all keys up after physical releases at 3,700 and 3,800 ms. All cases finished clear. The 999 and 1,000 ms boundary, macro cancellation and single Layer Lens releases matched the earlier timeout. Interrupted macro playback still loses its unfinished actions.
+
+### Cost and limits
+
+The ARM `Events` value grew from 20,388 to 22,552 bytes. The release log holds 512 individual bit changes. If it fills, the prototype skips expiry until USB accepts the last incompletely recorded snapshot or the queue resets. Existing scan overflow recovery can still discard transitions. The maximum painted traffic stack in the long stalls was 4,316 bytes for retention, 4,456 for timed recovery and 4,496 for tracking. These are replay figures.
+
+Run `TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --locked -p neuron-wireless --features hid-tracking --lib --tests` offline. Host tests cover grouped modifier and bitmap releases, sequence wrap, partial acceptance, repeated expiry, deferred presses and log saturation. The whole log can be processed in one poll. Measure that cost against SPI arrivals before considering deployment. Real endpoint cancellation and host key repeat remain unverified.
+
 ## Timed HID recovery
 
 Keep backlog retention in production. In the [QEMU comparison](../firmware/neuron-wireless/examples/rearm/policy.rs) at `c4fb4b5`, expiry reduced the worst fresh key wait from 306 to 5 simulated ms but could generate a second Backspace press. Both release firmware images retained their [previous hashes](memory.md#focus-candidate).

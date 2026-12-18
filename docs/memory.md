@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `a803fdc` injected layer handling adds 2,392 load bytes to the default build and 2,024 to the optional build relative to `dfaff38`. Each build uses one more application page and 16 additional static RAM bytes. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x438E8` | `0x2E000..0x44228` |
+| Load bytes | 88,296 | 90,664 |
+| Page ceiling | `0x44000`, 22 pages | `0x45000`, 23 pages |
+| Static RAM end | `0x20012848` | `0x20012868` |
+| Bytes above static RAM | 55,224 | 55,192 |
+| Application SHA256 | `8ea55ee0ba9460bf5aa875cebd2e0781d3703e4df74bb76a9307d4416692018f` | `25f4d924f91ed81cbe9096bc174d5faa7c20b843eda430d02db0f466485fd2ad` |
+
+The default combined simulation spans 29 pages from `0x27000` with SHA256 `3a32d64637f19700866d5ab5ae49f768fb17128e1edc672c5e14248cd782b50c`. Four offline dry runs passed. Installed erase behaviour and stack usage remain unverified.
+
+### Nested macros and OneShot
+
 At `dfaff38` nested macros and OneShot add 1,912 load bytes to the default build and 1,672 to the optional build relative to `8e55683`. Both use 1,312 additional static RAM bytes, including the bounded call frames and program offsets. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

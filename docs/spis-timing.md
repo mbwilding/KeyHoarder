@@ -444,3 +444,9 @@ At `8e55683` both 93 case runs matched `8aae6cc`. Both mixed runs agreed across 
 At `39b9d53` the new playback and OneShot handling raised case 48 from 5,585 to 5,851 guest instructions. Skipping inactive OneShot handlers at `dfaff38` reduced this to 5,639 and case 10 from 4,846 to 4,634. Compared with `8e55683`, 20 staggered waits shortened and 56 grew. The largest increase was 356 instructions in case 59. Mixed confirmation peaks on sockets one and two changed from 4,286 and 4,695 to 4,314 and 4,720 via intermediate peaks of 4,384 and 4,790.
 
 Each build reproduced its counts across two runs of 93 general and 30 mixed cases. All 178 Focus cases retained poll counts, first IN turns and packet counts. This measures the cost on existing workloads. The [nested macro and OneShot tests](bazecor-focus.md#nested-macros-and-oneshot) check behaviour separately. Deep call timing on the Neuron remains unmeasured.
+
+### Injected layer replay
+
+At `a803fdc` both 93 case runs matched and both 30 case mixed runs matched. Compared with `dfaff38`, eight staggered waits shortened, 24 stayed unchanged and 44 grew. The largest increase was 133 guest instructions in case 15. Case 10 rose from 4,634 to 4,662 and case 48 from 5,639 to 5,667. Mixed confirmation peaks rose from 4,314 and 4,720 to 4,375 and 4,781 on sockets one and two.
+
+All 178 Focus scenarios retained poll counts, first IN turns and packet counts. These are the existing workloads. The [layer tests](bazecor-focus.md#injected-layer-actions) check injected edges and stalled delivery separately. No hardware timing margin has been measured.

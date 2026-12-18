@@ -63,7 +63,7 @@ fn bad_reply_stops_before_any_further_write() -> Result<()> {
     let plan = Plan::new(APP, b"test")?;
     let expected = b"E0002e000,00001000#U00000004#testW0002e000,00000004#";
     for (index, end) in [19, 29, expected.len()].into_iter().enumerate() {
-        for reply in [b"N".as_slice(), b"", b"AA"] {
+        for reply in [b"N".as_slice(), b"", b"AA", b"ACK\r\n", b"ERR\r\n"] {
             let mut link = Mock {
                 fault: Some((index + 1, reply)),
                 ..Mock::default()

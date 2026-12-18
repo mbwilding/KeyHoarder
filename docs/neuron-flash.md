@@ -2,6 +2,8 @@
 
 **Experimental. Hardware trials remain blocked.** The Rust host tool builds a plan from pinned files and exercises the serial upload in memory. A dry run never enumerates or opens serial ports. Only synthetic peers have exercised the serial protocol. Read the [recovery checklist](recovery.md#approval-and-rollback-checklist) first.
 
+**Known reply mismatch.** The [historical N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The mock confirms that a complete `ACK\r\n` stops this client even after an erase request. Reading only the initial A could leave bytes for the next request. Keep writes blocked pending installed protocol evidence and tests for fragmented replies.
+
 ## Offline plans
 
 Run from the repository root with the [local 2.6.0 files](defy-2.6.0.md#repeat-the-release-check).
@@ -51,4 +53,4 @@ The port must already enumerate as Defy Wireless bootloader `35ef:0013`. The too
 
 The [Rust implementation](../tools/neuron-inspect/src/flash.rs) requests a sized erase only. It follows [Bazecor 1.13.0](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/flash/defyFlasher/NRf52833-flasher.ts#L89-L175) for sequencing and follows the standalone uploader's 200 byte transmission chunks within each block of up to 4096 bytes. It expects one ASCII `A` for erase, buffer preparation and each write. The timeout is 20 seconds for erase and one second otherwise. Errors stop further commands without a retry or automatic fallback. After all write acknowledgements it requests application start. Neither a successful reply nor a start request proves a successful flash.
 
-**Before enabling a trial**, confirm the accepted starts, length units, rounding, erase limits, ACK framing, CRC or independent verification method and recovery on matching hardware. The single byte reply is an inference. Neither vendor client demonstrates reliable readback. A mismatch may leave the device erased. Keep a stock rollback plan and the separate Bazecor backup. Obtain explicit approval for the exact operation.
+**Before enabling a trial**, confirm the accepted starts, length units, rounding, erase limits, ACK framing, CRC or independent verification method and recovery on matching hardware. The single byte reply is a mock assumption. Neither vendor client demonstrates reliable readback. A mismatch may leave the device erased. Keep a stock rollback plan and the separate Bazecor backup. Obtain explicit approval for the exact operation.

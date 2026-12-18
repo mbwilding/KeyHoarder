@@ -1,0 +1,81 @@
+# Historical Defy Wireless N2 bootloader
+
+**Keep recovery testing offline.** Two public Dygmalab images contain identical bootloader bytes. This build can program flash before a host sends anything. Its USB replies also conflict with the current Rust uploader. Neither the connected unit's installed build nor a safe recovery sequence is known.
+
+## Provenance
+
+The 18 December 2026 search covered 66 distinct HEX blobs across 72 commits of Firmware-release, including 45 Defy blobs. Only these two contained this loader. The 13 Defy Wireless Neuron application assets checked across GitHub releases started at `0x27000` and ended at or below `0x52758`. A separate search of Neuron, Arduino and related public histories and pull requests found no matching N2 source or confirmed `0x75000` build.
+
+| Vendor file | SHA256 of original HEX |
+| --- | --- |
+| [Standalone N2](https://github.com/Dygmalab/Firmware-release/blob/5c1481774b8b17c68daf6d7106c6aa80e4e7adca/Defy/n2_bootloader_1.0.0.hex) | `3eb6cf6880cd8160e866e967ed353df3675c10d886a69776e726f263d11198a2` |
+| [Historical combined S140 image](https://github.com/Dygmalab/Firmware-release/blob/85cb01b4fa9daf1e54d877273da059950e239e90/Defy/Bootloader_v0.0.11_s140.hex) | `aa8117e2818ca8f5bbcf2972287621440eea54e2bb0dbf9443981a25c2cd76f5` |
+
+Both contain 28,500 bytes at `0x77000..0x7DF54` with SHA256 `a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3342930496`. Addresses exclude the upper bound. Initial MSP is `0x20020000` and the Thumb reset vector is `0x7CA8D`. UICR words at `0x10001014` and `0x10001018` specify `0x77000` and `0x7E000`. The combined image adds `0..0xB00`, `0x1000..0x26634` and `0x27000..0x524A4`. Neither file supplies the MBR words at `0xFF8` and `0xFFC`. A hole in HEX says nothing about installed bytes.
+
+The [April 2024 map](https://github.com/Dygmalab/NeuronWireless/blob/25e7a0a0a9827bf91f3e00d769396c51855b2e7a/libraries/EEPROM/EEPROM.cpp#L58-L92) matches the last byte at `0x7DF53`. The [August 2024 N2 fix](https://github.com/Dygmalab/NeuronWirelessLibs/commit/93fc02a81200489063f5d7311ac461f6e6e148bd) moved the documented base to `0x75000`. Keep both [storage layouts](memory.md) under consideration. Do not use either file as a rollback image or supply its words as installed device measurements.
+
+## Repeat offline
+
+Use an ignored bare clone. Skip the clone command if it already exists.
+
+```sh
+audit=official/boot-audit
+mkdir -p "$audit/releases"
+git clone --bare https://github.com/Dygmalab/Firmware-release.git "$audit/firmware-history.git"
+git -C "$audit/firmware-history.git" show 5c1481774b8b17c68daf6d7106c6aa80e4e7adca:Defy/n2_bootloader_1.0.0.hex > "$audit/releases/n2_bootloader_1.0.0.hex"
+git -C "$audit/firmware-history.git" show 85cb01b4fa9daf1e54d877273da059950e239e90:Defy/Bootloader_v0.0.11_s140.hex > "$audit/releases/Bootloader_v0.0.11_s140.hex"
+cargo inspect-neuron --bootloader "$audit/releases/n2_bootloader_1.0.0.hex"
+cargo inspect-neuron --bootloader "$audit/releases/Bootloader_v0.0.11_s140.hex"
+```
+
+The [Rust inspector](../tools/neuron-inspect/src/bootloader.rs) checks sparse Intel HEX with ihex, pins the code digest and UICR pair and reports fixed examples of the reviewed arithmetic. Compare whole file hashes separately. Other ranges may differ. It never opens USB.
+
+For LLVM disassembly use only the exact standalone file above. The segment record below separates the code from the UICR records. Verify the extracted hash before interpreting addresses.
+
+```sh
+mkdir -p target/boot
+sed '/^:020000020000FC/,$d' "$audit/releases/n2_bootloader_1.0.0.hex" >target/boot/n2.hex
+echo :00000001FF >>target/boot/n2.hex
+(
+  cd target/boot
+  llvm-objcopy -I ihex -O binary n2.hex n2.bin
+  sha256sum n2.bin
+  llvm-objcopy -I binary -O elf32-littlearm -B arm --rename-section .data=.text,alloc,load,readonly,code,contents n2.bin n2.elf
+  llvm-objdump --triple=thumbv7em-none-eabihf --adjust-vma=0x77000 -d --no-show-raw-insn n2.elf >n2.dis
+)
+```
+
+## Startup and recovery
+
+The following observations come from static Thumb disassembly. Addresses are flash addresses. Check literal pools against the binary at offset `address - 0x77000`.
+
+| Address | Behaviour in this build |
+| --- | --- |
+| `0x7B584` | Main entry. Watchdog configuration at `0x7B5BE..0x7B602` includes CRV `0x10000` and reload channel selection. Reload paths include `0x7BB98`. This does not establish RUNSTATUS at handoff. |
+| `0x7B6D8` | Reads a 16 byte record at `0x7F000`. Checks version 1, length 16 and CRC32 with the checksum word zeroed at offset 8 via `0x775C8`. Invalid data defaults to words `[1,16,0,0]` in RAM. |
+| `0x7B70E..0x7B76C` | Can program erased MBR words at `0xFF8` and `0xFFC` with `0x77000` and `0x7E000` before button selection. |
+| `0x7BDE8`, `0x7BE18`, `0x77634` | Active low P0.18 with pull up. Nominal 50 ms debounce at `0x7BD4A` and 100 ms initial window at `0x7C16C`. Tagged [common.h](https://github.com/Dygmalab/NeuronWireless_defy/blob/Defy_v2.6.0/src/common.h) distinguishes BTN_RESET from BTN_BOOT on P0.15. Physical mapping requires confirmation. |
+| `0x7C116`, `0x7C190` | State 2 selects update on button states 3 or 4 or a nonzero request. Clearing the request can cause a record mismatch. The path at `0x7C19E..0x7C1CA` then erases and reprograms the final page. State 3 loops at `0x7C17E`. No automatic inactivity exit was identified. |
+| `0x79E1E`, `0x7C1D2` | Start schedules state 4 with a nominal 100 ms delay, then state 5. Ordinary startup also reaches state 5. No application validation was apparent on this path. |
+| `0x7C1EA..0x7C246` | Tears down USB, clears NVIC state and requests MBR command 6 for `0x1000`. Return code 7 selects a fallback store at `0x20000000`. Clears CONTROL and interrupt masks, loads MSP and branches through S140 vectors at `0x1000/0x1004`. The [later RF handoff](startup.md) remains a separate check. |
+
+## USB and acknowledgements
+
+The device descriptor at `0x7DD64`, referenced at `0x7AE12`, gives `35ef:0013` and bcdDevice `0100`. String index 3 resolves through `0x7DE08` and `0x7DDF0` to twelve ASCII zeroes at `0x7D841`. Treat that value as a placeholder. The [passive watcher](recovery.md#passive-usb-checks) can correlate the port only. A matching USB descriptor cannot identify the installed binary.
+
+The CDC path at `0x7A19C..0x7A1E6` handles line coding and control line state. The parser table at `0x7D86C` and dispatcher at `0x7C006` expose erase, buffer preparation, write, CRC comparison and start (`E U W C S`). Callback `0x79C00` is installed at `0x7B81A`. The CRC branch at `0x79DEE` compares a supplied value. No general flash read, bootloader version or information request was found.
+
+**Uploader incompatibility.** Success paths at `0x7C05E` and `0x7C08A` call `0x79EB4`. Failure at `0x7C0B0` calls `0x79ED4`. The helpers measure `ACK\r\n` and `ERR\r\n` at `0x7D7DC` and `0x7D7E2` via `0x7CB6C` and pass five bytes to the queue at `0x79B3A`. Physical packetisation remains unknown. The [Rust client](neuron-flash.md) rejects a complete five byte success reply. A fragmented reply could leave stale bytes after the first A. No live protocol changes are justified until the installed revision is known.
+
+## Erase model
+
+The initialisation at `0x7B798` uses base `0x1000` and span `0x76000` from `0x7B8E8`. The unsized branch at `0x79C22` computes inclusive end `0x76FFF`. For ordinary nonzero lengths without overflow the sized branch at `0x79C3C` uses `start + length - 1`. Bounds checks at `0x78C38` precede masking both endpoints with `0xFFFFF000`, subtracting and adding one to the page difference. Batches of up to 15 pages pass through `0x788BC` to the NVMC page erase routine at `0x78650`. These are modelled ranges for the historical code only.
+
+| Example | Erase span | Pages | Impact with historical layout |
+| --- | --- | ---: | --- |
+| Unsized from RF host | `0x27000..0x77000` | 80 | Includes all three FDS and both EEPROM pages |
+| Sized vendor request | `0x27000..0x72000` | 75 | Stops before FDS |
+| Stock application bytes alone | `0x2E000..0x53000` | 37 | Leaves RF host and storage outside the span |
+
+The same sized vendor request overlaps two FDS pages under the lower layout. The model cannot establish actual protection, accepted image starts or safe rollback. Follow the [vendor evidence checklist](recovery.md#evidence-still-needed-from-dygma) before any device trial.

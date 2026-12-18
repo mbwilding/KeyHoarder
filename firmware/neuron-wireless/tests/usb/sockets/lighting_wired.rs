@@ -53,7 +53,9 @@ fn boot_halves(
         let io = driver.io();
         let events = Events::new();
         let mut device = Usb::new([0; 2], &events, &io);
-        device.replay_focus = focus.as_mut();
+        if let Some(focus) = focus.as_mut() {
+            device.set_replay_focus(focus);
+        }
         let bridge = Bridge::new(&events);
         let halves = [Half::default(), Half::default()];
         let ms = Cell::new(0);
@@ -1155,5 +1157,82 @@ fn resolved_input_wakes_both_halves_independently_of_hid_reporting() {
             let usage = if matches!(input, Input::Combo) { 6 } else { 4 };
             assert_eq!(&io.recv(0x83).unwrap()[..3], &[1, 0, 1 << usage]);
         });
+    }
+}
+
+#[test]
+fn persistence_halves_connect_before_usb_with_saved_layer_and_held_key() {
+    for [one, two] in [[RIGHT, LEFT], [LEFT, RIGHT]] {
+        let (mut writer, pages) = crate::persistence::start();
+        crate::session_with(Some(&mut writer.focus), |io, _, poll| {
+            upload_colours(io, poll);
+            let map = format!("keymap.custom {}19\n", "0 ".repeat(160));
+            for cmd in [
+                "keymap.onlyCustom 1\n",
+                &map,
+                "settings.defaultLayer 2\n",
+                "led.brightness 85\n",
+                "hardware.keyscanInterval 27\n",
+            ] {
+                request(io, poll, cmd);
+            }
+        });
+        let mut boot = crate::persistence::reboot(writer, pages);
+        let driver = MockDriver::default();
+        let io = driver.io();
+        let events = Events::new();
+        let mut device = Usb::new([0; 2], &events, &io);
+        device.set_replay_focus(&mut boot);
+        let bridge = Bridge::new(&events);
+        let halves = [Half::default(), Half::default()];
+        let ms = Cell::new(0);
+        let mut runtime = pin!(join(
+            bridge.run(&halves[one.index()], &halves[two.index()], || ms.get()),
+            device.run(driver)
+        ));
+        let mut poll = || drain(runtime.as_mut());
+        poll();
+        assert!(!events.online());
+        bridge.tick(0, [true; 2]);
+        for hand in [LEFT, RIGHT] {
+            assert_eq!(master(&halves, hand, &mut poll).handshake(), [0, 0, 1, 0]);
+        }
+        let mut left = master(&halves, LEFT, &mut poll);
+        left.clock(&POLL);
+        assert_eq!(left.read(51, true), [0]);
+        assert_eq!(left.read(52, true), [0, 0, 1, 0]);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(&halves, hand, &mut poll);
+            palette(&mut peer, 1);
+            layers(&mut peer, 24);
+            layers(&mut peer, 25);
+            assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
+        }
+        master(&halves, LEFT, &mut poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
+        io.set_vbus(true);
+        poll();
+        io.event(crate::Event::Reset);
+        crate::mount(&io, &mut poll);
+        crate::release_reports(&io);
+        let mut lens = [0; 64];
+        lens[..4].copy_from_slice(&[5, 0xaa, 2, 2]);
+        assert_eq!(io.recv(0x83).unwrap(), lens);
+        ms.set(1);
+        bridge.tick(1, [true; 2]);
+        typing::reports(&io, &mut poll, &[(0, 8)]);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(&halves, hand, &mut poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(52, true), [1, 0, 1, 0]);
+            assert_eq!(peer.read(20, true), [85, 255, 0, 1]);
+            mode(&mut peer, 2);
+        }
+        io.event(crate::Event::Reset);
+        crate::address_and_configure(&io, &mut poll);
+        ms.set(2);
+        bridge.tick(2, [true; 2]);
+        typing::reports(&io, &mut poll, &[(0, 8)]);
+        master(&halves, LEFT, &mut poll).send(HAS_KEYS, UP);
+        typing::reports(&io, &mut poll, &[(0, 0)]);
     }
 }

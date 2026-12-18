@@ -51,7 +51,9 @@ fn session_with(
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0x89abcdef, 0x1234567], &events, &io);
-    device.replay_focus = focus;
+    if let Some(focus) = focus {
+        device.set_replay_focus(focus);
+    }
     let mut usb = pin!(device.run(driver));
     let mut poll = || drain(usb.as_mut());
     configure(&io, &mut poll);

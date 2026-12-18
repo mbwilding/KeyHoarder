@@ -391,7 +391,7 @@ fn serial(id: [u32; 2]) -> [u8; 16] {
 
 pub struct Usb<'a> {
     #[cfg(not(target_os = "none"))]
-    pub replay_focus: Option<&'a mut Focus>,
+    replay_focus: Option<&'a mut Focus>,
     device_id: [u32; 2],
     pub chip_info: Option<[u32; 5]>,
     reboot: cdc::Reboot,
@@ -433,6 +433,12 @@ impl<'a> Usb<'a> {
                 self.reboot = cdc::Reboot::N2(loader);
             }
         }
+    }
+
+    #[cfg(not(target_os = "none"))]
+    pub fn set_replay_focus(&mut self, focus: &'a mut Focus) {
+        cdc::apply_settings(focus, self.bus.events, true);
+        self.replay_focus = Some(focus);
     }
 
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {

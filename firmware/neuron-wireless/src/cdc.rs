@@ -137,7 +137,7 @@ pub fn build<'d, D: Driver<'d>>(
     }
 }
 
-fn apply_settings(focus: &mut Focus, events: &Events, starting: bool) {
+pub(crate) fn apply_settings(focus: &mut Focus, events: &Events, starting: bool) {
     let mut keyboard = events.keyboard.borrow_mut();
     if starting {
         let previous = keyboard.top_layer();

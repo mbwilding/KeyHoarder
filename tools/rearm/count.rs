@@ -4,6 +4,9 @@ fn main() {
     let args: Vec<_> = env::args().collect();
     let log = fs::read_to_string(&args[1]).unwrap();
     let config = args[2].parse::<usize>().unwrap();
+    let burst = config == 67;
+    let mut reports = Vec::new();
+    let mut in_report = false;
     let stock = config & 3 == 0;
     let irq = config & 3 == 2;
     let paired = config & 4 != 0;
@@ -56,18 +59,18 @@ fn main() {
             continue;
         }
         let pc = usize::from_str_radix(line.split('/').nth(1).unwrap(), 16).unwrap();
-        if line.ends_with(" measure") {
+        if line.ends_with(" measure") || burst && line.ends_with(" burst_start") {
             if started {
                 resume.get_or_insert(count);
             }
             measured = true;
         }
-        if !measured {
-            continue;
-        }
         if line.ends_with(" passed") {
             passed = true;
             break;
+        }
+        if !measured {
+            continue;
         }
         if stock {
             if !(0x2e000..0x51dac).contains(&pc) {
@@ -91,11 +94,29 @@ fn main() {
             continue;
         }
         count += 1;
+        if burst {
+            let hid = line.ends_with(" mixed_hid");
+            if hid && !in_report {
+                reports.push(count);
+            }
+            in_report = hid;
+            if reports.len() == 8 {
+                measured = false;
+            }
+        }
         if releases.contains(&pc) {
             stops.push(count);
         }
     }
     assert!(passed, "guest failed for {config}");
+    if burst {
+        assert_eq!(handlers, [1, 2]);
+        assert_eq!(reports.len(), 8);
+        assert_eq!(stops.len(), 2);
+        assert!(stops[1] < reports[0]);
+        eprintln!("Burst release {stops:?}, keyboard IN {reports:?}");
+        return;
+    }
     assert_eq!(stops.len(), expected);
     assert_eq!(swi, irq);
     let ports: Vec<_> = if paired {

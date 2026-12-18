@@ -31,9 +31,10 @@ run_case() {
 }
 echo "driver slots sockets load first second resume"
 for features in device rearm-interrupt; do
-    RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
+    DEFY_MIXED_SUPERKEYS=1 RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
+    run_case 67
     run_case 3
     modes=(0 1)
     if [[ "$features" == rearm-interrupt ]]; then modes=(2); fi

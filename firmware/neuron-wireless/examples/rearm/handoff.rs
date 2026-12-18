@@ -7,7 +7,7 @@ use core::{
 use defy_core::controller::Controller;
 use neuron_wireless::wired::Socket;
 
-fn receive(i: usize, data: &[u8], overflow: bool) {
+pub(super) fn receive(i: usize, data: &[u8], overflow: bool) {
     let base = BASE[i];
     assert_eq!(get(base + RELEASE), 1);
     assert!(data.len() <= get(base + 0x538) as usize);
@@ -46,10 +46,14 @@ pub(super) fn run() -> ! {
             receive(i, &[2, 1], false);
             pend();
             check(base, 0x80);
-            assert_ne!(original, get(base + 0x534));
+            assert_eq!(original, get(base + 0x534));
             let frame = frames::frame(i as u8 + 1, HAS_KEYS, &[1, 0, 0, 0, 0], 4);
             receive(i, &frame, false);
-            // A stale IRQ must not consume the latched second END.
+            pend();
+            check(base, 0x80);
+            assert_ne!(original, get(base + 0x534));
+            put(base + 0x400, 0);
+            receive(i, &[2, 1], true);
             pend();
             assert_eq!(get(base + END), 1);
             assert_eq!(grant.as_mut().poll(&mut cx), Poll::Ready(Some(2)));
@@ -59,9 +63,7 @@ pub(super) fn run() -> ! {
         bus.prepare(controller.rearm(port));
         {
             let mut data = pin!(bus.exchange(controller.response(port), &mut rx));
-            assert!(data.as_mut().poll(&mut cx).is_pending());
-            pend();
-            check(base, 0x80);
+            assert_eq!(get(base + END), 1);
             assert_eq!(data.as_mut().poll(&mut cx), Poll::Ready(Some(MAX_TRANSFER)));
         }
         assert_eq!(
@@ -77,8 +79,6 @@ pub(super) fn run() -> ! {
         {
             let mut bad = pin!(bus.exchange(controller.response(port), &mut rx));
             assert!(bad.as_mut().poll(&mut cx).is_pending());
-            put(base + 0x400, 0);
-            receive(i, &[2, 1], true);
             pend();
             assert!(bad.as_mut().poll(&mut cx).is_pending());
             assert_eq!(get(base + RELEASE), 0);

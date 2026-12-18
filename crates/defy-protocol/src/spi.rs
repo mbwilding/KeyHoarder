@@ -47,12 +47,27 @@ enum State {
 pub enum Rearm {
     #[default]
     Wait,
+    Backlogged,
+    ReceivingBacklog,
     Listening,
     Idle,
     Receiving,
 }
 
 impl Rearm {
+    /// Next plan after an immediately answered two byte transfer.
+    pub fn after_header(self, header: [u8; HEADER]) -> Option<Self> {
+        match (self, header) {
+            (Self::Wait, _) => None,
+            (Self::Backlogged | Self::ReceivingBacklog, [2, SEND_START]) => {
+                Some(Self::ReceivingBacklog)
+            }
+            (_, [2, SEND_START]) => Some(Self::Receiving),
+            (Self::Idle | Self::Receiving | Self::ReceivingBacklog, [0xff, 0xff]) => Some(self),
+            _ => None,
+        }
+    }
+
     pub fn reply(self, rx: &[u8], unchanged: bool) -> Option<[u8; HEADER]> {
         if matches!(self, Self::Wait) || !(HEADER..=MAX_TRANSFER).contains(&rx.len()) {
             return None;
@@ -65,7 +80,7 @@ impl Rearm {
             {
                 OK
             }
-            (Self::Receiving, _) if rx == [0xff; HEADER] => OK,
+            (Self::Receiving | Self::ReceivingBacklog, _) if rx == [0xff; HEADER] => OK,
             (Self::Idle, _) if unchanged && rx == [0xff; HEADER] => READY,
             _ => return None,
         };
@@ -99,7 +114,9 @@ impl Link {
     pub fn rearm(&self) -> Rearm {
         match self.state {
             State::Saturated => Rearm::Wait,
-            State::Receiving if self.input.empty() => Rearm::Receiving,
+            State::Receiving if !self.input.empty() => Rearm::ReceivingBacklog,
+            _ if !self.input.empty() => Rearm::Backlogged,
+            State::Receiving => Rearm::Receiving,
             State::Listening if self.reply[1] == READY && self.pending.is_none() => Rearm::Idle,
             _ => Rearm::Listening,
         }

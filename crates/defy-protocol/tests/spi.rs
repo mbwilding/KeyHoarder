@@ -244,3 +244,47 @@ fn early_rearming_respects_startup_pending_output_and_saturation() {
     assert_eq!(link.rearm().reply(SEND, true), None);
     assert_eq!(link.rearm().reply(POLL, true), None);
 }
+
+#[test]
+fn chained_headers_preserve_pending_input_and_defer_busy_decisions() {
+    for backlog in [false, true] {
+        let mut link = Link::default();
+        link.transfer(&[2, 0]);
+        if backlog {
+            link.transfer(SEND);
+            link.transfer(&data(&[1]));
+        }
+        let mut plan = link.rearm();
+        for header in [SEND, POLL] {
+            assert_eq!(plan.reply(header, false), Some([2, 0x80]));
+            plan = plan.after_header(header.try_into().unwrap()).unwrap();
+            link.transfer(header);
+            assert_eq!(link.response(), OK);
+        }
+        let batch = data(&[2, 3, 4, 5]);
+        assert_eq!(plan.reply(&batch, true), (!backlog).then_some([2, 0x80]));
+        link.transfer(&batch);
+        if backlog {
+            assert_eq!(link.response(), [2, 0x83]);
+            assert!(link.rearm().after_header([2, 1]).is_none());
+            assert_eq!(link.pop(), Some([1; SLOT_SIZE]));
+        } else {
+            assert_eq!(link.response(), OK);
+        }
+        for key in 2..=5 {
+            assert_eq!(link.pop(), Some([key; SLOT_SIZE]));
+        }
+        assert_eq!(link.pop(), None);
+    }
+}
+
+#[test]
+fn consecutive_polls_recheck_idle_before_granting_a_write() {
+    let mut link = Link::default();
+    link.transfer(&[2, 0]);
+    let plan = link.rearm().after_header([0xff; 2]).unwrap();
+    assert_eq!(plan.reply(POLL, true), Some([2, 0x82]));
+    assert_eq!(plan.reply(POLL, false), None);
+    assert_eq!(plan.reply(READ, true), None);
+    assert_eq!(plan.reply(SEND, false), Some([2, 0x80]));
+}

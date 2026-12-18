@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+#[path = "rearm/burst.rs"]
+mod burst;
 #[path = "spis-replay/frames.rs"]
 mod frames;
 #[path = "rearm/handoff.rs"]
@@ -55,6 +57,13 @@ async fn sockets() {
     events.set_configured(true);
     let bridge = Bridge::new(&events);
     frames::connect(&bridge);
+    drain(&bridge);
+    bridge
+        .run(one, two, || embassy_time::Instant::now().as_millis() as u32)
+        .await
+}
+
+fn drain(bridge: &Bridge) {
     for port in [Port::One, Port::Two] {
         let mut reply = [0; MAX_TRANSFER];
         for _ in 0..64 {
@@ -67,9 +76,6 @@ async fn sockets() {
             bridge.transfer(port, 0, &[0xff; 34]).unwrap();
         }
     }
-    bridge
-        .run(one, two, || embassy_time::Instant::now().as_millis() as u32)
-        .await
 }
 
 fn stock_irq(i: usize) {
@@ -201,6 +207,7 @@ fn main() -> ! {
     interrupt::GPIOTE.set_priority(Priority::P6);
     put(0xe000e100, MASK[0] | MASK[1]);
     match mode {
+        3 if config & 64 != 0 => burst::run(),
         3 => handoff::run(),
         0 => {
             put(0x200099f0, 0x20011000);

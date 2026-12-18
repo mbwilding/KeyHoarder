@@ -62,7 +62,17 @@ fn sockets_rearm_between_packets_in_ready_table_bursts() {
                 assert!(turn());
                 assert_eq!(io.recv(0x82), None, "early {name} acknowledgement");
             }
-            let response = [values.as_bytes(), END].concat();
+            let expected = if name == "led.theme" {
+                let mut theme = values.into_bytes();
+                theme.copy_within(69 * 12..103 * 12, 35 * 12);
+                theme.copy_within(177 * 12..178 * 12, 0);
+                theme.copy_within(0..12, 176 * 12);
+                theme.splice(175 * 12..176 * 12, b"0 0 0 ".iter().copied());
+                theme
+            } else {
+                values.into_bytes()
+            };
+            let response = [expected.as_slice(), END].concat();
             let zlp = response.len().is_multiple_of(64).then_some(&[][..]);
             for expected in std::iter::once(END).chain(response.chunks(64)).chain(zlp) {
                 let packet = (0..256)

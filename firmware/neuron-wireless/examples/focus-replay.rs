@@ -207,7 +207,10 @@ fn idle() {
         table!("keymap.custom", b" 65535", 800);
         table!("colormap.map", b" 15", 1780);
         table!("superkeys.map", b" 65534", 774);
-        table!("led.theme", b" 255", 534);
+        static THEME: [u8; 10 + 534 * 4] = line(b"led.theme", b" 255");
+        request(&THEME, 5, pause);
+        // Legacy LED 175 reads black.
+        request(b"led.theme\n", 177 * 12 + 6 + 5, pause);
         table!("combos.map", b" 0", 289);
         table!("palette", b" 255", 64);
     }

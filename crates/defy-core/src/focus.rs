@@ -57,6 +57,7 @@ impl Reply {
 }
 
 enum Values<'a> {
+    Theme(settings::Theme<'a>),
     Bytes(&'a [u8]),
     Words(&'a [u16]),
     Defaults(core::ops::Range<usize>),
@@ -73,6 +74,7 @@ impl Response<'_> {
     fn fill(&mut self, end: usize) {
         while self.out.len < end {
             let next = match &mut self.values {
+                Values::Theme(values) => values.next(),
                 Values::Words(values) => values.split_off_first().copied(),
                 Values::Bytes(values) => values.split_off_first().copied().map(u16::from),
                 Values::Defaults(range) => range.next().map(default_code),
@@ -199,6 +201,7 @@ pub struct Focus {
     reply: Reply,
     settings: Settings,
     lighting: LightingEdits,
+    layer: u8,
     custom: [u16; 800],
     only_custom: bool,
     default_layer: u16,
@@ -246,6 +249,7 @@ impl Default for Focus {
             },
             settings: Settings::default(),
             lighting: LightingEdits::default(),
+            layer: 0,
             custom: core::array::from_fn(|i| if i < 160 { default_code(i) } else { 0 }),
             only_custom: false,
             default_layer: 0,
@@ -296,9 +300,16 @@ impl Focus {
     pub fn take_bootloader_request(&mut self) -> bool {
         core::mem::take(&mut self.reboot)
     }
-    pub fn sync_mode(&mut self, display: &Display) {
+    pub fn sync_display(&mut self, display: &mut Display) {
+        self.layer = display.state.layer;
         if !self.lighting.mode {
             self.settings.mode = display.mode();
+        }
+        let changed = core::mem::take(&mut display.layer_refresh);
+        if core::mem::take(&mut display.effect_refresh) {
+            self.settings.refresh_theme(self.layer);
+        } else if changed {
+            self.settings.theme_layer(self.layer);
         }
     }
 
@@ -487,7 +498,7 @@ impl Focus {
             b"macros.map" => Values::Bytes(&self.settings.macros),
             b"palette" => Values::Bytes(&self.settings.palette),
             b"colormap.map" => Values::Bytes(&self.settings.colors),
-            b"led.theme" => Values::Bytes(self.settings.leds.as_flattened()),
+            b"led.theme" => Values::Theme(self.settings.theme()),
             _ => {
                 if !self.line.invalid && !self.command() {
                     self.reply.len = 0;
@@ -545,21 +556,23 @@ impl Focus {
         if self.line.byte_limit.is_some() {
             let values = &self.line.packed[..self.line.count];
             let dst: &mut [u8] = match name {
-                "macros.map" => {
-                    self.macro_dirty = true;
-                    &mut self.settings.macros[..values.len()]
-                }
-                "palette" => &mut self.settings.palette,
-                "led.theme" => self.settings.leds.as_flattened_mut(),
-                "colormap.map" => &mut self.settings.colors,
+                "macros.map" => &mut self.settings.macros,
+                "palette" if values.len().is_multiple_of(4) => &mut self.settings.palette,
+                "led.theme" => return self.settings.set_theme(values),
+                "colormap.map" if values.len().is_multiple_of(2) => &mut self.settings.colors,
                 _ => return false,
             };
-            if dst.len() != values.len() {
+            let Some(prefix) = dst.get_mut(..values.len()) else {
                 return false;
+            };
+            prefix.copy_from_slice(values);
+            if name == "macros.map" {
+                self.macro_dirty = true;
+            } else {
+                self.lighting.palette |= name == "palette";
+                self.lighting.colors |= name == "colormap.map";
+                self.settings.refresh_theme(self.layer);
             }
-            dst.copy_from_slice(values);
-            self.lighting.palette |= name == "palette";
-            self.lighting.colors |= name == "colormap.map";
             return true;
         }
         let args = &self.line.args[..self.line.count];
@@ -699,6 +712,9 @@ impl Focus {
                 }
                 if !args.is_empty() {
                     self.lighting.brightness |= name.starts_with("led.brightness");
+                    if name == "led.mode" {
+                        self.settings.refresh_theme(self.layer);
+                    }
                     self.lighting.mode |= matches!(name, "led.mode" | "led.fade");
                     if name == "superkeys.map" {
                         self.role_map_dirty = true;

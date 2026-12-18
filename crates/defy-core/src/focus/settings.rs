@@ -1,4 +1,7 @@
+mod legacy;
+
 use super::Reply;
+pub(super) use legacy::Theme;
 
 struct Scalar {
     name: &'static str,
@@ -62,7 +65,7 @@ pub(super) struct Settings {
     pub(super) macros: [u8; 2048],
     pub(super) palette: [u8; 64],
     pub(super) colors: [u8; 1780],
-    pub(super) leds: [[u8; 3]; 178],
+    leds: legacy::Leds,
 }
 
 impl Default for Settings {
@@ -79,7 +82,7 @@ impl Default for Settings {
             macros: [0; 2048],
             palette: [0; 64],
             colors: [0; 1780],
-            leds: [[0; 3]; 178],
+            leds: legacy::Leds::default(),
         }
     }
 }
@@ -124,16 +127,13 @@ impl Settings {
                 &[id @ 0..=10] => self.mode = id as u8,
                 _ => return false,
             },
-            "led.at" if !args.is_empty() && (args[0] as usize) < self.leds.len() => {
-                let led = &mut self.leds[args[0] as usize];
-                match &args[1..] {
-                    [] => out.values(led.iter().copied()),
-                    rgb if rgb.len() == 3 && rgb.iter().all(|&v| v <= 255) => {
-                        *led = core::array::from_fn(|i| rgb[i] as u8)
-                    }
-                    _ => return false,
-                }
-            }
+            "led.at" => match args {
+                &[i @ 0..=255] => out.values(self.leds.read(i as usize)),
+                [i @ 0..=255, rgb @ ..] if rgb.len() == 3 && rgb.iter().all(|&v| v <= 255) => self
+                    .leds
+                    .write(*i as usize, core::array::from_fn(|j| rgb[j] as u8)),
+                _ => return false,
+            },
             "led.setAll" if args.len() == 3 && args.iter().all(|&v| v <= 255) => {
                 self.leds.fill(core::array::from_fn(|i| args[i] as u8))
             }

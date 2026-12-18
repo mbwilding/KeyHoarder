@@ -63,7 +63,7 @@ fn colour(layer: usize, position: usize) -> u8 {
     ((layer + position * 7) % 16) as u8
 }
 
-fn palette(peer: &mut Master<'_>, first: u8) {
+fn read_palette(peer: &mut Master<'_>) -> [u8; 64] {
     let mut received = [0; 64];
     for offset in [0, 6, 12] {
         let packet = peer.read(23, true);
@@ -72,7 +72,11 @@ fn palette(peer: &mut Master<'_>, first: u8) {
         let end = (start + 24).min(64);
         received[start..end].copy_from_slice(&packet[1..]);
     }
-    assert_eq!(received, std::array::from_fn(|i| first + i as u8));
+    received
+}
+
+fn palette(peer: &mut Master<'_>, first: u8) {
+    assert_eq!(read_palette(peer), std::array::from_fn(|i| first + i as u8));
 }
 
 fn layers(peer: &mut Master<'_>, command: u8) {
@@ -386,6 +390,101 @@ fn paired_layers(
             }
         }
     }
+}
+
+#[test]
+fn partial_edits_refresh_both_halves_without_clearing_untouched_colours() {
+    const PREFIX: usize = 178 + 124;
+    fn edited(layer: usize, position: usize) -> u8 {
+        let current = colour(layer, position);
+        if layer * 178 + position < PREFIX {
+            15 - current
+        } else {
+            current
+        }
+    }
+
+    with_halves(|io, _, halves, _, poll| {
+        startup_both(halves, poll);
+        let mut rgbw: [u8; 64] = std::array::from_fn(|i| i as u8 + 1);
+        for (i, byte) in rgbw[..28].iter_mut().enumerate() {
+            *byte = 255 - i as u8;
+        }
+        let fields = |bytes: &[u8]| bytes.iter().map(|b| format!("{b} ")).collect::<String>();
+        let indices: Vec<_> = (0..1780).map(|i| edited(i / 178, i % 178)).collect();
+        for (name, table, prefix) in [
+            ("palette", &rgbw[..], 28),
+            ("colormap.map", &indices[..], PREFIX),
+        ] {
+            let write = format!("{name} {}\n", fields(&table[..prefix]).trim_end());
+            assert!(request(io, poll, &write).is_empty());
+            assert_eq!(
+                request(io, poll, &format!("{name}\n")),
+                fields(table).as_bytes()
+            );
+        }
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(read_palette(&mut peer), rgbw);
+        }
+        paired_layers(halves, 24, &mut *poll, edited);
+        paired_layers(halves, 25, &mut *poll, edited);
+        for hand in [LEFT, RIGHT] {
+            mode(&mut master(halves, hand, poll), 0);
+        }
+    });
+}
+
+#[test]
+fn legacy_rgb_edits_leave_wired_lighting_and_retries_unchanged() {
+    with_halves(|io, _, halves, _, poll| {
+        startup_both(halves, poll);
+        for line in [
+            "led.setAll 1 2 3\n",
+            "led.theme 4 5 6\n",
+            "led.at 69 7 8 9\n",
+            "led.at 176 10 11 12\n",
+        ] {
+            assert!(request(io, poll, line).is_empty());
+        }
+        assert_eq!(request(io, poll, "led.at 1\n"), b"1 2 3 ");
+        assert_eq!(request(io, poll, "led.at 176\n"), b"4 5 6 ");
+        assert_eq!(request(io, poll, "led.at 35\n"), b"7 8 9 ");
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.clock(&POLL), [2, 0x82]);
+            peer.send(28, &[]);
+            layers(&mut peer, 24);
+            palette(&mut peer, 1);
+            finish(&mut peer);
+        }
+    });
+}
+
+#[test]
+fn malformed_prefixes_leave_focus_and_both_sockets_unchanged() {
+    with_halves(|io, _, halves, _, poll| {
+        startup_both(halves, poll);
+        let rgbw = request(io, poll, "palette\n");
+        let indices = request(io, poll, "colormap.map\n");
+        for line in [
+            "palette 255 0 0 2 3 4 5\n",
+            "palette 255 0 0 2 3 4 5 256\n",
+            "colormap.map 3 2 1\n",
+            "colormap.map 3 2 1 16\n",
+        ] {
+            assert!(request(io, poll, line).is_empty());
+        }
+        assert_eq!(request(io, poll, "palette\n"), rgbw);
+        assert_eq!(request(io, poll, "colormap.map\n"), indices);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.clock(&POLL), [2, 0x82]);
+        }
+    });
 }
 
 #[test]

@@ -202,8 +202,40 @@ mod integration {
         f.settings_set(&data).unwrap();
         assert_eq!(f.serial.calls.len(), 37);
         let got = f.settings_get().unwrap();
+        // The client's palette and map writes follow led.theme and refresh the effect.
+        assert_eq!(got.led_theme[177].b, 0);
+        data.led_theme[177].b = 0;
         assert!(got == data);
     }
+    #[test]
+    fn lighting_prefixes_and_led_aliases() {
+        use crate::color::{RGB, RGBW};
+        let mut f = start(7);
+        let first = RGB { r: 12, g: 2, b: 43 };
+        let second = RGB { r: 1, g: 0, b: 3 };
+        f.led_at_set(69, &second).unwrap();
+        f.led_theme_set(&[first]).unwrap();
+        let theme = f.led_theme_get().unwrap();
+        for i in [0, 176, 177] {
+            assert_eq!(theme[i], first);
+        }
+        assert_eq!(theme[35], second);
+        let white = RGBW {
+            r: 4,
+            g: 3,
+            b: 2,
+            w: 255,
+        };
+        f.palette_rgbw_set(&[white, white]).unwrap();
+        f.palette_rgbw_set(&[RGBW { w: 0, ..white }]).unwrap();
+        let palette = f.palette_rgbw_get().unwrap();
+        assert_eq!(palette[0].w, 0);
+        assert_eq!(palette[1], white);
+        f.color_map_set(&[1, 2, 3, 4]).unwrap();
+        f.color_map_set(&[8, 9]).unwrap();
+        assert_eq!(f.color_map_get().unwrap()[..4], [8, 9, 3, 4]);
+    }
+
     #[test]
     fn readonly_default() {
         let mut f = start(64);

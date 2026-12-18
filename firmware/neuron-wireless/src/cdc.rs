@@ -189,7 +189,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         yield_now().await;
                     }
                     focus.set_telemetry(events.telemetry.get());
-                    focus.sync_mode(&events.display.borrow());
+                    focus.sync_display(&mut events.display.borrow_mut());
                     focus.update_keyboard(&events.keyboard.borrow());
                 }
                 if let Some(reply) = focus.push_stream(byte) {

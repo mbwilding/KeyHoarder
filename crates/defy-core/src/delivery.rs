@@ -11,6 +11,8 @@ const ALL: u32 = PALETTE | KEYS | GLOW | BRIGHTNESS | MODE;
 pub struct Display {
     pub(crate) state: Lighting,
     pub(crate) dirty: u32,
+    pub(crate) effect_refresh: bool,
+    pub(crate) layer_refresh: bool,
 }
 
 impl Display {
@@ -19,6 +21,7 @@ impl Display {
     }
 
     pub fn next_effect(&mut self) {
+        self.effect_refresh = true;
         self.state.mode = if self.state.mode >= 7 {
             0
         } else {
@@ -27,9 +30,14 @@ impl Display {
         self.dirty |= MODE;
     }
 
+    pub fn layer_changed(&mut self) {
+        self.layer_refresh = true;
+    }
+
     pub fn set_layer(&mut self, layer: u8) {
         if self.state.layer != layer {
             self.state.layer = layer;
+            self.layer_changed();
             if self.state.mode == 0 {
                 self.dirty |= MODE;
             }

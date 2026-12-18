@@ -83,8 +83,8 @@ fn a_session_reset_preserves_completed_edits_only() {
     assert_eq!(send(&mut f, b"led.at 0"), b"1 2 3 \r\n.\r\n");
     send(&mut f, b"led.at 0 6 5 4");
     assert_eq!(send(&mut f, b"led.at 0"), b"6 5 4 \r\n.\r\n");
-    assert_eq!(send(&mut f, b"led.at 177"), b"1 2 3 \r\n.\r\n");
-    assert_eq!(send(&mut f, b"led.at 178"), END);
+    assert_eq!(send(&mut f, b"led.at 177"), b"6 5 4 \r\n.\r\n");
+    assert_eq!(send(&mut f, b"led.at 178"), b"0 0 0 \r\n.\r\n");
 }
 
 #[test]

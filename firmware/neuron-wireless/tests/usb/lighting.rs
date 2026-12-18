@@ -424,3 +424,87 @@ fn a_later_tap_cannot_displace_the_release_of_an_outstanding_hold() {
         });
     }
 }
+
+#[test]
+fn legacy_edits_share_pixels_and_ignore_unmapped_indices() {
+    session(|io, _, poll| {
+        request(io, poll, "led.setAll 11 22 33\n");
+        for (a, b) in [(35, 69), (68, 102), (177, 0)] {
+            request(io, poll, &format!("led.at {a} 4 5 6\n"));
+            assert_eq!(request(io, poll, &format!("led.at {b}\n")), b"4 5 6 ");
+            request(io, poll, &format!("led.at {b} 7 8 9\n"));
+            assert_eq!(request(io, poll, &format!("led.at {a}\n")), b"7 8 9 ");
+        }
+        request(io, poll, "led.at 176 255 0 0\n");
+        assert_eq!(request(io, poll, "led.at 176\n"), b"7 8 9 ");
+        for i in [175, 178, 255] {
+            request(io, poll, &format!("led.at {i} 1 2 3\n"));
+            assert_eq!(request(io, poll, &format!("led.at {i}\n")), b"0 0 0 ");
+        }
+        for i in [34, 103, 121, 122, 174] {
+            assert_eq!(request(io, poll, &format!("led.at {i}\n")), b"11 22 33 ");
+        }
+        assert_eq!(request(io, poll, "led.at 256\n"), b"");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"7 8 9 ");
+    });
+}
+
+#[test]
+fn legacy_layer_refresh_tracks_focus_and_physical_changes() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[17451, 17152]);
+        let indices = format!("colormap.map {}1 1\n", "0 ".repeat(354));
+        request(io, poll, &indices);
+        request(io, poll, "palette 11 12 13 14 21 22 23 24\n");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"11 12 13 ");
+        request(io, poll, "led.theme 9 9 9 6 5 4\n");
+        for (now, down, expected) in [(1, 1, b"21 22 23 "), (2, 0, b"11 12 13 ")] {
+            scan(events, now, down);
+            assert_eq!(request(io, poll, "led.at 177\n"), expected);
+            assert_eq!(request(io, poll, "led.at 1\n"), b"6 5 4 ");
+            lens(io, 2, down);
+        }
+        request(io, poll, "led.at 0 9 8 7\n");
+        request(io, poll, "layer.moveTo 0\n");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"11 12 13 ");
+        lens(io, 2, 0);
+        scan(events, 3, 2);
+        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
+        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
+        request(io, poll, "led.setAll 1 2 3\n");
+        request(io, poll, "layer.activate 1\n");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"1 2 3 ");
+        request(io, poll, "led.mode 0\n");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"21 22 23 ");
+        request(io, poll, "led.setAll 1 2 3\n");
+        request(io, poll, "colormap.map 7 8\n");
+        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
+        assert_eq!(request(io, poll, "led.at 0\n"), b"21 22 23 ");
+    });
+}
+
+#[test]
+fn malformed_or_interrupted_edits_preserve_all_three_tables() {
+    session(|io, _, poll| {
+        request(io, poll, "palette 10 20 30 40\n");
+        request(io, poll, "colormap.map 5 6\n");
+        request(io, poll, "led.theme 7 8 9\n");
+        let queries = ["palette\n", "colormap.map\n", "led.theme\n"];
+        let expected = queries.map(|query| request(io, poll, query));
+        for (name, count, group) in [
+            ("palette", 64, 4),
+            ("colormap.map", 1780, 2),
+            ("led.theme", 534, 3),
+        ] {
+            for n in [count + group, count - 1, group + 1] {
+                request(io, poll, &format!("{name} {}\n", "1 ".repeat(n)));
+            }
+            io.send(1, format!("{name} {}", "2 ".repeat(group)).as_bytes());
+            poll();
+            io.event(Event::Reset);
+            poll();
+            address_and_configure(io, poll);
+            assert_eq!(queries.map(|query| request(io, poll, query)), expected);
+        }
+    });
+}

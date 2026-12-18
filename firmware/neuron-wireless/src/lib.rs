@@ -116,7 +116,12 @@ impl Events {
         let report = match output {
             Output::Keyboard(data) => Report::Keyboard(data),
             Output::Consumer(data) => Report::Consumer(data),
-            Output::Lens(event) => return self.lens.enqueue(event),
+            Output::Lens(event) => {
+                if let [0xaa, 2, _] = event {
+                    self.display.borrow_mut().layer_changed();
+                }
+                return self.lens.enqueue(event);
+            }
             Output::NextEffect => return self.display.borrow_mut().next_effect(),
         };
         if self.reports.try_send(report).is_err() {

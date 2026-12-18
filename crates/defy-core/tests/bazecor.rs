@@ -1,3 +1,4 @@
+use defy_core::focus::image::eeprom::{Eeprom, Operation, Outcome};
 use defy_core::focus::{Focus, image};
 use std::collections::HashSet;
 
@@ -123,7 +124,15 @@ fn restore(focus: &mut Focus, mut backup: Vec<(&str, String)>) {
     request(focus, "led.mode 0");
     let mut bytes = [0xff; image::SIZE];
     image::save(focus, &mut bytes).unwrap();
-    let mut boot = image::restore(&bytes).unwrap();
+    let mut storage = Eeprom::begin([0xff; image::SIZE]);
+    storage.put(&bytes);
+    storage.commit(0);
+    assert_eq!(storage.poll(0), Operation::Idle);
+    assert_eq!(storage.poll(1000), Operation::Idle);
+    assert_eq!(storage.poll(1001), Operation::Erase);
+    assert_eq!(storage.finish(Outcome::Completed), Operation::Write);
+    assert_eq!(storage.finish(Outcome::Completed), Operation::Idle);
+    let mut boot = image::restore(storage.pages()).unwrap();
     for (name, data) in backup {
         let received = request(focus, name);
         assert!(

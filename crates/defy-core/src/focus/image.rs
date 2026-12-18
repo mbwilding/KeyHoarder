@@ -1,6 +1,8 @@
 //! Host model of the Defy 2.6.0 EEPROM buffer. No physical addresses or flash operations.
 use super::{Focus, LayerEdit, LightingEdits, SUPER, conversion, storage};
 
+pub mod eeprom;
+
 pub const SIZE: usize = 8192;
 pub const LAYOUT_CRC: u16 = storage::layout().1;
 

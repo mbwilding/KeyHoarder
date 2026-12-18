@@ -265,3 +265,156 @@ fn interrupted_two_page_replacement_can_look_like_a_legacy_image() {
     }
     assert_eq!(partial.next(), None);
 }
+
+mod deferred {
+    use super::*;
+    use eeprom::{Eeprom, Operation::*, Outcome::*};
+
+    fn initial() -> Eeprom {
+        let mut data = [0xff; SIZE];
+        save(&mut Focus::default(), &mut data).unwrap();
+        Eeprom::begin(data)
+    }
+
+    fn brightness(store: &mut Eeprom, value: u8) {
+        let mut next = *store.buffer();
+        next[BRIGHTNESS] = value;
+        store.put(&next);
+    }
+
+    fn complete(store: &mut Eeprom) {
+        assert_eq!(store.finish(Completed), Write);
+        assert_eq!(store.finish(Completed), Idle);
+        assert!(!store.pending());
+        assert_eq!(store.pages(), store.buffer());
+    }
+
+    #[test]
+    fn edits_restart_the_timer_across_wrap_and_only_the_latest_image_survives() {
+        let mut store = initial();
+        let start = u32::MAX - 700;
+        assert_eq!(store.poll(start), Idle);
+        brightness(&mut store, 20);
+        store.commit(start);
+        brightness(&mut store, 30);
+        store.commit(start + 500);
+        assert_eq!(store.poll(799), Idle);
+        assert_eq!(store.poll(800), Erase);
+        assert_ne!(store.pages()[BRIGHTNESS], 30);
+        complete(&mut store);
+        let mut boot = restore(store.pages()).unwrap();
+        assert_eq!(send(&mut boot, "led.brightness"), b"30 \r\n.\r\n");
+        assert_eq!(store.poll(801), Idle);
+        assert_eq!(store.poll(1802), Idle);
+    }
+
+    #[test]
+    fn clean_commit_is_free_but_stock_keeps_dirty_after_a_successful_update() {
+        let mut store = initial();
+        let unchanged = *store.pages();
+        store.put(&unchanged);
+        store.commit(0);
+        assert!(!store.pending());
+        brightness(&mut store, 10);
+        store.commit(1);
+        assert_eq!(store.poll(5), Idle);
+        assert_eq!(store.poll(1005), Idle);
+        assert_eq!(store.poll(1006), Erase);
+        complete(&mut store);
+        store.commit(1007);
+        assert!(store.pending());
+        let mut boot = Eeprom::begin(*store.pages());
+        boot.commit(1008);
+        assert!(!boot.pending());
+    }
+
+    #[test]
+    fn reset_flushes_only_if_pending_and_writes_the_current_buffer() {
+        let mut store = initial();
+        brightness(&mut store, 18);
+        assert_eq!(store.flush(), Idle);
+        store.commit(10);
+        brightness(&mut store, 19);
+        assert_ne!(store.pages()[BRIGHTNESS], 19);
+        assert_eq!(store.flush(), Erase);
+        complete(&mut store);
+        assert_eq!(store.pages()[BRIGHTNESS], 19);
+        assert_eq!(store.flush(), Idle);
+    }
+
+    #[test]
+    fn rejected_write_leaves_erased_pages_until_next_period_or_reset_flush() {
+        for reset in [false, true] {
+            let mut store = initial();
+            brightness(&mut store, 5);
+            store.commit(0);
+            assert_eq!(store.poll(0), Idle);
+            assert_eq!(store.poll(1001), Erase);
+            assert_eq!(store.finish(Completed), Write);
+            assert_eq!(store.finish(Rejected), Idle);
+            assert!(store.pending());
+            assert_eq!(store.pages(), &[0xff; SIZE]);
+            assert!(restore(store.pages()).is_err());
+            assert_eq!(store.poll(1010), Idle);
+            assert_eq!(store.poll(2010), Idle);
+            if reset {
+                assert_eq!(store.flush(), Erase);
+            } else {
+                assert_eq!(store.poll(2011), Erase);
+            }
+            complete(&mut store);
+            assert_eq!(store.pages()[BRIGHTNESS], 5);
+        }
+    }
+
+    #[test]
+    fn reset_after_write_rejection_discards_the_only_pending_copy() {
+        let mut store = initial();
+        brightness(&mut store, 72);
+        store.commit(0);
+        assert_eq!(store.flush(), Erase);
+        assert_eq!(store.finish(Completed), Write);
+        assert_eq!(store.poll(5000), Write);
+        assert_eq!(store.finish(Rejected), Idle);
+        assert!(store.pending());
+        let mut reboot = Eeprom::begin(*store.pages());
+        assert!(!reboot.pending());
+        assert_eq!(reboot.flush(), Idle);
+        assert_eq!(restore(reboot.buffer()).err(), Some(Error::Version(255)));
+    }
+
+    #[test]
+    fn rejected_erase_still_submits_a_write_and_can_silently_lose_bits() {
+        let mut store = initial();
+        brightness(&mut store, 0);
+        store.commit(0);
+        assert_eq!(store.flush(), Erase);
+        complete(&mut store);
+        brightness(&mut store, 42);
+        store.commit(1);
+        assert_eq!(store.flush(), Erase);
+        assert_eq!(store.finish(Rejected), Write);
+        assert_eq!(store.finish(Completed), Idle);
+        assert!(!store.pending());
+        assert_eq!(store.pages()[BRIGHTNESS], 0);
+        assert_eq!(store.buffer()[BRIGHTNESS], 42);
+        assert!(restore(store.pages()).is_ok());
+    }
+
+    #[test]
+    fn callback_errors_block_both_periodic_and_reset_progress() {
+        for write in [false, true] {
+            let mut store = initial();
+            brightness(&mut store, 70);
+            store.commit(0);
+            assert_eq!(store.flush(), Erase);
+            if write {
+                assert_eq!(store.finish(Completed), Write);
+            }
+            assert_eq!(store.finish(CallbackError), Blocked);
+            assert_eq!(store.poll(10000), Blocked);
+            assert_eq!(store.flush(), Blocked);
+            assert!(store.pending());
+        }
+    }
+}

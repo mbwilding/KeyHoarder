@@ -108,11 +108,11 @@ fn dense_scan_services_each_group_without_emitting_partial_keyboard_reports() {
         || checks.set(checks.get() + 1),
         |report| {
             if matches!(report, Output::Keyboard(_) | Output::Consumer(_)) {
-                assert_eq!(checks.get(), 5);
+                assert_eq!(checks.get(), 10);
             }
             emitted.push(report);
         },
     );
-    assert_eq!(checks.get(), 5);
+    assert_eq!(checks.get(), 10);
     assert_eq!(emitted, scan(&mut Keyboard::default(), &matrix));
 }

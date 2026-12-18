@@ -295,7 +295,13 @@ awk '
   }
   if ($NF ~ /spis_replay7success$/) ok=1
 }
-END {if (!ok || rows!=5 || cases!=12 || cfg || late!=44 || arrival) exit 1}' target/half/arm.log
+END {if (!ok || rows!=5 || cases!=12 || cfg || late!=76 || arrival) exit 1}' target/half/arm.log
 ```
 
-The first five rows follow the coincident table. The next 12 rows follow the configuration table with a final POWER interrupt count. The 44 late rows use the staggered table order. Each group lists the scan checks, then the last five USB columns. The one bit groups have nine rows each and the full half groups have thirteen. The parser relies on unstripped marker symbols and one guest instruction per trace block. Recheck markers after compiler or QEMU changes.
+The first five rows follow the coincident table. The next 12 rows follow the configuration table with a final POWER interrupt count. The 76 late rows use the staggered table order. Each group lists the scan checks, then the last five USB columns. The one bit groups have nine rows each and the full half groups have 29. The parser relies on unstripped marker symbols and one guest instruction per trace block. Recheck markers after compiler or QEMU changes.
+
+## Focus input processing
+
+On 18 December 2026, role and pointer handling added work to the matrix scan. The scan now checks both sockets every eight held or released positions. Four alternating 40 key presses and releases add 20 checks to the five slot boundaries. The contention replay injects an arrival at each of those 25 points plus four USB contention cases per socket. The sparse cases still have five boundaries and four USB cases per socket.
+
+Two runs produced identical counts for five paired cases, 12 configuration cases and 76 staggered cases. The largest staggered rearm wait was 5,335 guest instructions. Eight configurations with pending power reached 4,067 instructions for socket two. The dense paired case took 118,088 instructions with a maximum check gap of 5,667. Earlier tables describe their named revisions. These replays use default settings and short CDC commands. Long table formatting, populated combos, macro playback and simultaneous real USB and SPI traffic still need separate timing measurements.

@@ -16,6 +16,7 @@ const HOST_CONNECTION_STATUS: u8 = 53;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Info {
+    pub connected: bool,
     pub level: Option<u8>,
     pub status: Option<u8>,
     pub version: Option<u32>,
@@ -65,7 +66,10 @@ impl Peer {
         Self {
             side,
             phase: Phase::Waiting { sent_ms: None },
-            info: Info::default(),
+            info: Info {
+                connected: true,
+                ..Info::default()
+            },
             last_status: 4,
             status_count: 0,
         }

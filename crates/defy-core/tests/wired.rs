@@ -154,7 +154,9 @@ fn battery_confirmation_is_per_side_and_resets_on_a_changed_sample() {
                 .unwrap();
         }
     }
-    assert_eq!(wired.telemetry(), Default::default());
+    let t = wired.telemetry();
+    assert!(t.left.connected && t.right.connected);
+    assert_eq!((t.left.status, t.right.status), (None, None));
     wired.receive(Two, 2, packet(1, 41, &[2])).unwrap();
     wired.receive(One, 2, packet(2, 41, &[2])).unwrap();
     assert_eq!(wired.telemetry().left.status, None);
@@ -165,6 +167,8 @@ fn battery_confirmation_is_per_side_and_resets_on_a_changed_sample() {
     wired.receive(One, 5, packet(2, 1, &[])).unwrap();
     assert_eq!(wired.telemetry().right.status, None);
     wired.receive(Two, 6, packet(1, 3, &[])).unwrap();
+    assert!(wired.telemetry().right.connected);
+    wired.receive(One, 7, packet(2, 3, &[])).unwrap();
     assert_eq!(wired.telemetry(), Default::default());
 }
 

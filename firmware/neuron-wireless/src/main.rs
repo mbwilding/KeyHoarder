@@ -36,6 +36,14 @@ async fn main(_spawner: Spawner) {
     let device_id = [pac::FICR.deviceid(0).read(), pac::FICR.deviceid(1).read()];
     let events = Events::new();
     let mut usb = Usb::new(device_id, &events, &power::Session);
+    let info = pac::FICR.info();
+    usb.chip_info = Some([
+        info.part().read().0,
+        info.variant().read().0,
+        info.package().read().0,
+        info.ram().read().0,
+        info.flash().read().0,
+    ]);
     #[cfg(feature = "n2-reboot")]
     usb.enable_n2_reboot(embassy_nrf::nvmc::Nvmc::new(p.NVMC));
     let bridge = Bridge::new(&events);

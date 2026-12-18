@@ -128,6 +128,8 @@ pub struct Focus {
     active: u32,
     combo_dirty: bool,
     combo_state: [u16; 6],
+    role_dirty: bool,
+    pointer_dirty: bool,
     shift_dirty: bool,
     auto_state: [u16; 8],
     caps_state: [u16; 4],
@@ -137,6 +139,7 @@ pub struct Focus {
     layers_dirty: bool,
     telemetry: crate::wired::Telemetry,
     id: Option<[u32; 2]>,
+    pub chip_info: Option<[u32; 5]>,
     reboot_available: bool,
     reboot: bool,
 }
@@ -165,6 +168,8 @@ impl Default for Focus {
             active: 1,
             combo_dirty: false,
             combo_state: [0, 10, 0, 0, 0, 100],
+            role_dirty: false,
+            pointer_dirty: false,
             shift_dirty: false,
             auto_state: [1, 175, 0, 0, 0, 0, 0, 0],
             caps_state: [1, 0, 5000, 7],
@@ -174,6 +179,7 @@ impl Default for Focus {
             layers_dirty: false,
             telemetry: Default::default(),
             id: None,
+            chip_info: None,
             reboot_available: false,
             reboot: false,
         }
@@ -216,6 +222,40 @@ impl Focus {
                 get("combos.idleTime"),
             );
         }
+        if core::mem::take(&mut self.role_dirty) {
+            keyboard.roles.configure(
+                &self.settings.superkeys,
+                [
+                    "qukeys.holdTimeout",
+                    "qukeys.overlapThreshold",
+                    "qukeys.minimumHoldTime",
+                    "qukeys.minimumPriorInterval",
+                ]
+                .map(get),
+                [
+                    "superkeys.waitfor",
+                    "superkeys.timeout",
+                    "superkeys.repeat",
+                    "superkeys.holdstart",
+                    "superkeys.overlap",
+                ]
+                .map(get),
+            );
+        }
+        if core::mem::take(&mut self.pointer_dirty) {
+            keyboard.pointer.configure(
+                [
+                    "mouse.speed",
+                    "mouse.speedDelay",
+                    "mouse.accelSpeed",
+                    "mouse.accelDelay",
+                    "mouse.wheelSpeed",
+                    "mouse.wheelDelay",
+                    "mouse.speedLimit",
+                ]
+                .map(get),
+            );
+        }
         if core::mem::take(&mut self.shift_dirty) {
             keyboard.shift.configure(
                 get("autoshift.enabled") != 0,
@@ -254,7 +294,7 @@ impl Focus {
         Some(self.reply.finish())
     }
 
-    fn supports(has_id: bool, name: &str) -> bool {
+    fn supports(has_id: bool, has_info: bool, name: &str) -> bool {
         match name {
             "help"
             | "combos.state"
@@ -281,6 +321,7 @@ impl Focus {
             | "layer.moveTo"
             | "layer.state" => true,
             "hardware.chip_id" => has_id,
+            "hardware.chip_info" => has_id && has_info,
             _ => Settings::handles(name),
         }
     }
@@ -296,10 +337,9 @@ impl Focus {
             ("help", []) => {
                 for group in STOCK_HELP.trim_end().split("\n\n") {
                     let mut any = false;
-                    for key in group
-                        .lines()
-                        .filter(|key| Self::supports(self.id.is_some(), key))
-                    {
+                    for key in group.lines().filter(|key| {
+                        Self::supports(self.id.is_some(), self.chip_info.is_some(), key)
+                    }) {
                         if any {
                             self.reply.write_char('\n').unwrap();
                         }
@@ -311,6 +351,7 @@ impl Focus {
                     }
                 }
             }
+            ("upgrade.isReady", []) => out.write_str("false ").unwrap(),
             ("version", []) => out.write_str(VERSION).unwrap(),
             ("hardware.version", []) => out.write_str("Defy-wireless ").unwrap(),
             ("hardware.firmware", []) => write!(out, "{VERSION} ").unwrap(),
@@ -325,6 +366,15 @@ impl Focus {
             ("wireless.battery.right.level", []) => out.values(self.telemetry.right.level),
             ("wireless.battery.left.status", []) => out.values(self.telemetry.left.status),
             ("wireless.battery.right.status", []) => out.values(self.telemetry.right.status),
+            ("hardware.sideLeft", []) => out.number(u16::from(self.telemetry.left.connected)),
+            ("hardware.sideRight", []) => out.number(2 * u16::from(self.telemetry.right.connected)),
+            ("hardware.chip_info", []) => {
+                if let (Some([lo, hi]), Some([part, variant, package, ram, flash])) =
+                    (self.id, self.chip_info)
+                {
+                    write!(out,"DEVICEID={hi:8x}{lo:8x}\nPART={part:x}\nVARIANT={variant:x}\nPACKAGE={package:x}\nRAM={ram}\nFLASH={flash} ").unwrap();
+                }
+            }
             ("hardware.chip_id", []) => {
                 if let Some([lo, hi]) = self.id {
                     write!(out, "{hi:08X}{lo:08X} ").unwrap();
@@ -404,6 +454,9 @@ impl Focus {
                     return false;
                 }
                 if !args.is_empty() {
+                    self.role_dirty |=
+                        name.starts_with("qukeys.") || name.starts_with("superkeys.");
+                    self.pointer_dirty |= name.starts_with("mouse.");
                     self.combo_dirty |= name.starts_with("combos.");
                     self.shift_dirty |=
                         name.starts_with("capsword.") || name.starts_with("autoshift.");

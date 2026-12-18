@@ -51,7 +51,7 @@ impl Socket for &Late {
 }
 
 fn boundary(dense: bool) -> usize {
-    if dense { 9 } else { 5 }
+    if dense { 25 } else { 5 }
 }
 
 fn scenario(

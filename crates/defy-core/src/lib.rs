@@ -33,5 +33,7 @@ pub mod hid;
 pub mod keyboard;
 pub mod layout;
 pub mod macros;
+mod pointer;
+mod roles;
 mod shift;
 pub mod wired;

@@ -60,6 +60,7 @@ pub struct Events {
     invalidate_hid: Signal<NoopRawMutex, ()>,
     keyboard: RefCell<Keyboard>,
     scanned: Cell<[u16; defy_protocol::ROWS]>,
+    overflow: Cell<bool>,
     rescan: Cell<bool>,
     reports: Channel<NoopRawMutex, Report, 16>,
     leds: Cell<u8>,
@@ -78,6 +79,7 @@ impl Default for Events {
             invalidate_hid: Signal::new(),
             keyboard: RefCell::default(),
             scanned: Cell::default(),
+            overflow: Cell::new(false),
             rescan: Cell::new(true),
             reports: Channel::new(),
             leds: Cell::new(0),
@@ -108,7 +110,9 @@ impl Events {
             Output::Consumer(data) => Report::Consumer(data),
             Output::NextEffect => return,
         };
-        assert!(self.reports.try_send(report).is_ok());
+        if self.reports.try_send(report).is_err() {
+            self.overflow.set(true);
+        }
     }
 
     fn release(&self) {
@@ -121,8 +125,16 @@ impl Events {
     }
 
     pub fn tick(&self, now: u32) {
-        if self.online() && self.keyboard.borrow_mut().tick(now) {
+        if !self.online() {
+            return;
+        }
+        let mut keyboard = self.keyboard.borrow_mut();
+        if keyboard.tick(now) {
             self.rescan.set(true);
+        } else if self.reports.free_capacity() > 0
+            && let Some(data) = keyboard.mouse_report(false)
+        {
+            let _ = self.reports.try_send(Report::Mouse(data));
         }
     }
 
@@ -151,6 +163,14 @@ impl Events {
             .borrow_mut()
             .scan_rows(rows, service, |out| self.output(out));
         self.rescan.set(false);
+        if let Some(data) = self.keyboard.borrow_mut().mouse_report(true)
+            && self.reports.try_send(Report::Mouse(data)).is_err()
+        {
+            self.overflow.set(true);
+        }
+        if self.overflow.take() {
+            self.release();
+        }
     }
 
     pub fn mouse(&self, buttons: u8, x: i8, y: i8, wheel: i8, pan: i8) -> bool {
@@ -263,6 +283,7 @@ fn serial(id: [u32; 2]) -> [u8; 16] {
 
 pub struct Usb<'a> {
     device_id: [u32; 2],
+    pub chip_info: Option<[u32; 5]>,
     reboot: cdc::Reboot,
     serial: [u8; 16],
     descriptors: [u8; 128],
@@ -278,6 +299,7 @@ impl<'a> Usb<'a> {
     pub fn new(id: [u32; 2], events: &'a Events, power: &'a dyn SessionPower) -> Self {
         Self {
             device_id: id,
+            chip_info: None,
             reboot: cdc::Reboot::Disabled,
             serial: serial(id),
             descriptors: [0; 128],
@@ -305,6 +327,7 @@ impl<'a> Usb<'a> {
         let Session { events, power } = self.bus;
         let mut focus = Focus::default();
         focus.set_device_id(self.device_id);
+        focus.chip_info = self.chip_info;
         let mut config = Config::new(0x35ef, 0x0012);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = 0x0100;

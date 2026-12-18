@@ -86,3 +86,47 @@ fn a_session_reset_preserves_completed_edits_only() {
     assert_eq!(send(&mut f, b"led.at 177"), b"1 2 3 \r\n.\r\n");
     assert_eq!(send(&mut f, b"led.at 178"), END);
 }
+
+#[test]
+fn legacy_queries_use_current_wired_peers_and_real_chip_fields() {
+    let mut f = Focus::default();
+    assert_eq!(send(&mut f, b"upgrade.isReady"), b"false \r\n.\r\n");
+    assert_eq!(send(&mut f, b"wireless.battery.forceRead"), END);
+    assert_eq!(send(&mut f, b"hardware.sideLeft"), b"0 \r\n.\r\n");
+    f.telemetry.left.connected = true;
+    f.telemetry.right.connected = true;
+    assert_eq!(send(&mut f, b"hardware.sideLeft"), b"1 \r\n.\r\n");
+    assert_eq!(send(&mut f, b"hardware.sideRight"), b"2 \r\n.\r\n");
+    assert_eq!(send(&mut f, b"hardware.chip_info"), END);
+    f.set_device_id([0xabc, 0x01234567]);
+    f.chip_info = Some([0x52833, 0x1234, 0xa, 128, 512]);
+    assert_eq!(send(&mut f,b"hardware.chip_info"),b"DEVICEID= 1234567     abc\nPART=52833\nVARIANT=1234\nPACKAGE=a\nRAM=128\nFLASH=512 \r\n.\r\n");
+}
+
+#[test]
+fn help_tracks_stock_commands_and_excludes_unimplemented_operations() {
+    let mut f = Focus::default();
+    f.set_device_id([0, 1]);
+    f.chip_info = Some([0; 5]);
+    let help = core::str::from_utf8(send(&mut f, b"help")).unwrap();
+    let mut count = 0;
+    for name in STOCK_HELP.split_whitespace() {
+        let omitted = name.starts_with("upgrade.")
+            || matches!(
+                name,
+                "settings.crc"
+                    | "eeprom.contents"
+                    | "eeprom.free"
+                    | "hardware.side_power"
+                    | "hardware.keyscanInterval"
+                    | "wireless.rf.syncPairing"
+            );
+        assert_eq!(help.lines().any(|line| line == name), !omitted, "{name}");
+        count += 1;
+    }
+    assert_eq!(count, 89);
+    assert!(
+        help.split_whitespace()
+            .all(|name| name == "." || STOCK_HELP.lines().any(|s| s == name))
+    );
+}

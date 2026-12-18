@@ -18,7 +18,7 @@ pub(super) fn with_turns(test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> boo
 }
 
 pub(super) fn with_focus_turns(
-    focus: Option<&mut defy_core::focus::Focus>,
+    focus: Option<&mut dyn neuron_wireless::FocusReplay>,
     test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool),
 ) {
     let driver = MockDriver::default();

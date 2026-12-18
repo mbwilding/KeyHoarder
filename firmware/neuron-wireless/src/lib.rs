@@ -389,9 +389,22 @@ fn serial(id: [u32; 2]) -> [u8; 16] {
     core::array::from_fn(|i| b"0123456789ABCDEF"[((value >> (60 - i * 4)) & 15) as usize])
 }
 
+#[cfg(not(target_os = "none"))]
+pub trait FocusReplay {
+    fn focus(&mut self) -> &mut Focus;
+    fn poll_storage(&mut self, _cx: &mut core::task::Context<'_>) {}
+}
+
+#[cfg(not(target_os = "none"))]
+impl FocusReplay for Focus {
+    fn focus(&mut self) -> &mut Focus {
+        self
+    }
+}
+
 pub struct Usb<'a> {
     #[cfg(not(target_os = "none"))]
-    replay_focus: Option<&'a mut Focus>,
+    replay_focus: Option<&'a mut dyn FocusReplay>,
     device_id: [u32; 2],
     pub chip_info: Option<[u32; 5]>,
     reboot: cdc::Reboot,
@@ -436,16 +449,18 @@ impl<'a> Usb<'a> {
     }
 
     #[cfg(not(target_os = "none"))]
-    pub fn set_replay_focus(&mut self, focus: &'a mut Focus) {
-        cdc::apply_settings(focus, self.bus.events, true);
-        self.replay_focus = Some(focus);
+    pub fn set_replay_focus(&mut self, replay: &'a mut dyn FocusReplay) {
+        cdc::apply_settings(replay.focus(), self.bus.events, true);
+        self.replay_focus = Some(replay);
     }
 
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
         let Session { events, power } = self.bus;
         let mut session = Focus::default();
         #[cfg(not(target_os = "none"))]
-        let focus = self.replay_focus.take().unwrap_or(&mut session);
+        let replay = self.replay_focus.take().unwrap_or(&mut session);
+        #[cfg(not(target_os = "none"))]
+        let focus = replay.focus();
         #[cfg(target_os = "none")]
         let focus = &mut session;
         focus.set_device_id(self.device_id);
@@ -533,6 +548,9 @@ impl<'a> Usb<'a> {
                         yield_now().await;
                     }
                 };
+                #[cfg(not(target_os = "none"))]
+                let receive = cdc.run(replay, events, &mut self.reboot);
+                #[cfg(target_os = "none")]
                 let receive = cdc.run(focus, events, &mut self.reboot);
                 select(events.changed.wait(), join(receive, send)).await;
             }

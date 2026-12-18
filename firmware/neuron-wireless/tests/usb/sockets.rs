@@ -2,6 +2,7 @@ mod bursts;
 mod lifecycle;
 mod lighting_wired;
 mod removal;
+mod saves;
 mod startup;
 mod tables;
 mod wake;

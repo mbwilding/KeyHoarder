@@ -170,10 +170,13 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
 
     pub async fn run(
         &mut self,
-        focus: &mut Focus,
+        #[cfg(not(target_os = "none"))] replay: &mut dyn crate::FocusReplay,
+        #[cfg(target_os = "none")] focus: &mut Focus,
         events: &Events,
         reboot: &mut Reboot,
     ) -> Result<(), EndpointError> {
+        #[cfg(not(target_os = "none"))]
+        let focus = replay.focus();
         focus.reset_line();
         while focus.remap_step() {
             yield_now().await;
@@ -185,6 +188,18 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         focus.set_bootloader_available(!matches!(reboot, Reboot::Disabled));
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
+            #[cfg(not(target_os = "none"))]
+            let n = {
+                let mut read = core::pin::pin!(self.rx.read(&mut buf));
+                core::future::poll_fn(|cx| {
+                    replay.poll_storage(cx);
+                    read.as_mut().poll(cx)
+                })
+                .await?
+            };
+            #[cfg(not(target_os = "none"))]
+            let focus = replay.focus();
+            #[cfg(target_os = "none")]
             let n = self.rx.read(&mut buf).await?;
             for (part, chunk) in buf[..n].chunks(INPUT_BUDGET).enumerate() {
                 if part != 0 {

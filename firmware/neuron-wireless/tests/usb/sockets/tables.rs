@@ -75,6 +75,13 @@ fn sockets_rearm_every_32_bytes_in_ready_table_bursts() {
             let zlp = response.len().is_multiple_of(64).then_some(&[][..]);
             assert!(turn());
             assert_eq!(io.recv(0x82).as_deref(), Some(END), "{name}");
+            if name == "superkeys.map" {
+                // The last role in the generated keymap is at position 634.
+                for _ in 1..635usize.div_ceil(8) {
+                    assert!(turn());
+                    assert_eq!(io.recv(0x82), None, "readback during remap");
+                }
+            }
             assert!(turn());
             assert_eq!(io.recv(0x82), None, "early {name} readback");
             for expected in response.chunks(64).chain(zlp) {

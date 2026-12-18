@@ -1,8 +1,11 @@
+pub(crate) mod aliases;
+pub(crate) mod conversion;
 mod timeline;
+use aliases::Aliases;
 
 use crate::{hid::Key, layout::SHIFT};
 
-const SUPER: u16 = 53980;
+pub(crate) const SUPER: u16 = 53980;
 const MODIFIER: u16 = 0xc011;
 const LAYER: u16 = 0xc812;
 const ACTIVE: usize = 70;
@@ -36,6 +39,7 @@ pub(crate) fn is_modifier(code: u16) -> bool {
 
 pub(crate) struct Roles {
     map: [[u16; 5]; ACTIVE],
+    aliases: Aliases,
     qu: [u16; 4],
     sk: [u16; 5],
     prior: Option<u32>,
@@ -50,6 +54,7 @@ impl Default for Roles {
     fn default() -> Self {
         Self {
             map: [[1; 5]; ACTIVE],
+            aliases: Aliases::default(),
             qu: [250, 80, 50, 75],
             sk: [500, 144, 20, 236, 80],
             prior: None,
@@ -82,10 +87,6 @@ pub(crate) fn first_change(
     Some(row * 16 + col)
 }
 
-fn layer(code: u16) -> bool {
-    matches!(code, 17450..=17459 | 17492..=17501)
-}
-
 fn modifier_mask(code: u16) -> u8 {
     match code as u8 {
         0xe0 | 0xe4 => 1,
@@ -108,7 +109,18 @@ impl Roles {
         self.sk = sk;
     }
 
+    #[cfg(test)]
     pub(crate) fn set_map(&mut self, map: &[u16; 774]) {
+        self.aliases.rebuild(map);
+        self.replace_actions(map);
+    }
+
+    pub(crate) fn install_map(&mut self, map: &[u16; 774], aliases: &Aliases) {
+        self.aliases = *aliases;
+        self.replace_actions(map);
+    }
+
+    fn replace_actions(&mut self, map: &[u16; 774]) {
         self.timeline.cancel_gestures();
         for (index, &[tap, hold, a, b, c, extra]) in
             map.as_chunks::<6>().0[..ACTIVE].iter().enumerate()
@@ -155,15 +167,10 @@ impl Roles {
     }
 
     fn role(&self, code: u16) -> Role {
+        if let Some([tap, hold]) = self.aliases.actions(code) {
+            return Role::Dual(tap, hold);
+        }
         match code {
-            MODIFIER..=0xc811 => {
-                let offset = code - MODIFIER;
-                Role::Dual(offset & 127, 0xe0 + (offset >> 8))
-            }
-            LAYER..=0xd012 => {
-                let offset = code - LAYER;
-                Role::Dual(offset & 127, 17450 + (offset >> 8))
-            }
             SUPER..=54107 => {
                 let Some(&actions) = self.map.get(usize::from(code - SUPER)) else {
                     return Role::Plain(0);
@@ -173,16 +180,13 @@ impl Roles {
                     return Role::Plain(0);
                 }
                 let fast = tap != 1 && hold != 1 && [a, b, c] == [1; 3];
-                if fast
-                    && !(17492..=17501).contains(&tap)
-                    && !(0xe0..=0xe7).contains(&(tap & 255))
-                    && ((0xe0..=0xe7).contains(&hold) || layer(hold))
-                {
-                    let hold = if hold >= 17492 { hold - 42 } else { hold };
-                    Role::Dual(tap, hold)
-                } else {
-                    Role::Super(fast)
+                if let Some(numeric) = conversion::encode(actions) {
+                    return self
+                        .aliases
+                        .actions(numeric)
+                        .map_or(Role::Plain(numeric), |[tap, hold]| Role::Dual(tap, hold));
                 }
+                Role::Super(fast)
             }
             _ => Role::Plain(code),
         }

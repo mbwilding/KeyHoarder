@@ -175,6 +175,9 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         reboot: &mut Reboot,
     ) -> Result<(), EndpointError> {
         focus.reset_line();
+        while focus.remap_step() {
+            yield_now().await;
+        }
         apply_settings(focus, events, true);
         if let Some(value) = focus.take_keyscan_interval() {
             events.keyscan.set(Some(value));
@@ -207,6 +210,9 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         }
                         let requested = focus.take_bootloader_request();
                         result?;
+                        while focus.remap_step() {
+                            yield_now().await;
+                        }
                         apply_settings(focus, events, false);
                         if requested {
                             reboot.request().await;

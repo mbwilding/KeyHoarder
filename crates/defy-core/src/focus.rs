@@ -1,3 +1,8 @@
+use crate::roles::{
+    SUPER,
+    aliases::{self, Aliases},
+    conversion,
+};
 mod settings;
 mod storage;
 mod upgrade;
@@ -61,6 +66,7 @@ enum Values<'a> {
     Theme(settings::Theme<'a>),
     Bytes(&'a [u8]),
     Words(&'a [u16]),
+    Keymap(&'a [u16], &'a Aliases),
     Defaults(core::ops::Range<usize>),
     Done,
 }
@@ -80,6 +86,9 @@ impl Response<'_> {
         while self.out.len < end {
             let next = match &mut self.values {
                 Values::Theme(values) => values.next(),
+                Values::Keymap(values, aliases) => {
+                    values.split_off_first().map(|&code| aliases.read(code))
+                }
                 Values::Words(values) => values.split_off_first().copied(),
                 Values::Bytes(values) => values.split_off_first().copied().map(u16::from),
                 Values::Defaults(range) => range.next().map(default_code),
@@ -119,6 +128,7 @@ struct Line {
     len: usize,
     args: [u16; 800],
     transparency: Option<Transparency>,
+    role_end: usize,
     packed: [u8; 2048],
     byte_limit: Option<u16>,
     count: usize,
@@ -136,11 +146,12 @@ impl Line {
         self.parse = Parse::Head;
         self.byte_limit = None;
         self.transparency = None;
+        self.role_end = 0;
         self.invalid = false;
         self.cr = false;
     }
     #[inline(always)]
-    fn separate(&mut self) {
+    fn separate(&mut self, map: &[u16; 774]) {
         if let Some(n) = self.number.take() {
             if let Some(limit) = self.byte_limit {
                 if self.count == self.packed.len() || n > limit {
@@ -152,6 +163,10 @@ impl Line {
                 *slot = n;
                 if let Some(mask) = &mut self.transparency {
                     mask.set(self.count, n);
+                    *slot = aliases::store(n, map);
+                    if conversion::is_qukey(n) || (SUPER..=54107).contains(&n) {
+                        self.role_end = self.count + 1;
+                    }
                 }
             } else {
                 self.invalid = true;
@@ -161,9 +176,9 @@ impl Line {
         }
     }
     #[inline(always)]
-    fn feed_number(&mut self, byte: u8) {
+    fn feed_number(&mut self, byte: u8, map: &[u16; 774]) {
         match byte {
-            b' ' => self.separate(),
+            b' ' => self.separate(map),
             b'\r' => self.cr = true,
             b'0'..=b'9' => {
                 self.number = self
@@ -176,7 +191,7 @@ impl Line {
             _ => self.invalid = true,
         }
     }
-    fn feed_head(&mut self, byte: u8, current: &Transparency) {
+    fn feed_head(&mut self, byte: u8, current: &Transparency, map: &[u16; 774]) {
         if matches!(self.parse, Parse::Effect(_)) {
             return;
         }
@@ -186,7 +201,7 @@ impl Line {
                 b'p' => self.parse = Parse::Effect(Direction::Previous),
                 _ => {
                     self.parse = Parse::Numbers;
-                    self.feed_number(byte);
+                    self.feed_number(byte, map);
                 }
             }
         } else if byte == b'\r' {
@@ -246,6 +261,9 @@ pub struct Focus {
     combo_dirty: bool,
     combo_state: [u16; 6],
     role_map_dirty: bool,
+    role_end: usize,
+    aliases: Aliases,
+    remap_remaining: Option<usize>,
     role_dirty: bool,
     pointer_dirty: bool,
     idle_dirty: bool,
@@ -274,6 +292,7 @@ impl Default for Focus {
                 len: 0,
                 args: [0; 800],
                 transparency: None,
+                role_end: 0,
                 packed: [0; 2048],
                 byte_limit: None,
                 count: 0,
@@ -297,6 +316,9 @@ impl Default for Focus {
             combo_dirty: false,
             combo_state: [0, 10, 0, 0, 0, 100],
             role_map_dirty: false,
+            role_end: 0,
+            aliases: Aliases::default(),
+            remap_remaining: None,
             role_dirty: false,
             pointer_dirty: false,
             idle_dirty: false,
@@ -396,6 +418,7 @@ impl Focus {
 
     /// Apply each completed Focus command before parsing the next one.
     pub fn apply_keyboard_with(&mut self, keyboard: &mut Keyboard, mut emit: impl FnMut(Output)) {
+        while self.remap_step() {}
         let get = |name| self.settings.value(name);
         if core::mem::take(&mut self.combo_dirty) {
             keyboard.combos.configure(
@@ -405,7 +428,9 @@ impl Focus {
             );
         }
         if core::mem::take(&mut self.role_map_dirty) {
-            keyboard.roles.set_map(&self.settings.superkeys);
+            keyboard
+                .roles
+                .install_map(&self.settings.superkeys, &self.aliases);
         }
         if core::mem::take(&mut self.role_dirty) {
             keyboard.roles.configure(
@@ -521,7 +546,7 @@ impl Focus {
         if self.line.cr || self.line.invalid {
             self.line.invalid = true;
         } else if matches!(self.line.parse, Parse::Numbers) {
-            self.line.feed_number(byte);
+            self.line.feed_number(byte, &self.settings.superkeys);
         } else if byte == b' '
             && matches!(self.line.parse, Parse::Head)
             && &self.line.head[..self.line.len] == upgrade::WRITE
@@ -530,17 +555,39 @@ impl Focus {
             self.line.reset();
             self.reboot = false;
         } else {
-            self.line.feed_head(byte, &self.transparency);
+            self.line
+                .feed_head(byte, &self.transparency, &self.settings.superkeys);
         }
         None
     }
 
     #[inline(never)]
+    /// Restore old aliases and re-encode a bounded slice before publishing the map.
+    pub fn remap_step(&mut self) -> bool {
+        let Some(end) = self.remap_remaining else {
+            return false;
+        };
+        let start = end.saturating_sub(8);
+        for code in &mut self.custom[start..end] {
+            let next = aliases::store(self.aliases.read(*code), &self.settings.superkeys);
+            self.keymap_dirty |= next != *code;
+            *code = next;
+        }
+        if start != 0 {
+            self.remap_remaining = Some(start);
+            return true;
+        }
+        self.aliases.rebuild(&self.settings.superkeys);
+        self.remap_remaining = None;
+        false
+    }
+
     fn finish_line(&mut self) -> Response<'_> {
+        while self.remap_step() {}
         if let Parse::Effect(direction) = self.line.parse {
             self.line.number = Some(direction.select(self.settings.mode).into());
         }
-        self.line.separate();
+        self.line.separate(&self.settings.superkeys);
         self.reply.len = 0;
         self.reboot = false;
         let query = if !self.line.invalid && self.line.count == 0 {
@@ -550,7 +597,7 @@ impl Focus {
         };
         let values = match query {
             b"keymap.default" => Values::Defaults(0..160),
-            b"keymap.custom" => Values::Words(&self.custom),
+            b"keymap.custom" => Values::Keymap(&self.custom, &self.aliases),
             b"combos.map" => Values::Words(&self.settings.combos),
             b"superkeys.map" => Values::Words(&self.settings.superkeys),
             b"macros.map" => Values::Bytes(&self.settings.macros),
@@ -727,6 +774,9 @@ impl Focus {
             ("keymap.custom", a) if let Some(mask) = self.line.transparency => {
                 self.custom[..a.len()].copy_from_slice(a);
                 self.transparency = mask;
+                if self.role_end <= a.len() {
+                    self.role_end = self.line.role_end;
+                }
                 self.keymap_dirty = true;
             }
             ("layer.state", []) => out.values((0..32).map(|i| ((self.active >> i) & 1) as u16)),
@@ -778,6 +828,7 @@ impl Focus {
                     self.lighting.mode |= matches!(name, "led.mode" | "led.fade");
                     if name == "superkeys.map" {
                         self.role_map_dirty = true;
+                        self.remap_remaining = Some(self.role_end);
                     } else {
                         self.role_dirty |=
                             name.starts_with("qukeys.") || name.starts_with("superkeys.");

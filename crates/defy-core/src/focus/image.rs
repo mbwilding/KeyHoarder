@@ -259,6 +259,7 @@ impl Encoder {
                     }
                 }
                 if end == FIELDS.len() {
+                    settings.repairs.apply(data);
                     Self::Keymap(0)
                 } else {
                     Self::Scalars(end)

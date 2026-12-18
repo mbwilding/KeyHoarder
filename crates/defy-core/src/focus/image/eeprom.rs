@@ -16,6 +16,7 @@ impl Focus {
             return;
         }
         let name = core::str::from_utf8(&self.line.head[..self.line.len]).unwrap();
+        self.settings.repairs.edited(name);
         self.image_commit |= match name {
             "keymap.onlyCustom" | "settings.defaultLayer" => {
                 self.image_state = State::Saved;

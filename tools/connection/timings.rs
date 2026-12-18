@@ -1,0 +1,108 @@
+use super::{
+    IO, fail, get, ignore, print, put,
+    radio::{COMMIT, EEPROM, IMAGE, commit},
+    redirect, word,
+};
+
+const MOUSE: usize = 1649;
+const QUKEYS: usize = 4455;
+const INSTANCE: usize = IO + 4608;
+const MOUSE_CACHE: [usize; 10] = [
+    0x20009bd3, 0x20009bce, 0x20009bcf, 0x20009bcc, 0x20009bca, 0x20009bcb, 0x20009bd2, 0x20009bd0,
+    0x20009bd1, 0x20009bd4,
+];
+const QUKEY_CACHE: [usize; 5] = [
+    INSTANCE + 36,
+    INSTANCE + 37,
+    INSTANCE + 35,
+    INSTANCE + 38,
+    INSTANCE + 39,
+];
+
+extern "C" fn allocate(size: u32) -> u32 {
+    match size {
+        10 => MOUSE as u32,
+        5 => QUKEYS as u32,
+        _ => fail(b"timing allocation\0"),
+    }
+}
+
+fn set<const N: usize>(addresses: [usize; N], values: [u8; N]) {
+    for (address, value) in addresses.into_iter().zip(values) {
+        put(address, value);
+    }
+}
+
+fn check<const N: usize>(addresses: [usize; N], values: [u8; N], message: &'static [u8]) {
+    for (address, value) in addresses.into_iter().zip(values) {
+        if get(address) != value {
+            fail(message);
+        }
+    }
+}
+
+pub fn exercise() {
+    let mouse: extern "C" fn(usize) -> u32 = unsafe { core::mem::transmute(0x49cb5usize) };
+    let qukeys: extern "C" fn(usize) -> u32 = unsafe { core::mem::transmute(0x4ae79usize) };
+    redirect(0x4c49c, ignore as *const ());
+    redirect(0x482b0, allocate as *const ());
+    redirect(0x3f640, commit as *const ());
+    unsafe { core::arch::asm!("dsb", "isb") };
+    word(EEPROM, IMAGE as u32);
+    word(EEPROM + 4, 8192);
+    let mouse_bytes = core::array::from_fn(|i| IMAGE + MOUSE + i);
+    let qukey_bytes = core::array::from_fn(|i| IMAGE + QUKEYS + i);
+    let mouse_defaults = [1, 1, 0, 1, 64, 0, 1, 50, 0, 127];
+    let qukey_defaults = [250, 0, 80, 50, 75];
+    for input in 0..=u16::MAX {
+        let [lo, hi] = input.to_le_bytes();
+        let mut m = [lo, lo, hi, hi, lo, hi, !hi, lo, hi, !lo];
+        let mut q = [lo, hi, lo, hi, !lo];
+        set(mouse_bytes, m);
+        set(qukey_bytes, q);
+        for _ in 0..2 {
+            set(MOUSE_CACHE, mouse_defaults);
+            set(QUKEY_CACHE, qukey_defaults);
+            put(COMMIT, 0);
+            put(EEPROM + 9, 0);
+            if mouse(0) != 0 || qukeys(INSTANCE) != 0 {
+                fail(b"timing setup\0");
+            }
+            let prior = (m, q);
+            let mut cached_m = m;
+            let mut cached_q = q;
+            for i in [0, 3, 6, 9] {
+                if prior.0[if i == 9 { 0 } else { i }] == 255 {
+                    m[i] = mouse_defaults[i];
+                    cached_m[i] = m[i];
+                }
+            }
+            for i in [1, 4, 7] {
+                if m[i..i + 2] == [255, 255] {
+                    m[i] = mouse_defaults[i];
+                    cached_m[i] = m[i];
+                    cached_m[i + 1] = 0;
+                }
+            }
+            if u16::from_le_bytes([q[0], q[1]]) > 60000 {
+                q[0] = 250;
+                cached_q[0] = 250;
+                cached_q[1] = 0;
+            }
+            for i in [2, 3, 4] {
+                if q[i] > if i == 2 { 100 } else { 254 } {
+                    q[i] = qukey_defaults[i];
+                    cached_q[i] = q[i];
+                }
+            }
+            check(MOUSE_CACHE, cached_m, b"mouse cache\0");
+            check(QUKEY_CACHE, cached_q, b"qukey cache\0");
+            check(mouse_bytes, m, b"mouse buffer\0");
+            check(qukey_bytes, q, b"qukey buffer\0");
+            if get(COMMIT) != 0 || get(EEPROM + 9) != u8::from(prior != (m, q)) {
+                fail(b"timing commit or dirty flag\0");
+            }
+        }
+    }
+    print(b"timings matched 131072 paired mouse and Qukey starts\n\0")
+}

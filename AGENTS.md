@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Timing repairs](docs/focus-storage.md#timing-repairs-over-successive-starts) matched 131,072 released plugin starts in QEMU. Passed 641 standard and 369 tracking tests, 136 cuts, private replays, Clippy and both device builds. Next exercise plugin defaults with ARM CDC timing writes under interrupted recovery. Stay offline.
+
 The [compact instruction comparison](docs/focus-timing.md#compact-focus-window) matched both worst waits and all 178 packet schedules. Always use one-insn-per-tb=on for guest instruction counts. All 204 startup repairs left at least 13,008 sampled bytes spare.
 
 [ARM startup repairs](docs/focus-storage.md#arm-startup-repairs) passed 204 interruptions with both RF halves and paused CDC. Both guest builds passed Clippy. Next verify stack margins and the startup timing fields that stock updates one byte at a time. Stay offline.

@@ -17,6 +17,7 @@ mod peers;
 mod pipe;
 mod poll;
 mod radio;
+mod timings;
 use connection::{Action, Ble, Phase, Selector, Signals};
 use core::arch::asm;
 use core::ptr::{read_volatile, write_volatile};
@@ -321,6 +322,7 @@ pub extern "C" fn start() -> ! {
     hands::exercise();
     battery::exercise();
     hardware::exercise();
+    timings::exercise();
     brightness::exercise();
     poll::exercise();
     exit(0)

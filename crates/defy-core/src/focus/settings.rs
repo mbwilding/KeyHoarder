@@ -60,6 +60,8 @@ const FIELDS: &[Scalar] = &[
 
 #[repr(C, align(4))]
 pub(super) struct Settings {
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    pub(super) repairs: super::image::boot::Repairs,
     pub(super) macros: [u8; 2048],
     pub(super) colors: [u8; 1780],
     pub(super) palette: [u8; 64],
@@ -78,6 +80,8 @@ impl Default for Settings {
             item[..6].fill(255);
         }
         Self {
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            repairs: Default::default(),
             mode: 0,
             leds_disabled: false,
             values: core::array::from_fn(|i| FIELDS[i].initial),
@@ -127,6 +131,12 @@ impl Settings {
             i += 1;
         }
         panic!("unknown image setting")
+    }
+
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    pub(super) fn reset_scalar(&mut self, name: &str) {
+        let index = Self::scalar_index(name);
+        self.values[index] = FIELDS[index].initial;
     }
 
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]

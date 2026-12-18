@@ -10,7 +10,89 @@ fn reset_interval(data: &[u8; SIZE]) -> bool {
     word(data, KEYSCAN) == 0x00ff
 }
 
+const TIMINGS: [(&str, usize, u16); 4] = [
+    ("mouse.speedDelay", MOUSE + 1, 65534),
+    ("mouse.accelDelay", MOUSE + 4, 65534),
+    ("mouse.wheelDelay", MOUSE + 7, 65534),
+    ("qukeys.holdTimeout", QUKEYS, 60000),
+];
+
+#[derive(Default)]
+pub(in crate::focus) struct Repairs {
+    high: [u8; 4],
+    reset_delay: bool,
+}
+
+impl Repairs {
+    pub(in crate::focus) fn edited(&mut self, name: &str) {
+        if self.high != [0; 4]
+            && let Some(i) = TIMINGS.iter().position(|entry| entry.0 == name)
+        {
+            self.high[i] = 0;
+        }
+    }
+
+    pub(super) fn apply(&self, data: &mut [u8]) {
+        if self.reset_delay {
+            data[ROLES + 4..ROLES + 6].fill(0);
+        }
+        for (high, (_, at, _)) in self.high.into_iter().zip(TIMINGS) {
+            if high != 0 {
+                data[at + 1] = high;
+            }
+        }
+    }
+}
+
 impl journal::Runtime {
+    /// Run plugin defaults only after the selected journal image passes strict decoding.
+    pub fn open_with_plugin_defaults<'a>(
+        &'a mut self,
+        journal: &'a mut journal::Journal,
+    ) -> Result<(&'a mut Focus, journal::Controller<'a>), Error> {
+        let (focus, controller) = self.open_with_side_defaults(journal)?;
+        let selected = controller.journal().selected();
+        let settings = &mut focus.settings;
+        for (at, name) in [(FADE, "led.fade"), (RF_POWER, "wireless.rf.power")] {
+            if selected[at] == 255 {
+                settings.reset_scalar(name);
+                focus.image_commit = true;
+            }
+        }
+        if word(selected, ROLES + 8) == 0xffff {
+            for name in [
+                "superkeys.waitfor",
+                "superkeys.holdstart",
+                "superkeys.repeat",
+                "superkeys.overlap",
+                "superkeys.timeout",
+            ] {
+                settings.reset_scalar(name);
+            }
+            settings.repairs.reset_delay = true;
+            focus.image_commit = true;
+        }
+        for (at, name) in [
+            (MOUSE, "mouse.speed"),
+            (MOUSE, "mouse.speedLimit"),
+            (MOUSE + 3, "mouse.accelSpeed"),
+            (MOUSE + 6, "mouse.wheelSpeed"),
+            (QUKEYS + 3, "qukeys.minimumHoldTime"),
+            (QUKEYS + 4, "qukeys.minimumPriorInterval"),
+        ] {
+            if selected[at] == 255 {
+                settings.reset_scalar(name);
+            }
+        }
+        for (i, (name, at, limit)) in TIMINGS.into_iter().enumerate() {
+            if word(selected, at) > limit {
+                settings.reset_scalar(name);
+                settings.repairs.high[i] = selected[at + 1];
+            }
+        }
+        Ok((focus, controller))
+    }
+
     /// Apply side defaults to a strictly decoded session while recovery keeps the selected image.
     pub fn open_with_side_defaults<'a>(
         &'a mut self,
@@ -68,17 +150,19 @@ pub fn replay(image: &[u8; SIZE]) -> Result<Boot, Error> {
     if data[QUKEYS + 2] > 100 {
         data[QUKEYS + 2] = defaults[QUKEYS + 2];
     }
-    let updates = [MOUSE + 1, MOUSE + 4, MOUSE + 7, QUKEYS];
-    for at in updates {
-        let limit = if at == QUKEYS { 60000 } else { 65534 };
+    for (_, at, limit) in TIMINGS {
         if word(&data, at) > limit {
             data[at..at + 2].copy_from_slice(&defaults[at..at + 2]);
         }
     }
     appended(&mut data, &defaults);
-    let focus = restore(&data)?;
+    let mut focus = restore(&data)?;
     // Flash::update takes a byte even when the plugin passes a word.
-    for at in updates {
+    focus.settings.repairs.reset_delay = word(image, ROLES + 8) == 0xffff;
+    for (i, (_, at, _)) in TIMINGS.into_iter().enumerate() {
+        if data[at + 1] != image[at + 1] {
+            focus.settings.repairs.high[i] = image[at + 1];
+        }
         data[at + 1] = image[at + 1];
     }
     Ok(Boot {
@@ -316,3 +400,6 @@ mod interruption {
         }
     }
 }
+
+#[cfg(test)]
+mod timings;

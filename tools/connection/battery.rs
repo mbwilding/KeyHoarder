@@ -107,42 +107,58 @@ pub fn exercise() {
         for sample in 0..=255 {
             for now in [100u32, u32::MAX - 1499, u32::MAX - 3000] {
                 for interrupt in [0, 3, 40, 41] {
-                    let mut model = [Battery::default(), Battery::default()];
-                    for (j, &at) in CONTROL.iter().enumerate() {
-                        put(STATUS + j, 4);
-                        put(LEVEL + j, 100);
-                        for k in 0..20 {
-                            put(at + k, 0);
+                    for late in [0, 1] {
+                        let mut model = [Battery::default(), Battery::default()];
+                        for (j, &at) in CONTROL.iter().enumerate() {
+                            put(STATUS + j, 4);
+                            put(LEVEL + j, 100);
+                            for k in 0..20 {
+                                put(at + k, 0);
+                            }
+                            put(at, 4);
                         }
-                        put(at, 4);
+                        for _ in 0..5 {
+                            event(&mut model, i, device, 41, sample, now);
+                        }
+                        event(&mut model, i, device, 40, sample, now);
+                        read_status(i, &mut model[i], now);
+                        tick(&mut model, now.wrapping_add(1499 + late));
+                        if interrupt != 0 {
+                            event(
+                                &mut model,
+                                i,
+                                device,
+                                interrupt,
+                                19,
+                                now.wrapping_add(1499 + late),
+                            );
+                        }
+                        tick(&mut model, now.wrapping_add(1500 + late));
+                        let now = now.wrapping_add(1501 + late);
+                        event(&mut model, i, device, 3, 0, now);
+                        tick(&mut model, now.wrapping_add(2999 + late));
+                        if interrupt != 0 {
+                            event(
+                                &mut model,
+                                i,
+                                device,
+                                interrupt,
+                                11,
+                                now.wrapping_add(2999 + late),
+                            );
+                        }
+                        tick(&mut model, now.wrapping_add(3000 + late));
+                        tick(&mut model, now.wrapping_add(6000));
+                        cases += 1;
                     }
-                    for _ in 0..5 {
-                        event(&mut model, i, device, 41, sample, now);
-                    }
-                    event(&mut model, i, device, 40, sample, now);
-                    read_status(i, &mut model[i], now);
-                    tick(&mut model, now.wrapping_add(1499));
-                    if interrupt != 0 {
-                        event(&mut model, i, device, interrupt, 19, now.wrapping_add(1499));
-                    }
-                    tick(&mut model, now.wrapping_add(1500));
-                    let now = now.wrapping_add(1501);
-                    event(&mut model, i, device, 3, 0, now);
-                    tick(&mut model, now.wrapping_add(2999));
-                    if interrupt != 0 {
-                        event(&mut model, i, device, interrupt, 11, now.wrapping_add(2999));
-                    }
-                    tick(&mut model, now.wrapping_add(3000));
-                    tick(&mut model, now.wrapping_add(6000));
-                    cases += 1;
                 }
             }
         }
     }
-    if cases != 18432 {
+    if cases != 36864 {
         fail(b"battery count\0")
     }
-    print(b"battery passed 18432 status, grace and Focus sequences\n\0");
+    print(b"battery passed 36864 status, grace and Focus sequences\n\0");
     saving()
 }
 

@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[RF deadline ordering](docs/connection.md#rf-deadline-ordering) matched 36,864 battery sequences twice. Passed 617 standard and 353 tracking tests, private checks, Clippy and both unchanged builds. Next compare released startup repairs for battery and scan settings. Stay offline.
+
 [RF settings delivery](docs/focus-storage.md#interrupted-rf-settings-delivery) passed 136 cuts, 615 standard tests, 351 tracking tests, private checks, Clippy, unchanged builds and QEMU twice. The 178 ARM Focus cases also passed. Next check timer order relative to RF callbacks. Stay offline.
 
 [Hardware Focus replies](docs/focus-hardware.md#released-hardware-handler) matched both version getters and all 65,536 intervals twice. Passed 614 standard and 350 tracking tests, private checks, Clippy, both builds and 412 paired journal turns with 16,176 stack bytes spare. Next interrupt saves during RF settings delivery. Stay offline.

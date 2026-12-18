@@ -420,6 +420,7 @@ fn blocked_focus_reply_starts_refresh_and_keeps_the_original_sample() {
         gateway(&mut pair, Left, &frame(Left, 41, &[1]), None);
         turn(&mut pair, events, 4_501_000);
         for side in SIDES {
+            gateway(&mut pair, side, &[], Some(41));
             gateway(&mut pair, side, &[], None);
         }
     });
@@ -617,5 +618,74 @@ fn blocked_ack_and_cuts_during_both_copies_restore_only_the_selected_side_settin
                 format!("{mode} ").as_bytes()
             );
         });
+    }
+}
+
+#[test]
+fn reporting_runs_before_rf_samples_at_the_refresh_deadline_including_wrap() {
+    for start in [1000, u64::from(u32::MAX) - 1499] {
+        for elapsed in [1499, 1500, 1501] {
+            session(|io, events, poll| {
+                let mut pair = Pair::default();
+                connect(&mut pair, events);
+                turn(&mut pair, events, start * 1000);
+                assert_eq!(
+                    super::request(io, poll, "wireless.battery.left.status\n"),
+                    b"4 "
+                );
+                for side in SIDES {
+                    gateway(&mut pair, side, &frame(side, 41, &[2]), None);
+                }
+                assert_eq!(
+                    turn(&mut pair, events, (start + elapsed) * 1000),
+                    [Some(41); 2]
+                );
+                turn(&mut pair, events, (start + 3100) * 1000);
+                for side in SIDES {
+                    gateway(&mut pair, side, &[], (elapsed >= 1500).then_some(41));
+                    gateway(&mut pair, side, &[], None);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn expired_disconnect_is_visible_to_connector_selection_in_the_same_cycle() {
+    use neuron_wireless::connection::{Phase, Selector, Signals};
+    for lost in SIDES {
+        for elapsed in [2999, 3000] {
+            session(|_, events, _| {
+                let mut pair = Pair::default();
+                connect(&mut pair, events);
+                for i in 0..5 {
+                    gateway(&mut pair, lost, &frame(lost, 41, &[2]), None);
+                    turn(&mut pair, events, i + 6);
+                }
+                pair.pipe(lost).set_online(false);
+                turn(&mut pair, events, 999);
+                turn(&mut pair, events, 1000);
+                let signals = Signals {
+                    wireless_board: true,
+                    connectors: [true, false],
+                    ..Default::default()
+                };
+                let mut selector = Selector::new(false);
+                let deadline = (elapsed + 1) * 1000;
+                for i in 0..5 {
+                    pair.step(&mut selector, deadline - 5 + i, signals);
+                }
+                assert_eq!(selector.phase(), Phase::Connectors);
+                pair.step(&mut selector, deadline, signals);
+                assert_eq!(
+                    selector.phase(),
+                    if elapsed == 2999 {
+                        Phase::Pairing
+                    } else {
+                        Phase::InitialiseBle
+                    }
+                );
+            });
+        }
     }
 }

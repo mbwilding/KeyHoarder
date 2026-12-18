@@ -247,6 +247,7 @@ impl Pair {
     ) -> Turn {
         const MODE_LED: u8 = 21;
         const HOST_CONNECTION_STATUS: u8 = 53;
+        self.before_reporting(now_us);
         let signals = super::Signals {
             battery_status: self.pipes.each_ref().map(|p| p.battery.status),
             ..signals
@@ -256,7 +257,7 @@ impl Pair {
         let notified = effects
             .notify_host
             .map(|host| self.notify_host(signals, host));
-        let callbacks = self.dispatch(now_us);
+        let callbacks = self.dispatch_sides(now_us);
         selector.host_requested |= callbacks.contains(&Ok(Some(HOST_CONNECTION_STATUS)));
         selector.mode_requested |= callbacks.contains(&Ok(Some(MODE_LED)));
         Turn {
@@ -276,7 +277,12 @@ impl Pair {
     }
 
     pub fn dispatch(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
-        let callbacks = core::array::from_fn(|i| {
+        self.before_reporting(now_us);
+        self.dispatch_sides(now_us)
+    }
+
+    fn dispatch_sides(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
+        core::array::from_fn(|i| {
             let (result, more) = self.pipes[i].dispatch(now_us, &mut self.hands, self.release)?;
             if result == Some(CONNECTED) {
                 let status = self.status;
@@ -291,7 +297,10 @@ impl Pair {
                 );
             }
             Ok(result)
-        });
+        })
+    }
+
+    fn before_reporting(&mut self, now_us: u64) {
         let refresh = self
             .pipes
             .each_mut()
@@ -304,7 +313,6 @@ impl Pair {
                 payload: &[],
             });
         }
-        callbacks
     }
 
     pub fn telemetry(&self) -> Telemetry {

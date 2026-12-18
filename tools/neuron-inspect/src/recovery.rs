@@ -17,6 +17,7 @@ use std::{
 };
 
 const USAGE: &str = "cargo check-recovery --identify
+cargo check-recovery --compare-exports <first.json> <second.json>
 cargo check-recovery --replay <export.json> [--over <previous.json>] [--repeat-cuts]
 cargo check-recovery --replay-template <template.json> [--over <previous.json>] [--repeat-cuts]
 cargo check-recovery --history <export.json> < journal.jsonl
@@ -256,6 +257,12 @@ fn main() -> Result<()> {
     if args.len() == 1 && args[0] == "--help" {
         println!("{USAGE}");
         return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "--compare-exports") {
+        let [_, first, second] = args.as_slice() else {
+            return Err(USAGE.into());
+        };
+        return replay::compare(&fs::read(first)?, &fs::read(second)?);
     }
     if let Some(format) = args.first().and_then(|arg| match arg.to_str()? {
         "--replay" => Some(replay::Format::Export),

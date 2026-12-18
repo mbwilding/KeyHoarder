@@ -1099,3 +1099,15 @@ The inspector simulates one undelivered setter at a time with an initially empty
 | Private export | Same export | 35 | 0 | 0 |
 
 The USB simulation independently reproduced 17 public mismatches. Preselecting custom layers reduced the count to 16. The difference was command 3, `keymap.onlyCustom 1`. In the separate suffix tests, saving the first two commands and acknowledging through commands 3 to 19 produced 17 additional outcomes with matching CRC, keymap and macro table but End on the right thumb. Direct `keymap.onlyCustom` readback caught every one. Check the active layout as well as the tables and use a fresh cache for a complete retry.
+
+## Comparing independent exports
+
+Use two existing numeric Bazecor exports when checking for [plausible values from another reply](bazecor-focus.md#overlapping-replies). Run from the repository root with the cached Nix environment.
+
+```sh
+CARGO_NET_OFFLINE=true cargo check-recovery --compare-exports first.json second.json
+```
+
+The checker opens only the supplied files. It validates each export separately through live Focus readback, a simulated RAM save and cold readback. It compares supported numeric settings by command name, accepts equivalent legacy table encodings and distinguishes timing encodings that truncate on stock. An omitted field present in the other export counts as a difference. Ordinary ordering differences are harmless unless applying the commands changes readback. Invalid input or a mismatch returns a nonzero status. Diagnostics list affected supported commands without printing values.
+
+Pairing, metadata and device identity are excluded. Two exports from the same cache may contain the same wrong value. The 35 setting private self comparison checks the command only. Use independent captures for corroboration. This comparison does not exercise stock startup repairs or prove persistence. Use [offline replay](#offline-export-replay) for the two stock startup passes and interruption matrix.

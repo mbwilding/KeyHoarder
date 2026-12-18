@@ -1,0 +1,118 @@
+use super::*;
+
+type Values = std::collections::HashMap<&'static str, (Vec<u16>, bool)>;
+
+fn validated(data: &[u8]) -> Result<Values> {
+    let mut json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
+    adapt_tables(&mut json)?;
+    let commands = entries(&json, Format::Export)?;
+    let saved = restart(&Journal::factory(), &commands, Replay::Full)?;
+    let mut cold = image::restore(saved.selected()).map_err(|_| "cannot reopen compared export")?;
+    check(&mut cold, &commands, "compared export", true)?;
+    Ok(commands
+        .into_iter()
+        .map(|entry| (entry.name, (entry.expected, entry.truncates_on_stock)))
+        .collect())
+}
+
+fn differences(first: &[u8], second: &[u8]) -> Result<(usize, Vec<&'static str>)> {
+    let left = validated(first)?;
+    let right = validated(second)?;
+    let mut compared = 0;
+    let mut changed = Vec::new();
+    for name in image::backup_commands() {
+        if left.contains_key(name) || right.contains_key(name) {
+            compared += 1;
+            if left.get(name) != right.get(name) {
+                changed.push(name);
+            }
+        }
+    }
+    Ok((compared, changed))
+}
+
+pub(crate) fn compare(first: &[u8], second: &[u8]) -> Result<()> {
+    let (compared, changed) = differences(first, second)?;
+    println!(
+        "Compared {compared} numeric settings offline. Pairing, device identity and metadata excluded."
+    );
+    if !changed.is_empty() {
+        return Err(format!("Changed or missing settings: {}", changed.join(", ")).into());
+    }
+    println!("Supplied numeric settings match. This cannot verify how either export was captured.");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{export, replace};
+    use super::*;
+    fn encode(json: &Value) -> Vec<u8> {
+        serde_json::to_vec(json).unwrap()
+    }
+
+    #[test]
+    fn compares_scalars_tables_and_omissions_without_values() {
+        let json = export();
+        let mut other = json.clone();
+        other["backup"].as_array_mut().unwrap().reverse();
+        assert!(differences(&encode(&json), &encode(&other)).is_err());
+        other = json.clone();
+        let backup = other["backup"].as_array_mut().unwrap();
+        let at = |name: &str| {
+            backup
+                .iter()
+                .position(|entry| entry["command"] == name)
+                .unwrap()
+        };
+        let pair = (at("led.brightness"), at("led.brightnessUG"));
+        backup.swap(pair.0, pair.1);
+        other["neuronID"] = Value::String("private".into());
+        assert_eq!(
+            differences(&encode(&json), &encode(&other)).unwrap(),
+            (43, vec![])
+        );
+        replace(&mut other, "led.brightness", "63");
+        replace(
+            &mut other,
+            "macros.map",
+            &format!("8 23 {}", "0 ".repeat(2046)),
+        );
+        other["backup"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|entry| entry["command"] != "combos.window");
+        let (count, changed) = differences(&encode(&json), &encode(&other)).unwrap();
+        assert_eq!(count, 43);
+        assert_eq!(changed.len(), 3);
+        for name in ["led.brightness", "macros.map", "combos.window"] {
+            assert!(changed.contains(&name));
+        }
+        let message = compare(&encode(&json), &encode(&other))
+            .unwrap_err()
+            .to_string();
+        assert!(!message.contains("63") && !message.contains("private"));
+    }
+
+    #[test]
+    fn distinguishes_stock_timing_truncation_and_rejects_partial_profiles() {
+        let mut first = export();
+        replace(&mut first, "mouse.speedDelay", "45 1");
+        let mut other = first.clone();
+        replace(&mut other, "mouse.speedDelay", "301");
+        assert_eq!(
+            differences(&encode(&first), &encode(&other)).unwrap().1,
+            ["mouse.speedDelay"]
+        );
+        replace(&mut first, "mouse.speedDelay", "45 0");
+        replace(&mut other, "mouse.speedDelay", "45");
+        assert!(
+            differences(&encode(&first), &encode(&other))
+                .unwrap()
+                .1
+                .is_empty()
+        );
+        replace(&mut other, "superkeys.map", "63");
+        assert!(differences(&encode(&first), &encode(&other)).is_err());
+    }
+}

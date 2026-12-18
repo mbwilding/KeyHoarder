@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::json;
 
-fn export() -> Value {
+pub(super) fn export() -> Value {
     let mut focus = Focus::default();
     command(&mut focus, "led.brightness 41").unwrap();
     command(&mut focus, "wireless.rf.channelHop 1").unwrap();
@@ -11,7 +11,7 @@ fn export() -> Value {
     json!({"backup":backup})
 }
 
-fn replace(json: &mut Value, name: &str, data: &str) {
+pub(super) fn replace(json: &mut Value, name: &str, data: &str) {
     let item = json["backup"]
         .as_array_mut()
         .unwrap()

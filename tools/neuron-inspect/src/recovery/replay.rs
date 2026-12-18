@@ -703,3 +703,7 @@ mod tests;
 #[cfg(test)]
 #[path = "replay/integrity.rs"]
 mod integrity;
+
+#[path = "replay/compare.rs"]
+mod compare;
+pub(super) use compare::compare;

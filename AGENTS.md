@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Combined journal replay](docs/connection.md#arm-rf-with-a-ram-journal) passed all eight ARM cases with 2,072 sampled bytes spare. Both guest variants passed Clippy and the previous 178 Focus cases passed. Next interrupt the combined save before completion and measure memory again. Stay offline.
+
 [ARM RF replay](docs/connection.md#arm-rf-and-usb-replay) left 25,864 bytes above static data. Passed 636 standard and 369 tracking tests, Clippy, private checks, both builds, QEMU and the journal trace. Next combine the guest with a RAM journal. Keep offline.
 
 [Decoded RF queues](docs/connection.md#decoded-rf-queue) passed 636 standard and 369 tracking tests, Clippy, private checks, both images, repeated QEMU, 412 journal polls and 178 ARM Focus cases. Next remove the duplicate lighting table from the RF model and check combined memory. Stay offline.

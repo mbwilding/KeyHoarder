@@ -5,7 +5,9 @@ out=target/connection
 mkdir -p "$out"
 target=thumbv7em-none-eabihf
 elf="target/$target/release/examples/rf-replay"
-cargo build --locked --offline --release --target "$target" -p neuron-wireless --example rf-replay --features rf-replay
+features=rf-replay
+if [[ ${JOURNAL:-0} == 1 ]]; then features+=,settings-replay; fi
+cargo build --locked --offline --release --target "$target" -p neuron-wireless --example rf-replay --features "$features"
 objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/replay.bin"
 timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -kernel "$elf" -device loader,file="$out/replay.bin",addr=0,force-raw=on \

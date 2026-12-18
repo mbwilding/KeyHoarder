@@ -21,6 +21,17 @@ use semihost::print;
 use traffic::{Power, line};
 use usb::{DriverMock, Traffic};
 
+#[cfg(feature = "settings-replay")]
+use core::cell::{Cell, RefCell};
+#[cfg(feature = "settings-replay")]
+use defy_core::focus::{
+    Focus,
+    image::{
+        journal::{Controller, Journal, Progress, Runtime},
+        writer::{Completion, Input},
+    },
+};
+
 const SIDES: [Side; 2] = [Side::Left, Side::Right];
 static INPUT: [u8; 10 + 4 * 2048 + 1] = line(b"macros.map", b" 255");
 
@@ -82,7 +93,11 @@ fn connect(pair: &mut Pair, events: &Events) {
 }
 
 #[inline(never)]
-fn replay(blocked: Side, extra: usize) {
+fn replay(
+    blocked: Side,
+    extra: usize,
+    #[cfg(feature = "settings-replay")] (focus, controller): (&mut Focus, Controller<'_>),
+) {
     let events = Events::new();
     events.set_configured(true);
     let traffic = Traffic {
@@ -99,12 +114,53 @@ fn replay(blocked: Side, extra: usize) {
         ..Default::default()
     };
     let mut usb = Usb::new([0; 2], &events, &Power);
-    let mut transport = pin!(usb.run(DriverMock {
+    let driver = DriverMock {
         traffic: &traffic,
-        next_in: 0
-    }));
+        next_in: 0,
+    };
+    #[cfg(feature = "settings-replay")]
+    let clock = Cell::new(0u32);
+    #[cfg(feature = "settings-replay")]
+    let polled = Cell::new(false);
+    #[cfg(feature = "settings-replay")]
+    let tickets = Cell::new(0);
+    #[cfg(feature = "settings-replay")]
+    let controller = RefCell::new(controller);
+    #[cfg(feature = "settings-replay")]
+    let mut session = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
+        let mut save = controller.borrow_mut();
+        let now = clock.get();
+        if polled.replace(true) {
+            save.observe(input, now);
+            return;
+        }
+        match save.poll_deferred(input, now) {
+            Progress::Idle | Progress::Wait(_) => return,
+            Progress::More => (),
+            Progress::Submitted(ticket) => {
+                assert_eq!(ticket, tickets.get() + 1);
+                tickets.set(ticket);
+                assert!(save.complete(now, ticket, Completion::Success));
+            }
+            p => panic!("journal {p:?}"),
+        }
+        cx.waker().wake_by_ref();
+    });
+    #[cfg(feature = "settings-replay")]
+    usb.set_replay_focus(&mut session);
+    #[cfg(feature = "settings-replay")]
+    let mut transport = pin!(usb.run_replay(driver));
+    #[cfg(not(feature = "settings-replay"))]
+    let mut transport = pin!(usb.run(driver));
     let mut cx = Context::from_waker(Waker::noop());
-    let mut poll = || assert!(transport.as_mut().poll(&mut cx).is_pending());
+    let mut poll = || {
+        #[cfg(feature = "settings-replay")]
+        {
+            clock.set(clock.get() + 1);
+            polled.set(false);
+        }
+        assert!(transport.as_mut().poll(&mut cx).is_pending());
+    };
     for _ in 0..6 {
         poll();
     }
@@ -171,6 +227,8 @@ fn replay(blocked: Side, extra: usize) {
         }
     }
     assert_eq!(traffic.output_len.get(), 5);
+    #[cfg(feature = "settings-replay")]
+    clock.set(clock.get() + 5000);
     traffic.input.set(b"macros.map\n");
     for _ in 0..512 {
         poll();
@@ -183,6 +241,24 @@ fn replay(blocked: Side, extra: usize) {
     traffic.blocked.set(false);
     for _ in 0..128 {
         poll();
+    }
+    #[cfg(feature = "settings-replay")]
+    {
+        for t in 0..512 {
+            for side in SIDES {
+                assert_eq!(input(&mut pair, side, 40, &[75]), Receive::Accepted(7));
+            }
+            assert_eq!(
+                pair.poll_usb(&events, 6_000_000 + t * 1000),
+                [Ok(Some(40)); 2]
+            );
+            poll();
+            if tickets.get() == 68 && !controller.borrow().journal().recovering() {
+                break;
+            }
+        }
+        assert_eq!(tickets.get(), 68);
+        assert!(!controller.borrow().journal().recovering());
     }
     assert!(traffic.input.get().is_empty());
 
@@ -212,9 +288,19 @@ fn main() -> ! {
         size_of::<Usb>(),
         size_of::<Bridge>()
     ));
+    #[cfg(feature = "settings-replay")]
+    let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
     for side in SIDES {
         for extra in [0, 3, 7, 15] {
+            #[cfg(not(feature = "settings-replay"))]
             replay(side, extra);
+            #[cfg(feature = "settings-replay")]
+            {
+                *runtime = Runtime::default();
+                let mut journal = Journal::factory();
+                replay(side, extra, runtime.open(&mut journal).unwrap());
+                assert_eq!(&journal.selected()[4474..4474 + 2048], &[255; 2048]);
+            }
         }
     }
     success();

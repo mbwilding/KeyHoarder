@@ -19,7 +19,7 @@ fn readback(io: &Io, turn: &mut dyn FnMut() -> bool, reference: &mut Focus) {
     }
 }
 
-fn replay(lines: &[String], start: u32, wait: u32) {
+fn replay(lines: &[String], start: u32, wait: u32) -> Journal {
     let mut initial = *Journal::factory().selected();
     initial[0] = 128;
     let mut journal = Journal::new(initial).unwrap();
@@ -77,22 +77,64 @@ fn replay(lines: &[String], start: u32, wait: u32) {
             assert_eq!(clock.submitted.get(), 0);
         });
     }
+    journal
 }
 
-#[test]
-fn every_profile_prefix_at_the_publication_deadline() {
+fn profile() -> Vec<String> {
     let mut args = [0; 8192];
-    let mut lines: Vec<_> = image::backup_commands()
+    let lines: Vec<_> = image::backup_commands()
         .map(|name| {
             let len = fixture::input(name, &mut args);
             format!("{name} {}\n", std::str::from_utf8(&args[..len]).unwrap())
         })
         .collect();
     assert_eq!(lines.len(), 43);
-    for start in [0, u32::MAX - 20] {
+    lines
+}
+
+fn continue_restore(mut journal: Journal, lines: &[String]) -> (Journal, Vec<u8>) {
+    let mut hop = Vec::new();
+    live(&mut journal, |io, clock, turn| {
+        clock.markers.set(true);
+        for line in lines {
+            assert!(request(io, &mut || settle(turn), line).is_empty());
+        }
+        hop = request(io, &mut || settle(turn), "wireless.rf.channelHop\n");
+        clock.now.set(1001);
+        settle(turn);
+        assert!(clock.idle.get());
+    });
+    (journal, hop)
+}
+
+#[test]
+fn resume_after_acknowledgement_or_replay_the_entire_profile() {
+    let mut lines = profile();
+    for reverse in [false, true] {
+        let start = if reverse { u32::MAX - 20 } else { 0 };
+        let expected = replay(&lines, start, 1001);
         for end in 1..=lines.len() {
             for wait in [1000, 1001] {
-                replay(&lines[..end], start, wait);
+                let prefix = replay(&lines[..end], start, wait);
+                let (full, hop) = continue_restore(prefix.clone(), &lines);
+                assert!(
+                    full.selected() == expected.selected(),
+                    "full at {end}, {wait}, {reverse}"
+                );
+                assert_eq!(hop, b"37 ");
+                let remaining = &lines[end..];
+                let (resumed, hop) = continue_restore(prefix, remaining);
+                let sent_hop = remaining
+                    .iter()
+                    .any(|line| line.starts_with("wireless.rf.channelHop "));
+                assert_eq!(hop, if sent_hop { &b"37 "[..] } else { b"0 " });
+                let only_volatile = end == 1 && lines[0].starts_with("wireless.rf.channelHop ");
+                let durable = wait > 1000 || only_volatile;
+                assert_eq!(
+                    resumed.selected() == expected.selected(),
+                    durable,
+                    "resume at {end}, {wait}, {reverse}"
+                );
             }
         }
         lines.reverse();

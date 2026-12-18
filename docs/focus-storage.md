@@ -871,3 +871,9 @@ The [shared synthetic input](../tools/connection/tables/fixture.rs) supplies all
 A combined fade and colour map restore exposed a test harness error. Replacing the six byte fade setter at `0x3fab0` with an eight byte branch damaged the colour reader at `0x3fab6`. Both the profile guest and all 327,680 LED setter cases now run the original fade instruction sequence against an effect object in scratch RAM.
 
 The [Embassy replay](../firmware/neuron-wireless/tests/usb/sockets/journal/profile.rs) stopped after every command in both orders at both timer boundaries. All 172 selected images matched, including the case with just a volatile change. At 1,001 ms it also checked all 43 live replies and all 43 replies after reopening each journal, totalling 7,396 checks with both SPI sockets active.
+
+### Restart after acknowledgement
+
+The same 172 cases now restart the RAM controller and compare two retry strategies. Sending the entire synthetic profile restored the expected image and live channel value all 172 times. Continuing from the next line lost persistent edits in 85 of the 86 stops at 1,000 ms. The exception had sent only the volatile channel value. At 1,001 ms all 86 prefixes had the intended durable state. In both groups a channel value sent before restart returned to zero unless sent again.
+
+For a known interrupted restore, retry the whole validated profile in its original replay order. An acknowledgement establishes that a line was processed. It provides no evidence of publication. These results concern the RAM journal simulation only.

@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[RF power and channel hopping](docs/connection.md#rf-startup-and-focus-power) passed all 65,536 inputs per setter, 1,024 mocked gateway starts and 122,880 selector turns twice in QEMU. Passed 581 standard tests, 331 tracking tests, eight trace tests, private replays, formatting, Clippy, both [release builds](docs/memory.md#rf-focus-setters), 178 Focus ordering cases and 412 paired journal polls with 16,176 stack bytes spare. Next compare the BLE metadata model with the released routines in QEMU. No radio or device access.
+
 [Mode selector](docs/connection.md) through `5801f29` matched 122,880 QEMU turns, 10,432 status packets and 448 delayed requests twice. Passed 576 standard tests, 329 tracking tests, eight trace tests, private checks, Clippy and release checks. The radio inspector verified the pinned input. Next replay stock RF power selection with mocked gateway calls.
 
 [BLE metadata](docs/focus-storage.md#ble-metadata-at-startup) passed 567 standard tests, 323 tracking tests, eight trace tests, private checks, formatting, Clippy and release verification. Next trace the active CommunicationsN2 mode selector. The older KeyboardManager selector call is commented out.

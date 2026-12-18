@@ -298,3 +298,21 @@ fn private_backup_in_memory() {
     assert_eq!(backup.len(), 35);
     restore(&mut Focus::default(), backup);
 }
+
+#[test]
+fn every_radio_setter_value_matches_the_released_numeric_handlers() {
+    let mut focus = Focus::default();
+    let mut power = 0;
+    for value in 0..=u16::MAX {
+        if value as u8 <= 2 {
+            power = value as u8;
+        }
+        assert!(request(&mut focus, &format!("wireless.rf.power {value}")).is_empty());
+        assert_eq!(request(&mut focus, "wireless.rf.power"), power.to_string());
+        assert!(request(&mut focus, &format!("wireless.rf.channelHop {value}")).is_empty());
+        assert_eq!(
+            request(&mut focus, "wireless.rf.channelHop"),
+            value.to_string()
+        );
+    }
+}

@@ -347,3 +347,24 @@ fn effect_peek_is_scoped_to_the_first_mode_argument_byte() {
     assert_eq!(send(&mut f, b"led.mode p 3"), END);
     assert_eq!(send(&mut f, b"led.mode"), b"0 \r\n.\r\n");
 }
+
+#[test]
+fn radio_power_checks_the_low_byte_and_channel_hop_retains_both_bytes() {
+    let mut focus = Focus::default();
+    for (command, expected) in [
+        ("wireless.rf.power 2", b"2 \r\n.\r\n"),
+        ("wireless.rf.power 3", b"2 \r\n.\r\n"),
+        ("wireless.rf.power 255", b"2 \r\n.\r\n"),
+        ("wireless.rf.power 256", b"0 \r\n.\r\n"),
+        ("wireless.rf.power 513", b"1 \r\n.\r\n"),
+        ("wireless.rf.power 65535", b"1 \r\n.\r\n"),
+    ] {
+        assert_eq!(send(&mut focus, command.as_bytes()), END);
+        assert_eq!(send(&mut focus, b"wireless.rf.power"), expected);
+    }
+    assert_eq!(send(&mut focus, b"wireless.rf.channelHop 65535"), END);
+    assert_eq!(
+        send(&mut focus, b"wireless.rf.channelHop"),
+        b"65535 \r\n.\r\n"
+    );
+}

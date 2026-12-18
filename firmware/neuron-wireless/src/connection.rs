@@ -205,5 +205,14 @@ impl Selector {
     }
 }
 
+pub fn radio_power_dbm(stored: u8) -> Option<u8> {
+    match stored {
+        0 | 0xff => Some(0),
+        1 => Some(4),
+        2 => Some(8),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests;

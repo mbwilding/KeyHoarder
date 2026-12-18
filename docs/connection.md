@@ -35,3 +35,12 @@ The [package verifier](../tools/neuron-inspect/src/radio.rs) checks the four dir
 | 3 | `0x2CB8C` | RFGW_API | 17 |
 
 The declared buffer table ends before the next marker. Do not infer extra API entries from adjacent words. The header fixes the registration callback order as clock start, clock stop, PPI allocation, sleep postponement and millisecond clock. Stock passes null for sleep postponement. Callback ownership and availability during interrupts still need verification.
+
+## RF startup and Focus power
+
+The same [QEMU comparison](../tools/connection/radio.rs) now runs the released [radio manager](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/RF_manager/Radio_manager.cpp#L37-L120). The fixture supplies a disposable EEPROM buffer, allocator, commit counter and gateway table. It records the API calls without executing the radio backend.
+
+* Setup at `0x431A8` reads byte 1660. Only 255 requests a rewrite to zero. Zero, one and two select 0, 4 and 8 dBm. Values 3 through 254 remain readable but skip power selection.
+* Initialisation at `0x4323C` sets the running flag before gateway initialisation, accepts a suggested address, optionally sets power, enables the gateway and opens pipes one and two. Across 256 stored bytes and four simulated result codes, all 1,024 sequences followed this order. Stock continues after error, busy and incomplete results. No actual RF success can be inferred from the running flag.
+* The Focus comparison calls `0x432B0` with simulated parsed numbers, help handling and end of line checks. Stock narrows to eight bits at `0x433BC`, then accepts power through two. The channel hopping setter stores all 16 bits at `0x4340E` without a commit. The [Rust decimal parser](../crates/defy-core/tests/bazecor.rs) and released numeric handlers each passed every value from zero through 65,535 against these rules. The stock serial tokenizer itself was bypassed.
+* The Rust USB replay accepts power 258 as two, ignores three and restores two after a RAM save. Channel hopping reads back 65,535 and resets to zero. The ordinary device build only keeps these values in RAM. Neither setter operates a physical radio.

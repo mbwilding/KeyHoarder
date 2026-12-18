@@ -670,3 +670,12 @@ A trial using `OnceLock::get_or_init` with `Writer::open(...).unwrap()` reserved
 With the additional 8,192 byte buffer the component estimate leaves only 7,352 bytes for other costs at startup in the default build and 7,316 in N2. The QEMU stack figure includes fixture generation, but excludes a running Embassy main task, nested interrupts and peripherals. This calculation cannot establish hardware stack safety. A failed load leaves the slot available for a fresh attempt. A second open after success returns AlreadyOpen and preserves the active save.
 
 To repeat, set `DEFY_SETTINGS_MEMORY=1` for the [ARM build](focus-storage.md#repeat-the-arm-checks) and repeat with features `device`, `settings-replay`, `device,n2-reboot` and `settings-replay,n2-reboot`. Extract fresh vectors and the stack floor after each build. Run only the stack command for this mode and add `-semihosting-config enable=on,target=native` to QEMU for the size output. Only run trusted locally built examples with semihosting. Unset the variable before running traffic cases.
+
+### RF Focus setters
+
+The [RF setters](connection.md#rf-startup-and-focus-power) reduce each release application by 152 bytes relative to `2a93973`. Static RAM and page ceilings are unchanged. The host selector and QEMU stubs are excluded from both builds.
+
+| Build | Application end | Page ceiling | Space above static RAM | Application SHA256 |
+| --- | --- | --- | ---: | --- |
+| Default | `0x44AC8` | `0x45000` | 47,340 | `70f8d46e4e5698ffe30985660db40bf874f33dbf9f72741400261cf9cf706e78` |
+| Optional N2 | `0x453B8` | `0x46000` | 47,308 | `e01e793392e060659960bb56fd3f036c9be2c4ca3b2db0e1ac35925fc2eece2c` |

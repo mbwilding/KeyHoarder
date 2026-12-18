@@ -114,7 +114,7 @@ The following references use [Kaleidoscope revision 9b1fc45](https://github.com/
 | Battery saving and RF power | 2 | `Battery_manager/Battery.cpp:162..163`, `RF_manager/Radio_manager.cpp:98..103` |
 | RF channel hopping | 1 | `RF_manager/Radio_manager.cpp:109..121` changes RAM only |
 
-The image replay also covers `hardware.keyscanInterval` outside the backup list (`KeyboardManager.cpp:273..282`). RF power above 2 is ignored. Stock checks the **previous** `superkeys.waitfor` value against 2,000, so a write of 2,000 can prevent subsequent edits. Both guards apply only to host image sessions. A query, transient action or final `led.mode 0` leaves the deadline alone.
+The image replay also covers `hardware.keyscanInterval` outside the backup list (`KeyboardManager.cpp:273..282`). RF power uses the [low byte and accepts zero through two](connection.md#rf-startup-and-focus-power). Stock checks the **previous** `superkeys.waitfor` value against 2,000, so a write of 2,000 can prevent subsequent edits. The wait guard applies only to host image sessions. A query, transient action or final `led.mode 0` leaves the deadline alone.
 
 The [backup tests](../crates/defy-core/tests/bazecor.rs) follow [Bazecor ordering](bazecor-focus.md#backup-and-restore) with synthetic 10 ms intervals. At each of 43 synthetic and 35 private settings, independent copies simulate a planned reset and a pause past the deadline. Both yield identical pages. The uninterrupted run keeps the original pages until the final timeout. A power cut before a flush loses pending changes. A long pause can persist just the completed prefix of a restore.
 

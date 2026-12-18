@@ -6,7 +6,6 @@ pub(super) const SAVE_DELAY_MS: u32 = 1000;
 impl Focus {
     pub(in crate::focus) fn image_allows(&self, name: &str, args: &[u16]) -> bool {
         match (name, args) {
-            ("wireless.rf.power", [power]) => *power <= 2,
             ("superkeys.waitfor", [_]) => self.settings.value(name) < 2000,
             _ => true,
         }

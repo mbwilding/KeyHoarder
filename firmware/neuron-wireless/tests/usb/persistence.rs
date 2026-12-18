@@ -94,3 +94,24 @@ fn accepted_edits_survive_blocked_cdc_ack_and_bus_reset_before_a_cold_start() {
         assert_eq!(request(io, poll, "led.brightness\n"), b"73 ");
     });
 }
+
+#[test]
+fn rf_power_uses_the_low_byte_and_only_channel_hop_is_volatile() {
+    let (mut writer, pages) = start();
+    session_with(Some(&mut writer.focus), |io, _, poll| {
+        for command in [
+            "wireless.rf.power 258\n",
+            "wireless.rf.power 3\n",
+            "wireless.rf.channelHop 65535\n",
+        ] {
+            assert!(request(io, poll, command).is_empty());
+        }
+        assert_eq!(request(io, poll, "wireless.rf.power\n"), b"2 ");
+        assert_eq!(request(io, poll, "wireless.rf.channelHop\n"), b"65535 ");
+    });
+    let mut boot = reboot(writer, pages);
+    session_with(Some(&mut boot), |io, _, poll| {
+        assert_eq!(request(io, poll, "wireless.rf.power\n"), b"2 ");
+        assert_eq!(request(io, poll, "wireless.rf.channelHop\n"), b"0 ");
+    });
+}

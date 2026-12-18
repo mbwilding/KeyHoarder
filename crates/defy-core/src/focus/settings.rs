@@ -55,7 +55,7 @@ const FIELDS: &[Scalar] = &[
     scalar("mouse.speedLimit", 127, 0, 255),
     scalar("wireless.battery.savingMode", 0, 0, 255),
     scalar("wireless.rf.power", 0, 0, 255),
-    scalar("wireless.rf.channelHop", 0, 0, 255),
+    scalar("wireless.rf.channelHop", 0, 0, u16::MAX),
 ];
 
 #[repr(C, align(4))]

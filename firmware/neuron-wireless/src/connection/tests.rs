@@ -166,3 +166,33 @@ fn host_notification_can_override_disconnect_reset_for_one_check() {
     assert_eq!(model.phase(), Phase::Reset);
     assert_eq!(model.step(500, signals).action, Some(Action::Reset));
 }
+
+#[test]
+fn restored_rf_power_matches_the_stock_startup_decision_for_every_byte() {
+    use defy_core::focus::image::{boot, journal::Journal};
+    let mut image = *Journal::factory().selected();
+    for stored in 0..=255u8 {
+        image[1660] = stored;
+        let mut startup = boot::replay(&image).unwrap();
+        let active = startup.buffer[1660];
+        assert_eq!(active, if stored == 255 { 0 } else { stored });
+        assert_eq!(
+            radio_power_dbm(stored),
+            match active {
+                0 => Some(0),
+                1 => Some(4),
+                2 => Some(8),
+                _ => None,
+            }
+        );
+        for &byte in b"wireless.rf.power" {
+            assert!(startup.focus.push(byte).is_none());
+        }
+        let reply = startup.focus.push(b'\n').unwrap();
+        let value = core::str::from_utf8(reply.strip_suffix(b" \r\n.\r\n").unwrap())
+            .unwrap()
+            .parse::<u8>()
+            .unwrap();
+        assert_eq!(value, active);
+    }
+}

@@ -3,6 +3,7 @@
 
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
 mod connection;
+mod radio;
 use connection::{Action, Ble, Phase, Selector, Signals};
 use core::arch::asm;
 use core::ptr::{read_volatile, write_volatile};
@@ -46,9 +47,6 @@ extern "C" fn release() {
     put(GUARD, 1)
 }
 extern "C" fn ignore() {}
-extern "C" fn rf() {
-    put(ACTION, 1)
-}
 extern "C" fn ble() {
     put(ACTION, 2)
 }
@@ -75,6 +73,7 @@ extern "C" fn report(_: usize, packet: Packet) -> u32 {
 }
 
 fn install() {
+    radio::install();
     // Each Thumb getter returns one byte from the simulated inputs.
     for (i, address) in [
         0x41f44, 0x41f50, 0x4408c, 0x4407c, 0x32358, 0x434d4, 0x4b97c, 0x3234c, 0x31f04, 0x42758,
@@ -96,7 +95,6 @@ fn install() {
         (0x4bfa4, ignore as *const ()),
         (0x490e8, mode as *const ()),
         (0x4b9ac, report as *const ()),
-        (0x4323c, rf as *const ()),
         (0x4bfb4, ignore as *const ()),
         (0x3ed38, reset as *const ()),
         (0x3d464, ignore as *const ()),
@@ -142,6 +140,9 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
     let stock: extern "C" fn() = unsafe { core::mem::transmute(0x4baa1usize) };
     stock();
     let effects = model.step(now, s);
+    if get(ACTION) == 1 {
+        radio::check();
+    }
     if get(FORCE_CACHE) != model.force as u8
         || get(DENIED) != model.denied as u8
         || get(HOST) != model.host as u8
@@ -199,6 +200,7 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
     install();
+    radio::exercise();
     let mut stalled = 0;
     let mut packets = 0;
     let mut turns = 0;

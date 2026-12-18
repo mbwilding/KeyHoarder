@@ -115,6 +115,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [BLE peer reconciliation](docs/focus-storage.md#ble-peer-reconciliation) with the release for occupied, retained and new reference combinations.
 * [x] Compare the [wireless mode selector](docs/connection.md) and host status packet against the published ARM application in QEMU. Keep both radio backends disabled.
 * [x] Pin [RF table markers and declared function addresses](docs/connection.md#rf-table-layout) in offline package verification.
+* [x] Replay [RF startup and Focus setters](docs/connection.md#rf-startup-and-focus-power) against the release with the gateway replaced by simulated calls.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

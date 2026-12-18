@@ -897,6 +897,10 @@ impl Focus {
                     }
                 });
             }
+            ("wireless.rf.power", &[level]) => {
+                let power = level as u8;
+                return power <= 2 && self.settings.command(name, &[power.into()], out);
+            }
             ("macros.trigger", &[id]) if id < 128 => self.trigger = Some(id as u8),
             _ => {
                 if !storage::command(name, args, out) && !self.settings.command(name, args, out) {

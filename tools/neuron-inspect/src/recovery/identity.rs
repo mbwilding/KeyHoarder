@@ -1,6 +1,5 @@
 use super::{Mode, Result, attribute, detect};
-use neuron_inspect::bootloader::N2_USB;
-use sha2::{Digest, Sha256};
+use neuron_inspect::{bootloader::N2_USB, sha256_hex};
 use std::{fs, path::Path};
 
 pub(super) const N2_PLACEHOLDER: &str = "000000000000";
@@ -72,9 +71,9 @@ pub(super) fn describe(port: &Path, mode: Mode) -> Result<bool> {
     let bytes = fs::read(port.join("descriptors"))?;
     let bcd = revision(&bytes, mode)?;
     println!(
-        "USB 35ef:{:04x}, bcdDevice {bcd:04x}, descriptor SHA256 {:x}",
+        "USB 35ef:{:04x}, bcdDevice {bcd:04x}, descriptor SHA256 {}",
         u16::from_le_bytes([bytes[10], bytes[11]]),
-        Sha256::digest(&bytes)
+        sha256_hex(&bytes)
     );
     let historical = bytes.starts_with(&N2_USB);
     if historical {

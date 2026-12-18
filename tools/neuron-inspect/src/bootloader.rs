@@ -1,6 +1,5 @@
-use crate::{APP, RELEASE_END_LIMIT, RF, Result, check_vectors, layout::PAGE};
+use crate::{APP, RELEASE_END_LIMIT, RF, Result, check_vectors, layout::PAGE, sha256_hex};
 use ihex::Record;
-use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, ops::Range};
 
 pub const N2_USB: [u8; 18] = [
@@ -77,7 +76,7 @@ fn erase(start: usize, len: Option<usize>) -> Option<Range<usize>> {
 
 pub fn inspect(hex: &str) -> Result<()> {
     let image = Image::parse(hex)?;
-    println!("HEX file SHA256 {:x}", Sha256::digest(hex.as_bytes()));
+    println!("HEX file SHA256 {}", sha256_hex(hex.as_bytes()));
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for &addr in image.0.keys() {
         match ranges.last_mut() {
@@ -92,7 +91,7 @@ pub fn inspect(hex: &str) -> Result<()> {
     let params = image.word(0x10001018)?;
     println!("UICR bootloader {base:#07x}, MBR parameters {params:#07x}");
     let code = image.bytes(CODE)?;
-    let digest = format!("{:x}", Sha256::digest(&code));
+    let digest = sha256_hex(&code);
     if digest != DIGEST || base != CODE.start as u32 || params != 0x7e000 {
         return Err("not the reviewed N2 code and UICR pair".into());
     }

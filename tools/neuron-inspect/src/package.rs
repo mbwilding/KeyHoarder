@@ -1,12 +1,11 @@
-use crate::{APP, RF, Result, decode, elf};
+use crate::{APP, RF, Result, decode, elf, sha256_hex};
 use ihex::Record;
-use sha2::{Digest, Sha256};
 
 const RELEASE_HASH: &str = "786e733734d1680d2929b780a0007c140bf91345a5ca5a790627b90125c19678";
 const RADIO_HASH: &str = "1a9b8c07926a14e1cec39ec3fff27792c893f36adb46f2675b9692b9d1d44171";
 
 fn pinned(text: &str, expected: &str, limit: usize) -> Result<Vec<u8>> {
-    if format!("{:x}", Sha256::digest(text.as_bytes())) != expected {
+    if sha256_hex(text.as_bytes()) != expected {
         return Err("file SHA256 differs from pinned 2.6.0 input".into());
     }
     decode(text, limit)
@@ -61,11 +60,11 @@ pub fn build_image(release: &str, rf: &str, candidate: Option<&[u8]>) -> Result<
     if decoded != combined || decoded[..APP - RF] != stock[..APP - RF] {
         return Err("candidate round trip or RF prefix mismatch".into());
     }
-    println!("Application SHA256 {:x}", Sha256::digest(&image));
+    println!("Application SHA256 {}", sha256_hex(&image));
     println!(
-        "Simulated combined bytes {RF:#07x}..{:#07x}, SHA256 {:x}",
+        "Simulated combined bytes {RF:#07x}..{:#07x}, SHA256 {}",
         RF + combined.len(),
-        Sha256::digest(&combined)
+        sha256_hex(&combined)
     );
     Ok(combined)
 }
@@ -96,7 +95,7 @@ mod tests {
         assert_eq!(neuron[start..start + 178], led_map);
         let half = std::fs::read(dir.join("keyscanner.bin")).unwrap();
         assert_eq!(
-            format!("{:x}", Sha256::digest(&half)),
+            sha256_hex(&half),
             "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d"
         );
         for (name, address, offset) in [

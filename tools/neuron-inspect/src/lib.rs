@@ -16,6 +16,15 @@ const RELEASE_END_LIMIT: usize = 0x72000;
 const FLASH_SIZE: usize = 512 * 1024;
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+pub fn sha256_hex(data: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(data) {
+        write!(hex, "{byte:02x}").unwrap();
+    }
+    hex
+}
+
 fn decode(text: &str, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut base = 0;
@@ -119,7 +128,7 @@ pub fn inspect() -> Result<()> {
         && flag == "--elf"
     {
         let image = elf::inspect(&fs::read(path)?)?;
-        println!("Application SHA256 {:x}", Sha256::digest(&image));
+        println!("Application SHA256 {}", sha256_hex(&image));
         println!("Offline layout only. Installed bootloader and erase range unknown.");
         return Ok(());
     }
@@ -176,6 +185,14 @@ mod tests {
     const LINEAR: &str = ":020000040002F8";
     const DATA: &str = ":1070000000940020F58702009F850200A7850200FA";
     const EOF: &str = ":00000001FF";
+
+    #[test]
+    fn sha256_is_padded_lowercase_hex() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
 
     #[test]
     fn both_address_formats_resolve_to_radio_start() {

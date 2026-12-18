@@ -68,7 +68,7 @@ pub fn inspect(data: &[u8]) -> Result<Vec<u8>> {
         || header.e_machine(LE) != elf::EM_ARM
         || header.e_version(LE) != 1
         || header.e_ehsize(LE) != 52
-        || header.e_flags(LE) != 0x05000400
+        || header.e_flags(LE) != elf::EF_ARM_EABI_VER5 | elf::EF_ARM_VFP_FLOAT
     {
         return Err("expected a little endian ARM EABI5 hard float executable".into());
     }
@@ -81,7 +81,7 @@ pub fn inspect(data: &[u8]) -> Result<Vec<u8>> {
         let flags = h.p_flags(LE);
         match h.p_type(LE) {
             elf::PT_LOAD => {}
-            elf::PT_GNU_STACK if size == 0 && mem == 0 && flags & elf::PF_X == 0 => continue,
+            elf::PT_GNU_STACK if size == 0 && mem == 0 && !flags.contains(elf::PF_X) => continue,
             other => return Err(format!("unexpected program header {other:#x}").into()),
         }
         let start = h.p_vaddr(LE) as usize;
@@ -108,7 +108,7 @@ pub fn inspect(data: &[u8]) -> Result<Vec<u8>> {
             {
                 return Err("invalid flash mapping or permissions".into());
             }
-            if flags & elf::PF_X != 0 {
+            if flags.contains(elf::PF_X) {
                 code.push(start..end);
             }
         } else {

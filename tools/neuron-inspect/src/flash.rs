@@ -8,8 +8,8 @@ mod transport;
 use neuron_inspect::{
     APP, LIMIT, RF, Result, build_image,
     layout::{self, PAGE},
+    sha256_hex,
 };
-use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::{Read, Write},
@@ -45,7 +45,7 @@ impl<'a> Plan<'a> {
     }
 
     fn digest(&self) -> String {
-        format!("{:x}", Sha256::digest(self.data))
+        sha256_hex(self.data)
     }
 
     fn authorise(&self, digest: &str, base: usize) -> Result<()> {

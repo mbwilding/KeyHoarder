@@ -9,8 +9,7 @@ use super::{
 };
 
 const SIZE: usize = 8192;
-#[path = "../../crates/defy-core/src/focus/image/eeprom/model.rs"]
-mod model;
+use defy_core::focus::image::eeprom as model;
 use model::{Eeprom, Operation, Outcome};
 
 const CLOCK: usize = 0x20011eb0;
@@ -72,7 +71,7 @@ extern "C" fn write(store: usize, address: u32, source: usize, size: usize, cont
     0
 }
 
-fn check(model: &Eeprom) {
+pub(super) fn check(model: &Eeprom) {
     if model.pending() != (get(EEPROM + 8) != 0) {
         fail(b"EEPROM pending\0");
     }
@@ -208,4 +207,26 @@ fn schedules(flags: u8) {
         commit(&mut model, t(2102));
         sample(&mut model, t(2103), true, 0);
     }
+}
+
+pub(super) fn begin_upload(model: &Eeprom) {
+    word(0x20009cc8, 0);
+    word(EEPROM + 8, 1 << 16);
+    word(EEPROM + 12, 0);
+    for (i, &b) in model.pages().iter().enumerate() {
+        put(PAGES + i, b);
+    }
+    check(model);
+}
+
+pub(super) fn set_time(now: u32) {
+    word(CLOCK, now);
+}
+
+pub(super) fn poll_upload(model: &mut Eeprom, now: u32) {
+    services::run(|| {
+        services::configure(0x79);
+        put(STATE + 4, 2);
+        sample(model, now, false, 0);
+    });
 }

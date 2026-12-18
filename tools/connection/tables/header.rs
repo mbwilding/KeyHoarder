@@ -111,6 +111,7 @@ fn set_half(at: usize, n: u16) {
 
 pub(super) fn seal() {
     redirect(0x3f518, begin as *const ());
+    let original = [read(0x3f640), read(0x3f644)];
     redirect(0x3f640, commit as *const ());
     redirect(0x44760, move_to as *const ());
     unsafe {
@@ -211,6 +212,12 @@ pub(super) fn seal() {
     }
     serial::edits(&mut pages);
     serial::tables(&mut pages);
+    word(0x3f640, original[0] as u32);
+    word(0x3f644, original[1] as u32);
+    unsafe {
+        core::arch::asm!("dsb", "isb");
+    }
+    serial::timed(&pages);
     serial::restore(saved);
     print(b"seal matched 624 serial replies\n\0");
     assert_eq!(regular(1), 0);

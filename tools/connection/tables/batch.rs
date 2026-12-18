@@ -1,4 +1,5 @@
 use super::*;
+use crate::eeprom;
 use image::eeprom::{Eeprom, Operation, Outcome};
 
 const TABLES: [(usize, &core::ffi::CStr, usize, u8); 6] = [
@@ -24,10 +25,19 @@ fn value(table: usize, i: usize) -> u16 {
 }
 
 #[inline(never)]
-fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool) {
+fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
     let mut rust = image::restore(pages).unwrap();
     let mut store = Eeprom::begin(*pages);
-    assert_eq!(store.poll(0), Operation::Idle);
+    let base = if reverse { u32::MAX - 3 } else { 0 };
+    let time = |n| base.wrapping_add(n);
+    if timed {
+        eeprom::begin_upload(&store);
+        if start % 2 == 0 {
+            eeprom::poll_upload(&mut store, base);
+        }
+    } else {
+        assert_eq!(store.poll(base), Operation::Idle);
+    }
     for (i, &b) in pages.iter().enumerate() {
         put(IMAGE + i, b);
     }
@@ -52,21 +62,37 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool) {
             }
             used += decimal(&mut args[used..], value(index, i));
         }
+        let now = time(step as u32);
+        eeprom::set_time(now);
         put(COMMIT, 0);
         compare(&mut rust, entry, name, &args[..used]);
-        assert_eq!(get(COMMIT), commits);
-        assert!(store.capture(&mut rust, step as u32).unwrap());
+        assert!(store.capture(&mut rust, now).unwrap());
         for (i, &b) in store.buffer().iter().enumerate() {
             assert_eq!(get(IMAGE + i), b);
         }
         assert_eq!(store.pages(), pages);
         compare(&mut rust, entry, name, b"");
-        assert_eq!(get(COMMIT), commits);
+        if timed {
+            eeprom::check(&store);
+        } else {
+            assert_eq!(get(COMMIT), commits);
+        }
     }
-    assert_eq!(store.poll(1005), Operation::Idle);
-    assert_eq!(store.poll(1006), Operation::Erase);
-    assert_eq!(store.finish(Outcome::Completed), Operation::Write);
-    assert_eq!(store.finish(Outcome::Completed), Operation::Idle);
+    if timed {
+        if start % 2 != 0 {
+            eeprom::poll_upload(&mut store, time(23));
+        }
+        let last = if start % 2 == 0 { 5 } else { 23 };
+        assert_eq!(store.timer_start(), Some(time(last)));
+        eeprom::poll_upload(&mut store, time(last + 1000));
+        assert_eq!(store.pages(), pages);
+        eeprom::poll_upload(&mut store, time(last + 1001));
+    } else {
+        assert_eq!(store.poll(time(1005)), Operation::Idle);
+        assert_eq!(store.poll(time(1006)), Operation::Erase);
+        assert_eq!(store.finish(Outcome::Completed), Operation::Write);
+        assert_eq!(store.finish(Outcome::Completed), Operation::Idle);
+    }
     assert_eq!(store.buffer(), store.pages());
     let mut cold = image::restore(store.pages()).unwrap();
     for (entry, name, _, _) in TABLES {
@@ -75,7 +101,7 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool) {
     }
 }
 
-pub(super) fn exercise(pages: &[u8; image::SIZE]) {
+pub(super) fn exercise(pages: &[u8; image::SIZE], timed: bool) {
     let hooks = [0x44054, 0x44068, 0x4b9ac, 0x49098];
     let saved = hooks.map(|at| [read(at), read(at + 4)]);
     for at in hooks {
@@ -86,7 +112,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     }
     for start in 0..6 {
         for reverse in [false, true] {
-            replay(pages, start, reverse);
+            replay(pages, start, reverse, timed);
         }
     }
     for (at, [a, b]) in hooks.into_iter().zip(saved) {
@@ -96,5 +122,9 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     unsafe {
         core::arch::asm!("dsb", "isb");
     }
-    print(b"seal matched 12 save orders and 72 complete buffers\n\0");
+    if timed {
+        print(b"seal matched 12 release saves and 72 timed uploads\n\0");
+    } else {
+        print(b"seal matched 12 save orders and 72 complete buffers\n\0");
+    }
 }

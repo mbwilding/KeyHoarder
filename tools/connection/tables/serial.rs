@@ -276,11 +276,15 @@ pub(super) fn tables(pages: &mut [u8; image::SIZE]) {
             assert_eq!(get(COMMIT), 1);
         }
     }
-    batch::exercise(pages);
+    batch::exercise(pages, false);
     word(0x482b0, saved[0] as u32);
     word(0x482b4, saved[1] as u32);
     unsafe {
         core::arch::asm!("dsb", "isb");
     }
     print(b"seal matched 40 serial table transfers and 80 readbacks\n\0");
+}
+
+pub(super) fn timed(pages: &[u8; image::SIZE]) {
+    batch::exercise(pages, true);
 }

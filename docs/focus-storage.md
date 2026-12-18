@@ -80,3 +80,18 @@ The offline test erases a disposable buffer and tries every ascending four byte 
 cargo test --offline --locked -p defy-core --lib focus::image
 cargo test --offline --locked -p defy-core --test bazecor
 ```
+
+## Deferred commits and reset
+
+The [stock replay](../crates/defy-core/src/focus/image/eeprom.rs) keeps the working buffer separate from two simulated pages. The [Bazecor test](../crates/defy-core/tests/bazecor.rs) serialises the final configuration, drives a timed erase and write, then boots from the pages. It supplies one explicit commit for the completed backup. Individual Focus setters still need tracing.
+
+A changed buffer sets the dirty flag. A dirty commit marks an update pending and restarts the timer. On startup and after a periodic check expires, the next loop sample starts a fresh period. [Kaleidoscope time expiry](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/Runtime.h#L121-L125) uses unsigned subtraction and a strict greater than comparison. At 1,000 ms nothing happens. At 1,001 ms the next poll can request an erase. Tests cross the 32 bit timer wrap. A pending update writes the current buffer, including edits since the last commit. Success clears the pending flag but leaves the dirty flag set until a fresh boot, so another commit can schedule a redundant rewrite.
+
+| Injected result | Stock control flow in the host replay |
+| --- | --- |
+| Write request rejected after erase | Pages remain erased. RAM stays pending for the next timer period or immediate reset flush. |
+| Write request rejected during reset flush | Reset proceeds without a second attempt. The pending RAM copy disappears. |
+| Erase request rejected | The code still requests a write. Assuming programming can only clear bits, a successful callback can leave stale yet structurally valid settings. |
+| Accepted operation with a failed callback | The [error path](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/EEPROM/EEPROM.cpp#L171-L205) leaves the completion flag clear. The replay reports a blocked wait. |
+
+The [failure tests](../crates/defy-core/src/focus/image/tests.rs) model control flow with injected outcomes. They do not predict flash contents after a callback error, watchdog timing or actual hardware behaviour. For production, stop on erase failure, bound waits, verify written bytes and avoid acknowledging a durable save or initiating a planned reset on failure.

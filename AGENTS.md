@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-The [host settings image](docs/focus-storage.md#host-settings-images) at `3ed033f` and [interruption tests](docs/focus-storage.md#interrupted-rewrites) at `534580d` passed 484 standard tests, 294 tracking tests, the private Bazecor replay, formatting, host and ARM Clippy and both image verifications. ARM hashes are unchanged. The stock layout CRC misses payload loss. Keep legacy import explicit. Next model the 1,000 ms commit timer, reset flushing and failed writes in RAM. Firmware settings remain volatile. Keep work offline and leave the Neuron untouched.
+The [deferred EEPROM replay](docs/focus-storage.md#deferred-commits-and-reset) at `cb8ac47` passed 491 standard tests, 294 tracking tests, the private backup, formatting, host and ARM Clippy and both image checks. ARM hashes are unchanged. Stock can continue after a rejected erase or wait indefinitely after an error callback. Keep those outcomes confined to simulations. Next trace commits per Focus setter and test pauses and resets during Bazecor saves. The current replay commits once per completed backup.
+
+The [host settings image](docs/focus-storage.md#host-settings-images) at `3ed033f` and [interruption tests](docs/focus-storage.md#interrupted-rewrites) at `534580d` passed 484 standard tests, 294 tracking tests, the private Bazecor replay, formatting, host and ARM Clippy and both image verifications. ARM hashes are unchanged. The stock layout CRC misses payload loss. Keep legacy import explicit. Firmware settings remain volatile. Keep work offline and leave the Neuron untouched.
 
 The [Embassy executor replay](docs/spis-comparison.md#embassy-executor-wake-delivery) at `8c1f713` passed all 12 wake cases twice with identical timings. Immediate SPI service delayed USB and left one redundant poll. Keep production scheduling unchanged. All 441 tracked profiles, 29 earlier detailed traces, formatting, 476 standard tests, 294 tracking tests and host and ARM tracking Clippy passed. See [replacement readiness](PLAN.md#replacement-readiness). Stage 3 still blocks flashing.
 

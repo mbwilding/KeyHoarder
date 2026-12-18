@@ -2,6 +2,7 @@ mod channel;
 mod colour;
 mod fragments;
 mod header;
+mod macros;
 mod metadata;
 mod overlap;
 mod partial;
@@ -48,6 +49,13 @@ struct Clock {
 }
 
 fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -> bool)) {
+    live_input(journal, |io, _, clock, turn| test(io, clock, turn));
+}
+
+fn live_input(
+    journal: &mut Journal,
+    test: impl FnOnce(&Io, &crate::Events, &Clock, &mut dyn FnMut() -> bool),
+) {
     let clock = Clock::default();
     clock.recovering.set(journal.recovering());
     let layer = match journal.selected()[0] & 0x7f {
@@ -120,9 +128,9 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
             cx.waker().wake_by_ref();
         }
     });
-    with_replay_turns(Some(&mut replay), Some(layer), |io, _, turn| {
+    with_replay_turns(Some(&mut replay), Some(layer), |io, events, turn| {
         clock.active.set(true);
-        test(io, &clock, &mut || {
+        test(io, events, &clock, &mut || {
             if let Some(triggers) = clock.metadata.take() {
                 clock.due.set(
                     controller

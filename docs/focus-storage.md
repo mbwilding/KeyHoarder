@@ -970,3 +970,9 @@ The release stores an offset after each end marker before testing for two consec
 Both `--replay` and `--replay-template` now warn about missing macro targets in the restored image. The warning reports aggregate counts and leaves the original data and strict readback checks intact. A complete synthetic export triggered the warning for two keymap positions and one combo. The private export passed from factory and over itself without missing targets.
 
 The host checker also scans instruction boundaries for two consecutive ends. The release cache has 63 offsets. Slot zero is the start, each program adds one offset and the final marker adds another. A terminated table therefore fits at most 61 programs. The checker warns when termination requires retained bytes, the scan exceeds capacity or it cannot verify the end. Host tests cover one through 128 programs, sequence operands containing zero, truncated operands and unknown instructions. Larger tables are never run on the stock guest. Rust retains its 128 program limit. The public fixture and private export passed without these warnings.
+
+### Macro replacement during blocked saves
+
+The [journal USB test](../firmware/neuron-wireless/tests/usb/sockets/journal/macros.rs) holds B through a wait, blocks CDC and keyboard writes, then shortens the macro table or replaces that binding with D. Each replay interrupts one of 70 save requests before or after applying its RAM effect. Both SPI sockets poll on every turn. The B release drained exactly once while the CDC reply and storage completion were still blocked.
+
+All 280 cases restored the complete selected image. Triggering the same ID during restart produced the original B before publication, then silence or D according to the published edit. Repair did not change the selected bytes. This tests volatile journal recovery only.

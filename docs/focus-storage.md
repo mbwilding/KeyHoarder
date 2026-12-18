@@ -913,3 +913,19 @@ The guest starts from the sealed custom layout defaults and the synthetic revers
 ### Lighting modes during pending writes
 
 The [host replay](../firmware/neuron-wireless/tests/usb/sockets/journal/fragments.rs) holds each of the 70 requests for a brightness save. With the reply blocked, it sends `led.mode 257` and queues `led.mode 0` in the same packet. It resets USB, suspends and resumes, or removes and restores USB power at 499 ms without restarting the simulated controller. All 210 cases retained mode 1, discarded the unread reset to mode 0 and completed the original callback with one millisecond remaining. No second save was scheduled. Reopening the journal gave mode 0 and brightness 42. This tests a device that remains powered during USB loss.
+
+### Mode changes during queued saves
+
+Run `MODE=1 SPLIT=1 TRACE=1 tools/rearm/journal.sh` and repeat with `N2=1`. For the control use `LATER=1` without `MODE`. The guest keeps the same macro readback and second brightness edit. It replaces the final brightness query with `led.mode 257`, a mode query and `led.mode 0`. It checks all 4,128 reply bytes, the final brightness, the 1,001 ms timer and the same 452 keyboard reports with and without a 48 turn HID stall. A separate byte audit identifies the reply turns for the trace analyser.
+
+The table gives socket two rearming delays in guest instructions for the mode sequence. Split takes the larger of the USB and storage arrival delays on the same turn.
+
+| Turn and event | Default combined | Default split | N2 combined | N2 split |
+| --- | ---: | ---: | ---: | ---: |
+| Peak over all 490 turns | 7,378 | 5,746 | 7,386 | 5,720 |
+| 343, edit brightness | 6,290 | 5,746 | 6,261 | 5,720 |
+| 345, select mode 1 | 4,996 | 4,981 | 4,984 | 4,969 |
+| 346, query mode | 4,619 | 4,454 | 4,605 | 4,443 |
+| 347, select mode 0 | 5,249 | 4,705 | 5,233 | 4,692 |
+
+Both controls had identical peaks to their mode runs. The combined peak occurred on turn 290 and the split peak on turn 343. The mode sequence added 4,505 guest instructions on default and 4,477 on N2 over the first save. The second save was unchanged. Split reduced the first save delay on 171 turns by default and 170 with N2, increasing five and six turns respectively by up to 376 instructions. These comparisons concern simulated storage work only.

@@ -138,6 +138,13 @@ pub(super) fn wired(trace: Vec<(Marker, usize)>, split: bool, later: bool) {
         let case = read(&mut trace);
         assert_eq!(case.turns.len(), 490);
         case.report(mode, "wired journal");
+        if let Ok(turns) = std::env::var("DEFY_SETTINGS_REPLIES") {
+            for index in turns.split_ascii_whitespace() {
+                let turn = index.parse::<usize>().unwrap();
+                let [one, two] = case.turns[turn - 1];
+                println!("{mode}queued reply turn={turn} wait={one} / {two}");
+            }
+        }
         for _ in 0..4 {
             assert_eq!(trace.next().unwrap().0, Armed);
         }

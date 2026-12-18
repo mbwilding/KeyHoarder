@@ -41,6 +41,11 @@ if [[ ${SPLIT:-0} == 1 ]]; then
     trace_mode=--settings-split
     runs=3
 fi
+unset DEFY_SETTINGS_MODE DEFY_SETTINGS_REPLIES
+if [[ ${MODE:-0} == 1 ]]; then
+    export DEFY_SETTINGS_MODE=1
+    LATER=1
+fi
 unset DEFY_SETTINGS_LATER DEFY_SETTINGS_CUTS DEFY_SETTINGS_REPEAT DEFY_SETTINGS_EDIT
 trace_args=("$trace_mode")
 if [[ ${LATER:-0} == 1 || ${CUTS:-0} != 0 ]]; then
@@ -66,9 +71,15 @@ for mode in open blocked; do
     if [[ -n ${DEFY_SETTINGS_LATER:-} ]]; then
         [[ $(grep -c '^later edit accepted' "$out/$mode.log") == "$runs" ]]
         grep '^later edit accepted' "$out/$mode.log"
+        grep '^queued reply' "$out/$mode.log" >"$out/$mode.replies"
     fi
 done
 cmp "$out/open.keys" "$out/blocked.keys"
+if [[ -n ${DEFY_SETTINGS_LATER:-} ]]; then
+    cmp "$out/open.replies" "$out/blocked.replies"
+    DEFY_SETTINGS_REPLIES=$(sed -n 's/^queued reply turn=\([0-9]*\) .*/\1/p' "$out/blocked.replies" | sort -nu)
+    export DEFY_SETTINGS_REPLIES
+fi
 
 unset DEFY_SETTINGS_AUDIT
 if [[ ${CUTS:-0} != 0 ]]; then

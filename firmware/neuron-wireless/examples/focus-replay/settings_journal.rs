@@ -121,6 +121,16 @@ pub(crate) enum Work {
     },
 }
 
+const MODE: bool = option_env!("DEFY_SETTINGS_MODE").is_some();
+const LATER: bool = MODE || option_env!("DEFY_SETTINGS_LATER").is_some();
+const TAIL: &[u8] = if MODE {
+    b"\r\n.\r\n\r\n.\r\n\r\n.\r\n1 \r\n.\r\n\r\n.\r\n"
+} else if LATER {
+    b"\r\n.\r\n\r\n.\r\n61 \r\n.\r\n"
+} else {
+    b"\r\n.\r\n"
+};
+
 #[inline(never)]
 pub(crate) fn wired(
     focus: &mut Focus,
@@ -151,7 +161,6 @@ pub(crate) fn wired(
     events.set_configured(true);
     let bridge = Bridge::new(&events);
     frames::connect(&bridge);
-    const LATER: bool = option_env!("DEFY_SETTINGS_LATER").is_some();
     let traffic = Traffic {
         expected_cdc,
         verify_cdc: if expected_cdc.is_some() {
@@ -245,7 +254,9 @@ pub(crate) fn wired(
         poll();
     }
     assert_eq!(traffic.output_len.get(), 5);
-    traffic.input.set(if LATER {
+    traffic.input.set(if MODE {
+        b"macros.map\nled.brightness 61\nled.mode 257\nled.mode\nled.mode 0\n"
+    } else if LATER {
         b"macros.map\nled.brightness 61\nled.brightness\n"
     } else {
         b"macros.map\n"
@@ -269,7 +280,19 @@ pub(crate) fn wired(
         traffic.blocked.set(stall && (10..58).contains(&turn));
         let blocked = LATER && turn >= 10 && storage.boundary.get() < 71;
         traffic.pause.set(blocked);
+        let before = traffic.output_len.get();
         wired_turn(&storage, arrival, &mut poll, &mut service);
+        if LATER
+            && option_env!("DEFY_SETTINGS_AUDIT").is_some()
+            && before >= 4106
+            && traffic.output_len.get() != before
+        {
+            crate::memory::print(format_args!(
+                "queued reply turn={} bytes={}",
+                turn + 1,
+                traffic.output_len.get()
+            ));
+        }
         if storage.interrupted() {
             return;
         }
@@ -290,7 +313,7 @@ pub(crate) fn wired(
     finish();
     assert_eq!(storage.idle.get(), !LATER);
     assert_eq!(storage.boundary.get(), 142);
-    assert_eq!(traffic.output_len.get(), if LATER { 4119 } else { 4106 });
+    assert_eq!(traffic.output_len.get(), 4101 + TAIL.len());
     assert_eq!(blocked_at.is_some(), LATER);
     assert_eq!(edited_at.is_some(), LATER);
     assert!(traffic.input.get().is_empty());
@@ -399,7 +422,7 @@ fn verify_reply(offset: usize, bytes: &[u8]) {
         let expected = match index {
             0..5 => b"\r\n.\r\n"[index],
             5..4101 => b"0 "[(index - 5) % 2],
-            _ => b"\r\n.\r\n\r\n.\r\n61 \r\n.\r\n"[index - 4101],
+            _ => TAIL[index - 4101],
         };
         assert_eq!(*byte, expected);
     }

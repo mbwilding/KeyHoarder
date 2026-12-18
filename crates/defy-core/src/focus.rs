@@ -1,4 +1,5 @@
 mod settings;
+mod upgrade;
 
 use crate::{keyboard::Keyboard, layout::default_code};
 use core::fmt::{self, Write};
@@ -119,6 +120,7 @@ impl Line {
 }
 
 pub struct Focus {
+    discard: upgrade::Discard,
     line: Line,
     reply: Reply,
     settings: Settings,
@@ -147,6 +149,7 @@ pub struct Focus {
 impl Default for Focus {
     fn default() -> Self {
         Self {
+            discard: Default::default(),
             line: Line {
                 head: [0; 48],
                 len: 0,
@@ -188,6 +191,7 @@ impl Default for Focus {
 
 impl Focus {
     pub fn reset_line(&mut self) {
+        self.discard = upgrade::Discard::Idle;
         self.line.reset();
         self.trigger = None;
         self.reboot = false;
@@ -280,6 +284,20 @@ impl Focus {
     }
 
     pub fn push(&mut self, byte: u8) -> Option<&[u8]> {
+        if !matches!(self.discard, upgrade::Discard::Idle) {
+            return self.discard.push(byte).then_some(b"false \r\n.\r\n");
+        }
+        if byte == b' '
+            && !self.line.numeric
+            && !self.line.invalid
+            && !self.line.cr
+            && &self.line.head[..self.line.len] == upgrade::WRITE
+        {
+            self.discard = upgrade::Discard::Header { offset: 0, size: 0 };
+            self.line.reset();
+            self.reboot = false;
+            return None;
+        }
         if byte != b'\n' {
             self.line.feed(byte);
             return None;
@@ -302,6 +320,7 @@ impl Focus {
             | "autoshift.state"
             | "macros.trigger"
             | "version"
+            | "upgrade.keyscanner.isConnected"
             | "hardware.version"
             | "wireless.battery.left.level"
             | "wireless.battery.left.status"
@@ -351,7 +370,7 @@ impl Focus {
                     }
                 }
             }
-            ("upgrade.isReady", []) => out.write_str("false ").unwrap(),
+            (name, _) if name.starts_with("upgrade.") => return upgrade::command(name, args, out),
             ("version", []) => out.write_str(VERSION).unwrap(),
             ("hardware.version", []) => out.write_str("Defy-wireless ").unwrap(),
             ("hardware.firmware", []) => write!(out, "{VERSION} ").unwrap(),

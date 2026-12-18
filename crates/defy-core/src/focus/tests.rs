@@ -111,7 +111,7 @@ fn help_tracks_stock_commands_and_excludes_unimplemented_operations() {
     let help = core::str::from_utf8(send(&mut f, b"help")).unwrap();
     let mut count = 0;
     for name in STOCK_HELP.split_whitespace() {
-        let omitted = name.starts_with("upgrade.")
+        let omitted = (name.starts_with("upgrade.") && name != "upgrade.keyscanner.isConnected")
             || matches!(
                 name,
                 "settings.crc"
@@ -129,4 +129,78 @@ fn help_tracks_stock_commands_and_excludes_unimplemented_operations() {
         help.split_whitespace()
             .all(|name| name == "." || STOCK_HELP.lines().any(|s| s == name))
     );
+}
+
+#[test]
+fn disabled_updater_cannot_select_a_half_or_request_a_reboot() {
+    let mut f = Focus::default();
+    f.set_bootloader_available(true);
+    f.telemetry.left.connected = true;
+    f.telemetry.right.connected = true;
+    for line in [
+        b"upgrade.start".as_slice(),
+        b"upgrade.keyscanner.isBootloader 0",
+        b"upgrade.keyscanner.isBootloader 1",
+        b"upgrade.keyscanner.isConnected",
+        b"upgrade.keyscanner.isConnected 2",
+        b"upgrade.keyscanner.isConnected 0 1",
+        b"upgrade.keyscanner.begin 1",
+        b"upgrade.keyscanner.isReady",
+        b"upgrade.keyscanner.getInfo",
+        b"upgrade.keyscanner.getWriteSize",
+        b"upgrade.neuron",
+        b"upgrade.end",
+    ] {
+        assert_eq!(send(&mut f, line), END);
+        assert!(!f.take_bootloader_request());
+    }
+    for line in [
+        b"upgrade.keyscanner.isConnected 0".as_slice(),
+        b"upgrade.keyscanner.isConnected 1",
+        b"upgrade.isReady",
+        b"upgrade.keyscanner.validate",
+        b"upgrade.keyscanner.finish",
+        b"upgrade.keyscanner.sendStart",
+    ] {
+        assert_eq!(send(&mut f, line), b"false \r\n.\r\n");
+    }
+}
+
+#[test]
+fn binary_half_data_is_never_a_focus_command() {
+    let mut f = Focus::default();
+    f.set_bootloader_available(true);
+    for size in [1u32, 72, 256, 0, 257, u32::MAX] {
+        let bytes = b"upgrade.keyscanner.sendWrite "
+            .iter()
+            .copied()
+            .chain(0x0a00u32.to_le_bytes())
+            .chain(size.to_le_bytes());
+        let valid = size == 256;
+        for (i, byte) in bytes.enumerate() {
+            let reply = f.push(byte);
+            if !valid && i == upgrade::WRITE.len() + 8 {
+                assert_eq!(reply, Some(b"false \r\n.\r\n".as_slice()));
+            } else {
+                assert!(reply.is_none());
+            }
+        }
+        let body = b"\nbootloader.reboot confirm\nmouse.speed 19\n";
+        for byte in body
+            .iter()
+            .copied()
+            .cycle()
+            .take(if valid { size as usize } else { 100 })
+            .chain([10, 0, 13])
+        {
+            assert!(f.push(byte).is_none());
+            assert!(!f.take_bootloader_request());
+        }
+        if valid {
+            assert_eq!(f.push(10), Some(b"false \r\n.\r\n".as_slice()));
+        } else {
+            f.reset_line();
+        }
+        assert_eq!(send(&mut f, b"mouse.speed"), b"1 \r\n.\r\n");
+    }
 }

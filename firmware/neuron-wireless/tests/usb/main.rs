@@ -417,3 +417,31 @@ fn cdc_pointer_bindings_drag_repeat_and_release() {
         assert_eq!(io.recv(0x83), None);
     });
 }
+
+#[test]
+fn rejected_half_writes_preserve_cdc_framing_across_fragments_and_reset() {
+    session(|io, _, poll| {
+        let mut packet = b"upgrade.keyscanner.sendWrite ".to_vec();
+        packet.extend_from_slice(&0x2000u32.to_le_bytes());
+        packet.extend_from_slice(&256u32.to_le_bytes());
+        let data_start = packet.len();
+        packet.extend_from_slice(b"\nmouse.speed 99\nbootloader.reboot confirm\n");
+        packet.resize(data_start + 256 + 4, 10);
+        for chunk in packet.chunks(13) {
+            io.send(1, chunk);
+            poll();
+        }
+        assert_eq!(io.recv(0x82).unwrap(), b"false \r\n.\r\n");
+        assert_eq!(request(io, poll, "mouse.speed\n"), b"1 ");
+        io.send(1, &packet[..56]);
+        poll();
+        assert_eq!(io.recv(0x82), None);
+        io.event(Event::Reset);
+        address_and_configure(io, poll);
+        assert_eq!(
+            request(io, poll, "upgrade.keyscanner.isConnected 1\n"),
+            b"false "
+        );
+        assert_eq!(request(io, poll, "mouse.speed\n"), b"1 ");
+    });
+}

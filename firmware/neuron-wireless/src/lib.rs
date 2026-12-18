@@ -389,20 +389,20 @@ fn serial(id: [u32; 2]) -> [u8; 16] {
     core::array::from_fn(|i| b"0123456789ABCDEF"[((value >> (60 - i * 4)) & 15) as usize])
 }
 
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 pub trait FocusReplay {
     fn focus(&mut self) -> &mut Focus;
     fn poll_storage(&mut self, _cx: &mut core::task::Context<'_>) {}
 }
 
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 impl FocusReplay for Focus {
     fn focus(&mut self) -> &mut Focus {
         self
     }
 }
 
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 async fn with_storage<F: Future>(replay: &mut dyn FocusReplay, wait: F) -> F::Output {
     let mut wait = pin!(wait);
     poll_fn(|cx| {
@@ -413,7 +413,7 @@ async fn with_storage<F: Future>(replay: &mut dyn FocusReplay, wait: F) -> F::Ou
 }
 
 pub struct Usb<'a> {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     replay_focus: Option<&'a mut dyn FocusReplay>,
     device_id: [u32; 2],
     pub chip_info: Option<[u32; 5]>,
@@ -431,7 +431,7 @@ pub struct Usb<'a> {
 impl<'a> Usb<'a> {
     pub fn new(id: [u32; 2], events: &'a Events, power: &'a dyn SessionPower) -> Self {
         Self {
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             replay_focus: None,
             device_id: id,
             chip_info: None,
@@ -458,7 +458,7 @@ impl<'a> Usb<'a> {
         }
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub fn set_replay_focus(&mut self, replay: &'a mut dyn FocusReplay) {
         cdc::apply_settings(replay.focus(), self.bus.events, true);
         self.replay_focus = Some(replay);
@@ -467,11 +467,11 @@ impl<'a> Usb<'a> {
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
         let Session { events, power } = self.bus;
         let mut session = Focus::default();
-        #[cfg(not(target_os = "none"))]
+        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
         let replay = self.replay_focus.take().unwrap_or(&mut session);
-        #[cfg(not(target_os = "none"))]
+        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
         let focus = replay.focus();
-        #[cfg(target_os = "none")]
+        #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
         let focus = &mut session;
         focus.set_device_id(self.device_id);
         focus.chip_info = self.chip_info;
@@ -512,9 +512,9 @@ impl<'a> Usb<'a> {
         let transport = async {
             loop {
                 if !events.online() {
-                    #[cfg(not(target_os = "none"))]
+                    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                     with_storage(replay, events.changed.wait()).await;
-                    #[cfg(target_os = "none")]
+                    #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
                     events.changed.wait().await;
                     continue;
                 }
@@ -561,9 +561,9 @@ impl<'a> Usb<'a> {
                         yield_now().await;
                     }
                 };
-                #[cfg(not(target_os = "none"))]
+                #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                 let receive = cdc.run(replay, events, &mut self.reboot);
-                #[cfg(target_os = "none")]
+                #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
                 let receive = cdc.run(focus, events, &mut self.reboot);
                 select(events.changed.wait(), join(receive, send)).await;
             }

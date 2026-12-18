@@ -1,3 +1,5 @@
+#[path = "settings_usb.rs"]
+mod live;
 use super::*;
 use defy_core::focus::{
     Focus,
@@ -22,7 +24,11 @@ pub(super) fn run() {
     let mut pages = [0xff; image::SIZE];
     setup(&mut pages);
     let mut session = Writer::open(&pages);
-    replay(session.as_mut().unwrap(), &mut pages);
+    if option_env!("DEFY_SETTINGS_USB").is_some() {
+        live::run(session.as_mut().unwrap(), &mut pages);
+    } else {
+        replay(session.as_mut().unwrap(), &mut pages);
+    }
 }
 
 #[inline(never)]

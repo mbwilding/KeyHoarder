@@ -194,12 +194,12 @@ fn settings_stack(mut input: impl BufRead, floor: u32) -> io::Result<()> {
     Ok(())
 }
 
-fn settings(trace: Vec<(Marker, usize)>) {
+fn settings(trace: Vec<(Marker, usize)>, cases: &[&str]) {
     let mut trace = trace
         .into_iter()
         .skip_while(|&(marker, _)| marker == Armed)
         .peekable();
-    for name in ["idle", "unchanged", "brightness", "remap", "dense"] {
+    for name in cases {
         assert_eq!(trace.next().unwrap().0, Begin);
         let mut peaks = [(0, 0); 2];
         let mut polls = 0;
@@ -232,7 +232,17 @@ fn main() -> io::Result<()> {
     let profile = match args.as_slice() {
         [] => None,
         [flag] if flag == "--settings" => {
-            settings(markers(io::stdin().lock(), None, false, None)?);
+            settings(
+                markers(io::stdin().lock(), None, false, None)?,
+                &["idle", "unchanged", "brightness", "remap", "dense"],
+            );
+            return Ok(());
+        }
+        [flag] if flag == "--settings-usb" => {
+            settings(
+                markers(io::stdin().lock(), None, false, None)?,
+                &["idle", "macro read", "colour read", "colour upload"],
+            );
             return Ok(());
         }
         [flag, floor] if flag == "--settings-stack" => {
@@ -275,7 +285,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--settings | --settings-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--settings | --settings-usb | --settings-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

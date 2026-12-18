@@ -170,12 +170,13 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
 
     pub async fn run(
         &mut self,
-        #[cfg(not(target_os = "none"))] replay: &mut dyn crate::FocusReplay,
-        #[cfg(target_os = "none")] focus: &mut Focus,
+        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+        replay: &mut dyn crate::FocusReplay,
+        #[cfg(all(target_os = "none", not(feature = "settings-replay")))] focus: &mut Focus,
         events: &Events,
         reboot: &mut Reboot,
     ) -> Result<(), EndpointError> {
-        #[cfg(not(target_os = "none"))]
+        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
         let focus = replay.focus();
         focus.reset_line();
         while focus.remap_step() {
@@ -188,16 +189,16 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         focus.set_bootloader_available(!matches!(reboot, Reboot::Disabled));
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             let n = crate::with_storage(replay, self.rx.read(&mut buf)).await?;
-            #[cfg(target_os = "none")]
+            #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
             let n = self.rx.read(&mut buf).await?;
             for (part, chunk) in buf[..n].chunks(INPUT_BUDGET).enumerate() {
                 if part != 0 {
                     yield_now().await;
                 }
                 for (i, &byte) in chunk.iter().enumerate() {
-                    #[cfg(not(target_os = "none"))]
+                    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                     let focus = replay.focus();
                     let bulk = byte == b'\n' && focus.has_bulk_arguments();
                     if byte == b'\n' {
@@ -212,15 +213,15 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         if bulk || reply.has_table_values() {
                             yield_now().await;
                         }
-                        #[cfg(not(target_os = "none"))]
+                        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                         let result = if let Some(ack) = reply.acknowledgement() {
                             crate::with_storage(replay, self.tx.write(ack)).await
                         } else {
                             self.reply(reply).await
                         };
-                        #[cfg(not(target_os = "none"))]
+                        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                         let focus = replay.focus();
-                        #[cfg(target_os = "none")]
+                        #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
                         let result = self.reply(reply).await;
                         if let Some(value) = focus.take_keyscan_interval() {
                             events.keyscan.set(Some(value));

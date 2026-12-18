@@ -1,5 +1,26 @@
 # SPI rearming on stock and Embassy
 
+## Compact release groups and full width reports
+
+At `5ef6067`, the [tracker](../firmware/neuron-wireless/src/tracked.rs) reduced temporary report storage from **6,960 to 696 bytes**. The painted traffic stack fell from 12,084 to 5,844 bytes in the QEMU replay. Events grew by 32 bytes to 22,588. The release images still use the normal queue without timed expiry.
+
+The tracker stores a tag followed by the index and new value of each changed keyboard byte. It combines changes to the same byte within one release group. At most 232 accepted bits can release once each, so even separate releases need at most 232 three byte records. A single group covering all 29 payload bytes needs 59 bytes. A successful commit seeds the [reader](../firmware/neuron-wireless/src/reports.rs) with the last keyboard state accepted by USB. The reader applies one complete group per report. Another expiry starts from the last successful write even if the reader already decoded a pending report.
+
+### SPI wait with 32 accepted keys
+
+Each row covers simultaneous reads and the six staggered finalisation cases with 511 logged releases. Both sockets also request foreground reads together on each USB turn while the keyboard reports drain. All measured turns advance a `colormap.map` read by 64 bytes. Each read finished with 3,565 bytes over 56 packets. Report order and all 30 wire bytes were checked. The wide mapping places usages 220 and 221 on the last two keys released. In the control this forces 30 byte FIFO records up to the final all up snapshot. The compact mapping uses 16 byte records.
+
+| Cases | Mapping | Reports | Control peak | Staging peak | Commit peak | Drain peak | Overall peak |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 112 to 118 | Compact | 32 | 64,840 | 6,372 | 12,066 | 7,196 | 13,329 |
+| 119 to 125 | Compact | 2 | 18,998 | 7,154 | 11,981 | 7,412 | 13,329 |
+| 140 to 146 | Wide | 32 | 67,301 | 6,372 | 12,073 | 7,203 | 13,328 |
+| 147 to 153 | Wide | 2 | 19,588 | 7,154 | 11,988 | 7,436 | 13,328 |
+
+Counts are guest instructions through each socket's release store. Controls use the original single final poll after two scans in cases 77 to 90 and 126 to 139. The staged path yields after at most eight complete groups, then commits in a separate poll. With either mapping, scanning the log still produced the largest delay. The two report cases release 16 keys per half. Host tests separately cover 232 releases in one group or individually, FIFO wraparound, repeated expiry, cancellation, saturation and USB progress. Those extreme group sizes have no measured hardware timing.
+
+Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` in the cached shell. Read `expiry` for scans, `rebuild` for staging, `chord` for each socket's finalisation wait and `unblock` for drain peaks. Staggering only applies during finalisation. These measurements exclude Nordic peripheral timing and physical USB acknowledgement latency.
+
 ## Bounded report reconstruction
 
 At `2acfcd9`, staging eight reports per poll reduced the worst SPI wait for 32 individual releases from **64,858 to 13,329 guest instructions**. The slowest poll was now a scan of 256 log entries. Recovery took seven polls instead of three. Keep this prototype behind `hid-tracking`. Its temporary buffer raised painted traffic stack use from 5,084 bytes in the previous guest to 12,084 bytes.

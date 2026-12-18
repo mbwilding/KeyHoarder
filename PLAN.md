@@ -96,7 +96,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Compare [live remapping](docs/bazecor-focus.md#live-remapping) during held actions, pending Qukeys and Superkey gestures. Test both Bazecor save orders and cached layer selection.
 * [x] Compare [explicit numeric Qukeys](docs/bazecor-focus.md#numeric-qukey-collisions) that share a code with a converted Superkey, including aliases, modifier flags and readback after a Superkey map change.
 * [x] Compare [overlapping flagged Qukey taps](docs/bazecor-focus.md#overlapping-flagged-taps) and ordinary presses against the stock HID modifier mask in both release orders. Check duplicate usages and queued release restoration.
-* [ ] Compare injected Superkey and macro taps during held flagged Qukeys against the stock HID mask and release handling.
+* [x] Compare [injected Superkey and macro taps](docs/bazecor-focus.md#injected-taps) during held flagged Qukeys against the stock HID mask and release handling.
+* [ ] Compare macro down and up instructions, explicit reports and overlapping physical usages during held flagged Qukeys.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.

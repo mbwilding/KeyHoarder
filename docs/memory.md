@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `9fa9804` injected tap handling adds 1,168 load bytes to the default build and 1,240 to the optional build relative to `5be4ffb`. Static RAM increases by 32 bytes in both. The default application now occupies one extra page. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x42128` | `0x2E000..0x42B70` |
+| Load bytes | 82,216 | 84,848 |
+| Page ceiling | `0x43000`, 21 pages | `0x43000`, 21 pages |
+| Static RAM end | `0x20012320` | `0x20012340` |
+| Bytes above static RAM | 56,544 | 56,512 |
+| Application SHA256 | `a2d0cb88984aba07c0ae3febc10aa362dc83cc695812086fa3cb7b21aa234f14` | `018bcaae48fa85f10448c823700fef473cd52738871e8d933da6a807fd31d6ac` |
+
+The default combined simulation spans 28 pages from `0x27000` with SHA256 `655c78a873a5c951e2dc078270c6b16a461736bef79e629bb2554ed13bc5bede`. Four offline dry runs passed. Installed erase behaviour and stack usage remain unverified.
+
+### Modifier masking
+
 At `5be4ffb` the HID mask and rollover changes add 800 load bytes to each build relative to `eb10a5c`. Static RAM and page counts are unchanged. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

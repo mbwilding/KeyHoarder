@@ -418,3 +418,9 @@ These replays measure general overhead. The separate [table burst test](../firmw
 At `5be4ffb` the two general runs matched across 93 cases and both mixed runs matched across 30. Relative to `eb10a5c`, 52 staggered waits increased, 20 were unchanged and four improved. Case 14 had the largest increase at 175 guest instructions. Case 10 rose from 4,353 to 4,513 and case 48 from 5,358 to 5,518. Checking for matrix changes only with an active dual role and collecting flags inside the usage handler reduced the initial case 48 result from 5,608 to 5,518. The mixed confirmation peaks reached 4,235 and 4,641 on sockets one and two.
 
 All 178 Focus cases retained poll counts, first IN turns and packet counts. The binding replay also checks the extra release and press of usage 102 on turns 11 and 12 when both halves press the same usage. The [flagged tap sessions](bazecor-focus.md#overlapping-flagged-taps) check HID content separately. These timings measure general overhead in QEMU. Hardware slack remains unknown.
+
+### Injected tap replay
+
+At `9fa9804` both general runs matched across 93 cases and both mixed runs matched across 30. Relative to `5be4ffb`, eight staggered waits improved, two stayed unchanged and 66 increased. The largest increase was 40 guest instructions in case 15. Case 10 fell from 4,513 to 4,507 and case 48 fell from 5,518 to 5,515. Mixed confirmation peaks rose from 4,235 and 4,641 to 4,261 and 4,670 on sockets one and two.
+
+All 178 Focus cases retained poll counts, first IN turns and packet counts. These workloads measure general overhead. The [injected tap tests](bazecor-focus.md#injected-taps) verify report order separately. They do not measure hardware timing or spacing between reports.

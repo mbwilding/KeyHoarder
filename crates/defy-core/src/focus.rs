@@ -80,6 +80,11 @@ pub struct Response<'a> {
 }
 
 impl Response<'_> {
+    #[cfg(not(target_os = "none"))]
+    pub fn acknowledgement(&self) -> Option<&'static [u8]> {
+        (self.out.len == 0 && matches!(self.values, Values::Bytes([]))).then_some(END)
+    }
+
     pub fn has_table_values(&self) -> bool {
         !matches!(self.values, Values::Bytes([]) | Values::Done)
     }

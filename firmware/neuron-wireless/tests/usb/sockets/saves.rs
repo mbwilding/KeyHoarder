@@ -152,7 +152,7 @@ fn edit_during_preparation_restarts_quiet_time_and_excludes_partial_uploads() {
 }
 
 #[test]
-fn submitted_save_finishes_during_blocked_ack_and_collects_new_edit_after_reset() {
+fn blocked_ack_allows_two_saves_before_reset_and_discards_the_trailing_command() {
     let clock = Clock::default();
     let mut boot = live(&clock, |io, turn| {
         request(io, &mut || settle(turn), "led.brightness 62\n");
@@ -166,9 +166,14 @@ fn submitted_save_finishes_during_blocked_ack_and_collects_new_edit_after_reset(
         settle(turn);
         assert_eq!(io.recv(0x82), None);
         assert_eq!(clock.programs.get(), 33);
-        clock.now.set(5000);
+        clock.now.set(2001);
         assert!(!turn());
         assert_eq!(clock.erases.get(), 1);
+        clock.now.set(2002);
+        settle(turn);
+        assert_eq!(clock.erases.get(), 2);
+        assert_eq!(clock.programs.get(), 66);
+        assert_eq!(io.recv(0x82), None);
         io.event(Event::Reset);
         io.limit_in(0x82, 16);
         address_and_configure(io, &mut || settle(turn));
@@ -211,7 +216,7 @@ fn completed_edit_saves_without_a_host_after_reset_suspend_or_vbus_loss() {
                     io.event(disruption);
                 }
                 settle(turn);
-                let deadline = if blocked { 1350 } else { 1050 };
+                let deadline = 1050;
                 clock.now.set(deadline);
                 assert!(!turn());
                 assert_eq!(clock.erases.get(), 0);
@@ -243,4 +248,36 @@ fn completed_edit_saves_without_a_host_after_reset_suspend_or_vbus_loss() {
             });
         }
     }
+}
+
+#[test]
+fn a_blocked_table_reply_borrows_the_parser_but_not_the_submitted_transfer() {
+    let clock = Clock::default();
+    let mut boot = live(&clock, |io, turn| {
+        request(io, &mut || settle(turn), "led.brightness 62\n");
+        clock.now.set(1001);
+        assert!((0..160).any(|_| {
+            assert!(turn());
+            clock.erases.get() == 1
+        }));
+        io.limit_in(0x82, 0);
+        io.send(1, b"keymap.custom\nled.brightness 17\n");
+        settle(turn);
+        assert_eq!(io.recv(0x82), None);
+        assert_eq!(clock.programs.get(), 33);
+        clock.now.set(5000);
+        assert!(!turn());
+        io.event(Event::Reset);
+        io.limit_in(0x82, 16);
+        address_and_configure(io, &mut || settle(turn));
+        assert_eq!(io.recv(0x82), None);
+        assert_eq!(
+            request(io, &mut || settle(turn), "led.brightness\n"),
+            b"62 "
+        );
+        assert_eq!(clock.erases.get(), 1);
+    });
+    session_with(Some(&mut boot), |io, _, poll| {
+        assert_eq!(request(io, poll, "led.brightness\n"), b"62 ");
+    });
 }

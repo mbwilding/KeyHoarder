@@ -190,8 +190,6 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         loop {
             #[cfg(not(target_os = "none"))]
             let n = crate::with_storage(replay, self.rx.read(&mut buf)).await?;
-            #[cfg(not(target_os = "none"))]
-            let focus = replay.focus();
             #[cfg(target_os = "none")]
             let n = self.rx.read(&mut buf).await?;
             for (part, chunk) in buf[..n].chunks(INPUT_BUDGET).enumerate() {
@@ -199,6 +197,8 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                     yield_now().await;
                 }
                 for (i, &byte) in chunk.iter().enumerate() {
+                    #[cfg(not(target_os = "none"))]
+                    let focus = replay.focus();
                     let bulk = byte == b'\n' && focus.has_bulk_arguments();
                     if byte == b'\n' {
                         if i != 0 && bulk {
@@ -212,6 +212,15 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         if bulk || reply.has_table_values() {
                             yield_now().await;
                         }
+                        #[cfg(not(target_os = "none"))]
+                        let result = if let Some(ack) = reply.acknowledgement() {
+                            crate::with_storage(replay, self.tx.write(ack)).await
+                        } else {
+                            self.reply(reply).await
+                        };
+                        #[cfg(not(target_os = "none"))]
+                        let focus = replay.focus();
+                        #[cfg(target_os = "none")]
                         let result = self.reply(reply).await;
                         if let Some(value) = focus.take_keyscan_interval() {
                             events.keyscan.set(Some(value));

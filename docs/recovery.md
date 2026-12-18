@@ -4,6 +4,8 @@
 
 The [historical N2 binary](n2-bootloader.md) can program erased MBR words on startup and rewrite the final page when entering update mode. Its unsized erase reaches `0x77000`. The Rust client now models its five byte replies in offline tests. No installed build match exists.
 
+For an offline [backup rehearsal](focus-storage.md#interrupted-export-repair), run `CARGO_NET_OFFLINE=true cargo check-recovery --replay <export.json> --repeat-cuts`. This tests interrupted saves and repairs in RAM without opening USB.
+
 ## Passive USB checks
 
 Keep the Neuron in application mode. Set `export_json` and `private_copy` to the paths of the original Bazecor export and a separate owner only copy. Run on Linux from the repository root.

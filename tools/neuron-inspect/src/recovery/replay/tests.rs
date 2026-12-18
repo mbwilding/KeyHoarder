@@ -22,7 +22,7 @@ fn replace(json: &mut Value, name: &str, data: &str) {
 }
 
 fn replay(value: &Value) -> Result<()> {
-    run(&serde_json::to_vec(value)?, None)
+    run(&serde_json::to_vec(value)?, None, false)
 }
 
 #[test]
@@ -53,9 +53,9 @@ fn restore_preserves_omitted_fields_and_device_bytes() {
     });
     let previous = serde_json::to_vec(&previous).unwrap();
     let next = serde_json::to_vec(&next).unwrap();
-    run(&next, Some(&previous)).unwrap();
-    assert!(run(&next, Some(b"{}")).is_err());
-    assert!(run(b"{}", Some(&previous)).is_err());
+    run(&next, Some(&previous), true).unwrap();
+    assert!(run(&next, Some(b"{}"), false).is_err());
+    assert!(run(b"{}", Some(&previous), false).is_err());
 
     let mut initial = *Journal::factory().selected();
     let opaque = [
@@ -73,7 +73,7 @@ fn restore_preserves_omitted_fields_and_device_bytes() {
     }
     let mut journal = Journal::new(initial).unwrap();
     for profile in [&previous, &next] {
-        apply(&mut journal, profile).unwrap();
+        apply(&mut journal, profile, false).unwrap();
         for range in opaque.clone() {
             assert_eq!(journal.selected()[range.clone()], initial[range]);
         }
@@ -97,7 +97,7 @@ fn retries_cover_publication_and_retirement_only_for_changed_images() {
     let bytes = serde_json::to_vec(&data).unwrap();
     let initial = journal.clone();
     let mirrored_then_restored = 2;
-    apply(&mut journal, &bytes).unwrap();
+    apply(&mut journal, &bytes, false).unwrap();
     assert_eq!(
         interrupted_restores(initial.clone(), &entries, journal.selected()).unwrap(),
         entries.len() + mirrored_then_restored + 1
@@ -107,14 +107,14 @@ fn retries_cover_publication_and_retirement_only_for_changed_images() {
         entries.len() + mirrored_then_restored
     );
     assert_eq!(
-        interrupted_transaction(initial.clone(), &entries, journal.selected()).unwrap(),
-        142
+        interrupted_transaction(initial.clone(), &entries, journal.selected(), true).unwrap(),
+        (142, 4903)
     );
     assert_eq!(
-        interrupted_transaction(journal.clone(), &entries, journal.selected()).unwrap(),
-        0
+        interrupted_transaction(journal.clone(), &entries, journal.selected(), true).unwrap(),
+        (0, 0)
     );
-    assert!(interrupted_transaction(journal.clone(), &entries, initial.selected()).is_err());
+    assert!(interrupted_transaction(journal.clone(), &entries, initial.selected(), true).is_err());
     assert!(retry(&journal, &entries, initial.selected()).is_err());
 }
 
@@ -128,14 +128,14 @@ fn previous_profile_can_block_an_otherwise_valid_restore() {
     let previous = serde_json::to_vec(&previous).unwrap();
     let next = serde_json::to_vec(&next).unwrap();
     assert_eq!(
-        run(&next, Some(&previous)).unwrap_err().to_string(),
+        run(&next, Some(&previous), false).unwrap_err().to_string(),
         "live readback mismatch for superkeys.waitfor"
     );
 }
 
 #[test]
 fn rejects_invalid_input_without_echoing_it() {
-    assert!(run(b"{", None).is_err());
+    assert!(run(b"{", None, false).is_err());
     let mut json = export();
     for data in ["1\nbootloader.reboot confirm", "65536", "1  2", "private"] {
         replace(&mut json, "led.fade", data);
@@ -187,7 +187,7 @@ fn bazecor_legacy_tables_survive_startup_in_defy_format() {
     );
     replace(&mut json, "combos.map", &combos);
     let mut journal = Journal::factory();
-    apply(&mut journal, &serde_json::to_vec(&json).unwrap()).unwrap();
+    apply(&mut journal, &serde_json::to_vec(&json).unwrap(), false).unwrap();
     let mut focus = image::restore(journal.selected()).unwrap();
     assert_eq!(
         command(&mut focus, "palette").unwrap().trim(),
@@ -229,7 +229,7 @@ fn malformed_legacy_tables_never_reach_the_journal() {
         replace(&mut json, name, &data);
         let mut journal = Journal::factory();
         let original = *journal.selected();
-        assert!(apply(&mut journal, &serde_json::to_vec(&json).unwrap()).is_err());
+        assert!(apply(&mut journal, &serde_json::to_vec(&json).unwrap(), false).is_err());
         assert!(journal.selected() == &original);
     }
 }
@@ -266,7 +266,7 @@ fn timing_replay_checks_combined_words_and_identifies_stock_truncation() {
             risks
         );
         let mut journal = Journal::factory();
-        apply(&mut journal, &serde_json::to_vec(&profile).unwrap()).unwrap();
+        apply(&mut journal, &serde_json::to_vec(&profile).unwrap(), false).unwrap();
         if let Some(first) = previous {
             assert!(journal.selected() == &first);
         }

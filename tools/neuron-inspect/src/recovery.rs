@@ -17,7 +17,7 @@ use std::{
 };
 
 const USAGE: &str = "cargo check-recovery --identify
-cargo check-recovery --replay <export.json> [--over <previous.json>]
+cargo check-recovery --replay <export.json> [--over <previous.json>] [--repeat-cuts]
 cargo check-recovery --history <export.json> < journal.jsonl
 cargo check-recovery <release.hex> <radio.hex> <export.json> <private-copy.json> [--watch <seconds>]";
 const DEVICE: &[u8] = include_bytes!("../../../fixtures/defy-usb/descriptors.bin");
@@ -254,12 +254,16 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if args.first().is_some_and(|arg| arg == "--replay") {
-        let previous = match args.as_slice() {
+        let (args, repeat) = match args.as_slice() {
+            [args @ .., flag] if flag == "--repeat-cuts" => (args, true),
+            args => (args, false),
+        };
+        let previous = match args {
             [_, _] => None,
             [_, _, flag, path] if flag == "--over" => Some(fs::read(path)?),
             _ => return Err(USAGE.into()),
         };
-        return replay::run(&fs::read(&args[1])?, previous.as_deref());
+        return replay::run(&fs::read(&args[1])?, previous.as_deref(), repeat);
     }
     let root = Path::new("/sys/bus/usb/devices");
     if args.len() == 1 && args[0] == "--identify" {

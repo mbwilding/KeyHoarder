@@ -599,3 +599,9 @@ The host requests brightness during startup. CDC remains blocked for 16 turns. D
 Use `CUTS=repeat SPLIT=1 tools/rearm/journal.sh` and repeat with `N2=1`. The [recovery guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/recovery.rs) interrupts each of the two original saves after publication, after one primary page erase, midway through programming, after writing the header or before retirement. In the first three cases it interrupts each of 71 recovery boundaries. In the other two, primary already matches staging and only the two retirement boundaries remain.
 
 Each build passed 2,604 double interruptions across the three arrival schedules and both final key release orders. Each restart recreates the volatile state and checks the selected 8,192 bytes. Only the retirement effect may switch selection back to primary during repair. A final uninterrupted repair must restore the full primary, send the expected brightness and release both keys. Both single interruption suites still passed 1,704 cases each.
+
+## Interrupted export repair
+
+Append `--repeat-cuts` to either offline export replay command, after any `--over <previous.json>`. For every interrupted save with a published staging copy, the checker interrupts recovery again at each request submission and mutation. It checks all 8,192 selected bytes before and after another cold repair. Recovery may retire the marker but must never publish a new one.
+
+The private export passed 142 save boundaries, 4,903 second interruptions and 60 setter retries from factory defaults. Of the 71 first interruptions with staging selected, 69 required 71 repair boundaries each and two needed only the two retirement boundaries. Restoring the same 35 settings again needed zero writes and passed 35 setter retries. These are RAM checks only.

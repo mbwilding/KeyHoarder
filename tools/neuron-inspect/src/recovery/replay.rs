@@ -208,16 +208,60 @@ fn interrupted_transaction(
     mut journal: Journal,
     entries: &[Entry<'_>],
     expected: &[u8; image::SIZE],
-) -> Result<usize> {
+    repeat: bool,
+) -> Result<(usize, usize)> {
     let old = *journal.selected();
     let mut session = Session::open(&mut journal).map_err(|_| "cannot start transaction")?;
-    let (focus, mut controller) = session.split();
     for entry in entries {
-        write(focus, entry)?;
+        write(session.focus(), entry)?;
     }
-    command(focus, "led.mode 0")?;
-    controller.request_reset();
+    command(session.focus(), "led.mode 0")?;
     let mut published = false;
+    let mut repairs = 0;
+    let cuts = drive_transaction(&mut session, |current, operation, applied| {
+        published |= operation == Operation::Publish && applied;
+        let selected = if published { expected } else { &old };
+        if repeat && current.recovering() {
+            repairs += interrupted_repair(current, selected)?;
+        } else {
+            cold_boundary(current, selected)?;
+        }
+        if operation == Operation::Publish && !applied {
+            retry(current, entries, expected)?;
+        }
+        Ok(())
+    })?;
+    if journal.selected() != expected || published != (old != *expected) {
+        return Err("transaction did not commit the expected image".into());
+    }
+    Ok((cuts, repairs))
+}
+
+fn interrupted_repair(journal: &Journal, expected: &[u8; image::SIZE]) -> Result<usize> {
+    if journal.selected() != expected {
+        return Err("repair selected unexpected settings".into());
+    }
+    let mut copy = journal.clone();
+    let mut cold = Session::open(&mut copy).map_err(|_| "cannot start repair")?;
+    let cuts = drive_transaction(&mut cold, |current, operation, applied| {
+        let retired = operation == Operation::Retire && applied;
+        if operation == Operation::Publish || current.recovering() == retired {
+            return Err("unexpected marker during repair".into());
+        }
+        cold_boundary(current, expected)
+    })?;
+    if copy.selected() != expected || cuts == 0 {
+        return Err("repair did not restore the published image".into());
+    }
+    Ok(cuts)
+}
+
+fn drive_transaction(
+    session: &mut Session<'_>,
+    mut visit: impl FnMut(&Journal, Operation, bool) -> Result<()>,
+) -> Result<usize> {
+    let (focus, mut controller) = session.split();
+    controller.request_reset();
     let mut cases = 0;
     let mut now = 0;
     for _ in 0..1024 {
@@ -225,9 +269,6 @@ fn interrupted_transaction(
             Progress::More => continue,
             Progress::Submitted(ticket) => ticket,
             Progress::ResetReady if !controller.journal().recovering() => {
-                if controller.journal().selected() != expected || published != (old != *expected) {
-                    return Err("transaction did not commit the expected image".into());
-                }
                 return Ok(cases);
             }
             _ => return Err("transaction failed".into()),
@@ -238,11 +279,7 @@ fn interrupted_transaction(
             .operation();
         let mut first = 0;
         loop {
-            let current = controller.journal();
-            cold_boundary(current, if published { expected } else { &old })?;
-            if first == 0 && operation == Operation::Publish {
-                retry(current, entries, expected)?;
-            }
+            visit(controller.journal(), operation, first != 0)?;
             cases += 1;
             let mut request = controller
                 .pending(ticket)
@@ -255,7 +292,6 @@ fn interrupted_transaction(
             if !request.apply(first..end) {
                 return Err("invalid journal operation".into());
             }
-            published |= operation == Operation::Publish;
             first = end;
             now += 1;
         }
@@ -305,7 +341,7 @@ fn interrupted_restores(
     Ok(cases)
 }
 
-fn apply(journal: &mut Journal, data: &[u8]) -> Result<()> {
+fn apply(journal: &mut Journal, data: &[u8], repeat: bool) -> Result<()> {
     let mut json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
     adapt_tables(&mut json)?;
     let mut entries = entries(&json)?;
@@ -344,7 +380,11 @@ fn apply(journal: &mut Journal, data: &[u8]) -> Result<()> {
     if first.buffer != *pages || second.buffer != first.buffer {
         return Err("stock startup changed the saved image".into());
     }
-    let cuts = interrupted_transaction(initial.clone(), &entries[..supplied], pages)?;
+    let (cuts, repairs) =
+        interrupted_transaction(initial.clone(), &entries[..supplied], pages, repeat)?;
+    if repeat {
+        println!("{repairs} repair boundaries checked after a second interruption.");
+    }
     println!("{cuts} transaction boundaries checked across the complete restore.");
     let cases = interrupted_restores(initial, &entries[..supplied], pages)?;
     println!("{cases} interrupted restores converged on the same saved image after a full retry.");
@@ -368,14 +408,14 @@ fn apply(journal: &mut Journal, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn run(data: &[u8], previous: Option<&[u8]>) -> Result<()> {
+pub(super) fn run(data: &[u8], previous: Option<&[u8]>, repeat: bool) -> Result<()> {
     let mut journal = Journal::factory();
     if let Some(previous) = previous {
         println!("Checking previous profile.");
-        apply(&mut journal, previous)?;
+        apply(&mut journal, previous, repeat)?;
         println!("Checking restore over previous profile.");
     }
-    apply(&mut journal, data)?;
+    apply(&mut journal, data, repeat)?;
     println!("Pairing excluded. No device access, identity check or hardware restoration.");
     Ok(())
 }

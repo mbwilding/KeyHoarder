@@ -37,6 +37,41 @@ fn configure(pages: &mut [u8; image::SIZE], seed: usize) {
     rebuild(MANAGER);
 }
 
+fn arg(rust: &mut Focus, i: usize, value: u16) {
+    put(INPUT + 2 * i, (value >> 8) as u8);
+    put(INPUT + 2 * i + 1, value as u8);
+    feed(rust, b" ");
+    let mut divisor = 10000;
+    while divisor > 1 && value < divisor {
+        divisor /= 10;
+    }
+    while divisor > 0 {
+        feed(rust, &[b'0' + (value / divisor % 10) as u8]);
+        divisor /= 10;
+    }
+}
+
+fn expect(rust: &mut Focus, len: usize) {
+    let reply = rust
+        .push(b'\n')
+        .unwrap()
+        .strip_suffix(b"\r\n.\r\n")
+        .unwrap();
+    let mut values = reply.split(|&b| b == b' ');
+    for i in 0..len {
+        let value = core::str::from_utf8(values.next().unwrap())
+            .unwrap()
+            .parse::<u16>()
+            .unwrap();
+        put(EXPECTED + 2 * i, (value >> 8) as u8);
+        put(EXPECTED + 2 * i + 1, value as u8);
+    }
+    assert_eq!(values.next(), Some(&b""[..]));
+    assert!(values.next().is_none());
+
+    word(OUTPUT, 0);
+}
+
 fn compare_map(seed: usize) {
     let mut pages = [0xff; image::SIZE];
     image::save(&mut Focus::default(), &mut pages).unwrap();
@@ -50,17 +85,7 @@ fn compare_map(seed: usize) {
             384..640 => 0xc811 + (i - 384) as u16,
             _ => [0, 65535, 0xc095, 0xc015, 0xd012, 0xd013, 0x104, 4][i % 8],
         };
-        put(INPUT + 2 * i, (value >> 8) as u8);
-        put(INPUT + 2 * i + 1, value as u8);
-        feed(&mut rust, b" ");
-        let mut divisor = 10000;
-        while divisor > 1 && value < divisor {
-            divisor /= 10;
-        }
-        while divisor > 0 {
-            feed(&mut rust, &[b'0' + (value / divisor % 10) as u8]);
-            divisor /= 10;
-        }
+        arg(&mut rust, i, value);
     }
     assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
     image::save(&mut rust, &mut pages).unwrap();
@@ -78,29 +103,67 @@ fn compare_map(seed: usize) {
         }
     }
     feed(&mut rust, b"keymap.custom");
-    let reply = rust
-        .push(b'\n')
-        .unwrap()
-        .strip_suffix(b"\r\n.\r\n")
-        .unwrap();
-    let mut values = reply.split(|&b| b == b' ');
-    for i in 0..KEYS {
-        let value = core::str::from_utf8(values.next().unwrap())
-            .unwrap()
-            .parse::<u16>()
-            .unwrap();
-        put(EXPECTED + 2 * i, (value >> 8) as u8);
-        put(EXPECTED + 2 * i + 1, value as u8);
-    }
-    assert_eq!(values.next(), Some(&b""[..]));
-    assert!(values.next().is_none());
+    expect(&mut rust, KEYS);
     focus(0, c"keymap.custom".as_ptr().cast());
     assert_eq!(read(OUTPUT), KEYS);
+    for len in [774, 420, 60, 7, 1] {
+        replace(&mut rust, &mut pages, len);
+    }
+}
+
+fn replace(rust: &mut Focus, pages: &mut [u8; image::SIZE], len: usize) {
+    let roles: extern "C" fn(usize, *const u8) -> u32 =
+        unsafe { core::mem::transmute(0x47555usize) };
+    let keys: extern "C" fn(usize, *const u8) -> u32 =
+        unsafe { core::mem::transmute(0x48025usize) };
+    feed(rust, b"superkeys.map");
+    for i in 0..len {
+        let row = i / 6;
+        let value = match len {
+            774 => [0x104 + row as u16, 224, 1, 1, 1, 1][i % 6],
+            420 if row >= 10 => 65535,
+            60 => [5, 225, 6, 1, 1, 1][i % 6],
+            _ => [4, 225, 1, 1, 1, 1][i % 6],
+        };
+        arg(rust, i, value);
+    }
+    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    image::save(rust, pages).unwrap();
+    word(LENGTH, len as u32);
+    word(INDEX, 0);
+    put(COMMIT, 0);
+    roles(MANAGER, c"superkeys.map".as_ptr().cast());
+    assert_eq!(read(INDEX), len);
+    assert_eq!(get(COMMIT), 2);
+    for range in [84..84 + 1548, KEYMAP..KEYMAP + KEYS * 2] {
+        for i in range {
+            if get(IMAGE + i) != pages[i] {
+                fail(b"replacement storage\0");
+            }
+        }
+    }
+    feed(rust, b"superkeys.map");
+    expect(rust, 774);
+    roles(MANAGER, c"superkeys.map".as_ptr().cast());
+    assert_eq!(read(OUTPUT), 774);
+    feed(rust, b"keymap.custom");
+    expect(rust, KEYS);
+    keys(0, c"keymap.custom".as_ptr().cast());
+    assert_eq!(read(OUTPUT), KEYS);
+    assert_eq!(get(COMMIT), 2);
 }
 
 pub(super) fn exercise() {
+    put(0x200113b6, 10);
+    put(MANAGER - 2, 84);
+    put(MANAGER - 1, 0);
+    redirect(0x46c98, eol as *const ());
+    unsafe {
+        core::arch::asm!("dsb", "isb");
+    }
     for seed in 0..32 {
         compare_map(seed);
     }
+    print(b"keymaps matched 160 live role replacements\n\0");
     print(b"keymaps matched 32 role tables\n\0");
 }

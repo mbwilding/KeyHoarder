@@ -695,3 +695,9 @@ The [Rust test](../crates/defy-core/src/focus/image/tests.rs) checks every saved
 The [role guest](../tools/connection/tables/roles.rs) links the Rust settings replay alongside the pinned release. It seeds matching synthetic Superkey rows, counts active rows at `0x46F8E` and rebuilds stock aliases at `0x46FEE`. Rust restores the equivalent settings image. Each run uploads all 128 binding IDs, two ranges of numeric Qukeys and repeated boundary and collision values to both implementations. Stock receives parsed numbers. Rust receives decimal Focus lines.
 
 All 32 combinations of tap rotation and hold family matched across 25,600 positions, both stored bytes and decimal readback. These cover plain and flagged modifiers, layer shifts and moves, including bindings beyond the active alias limit. Each case starts with empty alias history.
+
+## Live role replacements
+
+At `0x3E7FE` stock passes ten layers to `0x46F68`. The guest sets that separate manager limit at `0x200113B6`. Reserving the keymap alone left the limit zero and skipped both conversion passes. The guest also sets the Superkey storage base to 84.
+
+Each of the 32 maps then receives 774, 420, 60, seven and one field through `0x47554` and Rust Focus, without clearing aliases between commands. Replacements introduce duplicate bindings, an erased row, extra actions and edits inside a row. All 160 matched both stored regions and all 774 Superkey and 800 keymap readback fields. Stock requests two commits per setter, one before and one after rewriting the keymap. The guest counts requests only. It does not model a durable intermediate image.

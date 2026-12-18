@@ -41,4 +41,4 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 
 ## RF send failures
 
-- [ ] Check the gateway return contract before enabling retries. The [stock queue](docs/connection.md#rf-transmission-and-routing) removes a packet even when the gateway returns an error. Test whether an error guarantees that nothing was accepted before retrying any command that could run twice.
+- [ ] Extend the [two confirmed rejection cases](docs/connection.md#confirmed-gateway-rejections) to disconnect and concurrency before enabling retries. The [stock queue](docs/connection.md#rf-transmission-and-routing) removes a packet even when the gateway returns an error. Test whether an error guarantees that nothing was accepted before retrying any command that could run twice.

@@ -786,3 +786,7 @@ The [mode guard](lighting-stock.md#numeric-mode-narrowing) build ends at `0x449F
 ### Macro installation before acknowledgement
 
 The [CDC change](focus-storage.md#macro-installation-before-acknowledgement) leaves the page ceilings and static RAM unchanged. Default ends at `0x44BF0` with 53,884 bytes above static RAM and SHA256 `40cf1ca2cce65ee82871263cc83d3c1df374e97a3488d4db58e62886f6e6b056`. Optional N2 ends at `0x454E0` with 53,852 bytes and SHA256 `d52a539d601256a1cd6f106f2d4ac94877962e0f652c944955a32bd15e2147a8`.
+
+### Wired layer restoration during cancellation
+
+[Layer restoration](focus-storage.md#layer-restoration-while-cdc-is-stalled) leaves the previous static RAM margins and flash page ceilings unchanged. Default ends at `0x44C38` with SHA256 `b4235db4977bc59799c0693d573fc1049c4b6f81bd411d46d1610a57198e4dc8`. N2 ends at `0x45520` with SHA256 `e87e62712b3cc57e0be78b01bee01f4bdf6f44913048e519bc21f9d948cc1094`.

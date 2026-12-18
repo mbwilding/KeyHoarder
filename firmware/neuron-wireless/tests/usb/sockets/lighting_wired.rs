@@ -1276,3 +1276,99 @@ pub(super) fn check_cold_colours(image: &[u8; 8192], new_palette: bool, new_map:
         },
     );
 }
+
+#[test]
+fn blocked_macro_replacement_restores_wired_layer_and_lens() {
+    for explicit in ["9 ", ""] {
+        for action in [43, 76] {
+            for stalled in [false, true] {
+                with_halves(|io, bridge, halves, ms, poll| {
+                    startup_both(halves, poll);
+                    request(
+                        io,
+                        poll,
+                        &format!("macros.map {explicit}3 68 {action} 2 3 232 0 0\n"),
+                    );
+                    request(io, poll, "macros.trigger 0\n");
+                    if stalled {
+                        io.limit_in(0x83, 0);
+                    }
+                    for layer in [1, 0] {
+                        if layer == 0 {
+                            io.limit_in(0x82, 0);
+                            io.send(1, b"macros.map 8 4 0 0\n");
+                            poll();
+                        }
+                        ms.set(ms.get() + 1);
+                        bridge.tick(ms.get(), [true; 2]);
+                        for hand in [LEFT, RIGHT] {
+                            let mut peer = master(halves, hand, poll);
+                            peer.clock(&POLL);
+                            mode(&mut peer, layer);
+                        }
+                        if !stalled {
+                            crate::lighting::lens(io, 2, layer);
+                        }
+                        assert_eq!(io.recv(0x83), None);
+                        assert_eq!(io.recv(0x82), None);
+                    }
+                    if stalled {
+                        io.limit_in(0x83, 1);
+                        for layer in [1, 0] {
+                            poll();
+                            crate::lighting::lens(io, 2, layer);
+                        }
+                    }
+                    io.limit_in(0x82, 2);
+                    poll();
+                    assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+                    assert_eq!(
+                        request(io, poll, "layer.state\n"),
+                        format!("1 {}", "0 ".repeat(31)).as_bytes()
+                    );
+                    assert_eq!(io.recv(0x83), None);
+                    for hand in [LEFT, RIGHT] {
+                        assert_eq!(master(halves, hand, poll).clock(&POLL), [2, 0x82]);
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn blocked_macro_replacement_restores_a_physical_layer_until_release() {
+    for hand in [LEFT, RIGHT] {
+        with_halves(|io, bridge, halves, ms, poll| {
+            startup_both(halves, poll);
+            let mut keys = [0; 16];
+            keys[if hand == LEFT { 0 } else { 15 }] = 17451;
+            crate::lighting::map_keys(io, poll, &keys);
+            request(io, poll, "macros.map 9 4 68 43 2 3 232 0 0\n");
+            for (step, layer) in [1, 0, 1, 0].into_iter().enumerate() {
+                match step {
+                    0 => master(halves, hand, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]),
+                    1 => {
+                        request(io, poll, "macros.trigger 0\n");
+                    }
+                    2 => {
+                        io.limit_in(0x82, 0);
+                        io.send(1, b"macros.map 8 4 0 0\n");
+                        poll();
+                    }
+                    _ => master(halves, hand, poll).send(HAS_KEYS, UP),
+                }
+                ms.set(ms.get() + 1);
+                bridge.tick(ms.get(), [true; 2]);
+                for side in [LEFT, RIGHT] {
+                    let mut peer = master(halves, side, poll);
+                    peer.clock(&POLL);
+                    mode(&mut peer, layer);
+                }
+                crate::lighting::lens(io, 2, layer);
+                assert_eq!(io.recv(0x83), None);
+                assert_eq!(io.recv(0x82), None);
+            }
+        });
+    }
+}

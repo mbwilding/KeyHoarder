@@ -504,10 +504,16 @@ impl Focus {
         self.apply_keyboard_with(keyboard, |_| {});
     }
 
-    pub fn apply_macro_map(&mut self, keyboard: &mut Keyboard, mut emit: impl FnMut(Output)) {
-        if core::mem::take(&mut self.macro_dirty) {
-            keyboard.replace_macros(&self.settings.macros, &mut emit);
+    pub fn apply_macro_map(
+        &mut self,
+        keyboard: &mut Keyboard,
+        mut emit: impl FnMut(Output),
+    ) -> bool {
+        if !core::mem::take(&mut self.macro_dirty) {
+            return false;
         }
+        keyboard.replace_macros(&self.settings.macros, &mut emit);
+        true
     }
 
     /// Apply each completed Focus command before parsing the next one.

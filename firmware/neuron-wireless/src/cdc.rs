@@ -227,9 +227,12 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                             yield_now().await;
                         }
                         let result = if let Some(ack) = reply.acknowledgement() {
-                            focus.apply_macro_map(&mut events.keyboard.borrow_mut(), |out| {
-                                events.output(out)
-                            });
+                            {
+                                let mut keyboard = events.keyboard.borrow_mut();
+                                if focus.apply_macro_map(&mut keyboard, |out| events.output(out)) {
+                                    events.change_display().set_layer(keyboard.top_layer());
+                                }
+                            }
                             #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
                             let result = self.tx.write(ack).await;
                             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]

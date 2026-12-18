@@ -1,5 +1,5 @@
 use super::*;
-use crate::focus::image::{BRIGHTNESS, save, tests::send};
+use crate::focus::image::{BRIGHTNESS, restore, save, tests::send};
 
 struct Rig {
     writer: Writer,

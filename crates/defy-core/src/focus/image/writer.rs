@@ -1,5 +1,5 @@
 //! Cooperative host prototype. The caller supplies disposable pages and completion events.
-use super::{Encoder, Error, Focus, SIZE, eeprom::SAVE_DELAY_MS, restore, storage};
+use super::{Encoder, Error, Focus, SIZE, eeprom::SAVE_DELAY_MS, load_fresh, storage};
 
 const HEADER: usize = storage::HEADER as usize;
 const CHUNK: usize = 256;
@@ -72,9 +72,12 @@ pub struct Writer {
 }
 
 impl Writer {
+    #[inline(never)]
     pub fn open(pages: &[u8; SIZE]) -> Result<Self, Error> {
+        let mut focus = Focus::default();
+        load_fresh(&mut focus, pages, false)?;
         Ok(Self {
-            focus: restore(pages)?,
+            focus,
             snapshot: *pages,
             edited: None,
             reset: false,

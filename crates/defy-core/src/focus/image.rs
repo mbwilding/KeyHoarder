@@ -303,6 +303,12 @@ pub fn restore_legacy(data: &[u8]) -> Result<Focus, Error> {
 }
 
 fn decode(data: &[u8], allow_legacy: bool) -> Result<Focus, Error> {
+    let mut focus = Focus::default();
+    load_fresh(&mut focus, data, allow_legacy)?;
+    Ok(focus)
+}
+
+fn load_fresh(focus: &mut Focus, data: &[u8], allow_legacy: bool) -> Result<(), Error> {
     let flags = header(data, false)?;
     let default_layer = flags & !ONLY_CUSTOM;
     let layer = if default_layer < NO_LAYER {
@@ -310,29 +316,26 @@ fn decode(data: &[u8], allow_legacy: bool) -> Result<Focus, Error> {
     } else {
         0
     };
-    let mut focus = Focus {
-        image_state: State::Loaded,
-        default_layer: default_layer.into(),
-        only_custom: flags & ONLY_CUSTOM != 0,
-        active: 1 << layer,
-        layer,
-        layer_edit: Some(LayerEdit::Move(layer)),
-        keyscan: data[KEYSCAN],
-        keymap_dirty: true,
-        combo_dirty: true,
-        role_map_dirty: true,
-        role_dirty: true,
-        pointer_dirty: true,
-        idle_dirty: true,
-        shift_dirty: true,
-        macro_dirty: true,
-        lighting: LightingEdits {
-            palette: true,
-            colors: true,
-            brightness: true,
-            mode: true,
-        },
-        ..Focus::default()
+    focus.image_state = State::Loaded;
+    focus.default_layer = default_layer.into();
+    focus.only_custom = flags & ONLY_CUSTOM != 0;
+    focus.active = 1 << layer;
+    focus.layer = layer;
+    focus.layer_edit = Some(LayerEdit::Move(layer));
+    focus.keyscan = data[KEYSCAN];
+    focus.keymap_dirty = true;
+    focus.combo_dirty = true;
+    focus.role_map_dirty = true;
+    focus.role_dirty = true;
+    focus.pointer_dirty = true;
+    focus.idle_dirty = true;
+    focus.shift_dirty = true;
+    focus.macro_dirty = true;
+    focus.lighting = LightingEdits {
+        palette: true,
+        colors: true,
+        brightness: true,
+        mode: true,
     };
     let settings = &mut focus.settings;
     if data[BRIGHTNESS + 4] != 0 {
@@ -407,7 +410,7 @@ fn decode(data: &[u8], allow_legacy: bool) -> Result<Focus, Error> {
             return Err(Error::Field("combos.map"));
         }
     }
-    Ok(focus)
+    Ok(())
 }
 
 #[cfg(test)]

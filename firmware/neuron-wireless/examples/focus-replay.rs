@@ -3,6 +3,9 @@
 
 #[path = "spis-replay/frames.rs"]
 mod frames;
+#[cfg(feature = "settings-replay")]
+#[path = "focus-replay/settings.rs"]
+mod settings;
 #[path = "spis-replay/usb.rs"]
 mod usb;
 
@@ -120,7 +123,10 @@ fn main() -> ! {
         // Both replay vectors only set their completion flag.
         unsafe { irq.enable() };
     }
-    if SUPERKEY_PHASES {
+    if cfg!(feature = "settings-replay") {
+        #[cfg(feature = "settings-replay")]
+        settings::run();
+    } else if SUPERKEY_PHASES {
         typing::superkey_phases();
     } else {
         idle();

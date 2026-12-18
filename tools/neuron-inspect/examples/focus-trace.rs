@@ -168,10 +168,47 @@ impl LensTurns {
     }
 }
 
+fn settings(trace: Vec<(Marker, usize)>) {
+    let mut trace = trace
+        .into_iter()
+        .skip_while(|&(marker, _)| marker == Armed)
+        .peekable();
+    for name in ["idle", "unchanged", "brightness", "remap"] {
+        assert_eq!(trace.next().unwrap().0, Begin);
+        let mut peaks = [(0, 0); 2];
+        let mut polls = 0;
+        while let Some((Inject, start)) = trace.next_if(|&(marker, _)| marker == Inject) {
+            polls += 1;
+            for marker in [One, Two] {
+                assert_eq!(trace.next().unwrap().0, marker);
+            }
+            for peak in &mut peaks {
+                let (marker, index) = trace.next().unwrap();
+                assert_eq!(marker, Armed);
+                if index - start > peak.0 {
+                    *peak = (index - start, polls);
+                }
+            }
+        }
+        assert!(polls > 0);
+        assert_eq!(trace.next().unwrap().0, Finish);
+        println!(
+            "{name} polls={polls} max={} / {} at {} / {}",
+            peaks[0].0, peaks[1].0, peaks[0].1, peaks[1].1
+        );
+    }
+    assert_eq!(trace.next().unwrap().0, Success);
+    assert_eq!(trace.next(), None);
+}
+
 fn main() -> io::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let profile = match args.as_slice() {
         [] => None,
+        [flag] if flag == "--settings" => {
+            settings(markers(io::stdin().lock(), None, false, None)?);
+            return Ok(());
+        }
         [flag] if flag == "--superkeys" => {
             superkeys::analyse(
                 markers(io::stdin().lock(), None, false, None)?,
@@ -209,7 +246,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--settings | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

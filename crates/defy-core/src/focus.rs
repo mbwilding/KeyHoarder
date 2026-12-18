@@ -3,7 +3,7 @@ use crate::roles::{
     aliases::{self, Aliases},
     conversion,
 };
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 pub mod image;
 mod settings;
 mod storage;
@@ -249,9 +249,9 @@ enum LayerEdit {
 }
 
 pub struct Focus {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     image_state: image::State,
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     image_commit: bool,
     discard: upgrade::Discard,
     line: Line,
@@ -292,9 +292,9 @@ pub struct Focus {
 impl Default for Focus {
     fn default() -> Self {
         Self {
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             image_state: image::State::Volatile,
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             image_commit: false,
             discard: Default::default(),
             line: Line {
@@ -620,7 +620,7 @@ impl Focus {
                     if !accepted {
                         self.reply.len = 0;
                     }
-                    #[cfg(not(target_os = "none"))]
+                    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                     if accepted && self.line.count != 0 {
                         self.record_image_edit();
                     }
@@ -698,7 +698,7 @@ impl Focus {
             return true;
         }
         let args = &self.line.args[..self.line.count];
-        #[cfg(not(target_os = "none"))]
+        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
         if self.image_state != image::State::Volatile && !self.image_allows(name, args) {
             return false;
         }
@@ -769,12 +769,12 @@ impl Focus {
             ("combos.state", []) => out.values(self.combo_state),
             ("capsword.state", []) => out.values(self.caps_state),
             ("autoshift.state", []) => out.values(self.auto_state),
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             ("settings.crc", []) if self.image_state != image::State::Volatile => {
                 let crc = image::LAYOUT_CRC;
                 write!(out, "{crc}/{crc}").unwrap();
             }
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             ("settings.valid?", []) if self.image_state == image::State::Saved => {
                 out.write_str("true ").unwrap()
             }

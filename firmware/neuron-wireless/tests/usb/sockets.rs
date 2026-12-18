@@ -2,6 +2,7 @@ mod bursts;
 mod lifecycle;
 mod removal;
 mod startup;
+mod wake;
 
 use super::typing;
 use defy_core::wired::Port;

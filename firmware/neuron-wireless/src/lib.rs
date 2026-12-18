@@ -50,10 +50,13 @@ impl Report {
 pub struct Events {
     configured: Cell<bool>,
     suspended: Cell<bool>,
+    wake_enabled: Cell<bool>,
+    wake: Signal<NoopRawMutex, ()>,
     changed: Signal<NoopRawMutex, ()>,
     invalidate_hid: Signal<NoopRawMutex, ()>,
     keyboard: RefCell<Keyboard>,
-    scanned: Cell<Option<[u16; defy_protocol::ROWS]>>,
+    scanned: Cell<[u16; defy_protocol::ROWS]>,
+    rescan: Cell<bool>,
     reports: Channel<NoopRawMutex, Report, 16>,
     leds: Cell<u8>,
     raw: Cell<Option<[u8; 63]>>,
@@ -64,10 +67,13 @@ impl Default for Events {
         Self {
             configured: Cell::new(false),
             suspended: Cell::new(false),
+            wake_enabled: Cell::new(false),
+            wake: Signal::new(),
             changed: Signal::new(),
             invalidate_hid: Signal::new(),
             keyboard: RefCell::default(),
-            scanned: Cell::new(None),
+            scanned: Cell::default(),
+            rescan: Cell::new(true),
             reports: Channel::new(),
             leds: Cell::new(0),
             raw: Cell::new(None),
@@ -102,7 +108,7 @@ impl Events {
 
     fn release(&self) {
         self.invalidate_hid.signal(());
-        self.scanned.set(None);
+        self.rescan.set(true);
         self.reports.clear();
         self.keyboard.borrow_mut().reconnect(|out| self.output(out));
         self.mouse(0, 0, 0, 0, 0);
@@ -114,7 +120,16 @@ impl Events {
     }
 
     fn scan_rows(&self, rows: [u16; defy_protocol::ROWS], service: &mut dyn FnMut()) {
-        if !self.online() || self.scanned.get() == Some(rows) {
+        let previous = self.scanned.replace(rows);
+        if !self.online() {
+            if self.wake_enabled.get()
+                && rows.iter().zip(previous).any(|(now, old)| now & !old != 0)
+            {
+                self.wake.signal(());
+            }
+            return;
+        }
+        if previous == rows && !self.rescan.get() {
             return;
         }
         // Reserve three modifier transitions and one consumer report per scan.
@@ -124,7 +139,7 @@ impl Events {
         self.keyboard
             .borrow_mut()
             .scan_rows(rows, service, |out| self.output(out));
-        self.scanned.set(Some(rows));
+        self.rescan.set(false);
     }
 
     pub fn mouse(&self, buttons: u8, x: i8, y: i8, wheel: i8, pan: i8) -> bool {
@@ -166,6 +181,10 @@ impl Events {
     }
 
     pub fn set_configured(&self, configured: bool) {
+        if !configured {
+            self.wake_enabled.set(false);
+        }
+        self.wake.reset();
         self.configured.set(configured);
         self.suspended.set(false);
         self.leds.set(0);
@@ -196,8 +215,15 @@ impl Handler for Session<'_> {
     }
 
     fn suspended(&mut self, suspended: bool) {
+        self.events.wake.reset();
         self.events.suspended.set(suspended);
         self.events.transition();
+    }
+
+    fn remote_wakeup_enabled(&mut self, enabled: bool) {
+        self.events
+            .wake_enabled
+            .set(enabled && self.events.configured.get());
     }
 }
 
@@ -308,16 +334,27 @@ impl<'a> Usb<'a> {
                 select(events.changed.wait(), join(cdc.run(), send)).await;
             }
         };
-        let mut control = pin!(device.run());
-        let bus = poll_fn(|cx| {
-            let check = || {
-                if power.take_removal() {
-                    events.sample_vbus(false);
+        let check_power = || {
+            if power.take_removal() {
+                events.sample_vbus(false);
+            }
+        };
+        let mut control = pin!(async {
+            loop {
+                device.run_until_suspend().await;
+                if let Either::Second(()) = select(device.wait_resume(), events.wake.wait()).await {
+                    check_power();
+                    if events.wake_enabled.get() {
+                        let _ = device.remote_wakeup().await;
+                    }
+                    device.wait_resume().await;
                 }
-            };
-            check();
+            }
+        });
+        let bus = poll_fn(|cx| {
+            check_power();
             let result = control.as_mut().poll(cx);
-            check();
+            check_power();
             result
         });
         join(bus, transport).await;

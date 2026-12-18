@@ -49,6 +49,9 @@ struct State {
     replies: VecDeque<Result<Vec<u8>, ()>>,
     channels: HashMap<u8, Channel>,
     suspended: bool,
+    wake_attempts: usize,
+    wake_unsupported: bool,
+    wake_waits_for_reset: bool,
 }
 
 impl State {
@@ -66,6 +69,22 @@ impl State {
 pub struct Io(Rc<RefCell<State>>, Rc<AtomicBool>);
 
 impl Io {
+    pub fn wake_attempts(&self) -> usize {
+        self.0.borrow().wake_attempts
+    }
+
+    pub fn reject_wake(&self) {
+        self.0.borrow_mut().wake_unsupported = true;
+    }
+
+    pub fn hold_wake_until_reset(&self) {
+        self.0.borrow_mut().wake_waits_for_reset = true;
+    }
+
+    pub fn wake_waiting(&self) -> bool {
+        self.0.borrow().wake_waits_for_reset
+    }
+
     pub fn removed(&self) -> &AtomicBool {
         &self.1
     }
@@ -462,8 +481,26 @@ impl Bus for Io {
     }
 
     async fn remote_wakeup(&mut self) -> Result<(), Unsupported> {
-        self.0.borrow_mut().suspended = false;
-        Ok(())
+        {
+            let mut state = self.0.borrow_mut();
+            assert!(state.suspended && state.pullup && state.live.present);
+            state.wake_attempts += 1;
+            if state.wake_unsupported {
+                return Err(Unsupported);
+            }
+        }
+        poll_fn(|_| {
+            let mut state = self.0.borrow_mut();
+            if state.wake_waits_for_reset
+                && !matches!(state.requests.front(), Some(Request::Event(Event::Reset)))
+            {
+                return Poll::Pending;
+            }
+            state.wake_waits_for_reset = false;
+            state.suspended = false;
+            Poll::Ready(Ok(()))
+        })
+        .await
     }
 }
 

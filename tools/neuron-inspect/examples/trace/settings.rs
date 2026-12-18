@@ -81,7 +81,7 @@ fn read(trace: &mut impl Iterator<Item = (Marker, usize)>) -> Case {
     }
 }
 
-pub(super) fn analyse(trace: Vec<(Marker, usize)>, usb: bool) {
+pub(super) fn analyse(trace: Vec<(Marker, usize)>, usb: bool, stall: bool) {
     let mut trace = trace.into_iter();
     let mut run = |mode, names: &[&str]| {
         for _ in 0..2 {
@@ -101,6 +101,9 @@ pub(super) fn analyse(trace: Vec<(Marker, usize)>, usb: bool) {
         let combined = run("combined ", &names);
         let first = run("split USB ", &names);
         let second = run("split storage ", &names);
+        if stall {
+            run("unblocked ", &names);
+        }
         for (i, name) in names.iter().enumerate() {
             for socket in 0..2 {
                 let result = compare(

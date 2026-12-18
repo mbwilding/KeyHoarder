@@ -200,10 +200,16 @@ fn main() -> io::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let profile = match args.as_slice() {
         [] => None,
-        [flag] if matches!(flag.as_str(), "--settings" | "--settings-usb") => {
+        [flag]
+            if matches!(
+                flag.as_str(),
+                "--settings" | "--settings-usb" | "--settings-stall"
+            ) =>
+        {
             settings::analyse(
                 markers(io::stdin().lock(), None, false, None)?,
-                flag == "--settings-usb",
+                flag != "--settings",
+                flag == "--settings-stall",
             );
             return Ok(());
         }
@@ -247,7 +253,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--settings | --settings-usb | --settings-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--settings | --settings-usb | --settings-stall | --settings-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

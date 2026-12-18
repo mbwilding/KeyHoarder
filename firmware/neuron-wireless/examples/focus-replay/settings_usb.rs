@@ -5,35 +5,62 @@ use neuron_wireless::FocusReplay;
 
 const TYPING: bool = option_env!("DEFY_SETTINGS_TYPING").is_some();
 const AUDIT: bool = option_env!("DEFY_SETTINGS_AUDIT").is_some();
+const STALL: bool = option_env!("DEFY_SETTINGS_HID_STALL").is_some();
+const BLOCKED_TURNS: usize = 48;
+pub(super) const COMPARE_STALL: bool = AUDIT && STALL;
 const TAPS: usize = 140;
 
 #[derive(Default)]
 pub(super) struct Audit {
     keyboards: heapless::Vec<[u8; 30], 16>,
     turns: heapless::Vec<[u8; 4], 2048>,
+    physical: heapless::Vec<u8, 320>,
+    last: Option<u8>,
+    cursor: usize,
 }
 
 impl Audit {
+    fn keyboard_id(&mut self, bytes: [u8; 30], mode: Mode) -> u8 {
+        self.keyboards
+            .iter()
+            .position(|data| *data == bytes)
+            .unwrap_or_else(|| {
+                assert!(mode == Mode::Combined);
+                self.keyboards.push(bytes).unwrap();
+                self.keyboards.len() - 1
+            }) as u8
+    }
+
     fn check(&mut self, mode: Mode, index: usize, traffic: &Traffic, previous: [usize; 3]) {
         let [hid, keyboard, cdc] = previous;
         let hid = traffic.reports.get() - hid;
         let keyboard = traffic.keyboard_reports.get() - keyboard;
         let cdc = traffic.replies.get() - cdc;
         assert!(hid <= 1 && keyboard <= hid && cdc <= 1);
+        if COMPARE_STALL && keyboard != 0 && matches!(mode, Mode::Combined | Mode::Unblocked) {
+            let mut keys = traffic.keyboard.get();
+            keys[2 + 100 / 8] &= !(1 << (100 % 8));
+            let id = self.keyboard_id(keys, mode);
+            if Some(id) != self.last {
+                if mode == Mode::Combined {
+                    self.physical.push(id).unwrap();
+                } else {
+                    assert_eq!(self.physical[self.cursor], id);
+                    self.cursor += 1;
+                }
+                self.last = Some(id);
+            }
+        }
+        if mode == Mode::Unblocked {
+            let length = u16::from_le_bytes(self.turns[index][2..].try_into().unwrap());
+            assert_eq!(length as usize, traffic.output_len.get());
+            assert_eq!(self.turns[index][1] as usize, cdc);
+            return;
+        }
         let report = if keyboard == 0 {
             hid as u8
         } else {
-            let bytes = traffic.keyboard.get();
-            let id = self
-                .keyboards
-                .iter()
-                .position(|data| *data == bytes)
-                .unwrap_or_else(|| {
-                    assert!(mode == Mode::Combined);
-                    self.keyboards.push(bytes).unwrap();
-                    self.keyboards.len() - 1
-                });
-            2 + id as u8
+            2 + self.keyboard_id(traffic.keyboard.get(), mode)
         };
         let [lo, hi] = u16::try_from(traffic.output_len.get())
             .unwrap()
@@ -52,6 +79,7 @@ pub(super) enum Mode {
     Combined,
     Usb,
     Storage,
+    Unblocked,
 }
 
 struct Storage<'a> {
@@ -115,6 +143,11 @@ pub(super) fn run(
     mode: Mode,
     audit: &mut Audit,
 ) {
+    const { assert!(!STALL || TYPING) };
+    let stall = STALL && mode != Mode::Unblocked;
+    if COMPARE_STALL {
+        audit.last = None;
+    }
     let (focus, save) = writer.parts();
     let storage = RefCell::new(Storage {
         pages,
@@ -247,7 +280,12 @@ pub(super) fn run(
         traffic.input.set(request);
         traffic.output_len.set(0);
         begin();
-        for _ in 0..512 {
+        for poll in 0..512 {
+            if stall && index == 3 {
+                traffic
+                    .blocked
+                    .set((10..10 + BLOCKED_TURNS).contains(&poll));
+            }
             if TYPING {
                 let data = turn % 2 == 1;
                 let mask = 1 + (turn / 4) % 2;
@@ -289,13 +327,19 @@ pub(super) fn run(
         assert!(traffic.input.get().is_empty());
     }
     if TYPING {
-        for _ in 0..4 {
+        assert_eq!(
+            traffic.blocked_polls.get(),
+            if stall { BLOCKED_TURNS } else { 0 }
+        );
+        for _ in 0..if STALL { BLOCKED_TURNS + 4 } else { 4 } {
             usb_turn();
         }
         assert_eq!(turn, 557);
-        assert_eq!(traffic.tap_edges.get(), turn / 2);
-        assert_eq!(traffic.reports.get(), 4 + turn / 2 + 2 * ((turn + 2) / 4));
-        for now in clock.get() + 1..=2 * TAPS as u32 {
+        let edges = if stall { 235 } else { turn / 2 };
+        assert_eq!(traffic.tap_edges.get(), edges);
+        assert_eq!(traffic.reports.get(), 4 + edges + 2 * ((turn + 2) / 4));
+        let end = (2 * TAPS + if STALL { BLOCKED_TURNS } else { 0 }) as u32;
+        for now in clock.get() + 1..=end {
             bridge.tick(now, [true; 2]);
             usb_turn();
         }
@@ -303,9 +347,7 @@ pub(super) fn run(
             .into_iter()
             .zip(&matrices)
         {
-            bridge
-                .transfer(port, 2 * TAPS as u32, &frames[0][..34])
-                .unwrap();
+            bridge.transfer(port, end, &frames[0][..34]).unwrap();
         }
         for _ in 0..4 {
             usb_turn();
@@ -315,6 +357,9 @@ pub(super) fn run(
     }
     if AUDIT {
         assert_eq!(polls, audit.turns.len());
+        if mode == Mode::Unblocked {
+            assert_eq!(audit.cursor, audit.physical.len());
+        }
     }
 }
 

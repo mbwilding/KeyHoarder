@@ -26,6 +26,9 @@ pub(super) fn run() {
         for mode in [live::Mode::Combined, live::Mode::Usb, live::Mode::Storage] {
             session(Some((mode, &mut audit)));
         }
+        if live::COMPARE_STALL {
+            session(Some((live::Mode::Unblocked, &mut audit)));
+        }
     } else {
         session(None);
     }

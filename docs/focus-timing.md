@@ -4,7 +4,7 @@
 
 On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../firmware/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
 
-See [bounded CDC input](#bounded-cdc-input) for the latest measurements. Earlier sections record the results at each revision.
+See [aligned tables and the readback yield](#aligned-tables-and-the-readback-yield) for the latest measurements. Earlier sections record the results at each revision.
 
 ## Results
 
@@ -426,4 +426,33 @@ target/release/examples/focus-trace --timeline 140 4
 
 Each row gives the offset, consecutive instruction count, first guest PC and symbol. Mixed timelines start at the key interrupt and stop before its rearm. Focus timelines start at injection and stop before the second rearm. Use LLVM disassembly of the same ELF to distinguish CDC and HID calls into the shared endpoint implementation. The existing `focus-trace --profile` sums by symbol across the same window. These totals matched the timelines for cases 139, 140 and both selected turns of 143. The strict 178 case Focus and 32 case mixed replays reproduced the previous counts.
 
-Next measure aligned table copies while retaining atomic settings changes. Separately measure yielding before formatting the first long numeric reply. Preserve pending replies, reset semantics and the old display until a complete edit can be applied. Treat all timings as simulated instruction counts.
+The [following benchmark](#aligned-tables-and-the-readback-yield) covers both changes. Preserve pending replies, reset semantics and the old display until a complete edit can be applied. Treat all timings as simulated instruction counts.
+
+## Aligned tables and the readback yield
+
+**The longest mixed key socket wait fell from 6,140 to 4,193 guest instructions.** Both changes are enabled at `0896be6`. The [mixed replay](#repeat-the-mixed-replay) ran with one socket typing and the other reading lighting. The first two rows count only the copy inside settings application, including the ARM helper. The remaining rows measure interrupt entry to mock rearm.
+
+| Measurement | Previous | Alignment only | Yield only | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Colour copy, case 25 turn 170 | 4,220 | 1,485 | 4,220 | 1,485 |
+| Macro copy, case 27 turn 259 | 4,844 | 1,697 | 4,844 | 1,697 |
+| Final colour acknowledgement turn | 6,140 | 3,397 | 6,082 | 3,337 |
+| Final macro acknowledgement turn | 5,930 | 2,780 | 6,190 | 3,038 |
+| Colour readback peak, case 26 | 4,643 | 4,614 | 4,202 | 4,193 |
+| Macro readback peak, case 28 | 4,336 | 4,311 | 3,730 | 3,721 |
+| Actual key frames across all requests | 4,336 | 4,311 | 6,190 | 3,694 |
+| All key socket exchanges | 6,140 | 4,614 | 6,190 | 4,193 |
+
+Use `c4708fe` for the previous build and `5997f8f` for alignment alone. For the yield alone apply the `0896be6` diff to `c4708fe` in a temporary source copy. Use each build's matching replay and analyser. The extra colour readback turn puts an actual key frame on the final macro acknowledgement. Compare the [instruction timelines](#reproduce-the-timelines) to isolate the copy itself.
+
+The parser buffer, [settings](../crates/defy-core/src/focus/settings.rs), [display colours](../crates/defy-core/src/lighting.rs) and [macro playback](../crates/defy-core/src/macros.rs) now support four byte aligned copies. Both the replay and device disassembly show `__aeabi_memcpy4` for the 1,780 and 2,048 byte settings transfers. Aligning only the settings and destinations left a 1,925 instruction copy on case 25 turn 169. Aligning the parsed bytes and keeping all possible byte table destinations aligned reduced that copy to 1,485 and the full wait from 3,905 to 3,455. Settings application remains synchronous and atomic with respect to other executor tasks.
+
+The [CDC task](../firmware/neuron-wireless/src/cdc.rs) yields after recognising a streamed numeric query and before formatting its first packet. The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) check the acknowledgement, one intermediate turn and exact packet delivery for seven uploads and readbacks. A reset during that turn discards the reply and any trailing command. Scalar queries still reply immediately. Colour and macro reads take 85 and 130 executor turns with 84 and 129 packets. Uploads still take 170 and 259 turns.
+
+In the [isolated phase experiment](#why-the-readback-peak-moved), both halves requested lighting on the first turn with no initial delay. With alignment alone the first colour packet took 7,634 instructions to rearm socket two. Adding the yield split the work across turns of 4,919 and 4,076. With two initial delay turns, the first packet met the grants on turn two and took 6,431. Across all five starting delays the worst readback fell from 7,634 to 6,759. The two turn delay itself regressed from 6,647 to 6,759. Each build reproduced twice. These counts do not establish physical timing or throughput.
+
+Both strict runs matched across 178 Focus cases and 23,511 pairs. All reply packet counts matched the previous build. Case 140 fell from 7,660 to 6,644 on socket two. Its paused counterpart reached the same peak, with the first accepted packet on turn 10. The peak across all Focus cases was 7,660 previously, 7,634 with alignment alone, 6,829 with the yield alone and 6,644 with both. Dense sequences now cover 120 macro taps with playback enabled. Each binding sequence spans 23 complete cycles.
+
+The 32 mixed cases also matched twice across 5,152 pairs. Of 1,032 measured key frames, 320 overlapped lighting grants, 328 overlapped data reads and 384 occurred during other exchanges. The final release in each scenario ran outside the measurement. Peak key frame wait specifically during uploads rose from 3,479 to 3,485. The 32 staggered Lens cases and 93 standalone SPI cases each repeated identically. The standalone peak moved from 5,522 to 5,525.
+
+The largest remaining increase across the Focus suite was 231 instructions on socket two in both late Superkey uploads. Case 69 rose from 4,494 to 4,725 and case 73 from 4,488 to 4,719. With only alignment, case 69 took 4,424. Next compare the macro playback phase at the peak before changing scheduling.

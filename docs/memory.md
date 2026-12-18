@@ -220,6 +220,8 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `8e1e9bb` the default build with unified keys occupies 64,568 bytes at `0x2E000..0x3DC38`. This saves 16 bytes with unchanged page count, static RAM and vectors. Offline inspection and packaging passed. Application SHA256 is `c73a0c787bcc4c7a15783def74a95570decee8b0c1e03fab784103c6dd9fd7fe`. The simulated combined SHA256 is `28b9411a25b965cc170a7bbc80ded4a64c05bd0e4a071a1dd71803b780d7b127`.
+
 At `04743f9` the default build with typed layer actions occupies 64,584 bytes at `0x2E000..0x3DC48`. The extra 24 bytes leave page count, static RAM and vectors unchanged. Offline inspection and packaging passed. Application SHA256 is `94aedc57ac66c01d8ea0831e1b0cb2c119a480c436317948759d79fa66a6d82e`. The simulated combined SHA256 is `bd4e65fbc129f567be4a0b17ad2c625c94dda347e28c6052fc2719ceae6f1224`.
 
 At `0e9cfff` the default build with transparent factory keys occupies 64,560 bytes at `0x2E000..0x3DC30`. Page count, static RAM and vectors match the earlier default below. Offline inspection and packaging passed. Application SHA256 is `f2fa91bce5c81f27caa1c64bb47ea67261b6e550cdaa36ab1d8da8c706c51ab8`. The simulated combined SHA256 is `ecf354dd6a879fbd1607278b7c32434f95f45f0f0dac4bd69e7956574e9b79d5`.

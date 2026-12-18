@@ -1,6 +1,8 @@
 use super::*;
 #[path = "batch.rs"]
 mod batch;
+#[path = "preferences.rs"]
+mod preferences;
 
 const STREAM: usize = 0x2000ca70;
 const METHODS: usize = 0x2003f200;
@@ -89,6 +91,7 @@ fn compare(rust: &mut Focus, entry: usize, name: &core::ffi::CStr, args: &[u8]) 
     let manager = match name.to_bytes() {
         b"superkeys.map" => roles::MANAGER,
         b"combos.map" => combos::MANAGER,
+        _ if matches!(entry, 0x499c1 | 0x4acad | 0x46a99) => crate::timings::INSTANCE,
         _ => 0,
     };
     assert_eq!(handler(manager, name.as_ptr().cast()), 1);
@@ -277,6 +280,7 @@ pub(super) fn tables(pages: &mut [u8; image::SIZE]) {
         }
     }
     batch::exercise(pages, false);
+    preferences::exercise(pages);
     word(0x482b0, saved[0] as u32);
     word(0x482b4, saved[1] as u32);
     unsafe {

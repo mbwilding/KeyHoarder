@@ -829,3 +829,9 @@ The selected image stayed at factory defaults before publication and matched the
 Two synthetic profiles differ in brightness, default layer and all six large tables. The USB replay sends them in both orders, delaying each of the first transaction's 70 operations while uploading and reading back the replacement. The first callback succeeds at 499 ms. The second save waits for the rest of its own quiet period.
 
 All 280 runs cut the second transaction at publication. Before applying its marker, a restart selected the first complete profile. After applying the marker but before completing the callback, a restart selected the second. Both SPI sockets remained armed. Both orders matched independent uninterrupted saves and all eight cold responses after any required repair.
+
+### Timing preferences through the serial parser
+
+The [preference guest](../tools/connection/tables/preferences.rs) runs 20 boundary values through each of 16 mouse, Qukey and Superkey commands. It checks serial bodies, commit counts and the entire EEPROM working buffer after each edit. All 320 edits matched, including the minimum hold side effect on overlap, the hold start reset and the wait guard after reaching 2,000.
+
+For the three mouse delays and Qukey hold timeout the guest also sends each value above 255 as a single decimal before sending low and high bytes separately. In all 44 cases the release consumed the full decimal text, stored only the low byte and returned that byte. The split form restored the intended value. Rust deliberately preserves both forms as described in [split timing setters](#split-timing-setters-and-reset-during-remapping).

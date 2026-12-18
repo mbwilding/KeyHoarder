@@ -143,7 +143,7 @@ pub(crate) fn apply_settings(focus: &mut Focus, events: &Events, starting: bool)
     let mut keyboard = events.keyboard.borrow_mut();
     if starting {
         #[cfg(not(target_os = "none"))]
-        events.rf.mode.set(focus.saving_mode());
+        events.rf.load(focus);
         let previous = keyboard.top_layer();
         focus.apply_keyboard(&mut keyboard);
         if keyboard.top_layer() != previous {

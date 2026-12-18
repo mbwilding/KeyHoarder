@@ -23,17 +23,17 @@ extern "C" fn capture(_: usize, packet: Packet) -> u32 {
     1
 }
 
-fn check(seed: u8) {
+#[unsafe(naked)]
+extern "C" fn check(seed: u32) {
     // Seed the flags byte of the released handler's next stack frame.
-    unsafe {
-        core::arch::asm!(
-            "sub sp, #72",
-            "strb r0, [sp, #26]",
-            "add sp, #72",
-            "blx r1",
-            in("r0") u32::from(seed),in("r1") 0x4409du32,clobber_abi("C")
-        )
-    };
+    core::arch::naked_asm!(
+        "sub sp, #72",
+        "strb r0, [sp, #26]",
+        "add sp, #72",
+        "movw r1, #0x409d",
+        "movt r1, #4",
+        "bx r1",
+    )
 }
 
 pub fn exercise() {
@@ -55,7 +55,7 @@ pub fn exercise() {
             put(ENABLED, u8::from(!state.disabled));
             put(COUNT, 0);
             let seed = (bits & 16) << 3;
-            check(seed);
+            check(seed.into());
             let mut bytes = [0; MAX_PAYLOAD];
             let expected = state
                 .packet(

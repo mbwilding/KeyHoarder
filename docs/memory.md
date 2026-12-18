@@ -706,3 +706,12 @@ Matching [side versions and scan intervals](focus-hardware.md#released-hardware-
 | --- | --- | ---: | --- |
 | Default | `0x44AC0` | 47,340 | `e8d063a55e044b2d11dc6d6381584b6b05d713fdc8a65313c6dd4debe57808a8` |
 | Optional N2 | `0x453B8` | 47,308 | `376fe8aa1cd04b1be58eb8b13a1a557f5e3dfb270e3d87d532b248f41b21b851` |
+
+### Brightness selection
+
+Sharing the brightness settings accessor changed both hashes. Application ends, page ceilings and static RAM margins match the hardware Focus builds above.
+
+| Build | Application SHA256 |
+| --- | --- |
+| Default | `b824f8a2ff06e4576477325d78224973877624d52153de713414f8f9b81cd918` |
+| Optional N2 | `be22e0b3fe46917d269af6fd9220a80aa66d9f9ce45744d3c53086c14796ea1f` |

@@ -8,6 +8,7 @@ use defy_core::focus::SideEvent;
 use defy_core::{
     Matrix,
     battery::Battery,
+    lighting::{Lighting, Update},
     wired::{BATTERY_LEVEL, BATTERY_STATUS, Info, KEYSCAN_INTERVAL, Telemetry},
 };
 use defy_protocol::{
@@ -22,27 +23,28 @@ const BATTERY_SAVING: u8 = 42;
 pub(crate) struct FocusEvents {
     clock: Cell<u32>,
     requests: [Cell<Option<u32>>; 2],
-    pub(crate) mode: Cell<u8>,
-    edits: RefCell<Deque<(u8, u8), QUEUE_CAPACITY>>,
+    mode: Cell<u8>,
+    levels: Cell<Option<[[u8; 2]; 2]>>,
+    edits: RefCell<Deque<SideEvent, QUEUE_CAPACITY>>,
 }
 
 impl FocusEvents {
+    pub(crate) fn load(&self, focus: &defy_core::focus::Focus) {
+        self.mode.set(focus.saving_mode());
+        self.levels.set(Some(focus.brightness()));
+    }
+
     pub(crate) fn record(&self, event: &SideEvent) {
         match *event {
             SideEvent::BatteryStatus(side) => {
-                self.requests[usize::from(side == Side::Right)].set(Some(self.clock.get()))
+                self.requests[usize::from(side == Side::Right)].set(Some(self.clock.get()));
+                return;
             }
-            SideEvent::Keyscan(interval) => {
-                let _ = self
-                    .edits
-                    .borrow_mut()
-                    .push_back((KEYSCAN_INTERVAL, interval));
-            }
-            SideEvent::BatterySaving(mode) => {
-                self.mode.set(mode);
-                let _ = self.edits.borrow_mut().push_back((BATTERY_SAVING, mode));
-            }
+            SideEvent::Keyscan(_) => (),
+            SideEvent::BatterySaving(mode) => self.mode.set(mode),
+            SideEvent::Brightness(levels) => self.levels.set(Some(levels)),
         }
+        let _ = self.edits.borrow_mut().push_back(*event);
     }
 }
 
@@ -188,6 +190,7 @@ pub struct Pair {
     release: Release,
     status: [u8; 4],
     saving_mode: u8,
+    lighting: Lighting,
 }
 
 pub struct Turn {
@@ -210,6 +213,7 @@ impl Pair {
             release,
             status: [0; 4],
             saving_mode: 0,
+            lighting: Lighting::default(),
         }
     }
     pub fn pipe(&mut self, side: Side) -> &mut Pipe {
@@ -281,6 +285,26 @@ impl Pair {
         self.dispatch_sides(now_us)
     }
 
+    fn brightness(&mut self) {
+        let mut buf = [0; defy_protocol::MAX_PAYLOAD];
+        let both_wired = self.status[2] != 0 && self.status[1] == 0;
+        let packet = self
+            .lighting
+            .packet(
+                Side::Left,
+                Update::Brightness,
+                both_wired,
+                true,
+                false,
+                &mut buf,
+            )
+            .unwrap();
+        let _ = self.send(Packet {
+            device: 0,
+            ..packet
+        });
+    }
+
     fn dispatch_sides(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
         core::array::from_fn(|i| {
             let (result, more) = self.pipes[i].dispatch(now_us, &mut self.hands, self.release)?;
@@ -289,12 +313,16 @@ impl Pair {
                 for packet in super::connection_frames(&status) {
                     let _ = self.send(packet);
                 }
+                self.lighting.disabled = false;
+                self.brightness();
                 self.send_setting(
                     rf::side_device(self.pipes[i].side),
                     more,
                     BATTERY_SAVING,
                     self.saving_mode,
                 );
+            } else if result == Some(DISCONNECTED) {
+                self.brightness();
             }
             Ok(result)
         })
@@ -340,8 +368,22 @@ impl Pair {
             }
         }
         self.saving_mode = events.rf.mode.get();
-        while let Some((command, value)) = events.rf.edits.borrow_mut().pop_front() {
-            self.send_setting(0, false, command, value);
+        self.lighting.disabled = events.display.borrow().disabled();
+        while let Some(edit) = events.rf.edits.borrow_mut().pop_front() {
+            match edit {
+                SideEvent::BatterySaving(mode) => self.send_setting(0, false, BATTERY_SAVING, mode),
+                SideEvent::Keyscan(interval) => {
+                    self.send_setting(0, false, KEYSCAN_INTERVAL, interval)
+                }
+                SideEvent::Brightness(levels) => {
+                    [self.lighting.brightness, self.lighting.wireless] = levels;
+                    self.brightness();
+                }
+                SideEvent::BatteryStatus(_) => unreachable!(),
+            }
+        }
+        if let Some(levels) = events.rf.levels.get() {
+            [self.lighting.brightness, self.lighting.wireless] = levels;
         }
         let callbacks = self.dispatch(now_us);
         events.rf.clock.set((now_us / 1000) as u32);

@@ -92,6 +92,17 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub(super) fn brightness(&self) -> [[u8; 2]; 2] {
+        let get = |name| self.value(name) as u8;
+        [
+            [get("led.brightness"), get("led.brightnessUG")],
+            [
+                get("led.brightness.wireless"),
+                get("led.brightnessUG.wireless"),
+            ],
+        ]
+    }
+
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub(super) fn accepts_scalar(index: usize, value: u16) -> bool {
         let field = &FIELDS[index];

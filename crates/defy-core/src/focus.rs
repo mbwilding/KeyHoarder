@@ -23,7 +23,9 @@ const END: &[u8] = b"\r\n.\r\n";
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
 
 #[cfg(not(target_os = "none"))]
+#[derive(Clone, Copy)]
 pub enum SideEvent {
+    Brightness([[u8; 2]; 2]),
     BatteryStatus(defy_protocol::Side),
     BatterySaving(u8),
     Keyscan(u8),
@@ -403,6 +405,11 @@ impl Focus {
         self.settings.value("wireless.battery.savingMode") as u8
     }
 
+    #[cfg(not(target_os = "none"))]
+    pub fn brightness(&self) -> [[u8; 2]; 2] {
+        self.settings.brightness()
+    }
+
     pub fn set_telemetry(&mut self, telemetry: crate::wired::Telemetry) {
         self.telemetry = telemetry;
     }
@@ -442,18 +449,12 @@ impl Focus {
         if edits.colors {
             display.set_colors(&self.settings.colors);
         }
-        let get = |name| self.settings.value(name) as u8;
         if edits.brightness {
-            display.set_brightness(
-                [get("led.brightness"), get("led.brightnessUG")],
-                [
-                    get("led.brightness.wireless"),
-                    get("led.brightnessUG.wireless"),
-                ],
-            );
+            let [wired, wireless] = self.settings.brightness();
+            display.set_brightness(wired, wireless);
         }
         if edits.mode {
-            display.set_mode(self.settings.mode, get("led.fade") != 0);
+            display.set_mode(self.settings.mode, self.settings.value("led.fade") != 0);
         }
     }
 
@@ -949,6 +950,10 @@ impl Focus {
                 if !args.is_empty() {
                     self.idle_dirty |= name.starts_with("idleleds.");
                     self.lighting.brightness |= name.starts_with("led.brightness");
+                    #[cfg(not(target_os = "none"))]
+                    if name.starts_with("led.brightness") {
+                        out.side_event = Some(SideEvent::Brightness(self.settings.brightness()));
+                    }
                     if name == "led.mode" {
                         self.settings.refresh_theme(self.layer);
                     }

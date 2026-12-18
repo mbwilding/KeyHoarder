@@ -44,6 +44,7 @@ fn gateway(pair: &mut Pair, side: Side, data: &[u8], expected: Option<u8>) {
                     command: expected.unwrap(),
                     more: false,
                     payload: match expected.unwrap() {
+                        20 => &[125, 125, 0, 1],
                         42 | 51 => &[0],
                         52 => &[1, 0, 0, 0],
                         _ => &[],
@@ -99,6 +100,7 @@ fn connect_with_mode(pair: &mut Pair, events: &Events, mode: u8) {
         for index in 0..if side == Left { 2 } else { 1 } {
             gateway(pair, side, &[], Some(51));
             gateway(pair, side, &[], Some(52));
+            gateway(pair, side, &[], Some(20));
             if index == 0 {
                 setting(pair, side, 42, mode, false);
             }
@@ -197,6 +199,10 @@ fn fallback_releases_only_the_missing_hand_when_the_new_probe_loses_its_ack() {
                     if cut == 10 {
                         gateway(&mut pair, other, &[], Some(51));
                         gateway(&mut pair, other, &[], Some(52));
+                        gateway(&mut pair, other, &[], Some(20));
+                    }
+                    if matches!(cut, 7 | 10) {
+                        gateway(&mut pair, other, &[], Some(20));
                     }
                     gateway(&mut pair, other, &frame(other, HAS_KEYS, UP), None);
                     turn(&mut pair, events, 13);
@@ -266,7 +272,7 @@ fn a_brief_loss_between_dispatches_requires_a_fresh_handshake_only_when_latched(
 #[test]
 fn a_full_pipe_does_not_suppress_the_other_sides_configuration_or_host_status() {
     for blocked in SIDES {
-        for space in 0..=2 {
+        for space in 0..=3 {
             session(|_, events, _| {
                 let mut pair = Pair::default();
                 connect(&mut pair, events);
@@ -286,11 +292,11 @@ fn a_full_pipe_does_not_suppress_the_other_sides_configuration_or_host_status() 
                 for _ in 0..count {
                     gateway(&mut pair, blocked, &[], Some(6));
                 }
-                for command in [51, 52].into_iter().take(space) {
+                for command in [51, 52, 20].into_iter().take(space) {
                     gateway(&mut pair, blocked, &[], Some(command));
                 }
                 gateway(&mut pair, blocked, &[], None);
-                for command in [51, 52, 42] {
+                for command in [51, 52, 20, 42] {
                     gateway(&mut pair, other, &[], Some(command));
                 }
                 gateway(&mut pair, other, &[], None);
@@ -373,6 +379,7 @@ fn focus_sees_rf_identity_samples_and_independent_disconnect_grace() {
         assert_eq!(query("hardware.sideRight\n"), b"4 ");
         assert_eq!(query("wireless.battery.left.level\n"), b"100 ");
         turn(&mut pair, events, 3_000_999);
+        gateway(&mut pair, Right, &[], Some(20));
         gateway(&mut pair, Right, &[], None);
         assert_eq!(query("wireless.battery.left.status\n"), b"1 ");
         turn(&mut pair, events, 3_001_000);
@@ -427,6 +434,10 @@ fn blocked_focus_reply_starts_refresh_and_keeps_the_original_sample() {
 }
 
 fn setting(pair: &mut Pair, side: Side, command: u8, value: u8, more: bool) {
+    outgoing(pair, side, command, &[value], more);
+}
+
+fn outgoing(pair: &mut Pair, side: Side, command: u8, payload: &[u8], more: bool) {
     let (_, tx) = pair
         .pipe(side)
         .gateway([&[], &[]], 64, MAX_RF_SIZE, |bytes| {
@@ -438,7 +449,7 @@ fn setting(pair: &mut Pair, side: Side, command: u8, value: u8, more: bool) {
                     device: 6,
                     command,
                     more,
-                    payload: &[value]
+                    payload,
                 }
             );
         })
@@ -488,6 +499,7 @@ fn edits_broadcast_in_order_and_only_the_reconnecting_hand_gets_its_mode() {
             for target in SIDES {
                 gateway(&mut pair, target, &[], Some(51));
                 gateway(&mut pair, target, &[], Some(52));
+                gateway(&mut pair, target, &[], Some(20));
                 if side == target {
                     setting(&mut pair, target, 42, 255, true);
                 }
@@ -764,5 +776,58 @@ fn startup_defaults_reach_rf_before_an_interrupted_repair_becomes_durable() {
             assert!(!controller.journal().recovering());
             assert!(controller.journal().selected() == &expected);
         }
+    }
+}
+
+#[test]
+fn blocked_brightness_edits_select_the_pair_at_each_write_and_reach_the_survivor() {
+    use neuron_wireless::connection::{Ble, Signals};
+    for bits in 0..8 {
+        session(|io, events, poll| {
+            let mut pair = Pair::default();
+            connect(&mut pair, events);
+            let signals = Signals {
+                connectors: [bits & 1 != 0, bits & 2 != 0],
+                ble: if bits & 4 != 0 {
+                    Ble::Initialised
+                } else {
+                    Ble::Off
+                },
+                ..Signals::default()
+            };
+            assert_eq!(pair.notify_host(signals, true), [Ok(true); 2]);
+            for side in SIDES {
+                outgoing(&mut pair, side, 52, &signals.host_status(true), false);
+            }
+            for line in [
+                "led.brightness 187\n",
+                "led.brightnessUG 48\n",
+                "led.brightness.wireless 82\n",
+            ] {
+                assert!(super::request(io, poll, line).is_empty());
+            }
+            io.limit_in(0x82, 0);
+            io.send(1, b"led.brightnessUG.wireless 29\nled.brightness 99\n");
+            poll();
+            turn(&mut pair, events, 6);
+            let levels = if bits == 3 {
+                [[187, 255], [187, 48], [187, 48], [187, 48]]
+            } else {
+                [[125, 125], [125, 125], [82, 125], [82, 29]]
+            };
+            for side in SIDES {
+                for [keys, glow] in levels {
+                    outgoing(&mut pair, side, 20, &[keys, glow, 0, 1], false);
+                }
+                gateway(&mut pair, side, &[], None);
+            }
+            pair.pipe(Left).set_online(false);
+            turn(&mut pair, events, 7);
+            turn(&mut pair, events, 8);
+            let [keys, glow] = levels[3];
+            outgoing(&mut pair, Right, 20, &[keys, glow, 0, 1], false);
+            gateway(&mut pair, Right, &[], None);
+            assert_eq!(io.recv(0x82), None);
+        });
     }
 }

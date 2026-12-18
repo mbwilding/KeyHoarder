@@ -939,3 +939,9 @@ Both builds passed 1,704 interrupted saves, 2,604 second interruptions and 1,752
 ### Restored template on both halves
 
 The optional template run now [boots the selected images](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/template.rs) over each socket assignment. It checks the complete palette, ten key layers, ten underglow layers, brightness and layer mode on both simulated receivers. A tap on the left thumb binding produced Ctrl+C. A 210 ms hold produced Ctrl+V. The right thumb macro produced 28 HID reports including both Shift sequences. Every gesture ended with a neutral report. These checks matched from both starting images. They cover the public fixture only.
+
+### Bindings in partial templates
+
+After a cold start, `--replay-template` counts direct keymap positions across all layers, including repeated bindings. It uses the firmware macro parser and reads converted Superkey aliases. A macro may need retained bytes even for its terminator. A Superkey warning counts a record with fewer than six supplied words, even when all five actions were supplied. These counts describe the stored map and do not prove a position can be reached.
+
+The public template had zero direct dependencies and zero missing macros both from factory settings and over the previous export. Both runs passed another 4,903 repair boundaries. A [synthetic test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/template.rs) replaced three macro bytes and seven Superkey words over two different saved profiles. After restart the same left tap produced C in both. The 300 ms hold produced D or E and the right macro produced T or Y according to the previous profile. Both socket assignments matched. Supply complete records and macro programs to make those bindings independent of prior data.

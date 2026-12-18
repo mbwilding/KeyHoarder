@@ -19,6 +19,18 @@ fn tap(io: &Io, key: Key, modifier: Option<Key>) {
     }
 }
 
+fn gesture(peer: &mut Master<'_>, bridge: &Bridge, ms: &Cell<u32>, down: &[u8], hold: u32) {
+    peer.send(HAS_KEYS, down);
+    for i in 0..350 {
+        if i == hold {
+            peer.send(HAS_KEYS, UP);
+        }
+        ms.set(ms.get() + 1);
+        bridge.tick(ms.get(), [true; 2]);
+        (peer.poll)();
+    }
+}
+
 pub(crate) fn check(pages: &[u8; image::SIZE], text: &str) {
     let table = |name: &str| {
         text.lines()
@@ -52,15 +64,13 @@ pub(crate) fn check(pages: &[u8; image::SIZE], text: &str) {
                 mode(&mut peer, 0);
             }
             for (hand, hold) in [(LEFT, 0), (LEFT, 210), (RIGHT, 0)] {
-                master(halves, hand, poll).send(HAS_KEYS, &[0, 0, 0, 0, 1]);
-                for i in 0..350 {
-                    if i == hold {
-                        master(halves, hand, poll).send(HAS_KEYS, UP);
-                    }
-                    ms.set(ms.get() + 1);
-                    bridge.tick(ms.get(), [true; 2]);
-                    poll();
-                }
+                gesture(
+                    &mut master(halves, hand, poll),
+                    bridge,
+                    ms,
+                    &[0, 0, 0, 0, 1],
+                    hold,
+                );
                 if hand == LEFT {
                     tap(
                         io,
@@ -93,4 +103,73 @@ pub(crate) fn check(pages: &[u8; image::SIZE], text: &str) {
             }
         },
     );
+}
+
+#[test]
+fn persistence_partial_template_uses_previous_hold_and_macro_after_restart() {
+    use crate::persistence::{flush, reboot, start};
+    use image::{
+        template::{References, Supplied},
+        writer::Writer,
+    };
+    for (hold, letter) in [(Key::D, Key::T), (Key::E, Key::Y)] {
+        let (mut writer, pages) = start();
+        crate::session_with(Some(&mut writer.focus), |io, _, poll| {
+            upload_colours(io, poll);
+            request(
+                io,
+                poll,
+                &format!("macros.map 8 5 0 8 {} 0 0\n", letter as u8),
+            );
+            request(
+                io,
+                poll,
+                &format!("superkeys.map 4 7 1 1 1 1 5 {} 1 1 1 1\n", hold as u8),
+            );
+        });
+        let pages = flush(writer, pages);
+        boot_halves(
+            || {
+                let mut writer = Writer::open(&pages).unwrap();
+                crate::session_with(Some(&mut writer.focus), |io, _, poll| {
+                    request(io, poll, "macros.map 8 4 0\n");
+                    request(io, poll, "superkeys.map 4 7 1 1 1 1 6\n");
+                    let mut keys = [0; 16];
+                    keys[0] = 53981;
+                    keys[15] = 53853;
+                    crate::lighting::map_keys(io, poll, &keys);
+                });
+                let cold = reboot(writer, pages);
+                let supplied = Supplied {
+                    macro_bytes: 3,
+                    superkey_words: 7,
+                };
+                assert_eq!(
+                    supplied.references(&cold),
+                    References {
+                        retained_macros: 1,
+                        incomplete_superkeys: 1,
+                        missing_macros: 0
+                    }
+                );
+                Some(cold)
+            },
+            |io, bridge, halves, ms, poll| {
+                startup_both(halves, poll);
+                for (hand, duration, key) in
+                    [(LEFT, 0, Key::C), (LEFT, 300, hold), (RIGHT, 0, letter)]
+                {
+                    gesture(
+                        &mut master(halves, hand, poll),
+                        bridge,
+                        ms,
+                        &[1, 0, 0, 0, 0],
+                        duration,
+                    );
+                    tap(io, key, None);
+                    assert_eq!(io.recv(0x83), None);
+                }
+            },
+        );
+    }
 }

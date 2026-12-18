@@ -395,6 +395,9 @@ fn template_replays_only_the_supplied_prefixes_and_retains_nonzero_tails() {
     command(&mut focus, "macros.map 8 5 0 0 8 42 0 0").unwrap();
     command(&mut focus, "superkeys.map 7 224 1 1 1 1 0 8 224 1 1 1 1").unwrap();
     image::save(&mut focus, &mut previous).unwrap();
+    let mut prefix = entries(&json, Format::Template).unwrap();
+    let supplied = preserve_tails(&mut focus, &mut prefix).unwrap();
+    assert_eq!((supplied.macro_bytes, supplied.superkey_words), (4, 7));
     let mut journal = Journal::new(previous).unwrap();
     apply(
         &mut journal,

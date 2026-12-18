@@ -6,6 +6,8 @@ pub mod ble;
 pub mod boot;
 pub mod eeprom;
 pub mod journal;
+#[cfg(not(target_os = "none"))]
+pub mod template;
 pub mod writer;
 
 pub const SIZE: usize = 8192;

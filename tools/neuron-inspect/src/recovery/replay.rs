@@ -405,10 +405,16 @@ fn interrupted_restores(
     Ok(result)
 }
 
-fn preserve_tails(focus: &mut Focus, entries: &mut [Entry<'_>]) -> Result<()> {
+fn preserve_tails(
+    focus: &mut Focus,
+    entries: &mut [Entry<'_>],
+) -> Result<image::template::Supplied> {
+    let mut supplied = image::template::Supplied::default();
     for entry in entries {
-        if !matches!(entry.name, "macros.map" | "superkeys.map") {
-            continue;
+        match entry.name {
+            "macros.map" => supplied.macro_bytes = entry.expected.len(),
+            "superkeys.map" => supplied.superkey_words = entry.expected.len(),
+            _ => continue,
         }
         let previous = decimal(command(focus, entry.name)?.trim())?;
         let count = entry.expected.len();
@@ -424,7 +430,7 @@ fn preserve_tails(focus: &mut Focus, entries: &mut [Entry<'_>]) -> Result<()> {
             );
         }
     }
-    Ok(())
+    Ok(supplied)
 }
 
 fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Result<()> {
@@ -439,9 +445,9 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Re
     }
     let initial = journal.clone();
     let mut session = Session::open(journal).map_err(|_| "cannot initialise replay")?;
-    if format == Format::Template {
-        preserve_tails(session.focus(), &mut entries)?;
-    }
+    let template = (format == Format::Template)
+        .then(|| preserve_tails(session.focus(), &mut entries))
+        .transpose()?;
     let supplied = entries.len();
     let mut retained = Vec::new();
     for name in image::backup_commands() {
@@ -461,6 +467,13 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Re
     let pages = journal.selected();
     let mut cold = image::restore(pages).map_err(|_| "strict cold start failed")?;
     check(&mut cold, &entries, "cold start", true)?;
+    if let Some(template) = template {
+        let refs = template.references(&cold);
+        println!(
+            "Direct keymap positions after cold start include {} macros requiring retained bytes, {} missing macros and {} Superkeys without a full supplied record.",
+            refs.retained_macros, refs.missing_macros, refs.incomplete_superkeys
+        );
+    }
     let mut first = image::boot::replay(pages).map_err(|_| "first stock startup model failed")?;
     check(&mut first.focus, &entries, "first stock startup", true)?;
     let mut second =

@@ -116,61 +116,75 @@ fn overlapping_queries_can_deliver_battery_data_to_a_backup_callback() {
     let mut journal = replay(&profile(), 0, 1001);
     live_input(&mut journal, |io, _, halves, _, turn| {
         use defy_core::wired::{BATTERY_LEVEL, Port};
-        let port = Port::Two;
-        let half = &halves[port.index()];
-        half.request.set(Some(vec![2, 1]));
-        turn();
-        assert_eq!(*half.armed.borrow(), [2, 0x80]);
-        half.request
-            .set(Some(crate::typing::frame(port, BATTERY_LEVEL, &[&[63]])));
-        settle(turn);
-        let battery = "wireless.battery.left.level\n";
-        let level = request(io, &mut || settle(turn), battery);
-        assert_eq!(level, b"63 ");
-        let mut wrong = 0;
-        for name in image::backup_commands() {
-            let query = format!("{name}\n");
-            let value = request(io, &mut || settle(turn), &query);
-            for battery_first in [true, false] {
-                for missing in [true, false] {
-                    let mut client = SerialQueue::default();
-                    if missing {
-                        client.submit(0);
-                        client.timeout();
-                    }
-                    let (lines, first, second) = if battery_first {
-                        (format!("{battery}{query}"), &level, &value)
-                    } else {
-                        (format!("{query}{battery}"), &value, &level)
-                    };
-                    client.submit(1);
-                    client.submit(2);
-                    io.limit_in(0x82, 0);
-                    io.send(1, lines.as_bytes());
-                    settle(turn);
-                    io.limit_in(0x82, usize::MAX);
-                    settle(turn);
-                    let replies: Vec<_> = std::iter::from_fn(|| io.recv(0x82)).flatten().collect();
-                    let end = b"\r\n.\r\n";
-                    assert!(replies == [first.as_slice(), end, second.as_slice(), end].concat());
-                    let first_id = client.reply();
-                    let second_id = client.reply();
-                    if missing {
-                        assert_eq!((first_id, second_id), (None, Some(1)));
-                        let cached = &replies[first.len() + end.len()..replies.len() - end.len()];
-                        if !battery_first && cached.trim_ascii() != value.trim_ascii() {
-                            wrong += 1;
+        let mut differences = Vec::new();
+        for sample in [0u8, 1, 63, 100] {
+            let port = Port::Two;
+            let half = &halves[port.index()];
+            half.request.set(Some(vec![2, 1]));
+            turn();
+            assert_eq!(*half.armed.borrow(), [2, 0x80]);
+            half.request.set(Some(crate::typing::frame(
+                port,
+                BATTERY_LEVEL,
+                &[&[sample]],
+            )));
+            settle(turn);
+            let battery = "wireless.battery.left.level\n";
+            let level = request(io, &mut || settle(turn), battery);
+            assert_eq!(level, format!("{sample} ").as_bytes());
+            let mut wrong = 0;
+            for name in image::backup_commands() {
+                let query = format!("{name}\n");
+                let value = request(io, &mut || settle(turn), &query);
+                for battery_first in [true, false] {
+                    for missing in [true, false] {
+                        let mut parser = SerialParser::default();
+                        if missing {
+                            parser.queue.submit(0);
+                            parser.queue.timeout();
                         }
-                        client.timeout();
-                        assert_eq!(client.callbacks.len(), 1);
-                    } else {
-                        assert_eq!((first_id, second_id), (Some(1), Some(2)));
-                        assert!(client.callbacks.is_empty());
+                        let (lines, first, second) = if battery_first {
+                            (format!("{battery}{query}"), &level, &value)
+                        } else {
+                            (format!("{query}{battery}"), &value, &level)
+                        };
+                        parser.queue.submit(1);
+                        parser.queue.submit(2);
+                        io.limit_in(0x82, 0);
+                        io.send(1, lines.as_bytes());
+                        settle(turn);
+                        io.limit_in(0x82, usize::MAX);
+                        settle(turn);
+                        let replies: Vec<_> =
+                            std::iter::from_fn(|| io.recv(0x82)).flatten().collect();
+                        let end = b"\r\n.\r\n";
+                        assert!(
+                            replies == [first.as_slice(), end, second.as_slice(), end].concat()
+                        );
+                        let responses = replies.split_at(first.len() + end.len());
+                        let (first_id, actual_first) = parser.receive(responses.0).unwrap();
+                        let (second_id, actual_second) = parser.receive(responses.1).unwrap();
+                        assert!(actual_first == first.trim_ascii());
+                        assert!(actual_second == second.trim_ascii());
+                        if missing {
+                            assert_eq!((first_id, second_id), (None, Some(1)));
+                            if !battery_first {
+                                let direct = request(io, &mut || settle(turn), &query);
+                                assert!(direct == value);
+                                wrong += usize::from(actual_second != direct.trim_ascii());
+                            }
+                            parser.queue.timeout();
+                            assert_eq!(parser.queue.callbacks.len(), 1);
+                        } else {
+                            assert_eq!((first_id, second_id), (Some(1), Some(2)));
+                            assert!(parser.queue.callbacks.is_empty());
+                        }
                     }
                 }
             }
+            differences.push(wrong);
         }
-        assert_eq!(wrong, 43);
+        assert_eq!(differences, [39, 41, 43, 43]);
     });
 }
 

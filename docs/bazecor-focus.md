@@ -301,3 +301,18 @@ The USB simulation separately reset after each of 21 full packets with the remai
 The same [USB test](../firmware/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) blocked a synthetic saved profile at every complete 64 byte packet before the end of each numeric reply. The fixture has 96 such boundaries for macros, 62 for keymap, 28 for Superkeys, 9 for combos, 3 for palette and 66 for colours.
 
 At all 264 boundaries the client timed out after five simulated seconds. Without a reset, a CRC request waited behind the unfinished response. Once unblocked the expired resolver received the exact complete table, then the waiting CRC callback received the correct reply. With a reset at each boundary the device discarded the pending response. A fresh parser received the intended table and the reused client delivered it to the expired resolver. No save requests occurred in these 528 runs and the saved bytes were unchanged.
+
+### Independent reads after overlap
+
+The USB test now covers left battery levels 0, 1, 63 and 100, both request orders and both initial queue states. Across all 688 pairs the simulated Neuron supplied the correct frames. With a stale resolver and the backup query first, 166 of 172 misdirected replies differed from a direct repeat read. Six happened to equal the correct setting.
+
+A separate inspector test uses its own synthetic export. Each column below counts substitutions across all 43 settings. The inspector uses a different initial profile from the USB test.
+
+| Battery value | Same value | Changed and passed validation | Rejected |
+| ---: | ---: | ---: | ---: |
+| 0 | 6 | 29 | 8 |
+| 1 | 7 | 28 | 8 |
+| 63 | 0 | 30 | 13 |
+| 100 | 1 | 29 | 13 |
+
+The [export comparison](focus-storage.md#comparing-independent-exports) identified the correct field in all 116 changed profiles that still passed live readback, RAM save, cold restart and both stock startup models. No comparison can reveal the origin of an identical value. These controlled substitutions do not estimate how often requests overlap in Bazecor.

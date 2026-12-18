@@ -104,6 +104,37 @@ mod tests {
     }
 
     #[test]
+    fn compare_with_an_independent_capture_catches_shifted_numeric_replies() {
+        let original = export();
+        let direct = encode(&original);
+        let mut results = Vec::new();
+        for value in ["0", "1", "63", "100"] {
+            let mut equal = 0;
+            let mut valid_changes = 0;
+            let mut invalid = 0;
+            for name in image::backup_commands() {
+                let mut cached = original.clone();
+                replace(&mut cached, name, value);
+                let encoded = encode(&cached);
+                match differences(&direct, &encoded) {
+                    Ok((43, changed)) if changed.is_empty() => {
+                        assert_eq!(cached, original);
+                        equal += 1;
+                    }
+                    Ok((43, changed)) => {
+                        assert_eq!(changed, [name]);
+                        valid_changes += 1;
+                    }
+                    Err(_) => invalid += 1,
+                    _ => unreachable!(),
+                }
+            }
+            results.push((equal, valid_changes, invalid));
+        }
+        assert_eq!(results, [(6, 29, 8), (7, 28, 8), (0, 30, 13), (1, 29, 13)]);
+    }
+
+    #[test]
     fn matching_profiles_can_still_be_repaired_by_stock_on_boot() {
         for (name, stable, reset) in [
             ("mouse.speedDelay", "254 255", "255 255"),

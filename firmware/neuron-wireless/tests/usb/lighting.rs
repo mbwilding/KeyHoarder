@@ -9,6 +9,7 @@ mod oneshot;
 mod overlap;
 mod qukeys;
 mod remap;
+mod super_overlay;
 
 use super::{Event, Events, Io, address_and_configure, request, session};
 use defy_core::{Matrix, hid::Key};
@@ -857,4 +858,13 @@ fn overflow_cancels_a_pending_lens_write_and_releases_only_a_delivered_hold() {
             assert_eq!(io.recv(0x83), None);
         });
     }
+}
+
+fn gestures(io: &Io, poll: &mut dyn FnMut(), expected: &[(u8, u8)]) {
+    poll();
+    for &(kind, value) in expected {
+        lens(io, kind, value);
+        poll();
+    }
+    assert_eq!(io.recv(0x83), None);
 }

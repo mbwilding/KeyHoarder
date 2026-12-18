@@ -1,4 +1,4 @@
-use super::{Events, Io, Key, keyboard_reports, lens, map_keys, request, scan, session};
+use super::{Events, Io, Key, gestures, keyboard_reports, lens, map_keys, request, scan, session};
 
 const START: u32 = 500;
 const SMART: u8 = 4;
@@ -27,15 +27,6 @@ fn advance(events: &Events, now: u32, bits: u8) {
     for _ in 0..16 {
         scan(events, now, bits);
     }
-}
-
-fn gestures(io: &Io, poll: &mut dyn FnMut(), expected: &[(u8, u8)]) {
-    poll();
-    for &(kind, value) in expected {
-        lens(io, kind, value);
-        poll();
-    }
-    assert_eq!(io.recv(0x83), None);
 }
 
 #[test]

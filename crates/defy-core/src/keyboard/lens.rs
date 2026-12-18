@@ -333,4 +333,42 @@ mod macro_comparison {
             }
         }
     }
+
+    #[test]
+    fn superkey_double_fallback_has_stock_edges_but_single_taps_close() {
+        for code in 54112..=54114 {
+            let down = ((code - 54112) * 2) as u8;
+            for twice in [false, true] {
+                let mut stock = Idle;
+                let mut expected = Vec::new();
+                let edges = [down, down + 1, down, down + 1];
+                for &edge in &edges[..if twice { 4 } else { 1 }] {
+                    expected.extend(stock.edge(edge));
+                }
+                match stock {
+                    Pressed => expected.push([1, 2]),
+                    FirstUp => expected.push([1, 1]),
+                    _ => {}
+                }
+
+                let mut keyboard = Keyboard::default();
+                let mut actual = Vec::new();
+                let mut emit = |event| match event {
+                    Output::Lens([0xaa, kind, value]) => actual.push([kind, value]),
+                    other => panic!("unexpected output {other:?}"),
+                };
+                keyboard.super_tap(code, 0, twice, &mut emit);
+                keyboard.lens.resolve(201, &mut emit);
+                if twice {
+                    assert_eq!(actual, expected);
+                } else if code == 54112 {
+                    assert_eq!(expected, [[1, 2]]);
+                    assert_eq!(actual, [[1, 1]]);
+                } else {
+                    assert_eq!(expected.len(), 1);
+                    assert_eq!(actual, [expected[0], [expected[0][0], 0]]);
+                }
+            }
+        }
+    }
 }

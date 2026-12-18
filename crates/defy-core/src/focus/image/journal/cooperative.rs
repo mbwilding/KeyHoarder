@@ -1,0 +1,232 @@
+use super::{Error, Journal, PRIMARY, STAGED, restore};
+use crate::focus::{
+    Focus,
+    image::writer::{Completion, Failure, Input, Step, Writer},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    Idle,
+    Wait(u32),
+    More,
+    ResetReady,
+    Fault(Failure),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Prepare,
+    Stage,
+    Publish,
+    Restore,
+    Copy,
+    Retire,
+    Fault(Failure),
+}
+
+pub struct Session<'a> {
+    journal: &'a mut Journal,
+    writer: Writer,
+    phase: Phase,
+}
+
+impl<'a> Session<'a> {
+    pub fn open(journal: &'a mut Journal) -> Result<Self, Error> {
+        let writer = Writer::open(journal.selected())?;
+        let phase = if journal.marker == PRIMARY {
+            Phase::Prepare
+        } else if journal.primary == journal.staged {
+            Phase::Retire
+        } else {
+            Phase::Restore
+        };
+        Ok(Self {
+            journal,
+            writer,
+            phase,
+        })
+    }
+
+    pub fn focus(&mut self) -> &mut Focus {
+        &mut self.writer.focus
+    }
+
+    pub fn request_reset(&mut self) {
+        self.writer.request_reset();
+    }
+
+    pub fn journal(&self) -> &Journal {
+        self.journal
+    }
+
+    pub fn poll(&mut self, now: u32) -> Progress {
+        let (focus, save) = self.writer.parts();
+        let journal = &mut self.journal;
+        let step = match self.phase {
+            Phase::Prepare | Phase::Copy => save.poll(focus, now, &journal.primary),
+            Phase::Stage => save.poll(focus, now, &journal.staged),
+            Phase::Publish => {
+                save.observe(&mut Input::Live(focus), now);
+                if let Err(error) = restore(&journal.staged) {
+                    self.phase = Phase::Fault(Failure::Image(error));
+                    return Progress::Fault(Failure::Image(error));
+                }
+                journal.marker = STAGED;
+                self.phase = Phase::Restore;
+                return Progress::More;
+            }
+            Phase::Restore => {
+                save.observe(&mut Input::Live(focus), now);
+                self.phase = Phase::Copy;
+                save.copy_snapshot(now, &journal.primary)
+            }
+            Phase::Retire => {
+                save.observe(&mut Input::Live(focus), now);
+                journal.marker = PRIMARY;
+                self.phase = Phase::Prepare;
+                return Progress::More;
+            }
+            Phase::Fault(error) => return Progress::Fault(error),
+        };
+        let ticket = match step {
+            Step::Idle => return Progress::Idle,
+            Step::Wait(delay) => return Progress::Wait(delay),
+            Step::ResetReady => return Progress::ResetReady,
+            Step::Fault(reason) => return Progress::Fault(reason),
+            Step::Progress => {
+                if save.finished() {
+                    self.phase = match self.phase {
+                        Phase::Stage => Phase::Publish,
+                        Phase::Copy => Phase::Retire,
+                        phase => phase,
+                    };
+                }
+                return Progress::More;
+            }
+            Step::Erase { ticket } => {
+                if self.phase == Phase::Prepare {
+                    self.phase = Phase::Stage;
+                }
+                journal.inactive().fill(0xff);
+                ticket
+            }
+            Step::Program {
+                ticket,
+                offset,
+                bytes,
+            } => {
+                journal.inactive()[offset..offset + bytes.len()].copy_from_slice(bytes);
+                ticket
+            }
+        };
+        assert!(save.complete(now, ticket, Completion::Success));
+        Progress::More
+    }
+}
+
+impl Journal {
+    fn inactive(&mut self) -> &mut [u8; super::SIZE] {
+        if self.marker == PRIMARY {
+            &mut self.staged
+        } else {
+            &mut self.primary
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::focus::image::{SIZE, journal::tests::fixture, tests::send};
+
+    #[test]
+    fn retries_never_switch_to_a_damaged_destination() {
+        let (old, new) = fixture();
+        for restoring in [false, true] {
+            for fail in 1..=3 {
+                let mut journal = Journal::new(old).unwrap();
+                if restoring {
+                    journal.staged = new;
+                    journal.marker = STAGED;
+                }
+                let mut session = Session::open(&mut journal).unwrap();
+                if !restoring {
+                    send(session.focus(), "led.brightness 17");
+                }
+                session.request_reset();
+                let target = if restoring { Phase::Copy } else { Phase::Stage };
+                let mut damaged = 0;
+                let mut now = 0;
+                let mut finished = false;
+                for _ in 0..1024 {
+                    let step = session.poll(now);
+                    if session.phase == target
+                        && damaged < fail
+                        && session.journal.inactive()[1] == 1
+                        && session.journal.inactive()[SIZE - 1] == old[SIZE - 1]
+                    {
+                        session.journal.inactive()[SIZE - 1] ^= 1;
+                        damaged += 1;
+                    }
+                    if session.phase == target {
+                        assert!(session.journal.selected() == if restoring { &new } else { &old });
+                    }
+                    match step {
+                        Progress::More => (),
+                        Progress::Wait(delay) => {
+                            assert_eq!(delay, 50);
+                            now += delay;
+                        }
+                        Progress::Fault(Failure::WriteMismatch) => {
+                            assert_eq!(fail, 3);
+                            assert_eq!(session.poll(now), step);
+                            assert!(
+                                session.journal.selected() == if restoring { &new } else { &old }
+                            );
+                            finished = true;
+                            break;
+                        }
+                        Progress::ResetReady => {
+                            assert!(fail < 3);
+                            assert_eq!(session.journal.marker, PRIMARY);
+                            assert_eq!(session.journal.primary[SIZE - 1], old[SIZE - 1]);
+                            assert_eq!(
+                                send(
+                                    &mut restore(session.journal.selected()).unwrap(),
+                                    "led.brightness"
+                                ),
+                                b"17 \r\n.\r\n"
+                            );
+                            finished = true;
+                            break;
+                        }
+                        _ => panic!("unexpected step {step:?}"),
+                    }
+                }
+                assert!(finished);
+                assert_eq!(damaged, fail);
+            }
+        }
+    }
+
+    #[test]
+    fn a_torn_staged_header_cannot_publish_or_release_reset() {
+        let (old, _) = fixture();
+        let mut journal = Journal::new(old).unwrap();
+        let mut session = Session::open(&mut journal).unwrap();
+        send(session.focus(), "led.brightness 47");
+        session.request_reset();
+        assert!((0..256).any(|_| {
+            assert_eq!(session.poll(0), Progress::More);
+            session.phase == Phase::Publish
+        }));
+        session.journal.staged[1] = 9;
+        for now in [0, 5000] {
+            assert_eq!(
+                session.poll(now),
+                Progress::Fault(Failure::Image(Error::Version(9)))
+            );
+            assert!(session.journal.selected() == &old);
+        }
+    }
+}

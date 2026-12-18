@@ -1,5 +1,5 @@
 use defy_core::focus::image::eeprom::{Eeprom, Operation, Outcome};
-use defy_core::focus::image::journal::{Journal, Outcome as JournalOutcome};
+use defy_core::focus::image::journal::{Journal, Outcome as JournalOutcome, Progress, Session};
 use defy_core::focus::{Focus, image};
 use std::collections::HashSet;
 
@@ -122,6 +122,8 @@ fn restore(focus: &mut Focus, mut backup: Vec<(&str, String)>) {
     image::save(focus, &mut initial).unwrap();
     let mut storage = Eeprom::begin(initial);
     let mut journal = Journal::new(initial).unwrap();
+    let mut paired = Journal::new(initial).unwrap();
+    let mut session = Session::open(&mut paired).unwrap();
     let mut last_commit = 0;
     assert_eq!(storage.poll(0), Operation::Idle);
     for (index, (name, data)) in backup.iter().enumerate() {
@@ -156,6 +158,23 @@ fn restore(focus: &mut Focus, mut backup: Vec<(&str, String)>) {
             Ok(JournalOutcome::Complete)
         );
         assert!(journal.selected() == reset.pages());
+        request(session.focus(), &format!("{name} {data}"));
+        let start = index as u32 * 2000;
+        let state = session.poll(start);
+        if commit {
+            assert_eq!(state, Progress::Wait(1001));
+            assert_eq!(session.poll(start + 1000), Progress::Wait(1));
+        } else {
+            assert_eq!(state, Progress::Idle);
+        }
+        assert!((0..512).any(|_| {
+            let state = session.poll(start + 1001);
+            let selected = session.journal().selected();
+            assert!(selected == &previous || selected == reset.pages(), "{name}");
+            assert!(matches!(state, Progress::More | Progress::Idle));
+            state == Progress::Idle
+        }));
+        assert!(session.journal().selected() == reset.pages(), "{name}");
         let mut boot = image::restore(journal.selected()).unwrap();
         if *name != "wireless.rf.channelHop" {
             assert!(fields(&request(&mut boot, name)) == fields(data), "{name}");

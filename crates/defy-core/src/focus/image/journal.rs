@@ -1,6 +1,9 @@
 //! Disposable RAM model. The two staging pages and isolated marker page have no device addresses.
 use super::{Error, SIZE, restore};
 
+mod cooperative;
+pub use cooperative::{Progress, Session};
+
 const PRIMARY: u32 = u32::MAX;
 const STAGED: u32 = PRIMARY - 1;
 const WORD: usize = 4;
@@ -115,7 +118,7 @@ mod tests {
 
     const SWITCH: usize = 2 * SIZE / WORD + 1;
 
-    fn fixture() -> ([u8; SIZE], [u8; SIZE]) {
+    pub(super) fn fixture() -> ([u8; SIZE], [u8; SIZE]) {
         let mut focus = Focus::default();
         let mut old = [0x5a; SIZE];
         old[..WORD].fill(0xff);
@@ -204,5 +207,116 @@ mod tests {
         let mut journal = Journal::new(old).unwrap();
         assert!(journal.install(&erased, |_| panic!("invalid")).is_err());
         assert!(journal.selected() == &old);
+    }
+}
+
+#[cfg(test)]
+mod cooperative_tests {
+    use super::*;
+    use crate::focus::image::tests::send;
+
+    fn finish(session: &mut Session<'_>, expected: &[u8; SIZE]) {
+        session.request_reset();
+        for _ in 0..1024 {
+            match session.poll(0) {
+                Progress::More => (),
+                Progress::ResetReady => {
+                    assert_eq!(session.journal().marker, PRIMARY);
+                    assert!(session.journal().primary == *expected);
+                    return;
+                }
+                step => panic!("unexpected progress {step:?}"),
+            }
+        }
+        panic!("no reset");
+    }
+
+    #[test]
+    fn each_poll_boundary_restarts_from_one_complete_snapshot() {
+        let (old, new) = tests::fixture();
+        let mut journal = Journal::new(old).unwrap();
+        let mut session = Session::open(&mut journal).unwrap();
+        for command in [
+            "settings.defaultLayer 3",
+            "led.brightness 17",
+            "macros.map 3 4 0",
+        ] {
+            send(session.focus(), command);
+        }
+        session.request_reset();
+        let mut published = false;
+        let mut switches = 0;
+        for _ in 0..512 {
+            let previous = session.journal().marker;
+            let next = session.poll(0);
+            let current = session.journal();
+            switches += usize::from(previous != current.marker);
+            published |= current.marker == STAGED;
+            let expected = if published { &new } else { &old };
+            assert!(current.selected() == expected);
+            let mut restart = current.clone();
+            finish(&mut Session::open(&mut restart).unwrap(), expected);
+            if next == Progress::ResetReady {
+                assert_eq!(switches, 2);
+                assert!(current.primary == new);
+                return;
+            }
+            assert_eq!(next, Progress::More);
+        }
+        panic!("no reset");
+    }
+
+    #[test]
+    fn edits_while_copying_or_recovering_wait_for_primary_verification() {
+        let (old, new) = tests::fixture();
+        for restarting in [false, true] {
+            for delay in 0..=131 {
+                let mut journal = Journal::new(old).unwrap();
+                if restarting {
+                    journal.staged = new;
+                    journal.marker = STAGED;
+                }
+                let mut session = Session::open(&mut journal).unwrap();
+                if !restarting {
+                    for command in [
+                        "settings.defaultLayer 3",
+                        "led.brightness 17",
+                        "macros.map 3 4 0",
+                    ] {
+                        send(session.focus(), command);
+                    }
+                    session.request_reset();
+                    assert!((0..256).any(|_| {
+                        assert_eq!(session.poll(0), Progress::More);
+                        session.journal().marker == STAGED
+                    }));
+                }
+                for _ in 0..delay {
+                    if session.journal().marker == PRIMARY {
+                        break;
+                    }
+                    assert_eq!(session.poll(0), Progress::More);
+                }
+                send(session.focus(), "led.brightness 88");
+                session.request_reset();
+                let mut third = new;
+                third[super::super::BRIGHTNESS] = 88;
+                let mut repaired = false;
+                let mut done = false;
+                for _ in 0..512 {
+                    let step = session.poll(0);
+                    let copy = session.journal();
+                    repaired |= copy.marker == PRIMARY && copy.primary == new;
+                    assert!(copy.selected() == &new || (repaired && copy.selected() == &third));
+                    if step == Progress::ResetReady {
+                        assert!(repaired && copy.primary == third);
+                        done = true;
+                        break;
+                    }
+                    assert_eq!(step, Progress::More);
+                }
+                assert!(done);
+            }
+        }
     }
 }

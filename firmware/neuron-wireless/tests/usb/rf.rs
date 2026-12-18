@@ -45,7 +45,11 @@ fn gateway(pair: &mut Pair, side: Side, data: &[u8], expected: Option<u8>) {
                     device: 6,
                     command: expected.unwrap(),
                     more: false,
-                    payload: &[]
+                    payload: match expected.unwrap() {
+                        51 => &[0],
+                        52 => &[1, 0, 0, 0],
+                        _ => &[],
+                    }
                 }
             );
         })
@@ -69,6 +73,7 @@ fn gateway(pair: &mut Pair, side: Side, data: &[u8], expected: Option<u8>) {
 }
 
 fn connect(pair: &mut Pair, events: &Events) {
+    assert_eq!(pair.notify_host(Default::default(), true), [Ok(false); 2]);
     for side in SIDES {
         pair.pipe(side).set_online(true);
     }
@@ -89,6 +94,10 @@ fn connect(pair: &mut Pair, events: &Events) {
     for side in SIDES {
         assert_eq!(pair.pipe(side).state(), State::Connected);
         gateway(pair, side, &[], Some(2));
+        for _ in 0..if side == Left { 2 } else { 1 } {
+            gateway(pair, side, &[], Some(51));
+            gateway(pair, side, &[], Some(52));
+        }
     }
 }
 
@@ -180,6 +189,10 @@ fn fallback_releases_only_the_missing_hand_when_the_new_probe_loses_its_ack() {
                         reports(io, poll, &[remaining]);
                     }
                     let other = if lost == Left { Right } else { Left };
+                    if cut == 10 {
+                        gateway(&mut pair, other, &[], Some(51));
+                        gateway(&mut pair, other, &[], Some(52));
+                    }
                     gateway(&mut pair, other, &frame(other, HAS_KEYS, UP), None);
                     turn(&mut pair, events, 13);
                     let held = if lost == Left { (1, 0) } else { (0, 8) };
@@ -243,4 +256,84 @@ fn a_brief_loss_between_dispatches_requires_a_fresh_handshake_only_when_latched(
             }
         }
     }
+}
+
+#[test]
+fn a_full_pipe_does_not_suppress_the_other_sides_configuration_or_host_status() {
+    for blocked in SIDES {
+        for space in 0..=2 {
+            session(|_, events, _| {
+                let mut pair = Pair::default();
+                connect(&mut pair, events);
+                let other = if blocked == Left { Right } else { Left };
+                let filler = Packet {
+                    command: 6,
+                    device: rf::side_device(blocked),
+                    more: false,
+                    payload: &[],
+                };
+                let count = rf::QUEUE_CAPACITY - space;
+                for _ in 0..count {
+                    assert_eq!(pair.send(filler), SIDES.map(|s| Ok(s == blocked)));
+                }
+                gateway(&mut pair, other, &frame(other, 2, &[]), None);
+                turn(&mut pair, events, 6);
+                for _ in 0..count {
+                    gateway(&mut pair, blocked, &[], Some(6));
+                }
+                for command in [51, 52].into_iter().take(space) {
+                    gateway(&mut pair, blocked, &[], Some(command));
+                }
+                gateway(&mut pair, blocked, &[], None);
+                for command in [51, 52] {
+                    gateway(&mut pair, other, &[], Some(command));
+                }
+                gateway(&mut pair, other, &[], None);
+            });
+        }
+    }
+}
+
+#[test]
+fn requests_from_both_halves_are_seen_after_dispatch_and_share_one_status_broadcast() {
+    use neuron_wireless::connection::{Selector, Signals};
+    session(|_, events, _| {
+        let mut pair = Pair::default();
+        connect(&mut pair, events);
+        let mut selector = Selector::new(false);
+        let signals = Signals {
+            rf_started: true,
+            usb_ready: true,
+            ..Signals::default()
+        };
+        for now in [0, 1, 250_000] {
+            assert!(pair.step(&mut selector, now, signals).notified.is_none());
+        }
+        let sent = Some([Ok(true); 2]);
+        assert_eq!(pair.step(&mut selector, 250_001, signals).notified, sent);
+        for side in SIDES {
+            gateway(&mut pair, side, &frame(side, 53, &[]), Some(52));
+        }
+        let requested = pair.step(&mut selector, 250_002, signals);
+        assert_eq!(requested.callbacks, [Ok(Some(53)); 2]);
+        assert_eq!(requested.notified, None);
+        for side in SIDES {
+            gateway(&mut pair, side, &frame(side, 21, &[]), None);
+        }
+        assert_eq!(
+            pair.step(&mut selector, 499_999, signals).callbacks,
+            [Ok(Some(21)); 2]
+        );
+        let ready = pair.step(&mut selector, 500_000, signals);
+        assert_eq!(ready.effects.refresh_mode, 1);
+        assert_eq!(ready.notified, None);
+        assert_eq!(pair.step(&mut selector, 500_001, signals).notified, sent);
+        for side in SIDES {
+            gateway(&mut pair, side, &[], Some(52));
+            gateway(&mut pair, side, &[], None);
+        }
+        for now in [500_002, 750_000, 750_001] {
+            assert_eq!(pair.step(&mut selector, now, signals).notified, None);
+        }
+    });
 }

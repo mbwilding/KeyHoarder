@@ -1,7 +1,7 @@
 //! Host replay of two RF links, from gateway queues to keyboard callbacks.
 use super::{
     hands::Hands,
-    link::{Backend, CONNECTED, DISCONNECTED, Link, Signals, State},
+    link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
 };
 use defy_core::Matrix;
 use defy_protocol::{
@@ -132,6 +132,13 @@ pub struct Pair {
     pipes: [Pipe; 2],
     hands: Hands,
     release: Release,
+    status: [u8; 4],
+}
+
+pub struct Turn {
+    pub effects: super::Effects,
+    pub callbacks: [Result<Option<u8>, Error>; 2],
+    pub notified: Option<[Result<bool, Error>; 2]>,
 }
 
 impl Default for Pair {
@@ -146,16 +153,70 @@ impl Pair {
             pipes: [Pipe::new(Side::Left), Pipe::new(Side::Right)],
             hands: Hands::default(),
             release,
+            status: [0; 4],
         }
     }
     pub fn pipe(&mut self, side: Side) -> &mut Pipe {
         &mut self.pipes[usize::from(side == Side::Right)]
     }
 
+    pub fn send(&mut self, packet: Packet<'_>) -> [Result<bool, Error>; 2] {
+        self.pipes.each_mut().map(|pipe| {
+            if pipe.link.handshake != Handshake::Ready {
+                return Ok(false);
+            }
+            match rf::outgoing(pipe.side, packet) {
+                Ok(routed) => pipe.tx.enqueue(routed),
+                Err(Error::UnexpectedDevice) => Ok(false),
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    pub fn notify_host(
+        &mut self,
+        signals: super::Signals,
+        connected: bool,
+    ) -> [Result<bool, Error>; 2] {
+        let status = signals.host_status(connected);
+        self.status = status;
+        self.send(super::host_frame(&status))
+    }
+
+    pub fn step(
+        &mut self,
+        selector: &mut super::Selector,
+        now_us: u64,
+        signals: super::Signals,
+    ) -> Turn {
+        const MODE_LED: u8 = 21;
+        const HOST_CONNECTION_STATUS: u8 = 53;
+        let effects = selector.step((now_us / 1000) as u32, signals);
+        self.status = signals.host_status(selector.host);
+        let notified = effects
+            .notify_host
+            .map(|host| self.notify_host(signals, host));
+        let callbacks = self.dispatch(now_us);
+        selector.host_requested |= callbacks.contains(&Ok(Some(HOST_CONNECTION_STATUS)));
+        selector.mode_requested |= callbacks.contains(&Ok(Some(MODE_LED)));
+        Turn {
+            effects,
+            callbacks,
+            notified,
+        }
+    }
+
     pub fn dispatch(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
-        self.pipes
-            .each_mut()
-            .map(|pipe| pipe.dispatch(now_us, &mut self.hands, self.release))
+        core::array::from_fn(|i| {
+            let result = self.pipes[i].dispatch(now_us, &mut self.hands, self.release);
+            if result == Ok(Some(CONNECTED)) {
+                let status = self.status;
+                for packet in super::connection_frames(&status) {
+                    let _ = self.send(packet);
+                }
+            }
+            result
+        })
     }
 
     pub fn matrix(&self) -> Matrix {

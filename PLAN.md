@@ -130,6 +130,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Verify [matrix releases across transports](docs/connection.md#matrix-releases-across-transports) with overlapping paths and duplicate callbacks.
 * [x] Exercise [both RF pipes through emulated USB](docs/connection.md#rf-frames-through-emulated-usb) and reproduce a stale hold during handshake restart.
 * [x] Compare [RF release policies](docs/connection.md#comparing-rf-release-policies) for a failed handshake and a complete outage between dispatches.
+* [x] Compare [RF configuration and host status broadcasts](docs/connection.md#rf-configuration-broadcasts) with simultaneous replies and asymmetric queue pressure.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

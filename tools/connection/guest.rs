@@ -1,6 +1,7 @@
 #![no_std]
 #![no_main]
 
+mod broadcast;
 mod channels;
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
 mod connection;
@@ -73,8 +74,7 @@ extern "C" fn report(_: usize, packet: Packet) -> u32 {
     1
 }
 
-fn install() {
-    radio::install();
+fn getters() {
     // Each Thumb getter returns one byte from the simulated inputs.
     for (i, address) in [
         0x41f44, 0x41f50, 0x4408c, 0x4407c, 0x32358, 0x434d4, 0x4b97c, 0x3234c, 0x31f04, 0x42758,
@@ -87,6 +87,10 @@ fn install() {
         word(address + 8, (IO + i) as u32);
         word(address, 0x78004801);
     }
+}
+
+fn install() {
+    radio::install();
     for (address, target) in [
         (0x2e718, millis as *const ()),
         (0x4c982, acquire as *const ()),
@@ -194,6 +198,8 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
+    getters();
+    broadcast::exercise();
     link::exercise();
     peers::exercise();
     install();

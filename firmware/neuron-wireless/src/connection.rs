@@ -232,5 +232,24 @@ pub fn radio_power_dbm(stored: u8) -> Option<u8> {
     }
 }
 
+pub fn connection_frames(status: &[u8; 4]) -> [defy_protocol::Packet<'_>; 2] {
+    let configuration = defy_protocol::Packet {
+        command: 51,
+        device: 0,
+        more: false,
+        payload: &[0],
+    };
+    [configuration, host_frame(status)]
+}
+
+fn host_frame(status: &[u8; 4]) -> defy_protocol::Packet<'_> {
+    defy_protocol::Packet {
+        command: 52,
+        device: 0,
+        more: false,
+        payload: status,
+    }
+}
+
 #[cfg(test)]
 mod tests;

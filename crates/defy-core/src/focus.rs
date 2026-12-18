@@ -98,7 +98,9 @@ impl Response<'_> {
 struct Line {
     head: [u8; 48],
     len: usize,
-    args: [u16; 2048],
+    args: [u16; 800],
+    packed: [u8; 2048],
+    byte_limit: Option<u16>,
     count: usize,
     number: Option<u16>,
     numeric: bool,
@@ -112,16 +114,24 @@ impl Line {
         self.count = 0;
         self.number = None;
         self.numeric = false;
+        self.byte_limit = None;
         self.invalid = false;
         self.cr = false;
     }
     fn separate(&mut self) {
         if let Some(n) = self.number.take() {
-            if self.count == self.args.len() {
+            if let Some(limit) = self.byte_limit {
+                if self.count == self.packed.len() || n > limit {
+                    self.invalid = true;
+                    return;
+                }
+                self.packed[self.count] = n as u8;
+            } else if let Some(slot) = self.args.get_mut(self.count) {
+                *slot = n;
+            } else {
                 self.invalid = true;
                 return;
             }
-            self.args[self.count] = n;
             self.count += 1;
         }
     }
@@ -149,6 +159,11 @@ impl Line {
             }
         } else if byte == b' ' && !self.head[..self.len].starts_with(b"bootloader.reboot") {
             self.numeric = true;
+            self.byte_limit = match &self.head[..self.len] {
+                b"colormap.map" => Some(15),
+                b"macros.map" | b"palette" | b"led.theme" => Some(255),
+                _ => None,
+            };
         } else if self.len < self.head.len() && (32..127).contains(&byte) {
             self.head[self.len] = byte;
             self.len += 1;
@@ -169,6 +184,7 @@ pub struct Focus {
     active: u32,
     combo_dirty: bool,
     combo_state: [u16; 6],
+    role_map_dirty: bool,
     role_dirty: bool,
     pointer_dirty: bool,
     shift_dirty: bool,
@@ -194,7 +210,9 @@ impl Default for Focus {
             line: Line {
                 head: [0; 48],
                 len: 0,
-                args: [0; 2048],
+                args: [0; 800],
+                packed: [0; 2048],
+                byte_limit: None,
                 count: 0,
                 number: None,
                 numeric: false,
@@ -212,6 +230,7 @@ impl Default for Focus {
             active: 1,
             combo_dirty: false,
             combo_state: [0, 10, 0, 0, 0, 100],
+            role_map_dirty: false,
             role_dirty: false,
             pointer_dirty: false,
             shift_dirty: false,
@@ -272,9 +291,11 @@ impl Focus {
                 get("combos.idleTime"),
             );
         }
+        if core::mem::take(&mut self.role_map_dirty) {
+            keyboard.roles.set_map(&self.settings.superkeys);
+        }
         if core::mem::take(&mut self.role_dirty) {
             keyboard.roles.configure(
-                &self.settings.superkeys,
                 [
                     "qukeys.holdTimeout",
                     "qukeys.overlapThreshold",
@@ -327,6 +348,10 @@ impl Focus {
         if core::mem::take(&mut self.layers_dirty) {
             keyboard.set_active_layers(self.active);
         }
+    }
+
+    pub fn has_bulk_arguments(&self) -> bool {
+        self.line.count >= 32
     }
 
     pub fn push(&mut self, byte: u8) -> Option<&[u8]> {
@@ -434,6 +459,24 @@ impl Focus {
         let Ok(name) = core::str::from_utf8(&self.line.head[..self.line.len]) else {
             return false;
         };
+        if self.line.byte_limit.is_some() {
+            let values = &self.line.packed[..self.line.count];
+            let dst: &mut [u8] = match name {
+                "macros.map" => {
+                    self.macro_dirty = true;
+                    &mut self.settings.macros[..values.len()]
+                }
+                "palette" => &mut self.settings.palette,
+                "led.theme" => self.settings.leds.as_flattened_mut(),
+                "colormap.map" => &mut self.settings.colors,
+                _ => return false,
+            };
+            if dst.len() != values.len() {
+                return false;
+            }
+            dst.copy_from_slice(values);
+            return true;
+        }
         let args = &self.line.args[..self.line.count];
         let out = &mut self.reply;
         let layers = if self.only_custom { 10 } else { 12 };
@@ -562,15 +605,16 @@ impl Focus {
                     return false;
                 }
                 if !args.is_empty() {
-                    self.role_dirty |=
-                        name.starts_with("qukeys.") || name.starts_with("superkeys.");
+                    if name == "superkeys.map" {
+                        self.role_map_dirty = true;
+                    } else {
+                        self.role_dirty |=
+                            name.starts_with("qukeys.") || name.starts_with("superkeys.");
+                    }
                     self.pointer_dirty |= name.starts_with("mouse.");
                     self.combo_dirty |= name.starts_with("combos.");
                     self.shift_dirty |=
                         name.starts_with("capsword.") || name.starts_with("autoshift.");
-                }
-                if name == "macros.map" && !args.is_empty() {
-                    self.macro_dirty = true;
                 }
             }
         }

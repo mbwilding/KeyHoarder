@@ -113,22 +113,34 @@ impl Combos {
                 continue;
             }
             let positions = &record[..6];
-            let valid = positions
-                .iter()
-                .enumerate()
-                .all(|(j, &p)| p == 255 || (p < 80 && !positions[..j].contains(&p)));
-            let count = positions.iter().filter(|&&p| p != 255).count();
-            if !valid || count < 2 {
+            let mask = 1 << i;
+            let mut count = 0;
+            for &p in positions {
+                if p == 255 {
+                    continue;
+                }
+                let Some(bits) = self.membership.get_mut(p as usize) else {
+                    count = 0;
+                    break;
+                };
+                if *bits & mask != 0 {
+                    count = 0;
+                    break;
+                }
+                *bits |= mask;
+                count += 1;
+            }
+            if count < 2 {
+                for &p in positions {
+                    if let Some(bits) = self.membership.get_mut(p as usize) {
+                        *bits &= !mask;
+                    }
+                }
                 continue;
             }
-            self.sizes[i] = count as u8;
+            self.sizes[i] = count;
             self.layers[i] = record[6] as u8;
             self.actions[i] = record[8];
-            for &p in positions {
-                if p != 255 {
-                    self.membership[p as usize] |= 1 << i;
-                }
-            }
         }
     }
 

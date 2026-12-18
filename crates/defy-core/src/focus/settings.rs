@@ -83,20 +83,6 @@ impl Default for Settings {
     }
 }
 
-fn bytes(dst: &mut [u8], args: &[u16], max: u16, out: &mut Reply) -> bool {
-    if args.is_empty() {
-        out.values(dst.iter().copied());
-    } else {
-        if args.len() != dst.len() || args.iter().any(|&v| v > max) {
-            return false;
-        }
-        for (d, &v) in dst.iter_mut().zip(args) {
-            *d = v as u8;
-        }
-    }
-    true
-}
-
 impl Settings {
     pub(super) fn value(&self, name: &str) -> u16 {
         self.values[FIELDS.iter().position(|f| f.name == name).unwrap()]
@@ -131,14 +117,15 @@ impl Settings {
                 self.superkeys[..args.len()].copy_from_slice(args);
             }
             "macros.memory" if args.is_empty() => out.number(self.macros.len() as u16),
-            "macros.map" => {
-                return bytes(&mut self.macros[..args.len()], args, 255, out);
-            }
-            "palette" => return bytes(&mut self.palette, args, 255, out),
-            "colormap.map" => return bytes(&mut self.colors, args, 15, out),
-            "led.theme" => return bytes(self.leds.as_flattened_mut(), args, 255, out),
             "led.at" if !args.is_empty() && (args[0] as usize) < self.leds.len() => {
-                return bytes(&mut self.leds[args[0] as usize], &args[1..], 255, out);
+                let led = &mut self.leds[args[0] as usize];
+                match &args[1..] {
+                    [] => out.values(led.iter().copied()),
+                    rgb if rgb.len() == 3 && rgb.iter().all(|&v| v <= 255) => {
+                        *led = core::array::from_fn(|i| rgb[i] as u8)
+                    }
+                    _ => return false,
+                }
             }
             "led.setAll" if args.len() == 3 && args.iter().all(|&v| v <= 255) => {
                 self.leds.fill(core::array::from_fn(|i| args[i] as u8))

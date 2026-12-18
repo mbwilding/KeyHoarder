@@ -167,11 +167,18 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         loop {
             let n = self.rx.read(&mut buf).await?;
             for (i, &byte) in buf[..n].iter().enumerate() {
+                let bulk = byte == b'\n' && focus.has_bulk_arguments();
                 if byte == b'\n' {
+                    if i != 0 && bulk {
+                        yield_now().await;
+                    }
                     focus.set_telemetry(events.telemetry.get());
                     focus.update_keyboard(&events.keyboard.borrow());
                 }
                 if let Some(reply) = focus.push_stream(byte) {
+                    if bulk {
+                        yield_now().await;
+                    }
                     let result = self.reply(reply).await;
                     if let Some(value) = focus.take_keyscan_interval() {
                         events.keyscan.set(Some(value));

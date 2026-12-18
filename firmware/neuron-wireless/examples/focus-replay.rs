@@ -173,6 +173,14 @@ fn main() -> ! {
         table!("combos.map", b" 0", 289);
         table!("palette", b" 255", 64);
     }
+    const PREFIX: &[u8] = b"combos.map 32";
+    const ROW: &[u8] = b" 10 11 12 13 14 15 0 1 4";
+    const LEN: usize = ROW.len() * 32;
+    static COMBOS: [u8; PREFIX.len() + LEN + 1] = line(PREFIX, ROW);
+    for pause in [false, true] {
+        request(&COMBOS, 5, pause);
+        request(b"combos.map\n", 3 + LEN + 5, pause);
+    }
     success();
     cortex_m::peripheral::SCB::sys_reset()
 }

@@ -533,9 +533,7 @@ mod tests {
         keyboard.configure_keymap(&map, true);
         let mut superkeys = [u16::MAX; 774];
         superkeys[..5].copy_from_slice(&actions);
-        keyboard
-            .roles
-            .configure(&superkeys, [250, 80, 50, 75], [500, 144, 20, 236, 80]);
+        keyboard.roles.set_map(&superkeys);
         keyboard
     }
 

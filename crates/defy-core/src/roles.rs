@@ -67,15 +67,20 @@ fn interrupts(code: u16) -> bool {
 }
 
 impl Roles {
-    pub(crate) fn configure(&mut self, map: &[u16; 774], qu: [u16; 4], sk: [u16; 5]) {
+    pub(crate) fn configure(&mut self, qu: [u16; 4], sk: [u16; 5]) {
         self.qu = qu;
         self.sk = sk;
-        self.map.fill([1; 5]);
-        for (dest, row) in self.map.iter_mut().zip(map.as_chunks::<6>().0) {
-            if *row == [u16::MAX; 6] {
+    }
+
+    pub(crate) fn set_map(&mut self, map: &[u16; 774]) {
+        for (index, &[tap, hold, a, b, c, extra]) in
+            map.as_chunks::<6>().0[..ACTIVE].iter().enumerate()
+        {
+            if tap == u16::MAX && [hold, a, b, c, extra] == [u16::MAX; 5] {
+                self.map[index..].fill([1; 5]);
                 break;
             }
-            dest.copy_from_slice(&row[..5]);
+            self.map[index] = [tap, hold, a, b, c];
         }
     }
 
@@ -305,7 +310,7 @@ mod tests {
         let mut roles = Roles::default();
         let mut map = [u16::MAX; 774];
         map[..5].copy_from_slice(&actions);
-        roles.configure(&map, [250, 80, 50, 75], [500, 144, 20, 236, 80]);
+        roles.set_map(&map);
         roles
     }
 
@@ -455,7 +460,8 @@ mod tests {
         let mut r = configured([4, 5, 1, 1, 1]);
         assert_eq!(r.press(SUPER + 1, 0, 100), 0);
         assert!(!r.pending());
-        r.configure(&[4; 774], [0; 4], [0; 5]);
+        r.set_map(&[4; 774]);
+        r.configure([0; 4], [0; 5]);
         assert_eq!(r.press(SUPER + 70, 0, 200), 0);
         assert!(!r.pending());
         assert_eq!(r.press(SUPER + 69, 0, 300), 0);

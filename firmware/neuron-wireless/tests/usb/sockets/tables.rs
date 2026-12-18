@@ -153,3 +153,23 @@ fn interrupted_table_io_leaves_no_partial_edits_or_stale_replies() {
         }
     });
 }
+
+#[test]
+fn invalid_last_field_cannot_commit_a_partial_upload() {
+    crate::session(|io, _, poll| {
+        for (name, count, bad) in [
+            ("macros.map", 2048, 256),
+            ("led.theme", 534, 256),
+            ("colormap.map", 1780, 16),
+            ("palette", 64, 256),
+            ("keymap.custom", 800, 65536),
+            ("superkeys.map", 774, 65536),
+        ] {
+            let query = format!("{name}\n");
+            let original = request(io, poll, &query);
+            let invalid = format!("{name} {}{bad}\n", "3 ".repeat(count - 1));
+            assert_eq!(request(io, poll, &invalid), b"");
+            assert_eq!(request(io, poll, &query), original, "{name}");
+        }
+    });
+}

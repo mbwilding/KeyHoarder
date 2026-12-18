@@ -253,3 +253,64 @@ fn empty_root_still_consumes_a_released_modifier_and_implicit_down_sends_before_
         }
     }
 }
+
+#[test]
+fn each_layer_survives_a_long_nested_wait_and_cancels_once_the_parent_returns() {
+    for layer in 0..8 {
+        for focus in [false, true] {
+            session(|io, events, poll| {
+                let mut keys = [0; 640];
+                keys[0] = OSL_ONE - 1 + layer;
+                keys[80 * usize::from(layer) + 1] = MACRO;
+                map_keys(io, poll, &keys);
+                request(io, poll, "macros.map 3 210 93 8 4 0 2 11 184 8 5 0 0\n");
+                scan(events, 100, 1);
+                scan(events, 101, 0);
+                poll();
+                if layer != 0 {
+                    lens(io, 2, layer as u8);
+                }
+                play(io, events, poll, focus, 0);
+                scan(events, 2700, 0);
+                let query = format!("layer.isActive {layer}\n");
+                assert_eq!(request(io, poll, &query), b"true ");
+                for now in 3200..3220 {
+                    scan(events, now, 0);
+                }
+                assert_eq!(request(io, poll, &query), b"false ");
+                for usage in [B, 0, A, 0] {
+                    let mut expected = [0; 30];
+                    expected[0] = 1;
+                    expected[2] = usage;
+                    assert_eq!(io.recv(0x83).unwrap(), expected);
+                    poll();
+                }
+                lens(io, 2, 0);
+                keyboard_reports(io, poll, &[]);
+            });
+        }
+    }
+}
+
+#[test]
+fn a_sticky_modifier_and_a_waiting_child_are_cleared_by_usb_reset() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[OSM_SHIFT, MACRO, Key::A as u16]);
+        request(io, poll, "macros.map 3 210 93 0 2 0 150 8 5 0 0\n");
+        for (now, bits) in [(100, 1), (101, 0), (110, 1), (111, 0)] {
+            scan(events, now, bits);
+        }
+        keyboard_reports(io, poll, &[(SHIFT, 0)]);
+        play(io, events, poll, true, 0);
+        io.event(super::Event::Reset);
+        poll();
+        super::address_and_configure(io, poll);
+        for now in 300..310 {
+            scan(events, now, 0);
+        }
+        scan(events, 320, 4);
+        scan(events, 321, 0);
+        scan(events, 322, 0);
+        keyboard_reports(io, poll, &[(0, A), (0, 0)]);
+    });
+}

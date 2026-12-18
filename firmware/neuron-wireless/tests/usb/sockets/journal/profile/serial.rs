@@ -262,3 +262,90 @@ fn partial_help_across_timeout_reconnect_and_fresh_client() {
         }
     });
 }
+
+#[test]
+fn partial_table_replies_never_join_a_fresh_backup_after_reset() {
+    let mut lines = profile();
+    lines.push("settings.defaultLayer 0\n".into());
+    let mut journal = replay(&lines, 0, 1001);
+    let original = *journal.selected();
+    live(&mut journal, |io, clock, turn| {
+        let mut cuts = [0; 6];
+        for (index, (name, fields, _)) in fixture::TABLES.into_iter().enumerate() {
+            let query = format!("{}\n", name.to_str().unwrap());
+            let body = request(io, &mut || settle(turn), &query);
+            assert_eq!(
+                body.split(|b| *b == b' ')
+                    .filter(|token| !token.is_empty())
+                    .count(),
+                fields
+            );
+            let wire = [body.as_slice(), b"\r\n.\r\n"].concat();
+            for packets in 1..wire.len().div_ceil(64) {
+                for reset in [false, true] {
+                    io.limit_in(0x82, packets);
+                    io.send(1, query.as_bytes());
+                    settle(turn);
+                    let prefix: Vec<_> = std::iter::from_fn(|| io.recv(0x82)).flatten().collect();
+                    assert!(prefix == wire[..packets * 64]);
+                    let mut stale = SerialParser::default();
+                    stale.queue.submit(0);
+                    assert!(stale.receive(&prefix).is_none());
+                    stale.queue.timeout();
+                    clock.now.set(clock.now.get() + stale.queue.now);
+                    if !reset {
+                        io.limit_in(0x82, 0);
+                        stale.queue.submit(1);
+                        io.send(1, b"settings.crc\n");
+                        settle(turn);
+                        assert_eq!(io.recv(0x82), None);
+                        io.limit_in(0x82, usize::MAX);
+                        settle(turn);
+                        let mut delivered = Vec::new();
+                        while let Some(chunk) = io.recv(0x82) {
+                            if let Some(reply) = stale.receive(&chunk) {
+                                delivered.push(reply);
+                            }
+                        }
+                        assert_eq!(delivered.len(), 2);
+                        assert_eq!(delivered[0].0, None);
+                        assert!(delivered[0].1 == body.trim_ascii());
+                        assert_eq!(delivered[1], (Some(1), b"7418/7418".to_vec()));
+                        assert!(stale.queue.callbacks.is_empty());
+                        continue;
+                    }
+                    io.event(Event::Reset);
+                    settle(turn);
+                    io.limit_in(0x82, usize::MAX);
+                    address_and_configure(io, &mut || settle(turn));
+                    assert_eq!(io.recv(0x82), None);
+                    io.send(1, query.as_bytes());
+                    settle(turn);
+                    let mut fresh = SerialParser::default();
+                    fresh.queue.submit(1);
+                    stale.line.clear();
+                    stale.queue.submit(1);
+                    let mut complete = false;
+                    while let Some(chunk) = io.recv(0x82) {
+                        let response = fresh.receive(&chunk);
+                        let expired = stale.receive(&chunk);
+                        assert_eq!(response.is_some(), expired.is_some());
+                        if let Some((id, value)) = response {
+                            assert!(!complete);
+                            assert_eq!(id, Some(1));
+                            assert!(value == body.trim_ascii());
+                            assert_eq!(expired.unwrap().0, None);
+                            complete = true;
+                        }
+                    }
+                    assert!(complete);
+                    assert_eq!(stale.queue.callbacks.len(), 1);
+                    cuts[index] += 1;
+                }
+            }
+        }
+        assert_eq!(clock.submitted.get(), 0);
+        assert_eq!(cuts, [96, 62, 28, 9, 3, 66]);
+    });
+    assert!(journal.selected() == &original);
+}

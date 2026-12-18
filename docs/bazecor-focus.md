@@ -295,3 +295,9 @@ The [serial parser test](../firmware/neuron-wireless/tests/usb/sockets/journal/p
 Each of 1,346 nonempty incomplete prefixes timed out. Delivering the remaining bytes on the same stream cleared the expired callback and let a second request receive its own response. Attaching a fresh delimiter parser to the same client discarded the incomplete line but kept the callback. In 1,292 cases earlier complete lines were also retained. The next complete help frame went to the expired resolver in every reuse case. A new client accepted the entire frame. These outcomes assume no cleanup outside the pinned methods.
 
 The USB simulation separately reset after each of 21 full packets with the remaining reply blocked. No old bytes appeared on reconfiguration. A fresh help query returned the original body in every case. Reusing a host callback queue across reconnect is distinct from firmware sending stale bytes.
+
+### Partial numeric replies
+
+The same [USB test](../firmware/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) blocked a synthetic saved profile at every complete 64 byte packet before the end of each numeric reply. The fixture has 96 such boundaries for macros, 62 for keymap, 28 for Superkeys, 9 for combos, 3 for palette and 66 for colours.
+
+At all 264 boundaries the client timed out after five simulated seconds. Without a reset, a CRC request waited behind the unfinished response. Once unblocked the expired resolver received the exact complete table, then the waiting CRC callback received the correct reply. With a reset at each boundary the device discarded the pending response. A fresh parser received the intended table and the reused client delivered it to the expired resolver. No save requests occurred in these 528 runs and the saved bytes were unchanged.

@@ -935,3 +935,7 @@ Both controls had identical peaks to their mode runs. The combined peak occurred
 Run `MODE=1 SPLIT=1 CUTS=edit tools/rearm/journal.sh` with and without `N2=1`. Repeat with `CUTS=1` and `CUTS=repeat`. The guest requests the mode before reading brightness on each restart. During the edit case a single 64 byte CDC packet queries the mode, sets brightness 83, selects mode 257 and queries both results. The guest requires mode 0 on reopening, mode 1 while live, all five replies by turn 24 during repair, and the original four keyboard reports in either release order. It checks the full selected image after each interruption.
 
 Both builds passed 1,704 interrupted saves, 2,604 second interruptions and 1,752 repair edit cases each. Mode changes stayed volatile. Only published brightness edits survived restart.
+
+### Restored template on both halves
+
+The optional template run now [boots the selected images](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/template.rs) over each socket assignment. It checks the complete palette, ten key layers, ten underglow layers, brightness and layer mode on both simulated receivers. A tap on the left thumb binding produced Ctrl+C. A 210 ms hold produced Ctrl+V. The right thumb macro produced 28 HID reports including both Shift sequences. Every gesture ended with a neutral report. These checks matched from both starting images. They cover the public fixture only.

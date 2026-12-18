@@ -1,5 +1,6 @@
 mod remap;
 mod superkeys;
+pub(super) mod template;
 
 use super::{Bridge, Half, Master, POLL, typing};
 use crate::{Events, Io, MockDriver, Usb, configure, drain, request};
@@ -156,7 +157,7 @@ pub(crate) fn check_layer(
     hand: Port,
     command: u8,
     layer: usize,
-    index_at: fn(usize, usize) -> u8,
+    index_at: impl Fn(usize, usize) -> u8,
 ) {
     let (start, len): (usize, usize) = match (command, hand) {
         (24, LEFT) => (0, 35),

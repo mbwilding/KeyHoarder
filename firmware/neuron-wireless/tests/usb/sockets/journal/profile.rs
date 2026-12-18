@@ -229,6 +229,7 @@ fn bundled_wireless_template_after_each_acknowledgement() {
     factory[0] = 128;
     for initial in [factory, *previous.selected()] {
         let expected = replay_over(initial, &lines, 0, 1001);
+        super::super::lighting_wired::template::check(expected.selected(), &text);
         for end in 1..=lines.len() {
             for wait in [1000, 1001] {
                 let partial = replay_over(initial, &lines[..end], u32::MAX - 15, wait);

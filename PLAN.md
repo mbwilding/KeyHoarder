@@ -239,6 +239,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Check [256 boundary delays and 512 dual socket runs](docs/focus-storage.md#cdc-packet-boundary-pauses) with a queued CRC reply and blocked CDC IN.
 * [x] Rehearse [Bazecor wireless templates](docs/focus-storage.md#bazecor-wireless-template) with preserved table tails over factory and prior settings.
 * [x] Check the [pinned public template](docs/focus-storage.md#public-template-in-qemu-and-embassy) through 60 original firmware edits, 172 readbacks and 124 CDC restarts.
+* [x] Verify [wired lighting and HID actions](docs/focus-storage.md#restored-template-on-both-halves) after loading the public template on both socket assignments.
 * [x] Match [numeric LED modes](docs/lighting-stock.md#numeric-mode-narrowing) across all 65,536 inputs and verify that the final mode selection preserves the save deadline.
 * [x] Verify [volatile modes during all 70 storage requests](docs/focus-storage.md#lighting-modes-during-pending-writes) with three USB disruptions.
 * [x] Measure [mode changes during queued saves](docs/focus-storage.md#mode-changes-during-queued-saves) on both ARM builds with split and combined SPI service.

@@ -87,6 +87,13 @@ mod tests {
             .join("../../official/Firmware-release/Defy/Wireless Neuron/2.6.0");
         let stock = std::fs::read_to_string(dir.join("Wireless_neuron.hex")).unwrap();
         let neuron = pinned(&stock, RELEASE_HASH, elf::LIMIT).unwrap();
+        let led_map: Vec<u8> = (0..=68)
+            .chain(35..=87)
+            .chain(123..=175)
+            .chain([0xff, 0, 0])
+            .collect();
+        let start = 0x512fa - RF;
+        assert_eq!(neuron[start..start + 178], led_map);
         let half = std::fs::read(dir.join("keyscanner.bin")).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&half)),

@@ -185,7 +185,8 @@ fn invalid_payload_fails_without_repairing_the_source() {
     assert_eq!(restore(&data).err(), Some(Error::Unsealed));
     seal(&mut data).unwrap();
     data[COMBOS..].fill(0xff);
-    let mut boot = restore(&data).unwrap();
+    assert_eq!(restore(&data).err(), Some(Error::MissingExtensions));
+    let mut boot = restore_legacy(&data).unwrap();
     assert_eq!(send(&mut boot, "combos.window"), b"10 \r\n.\r\n");
 }
 
@@ -230,4 +231,37 @@ fn layout_crc_does_not_authenticate_payload_or_set_boot_validity() {
     assert_eq!(boot.take_keyscan_interval(), None);
     assert_eq!(send(&mut boot, "led.brightness"), b"23 \r\n.\r\n");
     assert_eq!(boot.settings.combos, f.settings.combos);
+}
+
+#[test]
+fn interrupted_two_page_replacement_can_look_like_a_legacy_image() {
+    let mut f = Focus::default();
+    send(&mut f, "combos.window 42");
+    f.settings.macros[2047] = 7;
+    let mut complete = [0xff; SIZE];
+    save(&mut f, &mut complete).unwrap();
+
+    let mut flash = complete;
+    for page in flash.as_chunks_mut::<4096>().0 {
+        page.fill(0xff);
+    }
+    assert!(restore(&flash).is_err());
+    let mut partial = (4472..=6520).step_by(4);
+    for written in (4..=SIZE).step_by(4) {
+        flash[written - 4..written].copy_from_slice(&complete[written - 4..written]);
+        assert_eq!(restore(&flash).is_ok(), written >= 6856, "{written}");
+        match restore_legacy(&flash) {
+            Ok(mut boot) if written < 6856 => {
+                assert_eq!(partial.next(), Some(written));
+                assert_eq!(boot.settings.macros[2047], 255);
+                assert_eq!(send(&mut boot, "combos.window"), b"10 \r\n.\r\n");
+            }
+            Ok(mut boot) => {
+                assert_eq!(boot.settings.macros[2047], 7);
+                assert_eq!(send(&mut boot, "combos.window"), b"42 \r\n.\r\n");
+            }
+            Err(_) => assert!(written < 6856),
+        }
+    }
+    assert_eq!(partial.next(), None);
 }

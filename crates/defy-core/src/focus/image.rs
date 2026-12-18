@@ -49,6 +49,7 @@ pub enum Error {
     Length,
     Version(u8),
     Unsealed,
+    MissingExtensions,
     Layout(u16),
     Layer(u8),
     Field(&'static str),
@@ -204,6 +205,15 @@ pub fn save(focus: &mut Focus, data: &mut [u8]) -> Result<(), Error> {
 
 /// Decode into a fresh session. No partial state is returned on validation failure.
 pub fn restore(data: &[u8]) -> Result<Focus, Error> {
+    decode(data, false)
+}
+
+/// Only use with independently identified legacy backups. Interrupted writes can look identical.
+pub fn restore_legacy(data: &[u8]) -> Result<Focus, Error> {
+    decode(data, true)
+}
+
+fn decode(data: &[u8], allow_legacy: bool) -> Result<Focus, Error> {
     let flags = header(data, false)?;
     let default_layer = flags & !ONLY_CUSTOM;
     let layer = if default_layer < NO_LAYER {
@@ -241,6 +251,9 @@ pub fn restore(data: &[u8]) -> Result<Focus, Error> {
         return Err(Error::Field("led.brightness"));
     }
     let appended = !data[COMBOS..CAPS_WORD + 4].iter().all(|&b| b == 0xff);
+    if !appended && !allow_legacy {
+        return Err(Error::MissingExtensions);
+    }
     for (name, at, encoding) in FIELDS {
         if !appended && *at >= COMBOS {
             continue;

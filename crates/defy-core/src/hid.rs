@@ -1,7 +1,8 @@
 mod key;
 pub use key::Key;
 
-const KEYBOARD: u8 = 1;
+pub const KEYBOARD_REPORT_ID: u8 = 1;
+pub const KEYBOARD_REPORT_BYTES: usize = 30;
 const MOUSE: u8 = 2;
 const SYSTEM: u8 = 4;
 const RAW: u8 = 5;
@@ -52,7 +53,7 @@ pub enum OutputReport<'a> {
 impl<'a> OutputReport<'a> {
     pub fn parse(bytes: &'a [u8]) -> Option<Self> {
         match bytes {
-            [KEYBOARD, leds] => Some(Self::Leds(*leds)),
+            [KEYBOARD_REPORT_ID, leds] => Some(Self::Leds(*leds)),
             [RAW, payload @ ..] => Some(Self::Raw(payload.try_into().ok()?)),
             _ => None,
         }

@@ -104,14 +104,15 @@ impl Events {
     }
 
     fn output(&self, output: Output) {
-        let report = match output {
-            Output::Keyboard(data) => Report::new(&data),
-            Output::Consumer(data) => Report::new(&data),
+        let sent = match output {
+            Output::Keyboard(data) => self.reports.try_keyboard(data),
+            Output::Consumer(data) => self.reports.try_send(Report::new(&data)),
             Output::MacroLens(event) => {
                 if event[1] == 2 {
                     self.change_display().layer_changed();
                 }
-                Report::lens(raw_report(&event).unwrap())
+                self.reports
+                    .try_send(Report::lens(raw_report(&event).unwrap()))
             }
             Output::Lens(event) => {
                 if let [0xaa, 2, _] = event {
@@ -125,7 +126,7 @@ impl Events {
             }
             Output::Effect(direction) => return self.change_display().step_effect(direction),
         };
-        if self.reports.try_send(report).is_err() {
+        if sent.is_err() {
             self.overflow.set(true);
         }
     }

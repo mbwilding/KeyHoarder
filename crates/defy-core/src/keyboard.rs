@@ -11,6 +11,7 @@ mod oneshot;
 use crate::layout::{MOVE, SHIFT, TOGGLE};
 use crate::{
     Matrix,
+    hid::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID},
     layout::{Action, Layer, LayerAction, default_code},
     lighting::Direction,
     macros::Control,
@@ -20,7 +21,7 @@ use defy_protocol::ROWS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
-    Keyboard([u8; 30]),
+    Keyboard([u8; KEYBOARD_REPORT_BYTES]),
     Consumer([u8; 9]),
     Effect(Direction),
     LightingEnabled(bool),
@@ -910,8 +911,8 @@ impl Keyboard {
     }
 
     fn keyboard_report(&self) -> Output {
-        let mut bytes = [0; 30];
-        bytes[0] = 1;
+        let mut bytes = [0; KEYBOARD_REPORT_BYTES];
+        bytes[0] = KEYBOARD_REPORT_ID;
         bytes[1..].copy_from_slice(&self.keys);
         Output::Keyboard(bytes)
     }

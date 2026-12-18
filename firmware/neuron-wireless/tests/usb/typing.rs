@@ -233,7 +233,7 @@ fn pending_ctrl_p_preserves_both_release_orders_through_stalls_and_overflow() {
         data
     };
     for ctrl_first in [true, false] {
-        for taps in [119, 123, 125] {
+        for taps in [119, 123, 125, 239, 242] {
             super::session(|io, events, poll| {
                 let bridge = Bridge::new(events);
                 bridge.tick(0, [true; 2]);
@@ -249,7 +249,7 @@ fn pending_ctrl_p_preserves_both_release_orders_through_stalls_and_overflow() {
                     poll();
                     expected.extend([keyboard(true, true, true), keyboard(true, true, false)]);
                 }
-                if taps == 125 {
+                if taps == 242 {
                     expected = vec![
                         keyboard(false, false, false),
                         vec![3, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -264,9 +264,9 @@ fn pending_ctrl_p_preserves_both_release_orders_through_stalls_and_overflow() {
                 } else {
                     [RIGHT, LEFT]
                 };
-                send(&bridge, order[0], 130, HAS_KEYS, &[UP]);
+                send(&bridge, order[0], taps + 3, HAS_KEYS, &[UP]);
                 poll();
-                send(&bridge, order[1], 131, HAS_KEYS, &[UP]);
+                send(&bridge, order[1], taps + 4, HAS_KEYS, &[UP]);
                 poll();
                 expected.extend([
                     keyboard(!ctrl_first, ctrl_first, false),
@@ -292,6 +292,7 @@ fn pending_ctrl_p_preserves_both_release_orders_through_stalls_and_overflow() {
 #[test]
 fn bounded_lens_delivery_preserves_ctrl_p_in_both_release_orders() {
     use defy_core::hid::Key;
+    const BEFORE_RELEASE: u32 = 246;
     for ctrl_first in [true, false] {
         super::session(|io, events, poll| {
             let bridge = Bridge::new(events);
@@ -310,7 +311,7 @@ fn bounded_lens_delivery_preserves_ctrl_p_in_both_release_orders() {
             let left = |ms, bits| send(&bridge, LEFT, ms, HAS_KEYS, &[&[bits, 0, 0, 0, 0]]);
             left(2, 5);
             left(3, 4);
-            for i in 0..6 {
+            for i in 0..(BEFORE_RELEASE - 2) / 2 {
                 left(4 + 2 * i, 6);
                 left(5 + 2 * i, 4);
             }
@@ -319,18 +320,23 @@ fn bounded_lens_delivery_preserves_ctrl_p_in_both_release_orders() {
             } else {
                 [RIGHT, LEFT]
             };
-            send(&bridge, order[0], 16, HAS_KEYS, &[UP]);
-            send(&bridge, order[1], 17, HAS_KEYS, &[UP]);
+            send(&bridge, order[0], BEFORE_RELEASE + 2, HAS_KEYS, &[UP]);
+            send(&bridge, order[1], BEFORE_RELEASE + 3, HAS_KEYS, &[UP]);
             poll();
             assert_eq!(io.recv(HID_IN), None);
             io.limit_in(HID_IN, 1);
-            for index in 0..16 {
+            for index in 0..BEFORE_RELEASE + 2 {
                 poll();
                 let mut expected = [0; 30];
                 expected[0] = 1;
-                expected[1] = u8::from((1..14).contains(&index) || (index == 14 && !ctrl_first));
-                expected[4] = u8::from(index < 14 || (index == 14 && ctrl_first)) << 3;
-                expected[7] = u8::from((2..14).contains(&index) && index % 2 == 0) << 1;
+                expected[1] = u8::from(
+                    (1..BEFORE_RELEASE).contains(&index)
+                        || (index == BEFORE_RELEASE && !ctrl_first),
+                );
+                expected[4] =
+                    u8::from(index < BEFORE_RELEASE || (index == BEFORE_RELEASE && ctrl_first))
+                        << 3;
+                expected[7] = u8::from((2..BEFORE_RELEASE).contains(&index) && index % 2 == 0) << 1;
                 assert_eq!(io.recv(HID_IN).unwrap(), expected);
                 if index == 3 || index == 7 {
                     poll();

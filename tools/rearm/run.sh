@@ -51,7 +51,7 @@ for features in device rearm-interrupt; do
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
     if [[ "$features" == device ]]; then
-        for case_id in {0..9}; do run_case "$((259 + (case_id << 12)))"; done
+        for case_id in {0..12}; do run_case "$((259 + (case_id << 12)))"; done
         run_case 195
     fi
     run_case 131

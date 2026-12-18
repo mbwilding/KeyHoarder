@@ -47,12 +47,19 @@ pub(crate) fn selected(config: u32) -> bool {
     config & 0xfff == 259
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Binding {
+    Gesture,
+    Layer,
+    Keypad,
+}
+
 #[derive(Clone, Copy)]
 struct Workload {
     backlog: usize,
     interval: usize,
     lens_interval: usize,
-    layer: bool,
+    binding: Binding,
 }
 
 pub(crate) fn run(thread: &'static Executor, case: u32) -> ! {
@@ -86,23 +93,27 @@ struct Stats {
 
 #[embassy_executor::task]
 async fn profile(case: u32) {
-    let (backlog, interval, lens_interval, layer) = [
-        (0, 2, 80, false),
-        (120, 2, 80, false),
-        (240, 4, 80, false),
-        (240, 2, 80, false),
-        (240, 1, 80, false),
-        (0, 1, 80, false),
-        (248, 1, 80, false),
-        (120, 2, 40, false),
-        (0, 1, 40, false),
-        (240, 2, 80, true),
+    use Binding::*;
+    let (backlog, interval, lens_interval, binding) = [
+        (0, 2, 80, Gesture),
+        (120, 2, 80, Gesture),
+        (240, 4, 80, Gesture),
+        (240, 2, 80, Gesture),
+        (240, 1, 80, Gesture),
+        (0, 1, 80, Gesture),
+        (248, 1, 80, Gesture),
+        (120, 2, 40, Gesture),
+        (0, 1, 40, Gesture),
+        (240, 2, 80, Layer),
+        (248, 1, 80, Layer),
+        (248, 1, 40, Gesture),
+        (248, 1, 80, Keypad),
     ][case as usize];
     let load = Workload {
         backlog,
         interval,
         lens_interval,
-        layer,
+        binding,
     };
     let p = unsafe { embassy_nrf::Peripherals::steal() };
     let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
@@ -151,7 +162,13 @@ async fn profile(case: u32) {
     static MAP: [u8; PREFIX.len() + 784 * 2 + 1] = traffic::line(PREFIX, b" 0");
     const LAYER: &[u8] = b"keymap.custom 41 17451 0 0 0 0 0 0 0 0 0 0 0 0 0 42";
     static LAYER_MAP: [u8; LAYER.len() + 784 * 6 + 1] = traffic::line(LAYER, b" 65535");
-    let map: &[u8] = if layer { &LAYER_MAP } else { &MAP };
+    const HIGH: &[u8] = b"keymap.custom 220 54114 0 0 0 0 0 0 0 0 0 0 0 0 0 221";
+    static HIGH_MAP: [u8; HIGH.len() + 784 * 2 + 1] = traffic::line(HIGH, b" 0");
+    let map: &[u8] = match binding {
+        Gesture => &MAP,
+        Layer => &LAYER_MAP,
+        Keypad => &HIGH_MAP,
+    };
     for input in [map, b"keymap.onlyCustom 1\n"] {
         traffic.input.set(input);
         traffic.replies.set(0);
@@ -170,7 +187,7 @@ async fn profile(case: u32) {
     yield_now().await;
     stats.waits.sort_unstable();
     print(format_args!(
-        "drain backlog={backlog} interval={interval} caught={} live={} sum/p95/max={}/{}/{} lens={} sum/max={}/{} hold_gap={} layer={layer} tables={} max_focus={}",
+        "drain backlog={backlog} interval={interval} caught={} live={} sum/p95/max={}/{}/{} lens={} sum/max={}/{} hold_gap={} binding={binding:?} tables={} max_focus={}",
         stats.caught_up.unwrap(),
         stats.keys - backlog,
         stats.total_key,
@@ -183,6 +200,11 @@ async fn profile(case: u32) {
         stats.tables,
         stats.max_focus
     ));
+    if backlog == 248 {
+        assert!(stats.max_lens <= 7);
+        assert!(stats.max_hold <= 5);
+        assert!(usize::from(stats.waits[LIVE - 1]) <= backlog + stats.lens);
+    }
     passed()
 }
 
@@ -216,8 +238,13 @@ fn measure_queue(
         backlog,
         interval,
         lens_interval,
-        layer,
+        binding,
     } = load;
+    let layer = matches!(binding, Binding::Layer);
+    let keys = match binding {
+        Binding::Keypad => [Key::KpDecimal, Key::KpHexadecimal],
+        _ => [Key::Esc, Key::Backspace],
+    };
     let reports = traffic.keyboard_reports.get();
     traffic.blocked.set(true);
     for index in 0..backlog {
@@ -252,7 +279,7 @@ fn measure_queue(
             assert_eq!(traffic.keyboard_reports.get(), before + 1);
             let mut expected = [0; 30];
             expected[0] = 1;
-            for (side, key) in [Key::Esc, Key::Backspace].into_iter().enumerate() {
+            for (side, key) in keys.into_iter().enumerate() {
                 if matches!((stats.keys + 4 - side) % 4, 0 | 1) {
                     let code = key as usize;
                     expected[2 + code / 8] |= 1 << (code % 8);

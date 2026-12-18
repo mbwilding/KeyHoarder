@@ -677,3 +677,9 @@ All 1,089 pairs of lengths from zero through 32 matched the Rust cache, timer be
 The [USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal/metadata.rs) forces a channel switch save before the connection timer expires, then accepts a blocked brightness setter, connection data and a shortened name. It interrupts both saves before and after each of the 70 simulated request effects, with the previous or refreshed peer reference. Both sockets remain active during each USB turn.
 
 At all 560 restarts the full 8,192 byte image matched the original, the channel switch alone or the complete later edit. The trailing blocked brightness command never ran. Cold recovery also checks that expired or interrupted metadata timers do not fire again. Atomic publication preserves the bytes supplied to the writer, including stale references if given stale input.
+
+## Macro prefix uploads
+
+The [release guest](../tools/connection/macros.rs) calls reserve at `0x46048` and the Focus handler at `0x462EC`. It supplies parsed numeric arguments and records decimal output and separators. Stock updates the simulated EEPROM buffer, requests one commit and rebuilds the first entries of the index cache. The guest checks dirty state, adjacent bytes, the prefix and untouched suffix, cache positions and all 2,048 readback fields. No macro runs.
+
+The [Rust replay](../crates/defy-core/src/focus/image/tests.rs) uses actual Focus lines and checks all 8,192 saved bytes plus the complete decimal reply after each cold start. Both passed 2,303 cases. The first 2,047 use every length from two through 2,048, ending with two zeroes after a run of report instructions. The final 256 replace only four bytes with a tap instruction, a byte value and two zeroes. The preserved suffix remains visible on readback. This does not establish stock behaviour for an interrupted serial line.

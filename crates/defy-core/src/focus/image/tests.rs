@@ -28,6 +28,52 @@ fn sealing_an_erased_or_legacy_header_only_changes_the_header() {
 }
 
 #[test]
+fn macro_prefixes_preserve_saved_suffixes_across_the_stock_replay_cases() {
+    extern crate std;
+    use core::fmt::Write;
+    use std::string::String;
+
+    let mut data = [0xff; SIZE];
+    save(&mut Focus::default(), &mut data).unwrap();
+    let mut expected = data;
+    for (i, byte) in data[MACROS + 2..COMBOS].iter_mut().enumerate() {
+        *byte = (i + 2) as u8;
+    }
+    expected[MACROS..COMBOS].copy_from_slice(&data[MACROS..COMBOS]);
+    let mut focus = restore(&data).unwrap();
+    let mut command = String::new();
+    let mut reply = String::new();
+    let mut compare = |bytes: &[u8]| {
+        command.clear();
+        command.push_str("macros.map");
+        for byte in bytes {
+            write!(command, " {byte}").unwrap();
+        }
+        assert_eq!(send(&mut focus, &command), END);
+        expected[MACROS..MACROS + bytes.len()].copy_from_slice(bytes);
+        save(&mut focus, &mut data).unwrap();
+        assert!(data == expected);
+        focus = restore(&data).unwrap();
+        reply.clear();
+        for byte in &expected[MACROS..COMBOS] {
+            write!(reply, "{byte} ").unwrap();
+        }
+        reply.push_str("\r\n.\r\n");
+        assert!(send(&mut focus, "macros.map") == reply.as_bytes());
+    };
+    let mut input = [0; 2048];
+    for len in 2..=input.len() {
+        if len > 2 {
+            input[len - 3] = 11;
+        }
+        compare(&input[..len]);
+    }
+    for key in 0..=255 {
+        compare(&[8, key, 0, 0]);
+    }
+}
+
+#[test]
 fn macro_chunks_preserve_every_byte_at_each_word_alignment() {
     let mut focus = Focus::default();
     for (index, byte) in focus.settings.macros.iter_mut().enumerate() {

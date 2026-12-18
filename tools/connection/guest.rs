@@ -14,6 +14,7 @@ mod hands;
 mod hardware;
 mod interrupts;
 mod link;
+mod macros;
 mod peers;
 mod pipe;
 mod poll;
@@ -327,6 +328,7 @@ pub extern "C" fn start() -> ! {
     timings::exercise();
     brightness::exercise();
     poll::exercise();
+    macros::exercise();
     exit(0)
 }
 

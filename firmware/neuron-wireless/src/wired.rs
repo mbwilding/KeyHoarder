@@ -129,6 +129,7 @@ impl<'a> Bridge<'a> {
         ));
         let mut order = [Port::One, Port::Two];
         poll_fn(|cx| {
+            let mut paired = false;
             // Check both buses between slots, but bound the work before USB gets a turn.
             for round in 0..=2 * SLOTS {
                 let _ = sockets.as_mut().poll(cx);
@@ -136,20 +137,19 @@ impl<'a> Bridge<'a> {
                 let one = completed[0].replace(false);
                 let two = completed[1].replace(false);
                 let progress = one || two;
-                if progress {
+                if progress && !paired {
                     self.events.scan(controller.matrix());
                 }
                 if round == 2 * SLOTS {
                     cx.waker().wake_by_ref();
                     break;
                 }
-                if one
+                let first = !paired
+                    && round + 1 < 2 * SLOTS
+                    && one
                     && two
-                    && let Some(priority) =
-                        controller.paired_role_order(&self.events.keyboard.borrow())
-                {
-                    order = priority;
-                }
+                    && self.events.online()
+                    && controller.paired_role_input(&self.events.keyboard.borrow());
                 let Some(port) = order
                     .into_iter()
                     .find(|&port| self.dispatch(&mut controller, port).is_some())
@@ -161,6 +161,14 @@ impl<'a> Bridge<'a> {
                 };
                 if port == order[0] {
                     order.swap(0, 1);
+                }
+                if first {
+                    paired = true;
+                    continue;
+                }
+                if paired {
+                    paired = false;
+                    self.events.keyboard.borrow_mut().begin_paired_scan();
                 }
                 let rows = controller.matrix().rows();
                 drop(controller);

@@ -2,17 +2,40 @@ use super::{RoleEvent, Roles, SUPER, interrupts};
 use defy_protocol::ROWS;
 
 pub(super) const CAPACITY: usize = 10;
+const EDGE_MASK: u8 = 0x0f;
 
 #[derive(Clone, Copy, Default)]
 struct Gesture {
     start: u32,
     last: u32,
+    down: [u16; ROWS],
     cached: u8,
-    taps: u8,
+    edges: u8,
     fast: bool,
-    interrupted: bool,
     released: bool,
+    interrupted: bool,
     settled: bool,
+}
+
+impl Gesture {
+    fn contains(&self, position: usize) -> bool {
+        self.down[position / 16] & (1 << (position % 16)) != 0
+    }
+
+    fn press(&mut self, position: usize, now: u32) {
+        self.down[position / 16] |= 1 << (position % 16);
+        self.edges = (self.edges + 1) & EDGE_MASK;
+        self.released = false;
+        self.start = now;
+        self.last = now;
+    }
+
+    fn release(&mut self, position: usize, now: u32) {
+        self.down[position / 16] &= !(1 << (position % 16));
+        self.edges = (self.edges + 1) & EDGE_MASK;
+        self.released = true;
+        self.start = now;
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -31,6 +54,18 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
+    pub(super) fn refresh_binding(&mut self, code: u16, now: u32) {
+        if code >= SUPER
+            && let Some(entry) = self.entries[..self.len].iter_mut().find(|e| e.code == code)
+            && let Some(sk) = &mut entry.gesture
+            && sk.released
+            && !sk.fast
+            && !sk.settled
+        {
+            sk.last = now;
+        }
+    }
+
     pub(super) fn active(&self) -> bool {
         self.len != 0
     }
@@ -59,6 +94,7 @@ impl Timeline {
                 && !sk.settled
             {
                 sk.interrupted = true;
+                sk.edges = sk.edges.max(2);
                 interrupted = true;
             }
         }
@@ -69,32 +105,31 @@ impl Timeline {
 impl Roles {
     pub(super) fn start_super(&mut self, code: u16, position: usize, now: u32, fast: bool) {
         let timeline = &mut self.timeline;
+        let mut gesture = Gesture {
+            cached: self.modifiers,
+            fast,
+            ..Gesture::default()
+        };
         if let Some(index) = timeline.entries[..timeline.len]
             .iter()
             .position(|e| e.code == code)
         {
             if let Some(sk) = &mut timeline.entries[index].gesture
                 && !sk.settled
-                && !fast
             {
-                sk.taps = sk.taps.saturating_add(1);
-                sk.released = false;
-                sk.start = now;
-                sk.last = now;
-                return;
+                if !fast {
+                    sk.press(position, now);
+                    return;
+                }
+                gesture.down = sk.down;
             }
             timeline.remove(index);
         }
+        gesture.press(position, now);
         timeline.append(Entry {
             position: position as u8,
             code,
-            gesture: Some(Gesture {
-                start: now,
-                last: now,
-                cached: self.modifiers,
-                fast,
-                ..Gesture::default()
-            }),
+            gesture: Some(gesture),
             deferred: false,
         });
         self.run_timeline(now);
@@ -123,7 +158,10 @@ impl Roles {
         let timeline = &mut self.timeline;
         let Some(i) = timeline.entries[..timeline.len]
             .iter()
-            .position(|e| usize::from(e.position) == position)
+            .position(|e| match &e.gesture {
+                Some(sk) => sk.contains(position),
+                None => usize::from(e.position) == position,
+            })
         else {
             return;
         };
@@ -131,7 +169,7 @@ impl Roles {
         if let Some(sk) = &mut entry.gesture
             && !sk.settled
         {
-            sk.released = true;
+            sk.release(position, now);
             self.run_timeline(now);
         } else {
             let removed = *entry;
@@ -151,26 +189,33 @@ impl Roles {
         self.timeline.finished = false;
         let mut index = 0;
         while index < self.timeline.len {
-            let entry = self.timeline.entries[index];
+            let entry = &mut self.timeline.entries[index];
             let position = usize::from(entry.position);
             let down = rows[position / 16] & (1 << (position % 16)) != 0;
-            if let Some(sk) = &mut self.timeline.entries[index].gesture {
+            if let Some(sk) = &mut entry.gesture {
                 let mut hold = false;
-                if !sk.settled && (down || (!sk.released && queued_release == Some(position))) {
+                let held = (down && sk.contains(position))
+                    || queued_release.is_some_and(|p| sk.contains(p))
+                    || sk
+                        .down
+                        .iter()
+                        .zip(rows)
+                        .any(|(active, row)| active & row != 0);
+                if !sk.settled && (down || held) {
                     sk.last = now;
-                    if !sk.released && now.wrapping_sub(sk.start) > u32::from(self.sk[3]) {
+                    if held && now.wrapping_sub(sk.start) > u32::from(self.sk[3]) {
                         sk.settled = true;
                         hold = true;
                     }
                 }
-                sk.released |= !down;
                 if hold {
-                    self.super_action(index, !down, false);
+                    self.super_action(index, !down);
                 }
             } else if !down {
+                let deferred = entry.deferred.then_some(entry.code);
                 self.timeline.remove(index);
-                if entry.deferred {
-                    self.emit(RoleEvent::Tap(entry.code));
+                if let Some(code) = deferred {
+                    self.emit(RoleEvent::Tap(code));
                 }
                 continue;
             }
@@ -185,14 +230,14 @@ impl Roles {
         }
         let mut earlier = false;
         for index in 0..self.timeline.len {
-            let entry = self.timeline.entries[index];
-            if let Some(sk) = entry.gesture {
+            let entry = &self.timeline.entries[index];
+            if let Some(sk) = &entry.gesture {
                 let timed_out =
                     sk.released && !sk.fast && now.wrapping_sub(sk.last) > u32::from(self.sk[1]);
                 if !sk.settled
                     && (timed_out || (!earlier && (sk.interrupted || sk.fast && sk.released)))
                 {
-                    self.super_action(index, sk.released, sk.released || sk.taps == 0);
+                    self.super_action(index, !sk.contains(usize::from(entry.position)));
                 } else {
                     earlier = true;
                     continue;
@@ -208,15 +253,16 @@ impl Roles {
         }
     }
 
-    fn super_action(&mut self, index: usize, pulse: bool, tap: bool) {
+    fn super_action(&mut self, index: usize, pulse: bool) {
         let entry = self.timeline.entries[index];
         let Some(sk) = entry.gesture else { return };
         let actions = self.map[usize::from(entry.code - SUPER)];
-        let (code, twice) = match (tap, sk.taps) {
-            (true, 0) => (actions[0], false),
-            (false, 0) => (actions[1], false),
-            (false, 1) => (actions[2], false),
-            (false, 2) => (actions[4], false),
+        let (code, twice) = match sk.edges {
+            0 => return,
+            1 => (actions[1], false),
+            2 => (actions[0], false),
+            3 => (actions[2], false),
+            5 => (actions[4], false),
             _ if actions[3] == 1 => (actions[0], true),
             _ => (actions[3], false),
         };
@@ -253,6 +299,112 @@ mod tests {
         }
         r.set_map(&map);
         r
+    }
+
+    #[test]
+    fn aliases_share_the_edge_counter_and_wait_for_the_last_release() {
+        for (first, second) in [(0, 79), (79, 0)] {
+            for [up, last] in [[first, second], [second, first]] {
+                let mut r = bindings();
+                r.press(SUPER, first, 1);
+                r.press(SUPER, second, 2);
+                assert_eq!(r.timeline.len, 1);
+                let both = [1, 0, 0, 0, 0x8000];
+                let mut one = both;
+                one[up / 16] = 0;
+                r.scan(10, &one, &both);
+                r.release(up, 10);
+                r.scan(160, &one, &one);
+                assert_eq!(r.pop(), None);
+                let empty = [0; ROWS];
+                r.scan(161, &empty, &one);
+                r.release(last, 161);
+                r.scan(305, &empty, &empty);
+                assert_eq!(r.pop(), None);
+                r.scan(306, &empty, &empty);
+                assert_eq!(r.pop(), Some(Tap(10)));
+                assert!(!r.pending());
+            }
+        }
+    }
+
+    #[test]
+    fn two_down_edges_select_the_tap_action_at_the_original_address() {
+        for interrupt in [false, true] {
+            let mut r = bindings();
+            r.press(SUPER, 79, 1);
+            r.press(SUPER, 0, 2);
+            if interrupt {
+                r.press(7, 1, 3);
+            } else {
+                let down = [1, 0, 0, 0, 0x8000];
+                r.scan(239, &down, &down);
+            }
+            assert_eq!(r.pop(), Some(Hold(79, 4)));
+        }
+    }
+
+    #[test]
+    fn first_alias_release_restarts_the_shared_hold_timer() {
+        for (up, expected) in [(0, Tap(9)), (79, Hold(0, 9))] {
+            let mut r = bindings();
+            r.press(SUPER, 0, 1);
+            r.press(SUPER, 79, 2);
+            r.release(up, 10);
+            let mut down = [1, 0, 0, 0, 0x8000];
+            down[up / 16] = 0;
+            r.scan(246, &down, &down);
+            assert_eq!(r.pop(), None);
+            r.scan(247, &down, &down);
+            assert_eq!(r.pop(), Some(expected));
+            r.release(79 - up, 248);
+            assert!(!r.pending());
+        }
+    }
+
+    #[test]
+    fn fast_alias_rearms_at_the_new_position_and_accepts_either_release() {
+        for (up, expected) in [(0, Hold(79, 4)), (79, Tap(4))] {
+            let mut r = bindings();
+            r.map[0] = [4, 5, 1, 1, 1];
+            r.press(SUPER, 0, 1);
+            r.press(SUPER, 79, 2);
+            r.release(up, 3);
+            assert_eq!(r.pop(), Some(expected));
+            r.release(79 - up, 4);
+            assert!(!r.pending());
+        }
+    }
+
+    #[test]
+    fn rapid_fast_alias_releases_behind_an_older_superkey_still_drain() {
+        let mut r = bindings();
+        r.map[4] = [6, 7, 1, 1, 1];
+        r.press(SUPER, 0, 0);
+        r.press(SUPER + 4, 1, 1);
+        r.press(SUPER + 4, 79, 2);
+        r.release(1, 3);
+        r.release(79, 4);
+        r.release(0, 5);
+        assert_eq!(r.pop(), None);
+        r.scan(145, &[0; ROWS], &[0; ROWS]);
+        assert_eq!(r.pop(), Some(Tap(4)));
+        r.scan(146, &[0; ROWS], &[0; ROWS]);
+        assert!(!r.pending());
+    }
+
+    #[test]
+    fn shared_edge_count_wraps_after_sixteen_edges() {
+        let mut r = bindings();
+        for i in 0..8 {
+            r.press(SUPER, i, i as u32);
+        }
+        for i in 0..8 {
+            r.release(i, 10 + i as u32);
+        }
+        r.scan(200, &[0; ROWS], &[0; ROWS]);
+        assert_eq!(r.pop(), None);
+        assert!(!r.pending());
     }
 
     #[test]
@@ -321,5 +473,33 @@ mod tests {
         r.scan(500, &[0; 5], &[0; 5]);
         assert!(!r.pending());
         assert_eq!(r.pop(), None);
+    }
+
+    #[test]
+    fn full_timeline_accepts_the_existing_binding_and_drains_after_overflow() {
+        let mut r = bindings();
+        r.press(SUPER, 0, 1);
+        for pos in 1..CAPACITY {
+            r.press(Key::LShift as u16, pos, 2);
+        }
+        assert_eq!(r.press(SUPER + 1, 10, 3), 0);
+        assert_eq!(r.press(7, 11, 4), 7);
+        r.press(SUPER, 79, 5);
+        assert_eq!(r.timeline.len, CAPACITY);
+        for pos in 0..12 {
+            r.release(pos, 6);
+        }
+        r.release_modifier(Key::LShift as u16);
+        r.release(79, 7);
+        r.scan(150, &[0; ROWS], &[0; ROWS]);
+        assert_eq!(r.pop(), Some(Tap(10)));
+        assert_eq!(r.timeline.len, 0);
+        assert!(!r.pending());
+        r.scan(151, &[0; ROWS], &[0; ROWS]);
+        r.press(SUPER + 1, 10, 152);
+        r.release(10, 153);
+        r.scan(297, &[0; ROWS], &[0; ROWS]);
+        assert_eq!(r.pop(), Some(Tap(6)));
+        assert!(!r.pending());
     }
 }

@@ -6,7 +6,7 @@ const SUPER: u16 = 53980;
 const MODIFIER: u16 = 0xc011;
 const LAYER: u16 = 0xc812;
 const ACTIVE: usize = 70;
-const CAPACITY: usize = 8;
+pub(crate) const CAPACITY: usize = 8;
 const EVENT_CAPACITY: usize = 2 * timeline::CAPACITY + 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,13 +79,13 @@ pub(crate) fn first_column(bits: u16) -> usize {
     }
 }
 
-fn first_release(
+fn first_change(
     previous: &[u16; defy_protocol::ROWS],
     rows: &[u16; defy_protocol::ROWS],
 ) -> Option<usize> {
     let row = (0..rows.len()).find(|&i| previous[i] != rows[i])?;
     let col = first_column(previous[row] ^ rows[row]);
-    (rows[row] & (1 << col) == 0).then_some(row * 16 + col)
+    Some(row * 16 + col)
 }
 
 fn layer(code: u16) -> bool {
@@ -262,14 +262,33 @@ impl Roles {
         self.tick(now);
     }
 
-    pub(crate) fn scan(
+    #[cfg(test)]
+    fn scan(
         &mut self,
         now: u32,
         rows: &[u16; defy_protocol::ROWS],
         previous: &[u16; defy_protocol::ROWS],
     ) {
+        self.scan_mapped(now, rows, previous, |_| 0);
+    }
+
+    pub(crate) fn scan_mapped(
+        &mut self,
+        now: u32,
+        rows: &[u16; defy_protocol::ROWS],
+        previous: &[u16; defy_protocol::ROWS],
+        lookup: impl FnOnce(usize) -> u16,
+    ) {
         if self.timeline.active() {
-            self.scan_timeline(now, rows, first_release(previous, rows));
+            let mut release = None;
+            if let Some(pos) = first_change(previous, rows) {
+                if rows[pos / 16] & (1 << (pos % 16)) == 0 {
+                    release = Some(pos);
+                } else {
+                    self.timeline.refresh_binding(lookup(pos), now);
+                }
+            }
+            self.scan_timeline(now, rows, release);
         } else {
             self.timeline.finished = false;
         }

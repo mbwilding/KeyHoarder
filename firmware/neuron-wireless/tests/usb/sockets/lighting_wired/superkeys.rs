@@ -6,6 +6,7 @@ use defy_core::hid::Key;
 const DOWN: &[u8] = &[1, 0, 0, 0, 0];
 const P: u8 = 1 << (Key::P as u8 % 8);
 const Q: u8 = 1 << (Key::Q as u8 % 8);
+const R: u8 = 1 << (Key::R as u8 % 8);
 
 fn bind(io: &Io, poll: &mut dyn FnMut(), superkey: Port, left: usize) {
     let mut map = [0; 16];
@@ -20,18 +21,15 @@ fn bind(io: &Io, poll: &mut dyn FnMut(), superkey: Port, left: usize) {
     crate::lighting::map_keys(io, poll, &map);
 }
 
-fn paired_down(halves: &[Half; 2], poll: &mut dyn FnMut(), left: usize) {
+fn paired_keys(halves: &[Half; 2], poll: &mut dyn FnMut(), left: u8, right: u8) {
     for half in halves {
         assert!(half.request.replace(Some(vec![2, 1])).is_none());
     }
     poll();
-    for hand in [LEFT, RIGHT] {
+    for (hand, bits) in [(LEFT, left), (RIGHT, right)] {
         let half = &halves[hand.index()];
         assert_eq!(*half.armed.borrow(), [2, 0x80]);
-        let mut keys = [1, 0, 0, 0, 0];
-        if hand == LEFT {
-            keys[0] <<= left;
-        }
+        let keys = [bits, 0, 0, 0, 0];
         let frame = typing::frame(hand, HAS_KEYS, &[&keys]);
         assert!(half.request.replace(Some(frame)).is_none());
     }
@@ -53,7 +51,7 @@ fn simultaneous_frames_follow_physical_scan_order_on_either_socket() {
                     let sk_first = (sk == LEFT) == (left == 0);
                     let last = if seed_sk_first { letter } else { sk };
                     master(halves, last, poll).send(HAS_KEYS, UP);
-                    paired_down(halves, poll, left);
+                    paired_keys(halves, poll, 1 << left, 1);
                     typing::reports(io, poll, &[(0, if sk_first { P } else { Q })]);
                     ms.set(1);
                     bridge.tick(ms.get(), [true; 2]);
@@ -137,4 +135,216 @@ fn equal_superkey_deadlines_finish_on_separate_scans_in_press_order() {
             });
         }
     }
+}
+
+#[test]
+fn paired_letter_presses_and_shift_release_follow_scan_order() {
+    for release_first in [false, true] {
+        for seed in [LEFT, RIGHT] {
+            with_halves(|io, bridge, halves, ms, poll| {
+                startup_both(halves, poll);
+                let shift = usize::from(!release_first);
+                let letter = 1 - shift;
+                let mut map = [0; 16];
+                map[2] = 53980;
+                map[shift] = Key::LShift as u16;
+                map[letter] = Key::R as u16;
+                map[15] = Key::Q as u16;
+                request(io, poll, "superkeys.map 19 21 22 23 24 1\n");
+                crate::lighting::map_keys(io, poll, &map);
+                let sk = [4, 0, 0, 0, 0];
+                let with_shift = [4 | (1 << shift), 0, 0, 0, 0];
+                master(halves, LEFT, poll).send(HAS_KEYS, &sk);
+                master(halves, LEFT, poll).send(HAS_KEYS, &with_shift);
+                master(halves, seed, poll)
+                    .send(HAS_KEYS, if seed == LEFT { &with_shift } else { UP });
+                typing::reports(io, poll, &[(2, 0)]);
+
+                paired_keys(halves, poll, 4 | (1 << letter), 1);
+                if release_first {
+                    typing::reports(io, poll, &[(0, 0), (0, P)]);
+                } else {
+                    typing::reports(io, poll, &[(2, R), (2, R | Q)]);
+                }
+                let tick = |now| {
+                    ms.set(now);
+                    bridge.tick(now, [true; 2]);
+                };
+                tick(1);
+                if release_first {
+                    typing::reports(io, poll, &[(0, P | Q | R)]);
+                } else {
+                    typing::reports(io, poll, &[]);
+                }
+                tick(2);
+                if release_first {
+                    typing::reports(io, poll, &[]);
+                } else {
+                    typing::reports(io, poll, &[(0, Q | R)]);
+                }
+                let held = if release_first { P } else { 0 };
+                master(halves, RIGHT, poll).send(HAS_KEYS, UP);
+                master(halves, LEFT, poll).send(HAS_KEYS, &sk);
+                typing::reports(io, poll, &[(0, held | R), (0, held)]);
+                master(halves, LEFT, poll).send(HAS_KEYS, UP);
+                tick(146);
+                if release_first {
+                    typing::reports(io, poll, &[(0, 0)]);
+                } else {
+                    typing::reports(io, poll, &[]);
+                }
+                tick(147);
+                if release_first {
+                    typing::reports(io, poll, &[]);
+                } else {
+                    typing::reports(io, poll, &[(0, P), (0, 0)]);
+                }
+            });
+        }
+    }
+}
+
+fn press_duplicate(
+    io: &Io,
+    halves: &[Half; 2],
+    poll: &mut dyn FnMut(),
+    hands: [Port; 2],
+    actions: &str,
+) {
+    startup_both(halves, poll);
+    request(io, poll, &format!("superkeys.map {actions}\n"));
+    let mut map = [0; 16];
+    map[0] = 53980;
+    map[15] = 53980;
+    crate::lighting::map_keys(io, poll, &map);
+    for hand in hands {
+        master(halves, hand, poll).send(HAS_KEYS, DOWN);
+    }
+    typing::reports(io, poll, &[]);
+}
+
+#[test]
+fn duplicate_superkey_uses_one_tap_count_and_the_last_release_deadline() {
+    for (first, second) in [(LEFT, RIGHT), (RIGHT, LEFT)] {
+        for [released, survivor] in [[first, second], [second, first]] {
+            with_halves(|io, bridge, halves, ms, poll| {
+                press_duplicate(io, halves, poll, [first, second], "19 20 22 21 23 1");
+                master(halves, released, poll).send(HAS_KEYS, UP);
+                ms.set(145);
+                bridge.tick(ms.get(), [true; 2]);
+                typing::reports(io, poll, &[]);
+                master(halves, survivor, poll).send(HAS_KEYS, UP);
+                ms.set(289);
+                bridge.tick(ms.get(), [true; 2]);
+                typing::reports(io, poll, &[]);
+                ms.set(290);
+                bridge.tick(ms.get(), [true; 2]);
+                typing::reports(io, poll, &[(0, R), (0, 0)]);
+            });
+        }
+    }
+}
+
+#[test]
+fn duplicate_fast_superkey_rearms_at_the_second_position() {
+    for (first, second) in [(LEFT, RIGHT), (RIGHT, LEFT)] {
+        for [released, survivor] in [[first, second], [second, first]] {
+            with_halves(|io, bridge, halves, ms, poll| {
+                press_duplicate(io, halves, poll, [first, second], "19 20 1 1 1 1");
+                master(halves, released, poll).send(HAS_KEYS, UP);
+                if survivor == second {
+                    typing::reports(io, poll, &[(0, P)]);
+                } else {
+                    typing::reports(io, poll, &[(0, P), (0, 0)]);
+                }
+                master(halves, survivor, poll).send(HAS_KEYS, UP);
+                ms.set(250);
+                bridge.tick(ms.get(), [true; 2]);
+                if survivor == second {
+                    typing::reports(io, poll, &[(0, 0)]);
+                } else {
+                    typing::reports(io, poll, &[]);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn saturated_superkey_timeline_keeps_ordinary_typing_on_the_other_hand() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        request(io, poll, "superkeys.map 19 21 22 23 24 1\n");
+        let mut map = [0; 16];
+        map[0] = 53980;
+        map[1..6].fill(Key::LShift as u16);
+        map[12..16].fill(Key::LShift as u16);
+        map[11] = Key::Q as u16;
+        crate::lighting::map_keys(io, poll, &map);
+
+        let mut left = 1u8;
+        let mut right = 0u8;
+        master(halves, LEFT, poll).send(HAS_KEYS, DOWN);
+        for bit in 1..=5 {
+            left |= 1 << bit;
+            master(halves, LEFT, poll).send(HAS_KEYS, &[left, 0, 0, 0, 0]);
+        }
+        for bit in 0..4 {
+            right |= 1 << bit;
+            master(halves, RIGHT, poll).send(HAS_KEYS, &[right, 0, 0, 0, 0]);
+        }
+        typing::reports(io, poll, &[(2, 0)]);
+        master(halves, RIGHT, poll).send(HAS_KEYS, &[right | 16, 0, 0, 0, 0]);
+        master(halves, RIGHT, poll).send(HAS_KEYS, &[right, 0, 0, 0, 0]);
+        typing::reports(io, poll, &[(2, Q), (2, 0)]);
+
+        for bit in (0..4).rev() {
+            right &= !(1 << bit);
+            master(halves, RIGHT, poll).send(HAS_KEYS, &[right, 0, 0, 0, 0]);
+        }
+        for bit in (1..=5).rev() {
+            left &= !(1 << bit);
+            master(halves, LEFT, poll).send(HAS_KEYS, &[left, 0, 0, 0, 0]);
+        }
+        master(halves, LEFT, poll).send(HAS_KEYS, UP);
+        typing::reports(io, poll, &[(0, 0)]);
+        ms.set(145);
+        bridge.tick(ms.get(), [true; 2]);
+        typing::reports(io, poll, &[(0, P), (0, 0)]);
+        master(halves, LEFT, poll).send_slots(HAS_KEYS, &[DOWN, UP]);
+        ms.set(290);
+        bridge.tick(ms.get(), [true; 2]);
+        typing::reports(io, poll, &[(0, P), (0, 0)]);
+    });
+}
+
+#[test]
+fn full_qukey_queue_drains_paired_shift_releases_before_superkey_tap() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        request(io, poll, "superkeys.map 19 21 22 23 24 1\n");
+        let mut map = [0; 16];
+        map[4] = 53980;
+        map[..4].fill(Key::LShift as u16);
+        map[12..].fill(Key::LShift as u16);
+        crate::lighting::map_keys(io, poll, &map);
+
+        master(halves, LEFT, poll).send(HAS_KEYS, &[16, 0, 0, 0, 0]);
+        paired_keys(halves, poll, 31, 15);
+        typing::reports(io, poll, &[(2, 0)]);
+        paired_keys(halves, poll, 16, 0);
+        typing::reports(io, poll, &[]);
+        for now in 1..=8 {
+            ms.set(now);
+            bridge.tick(now, [true; 2]);
+        }
+        typing::reports(io, poll, &[(0, 0)]);
+        master(halves, LEFT, poll).send(HAS_KEYS, UP);
+        ms.set(152);
+        bridge.tick(ms.get(), [true; 2]);
+        typing::reports(io, poll, &[]);
+        ms.set(153);
+        bridge.tick(ms.get(), [true; 2]);
+        typing::reports(io, poll, &[(0, P), (0, 0)]);
+    });
 }

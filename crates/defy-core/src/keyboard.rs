@@ -1,3 +1,4 @@
+mod burst;
 pub(crate) mod idle;
 mod lens;
 
@@ -21,6 +22,7 @@ pub enum Output {
 
 #[derive(Default)]
 pub struct Keyboard {
+    burst: burst::Burst,
     map: Keymap,
     lens: lens::Lens,
     mouse_positions: [u16; ROWS],
@@ -251,6 +253,7 @@ impl Keyboard {
             changed = true;
         }
         changed
+            || self.burst.pending()
             || self.injected_modifiers != 0
             || self.combos.pending()
             || self.roles.pending()
@@ -332,9 +335,17 @@ impl Keyboard {
             self.idle.input(self.now, &mut emit);
         }
         while let Some((prior, action)) = self.combos.take_deferred() {
-            self.process(prior, action, &mut service, &mut emit);
+            if self.burst.pending() {
+                self.process_burst(prior, action, &mut service, &mut emit);
+            } else {
+                self.process(prior, action, &mut service, &mut emit);
+            }
         }
-        self.process(effective, combo, service, &mut emit);
+        if self.burst.paired || self.burst.pending() {
+            self.process_burst(effective, combo, &mut service, &mut emit);
+        } else {
+            self.process(effective, combo, service, &mut emit);
+        }
         self.lens
             .macro_edges(self.playback.overlay(), self.now, &mut emit);
         self.lens.resolve(self.now, &mut emit);
@@ -479,7 +490,8 @@ impl Keyboard {
         let mut media = consumer.iter_mut();
         let mut processed = 0;
         self.injected_modifiers = 0;
-        self.roles.scan(self.now, &rows, &self.previous);
+        self.roles
+            .scan_mapped(self.now, &rows, &self.previous, |pos| self.map.lookup(pos));
         self.role_events(&mut emit);
         for (row, &now) in rows.iter().enumerate() {
             let mut released = self.previous[row] & !now;
@@ -605,6 +617,7 @@ impl Keyboard {
     }
 
     pub fn reconnect(&mut self, mut emit: impl FnMut(Output)) {
+        self.burst = burst::Burst::default();
         self.pointer.update(self.now, core::iter::empty());
         self.playback.cancel();
         self.lens = lens::Lens::default();

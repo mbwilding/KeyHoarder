@@ -126,11 +126,11 @@ impl Controller {
         self.dispatch_next_with(port, |_, _| {})
     }
 
-    pub fn paired_role_order(&self, keyboard: &crate::keyboard::Keyboard) -> Option<[Port; 2]> {
+    pub fn paired_role_input(&self, keyboard: &crate::keyboard::Keyboard) -> bool {
         if !keyboard.uses_custom_map() {
-            return None;
+            return false;
         }
-        let first = |port: Port| {
+        let changes = |port: Port| {
             let slot = self.links[port.index()].peek()?;
             let packet = Packet::from_spi_slot(slot).ok()?;
             let (side, keys) = packet.key_state().ok()?;
@@ -141,22 +141,29 @@ impl Controller {
                 Side::Left => self.matrix().left,
                 Side::Right => self.matrix().right,
             };
-            let row = (0..keys.len()).find(|&i| keys[i] != previous[i])?;
-            let offset = (keys[row] ^ previous[row]).trailing_zeros() as usize;
-            let right = side == Side::Right;
-            let position = row * 16 + if right { 15 - offset } else { offset };
-            Some((row * 16 + offset * 2 + usize::from(right), position))
+            (keys != previous).then_some((side, keys, previous))
         };
-        let (a, first_position) = first(Port::One)?;
-        let (b, second_position) = first(Port::Two)?;
-        if !keyboard.superkey_edge(first_position) && !keyboard.superkey_edge(second_position) {
-            return None;
+        let (Some(a), Some(b)) = (changes(Port::One), changes(Port::Two)) else {
+            return false;
+        };
+        for (side, keys, previous) in [a, b] {
+            for row in 0..keys.len() {
+                let mut bits = keys[row] ^ previous[row];
+                while bits != 0 {
+                    let offset = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let column = if side == Side::Right {
+                        15 - offset
+                    } else {
+                        offset
+                    };
+                    if keyboard.superkey_edge(row * 16 + column) {
+                        return true;
+                    }
+                }
+            }
         }
-        Some(if a < b {
-            [Port::One, Port::Two]
-        } else {
-            [Port::Two, Port::One]
-        })
+        false
     }
 
     pub fn dispatch_next_with(

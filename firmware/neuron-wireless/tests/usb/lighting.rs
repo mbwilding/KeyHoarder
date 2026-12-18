@@ -786,3 +786,21 @@ fn superkey_hold_injects_the_initial_modifier_for_one_scan_only() {
         keyboard_reports(io, poll, &[(0, 0)]);
     });
 }
+
+#[test]
+fn duplicate_binding_refreshes_before_expiry_on_the_same_scan() {
+    session(|io, events, poll| {
+        request(io, poll, "superkeys.map 4 5 6 7 8 1\n");
+        request(io, poll, "superkeys.timeout 20\n");
+        map_keys(io, poll, &[53980, 53980]);
+        scan(events, 1, 1);
+        scan(events, 2, 0);
+        scan(events, 23, 2);
+        keyboard_reports(io, poll, &[]);
+        scan(events, 24, 0);
+        scan(events, 44, 0);
+        keyboard_reports(io, poll, &[]);
+        scan(events, 45, 0);
+        keyboard_reports(io, poll, &[(0, 1 << 7), (0, 0)]);
+    });
+}

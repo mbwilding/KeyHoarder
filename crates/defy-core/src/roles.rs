@@ -68,6 +68,7 @@ impl Default for Roles {
     }
 }
 
+#[inline]
 pub(crate) fn first_column(bits: u16) -> usize {
     let left = bits.trailing_zeros();
     let right = bits.leading_zeros();
@@ -134,7 +135,7 @@ impl Roles {
     }
 
     pub(crate) fn pending(&self) -> bool {
-        self.length > 0 || self.count > 0 || self.timeline.pending()
+        self.length > 0 || self.count > 0 || (self.timeline.active() && self.timeline.pending())
     }
 
     pub(crate) fn superkey_edge(&self, code: u16) -> bool {

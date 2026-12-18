@@ -63,6 +63,28 @@ impl<'a> Bridge<'a> {
     }
 
     pub async fn run(&self, one: impl Socket, two: impl Socket, now_ms: impl Fn() -> u32) -> ! {
+        self.drive(one, two, now_ms, None::<core::future::Pending<()>>)
+            .await
+    }
+
+    pub async fn run_with_housekeeping(
+        &self,
+        one: impl Socket,
+        two: impl Socket,
+        now_ms: impl Fn() -> u32,
+        housekeeping: impl Future<Output = ()>,
+    ) -> ! {
+        self.drive(one, two, now_ms, Some(housekeeping)).await
+    }
+
+    async fn drive(
+        &self,
+        one: impl Socket,
+        two: impl Socket,
+        now_ms: impl Fn() -> u32,
+        housekeeping: Option<impl Future<Output = ()>>,
+    ) -> ! {
+        let mut housekeeping = pin!(housekeeping);
         let completed = [Cell::new(false), Cell::new(false)];
         let mut sockets = pin!(join(
             self.serve(Port::One, one, &now_ms, &completed[0]),
@@ -103,6 +125,16 @@ impl<'a> Bridge<'a> {
             self.events
                 .telemetry
                 .set(self.controller.borrow().telemetry());
+            if let Some(task) = housekeeping.as_mut().as_pin_mut() {
+                if task.poll(cx).is_ready() {
+                    housekeeping.set(None);
+                }
+                // Rearm now and defer slot dispatch to the next bounded turn.
+                let _ = sockets.as_mut().poll(cx);
+                if completed.iter().any(Cell::get) {
+                    cx.waker().wake_by_ref();
+                }
+            }
             Poll::Pending
         })
         .await

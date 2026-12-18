@@ -189,16 +189,20 @@ fn dense_report(io: &crate::Io, left: bool, right: bool, tap: bool) {
     assert_eq!(io.recv(0x83).unwrap(), expected);
 }
 
+fn dense_layout(io: &crate::Io, poll: &mut dyn FnMut()) {
+    let mut keys = String::new();
+    for usage in 4..84 {
+        write!(keys, "{usage} ").unwrap();
+    }
+    keys.push_str(&"0 ".repeat(720));
+    request(io, poll, &format!("keymap.custom {keys}\n"));
+    request(io, poll, "keymap.onlyCustom 1\n");
+}
+
 #[test]
 fn dense_typing_and_macro_taps_survive_large_table_transfers() {
     staggered_session(|io, events, _, halves, poll| {
-        let mut keys = String::new();
-        for usage in 4..84 {
-            write!(keys, "{usage} ").unwrap();
-        }
-        keys.push_str(&"0 ".repeat(720));
-        request(io, poll, &format!("keymap.custom {keys}\n"));
-        request(io, poll, "keymap.onlyCustom 1\n");
+        dense_layout(io, poll);
         let values = table("colormap.map");
         let write = format!("colormap.map {values}\n");
         let response = [values.as_bytes(), END].concat();
@@ -258,5 +262,87 @@ fn dense_typing_and_macro_taps_survive_large_table_transfers() {
         dense_report(io, true, false, false);
         dense_report(io, false, false, false);
         assert_eq!(io.recv(0x83), None);
+    });
+}
+
+#[test]
+fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
+    use super::{Bridge, Cell, Context, HAS_KEYS, Half, Poll, Port, Waker, pin, poll_fn};
+    use std::sync::{Arc, atomic::Ordering};
+
+    crate::session(|io, events, usb| {
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [true; 2]);
+        for port in [Port::One, Port::Two] {
+            typing::connect(&bridge, port, 0);
+        }
+        dense_layout(io, usb);
+        let values = table("colormap.map");
+        request(io, usb, &format!("colormap.map {values}\n"));
+        let response = [values.as_bytes(), END].concat();
+        let packets = response.chunks(64);
+        assert!(packets.len().is_multiple_of(4));
+        let taps = "8 100 ".repeat(packets.len() / 4);
+        request(io, usb, &format!("macros.map {taps}0\n"));
+        request(io, usb, "macros.trigger 0\n");
+        io.limit_in(0x82, 1);
+        io.send(1, b"colormap.map\n");
+
+        let halves = [Half::default(), Half::default()];
+        let ready = Arc::new(crate::Ready::default());
+        let waker = Waker::from(ready.clone());
+        let mut cx = Context::from_waker(&waker);
+        let turn = Cell::new(None::<usize>);
+        let now = Cell::new(0);
+        let housekeeping = poll_fn(|_| {
+            if let Some(index) = turn.take() {
+                for (half, port) in halves.iter().zip([Port::One, Port::Two]) {
+                    assert!(!half.armed.borrow().is_empty());
+                    let frame = if index % 2 == 0 {
+                        vec![2, 1]
+                    } else {
+                        let rows = if index % 4 == 1 { &[255; 5] } else { UP };
+                        typing::frame(port, HAS_KEYS, &[rows])
+                    };
+                    half.request.set(Some(frame));
+                }
+                if index % 2 == 1 {
+                    now.set(now.get() + 1);
+                    bridge.tick(now.get(), [true; 2]);
+                }
+            }
+            ready.0.store(false, Ordering::Relaxed);
+            Poll::Pending
+        });
+        let mut sockets =
+            pin!(bridge.run_with_housekeeping(&halves[0], &halves[1], || now.get(), housekeeping));
+        for (index, packet) in packets.enumerate() {
+            turn.set(Some(index));
+            assert!(sockets.as_mut().poll(&mut cx).is_pending());
+            assert!(turn.get().is_none());
+            assert!(ready.0.load(Ordering::Relaxed));
+            for half in &halves {
+                assert!(half.request.take().is_none());
+                assert_eq!(*half.armed.borrow(), [2, 0x80]);
+            }
+            usb();
+            assert_eq!(io.recv(0x82).unwrap(), packet);
+            if index % 2 == 1 {
+                let pressed = index % 4 == 1;
+                dense_report(io, !pressed, !pressed, pressed);
+            } else if index != 0 {
+                let pressed = index % 4 == 2;
+                dense_report(io, !pressed, pressed, pressed);
+                dense_report(io, pressed, pressed, pressed);
+            }
+            assert_eq!(io.recv(0x83), None);
+        }
+        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        assert!(!ready.0.load(Ordering::Relaxed));
+        usb();
+        dense_report(io, true, false, false);
+        dense_report(io, false, false, false);
+        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x82), None);
     });
 }

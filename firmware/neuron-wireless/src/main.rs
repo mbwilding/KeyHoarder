@@ -6,7 +6,7 @@ mod spis;
 
 use core::panic::PanicInfo;
 use embassy_executor::Spawner;
-use embassy_futures::join::join3;
+use embassy_futures::join::join;
 use embassy_nrf::{
     bind_interrupts,
     config::{Config, Debug, HfclkSource},
@@ -59,7 +59,11 @@ async fn main(_spawner: Spawner) {
             Timer::after_millis(1).await;
         }
     };
-    join3(bridge.run(one, two, now_ms), housekeeping, usb.run(driver)).await;
+    join(
+        bridge.run_with_housekeeping(one, two, now_ms, housekeeping),
+        usb.run(driver),
+    )
+    .await;
 }
 
 #[panic_handler]

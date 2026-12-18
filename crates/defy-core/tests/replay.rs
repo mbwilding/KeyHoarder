@@ -272,28 +272,35 @@ fn expired_send_grant_rejects_late_data_and_allows_a_clean_retry() {
 }
 
 #[test]
-fn reboot_between_request_and_grant_can_keep_the_half_waiting() {
-    let p = Port::One;
-    let mut c = setup();
-    connect(&mut c, p, 0, Side::Left);
-    c.transfer(p, 1, SEND).unwrap();
-    assert_eq!(c.response(p), [2, 0x80]);
+fn reboot_between_request_and_grant_returns_the_half_to_status_processing() {
+    for p in [Port::One, Port::Two] {
+        let mut c = setup();
+        connect(&mut c, p, 0, Side::Left);
+        c.transfer(p, 1, SEND).unwrap();
+        assert_eq!(c.response(p), [2, 0x80]);
 
-    // Model the half's state 5 after losing the prepared OK on Neuron reset.
-    c = setup();
-    let mut last_valid = 1;
-    for ms in (101..=1501).step_by(100) {
-        let status = c.response(p)[1];
-        c.transfer(p, ms, POLL).unwrap();
-        match status {
-            0x80 => panic!("grant without a new send request"),
-            0x81 | 0x84 => panic!("half left the grant wait for status processing"),
-            0 | 0xff => {}
-            _ => last_valid = ms,
+        c = setup();
+        for (ms, expected) in [(101, 0x82), (201, 0x82), (301, 0x82), (401, 0x84)] {
+            assert_eq!(c.response(p), [2, expected]);
+            c.transfer(p, ms, POLL).unwrap();
+            assert_eq!(c.connected(p), None);
         }
-        assert!(ms - last_valid < 400);
-        assert_eq!(c.connected(p), None);
+
+        // Status and preflight precede the half's retry of its queued write.
+        for ms in 402..=403 {
+            assert_eq!(c.response(p), [2, 0x82]);
+            c.transfer(p, ms, POLL).unwrap();
+        }
+        send(&mut c, p, 404, &keys(1, 1));
+        assert_eq!(c.matrix().rows(), [0; 5]);
+        read(&mut c, p, 405, PROBE);
+        send(&mut c, p, 406, &[1, 1, 0, 0x7d]);
+        read(&mut c, p, 505, PROBE);
+        send(&mut c, p, 506, &[2, 1, 0, 0x47]);
+        read(&mut c, p, 507, ACK);
+        send(&mut c, p, 508, &keys(1, 1));
+        assert_eq!(c.matrix().rows()[0], 1);
+        send(&mut c, p, 509, &keys(1, 0));
+        assert_eq!(c.matrix().rows(), [0; 5]);
     }
-    assert_eq!(last_valid, 1501);
-    connect(&mut c, p, 1502, Side::Left);
 }

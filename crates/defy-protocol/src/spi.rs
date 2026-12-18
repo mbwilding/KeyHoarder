@@ -36,6 +36,7 @@ impl Batch {
 }
 
 enum State {
+    Startup(u8),
     Listening,
     Receiving,
     Saturated,
@@ -51,15 +52,15 @@ pub struct Link {
 
 impl Default for Link {
     fn default() -> Self {
-        let mut link = Self {
-            state: State::Listening,
-            reply: [0; HEADER + SLOT_SIZE],
+        let mut reply = [0; HEADER + SLOT_SIZE];
+        reply[..HEADER].copy_from_slice(&[HEADER as u8, READY]);
+        Self {
+            state: State::Startup(0),
+            reply,
             pending: None,
             input: Batch::default(),
             cache: Batch::default(),
-        };
-        link.status(READY);
-        link
+        }
     }
 }
 
@@ -107,6 +108,19 @@ impl Link {
         }
         if !(HEADER..=MAX_TRANSFER).contains(&rx.len()) {
             self.status(ERR);
+            return;
+        }
+
+        // A half awaiting a grant lost on reboot leaves that wait on BUSY.
+        if let State::Startup(polls) = self.state
+            && rx == [0xff; HEADER]
+            && self.pending.is_none()
+        {
+            if polls == 2 {
+                self.status(BUSY);
+            } else {
+                self.state = State::Startup(polls + 1);
+            }
             return;
         }
 

@@ -129,3 +129,31 @@ fn invalid_lengths_cancel_receive_and_recover_on_new_request() {
     link.transfer(&data(&[1]));
     assert_eq!(link.pop(), Some([1; SLOT_SIZE]));
 }
+
+#[test]
+fn startup_busy_is_once_only_and_does_not_override_requests_or_queued_data() {
+    for initial in 0..=6 {
+        let mut link = Link::default();
+        for poll in 0..initial {
+            assert_eq!(link.response(), if poll == 3 { &[2, 0x84] } else { READY });
+            link.transfer(POLL);
+        }
+        link.transfer(SEND);
+        for _ in 0..8 {
+            assert_eq!(link.response(), OK);
+            link.transfer(POLL);
+        }
+        link.transfer(&data(&[1]));
+        assert_eq!(link.pop(), Some([1; SLOT_SIZE]));
+        for _ in 0..8 {
+            link.transfer(POLL);
+            assert_eq!(link.response(), READY);
+        }
+    }
+    let mut link = Link::default();
+    link.transfer(POLL);
+    link.transfer(POLL);
+    link.queue([1; SLOT_SIZE]).unwrap();
+    link.transfer(POLL);
+    assert_eq!(link.response(), [2, 0x85]);
+}

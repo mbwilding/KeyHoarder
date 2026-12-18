@@ -116,3 +116,49 @@ fn exercise(first: Port, second: Port, wiring: [Port; 2]) {
     awake.send(HAS_KEYS, UP);
     typing::reports(&io, awake.poll, &[(0, 0)]);
 }
+
+#[test]
+fn startup_busy_recovers_a_lost_grant_without_disturbing_the_other_socket() {
+    for (waiting, active) in [(Port::One, Port::Two), (Port::Two, Port::One)] {
+        let driver = MockDriver::default();
+        let io = driver.io();
+        let events = Events::new();
+        let mut device = Usb::new([0; 2], &events, &io);
+        let bridge = Bridge::new(&events);
+        let halves = [Half::default(), Half::default()];
+        let ms = Cell::new(0);
+        let mut runtime = pin!(join(
+            bridge.run(&halves[0], &halves[1], || ms.get()),
+            device.run(driver)
+        ));
+        let mut poll = || drain(runtime.as_mut());
+        configure(&io, &mut poll);
+        bridge.tick(0, [true; 2]);
+        let mut other = master(&halves, active, &mut poll);
+        other.handshake();
+        other.send(HAS_KEYS, KEYS[active.index()]);
+        typing::reports(&io, other.poll, &[HELD[active.index()]]);
+
+        let mut half = master(&halves, waiting, &mut poll);
+        for status in [0x82, 0x82, 0x82, 0x84, 0x82] {
+            assert_eq!(half.clock(&POLL), [2, status]);
+        }
+        half.send(HAS_KEYS, KEYS[waiting.index()]);
+        half.read(1, false);
+        half.send(1, &[]);
+        assert_eq!(io.recv(0x83), None);
+        ms.set(100);
+        half.clock(&POLL);
+        half.read(1, false);
+        half.send(2, &[]);
+        half.read(2, true);
+        half.read(51, true);
+        assert_eq!(half.read(52, false), [1, 0, 1, 0]);
+        half.send(HAS_KEYS, KEYS[waiting.index()]);
+        typing::reports(&io, half.poll, &[(1, 8)]);
+        half.send(HAS_KEYS, UP);
+        typing::reports(&io, half.poll, &[HELD[active.index()]]);
+        master(&halves, active, &mut poll).send(HAS_KEYS, UP);
+        typing::reports(&io, &mut poll, &[(0, 0)]);
+    }
+}

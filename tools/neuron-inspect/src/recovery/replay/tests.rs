@@ -106,6 +106,15 @@ fn retries_cover_publication_and_retirement_only_for_changed_images() {
         interrupted_restores(journal.clone(), &entries, journal.selected()).unwrap(),
         entries.len() + mirrored_then_restored
     );
+    assert_eq!(
+        interrupted_transaction(initial.clone(), &entries, journal.selected()).unwrap(),
+        142
+    );
+    assert_eq!(
+        interrupted_transaction(journal.clone(), &entries, journal.selected()).unwrap(),
+        0
+    );
+    assert!(interrupted_transaction(journal.clone(), &entries, initial.selected()).is_err());
     assert!(retry(&journal, &entries, initial.selected()).is_err());
 }
 

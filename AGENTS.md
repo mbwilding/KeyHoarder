@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Complete backup replay](docs/focus-storage.md#complete-backup-transaction-cuts) passed private restore and repeat, ten CLI tests, 657 standard and 377 tracking tests, both builds and repeated stock replay. Next test concurrent edits while waiting on either journal marker. Stay offline.
+
 [Raw restart](docs/focus-storage.md#raw-journal-restart) passed 17 core and 17 USB journal tests and Clippy. Selection bit corruption remains undetectable. Next add delayed marker cuts to offline backup replay. Stay offline.
 
 [RF marker replay](docs/focus-storage.md#rf-traffic-across-marker-changes) passed 142 cuts and four sampled stack boundaries. Earlier 68, 170 and 204 cut suites and guest Clippy passed. Next test reopening separate raw journal parts with damaged marker words. Stay offline.

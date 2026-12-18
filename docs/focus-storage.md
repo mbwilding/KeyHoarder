@@ -520,3 +520,9 @@ All 142 cuts after submission or mutation passed. Cuts 1 through 70 kept the old
 The host constructor `Journal::from_parts` validates the marker before decoding the selected image. It allows torn bytes in the inactive copy and refuses an invalid selected header even if the other header looks usable. All 8,336 restart checks now construct a fresh journal from the two buffers and marker.
 
 Flipping any of bits 1 through 31 of either legal marker rejected all 62 malformed words. Flipping bit zero turns each marker into the other legal value. Two structurally valid copies can therefore produce a silent rollback or premature publication under that fault. This scheme still assumes reliable marker reads and stable verified data. The stock layout CRC cannot authenticate settings contents.
+
+## Complete backup transaction cuts
+
+`cargo check-recovery --replay` now also models applying all setters before the save. Every request is submitted separately. Each page erase, batch of up to 64 words and marker change advances the clock one millisecond before completion. After submission and each mutation the check cold starts a copy and compares all 8,192 bytes against the previous or expected profile. Immediately before publication it also retries the entire export. This complements the check that pauses after individual setters.
+
+The private fixture passed 142 boundaries and 60 paused restore retries from factory settings. Over itself it needed no transaction writes and passed 35 paused retries. Neither run accesses the device. Synthetic tests also reject a mismatched expected image.

@@ -3,7 +3,8 @@ use defy_core::focus::{
     Focus,
     image::{
         self,
-        journal::{Journal, Progress, Session},
+        journal::{Journal, Operation, Progress, Session},
+        writer::{Completion, Input},
     },
 };
 use serde_json::Value;
@@ -190,6 +191,81 @@ fn retry(journal: &Journal, entries: &[Entry<'_>], expected: &[u8; image::SIZE])
     Ok(())
 }
 
+fn cold_boundary(journal: &Journal, selected: &[u8; image::SIZE]) -> Result<()> {
+    if journal.selected() != selected {
+        return Err("interrupted transaction selected unexpected settings".into());
+    }
+    let mut copy = journal.clone();
+    let mut cold = Session::open(&mut copy).map_err(|_| "interrupted image rejected")?;
+    flush(&mut cold)?;
+    if copy.selected() != selected {
+        return Err("cold recovery changed interrupted settings".into());
+    }
+    Ok(())
+}
+
+fn interrupted_transaction(
+    mut journal: Journal,
+    entries: &[Entry<'_>],
+    expected: &[u8; image::SIZE],
+) -> Result<usize> {
+    let old = *journal.selected();
+    let mut session = Session::open(&mut journal).map_err(|_| "cannot start transaction")?;
+    let (focus, mut controller) = session.split();
+    for entry in entries {
+        write(focus, entry)?;
+    }
+    command(focus, "led.mode 0")?;
+    controller.request_reset();
+    let mut published = false;
+    let mut cases = 0;
+    let mut now = 0;
+    for _ in 0..1024 {
+        let ticket = match controller.poll_transaction(&mut Input::Live(focus), now) {
+            Progress::More => continue,
+            Progress::Submitted(ticket) => ticket,
+            Progress::ResetReady if !controller.journal().recovering() => {
+                if controller.journal().selected() != expected || published != (old != *expected) {
+                    return Err("transaction did not commit the expected image".into());
+                }
+                return Ok(cases);
+            }
+            _ => return Err("transaction failed".into()),
+        };
+        let operation = controller
+            .pending(ticket)
+            .ok_or("missing submitted operation")?
+            .operation();
+        let mut first = 0;
+        loop {
+            let current = controller.journal();
+            cold_boundary(current, if published { expected } else { &old })?;
+            if first == 0 && operation == Operation::Publish {
+                retry(current, entries, expected)?;
+            }
+            cases += 1;
+            let mut request = controller
+                .pending(ticket)
+                .ok_or("missing journal request")?;
+            if first == request.units() {
+                break;
+            }
+            let stride = if operation == Operation::Erase { 1 } else { 64 };
+            let end = (first + stride).min(request.units());
+            if !request.apply(first..end) {
+                return Err("invalid journal operation".into());
+            }
+            published |= operation == Operation::Publish;
+            first = end;
+            now += 1;
+        }
+        if !controller.complete(now, ticket, Completion::Success) {
+            return Err("journal callback rejected".into());
+        }
+    }
+    Err("transaction did not settle".into())
+}
+
 fn interrupted_restores(
     mut initial: Journal,
     entries: &[Entry<'_>],
@@ -268,6 +344,8 @@ fn apply(journal: &mut Journal, data: &[u8]) -> Result<()> {
     if first.buffer != *pages || second.buffer != first.buffer {
         return Err("stock startup changed the saved image".into());
     }
+    let cuts = interrupted_transaction(initial.clone(), &entries[..supplied], pages)?;
+    println!("{cuts} transaction boundaries checked across the complete restore.");
     let cases = interrupted_restores(initial, &entries[..supplied], pages)?;
     println!("{cases} interrupted restores converged on the same saved image after a full retry.");
     println!(

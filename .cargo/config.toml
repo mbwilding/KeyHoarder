@@ -3,3 +3,6 @@ neuron = "build --locked --release --target thumbv7em-none-eabihf -p neuron-wire
 inspect-neuron = "run --locked --quiet -p neuron-inspect --"
 flash-neuron = "run --locked --quiet -p neuron-inspect --features flash --bin neuron-flash --"
 check-recovery = "run --locked --quiet -p neuron-inspect --features recovery --bin neuron-recovery --"
+
+[target.thumbv7em-none-eabihf]
+rustflags = ["--cfg", 'sha2_backend_soft="compact"']

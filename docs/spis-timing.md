@@ -392,3 +392,9 @@ cat target/interrupt/run1.txt
 cargo test --locked -p neuron-inspect --example superkey-trace
 cargo test --locked -p neuron-wireless --test usb mixed_interruptions
 ```
+
+### Qukey backlog and overflow replay
+
+After the [queue changes](lighting-stock.md#qukey-backlog-and-superkey-overflow) at `01bf48d`, both 30 case runs matched. Relative to `c2c8a08`, the letters first confirmation peak on socket two rose from 4,426 to 4,523 guest instructions in case 2. Socket one reached 4,114. With the Shift release first, the last rebuild row remained the slowest point at 3,007 and 3,416. The first two HID writes were separated by 1,156 or 2,290 instructions for letters first and 1,384 or 2,518 for release first. The larger gaps include the socket turn. The third report still arrived after two ticks and one tick respectively.
+
+Two runs of the general 93 cases also matched. Relative to `c2c8a08`, 48 staggered waits improved and 28 increased by at most 15 instructions. Case 48 fell from 5,438 to 5,418 and case 10 from 4,433 to 4,410. Poll counts, first IN turns and packet counts were unchanged in all 178 fast Focus cases. These workloads check for regressions. The new overflow and dual use tests use simulated USB with both sockets and do not measure instruction counts at saturation.

@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `01bf48d` the shared Qukey queue, bounded overflow state and larger role event buffer added 1,224 load bytes and 2,032 static RAM bytes to the default image relative to `69cf5ce`. Initial SP remains `0x20020000` and reset remains `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x40EF8` | `0x2E000..0x419E0` |
+| Load bytes | 77,560 | 80,352 |
+| Page ceiling | `0x41000`, 19 pages | `0x42000`, 20 pages |
+| Static RAM end | `0x20011DF8` | `0x20011E10` |
+| Bytes above static RAM | 57,864 | 57,840 |
+| Application SHA256 | `c6fcf4f86764020e1e99bd25fd7f713d80f3ab13018440993da1154ee383785c` | `ac55c657b70727fe536ca03b21277ed7989b773857af30e4e77e9cf08982505f` |
+
+The combined simulation spans 26 pages from `0x27000` with SHA256 `c7fb61059a3f347c6adc77d128205a1ad79929b83c1f9896df4d4e4cc2fa60f0`. Four offline dry runs passed. Stack use and installed erase behaviour remain unverified.
+
+### Mixed paired bursts
+
 At `69cf5ce` the paired queue and shared Superkey gestures added 5,648 load bytes and 112 static RAM bytes to the default build relative to `effc5fc`. Initial SP remains `0x20020000` and reset remains `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

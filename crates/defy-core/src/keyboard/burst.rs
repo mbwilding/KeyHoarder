@@ -53,23 +53,47 @@ impl Keyboard {
         false
     }
 
-    fn advance(&mut self, visible: &mut Rows, reporting: bool) -> bool {
-        if self.burst.count == 0 {
-            return false;
+    fn advance(
+        &mut self,
+        visible: &mut Rows,
+        reporting: bool,
+        combo: Option<u16>,
+        service: &mut dyn FnMut(),
+        emit: &mut dyn FnMut(Output),
+    ) -> Option<usize> {
+        let queue = &self.burst.edges[..self.burst.count];
+        let edge = queue.first()?;
+        let (code, extra) = if edge.down {
+            let mapped = self.map.lookup(edge.position);
+            let decision = self.roles.decide(queue, self.now, mapped, reporting)?;
+            if self.roles.dual(mapped) {
+                self.burst.dual_keys[edge.position / 16] |= 1 << (edge.position % 16);
+            }
+            decision
+        } else {
+            (0, None)
+        };
+        let mut position = self.flush(visible, reporting, code);
+        if let Some(next) = extra {
+            self.process(
+                *visible,
+                combo,
+                Pass::Queued(None),
+                &mut *service,
+                &mut *emit,
+            );
+            service();
+            position = self.flush(visible, reporting, next);
         }
+        Some(position)
+    }
+
+    fn flush(&mut self, visible: &mut Rows, reporting: bool, code: u16) -> usize {
         let edge = self.burst.edges[0];
         let row = edge.position / 16;
         let col = edge.position % 16;
         let mask = 1 << col;
         if edge.down {
-            let mapped = self.map.lookup(edge.position);
-            let queue = &self.burst.edges[..self.burst.count];
-            let Some(code) = self.roles.qukey_decision(queue, self.now, mapped) else {
-                return false;
-            };
-            if self.roles.dual(mapped) {
-                self.burst.dual_keys[row] |= mask;
-            }
             self.burst.resolved = Some((code, edge.time));
             visible[row] |= mask;
         } else {
@@ -81,7 +105,7 @@ impl Keyboard {
         }
         self.burst.edges.copy_within(1..self.burst.count, 0);
         self.burst.count -= 1;
-        true
+        edge.position
     }
 
     pub(super) fn process_burst(
@@ -124,7 +148,10 @@ impl Keyboard {
                 };
                 self.burst.count += 1;
                 if self.burst.count == CAPACITY {
-                    assert!(self.advance(&mut visible, false));
+                    assert!(
+                        self.advance(&mut visible, false, combo, service, emit)
+                            .is_some()
+                    );
                     self.process(
                         visible,
                         combo,
@@ -139,16 +166,15 @@ impl Keyboard {
         // Each completed slot supplies one reporting pass.
         for _ in 0..=usize::from(paired) {
             self.burst.restored = 0;
-            let position = self.burst.edges[0].position;
-            let progressed = self.advance(&mut visible, true);
+            let position = self.advance(&mut visible, true, combo, service, emit);
             self.process(
                 visible,
                 combo,
-                Pass::Queued(progressed.then_some(position)),
+                Pass::Queued(position),
                 &mut *service,
                 &mut *emit,
             );
-            if !progressed || !self.burst.pending() {
+            if position.is_none() || !self.burst.pending() {
                 break;
             }
             service();
@@ -220,6 +246,27 @@ mod tests {
         }
         assert_eq!(k.keys[2], 1);
         assert!(!k.burst.pending());
+    }
+
+    #[test]
+    fn prior_interval_flush_keeps_the_old_address_for_the_second_decision() {
+        let mut k = keyboard();
+        k.map.custom.as_mut().unwrap()[1] = 0xc016;
+        k.roles.configure([250, 0, 50, 75], [500, 144, 20, 236, 80]);
+        for (time, bits) in [(0, 1), (1, 3), (2, 7), (3, 5), (4, 4)] {
+            scan(&mut k, time, bits);
+        }
+        assert_eq!(k.keys[1], 1 << 4);
+        assert_eq!(k.burst.count, 4);
+        scan(&mut k, 5, 4);
+        assert_eq!(k.burst.count, 2);
+        assert_eq!(k.held[0][1..3], [Key::B as u16; 2]);
+        for now in 6..=8 {
+            scan(&mut k, now, 4);
+        }
+        assert_eq!(k.keys[1], 1 << 5);
+        scan(&mut k, 9, 0);
+        assert_eq!(k.keys, [0; 29]);
     }
 
     #[test]

@@ -203,15 +203,49 @@ impl Roles {
         matches!(self.role(code), Role::Dual(_, _))
     }
 
-    pub(crate) fn qukey_decision(&self, queue: &[Edge], now: u32, code: u16) -> Option<u16> {
+    #[cfg(test)]
+    fn qukey_decision(&self, queue: &[Edge], now: u32, code: u16) -> Option<u16> {
+        self.decide(queue, now, code, true).map(|(first, _)| first)
+    }
+
+    pub(crate) fn decide(
+        &self,
+        queue: &[Edge],
+        now: u32,
+        code: u16,
+        reporting: bool,
+    ) -> Option<(u16, Option<u16>)> {
         let Role::Dual(primary, alternate) = self.role(code) else {
-            return Some(code);
+            return Some((code, None));
         };
+        let head = queue.first()?;
+        let recent = !is_modifier(primary) && self.recent(now);
+        // Qukeys.cpp keeps the original address and mapping after the prior interval flush.
+        let remaining = &queue[usize::from(recent)..];
+        let decision = self.resolve(
+            remaining,
+            now,
+            head.position,
+            [primary, alternate],
+            reporting,
+        );
+        if recent {
+            Some((primary, decision))
+        } else {
+            decision.map(|code| (code, None))
+        }
+    }
+
+    fn resolve(
+        &self,
+        queue: &[Edge],
+        now: u32,
+        position: usize,
+        [primary, alternate]: [u16; 2],
+        reporting: bool,
+    ) -> Option<u16> {
         let (head, rest) = queue.split_first()?;
         let space_cadet = is_modifier(primary);
-        if !space_cadet && self.recent(now) {
-            return Some(primary);
-        }
         let elapsed = now.wrapping_sub(head.time) as u16;
         let mut next = None;
         for (index, edge) in rest.iter().enumerate() {
@@ -220,7 +254,7 @@ impl Roles {
                     return Some(primary);
                 }
                 next.get_or_insert(edge.time);
-            } else if edge.position == head.position {
+            } else if edge.position == position {
                 if let Some(start) = next
                     && self.qu[1] != 0
                 {
@@ -242,7 +276,7 @@ impl Roles {
         }
         if queue.len() == CAPACITY {
             Some(primary)
-        } else if elapsed > self.qu[0] {
+        } else if reporting && elapsed > self.qu[0] {
             Some(if space_cadet { primary } else { alternate })
         } else {
             None

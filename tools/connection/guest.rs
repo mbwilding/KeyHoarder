@@ -216,6 +216,7 @@ pub extern "C" fn start() -> ! {
     getters();
     broadcast::exercise();
     link::exercise();
+    tables::seal();
     peers::exercise();
     install();
     radio::exercise();

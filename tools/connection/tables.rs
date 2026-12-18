@@ -316,3 +316,6 @@ fn idle() {
     }
     print(b"idle matched 2052 timer and sleep edits\n\0");
 }
+pub(super) fn seal() {
+    header::seal();
+}

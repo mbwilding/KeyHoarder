@@ -211,6 +211,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Measure [combo prefix timing](docs/focus-timing.md#combo-prefix-timing) for every length in both CDC schedules.
 * [x] Compare [factory layouts and transparent layers](docs/focus-storage.md#factory-layouts-and-transparent-layers) for 10,240 stacks and 222 double edits.
 * [x] Compare [live layer mode switches](docs/focus-storage.md#factory-layouts-and-transparent-layers) across 8,184 changes with the original source cache.
+* [x] Compare both release allocators and [196,608 header cases](docs/focus-storage.md#release-header-sealing) in QEMU. Keep strict rejection for 920 unavailable layer requests.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

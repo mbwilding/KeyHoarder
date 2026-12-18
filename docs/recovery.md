@@ -2,7 +2,7 @@
 
 **USB recovery is unproven.** The connected Defy still runs stock firmware. This [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery) assessment uses passive USB observations and offline simulation. Do not use the everyday keyboard to discover the erase boundary.
 
-The [historical N2 binary](n2-bootloader.md) can program erased MBR words on startup and rewrite the final page when entering update mode. Its unsized erase reaches `0x77000`. Its response framing conflicts with the current Rust client. No installed build match exists.
+The [historical N2 binary](n2-bootloader.md) can program erased MBR words on startup and rewrite the final page when entering update mode. Its unsized erase reaches `0x77000`. The Rust client now models its five byte replies in offline tests. No installed build match exists.
 
 ## Passive USB checks
 

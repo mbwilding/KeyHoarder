@@ -1,6 +1,6 @@
 # Historical Defy Wireless N2 bootloader
 
-**Keep recovery testing offline.** Two public Dygmalab images contain identical bootloader bytes. This build can program flash before a host sends anything. Its USB replies also conflict with the current Rust uploader. Neither the connected unit's installed build nor a safe recovery sequence is known.
+**Keep recovery testing offline.** Two public Dygmalab images contain identical bootloader bytes. This build can program flash before a host sends anything. The Rust uploader now models its USB replies. Neither the connected unit's installed build nor a safe recovery sequence is known.
 
 ## Provenance
 
@@ -14,6 +14,14 @@ The 18 December 2026 search covered 66 distinct HEX blobs across 72 commits of F
 Both contain 28,500 bytes at `0x77000..0x7DF54` with SHA256 `a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3342930496`. Addresses exclude the upper bound. Initial MSP is `0x20020000` and the Thumb reset vector is `0x7CA8D`. UICR words at `0x10001014` and `0x10001018` specify `0x77000` and `0x7E000`. The combined image adds `0..0xB00`, `0x1000..0x26634` and `0x27000..0x524A4`. Neither file supplies the MBR words at `0xFF8` and `0xFFC`. A hole in HEX says nothing about installed bytes.
 
 The [April 2024 map](https://github.com/Dygmalab/NeuronWireless/blob/25e7a0a0a9827bf91f3e00d769396c51855b2e7a/libraries/EEPROM/EEPROM.cpp#L58-L92) matches the last byte at `0x7DF53`. The [August 2024 N2 fix](https://github.com/Dygmalab/NeuronWirelessLibs/commit/93fc02a81200489063f5d7311ac461f6e6e148bd) moved the documented base to `0x75000`. Keep both [storage layouts](memory.md) under consideration. Do not use either file as a rollback image or supply its words as installed device measurements.
+
+## Search for the lower base
+
+The expanded 18 December search checked 182 distinct HEX blobs from [Bazecor](https://github.com/Dygmalab/Bazecor/tree/d1760feba50b827e5d3eb7c988b3a5ad037f7f66), [Firmware-release](https://github.com/Dygmalab/Firmware-release/tree/5c1481774b8b17c68daf6d7106c6aa80e4e7adca) and [Firmware-releases](https://github.com/Dygmalab/Firmware-releases/tree/20a28822d75fa76ba8acab54659fc95a4c7d0bdf), plus six release downloads including [Wireless_neuron_final.hex](https://github.com/Dygmalab/NeuronWireless/releases/tag/v1.2.7-beta). This includes the earlier release history. Rust ihex decoded all 188 inputs. Only the two images above contained bytes in `0x75000..0x7E000`. The separate RF loader points to `0x39000`. The local range report is ignored at `official/boot-audit/later/ranges`.
+
+A second scan checked 24,699 local Git blob occurrences of at least 16 bytes across 22 bare repositories under `official/boot-audit/{neuron,later}`. It looked for an aligned initial stack in nRF52833 RAM followed by an odd reset pointer in the candidate range, in binary and contiguous hexadecimal text. All 40 distinct text matches were already among the parsed HEX files. The only raw match was a Raise default binary with invalid following exception vectors. This heuristic can miss compressed, encoded or split data.
+
+The [August correction](https://github.com/Dygmalab/NeuronWirelessLibs/blob/93fc02a81200489063f5d7311ac461f6e6e148bd/EEPROM/EEPROM.cpp#L71-L85) retains the old last byte `0x7DF53`. It belongs to page 125. Counting from page 117 gives nine occupied pages, although the comment says ten and labels the end as page 126. The [later removal of the explicit EEPROM erase](https://github.com/Dygmalab/Kaleidoscope-Dygma/commit/943e61c473cef32e7bb1ee2b7e1c9457a0f25720) still leaves a [conditional settings write](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/8bda8e51288b612edfb94eafa5183e10bb5b83b0/src/kaleidoscope/device/dygma/keyboardManager/universalModules/bootloader_util.cpp#L171-L229). Neither change identifies an installed build or establishes a release date for a second loader.
 
 ## Repeat offline
 
@@ -66,7 +74,9 @@ The device descriptor at `0x7DD64`, referenced at `0x7AE12`, gives `35ef:0013` a
 
 The CDC path at `0x7A19C..0x7A1E6` handles line coding and control line state. The parser table at `0x7D86C` and dispatcher at `0x7C006` expose erase, buffer preparation, write, CRC comparison and start (`E U W C S`). Callback `0x79C00` is installed at `0x7B81A`. The CRC branch at `0x79DEE` compares a supplied value. No general flash read, bootloader version or information request was found.
 
-**Uploader incompatibility.** Success paths at `0x7C05E` and `0x7C08A` call `0x79EB4`. Failure at `0x7C0B0` calls `0x79ED4`. The helpers measure `ACK\r\n` and `ERR\r\n` at `0x7D7DC` and `0x7D7E2` via `0x7CB6C` and pass five bytes to the queue at `0x79B3A`. Physical packetisation remains unknown. The [Rust client](neuron-flash.md) rejects a complete five byte success reply. A fragmented reply could leave stale bytes after the first A. No live protocol changes are justified until the installed revision is known.
+**Historical reply framing.** Success paths at `0x7C05E` and `0x7C08A` call `0x79EB4`. Failure at `0x7C0B0` calls `0x79ED4`. The helpers measure `ACK\r\n` and `ERR\r\n` at `0x7D7DC` and `0x7D7E2` via `0x7CB6C` and pass five bytes to the queue at `0x79B3A`. This includes start. The raw payload path at `0x7C0B6..0x7C0F4` has no separate acknowledgement.
+
+The table at `0x7DCC8` connects the producer at `0x77716` to the transmit poll at `0x7AB70`. Queue advancement at `0x773D8` accounts for the full length. The path through `0x7996C` submits the contiguous pending bytes to `0x78F80`. Completion at `0x7A508` advances the queue and services any remainder. No truncation to A was found. Physical packetisation and delivery before handoff remain unknown. The [Rust client](neuron-flash.md#serial-implementation-and-limits) now checks full replies.
 
 ## Erase model
 

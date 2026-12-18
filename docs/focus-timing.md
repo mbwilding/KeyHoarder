@@ -1,5 +1,7 @@
 # SPI rearming during Focus table transfers
 
+The [dense typing replay](#dense-typing-and-macro-playback) adds 32 cases with real key frames and housekeeping to the original 34 idle cases.
+
 On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../firmware/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
 
 ## Results
@@ -39,7 +41,25 @@ The control is `hardware.version`. Synthetic uploads use 2,048 macro bytes at 25
 
 The replay establishes two wired peers and starts the real Embassy USB and bridge futures. Each measured turn begins at the injection marker, pends TWISPI1 and GPIOTE, polls USB once and polls the bridge once. IRQ 6 substitutes for SPI2 as in the [configuration replay](spis-timing.md). The sockets complete two byte idle polls. Rearming is the start of the next simulated exchange. Counts include injection and mock driver overhead. There were 1,715 paired completions before and 1,747 after, each with both interrupt entries and both rearm markers. The trace counts execution records only.
 
-These are Cortex M4 guest instructions. No conversion to nRF52833 cycles, real time or guaranteed timing margin is established. The timed run excludes simultaneous matrix processing, real DMA and bus arbitration, and sustained stalls. The host tests exercise typing and blocked endpoints separately. Next combine dense transitions and active macros with long transfers in the timing replay. The [default image](memory.md#focus-candidate) now occupies 15 flash pages. Confirm recovery and the supported erase range before any hardware trial.
+These are Cortex M4 guest instructions. No conversion to nRF52833 cycles, real time or guaranteed timing margin is established. The original 34 cases exclude simultaneous matrix processing, real DMA and bus arbitration, and sustained stalls. The [default image](memory.md#focus-candidate) now occupies 15 flash pages. Confirm recovery and the supported erase range before any hardware trial.
+
+## Dense typing and macro playback
+
+At `2d8270b` the [typing replay](../firmware/neuron-wireless/examples/focus-replay/typing.rs) measured **12,508 / 13,118 guest instructions** to rearm sockets 1 and 2 during a colour map write. Socket 2 waited 89% longer than with identical SPI traffic, empty matrices and no playback. Two complete runs matched across 4,291 paired completions, including 2,544 in these 32 new cases. The instrumented mock moved the original idle maximum to 6,074. Use the empty matrix control below for comparisons.
+
+| Workload | Maximum through housekeeping | Colour map write | Colour map read | Superkeys write | Superkeys read |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty | 593 | 6244 / 6934 | 4897 / 5284 | 6062 / 6752 | 4478 / 5168 |
+| Macro only | 2828 | 9230 / 9920 | 7729 / 8116 | 9048 / 9738 | 7320 / 8010 |
+| Dense only | 596 | 7001 / 7611 | 5447 / 5834 | 6819 / 7429 | 4478 / 5168 |
+| Dense and macro | 6106 | 12508 / 13118 | 10822 / 11209 | 12326 / 12936 | 9590 / 10200 |
+
+Each operation shows the maximum per socket across both tick phases. The housekeeping column measures injection through the end of `Bridge::tick`, including both interrupt handlers. These are independent maxima. In the combined workload socket 2 peaked at 12,595 with ticks on the two byte request and 13,118 with ticks on the 34 byte data frame. On colour map reads the request phase was slower at 11,209 against 10,904.
+
+* Each scenario starts with two connected halves and a synthetic custom layout mapping all 80 positions to usages 4 through 83. Both sockets complete immediately after the preceding bridge poll. A simulated millisecond passes every second turn. When due, housekeeping runs before USB, followed by the next bridge poll. Both sockets rearm before dispatching the received key slots. This timing excludes arrivals partway through dispatch.
+* Both halves alternate a send request and one key frame. Dense cases alternate 40 and 80 held positions every second frame. Repeating the intervening frame leaves time to send both physical reports and the macro changes. CDC and HID accept output immediately. The colour map takes 86 write and 84 read turns, Superkeys takes 75 and 73. Playback starts before timing and continues across all four requests. The replay checks 159 transitions of usage 100, counts physical reports and verifies the final release on tick 160 and an empty keyboard report after releasing both halves.
+* The separate [host regression](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) compares 510 complete keyboard reports, including alternating all 80 positions during a colour map transfer with limited readback and replacing a macro while its key is held. The final macro upload packet releases the macro key and preserves the physical keys.
+* The increase through housekeeping is consistent with the synchronous held key scan when playback changes. Next measure servicing both sockets between housekeeping and USB, and isolate arrivals during that scan. This replay excludes macro start, sustained endpoint blocking and role or combo actions. It cannot establish a physical time margin. Production firmware is unchanged.
 
 ## Reproduce offline
 
@@ -53,9 +73,9 @@ cargo build --locked --release --target thumbv7em-none-eabihf \
 elf=target/thumbv7em-none-eabihf/release/examples/focus-replay
 mkdir -p target/tables
 llvm-objcopy -O binary --only-section=.vector_table "$elf" target/tables/vectors.bin
-timeout 75s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -monitor none -serial none -nic none -no-reboot \
+timeout 180s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -monitor none -serial none -nic none -no-reboot \
   -device loader,file=target/tables/vectors.bin,addr=0,force-raw=on \
   -accel tcg,one-insn-per-tb=on -d exec,nochain -D /dev/stdout | target/release/examples/focus-trace
 ```
 
-Cases 1 through 15 are ready. Cases 16 through 30 repeat with a pause. Cases 31 through 34 cover populated combos in both modes. The output gives poll count, first IN poll, IN packet count, maximum wait per socket and maximum wait for socket two after the first IN packet. For the original firmware comparison extract `git archive 5c91450` to a temporary directory, copy only the final `firmware/neuron-wireless/examples/focus-replay.rs` into the same relative location there and build the ARM example in that directory. Use the current analyser on both traces. Keep the same Rust toolchain, target settings and emulator.
+Cases 1 through 15 are ready. Cases 16 through 30 repeat with a pause. Cases 31 through 34 cover populated combos in both modes. The output gives poll count, first IN poll, IN packet count, maximum wait per socket and maximum wait for socket two after the first IN packet. Cases 35 through 66 alternate the tick phase for each workload, with four requests per phase. The final column measures the maximum count through housekeeping from injection, or zero for requests without a tick. For the historical idle comparison use the replay, mock and analyser from `69939ce` with both firmware revisions. Keep the same Rust toolchain, target settings and emulator.

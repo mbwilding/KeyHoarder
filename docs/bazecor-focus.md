@@ -11,7 +11,7 @@ The [host tests](../crates/defy-core/tests/bazecor.rs) model Bazecor's serial re
 
 ## Configuration
 
-The [table replay](focus-timing.md) measures both sockets during seven table uploads and readbacks. Host tests also check packet boundaries, interrupted requests and concurrent key transitions.
+The [table replay](focus-timing.md) measures both sockets during seven table uploads and readbacks. The [dense typing cases](focus-timing.md#dense-typing-and-macro-playback) include active macro playback during colour map and Superkey transfers. Host tests also check packet boundaries, interrupted requests, concurrent key transitions and macro replacement.
 
 The [layout editor](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/renderer/views/LayoutEditor.tsx#L398-L505) reads decimal fields separated by spaces. If every custom value is 65535 the editor can write the defaults automatically. Opening the editor is therefore unsuitable for passive device inspection.
 

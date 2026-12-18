@@ -340,3 +340,9 @@ The [USB journal tests](../firmware/neuron-wireless/tests/usb/sockets/journal.rs
 * At each submission, bus reset, suspend and VBUS removal separately cancelled the reboot. All 204 runs finished the accepted edit while disconnected, retained it across restart and restored the ordinary delay on reconnect. Both SPI sockets polled every turn. VBUS loss assumes the MCU stays powered.
 
 The physical N2 path has no settings backend. Before connecting it, handle storage faults, cancellation and fresh power checks after storage completes. A RAM simulation does not certify a safe reboot or erase range.
+
+## Restore over an existing profile
+
+Use `CARGO_NET_OFFLINE=true cargo check-recovery --replay <target.json> --over <previous.json>` to test two successive restores. Both profiles go through the full save and startup checks. The first starts from factory defaults. The second starts from the first saved image. All omitted settings must match their previous cold readback. The private export passed twice. No file is modified.
+
+A synthetic complete profile followed by a 35 setting restore retained prior combo, Auto Shift and Caps Word settings. Patterned bytes for half specifications, BLE data, padding, unused role fields and the tail survived both saves. This only checks preservation of supplied bytes. Neither export contains those bytes. A synthetic profile with `superkeys.waitfor` already at 2,000 blocked a later change to 100, consistent with the [stock setter guard](#focus-commit-requests). The target alone passed.

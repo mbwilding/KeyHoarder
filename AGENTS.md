@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Profile overlay replay](docs/focus-storage.md#restore-over-an-existing-profile) passed 560 standard tests and 322 tracking tests, both private tests, the private two profile replay, trace tests, Clippy and release checks. Next compare legacy table conversion against pinned Bazecor.
+
 [Offline export replay](docs/focus-storage.md#offline-export-replay) at `ffdf73b` passed the private export and a synthetic complete export. [Simulated reboot](docs/focus-storage.md#simulated-reboot-during-a-save) passed 558 standard tests, 322 tracking tests, eight trace tests, both private replays, formatting, Clippy and both release checks. Next test restoring over an existing profile. Remain offline.
 
 [Journal callbacks and rollback](docs/focus-storage.md#journal-callbacks-and-updater-overlap) through `04ff09d` passed 551 standard tests, 318 tracking tests, both private replays, eight trace tests, formatting, Clippy and both release checks. Neither model protects staging from a vendor sized erase. Next expose the offline export replay. Keep the Neuron untouched.

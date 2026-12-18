@@ -82,11 +82,17 @@ fn check(focus: &mut Focus, entries: &[Entry<'_>], stage: &str, cold: bool) -> R
     Ok(())
 }
 
-pub(super) fn run(data: &[u8]) -> Result<()> {
+fn apply(journal: &mut Journal, data: &[u8]) -> Result<()> {
     let json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
-    let entries = entries(&json)?;
-    let mut journal = Journal::factory();
-    let mut session = Session::open(&mut journal).map_err(|_| "cannot initialise replay")?;
+    let mut entries = entries(&json)?;
+    let mut session = Session::open(journal).map_err(|_| "cannot initialise replay")?;
+    let supplied = entries.len();
+    let mut retained = Vec::new();
+    for name in image::backup_commands() {
+        if !entries.iter().any(|entry| entry.name == name) {
+            retained.push((name, command(session.focus(), name)?.trim().to_owned()));
+        }
+    }
     for entry in &entries {
         let line = format!("{} {}", entry.name, entry.data);
         if !command(session.focus(), &line)?.is_empty() {
@@ -94,6 +100,9 @@ pub(super) fn run(data: &[u8]) -> Result<()> {
         }
     }
     command(session.focus(), "led.mode 0")?;
+    for (name, data) in &retained {
+        entries.push(Entry { name, data });
+    }
     check(session.focus(), &entries, "live readback", false)?;
     session.request_reset();
     let mut ready = false;
@@ -123,20 +132,32 @@ pub(super) fn run(data: &[u8]) -> Result<()> {
     }
     println!(
         "Offline replay passed for {} settings through a RAM save, cold start and two modelled stock starts.",
-        entries.len()
+        supplied
     );
-    if entries.iter().any(|entry| entry.name == VOLATILE) {
+    if entries[..supplied]
+        .iter()
+        .any(|entry| entry.name == VOLATILE)
+    {
         println!("{VOLATILE} is volatile and resets to zero.");
     }
-    let missing: Vec<_> = image::backup_commands()
-        .filter(|name| !entries.iter().any(|entry| entry.name == *name))
-        .collect();
+    let missing: Vec<_> = retained.iter().map(|(name, _)| *name).collect();
     if !missing.is_empty() {
         println!(
-            "Absent settings retain defaults in this replay. Missing {}",
+            "Verified unchanged settings omitted from the export. Missing {}",
             missing.join(", ")
         );
     }
+    Ok(())
+}
+
+pub(super) fn run(data: &[u8], previous: Option<&[u8]>) -> Result<()> {
+    let mut journal = Journal::factory();
+    if let Some(previous) = previous {
+        println!("Checking previous profile.");
+        apply(&mut journal, previous)?;
+        println!("Checking restore over previous profile.");
+    }
+    apply(&mut journal, data)?;
     println!("Pairing excluded. No device access, identity check or hardware restoration.");
     Ok(())
 }
@@ -167,7 +188,7 @@ mod tests {
     }
 
     fn replay(value: &Value) -> Result<()> {
-        run(&serde_json::to_vec(value)?)
+        run(&serde_json::to_vec(value)?, None)
     }
 
     #[test]
@@ -183,8 +204,75 @@ mod tests {
     }
 
     #[test]
+    fn restore_preserves_omitted_fields_and_device_bytes() {
+        let mut previous = export();
+        replace(&mut previous, "combos.window", "42");
+        replace(&mut previous, "autoshift.timeout", "201");
+        replace(&mut previous, "capsword.continuation", "4");
+        let mut next = export();
+        replace(&mut next, "led.brightness", "78");
+        next["backup"].as_array_mut().unwrap().retain(|item| {
+            let name = item["command"].as_str().unwrap();
+            !["combos.", "autoshift.", "capsword."]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+        });
+        let previous = serde_json::to_vec(&previous).unwrap();
+        let next = serde_json::to_vec(&next).unwrap();
+        run(&next, Some(&previous)).unwrap();
+        assert!(run(&next, Some(b"{}")).is_err());
+        assert!(run(b"{}", Some(&previous)).is_err());
+
+        let mut initial = *Journal::factory().selected();
+        let opaque = [
+            4..84,
+            1634..1637,
+            1661..1895,
+            4460..4466,
+            6851..6852,
+            6856..8192,
+        ];
+        for range in opaque.clone() {
+            for index in range {
+                initial[index] = index.wrapping_mul(17) as u8;
+            }
+        }
+        let mut journal = Journal::new(initial).unwrap();
+        for profile in [&previous, &next] {
+            apply(&mut journal, profile).unwrap();
+            for range in opaque.clone() {
+                assert_eq!(journal.selected()[range.clone()], initial[range]);
+            }
+        }
+        let mut focus = image::restore(journal.selected()).unwrap();
+        for (name, expected) in [
+            ("combos.window", "42"),
+            ("autoshift.timeout", "201"),
+            ("capsword.continuation", "4"),
+            ("led.brightness", "78"),
+        ] {
+            assert_eq!(command(&mut focus, name).unwrap().trim(), expected);
+        }
+    }
+
+    #[test]
+    fn previous_profile_can_block_an_otherwise_valid_restore() {
+        let mut previous = export();
+        replace(&mut previous, "superkeys.waitfor", "2000");
+        let mut next = export();
+        replace(&mut next, "superkeys.waitfor", "100");
+        replay(&next).unwrap();
+        let previous = serde_json::to_vec(&previous).unwrap();
+        let next = serde_json::to_vec(&next).unwrap();
+        assert_eq!(
+            run(&next, Some(&previous)).unwrap_err().to_string(),
+            "live readback mismatch for superkeys.waitfor"
+        );
+    }
+
+    #[test]
     fn rejects_invalid_input_without_echoing_it() {
-        assert!(run(b"{").is_err());
+        assert!(run(b"{", None).is_err());
         let mut json = export();
         for data in ["1\nbootloader.reboot confirm", "65536", "1  2", "private"] {
             replace(&mut json, "led.fade", data);

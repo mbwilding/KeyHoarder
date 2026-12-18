@@ -159,3 +159,42 @@ fn side_routing_rewrites_each_broadcast_copy_without_changing_the_original() {
     }
     assert_eq!(broadcast.device, 0);
 }
+
+#[test]
+fn confirmed_rejection_retains_only_the_unsent_head_until_retry_or_disconnect() {
+    use defy_protocol::rf::{Transmit::*, Transmitter};
+    let mut tx = Transmitter::default();
+    let (packet, _) = Packet::from_rf(KEYS).unwrap();
+    tx.set_connected(true);
+    for command in [10, 11] {
+        assert_eq!(tx.enqueue(Packet { command, ..packet }), Ok(true));
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            tx.try_transmit(KEYS.len(), |bytes| {
+                assert_eq!(bytes, KEYS);
+                Err::<(), _>("rejected")
+            }),
+            Err("rejected")
+        );
+        assert_eq!(tx.queued(), 2);
+    }
+    assert_eq!(
+        tx.try_transmit(KEYS.len(), |bytes| {
+            assert_eq!(bytes, KEYS);
+            Ok::<_, ()>(())
+        }),
+        Ok(Submitted(()))
+    );
+    assert_eq!(tx.queued(), 1);
+    assert_eq!(
+        tx.try_transmit(KEYS.len(), |bytes| {
+            assert_eq!(Packet::from_rf(bytes).unwrap().0.command, 11);
+            Err::<(), _>(())
+        }),
+        Err(())
+    );
+    tx.set_connected(false);
+    tx.set_connected(true);
+    assert_eq!(tx.queued(), 0);
+}

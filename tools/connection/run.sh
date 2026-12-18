@@ -14,4 +14,5 @@ timeout 20s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial
 grep -q '^selector passed' "$out/result"
 grep -q '^channels passed' "$out/result"
 grep -q '^pipe passed' "$out/result"
-grep -E '^(selector|radio|peers|channels|pipe) ' "$out/result"
+grep -q '^gateway passed' "$out/result"
+grep -E '^(selector|radio|peers|channels|pipe|gateway) ' "$out/result"

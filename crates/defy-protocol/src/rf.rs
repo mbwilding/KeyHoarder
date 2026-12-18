@@ -112,22 +112,34 @@ impl Transmitter {
     }
 
     pub fn transmit<T>(&mut self, free: usize, send: impl FnOnce(&[u8]) -> T) -> Transmit<T> {
+        let Ok(result) = self.try_transmit(free, |bytes| {
+            Ok::<_, core::convert::Infallible>(send(bytes))
+        });
+        result
+    }
+
+    /// Use Err only for a confirmed rejection before any bytes were accepted.
+    pub fn try_transmit<T, E>(
+        &mut self,
+        free: usize,
+        send: impl FnOnce(&[u8]) -> Result<T, E>,
+    ) -> Result<Transmit<T>, E> {
         if self.count == 0 {
-            return Transmit::Idle;
+            return Ok(Transmit::Idle);
         }
         let slot = &self.packets[usize::from(self.head)];
         let size = HEADER + usize::from(slot[2] & !MORE);
         let len = DELIMITER.len() + size;
         if free < len {
-            return Transmit::Blocked;
+            return Ok(Transmit::Blocked);
         }
         let mut frame = [0; MAX_RF_SIZE];
         frame[..DELIMITER.len()].copy_from_slice(&DELIMITER);
         frame[DELIMITER.len()..len].copy_from_slice(&slot[..size]);
-        let result = send(&frame[..len]);
+        let result = send(&frame[..len])?;
         self.count -= 1;
         self.head = (self.head + 1) % QUEUE_CAPACITY as u8;
-        Transmit::Submitted(result)
+        Ok(Transmit::Submitted(result))
     }
 }
 

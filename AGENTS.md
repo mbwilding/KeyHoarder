@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Gateway rejection](docs/connection.md#confirmed-gateway-rejections) matched 4,640 rejections and 2,320 final submissions twice. Passed 597 standard tests, 337 tracking tests, private checks, trace tests, Clippy, formatting and both unchanged images. Next compare the outer ComN2Side state machine and cable priority. No device access.
+
 [RF transmission and routing](docs/connection.md#rf-transmission-and-routing) matched 794 sends and 1,024 decisions in each direction twice. Passed 596 standard tests, 337 tracking tests, private checks, trace tests, Clippy, formatting and both unchanged images. Next check the gateway send contract and side reconnect ordering. Remain offline.
 
 [RF receive](docs/connection.md#rf-receive-turns) matched 18,676 QEMU cases twice. Passed 594 standard tests, 337 tracking tests, private checks, trace tests, Clippy, formatting and both unchanged image checks. Next compare RF transmit, drain and disconnect using a simulated gateway. Stay offline.

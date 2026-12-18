@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Direct decimal replies](docs/focus-timing.md#direct-decimal-replies) improved 36 cases with 142 ties. Passed 661 standard and 378 tracking tests, private checks, both builds, Clippy and stock replay. Next compare servicing both sockets between USB and journal mutation. Stay offline.
+
 [Macro snapshot trials](docs/focus-storage.md#macro-snapshot-copy-experiments) kept the current copy after six ARM comparisons. All four alignment tests passed. Next compare direct decimal output over 178 Focus cases. Stay offline.
 
 [Wired journal](docs/focus-storage.md#wired-journal-under-usb-traffic) passed both ARM stack and instruction traces, all 452 keyboard comparisons per build, four RF suites and Clippy. Next reduce the turn 60 copy peak without changing save timing. Stay offline.

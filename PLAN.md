@@ -175,6 +175,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Measure [reserved journal startup](docs/memory.md#reserved-journal-with-the-compact-parser) and compact parser RAM with both ARM build options.
 * [x] Compare [wired journal under USB traffic](docs/focus-storage.md#wired-journal-under-usb-traffic) across both build options, including full keyboard release order and stack use.
 * [x] Compare [macro snapshot copies](docs/focus-storage.md#macro-snapshot-copy-experiments) and test cold readback at each word alignment.
+* [x] Verify [direct decimal replies](docs/focus-timing.md#direct-decimal-replies) for all 16 bit values and compare four builds across 178 ARM cases.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

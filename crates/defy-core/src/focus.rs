@@ -58,20 +58,25 @@ impl Write for Reply {
 
 impl Reply {
     fn number(&mut self, value: u16) {
-        let mut digits = [b' '; NUMBER_BYTES];
-        let mut i = NUMBER_BYTES - 1;
-        let mut v = value;
-        loop {
-            i -= 1;
-            digits[i] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
+        if value < 10 {
+            self.bytes[self.len..self.len + 2].copy_from_slice(&[b'0' + value as u8, b' ']);
+            self.len += 2;
+            return;
         }
-        let end = self.len + NUMBER_BYTES - i;
-        self.bytes[self.len..end].copy_from_slice(&digits[i..]);
-        self.len = end;
+        let digits = match value {
+            ..=99 => 2,
+            100..=999 => 3,
+            1000..=9999 => 4,
+            _ => 5,
+        };
+        let end = self.len + digits;
+        let mut remaining = value;
+        for byte in self.bytes[self.len..end].iter_mut().rev() {
+            *byte = b'0' + (remaining % 10) as u8;
+            remaining /= 10;
+        }
+        self.bytes[end] = b' ';
+        self.len = end + 1;
     }
 
     fn values(&mut self, values: impl IntoIterator<Item = impl Into<u16>>) {

@@ -8,6 +8,21 @@ fn send<'a>(focus: &'a mut Focus, command: &[u8]) -> &'a [u8] {
 }
 
 #[test]
+fn every_decimal_reply_matches_the_focus_wire_format() {
+    extern crate std;
+    let mut reply = Focus::default().reply;
+    for value in 0..=u16::MAX {
+        let expected = std::format!("{value} ");
+        let start = reply.bytes.len() - expected.len();
+        reply.len = start;
+        reply.bytes[start - 1] = b'!';
+        reply.number(value);
+        assert_eq!(reply.bytes[start - 1], b'!');
+        assert_eq!(&reply.bytes[start..reply.len], expected.as_bytes());
+    }
+}
+
+#[test]
 fn reset_during_alias_rebuild_finishes_before_readback_or_another_remap() {
     for cut in 0..=9 {
         let mut focus = Focus::default();

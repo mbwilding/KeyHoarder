@@ -533,3 +533,19 @@ The [instruction replay](#reproduce-offline) compared `caefa51` and `83d3b3c` wi
 | 169 | Late Layer Lens macro upload | 5,243 | 5,102 |
 
 Keep the [smaller window](memory.md#compact-focus-replies) for its static RAM saving. A quick replay with the default TCG block size can confirm packet order but cannot measure instruction counts. These traces exclude physical interrupt and DMA latency.
+
+## Direct decimal replies
+
+The [formatter](../crates/defy-core/src/focus.rs) writes single digits and their space together. For longer values it counts decimal places and fills the reply backwards, leaving the trailing space. The unit test compares all 65,536 values with Rust decimal output at the end of the buffer and checks the preceding guard.
+
+Four independently linked ARM builds ran the 178 Focus cases using one guest instruction per translation block. All matched case order, poll counts, first reply and packet counts. The results compare per case maximum rearm delays against the original temporary digit array and slice copy at `7bba47a`. Counts were identical across sockets.
+
+| Trial | Improved | Tied | Slower | Largest increase |
+| --- | ---: | ---: | ---: | ---: |
+| Special case single digits only | 6 | 142 | 30 | 66 |
+| Direct output for every width | 36 | 142 | 0 | 0 |
+| Direct output with single digit shortcut | 36 | 142 | 0 | 0 |
+
+The last trial had the largest aggregate reduction. On socket two, macro readback fell from 3,352 to 2,504 instructions, colours from 3,830 to 2,708 and combos from 4,428 to 2,380. Case 140 with lighting fell from 6,795 to 5,724. Overall peaks remained 6,681 and 7,360 at case 79. No reported later packet or housekeeping maximum increased.
+
+The [wired journal](focus-storage.md#wired-journal-under-usb-traffic) peaked at 5,397 / 6,152 on the default build and 5,398 / 6,153 with N2. Both peaks moved from turn 60 to turn 290. Total guest instructions over 490 turns fell to 6,304,313 and 6,305,052. Both builds still delivered the same 452 reports through the HID stall.

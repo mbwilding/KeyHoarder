@@ -770,3 +770,7 @@ Repeat the [settings memory replay](#settings-startup-in-reserved-ram) with `DEF
 | Estimated remaining from 53,884 or 53,852 bytes | 29,048 | 29,012 |
 
 Building a whole journal before placing it in a singleton used 41,440 stack bytes in the standalone example. Writing the erased model to a reserved slot first and seeding the primary in its own frame reduced this to 16,896 bytes for both variants. The single buffer writer startup used 16,944 bytes. The journal example left 37,320 bytes above its own static floor. Against the component estimates that startup peak would leave 12,152 or 12,116 bytes before other costs. No peripheral drivers run in this example. The component estimates exclude task layout, closure captures and interrupts. These figures cannot establish device stack safety.
+
+## Direct decimal replies
+
+Both [formatter builds](focus-timing.md#direct-decimal-replies) added 16 application bytes with unchanged page ceilings and static RAM. Default ends at `0x44B98` with SHA256 `3b81db6c11c9c16c7890d0e34800fea74e93a85048273955b035c537c4db2140`. Optional N2 ends at `0x45520` with SHA256 `64f7bc30ee268c3e048cdaff9c8155a2ccd78d66b91b301356e73ab0e68dcef6`.

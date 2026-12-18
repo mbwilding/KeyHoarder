@@ -314,3 +314,110 @@ fn a_sticky_modifier_and_a_waiting_child_are_cleared_by_usb_reset() {
         keyboard_reports(io, poll, &[(0, A), (0, 0)]);
     });
 }
+
+#[test]
+fn blocked_replacement_does_not_leave_a_released_oneshot_for_the_next_key() {
+    for focus in [false, true] {
+        for program in ["2 3 232", "5 210 93 0 2 3 232", "8 5 2 3 232"] {
+            session(|io, events, poll| {
+                map_keys(io, poll, &[OSM_SHIFT, MACRO, Key::A as u16]);
+                request(io, poll, &format!("macros.map {program} 0 0\n"));
+                scan(events, 100, 1);
+                scan(events, 101, 0);
+                keyboard_reports(io, poll, &[(SHIFT, 0)]);
+                play(io, events, poll, focus, 0);
+                let published = program.starts_with('8');
+                keyboard_reports(
+                    io,
+                    poll,
+                    if published {
+                        &[(0, 0), (0, B), (0, 0)]
+                    } else {
+                        &[]
+                    },
+                );
+                io.limit_in(0x82, 0);
+                io.send(1, b"macros.map 8 6 0 0\n");
+                poll();
+                for now in 150..155 {
+                    scan(events, now, 0);
+                }
+                keyboard_reports(io, poll, if published { &[] } else { &[(0, 0)] });
+                scan(events, 160, 4);
+                scan(events, 161, 0);
+                scan(events, 162, 0);
+                keyboard_reports(io, poll, &[(0, A), (0, 0)]);
+                assert_eq!(io.recv(0x82), None);
+            });
+        }
+    }
+}
+
+#[test]
+fn blocked_replacement_protects_held_sticky_and_unused_oneshots() {
+    for sticky in [false, true] {
+        for playing in [false, true] {
+            session(|io, events, poll| {
+                map_keys(io, poll, &[OSM_SHIFT, MACRO, Key::A as u16]);
+                request(io, poll, "macros.map 2 3 232 0 0\n");
+                scan(events, 100, 1);
+                if sticky || !playing {
+                    scan(events, 101, 0);
+                }
+                if sticky {
+                    scan(events, 110, 1);
+                    scan(events, 111, 0);
+                }
+                keyboard_reports(io, poll, &[(SHIFT, 0)]);
+                if playing {
+                    play(io, events, poll, true, u8::from(!sticky));
+                }
+                io.limit_in(0x82, 0);
+                io.send(1, b"macros.map 8 6 0 0\n");
+                poll();
+                scan(events, 150, 0);
+                scan(events, 160, 4);
+                scan(events, 161, 4);
+                scan(events, 162, 0);
+                scan(events, 163, 0);
+                if sticky {
+                    keyboard_reports(io, poll, &[(SHIFT, A), (SHIFT, 0)]);
+                    scan(events, 170, 1);
+                    scan(events, 171, 0);
+                    keyboard_reports(io, poll, &[(0, 0)]);
+                } else {
+                    keyboard_reports(io, poll, &[(SHIFT, A), (0, A), (0, 0)]);
+                }
+                assert_eq!(io.recv(0x82), None);
+            });
+        }
+    }
+}
+
+#[test]
+fn blocked_replacement_clears_released_oneshot_layers_before_an_immediate_press() {
+    for layer in 1..8 {
+        session(|io, events, poll| {
+            let mut keys = [0; 640];
+            keys[0] = OSL_ONE + layer - 1;
+            keys[1] = Key::A as u16;
+            keys[usize::from(layer) * 80 + 1] = Key::B as u16;
+            map_keys(io, poll, &keys);
+            request(io, poll, "macros.map 5 210 93 0 2 3 232 0 0\n");
+            scan(events, 100, 1);
+            scan(events, 101, 0);
+            poll();
+            lens(io, 2, layer as u8);
+            play(io, events, poll, true, 0);
+            io.limit_in(0x82, 0);
+            io.send(1, b"macros.map 8 6 0 0\n");
+            poll();
+            lens(io, 2, 0);
+            scan(events, 150, 2);
+            scan(events, 151, 0);
+            scan(events, 152, 0);
+            keyboard_reports(io, poll, &[(0, A), (0, 0)]);
+            assert_eq!(io.recv(0x82), None);
+        });
+    }
+}

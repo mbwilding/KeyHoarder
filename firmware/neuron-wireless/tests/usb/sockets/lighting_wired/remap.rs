@@ -208,3 +208,58 @@ fn switching_to_factory_layers_preserves_held_keys_and_resolves_the_pending_quke
         typing::reports(io, poll, &[(0, P), (0, 0)]);
     });
 }
+
+#[test]
+fn held_macro_key_requires_a_fresh_press_while_cdc_is_blocked() {
+    for (held, other) in [(LEFT, RIGHT), (RIGHT, LEFT)] {
+        for len in [4, 32, 2048] {
+            with_halves(|io, bridge, halves, ms, poll| {
+                startup_both(halves, poll);
+                let mut keys = [0; 16];
+                keys[0] = 53852;
+                keys[15] = 53852;
+                map_keys(io, poll, &keys);
+                request(io, poll, "macros.map 6 19 2 3 232 7 19 0 0\n");
+                let tick = |poll: &mut dyn FnMut()| {
+                    ms.set(ms.get() + 1);
+                    bridge.tick(ms.get(), [true; 2]);
+                    poll();
+                };
+                master(halves, held, poll).send(HAS_KEYS, DOWN);
+                tick(poll);
+                typing::reports(io, poll, &[(0, P)]);
+                io.limit_in(0x82, 0);
+                let command = format!("macros.map 8 20 0 0{}", " 0".repeat(len - 4));
+                for packet in command.as_bytes().chunks(64) {
+                    io.send(1, packet);
+                    tick(poll);
+                }
+                typing::reports(io, poll, &[]);
+                io.send(1, b"\nmacros.trigger 0\n");
+                for _ in 0..5 {
+                    tick(poll);
+                }
+                typing::reports(io, poll, &[(0, 0)]);
+                for hand in [other, held] {
+                    if hand == held {
+                        master(halves, hand, poll).send(HAS_KEYS, UP);
+                    }
+                    master(halves, hand, poll).send_slots(HAS_KEYS, &[DOWN, UP]);
+                    for _ in 0..6 {
+                        tick(poll);
+                    }
+                    typing::reports(io, poll, &[(0, Q), (0, 0)]);
+                    assert_eq!(io.recv(0x82), None);
+                }
+                io.limit_in(0x82, 2);
+                for _ in 0..6 {
+                    tick(poll);
+                }
+                for _ in 0..2 {
+                    assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+                }
+                typing::reports(io, poll, &[(0, Q), (0, 0)]);
+            });
+        }
+    }
+}

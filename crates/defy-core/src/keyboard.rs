@@ -563,6 +563,10 @@ impl Keyboard {
     pub(crate) fn replace_macros(&mut self, bytes: &[u8; 2048], emit: &mut impl FnMut(Output)) {
         self.map.cancel_layers(emit);
         self.lens.cancel_macro(emit);
+        if self.playback.active() {
+            self.oneshot.macro_end();
+            self.oneshot.finish(self.now, true, &mut self.map, emit);
+        }
         self.playback.replace(bytes);
     }
 

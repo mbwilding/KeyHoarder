@@ -790,3 +790,7 @@ The [CDC change](focus-storage.md#macro-installation-before-acknowledgement) lea
 ### Wired layer restoration during cancellation
 
 [Layer restoration](focus-storage.md#layer-restoration-while-cdc-is-stalled) leaves the previous static RAM margins and flash page ceilings unchanged. Default ends at `0x44C38` with SHA256 `b4235db4977bc59799c0693d573fc1049c4b6f81bd411d46d1610a57198e4dc8`. N2 ends at `0x45520` with SHA256 `e87e62712b3cc57e0be78b01bee01f4bdf6f44913048e519bc21f9d948cc1094`.
+
+### OneShot cancellation
+
+The [OneShot change](focus-storage.md#oneshots-and-held-triggers-during-replacement) leaves the static RAM margins and page ceilings unchanged. Default ends at `0x44D88` with SHA256 `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e`. N2 ends at `0x45668` with SHA256 `ca18bc1d4408c3e0c1e227fc3cae990c2079f1bd7c7824e39514c51cc62b20b1`.

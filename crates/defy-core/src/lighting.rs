@@ -106,7 +106,8 @@ impl Lighting {
             0 => (0x244792f5, 0, 0, &[layer, self.fade as u8]),
             1 => (0xe50aa21e, 255, 40, &[]),
             2 => (0x863116bf, 255, 40, &[]),
-            3 => (0x6c702ae3, 0, 50, &[0, 100, 0, 0, 100]),
+            // Released halves read Stalker RGBW at payload offsets 10, 12, 14 and 16.
+            3 => (0x6c702ae3, 0, 50, &[0, 0, 100, 0, 0, 0, 0, 0, 100]),
             4..=8 => (0x8c245e46, 0, 100, &SOLIDS[usize::from(self.mode - 4)]),
             9 => (0xe7b65707, 0, 255, &[0]),
             // Display only, with no connected or advertising channel.
@@ -230,7 +231,9 @@ mod tests {
             &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 9, 1],
             &[0x1e, 0xa2, 0x0a, 0xe5, 0, 0, 255, 40],
             &[0xbf, 0x16, 0x31, 0x86, 0, 0, 255, 40],
-            &[0xe3, 0x2a, 0x70, 0x6c, 0, 0, 0, 50, 0, 100, 0, 0, 100],
+            &[
+                0xe3, 0x2a, 0x70, 0x6c, 0, 0, 0, 50, 0, 0, 100, 0, 0, 0, 0, 0, 100,
+            ],
             &[0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 255, 0, 0, 0],
             &[0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 255, 0, 0],
             &[0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 0, 255, 0],
@@ -251,6 +254,26 @@ mod tests {
         lights.layer = 10;
         assert_eq!(lights.mode_bytes(&mut buf), Some(10));
         assert_eq!(buf[8], 0);
+    }
+
+    #[test]
+    fn stalker_covers_all_channels_read_by_the_released_half() {
+        let lights = Lighting {
+            mode: 3,
+            ..Lighting::default()
+        };
+        let mut buf = [0xff; MAX_PAYLOAD];
+        let slot = lights
+            .packet(Side::Right, Update::Mode, true, true, false, &mut buf)
+            .unwrap()
+            .to_spi_slot()
+            .unwrap();
+        let packet = Packet::from_spi_slot(&slot).unwrap();
+        assert_eq!(packet.payload.len(), 17);
+        assert_eq!(
+            [10, 12, 14, 16].map(|i| packet.payload[i]),
+            [100, 0, 0, 100]
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@ mod settings;
 mod storage;
 mod upgrade;
 
-use crate::{keyboard::Keyboard, layout::default_code};
+use crate::{delivery::Display, keyboard::Keyboard, layout::default_code};
 use core::fmt::{self, Write};
 use settings::Settings;
 
@@ -173,11 +173,20 @@ impl Line {
     }
 }
 
+#[derive(Default)]
+struct LightingEdits {
+    palette: bool,
+    colors: bool,
+    brightness: bool,
+    mode: bool,
+}
+
 pub struct Focus {
     discard: upgrade::Discard,
     line: Line,
     reply: Reply,
     settings: Settings,
+    lighting: LightingEdits,
     custom: [u16; 800],
     only_custom: bool,
     default_layer: u16,
@@ -224,6 +233,7 @@ impl Default for Focus {
                 len: 0,
             },
             settings: Settings::default(),
+            lighting: LightingEdits::default(),
             custom: core::array::from_fn(|i| if i < 160 { default_code(i) } else { 0 }),
             only_custom: false,
             default_layer: 0,
@@ -274,6 +284,35 @@ impl Focus {
     pub fn take_bootloader_request(&mut self) -> bool {
         core::mem::take(&mut self.reboot)
     }
+    pub fn sync_mode(&mut self, display: &Display) {
+        if !self.lighting.mode {
+            self.settings.mode = display.mode();
+        }
+    }
+
+    pub fn apply_lighting(&mut self, display: &mut Display) {
+        let edits = core::mem::take(&mut self.lighting);
+        if edits.palette {
+            display.set_palette(&self.settings.palette);
+        }
+        if edits.colors {
+            display.set_colors(&self.settings.colors);
+        }
+        let get = |name| self.settings.value(name) as u8;
+        if edits.brightness {
+            display.set_brightness(
+                [get("led.brightness"), get("led.brightnessUG")],
+                [
+                    get("led.brightness.wireless"),
+                    get("led.brightnessUG.wireless"),
+                ],
+            );
+        }
+        if edits.mode {
+            display.set_mode(self.settings.mode, get("led.fade") != 0);
+        }
+    }
+
     pub fn update_keyboard(&mut self, keyboard: &Keyboard) {
         self.combo_state = keyboard.combos.status();
         self.auto_state = keyboard.shift.auto_state();
@@ -475,6 +514,8 @@ impl Focus {
                 return false;
             }
             dst.copy_from_slice(values);
+            self.lighting.palette |= name == "palette";
+            self.lighting.colors |= name == "colormap.map";
             return true;
         }
         let args = &self.line.args[..self.line.count];
@@ -605,6 +646,8 @@ impl Focus {
                     return false;
                 }
                 if !args.is_empty() {
+                    self.lighting.brightness |= name.starts_with("led.brightness");
+                    self.lighting.mode |= matches!(name, "led.mode" | "led.fade");
                     if name == "superkeys.map" {
                         self.role_map_dirty = true;
                     } else {

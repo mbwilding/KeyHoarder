@@ -1,5 +1,9 @@
-use crate::Matrix;
-use defy_protocol::{Error, HAS_KEYS, Packet, Side};
+use crate::{
+    Matrix,
+    delivery::Delivery,
+    lighting::{Lighting, RETRY_LAYERS},
+};
+use defy_protocol::{Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
 
 const PROBE_MS: u32 = 100;
 const DISCONNECT_MS: u32 = 1000;
@@ -59,6 +63,7 @@ struct Peer {
     phase: Phase,
     info: Info,
     interval_pending: bool,
+    lighting: Delivery,
     last_status: u8,
     status_count: u8,
 }
@@ -73,6 +78,7 @@ impl Peer {
                 ..Info::default()
             },
             interval_pending: false,
+            lighting: Delivery::default(),
             last_status: 4,
             status_count: 0,
         }
@@ -132,6 +138,10 @@ impl Wired {
     pub fn set_host_connected(&mut self, connected: bool) {
         if self.host_connected != connected {
             self.host_connected = connected;
+            for peer in self.ports.iter_mut().flatten() {
+                peer.lighting.brightness();
+                peer.lighting.mode();
+            }
             self.broadcast(Reply::HostStatus);
         }
     }
@@ -140,6 +150,9 @@ impl Wired {
     pub fn set_both_wired(&mut self, wired: bool) {
         if self.both_wired != wired {
             self.both_wired = wired;
+            for peer in self.ports.iter_mut().flatten() {
+                peer.lighting.brightness();
+            }
             self.broadcast(Reply::HostStatus);
         }
     }
@@ -210,13 +223,31 @@ impl Wired {
             (_, DISCONNECTED) => self.disconnect(port),
             (Phase::Waiting { sent_ms: Some(_) }, CONNECTED) => {
                 peer.phase = Phase::Connected(Some(Reply::Ack));
+                peer.lighting.start();
                 self.broadcast(Reply::Configuration);
             }
             (Phase::Connected(_), IS_ALIVE) => {
                 self.matrix.release(side);
                 *peer = Peer::new(side);
             }
-            (Phase::Connected(_), HOST_CONNECTION_STATUS) => self.broadcast(Reply::HostStatus),
+            (Phase::Connected(_), RETRY_LAYERS) => {
+                if !packet.payload.is_empty() {
+                    return Err(Error::InvalidLength);
+                }
+                peer.lighting.retry();
+            }
+            (Phase::Connected(_), HOST_CONNECTION_STATUS | 21) => {
+                if packet.command == HOST_CONNECTION_STATUS {
+                    self.broadcast(Reply::HostStatus);
+                } else if packet.payload != [0] {
+                    return Err(Error::InvalidLength);
+                }
+                if self.host_connected {
+                    for peer in self.ports.iter_mut().flatten() {
+                        peer.lighting.mode();
+                    }
+                }
+            }
             (Phase::Connected(_), BATTERY_LEVEL) => match packet.payload {
                 [level] | [level, _, _] => peer.info.level = Some(*level),
                 _ => return Err(Error::InvalidLength),
@@ -242,6 +273,43 @@ impl Wired {
             _ => {}
         }
         Ok(())
+    }
+
+    pub(crate) fn mark_lighting(&mut self, dirty: u32) {
+        if dirty != 0 {
+            for peer in self.ports.iter_mut().flatten() {
+                peer.lighting.mark(dirty);
+            }
+        }
+    }
+
+    pub(crate) fn has_lighting(&self, port: Port) -> bool {
+        self.ports[port.index()].as_ref().is_some_and(|peer| {
+            matches!(peer.phase, Phase::Connected(_))
+                && peer.lighting.available(self.host_connected) != 0
+        })
+    }
+
+    pub(crate) fn lighting_slot(
+        &mut self,
+        port: Port,
+        state: &Lighting,
+    ) -> Option<[u8; SLOT_SIZE]> {
+        let peer = self.ports[port.index()].as_mut()?;
+        let (update, more) = peer.lighting.next(self.host_connected)?;
+        let slot = state
+            .packet(
+                peer.side,
+                update,
+                self.both_wired,
+                self.host_connected,
+                more,
+                &mut [0; MAX_PAYLOAD],
+            )?
+            .to_spi_slot()
+            .ok()?;
+        peer.lighting.sent(update);
+        Some(slot)
     }
 
     pub fn set_keyscan_interval(&mut self, value: u8) {

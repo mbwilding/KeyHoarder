@@ -33,10 +33,10 @@ const FIELDS: &[Scalar] = &[
     scalar("superkeys.repeat", 20, 0, 255),
     scalar("superkeys.holdstart", 236, 0, 65535),
     scalar("superkeys.overlap", 80, 0, 100),
-    scalar("led.brightness", 128, 0, 255),
-    scalar("led.brightnessUG", 128, 0, 255),
-    scalar("led.brightness.wireless", 64, 0, 255),
-    scalar("led.brightnessUG.wireless", 64, 0, 255),
+    scalar("led.brightness", 255, 0, 255),
+    scalar("led.brightnessUG", 255, 0, 255),
+    scalar("led.brightness.wireless", 125, 0, 255),
+    scalar("led.brightnessUG.wireless", 125, 0, 255),
     scalar("led.fade", 0, 0, 255),
     scalar("idleleds.true_sleep", 0, 0, 1),
     scalar("idleleds.true_sleep_time", 600, 0, 65535),
@@ -52,10 +52,10 @@ const FIELDS: &[Scalar] = &[
     scalar("wireless.battery.savingMode", 0, 0, 255),
     scalar("wireless.rf.power", 0, 0, 255),
     scalar("wireless.rf.channelHop", 0, 0, 255),
-    scalar("led.mode", 0, 0, 255),
 ];
 
 pub(super) struct Settings {
+    pub(super) mode: u8,
     values: [u16; FIELDS.len()],
     pub(super) combos: [u16; 289],
     pub(super) superkeys: [u16; 774],
@@ -72,6 +72,7 @@ impl Default for Settings {
             item[..6].fill(255);
         }
         Self {
+            mode: 0,
             values: core::array::from_fn(|i| FIELDS[i].initial),
             combos,
             superkeys: [0; 774],
@@ -98,6 +99,7 @@ impl Settings {
                 | "palette"
                 | "colormap.map"
                 | "led.theme"
+                | "led.mode"
                 | "led.at"
                 | "led.setAll"
         ) || FIELDS.iter().any(|f| f.name == name)
@@ -117,6 +119,11 @@ impl Settings {
                 self.superkeys[..args.len()].copy_from_slice(args);
             }
             "macros.memory" if args.is_empty() => out.number(self.macros.len() as u16),
+            "led.mode" => match args {
+                [] => out.number(self.mode.into()),
+                &[id @ 0..=10] => self.mode = id as u8,
+                _ => return false,
+            },
             "led.at" if !args.is_empty() && (args[0] as usize) < self.leds.len() => {
                 let led = &mut self.leds[args[0] as usize];
                 match &args[1..] {

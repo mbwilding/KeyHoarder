@@ -136,6 +136,14 @@ pub fn build<'d, D: Driver<'d>>(
     }
 }
 
+fn apply_settings(focus: &mut Focus, events: &Events) {
+    let mut keyboard = events.keyboard.borrow_mut();
+    focus.apply_keyboard(&mut keyboard);
+    let mut display = events.display.borrow_mut();
+    focus.apply_lighting(&mut display);
+    display.set_layer(keyboard.top_layer());
+}
+
 impl<'d, D: Driver<'d>> Cdc<'d, D> {
     async fn reply(
         &mut self,
@@ -158,7 +166,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         reboot: &mut Reboot,
     ) -> Result<(), EndpointError> {
         focus.reset_line();
-        focus.apply_keyboard(&mut events.keyboard.borrow_mut());
+        apply_settings(focus, events);
         if let Some(value) = focus.take_keyscan_interval() {
             events.keyscan.set(Some(value));
         }
@@ -173,6 +181,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         yield_now().await;
                     }
                     focus.set_telemetry(events.telemetry.get());
+                    focus.sync_mode(&events.display.borrow());
                     focus.update_keyboard(&events.keyboard.borrow());
                 }
                 if let Some(reply) = focus.push_stream(byte) {
@@ -185,7 +194,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                     }
                     let requested = focus.take_bootloader_request();
                     result?;
-                    focus.apply_keyboard(&mut events.keyboard.borrow_mut());
+                    apply_settings(focus, events);
                     if requested {
                         reboot.request().await;
                         focus.set_bootloader_available(false);

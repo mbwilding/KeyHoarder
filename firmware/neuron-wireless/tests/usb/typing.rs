@@ -212,7 +212,8 @@ fn focus_interval_reaches_both_sockets_without_reset_pairing_or_upgrade() {
         for port in [RIGHT, LEFT] {
             assert_eq!(read(&bridge, port, 2, 11), [42]);
             bridge.transfer(port, 2, &[0xff; 2]).unwrap();
-            assert_eq!(response(&bridge, port), [2, 0x82]);
+            assert_eq!(response(&bridge, port), [2, 0x85]);
+            assert_eq!(read(&bridge, port, 2, 23)[0], 0);
         }
         send(&bridge, LEFT, 3, HAS_KEYS, &[CTRL]);
         reports(io, poll, &[(1, 0)]);

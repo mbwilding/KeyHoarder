@@ -1,5 +1,6 @@
 mod bursts;
 mod lifecycle;
+mod lighting_wired;
 mod removal;
 mod startup;
 mod tables;
@@ -151,7 +152,7 @@ impl Master<'_> {
         self.send(2, &[]);
         self.read(2, true);
         self.read(51, true);
-        self.read(52, false)
+        self.read(52, true)
     }
 }
 
@@ -181,6 +182,12 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
             };
             assert_eq!(master.clock(&POLL), [2, 0x82]);
             master.handshake();
+            for (command, count) in [(23, 3), (24, 10), (25, 10), (20, 1)] {
+                for _ in 0..count {
+                    master.read(command, true);
+                }
+            }
+            master.read(21, false);
             let held = [0, 4, 0, 0, 0];
             master.send(defy_protocol::HAS_KEYS, &held);
             usb();

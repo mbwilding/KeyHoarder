@@ -233,6 +233,10 @@ impl Keyboard {
         }
     }
 
+    pub fn top_layer(&self) -> u8 {
+        self.map.top()
+    }
+
     pub fn active_layers(&self) -> u32 {
         self.map.active
     }

@@ -157,3 +157,26 @@ fn startup_busy_is_once_only_and_does_not_override_requests_or_queued_data() {
     link.transfer(POLL);
     assert_eq!(link.response(), [2, 0x85]);
 }
+
+#[test]
+fn lazy_slot_only_built_on_an_available_read_grant() {
+    let mut link = Link::default();
+    for rx in [
+        POLL,
+        &[3, 2],
+        &[2],
+        &[0; MAX_TRANSFER + 1],
+        SEND,
+        &data(&[1]),
+    ] {
+        link.transfer_with(rx, Some(|| panic!("unexpected grant")));
+    }
+    assert_eq!(link.pop(), Some([1; SLOT_SIZE]));
+    link.queue([2; SLOT_SIZE]).unwrap();
+    link.transfer_with(READ, Some(|| panic!("queued first")));
+    assert_eq!(link.response(), data(&[2]));
+    link.transfer_with(POLL, Some(|| panic!("poll")));
+    assert_eq!(link.response(), [2, 0x85]);
+    link.transfer_with(READ, Some(|| Some([3; SLOT_SIZE])));
+    assert_eq!(link.response(), data(&[3]));
+}

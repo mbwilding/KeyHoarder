@@ -86,7 +86,7 @@ fn exercise(first: Port, second: Port, wiring: [Port; 2]) {
     );
     typing::reports(&io, other.poll, &[HELD[second.index()]]);
     other.clock(&POLL);
-    assert_eq!(other.read(52, false), [1, 0, 0, 0]);
+    assert_eq!(other.read(52, true), [1, 0, 0, 0]);
 
     ms.set(1100);
     bridge.tick(ms.get(), [true; 2]);
@@ -102,7 +102,7 @@ fn exercise(first: Port, second: Port, wiring: [Port; 2]) {
     let mut remaining = master(&halves, second, &mut poll);
     remaining.clock(&POLL);
     remaining.read(51, true);
-    assert_eq!(remaining.read(52, false), [0, 0, 1, 0]);
+    assert_eq!(remaining.read(52, true), [0, 0, 1, 0]);
     remaining.send_slots(HAS_KEYS, &[UP, KEYS[second.index()], UP]);
     typing::reports(&io, remaining.poll, &[]);
     io.event(Event::Resume);
@@ -112,7 +112,7 @@ fn exercise(first: Port, second: Port, wiring: [Port; 2]) {
     typing::reports(&io, &mut poll, &[HELD[first.index()]]);
     let mut awake = master(&halves, first, &mut poll);
     awake.clock(&POLL);
-    assert_eq!(awake.read(52, false), [1, 0, 1, 0]);
+    assert_eq!(awake.read(52, true), [1, 0, 1, 0]);
     awake.send(HAS_KEYS, UP);
     typing::reports(&io, awake.poll, &[(0, 0)]);
 }
@@ -153,7 +153,7 @@ fn startup_busy_recovers_a_lost_grant_without_disturbing_the_other_socket() {
         half.send(2, &[]);
         half.read(2, true);
         half.read(51, true);
-        assert_eq!(half.read(52, false), [1, 0, 1, 0]);
+        assert_eq!(half.read(52, true), [1, 0, 1, 0]);
         half.send(HAS_KEYS, KEYS[waiting.index()]);
         typing::reports(&io, half.poll, &[(1, 8)]);
         half.send(HAS_KEYS, UP);

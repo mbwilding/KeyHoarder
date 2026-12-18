@@ -1,0 +1,302 @@
+use super::{Bridge, Half, Master, POLL, typing};
+use crate::{Events, Io, MockDriver, Usb, configure, drain, request};
+use defy_core::wired::Port;
+use defy_protocol::{HAS_KEYS, Packet};
+use embassy_futures::join::join;
+use std::{cell::Cell, pin::pin};
+
+const LEFT: Port = Port::Two;
+const RIGHT: Port = Port::One;
+const UP: &[u8] = &[0; 5];
+const RAINBOW_WAVE: [u8; 8] = [0x1e, 0xa2, 0x0a, 0xe5, 0, 0, 255, 40];
+
+fn master<'a>(halves: &'a [Half; 2], hand: Port, poll: &'a mut dyn FnMut()) -> Master<'a> {
+    Master {
+        port: hand,
+        half: &halves[hand.index()],
+        poll,
+    }
+}
+
+fn with_halves(test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMut())) {
+    for [one, two] in [[RIGHT, LEFT], [LEFT, RIGHT]] {
+        let driver = MockDriver::default();
+        let io = driver.io();
+        let events = Events::new();
+        let mut device = Usb::new([0; 2], &events, &io);
+        let bridge = Bridge::new(&events);
+        let halves = [Half::default(), Half::default()];
+        let ms = Cell::new(0);
+        let mut runtime = pin!(join(
+            bridge.run(&halves[one.index()], &halves[two.index()], || ms.get()),
+            device.run(driver)
+        ));
+        let mut poll = || drain(runtime.as_mut());
+        configure(&io, &mut poll);
+        let palette = (1..=64)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let map = (0..1780)
+            .map(|i| colour(i / 178, i % 178).to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        for line in [
+            format!("colormap.map {map}\n"),
+            format!("palette {palette}\n"),
+        ] {
+            assert!(request(&io, &mut poll, &line).is_empty());
+        }
+        bridge.tick(0, [true; 2]);
+        for hand in [LEFT, RIGHT] {
+            assert_eq!(master(&halves, hand, &mut poll).handshake(), [1, 0, 1, 0]);
+        }
+        let mut left = master(&halves, LEFT, &mut poll);
+        left.clock(&POLL);
+        assert_eq!(left.read(51, true), [0]);
+        assert_eq!(left.read(52, true), [1, 0, 1, 0]);
+        test(&io, &bridge, &halves, &ms, &mut poll);
+    }
+}
+
+fn colour(layer: usize, position: usize) -> u8 {
+    ((layer + position * 7) % 16) as u8
+}
+
+fn palette(peer: &mut Master<'_>, first: u8) {
+    let mut received = [0; 64];
+    for offset in [0, 6, 12] {
+        let packet = peer.read(23, true);
+        assert_eq!(packet[0], offset);
+        let start = usize::from(offset) * 4;
+        let end = (start + 24).min(64);
+        received[start..end].copy_from_slice(&packet[1..]);
+    }
+    assert_eq!(received, std::array::from_fn(|i| first + i as u8));
+}
+
+fn layers(peer: &mut Master<'_>, command: u8) {
+    let (start, len): (usize, usize) = match (command, peer.port) {
+        (24, LEFT) => (0, 35),
+        (24, RIGHT) => (35, 35),
+        (25, LEFT) => (70, 53),
+        (25, RIGHT) => (123, 53),
+        _ => unreachable!(),
+    };
+    for layer in 0..10 {
+        let packet = peer.read(command, true);
+        assert_eq!(packet.len(), 1 + len.div_ceil(2));
+        assert_eq!(packet[0], layer as u8);
+        for i in 0..len {
+            let index = (packet[1 + i / 2] >> (4 * (i % 2))) & 15;
+            assert_eq!(index, colour(layer, start + i));
+        }
+        assert_eq!(packet.last().unwrap() >> 4, 0);
+    }
+}
+
+fn mode(peer: &mut Master<'_>, layer: u8) {
+    let payload = peer.read(21, false);
+    assert_eq!(payload.len(), 10);
+    assert_eq!(&payload[..4], &0x244792f5u32.to_le_bytes());
+    assert_eq!(payload[8], layer);
+    assert_eq!(peer.clock(&POLL), [2, 0x82]);
+}
+
+fn finish(peer: &mut Master<'_>) {
+    layers(peer, 25);
+    assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
+    mode(peer, 0);
+}
+
+fn startup(peer: &mut Master<'_>) {
+    palette(peer, 1);
+    layers(peer, 24);
+    finish(peer);
+}
+
+fn startup_both(halves: &[Half; 2], poll: &mut dyn FnMut()) {
+    for hand in [LEFT, RIGHT] {
+        startup(&mut master(halves, hand, poll));
+    }
+}
+
+#[test]
+fn lighting_upload_tracks_logical_hands_and_preserves_usb_chords() {
+    with_halves(|io, _, halves, _, poll| {
+        let mut left = master(halves, LEFT, poll);
+        palette(&mut left, 1);
+        left.send(HAS_KEYS, &[0, 0, 0, 0, 1]);
+        typing::reports(io, poll, &[(1, 0)]);
+        let mut right = master(halves, RIGHT, poll);
+        right.send(HAS_KEYS, &[0, 4, 0, 0, 0]);
+        typing::reports(io, right.poll, &[(1, 8)]);
+        startup(&mut right);
+        right.send(HAS_KEYS, UP);
+        typing::reports(io, poll, &[(1, 0)]);
+        let mut left = master(halves, LEFT, poll);
+        left.send(HAS_KEYS, UP);
+        typing::reports(io, left.poll, &[(0, 0)]);
+        layers(&mut left, 24);
+        finish(&mut left);
+    });
+}
+
+#[test]
+fn retry_replays_only_the_requesting_half_and_reconnect_restarts_at_palette_zero() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        let mut right = master(halves, RIGHT, poll);
+        right.send(28, &[1]);
+        right.send(21, &[1]);
+        assert_eq!(right.clock(&POLL), [2, 0x82]);
+        right.send(28, &[]);
+        layers(&mut right, 24);
+        palette(&mut right, 1);
+        finish(&mut right);
+        let mut left = master(halves, LEFT, poll);
+        assert_eq!(left.clock(&POLL), [2, 0x82]);
+        assert_eq!(left.clock(&POLL), [2, 0x82]);
+        left.send(HAS_KEYS, &[0, 0, 0, 0, 1]);
+        typing::reports(io, left.poll, &[(1, 0)]);
+        left.send(28, &[]);
+        assert_eq!(left.read(24, true)[0], 0);
+        left.send(28, &[]);
+        assert_eq!(left.read(24, true)[0], 1);
+        left.request();
+        ms.set(500);
+        master(halves, RIGHT, poll).clock(&POLL);
+        ms.set(1000);
+        bridge.tick(ms.get(), [true; 2]);
+        typing::reports(io, poll, &[(0, 0)]);
+        let mut left = master(halves, LEFT, poll);
+        assert_eq!(left.clock(&POLL), [34, 3]);
+        assert_eq!(left.handshake(), [1, 0, 1, 0]);
+        startup(&mut left);
+    });
+}
+
+#[test]
+fn changing_the_palette_preserves_an_armed_slot_and_delivers_the_latest_edit() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        for first in [65, 129] {
+            let fields = (first..first + 64)
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(request(io, poll, &format!("palette {fields}\n")).is_empty());
+            ms.set(ms.get() + 1);
+            bridge.tick(ms.get(), [true; 2]);
+            if first == 65 {
+                let mut left = master(halves, LEFT, poll);
+                left.clock(&POLL);
+                left.request();
+            }
+        }
+        let old = master(halves, LEFT, poll).clock(&[0xff; 34]);
+        let packet = Packet::from_spi_slot(old[2..].try_into().unwrap()).unwrap();
+        assert_eq!((packet.command, packet.device, packet.more), (23, 5, true));
+        assert_eq!(packet.payload[0], 0);
+        assert_eq!(packet.payload[1..], (65..=88).collect::<Vec<_>>());
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            palette(&mut peer, 129);
+            mode(&mut peer, 0);
+        }
+    });
+}
+
+#[test]
+fn momentary_layer_and_next_effect_update_both_hands_without_reuploading_tables() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        let keys = format!("17451 17152 {}", "0 ".repeat(798));
+        request(io, poll, &format!("keymap.custom {keys}\n"));
+        request(io, poll, "keymap.onlyCustom 1\n");
+        for bits in [1, 0, 2] {
+            master(halves, LEFT, poll).send(HAS_KEYS, &[bits, 0, 0, 0, 0]);
+            ms.set(ms.get() + 1);
+            bridge.tick(ms.get(), [true; 2]);
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                peer.clock(&POLL);
+                if bits == 2 {
+                    assert_eq!(peer.read(21, false), RAINBOW_WAVE);
+                } else {
+                    mode(&mut peer, bits);
+                }
+            }
+        }
+        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
+        master(halves, LEFT, poll).send(HAS_KEYS, UP);
+        master(halves, RIGHT, poll).send(21, &[0]);
+        ms.set(ms.get() + 1);
+        bridge.tick(ms.get(), [true; 2]);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(21, false), RAINBOW_WAVE);
+        }
+    });
+}
+
+#[test]
+fn suspend_blanks_and_resume_restores_both_halves() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        for online in [false, true] {
+            io.event(if online {
+                crate::Event::Resume
+            } else {
+                crate::Event::Suspend
+            });
+            poll();
+            ms.set(ms.get() + 1);
+            bridge.tick(ms.get(), [true; 2]);
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                peer.clock(&POLL);
+                assert_eq!(peer.read(52, true), [u8::from(online), 0, 1, 0]);
+                if online {
+                    assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
+                    mode(&mut peer, 0);
+                } else {
+                    assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn brightness_follows_focus_settings_and_the_reset_inputs() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        for command in [
+            "led.brightness 187\n",
+            "led.brightnessUG 48\n",
+            "led.brightness.wireless 82\n",
+            "led.brightnessUG.wireless 29\n",
+        ] {
+            request(io, poll, command);
+        }
+        for (time, wired, brightness) in [
+            (1, true, [187, 48]),
+            (2, false, [82, 29]),
+            (3, true, [187, 48]),
+        ] {
+            ms.set(time);
+            bridge.tick(ms.get(), [true, wired]);
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                peer.clock(&POLL);
+                if time > 1 {
+                    assert_eq!(peer.read(52, true), [1, 0, u8::from(wired), 0]);
+                }
+                assert_eq!(peer.read(20, false), [brightness[0], brightness[1], 0, 1]);
+            }
+        }
+    });
+}

@@ -63,7 +63,13 @@ impl<'a> Bridge<'a> {
     pub fn transfer(&self, port: Port, now_ms: u32, rx: &[u8]) -> Result<(), Error> {
         let mut controller = self.controller.borrow_mut();
         controller.set_host_connected(self.events.online());
-        let result = controller.transfer_each(port, now_ms, rx, |matrix| self.events.scan(matrix));
+        controller.finish_lit(port, now_ms, rx, &mut self.events.display.borrow_mut())?;
+        self.events.scan(controller.matrix());
+        let mut result = Ok(());
+        while let Some(received) = controller.dispatch_next(port) {
+            result = result.and(received);
+            self.events.scan(controller.matrix());
+        }
         self.events.telemetry.set(controller.telemetry());
         result
     }
@@ -171,7 +177,12 @@ impl<'a> Bridge<'a> {
             let received = count.and_then(|n| rx.get(..n)).unwrap_or_default();
             let mut controller = self.controller.borrow_mut();
             controller.set_host_connected(self.events.online());
-            let _ = controller.finish_link(port, now_ms(), received);
+            let _ = controller.finish_lit(
+                port,
+                now_ms(),
+                received,
+                &mut self.events.display.borrow_mut(),
+            );
             completed.set(true);
         }
     }

@@ -28,11 +28,12 @@ impl Matrix {
 
 pub mod combos;
 pub mod controller;
+pub mod delivery;
 pub mod focus;
 pub mod hid;
 pub mod keyboard;
-pub mod lighting;
 pub mod layout;
+pub mod lighting;
 pub mod macros;
 mod pointer;
 mod roles;

@@ -15,6 +15,7 @@ use core::{
 };
 use defy_core::{
     Matrix,
+    delivery::Display,
     focus::Focus,
     hid::{OutputReport, SystemControl, mouse_report, raw_report},
     keyboard::{Keyboard, Output},
@@ -60,6 +61,7 @@ pub struct Events {
     changed: Signal<NoopRawMutex, ()>,
     invalidate_hid: Signal<NoopRawMutex, ()>,
     keyboard: RefCell<Keyboard>,
+    display: RefCell<Display>,
     scanned: Cell<[u16; defy_protocol::ROWS]>,
     overflow: Cell<bool>,
     rescan: Cell<bool>,
@@ -80,6 +82,7 @@ impl Default for Events {
             changed: Signal::new(),
             invalidate_hid: Signal::new(),
             keyboard: RefCell::default(),
+            display: RefCell::default(),
             scanned: Cell::default(),
             overflow: Cell::new(false),
             rescan: Cell::new(true),
@@ -110,7 +113,7 @@ impl Events {
         let report = match output {
             Output::Keyboard(data) => Report::Keyboard(data),
             Output::Consumer(data) => Report::Consumer(data),
-            Output::NextEffect => return,
+            Output::NextEffect => return self.display.borrow_mut().next_effect(),
         };
         if self.reports.try_send(report).is_err() {
             self.overflow.set(true);
@@ -164,6 +167,9 @@ impl Events {
         self.keyboard
             .borrow_mut()
             .scan_rows(rows, service, |out| self.output(out));
+        self.display
+            .borrow_mut()
+            .set_layer(self.keyboard.borrow().top_layer());
         self.rescan.set(false);
         if let Some(data) = self.keyboard.borrow_mut().mouse_report(true)
             && self.reports.try_send(Report::Mouse(data)).is_err()

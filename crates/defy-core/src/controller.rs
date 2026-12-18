@@ -1,5 +1,6 @@
 use crate::{
     Matrix,
+    delivery::Display,
     wired::{Port, Telemetry, Wired},
 };
 use defy_protocol::{Error, Packet, Side, spi::Link};
@@ -77,15 +78,45 @@ impl Controller {
 
     /// Prepare the next wire reply. Dispatch buffered slots after rearming both ports.
     pub fn finish_link(&mut self, port: Port, now_ms: u32, rx: &[u8]) -> Result<(), Error> {
+        self.finish(port, now_ms, rx, None)
+    }
+
+    pub fn finish_lit(
+        &mut self,
+        port: Port,
+        now_ms: u32,
+        rx: &[u8],
+        display: &mut Display,
+    ) -> Result<(), Error> {
+        self.wired
+            .mark_lighting(core::mem::take(&mut display.dirty));
+        self.finish(port, now_ms, rx, Some(display))
+    }
+
+    fn finish(
+        &mut self,
+        port: Port,
+        now_ms: u32,
+        rx: &[u8],
+        display: Option<&Display>,
+    ) -> Result<(), Error> {
         let expired = self.wired.activity(port, now_ms);
         self.reset_expired(expired);
         let link = &mut self.links[port.index()];
-        let reply = self.wired.peek(port);
-        link.replace_tx(reply.map(|packet| packet.to_spi_slot()).transpose()?);
-        link.transfer(rx);
-        // Only advance the handshake when a read request arms the reply.
-        if reply.is_some() && link.can_queue() {
-            self.wired.pop(port);
+        let lighting = display.filter(|_| self.wired.has_lighting(port));
+        if let Some(mut reply) = self.wired.peek(port) {
+            reply.more |= lighting.is_some();
+            link.replace_tx(Some(reply.to_spi_slot()?));
+            link.transfer(rx);
+            if link.can_queue() {
+                self.wired.pop(port);
+            }
+        } else {
+            link.replace_tx(None);
+            link.transfer_with(
+                rx,
+                lighting.map(|display| || self.wired.lighting_slot(port, &display.state)),
+            );
         }
 
         Ok(())

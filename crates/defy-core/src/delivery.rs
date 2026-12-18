@@ -1,0 +1,132 @@
+use crate::lighting::{Lighting, Update};
+
+const PALETTE: u32 = 0b111;
+const KEYS: u32 = 0x3ff << 3;
+const GLOW: u32 = 0x3ff << 13;
+const BRIGHTNESS: u32 = 1 << 23;
+const MODE: u32 = 1 << 24;
+const ALL: u32 = PALETTE | KEYS | GLOW | BRIGHTNESS | MODE;
+
+#[derive(Default)]
+pub struct Display {
+    pub(crate) state: Lighting,
+    pub(crate) dirty: u32,
+}
+
+impl Display {
+    pub fn mode(&self) -> u8 {
+        self.state.mode
+    }
+
+    pub fn next_effect(&mut self) {
+        self.state.mode = if self.state.mode >= 7 {
+            0
+        } else {
+            self.state.mode + 1
+        };
+        self.dirty |= MODE;
+    }
+
+    pub fn set_layer(&mut self, layer: u8) {
+        if self.state.layer != layer {
+            self.state.layer = layer;
+            if self.state.mode == 0 {
+                self.dirty |= MODE;
+            }
+        }
+    }
+
+    pub(crate) fn set_palette(&mut self, palette: &[u8; 64]) {
+        self.state.palette.copy_from_slice(palette);
+        self.dirty |= PALETTE | MODE;
+    }
+
+    pub(crate) fn set_colors(&mut self, colors: &[u8; 1780]) {
+        self.state.colors.copy_from_slice(colors);
+        self.dirty |= KEYS | GLOW | MODE;
+    }
+
+    pub(crate) fn set_brightness(&mut self, wired: [u8; 2], wireless: [u8; 2]) {
+        self.state.brightness = wired;
+        self.state.wireless = wireless;
+        self.dirty |= BRIGHTNESS;
+    }
+
+    pub(crate) fn set_mode(&mut self, mode: u8, fade: bool) {
+        self.state.mode = mode;
+        self.state.fade = fade;
+        self.dirty |= MODE;
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Delivery {
+    pending: u32,
+    retry: bool,
+}
+
+impl Delivery {
+    pub fn start(&mut self) {
+        self.pending = ALL;
+        self.retry = false;
+    }
+
+    pub fn retry(&mut self) {
+        if !self.retry {
+            self.pending = ALL;
+            self.retry = true;
+        }
+    }
+
+    pub fn mark(&mut self, dirty: u32) {
+        self.pending |= dirty;
+    }
+
+    pub fn brightness(&mut self) {
+        self.pending |= BRIGHTNESS;
+    }
+
+    pub fn mode(&mut self) {
+        self.pending |= MODE;
+    }
+
+    pub fn available(&self, online: bool) -> u32 {
+        if online {
+            self.pending
+        } else {
+            self.pending & !MODE
+        }
+    }
+
+    pub fn next(&self, online: bool) -> Option<(Update, bool)> {
+        let pending = self.available(online);
+        let first = if self.retry && pending & KEYS != 0 {
+            pending & KEYS
+        } else {
+            pending
+        };
+        let update = match first.trailing_zeros() as u8 {
+            i @ 0..=2 => Update::Palette(i),
+            i @ 3..=12 => Update::Keys(i - 3),
+            i @ 13..=22 => Update::Underglow(i - 13),
+            23 => Update::Brightness,
+            24 => Update::Mode,
+            _ => return None,
+        };
+        Some((update, pending & (pending - 1) != 0))
+    }
+
+    pub fn sent(&mut self, update: Update) {
+        let bit = match update {
+            Update::Palette(i) => i,
+            Update::Keys(i) => 3 + i,
+            Update::Underglow(i) => 13 + i,
+            Update::Brightness => 23,
+            Update::Mode => 24,
+        };
+        self.pending &= !(1 << bit);
+        if self.pending & !MODE == 0 {
+            self.retry = false;
+        }
+    }
+}

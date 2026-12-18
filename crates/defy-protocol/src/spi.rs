@@ -101,6 +101,11 @@ impl Link {
 
     /// Complete one transaction and prepare the reply for the next one.
     pub fn transfer(&mut self, rx: &[u8]) {
+        self.transfer_with(rx, None::<fn() -> Option<Slot>>);
+    }
+
+    /// Advertise an additional slot but only build it on an accepted read grant.
+    pub fn transfer_with(&mut self, rx: &[u8], next: Option<impl FnOnce() -> Option<Slot>>) {
         if matches!(self.state, State::Saturated) {
             // The receiver was disabled when this transaction was armed.
             self.status(BUSY);
@@ -115,6 +120,7 @@ impl Link {
         if let State::Startup(polls) = self.state
             && rx == [0xff; HEADER]
             && self.pending.is_none()
+            && next.is_none()
         {
             if polls == 2 {
                 self.status(BUSY);
@@ -128,11 +134,16 @@ impl Link {
         match rx[1] {
             SEND_START | RECV_START if len != HEADER => self.status(ERR),
             SEND_START => self.receive_start(),
-            RECV_START => self.send(),
+            RECV_START => {
+                if self.pending.is_none() {
+                    self.pending = next.and_then(|build| build());
+                }
+                self.send();
+            }
             DATA if matches!(self.state, State::Receiving) => self.receive(rx.get(HEADER..len)),
             DATA => self.status(ERR),
             _ if matches!(self.state, State::Receiving) => self.receive_start(),
-            _ if self.pending.is_some() => self.status(DATA_READY),
+            _ if self.pending.is_some() || next.is_some() => self.status(DATA_READY),
             _ => self.status(READY),
         }
     }

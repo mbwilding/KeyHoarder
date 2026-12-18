@@ -1,5 +1,30 @@
 # SPI rearming on stock and Embassy
 
+## Restarting after USB accepts a pending report
+
+At `1487602`, restarting from the keyboard state accepted by the mock USB writer shortened the wait for the first original chord release from **160 simulated ms to between 9 and 12 ms** after USB resumed. The host still received one stale group of six keys pressed and released together. The other 158 stale snapshots were discarded. Production and optional reboot images still retain the queue.
+
+The [experimental tracker](../firmware/neuron-wireless/src/tracked.rs) follows a limited number of successful keyboard writes from the backlog that existed when capture started. Each acceptance invalidates the current scan, updates the accepted bitmap and subtracts any acknowledged releases from the old log boundary. Fresh transitions stay in capture. Once the allowance runs out, the [USB task](../firmware/neuron-wireless/src/lib.rs) waits asynchronously before taking another HID report. Focus continues. Commit, reset or dropping the capture guard wakes the writer. Keep the guard scoped to bounded attempts and drop it on failure. There is no independent timeout on the pause.
+
+### Results with 32 accepted keys
+
+The [guest](../firmware/neuron-wireless/examples/rearm/retry.rs) starts with 511 release entries. A fresh tap fills the last slot during reconstruction. USB resumes on the retry and accepts one or two old snapshots. The guest then restarts from that accepted state. Each measured turn advances simulated time by 1 ms, processes a Focus packet and services simultaneous foreground reads on both SPI sockets. The table shows the first original release relative to USB resumption and the largest second socket wait in guest instructions. Retention controls use the fresh tap scenario.
+
+| Cases | Scan budget | Writes before pause | First release | Tap or repeated key peak | Overlapping hold peak |
+| --- | ---: | --- | ---: | ---: | ---: |
+| 186 | 256 | Retain queue | 160 ms | 13,312 | |
+| 196, 198, 200 | 256 | 1 | 11 ms | 13,862 | 14,249 |
+| 197, 199, 201 | 256 | 2 | 9 ms | 13,711 | 14,103 |
+| 192 | 171 | Retain queue | 160 ms | 10,913 | |
+| 202, 204, 206 | 171 | 1 | 12 ms | 13,861 | 14,249 |
+| 203, 205, 207 | 171 | 2 | 10 ms | 13,712 | 14,102 |
+
+The first old snapshot adds six letters to the accepted chord. The next releases those letters. With one write allowed, recovery reconstructed the release on the commit turn. The letters stayed down for 10 simulated ms at 256 entries and 11 ms at 171 entries. With two allowed, USB accepted that release on the next turn, so the letters stayed down for 1 ms. A different backlog can contain two consecutive presses. Allowing a second write could expose another stale press, so the faster result depends on the input sequence.
+
+All 12 restarts peaked in the commit turn when the writer also resumed. Each checked all 36 or 38 keyboard snapshots, including the fresh tap, a second press of an original chord key or the left hold across a right tap. Every Focus read completed with 3,565 bytes over 56 packets. Events grew by 20 bytes to 22,772 bytes. Painted traffic stack reached 8,388 bytes. Host tests cover two successive presses, accepted releases across sequence wrap, continuous modifiers, cancellation, reset and saturation. Saturation can still require retaining the queue.
+
+Reproduce with `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. The scenario field `after` measures simulated turns since USB resumption. QEMU instruction counts do not establish physical timing margins.
+
 ## Fresh taps during expiry retries
 
 At `9ab2d6f`, both scan budgets preserved a tap made during reconstruction. The host received the 32 original releases followed by the new press and release. The matched controls in cases 156 and 168 discarded the tap. Preserving it added one simulated millisecond to the first original release. Keep this experimental. The default and optional reboot images still retain the backlog.

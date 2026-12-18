@@ -1040,3 +1040,9 @@ The private export from factory flagged one of 665 resumes. The public template 
 ### Full replay after a failed resume
 
 The checker reopens each different saved image produced by a suffix retry, sends the complete validated profile, checks live readback and requires exact equality with the intended saved image. The public template from factory repaired 437 of 437 mismatches in 495 schedules. The private export from factory repaired 616 of 616 in 665 schedules. Applying the public template over that export repaired 443 of 443 in 495 schedules. Repeating the private export over itself produced no mismatches. The Embassy simulation separately checked all different images in the 990 public template runs. These comparisons exclude volatile state such as channel hopping.
+
+### Live readback during a stalled save
+
+The Embassy simulation uploaded all 43 synthetic settings in forward order and then tested reverse order across timer wrap. For each order it held each of 70 requests and tested both sides of applying the request in RAM. All 43 replies matched the live profile in all 280 cases while waiting and again at the 500 ms callback timeout. The fault blocked reset readiness. Reading the settings did not cause another submission. These reads ran with the simulated clock fixed at each observation point.
+
+Cold start selected the starting profile in 140 cases and the replacement in 140. All cold replies matched the selected image including the reset of volatile channel hopping. The publication marker determined the result. Even complete live readback can mask a lost save. Compare the restored settings after a cold start when checking persistence. No device reset or storage write was performed.

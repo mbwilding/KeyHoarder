@@ -145,6 +145,73 @@ fn resume_after_acknowledgement_or_replay_the_entire_profile() {
     }
 }
 
+#[test]
+fn complete_live_readback_cannot_confirm_publication() {
+    const PUBLISH: u64 = REQUESTS_PER_COPY + 1;
+    let mut lines = profile();
+    let mut initial = *Journal::factory().selected();
+    initial[0] = 128;
+    for start in [0u32, u32::MAX - 500] {
+        let expected = replay(&lines, start, 1001);
+        assert!(expected.selected() != &initial);
+        let mut reference = image::restore(&initial).unwrap();
+        for line in &lines {
+            for b in line.bytes() {
+                reference.push(b);
+            }
+        }
+        for ticket in 1..=2 * PUBLISH {
+            for applied in [false, true] {
+                let mut journal = Journal::new(initial).unwrap();
+                live(&mut journal, |io, clock, turn| {
+                    clock.manual.set(true);
+                    clock.markers.set(true);
+                    clock.hold.set(Some(ticket));
+                    clock.now.set(start);
+                    for line in &lines {
+                        assert!(request(io, &mut || settle(turn), line).is_empty());
+                    }
+                    clock.now.set(start.wrapping_add(1000));
+                    settle(turn);
+                    assert_eq!(clock.submitted.get(), 0);
+                    if ticket == 1 {
+                        readback(io, turn, &mut reference);
+                        assert_eq!(clock.submitted.get(), 0);
+                    }
+                    clock.now.set(start.wrapping_add(1001));
+                    settle(turn);
+                    assert_eq!(clock.pending.get(), Some(ticket));
+                    if applied {
+                        clock.apply.set(Some(0..clock.units.get()));
+                        settle(turn);
+                    }
+                    readback(io, turn, &mut reference);
+                    assert_eq!(clock.pending.get(), Some(ticket));
+                    assert_eq!(clock.fault.get(), None);
+                    clock.now.set(start.wrapping_add(1501));
+                    settle(turn);
+                    assert_eq!(clock.fault.get(), Some(Failure::Timeout));
+                    readback(io, turn, &mut reference);
+                    assert_eq!(clock.submitted.get(), ticket);
+                    assert!(!clock.ready.get());
+                });
+                let published = ticket > PUBLISH || ticket == PUBLISH && applied;
+                let selected = if published {
+                    expected.selected()
+                } else {
+                    &initial
+                };
+                assert!(journal.selected() == selected);
+                let mut cold = image::restore(selected).unwrap();
+                live(&mut journal, |io, _, turn| readback(io, turn, &mut cold));
+                assert!(!journal.recovering());
+                assert!(journal.selected() == selected);
+            }
+        }
+        lines.reverse();
+    }
+}
+
 fn aligned_restore(line: &str, split: usize, start: u32, delay: u32, blocked: bool) {
     let mut journal = Journal::factory();
     let mut expected = *journal.selected();

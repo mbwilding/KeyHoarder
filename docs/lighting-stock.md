@@ -254,7 +254,7 @@ The [Superkey timeline](../crates/defy-core/src/roles/timeline.rs) keeps ten ent
 * A fast overflow release sends Q before the older P tap because the missing address has no earlier entry. A subsequent press can enter the timeline once space is free.
 * Holding either kind sends R at 11 ms with a 10 ms threshold. Releasing clears R. A fresh Q tap then works. Reset and Superkey map reload clear overflow state.
 
-The [paired tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) exercise both assignments. The [ARM replay](spis-timing.md#mixed-superkey-interruptions) separately measures mixed interruptions. One paired frame supplies two Rust reporting passes. The model can issue intermediate HID reports during saturation. Exact stock USB packet boundaries, live remapping during gestures and physical timing remain unverified.
+The [paired tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) exercise both assignments. The [ARM replay](spis-timing.md#mixed-superkey-interruptions) separately measures mixed interruptions. One paired frame supplies two Rust reporting passes. The model can issue intermediate HID reports during saturation. See [live remapping](bazecor-focus.md#live-remapping) for edits during gestures. Exact stock USB packet boundaries and physical timing remain unverified.
 
 ## Effect identity
 

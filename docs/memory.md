@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `49b57cc` live remapping adds 944 load bytes and 408 static RAM bytes to the default build relative to `b1d16eb`. The default image now touches an extra page. Both builds have initial SP `0x20020000` and reset vector `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x41378` | `0x2E000..0x41DD8` |
+| Load bytes | 78,712 | 81,368 |
+| Page ceiling | `0x42000`, 20 pages | `0x42000`, 20 pages |
+| Static RAM end | `0x20011F90` | `0x20011FB0` |
+| Bytes above static RAM | 57,456 | 57,424 |
+| Application SHA256 | `84fc23783cbf43663189aaa2ad0af3c364d5c80f5c4c8b94debf063c7649412f` | `c46e22de9a5a1f139d24280b16f05c57c97afd56b43573418980eb35eec86087` |
+
+The default combined simulation spans 27 pages from `0x27000` with SHA256 `9b16d820d11d8b4fc6b207f3793872dcb89b3a22c98cbd7a7b358cf14bdc8722`. Four offline dry runs passed. Installed erase behaviour and stack usage remain unverified.
+
+### Prior interval handling
+
 At `b1d16eb` prior interval handling adds 208 load bytes to each build with no change in static RAM or page count relative to `01bf48d`. Initial SP remains `0x20020000` and reset remains `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

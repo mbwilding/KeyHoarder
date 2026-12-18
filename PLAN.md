@@ -93,7 +93,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Measure [SPI rearming and HID report spacing](docs/spis-timing.md#mixed-superkey-interruptions) during mixed Superkey interruptions across both socket assignments. Reproduce both the immediate USB path and missed host polls.
 * [x] Implement the [Qukey backlog and Superkey overflow](docs/lighting-stock.md#qukey-backlog-and-superkey-overflow), including the single pending event release bypass, queued layer lookup, holds and fast releases after failed insertion.
 * [x] Trace the stock prior interval fallthrough and test the second flush with the old head mapping.
-* [ ] Compare live remapping during held roles and when Qukey events or Superkey gestures are still pending.
+* [x] Compare [live remapping](docs/bazecor-focus.md#live-remapping) during held actions, pending Qukeys and Superkey gestures. Test both Bazecor save orders and cached layer selection.
+* [ ] Compare explicit numeric Qukeys that share a code with a converted Superkey, including aliases, modifier flags and readback after a Superkey map change.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.

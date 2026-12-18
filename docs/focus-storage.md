@@ -883,3 +883,9 @@ For a known interrupted restore, retry the whole validated profile in its origin
 `cargo check-recovery --replay <export.json>` now compares the final 8,192 bytes when continuing after each acknowledged command. It models starting again from the original image, saving every acknowledged edit and saving only an earlier prefix. It counts skipped nonzero volatile channel settings separately. These diagnostics leave the input file untouched. A differing result describes what would happen with an incomplete retry. The checker still requires a full retry to restore the expected image.
 
 In the 35 setting private rehearsal, all 35 resumes before the first save differed, as did 581 of 595 resumes with some earlier commands saved. Saving through the acknowledged setting gave zero differences. Reapplying the export over itself gave zero differences across all 665 combinations. The full retries passed all 60 original interruptions and all 35 repeated interruptions.
+
+### Pauses inside table values
+
+The [stall guest](../tools/connection/tables/stalls.rs) also sends short macro and keymap edits over a preloaded image. A fifth nonzero macro byte makes an extra zero observable. It pauses at each position of `8 123 0 0` and `4 260 5 6` with the same four delays and two clock origins as the scalar cases. In 48 of 160 cases the release consumed an extra field. A timeout before a digit turned the preceding numeric prefix into a separate field, or inserted zero when the prefix was empty. The suffix became the next field and subsequent entries shifted by one. Every case still received a normal acknowledgement.
+
+The Rust parser matched the uninterrupted four fields and preserved the tail in every case. Embassy CDC also passed these 160 pauses and 160 stops with a previous brightness edit pending. These are bounded prefix edits in RAM. They do not test overflow beyond a table.

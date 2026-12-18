@@ -54,6 +54,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
             }
             assert_eq!(count, 416);
             assert_eq!(changed, 144);
+            tables(pages);
         },
     );
     word(STREAM + 8, timeout as u32);
@@ -77,43 +78,7 @@ impl Case<'_> {
             width,
             split,
         } = self;
-        word(CLOCK, start);
-        word(DELAY, delay);
-        let mut rust = image::restore(pages).unwrap();
-        let mut store = image::eeprom::Eeprom::begin(*pages);
-        for (i, &b) in pages.iter().enumerate() {
-            put(IMAGE + i, b);
-        }
-        crate::timings::initialise_serial(pages);
-        let prefix = name.len() + 1 + split;
-        let line = name
-            .bytes()
-            .chain([b' '])
-            .chain(digits.bytes())
-            .chain([b'\n']);
-        for (i, b) in line.enumerate() {
-            put(RX + i, b);
-            if i < prefix {
-                feed(&mut rust, &[b]);
-            }
-        }
-        assert!(!store.capture(&mut rust, start).unwrap());
-        word(INDEX, 0);
-        word(OUTPUT, 0);
-        word(LENGTH, prefix as u32);
-        word(END, (name.len() + digits.len() + 2) as u32);
-        put(COMMIT, 0);
-        cycle();
-        assert_eq!(read(INDEX), read(END));
-        assert_eq!(millis(), start.wrapping_add(delay));
-        assert_eq!(get(COMMIT), if offset == 4458 { 2 } else { 1 });
-        assert_eq!(read(OUTPUT), 5);
-        for (i, &b) in b"\r\n.\r\n".iter().enumerate() {
-            assert_eq!(get(TX + i), b);
-        }
-        feed(&mut rust, &digits.as_bytes()[split..]);
-        ack(&mut rust);
-        assert!(store.capture(&mut rust, millis()).unwrap());
+        let store = transfer(pages, name, digits, split, start, delay);
         let (all, partial) = if let Some((low, high)) = digits.split_once(' ') {
             let all = [low.parse().unwrap(), high.parse().unwrap()];
             let mut partial = all;
@@ -144,5 +109,120 @@ impl Case<'_> {
         }
         assert_eq!(store.buffer(), &expected);
         chosen != all
+    }
+}
+
+fn transfer(
+    pages: &[u8; image::SIZE],
+    name: &str,
+    digits: &str,
+    split: usize,
+    start: u32,
+    delay: u32,
+) -> image::eeprom::Eeprom {
+    word(CLOCK, start);
+    word(DELAY, delay);
+    let mut rust = image::restore(pages).unwrap();
+    let mut store = image::eeprom::Eeprom::begin(*pages);
+    for (i, &b) in pages.iter().enumerate() {
+        put(IMAGE + i, b);
+    }
+    if matches!(name, "macros.map" | "keymap.custom") {
+        put(header::VALID, 0);
+    } else {
+        crate::timings::initialise_serial(pages);
+    }
+    let prefix = name.len() + 1 + split;
+    let line = name
+        .bytes()
+        .chain([b' '])
+        .chain(digits.bytes())
+        .chain([b'\n']);
+    for (i, b) in line.enumerate() {
+        put(RX + i, b);
+        if i < prefix {
+            feed(&mut rust, &[b]);
+        }
+    }
+    assert!(!store.capture(&mut rust, start).unwrap());
+    word(INDEX, 0);
+    word(OUTPUT, 0);
+    word(LENGTH, prefix as u32);
+    word(END, (name.len() + digits.len() + 2) as u32);
+    put(COMMIT, 0);
+    cycle();
+    assert_eq!(read(INDEX), read(END));
+    assert_eq!(millis(), start.wrapping_add(delay));
+    assert_eq!(
+        get(COMMIT),
+        if name == "qukeys.minimumHoldTime" {
+            2
+        } else {
+            1
+        }
+    );
+    assert_eq!(read(OUTPUT), 5);
+    for (i, &b) in b"\r\n.\r\n".iter().enumerate() {
+        assert_eq!(get(TX + i), b);
+    }
+    feed(&mut rust, &digits.as_bytes()[split..]);
+    ack(&mut rust);
+    assert!(store.capture(&mut rust, millis()).unwrap());
+    store
+}
+
+fn tables(pages: &[u8; image::SIZE]) {
+    let mut count = 0;
+    let mut changed = 0;
+    let mut seeded = *pages;
+    seeded[START..START + 5].fill(11);
+    let pages = &seeded;
+    for (name, digits, at) in [
+        ("macros.map", "8 123 0 0", START),
+        ("keymap.custom", "4 260 5 6", KEYMAP),
+    ] {
+        for start in [0, u32::MAX - 500] {
+            for delay in [0, TIMEOUT - 1, TIMEOUT, TIMEOUT + 1] {
+                for split in 0..=digits.len() {
+                    let store = transfer(pages, name, digits, split, start, delay);
+                    let insert = delay >= TIMEOUT
+                        && digits.as_bytes().get(split).is_some_and(u8::is_ascii_digit);
+                    let mut full = *pages;
+                    let mut expected = *pages;
+                    let (before, after) = digits.split_at(split);
+                    let mut pos = at;
+                    for token in digits.split(' ') {
+                        append(&mut full, &mut pos, at, token.parse().unwrap());
+                    }
+                    if insert {
+                        pos = at;
+                        for token in before.split(' ').chain(after.split(' ')) {
+                            append(&mut expected, &mut pos, at, token.parse().unwrap_or(0));
+                        }
+                    } else {
+                        expected = full;
+                    }
+                    assert_eq!(store.buffer(), &full);
+                    for (i, &b) in expected.iter().enumerate() {
+                        assert_eq!(get(IMAGE + i), b);
+                    }
+                    changed += usize::from(expected != full);
+                    count += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(count, 160);
+    assert_eq!(changed, 48);
+    print(b"seal matched 160 table stalls with 48 stock shifts\n\0");
+}
+
+fn append(image: &mut [u8], pos: &mut usize, at: usize, value: u16) {
+    if at == START {
+        image[*pos] = value as u8;
+        *pos += 1;
+    } else {
+        image[*pos..*pos + 2].copy_from_slice(&value.to_be_bytes());
+        *pos += 2;
     }
 }

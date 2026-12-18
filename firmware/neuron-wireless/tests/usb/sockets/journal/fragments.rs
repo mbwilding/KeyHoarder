@@ -134,7 +134,13 @@ fn disconnected_table_prefixes_cannot_leak_into_the_next_save() {
 #[test]
 fn decimal_pauses_do_not_join_an_earlier_save_or_extend_its_deadline() {
     let mut cases = 0;
-    let initial = Journal::factory();
+    let mut seed = *Journal::factory().selected();
+    let mut setup = image::restore(&seed).unwrap();
+    for b in b"macros.map 11 11 11 11 11 0 0\n" {
+        setup.push(*b);
+    }
+    image::save(&mut setup, &mut seed).unwrap();
+    let initial = Journal::new(seed).unwrap();
     let earlier = "led.brightness 17\n";
     let mut first = *initial.selected();
     let mut reference = image::restore(&first).unwrap();
@@ -151,6 +157,8 @@ fn decimal_pauses_do_not_join_an_earlier_save_or_extend_its_deadline() {
         ("mouse.accelDelay", "253 149"),
         ("mouse.wheelDelay", "253 149"),
         ("qukeys.holdTimeout", "253 149"),
+        ("macros.map", "8 123 0 0"),
+        ("keymap.custom", "4 260 5 6"),
     ] {
         let line = format!("{name} {digits}\n");
 
@@ -210,5 +218,5 @@ fn decimal_pauses_do_not_join_an_earlier_save_or_extend_its_deadline() {
             }
         }
     }
-    assert_eq!(cases, 416);
+    assert_eq!(cases, 576);
 }

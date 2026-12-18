@@ -1,6 +1,7 @@
 #![no_std]
 #![no_main]
 
+mod channels;
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
 mod connection;
 mod peers;
@@ -292,6 +293,7 @@ pub extern "C" fn start() -> ! {
     number(stalled);
     print(b"\n\0");
     print(b"selector passed 4096 scenarios, 122880 turns\n\0");
+    channels::exercise();
     exit(0)
 }
 

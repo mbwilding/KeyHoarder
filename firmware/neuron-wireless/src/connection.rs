@@ -1,5 +1,8 @@
 //! Offline replay of the 2.6.0 CommunicationsN2 connection selector.
 
+#[path = "connection/channel.rs"]
+pub mod channel;
+
 const CHECK_MS: u32 = 250;
 const USB_TIMEOUT_MS: u32 = 500;
 

@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Channel switches](docs/connection.md#ble-channel-selection) passed 1,280 stock cases twice. Both sockets and Focus ran through delayed and failed flushes. Passed 583 standard tests, 333 tracking tests, private checks, trace tests, formatting, Clippy and both image checks. Next replay row one hold timing with peer removal stubbed out. Stay offline.
+
 [BLE startup replay](docs/connection.md#ble-startup-and-pairing-key) passed 1,055 setups, 3,159 peer list passes and 6,144 key cases twice. Passed 582 standard tests, 332 tracking tests, private checks, trace tests, formatting, Clippy and both image checks. Next compare BLE channel selection and model the delays cooperatively. Remain offline.
 
 [RF power and channel hopping](docs/connection.md#rf-startup-and-focus-power) passed all 65,536 inputs per setter, 1,024 mocked gateway starts and 122,880 selector turns twice in QEMU. Passed 581 standard tests, 331 tracking tests, eight trace tests, private replays, formatting, Clippy, both [release builds](docs/memory.md#rf-focus-setters), 178 Focus ordering cases and 412 paired journal polls with 16,176 stack bytes spare. Next compare the BLE metadata model with the released routines in QEMU. No radio or device access.

@@ -1,4 +1,5 @@
 mod bursts;
+mod channel;
 pub(super) mod journal;
 mod lifecycle;
 mod lighting_wired;

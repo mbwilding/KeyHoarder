@@ -817,3 +817,9 @@ All 49,224 boundaries matched across 840 requests, including clock wrap. Each co
 The [dual socket retry test](../firmware/neuron-wireless/tests/usb/sockets/journal/retry.rs) blocks the final setter acknowledgement and delays each of 70 journal operations in turn. It applies half of the whole units in the pending request, resets USB, configures again and resends the complete restore before completing the request. The second pass removes and restores VBUS before reset while the processor remains powered. The SPI sockets both poll and rearm on every turn.
 
 All 140 synthetic and 140 private runs dropped the stale acknowledgement, matched live and cold readbacks and selected exactly the uninterrupted restore. The second quiet interval expired without issuing a second transaction. The synthetic restore includes all six large tables, brightness and a default layer. No private profile bytes are tracked.
+
+#### Retry at the callback deadline
+
+The successful callbacks above now arrive at 499 ms. A further 560 runs deliver success at 500 ms with the held operation partly applied or fully applied. The bus reset cases deliver the callback before the poll at that timestamp. The VBUS cases poll first. All past deadline callbacks were rejected, no subsequent storage request ran and even an acknowledged simulated reboot remained blocked. Live Focus still exposed the uploaded profile.
+
+The selected image stayed at factory defaults before publication and matched the complete profile once the marker took effect, including timeout at publication itself. Each test discarded the simulated session, reopened the retained bytes and completed the full restore. All cold readbacks matched. The test assumes no further changes to RAM after dropping the session. It cannot predict the state of a physical operation after a timeout.

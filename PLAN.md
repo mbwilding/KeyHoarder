@@ -98,7 +98,8 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [stock boot repairs](docs/focus-storage.md#stock-startup-repairs) with strict settings restoration through two starts and interrupted writes.
 * [x] Verify [timing setters and saved key bytes](docs/focus-storage.md#split-timing-setters-and-reset-during-remapping) after interrupted alias rebuilds on both sockets.
 * [x] Exercise [live preparation and blocked replies](docs/focus-storage.md#live-preparation-and-blocked-replies) through USB reset, suspend and VBUS loss with both sockets.
-* [ ] Measure the combined ARM settings and CDC replay with both sockets. Check stack bounds as well as rearm cost.
+* [x] Measure [ARM USB and settings together](docs/focus-storage.md#arm-usb-and-settings-together), stack and rearm cost. Compare split service and verification block sizes.
+* [ ] Repeat the comparison with dense typing and macro playback on both simulated sockets.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

@@ -226,3 +226,24 @@ The [CDC replay](../firmware/neuron-wireless/tests/usb/sockets/saves.rs) through
 * Reset, suspend and VBUS loss each allow an accepted edit to save before reconnect, with a blocked acknowledgement or an incomplete following command. The model assumes continued processor power. Loss of processor power is covered separately by the interruption tests.
 
 The standalone ARM trace at `dd96eac` kept the same 899 paired polls, 66,704 stack bytes and 26,452 bytes spare. Brightness maxima fell by one instruction to 2,319 / 2,713. Other maxima were unchanged. The live USB tests use host mocks and immediate successful storage callbacks. No simulated success authorises a physical write.
+
+## ARM USB and settings together
+
+The [combined example](../firmware/neuron-wireless/examples/focus-replay/settings_usb.rs) uses the Embassy transport, mock endpoints, one parser, two status interrupts and a RAM image. At `3eac1b8` the USB future also reserved a default parser. The trace used 88,480 stack bytes and left 4,676 spare. Sharing the writer parser at `ea5fe07` used 66,856 bytes and left 26,300 spare. The matched comparison at `060dbff` used 66,912 bytes and left 26,244 spare. These figures include replay infrastructure and do not estimate the running firmware stack.
+
+The host sends a brightness edit and waits through preparation and simulated erase. Each measured turn then runs one USB poll and at most one storage step. The measurement includes RAM program copies, verification and callbacks. It excludes the simulated erase and physical flash latency. Each run checks all 33 program requests, the original brightness snapshot, unchanged saved colours and the CDC byte count. The colour upload changes live settings while the first snapshot remains frozen.
+
+The [analyser](../tools/neuron-inspect/examples/focus-trace.rs) checks equal poll counts. Combined service injects both interrupts before USB and rearms after storage. Split service polls both sockets between USB and storage and again after storage. The same replay runs twice with arrivals before USB and before storage. Values are peak guest instructions to each socket rearm.
+
+| Workload | Turns | Combined at `09b3f10` | Combined at `060dbff` | Split USB | Split storage |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Idle | 129 | 2,703 / 3,097 | 1,319 / 1,713 | 820 / 1,214 | 983 / 1,377 |
+| Macro read | 129 | 5,996 / 6,390 | 4,611 / 5,005 | 4,089 / 4,483 | 983 / 1,377 |
+| Colour read | 129 | 5,996 / 6,390 | 4,564 / 4,958 | 4,089 / 4,483 | 983 / 1,377 |
+| Colour upload | 170 | 5,436 / 5,830 | 4,063 / 4,457 | 3,563 / 3,957 | 983 / 1,377 |
+
+The 16 byte comparison cut total combined work from 2,647,532 to 2,098,056 instructions. Four and eight byte trials took more total work. Special handling for a short tail saved 27 instructions at the macro peak but increased total work. The simpler tail comparison stays. All 32,768 single byte changes were detected across four verification phases. Split service took 2,276,639 instructions with arrivals before USB. Prefer it for latency when a transfer is active. Neither policy is installed on hardware.
+
+The standalone replay at `060dbff` repeated all 899 paired polls with 26,452 stack bytes spare. Both brightness peaks fell to 1,240 / 1,634. Other peaks were unchanged.
+
+To repeat the combined check, set `export DEFY_SETTINGS_USB=1` before the [ARM commands](#repeat-the-arm-checks), use `--settings-usb` instead of `--settings` and allow 180 seconds for the stack trace. Unset the variable and rebuild for standalone measurements.

@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-[Live settings replay](docs/focus-storage.md#live-preparation-and-blocked-replies) through `d17fc2e` passed 530 standard tests, 309 tracking tests, both private replays, formatting, Clippy and both release image checks. The standalone ARM writer passed 899 paired polls. Next measure concurrent CDC and storage polls on ARM with stack checks. Keep saves in disposable RAM.
+[Combined ARM replay](docs/focus-storage.md#arm-usb-and-settings-together) through `060dbff` passed 531 standard tests, 309 tracking tests, both private replays, formatting, Clippy, both release checks and the trace tests. All 1,671 combined and 899 standalone paired polls passed. The combined trace left 26,244 stack bytes spare. Next repeat with typing and macro playback. No physical writes.
+
+[Live settings replay](docs/focus-storage.md#live-preparation-and-blocked-replies) through `d17fc2e` passed 530 standard tests, 309 tracking tests, both private replays, formatting, Clippy and both release image checks. The standalone ARM writer passed 899 paired polls. Keep saves in disposable RAM.
 
 [Saved Superkey overlays](docs/lighting-hid.md#saved-superkey-overlays) at `eea0ea9` passed 526 standard tests, 305 tracking tests, formatting, Clippy and both image checks. Preserve the intentional release for delayed taps. Keep the device untouched.
 

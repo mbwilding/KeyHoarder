@@ -437,7 +437,7 @@ fn main() -> ! {
     let mode = unsafe { core::ptr::read_volatile(0x20001000 as *const u32) };
     #[cfg(feature = "settings-replay")]
     if mode >= 2 {
-        startup::run(runtime, mode == 2);
+        startup::run(runtime, mode);
         success();
         cortex_m::peripheral::SCB::sys_reset()
     }

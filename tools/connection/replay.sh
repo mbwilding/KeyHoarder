@@ -9,7 +9,12 @@ features=rf-replay
 mode=1
 sample=0
 expected="journal recovered 68 interrupted uploads"
-if [[ ${STARTUP:-0} == 1 ]]; then
+if [[ ${STARTUP:-0} == timings ]]; then
+    JOURNAL=1
+    mode=4
+    sample=5
+    expected="timings recovered 170 interrupted repairs"
+elif [[ ${STARTUP:-0} == 1 ]]; then
     JOURNAL=1
     mode=2
     sample=3

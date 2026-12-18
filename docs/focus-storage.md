@@ -440,3 +440,15 @@ The optional [open_with_plugin_defaults](../crates/defy-core/src/focus/image/boo
 The [release guest](../tools/connection/timings.rs) calls the Focus handlers at 0x499C0 and 0x4ACAC. It substitutes parsed integers and end of line checks, leaving the original byte conversion, cache updates, EEPROM writes and commit requests in place. It checks all 65,536 words with each of four commands and three argument shapes. All 786,432 cases matched. One integer keeps only its low byte. Two byte arguments set the low and high halves. A third integer replaces the high byte with its low eight bits. Each write requested a commit, even if the stored bytes were already equal.
 
 The [offline replay](#offline-export-replay) now checks split timing arguments against a single combined readback, rejects extra or oversized byte arguments and warns by command name when the stock setter would truncate a single integer. It still exercises the Rust setter with the supplied text. Two synthetic exports using `513` and `1 2` respectively gave identical Rust images. The private export passed alone and over itself without truncation warnings.
+
+## Interrupted ARM timing edits
+
+Run `STARTUP=timings TRACE_STACK=all tools/connection/replay.sh` to exercise [170 interruption points](../firmware/neuron-wireless/examples/rf-replay/startup.rs). The Cortex M4 guest starts with an unfinished primary copy. Battery mode and keyscan require repair. Two mouse delays and the Qukey hold timeout start at 65535. After the next staging erase the guest submits two edits and blocks the first CDC acknowledgement until the staging writes finish. Both simulated RF pipes deliver battery frames on each turn.
+
+| Cut | Selected data | Cold CDC speed delay, hold timeout, acceleration delay in ms |
+| --- | --- | --- |
+| 1 through 68 | Initial | 1, 250, 64 |
+| 69 through 136 | Repaired low bytes | 65281, 250, 65344 |
+| 137 through 170 | Both explicit edits | 1, 306, 65344 |
+
+All cuts converged after a fresh boot. The full timing trace used 57,784 stack bytes and left 12,816 spare. The 204 side defaults and 68 macro interruption checks also passed, with stack tracing restricted to boundary cuts in those two runs. The guest uses RAM only.

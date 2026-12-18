@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[ARM timing edits](docs/focus-storage.md#interrupted-arm-timing-edits) passed all 170 cuts with 12,816 sampled bytes spare. Side defaults and macro replay passed too. Continue with Superkey configuration. Stay offline.
+
 [Stock timing writes](docs/focus-storage.md#stock-timing-writes-and-backup-replay) matched 786,432 QEMU calls. All nine replay tests and the private export passed. Check Superkey hold start 65535 next. Stay offline.
 
 [Timing repairs](docs/focus-storage.md#timing-repairs-over-successive-starts) matched 131,072 released plugin starts in QEMU. Passed 641 standard and 369 tracking tests, 136 cuts, private replays, Clippy and both device builds. Next exercise plugin defaults with ARM CDC timing writes under interrupted recovery. Stay offline.

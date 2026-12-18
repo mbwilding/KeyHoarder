@@ -2,7 +2,7 @@
 use super::{Error, SIZE, restore};
 
 mod cooperative;
-pub use cooperative::{Progress, Session};
+pub use cooperative::{Controller, Progress, Session};
 
 const PRIMARY: u32 = u32::MAX;
 const STAGED: u32 = PRIMARY - 1;
@@ -29,6 +29,10 @@ impl Journal {
             staged: [0xff; SIZE],
             marker: PRIMARY,
         })
+    }
+
+    pub fn recovering(&self) -> bool {
+        self.marker == STAGED
     }
 
     pub fn selected(&self) -> &[u8; SIZE] {

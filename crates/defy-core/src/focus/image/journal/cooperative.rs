@@ -1,7 +1,7 @@
 use super::{Error, Journal, PRIMARY, STAGED, restore};
 use crate::focus::{
     Focus,
-    image::writer::{Completion, Failure, Input, Step, Writer},
+    image::writer::{Completion, Failure, Input, Save, Step, Writer},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,31 +59,64 @@ impl<'a> Session<'a> {
         self.journal
     }
 
-    pub fn poll(&mut self, now: u32) -> Progress {
+    pub fn split(&mut self) -> (&mut Focus, Controller<'_>) {
         let (focus, save) = self.writer.parts();
+        (
+            focus,
+            Controller {
+                journal: self.journal,
+                save,
+                phase: &mut self.phase,
+            },
+        )
+    }
+
+    pub fn poll(&mut self, now: u32) -> Progress {
+        let (focus, mut controller) = self.split();
+        controller.poll(&mut Input::Live(focus), now)
+    }
+}
+
+pub struct Controller<'a> {
+    journal: &'a mut Journal,
+    save: &'a mut Save,
+    phase: &'a mut Phase,
+}
+
+impl Controller<'_> {
+    pub fn journal(&self) -> &Journal {
+        self.journal
+    }
+
+    pub fn observe(&mut self, input: &mut Input<'_>, now: u32) -> bool {
+        self.save.observe(input, now)
+    }
+
+    pub fn poll(&mut self, input: &mut Input<'_>, now: u32) -> Progress {
         let journal = &mut self.journal;
-        let step = match self.phase {
-            Phase::Prepare | Phase::Copy => save.poll(focus, now, &journal.primary),
-            Phase::Stage => save.poll(focus, now, &journal.staged),
+        let save = &mut self.save;
+        let step = match *self.phase {
+            Phase::Prepare | Phase::Copy => save.poll_input(input, now, &journal.primary),
+            Phase::Stage => save.poll_input(input, now, &journal.staged),
             Phase::Publish => {
-                save.observe(&mut Input::Live(focus), now);
+                save.observe(input, now);
                 if let Err(error) = restore(&journal.staged) {
-                    self.phase = Phase::Fault(Failure::Image(error));
+                    *self.phase = Phase::Fault(Failure::Image(error));
                     return Progress::Fault(Failure::Image(error));
                 }
                 journal.marker = STAGED;
-                self.phase = Phase::Restore;
+                *self.phase = Phase::Restore;
                 return Progress::More;
             }
             Phase::Restore => {
-                save.observe(&mut Input::Live(focus), now);
-                self.phase = Phase::Copy;
+                save.observe(input, now);
+                *self.phase = Phase::Copy;
                 save.copy_snapshot(now, &journal.primary)
             }
             Phase::Retire => {
-                save.observe(&mut Input::Live(focus), now);
+                save.observe(input, now);
                 journal.marker = PRIMARY;
-                self.phase = Phase::Prepare;
+                *self.phase = Phase::Prepare;
                 return Progress::More;
             }
             Phase::Fault(error) => return Progress::Fault(error),
@@ -95,7 +128,7 @@ impl<'a> Session<'a> {
             Step::Fault(reason) => return Progress::Fault(reason),
             Step::Progress => {
                 if save.finished() {
-                    self.phase = match self.phase {
+                    *self.phase = match *self.phase {
                         Phase::Stage => Phase::Publish,
                         Phase::Copy => Phase::Retire,
                         phase => phase,
@@ -104,8 +137,8 @@ impl<'a> Session<'a> {
                 return Progress::More;
             }
             Step::Erase { ticket } => {
-                if self.phase == Phase::Prepare {
-                    self.phase = Phase::Stage;
+                if *self.phase == Phase::Prepare {
+                    *self.phase = Phase::Stage;
                 }
                 journal.inactive().fill(0xff);
                 ticket

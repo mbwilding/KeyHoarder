@@ -1,4 +1,5 @@
 mod bursts;
+mod journal;
 mod lifecycle;
 mod lighting_wired;
 mod removal;

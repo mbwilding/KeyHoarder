@@ -543,3 +543,17 @@ Both ARM builds matched all 452 keyboard reports byte for byte with and without 
 | N2 | 6,279 / 7,034 | 6,436,124 | 29,800 | 24,408 |
 
 Both peaks occurred on turn 60. With N2, `focus-trace --profile 1 60` attributed 2,934 instructions to memcpy and 1,472 to decimal formatting. These instruction counts cover the guest workload. Hardware USB timing, flash latency and nested interrupts remain unmeasured.
+
+## Macro snapshot copy experiments
+
+At `7bba47a` the [wired replay](#wired-journal-under-usb-traffic) used a single slice copy for each 256 byte macro chunk. The following trials kept every USB and storage turn in place. The image test fills all 2,048 macro bytes and checks the complete output, adjacent guards and cold readback at all four destination alignments.
+
+| Copy variant | Peak socket two | Peak turn | Total guest instructions |
+| --- | ---: | ---: | ---: |
+| Original | 7,028 | 60 | 6,435,385 |
+| Groups of 4 or 8 bytes | 6,740 | 62 | 6,431,969 |
+| Groups of 16 | 8,893 | 60 | 6,450,305 |
+| Groups of 32 | 7,917 | 60 | 6,442,497 |
+| Original with macros first in replay settings | 7,022 | 60 | 6,435,441 |
+
+Grouping bytes moved the bottleneck at best and increased total work for larger groups. Retain the simple slice copy and measure changes to concurrent CDC formatting separately.

@@ -28,6 +28,26 @@ fn sealing_an_erased_or_legacy_header_only_changes_the_header() {
 }
 
 #[test]
+fn macro_chunks_preserve_every_byte_at_each_word_alignment() {
+    let mut focus = Focus::default();
+    for (index, byte) in focus.settings.macros.iter_mut().enumerate() {
+        *byte = (index ^ (index >> 8)) as u8;
+    }
+    let mut baseline = [0xff; SIZE];
+    save(&mut focus, &mut baseline).unwrap();
+    assert_eq!(&baseline[MACROS..COMBOS], &focus.settings.macros);
+    for offset in 0..4 {
+        let mut bytes = [0xff; SIZE + 3];
+        save(&mut focus, &mut bytes[offset..offset + SIZE]).unwrap();
+        assert!(bytes[..offset].iter().all(|&b| b == 0xff));
+        assert!(bytes[offset..offset + SIZE] == baseline);
+        assert!(bytes[offset + SIZE..].iter().all(|&b| b == 0xff));
+        let restored = restore(&bytes[offset..offset + SIZE]).unwrap();
+        assert_eq!(restored.settings.macros, focus.settings.macros);
+    }
+}
+
+#[test]
 fn bad_headers_cannot_be_read_or_overwritten() {
     let mut f = Focus::default();
     let mut short = [0xff; SIZE - 1];

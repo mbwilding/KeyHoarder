@@ -2,7 +2,7 @@ mod lens;
 
 use crate::{
     Matrix,
-    layout::{Layer, default_code},
+    layout::{Action, Layer, default_code},
     lighting::Direction,
     roles::{RoleEvent, Roles},
 };
@@ -99,21 +99,27 @@ impl Keymap {
     }
 
     fn lookup(&self, position: usize) -> u16 {
+        self.lookup_with(position, default_code)
+    }
+
+    fn lookup_with(&self, position: usize, factory: impl Fn(usize) -> u16) -> u16 {
         for &layer in self.order[..self.count].iter().rev() {
             let index = layer as usize * 80 + position;
-            if !self.only_custom && layer < 2 {
-                return default_code(index);
-            }
-            let index = if self.only_custom { index } else { index - 160 };
-            let code = self.custom_code(index);
-            if code != 0xffff {
+            let code = if self.only_custom {
+                self.custom_code(index)
+            } else if layer < 2 {
+                factory(index)
+            } else {
+                self.custom_code(index - 160)
+            };
+            if code != Action::Trans.code() {
                 return code;
             }
         }
         if self.only_custom {
             self.custom_code(position)
         } else {
-            default_code(position)
+            factory(position)
         }
     }
 
@@ -731,6 +737,28 @@ mod tests {
         assert_eq!(k.map.lookup(0), 6);
         k.set_active_layers(3);
         assert_eq!(k.map.lookup(0), 5);
+    }
+
+    #[test]
+    fn transparent_factory_keys_follow_activation_order_then_fall_back_to_layer_zero() {
+        use crate::hid::Key;
+        let mut map = Keymap {
+            custom: Some([Action::Key(Key::B).code(); 800]),
+            ..Keymap::default()
+        };
+        map.activate(2, &mut |_| {});
+        map.activate(1, &mut |_| {});
+        let factory = |index| match index {
+            80 => Action::Trans.code(),
+            81 => Action::None.code(),
+            _ => Action::Key(Key::A).code(),
+        };
+        assert_eq!(Action::Trans.code(), 0xffff);
+        assert_eq!(map.lookup_with(0, factory), Action::Key(Key::B).code());
+        assert_eq!(map.lookup_with(1, factory), 0);
+        map.move_to(1, &mut |_| {});
+        assert_eq!(map.lookup_with(0, factory), Action::Key(Key::A).code());
+        assert_eq!(map.lookup_with(0, |_| Action::Trans.code()), 0xffff);
     }
 
     #[test]

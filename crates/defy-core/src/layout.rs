@@ -11,13 +11,14 @@ pub enum Layer {
 pub enum Action {
     #[default]
     None,
+    Trans,
     Key(KeyCode),
     Consumer(ConsumerKey),
     NextEffect,
     Qwerty,
 }
 
-use Action::{Consumer, Key, NextEffect, None as No, Qwerty};
+use Action::{Consumer, Key, NextEffect, None as No, Qwerty, Trans};
 
 const VOL_UP: Action = Consumer(ConsumerKey::VolumeUp);
 const VOL_DOWN: Action = Consumer(ConsumerKey::VolumeDown);
@@ -61,12 +62,19 @@ pub fn default_code(index: usize) -> u16 {
         80..160 => Layer::Numpad,
         _ => return 0,
     };
-    match layer.action(index % 80 / 16, index % 16) {
-        No => 0,
-        Key(key) => key as u16,
-        Consumer(usage) => 0x4800 | usage as u16,
-        NextEffect => 0x4300,
-        Qwerty => 0x4454,
+    layer.action(index % 80 / 16, index % 16).code()
+}
+
+impl Action {
+    pub const fn code(self) -> u16 {
+        match self {
+            No => 0,
+            Trans => 0xffff,
+            Key(key) => key as u16,
+            Consumer(usage) => 0x4800 | usage as u16,
+            NextEffect => 0x4300,
+            Qwerty => 0x4454,
+        }
     }
 }
 

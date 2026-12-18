@@ -71,3 +71,15 @@ The following are Rust recovery choices.
 * Balance Superkey taps and release macro holds on end or cancellation. Repeated macro presses of the same held Lens code coalesce. These policies need physical comparison.
 
 The [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs) check exact 64 byte packets, strict timing, blocked writes, resume, half timeout and synthetic edges. The [socket tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check both wiring orders alongside lighting. Run `direnv exec . cargo test --locked -p neuron-wireless --test usb` and `direnv exec . cargo test --locked -p defy-core lens`. No live Lens session was opened. [Bazecor version gating](lighting-bazecor.md#layer-lens-over-raw-hid) still applies. Bluetooth delivery remains open.
+
+## Bursts during colour transfers
+
+The [staggered socket tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) at `6e89c99` interleave four key slots per hand with each of 84 CDC upload chunks and 84 readback packets. The delayed hand alternates. Momentary layer 1, simple hold and simple tap generate eight notifications per chunk. The tests compare every delivered 64 byte report including padding and the complete `colormap.map` reply.
+
+| HID host behaviour | Reports per drain | Reports received | Intermediate events lost |
+| --- | ---: | ---: | ---: |
+| Ready each burst | 8 | 1,344 | 0 |
+| Block for two bursts | 16 | 1,344 | 0 |
+| Block for three bursts | 10 | 560 | 784 |
+
+In the last case, the host accepts the pending write followed by three latest events at compaction and six later edges. The release events and return to the base layer survive each drain. The [paired ARM replay](focus-timing.md#layer-lens-bursts) uses only two event types, so the same 24 event total yields nine reports there. These are deliberate overload cases. No USB polling rate or Bazecor rendering delay was measured.

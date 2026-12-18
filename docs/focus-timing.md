@@ -1,6 +1,6 @@
 # SPI rearming during Focus table transfers
 
-[Polling during housekeeping scans](#arrivals-during-housekeeping-scans) reduced the maximum observed socket two wait from 5,942 to 1,664 guest instructions for paired arrivals inside a scan. The [Superkey and combo replay](#active-superkeys-and-combos) adds 40 cases with timed holds and overlapping combos, bringing the total to 130. The [paired lighting replay](#paired-lighting-reads) adds 16 cases and isolates a Focus parser regression.
+[Polling during housekeeping scans](#arrivals-during-housekeeping-scans) reduced the maximum observed socket two wait from 5,942 to 1,664 guest instructions for paired arrivals inside a scan. The [Superkey and combo replay](#active-superkeys-and-combos) adds 40 cases with timed holds and overlapping combos, bringing the total to 130. The [paired lighting replay](#paired-lighting-reads) adds 16 cases and isolates a Focus parser regression. The [Lens replay](#layer-lens-bursts) adds another 32 cases for 178 total.
 
 On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../firmware/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
 
@@ -218,3 +218,32 @@ The first [effect selection](lighting-stock.md#effect-selection) build at `44591
 | 141 and 145 macro upload with lighting reads | 8,785 | 9,307 | 8,714 |
 
 Both builds matched their respective repeats across 146 cases and 12,283 paired completions. Poll counts, first IN turns and packet counts matched the previous build. Some reads still cost more, with the largest increase of 147 instructions in case 16. The revised standalone bridge matched twice across 93 cases and peaked at 5,521 for staggered arrivals. These runs exercise existing table traffic. Host USB tests cover the new effect arguments separately. Hardware timing remains unknown.
+
+## Layer Lens bursts
+
+The [ARM workload](../firmware/neuron-wireless/examples/focus-replay/lens.rs) at `c4d32ba` runs the same four requests for each condition. Cases 147 to 162 poll both sockets before USB. Cases 163 to 178 poll USB first to model completions just after the last socket poll. Each group uploads then reads 1,780 colour indices and repeats with 2,048 macro bytes. The CDC endpoint stays ready. Each measured turn completes a pair of SPI grants or a pair of key frames. The grant and data phases continue across request boundaries.
+
+Each hand alternates six presses and releases over the first twelve data pairs of every request. The control maps both positions to zero. The other cases use simple hold on the left and a momentary layer on the right. The replay checks the initial layer separately, then checks every report including padding. The expected sequence is hold, layer 1, release, layer 0. The USB writer yields after each report.
+
+* Ready HID delivers 24 reports in consecutive turns, starting on the first data turn when sockets run first or one turn later when USB runs first.
+* Blocking HID for the first 12 turns delivers all 24 in turns 13 to 36.
+* Blocking HID for 36 turns delivers nine in turns 37 to 45. The outstanding write survives. The next 17 events exceed the 16 slot queue and collapse into the last two events by type. Six later events follow. Both final releases survive. The [staggered host tests](lighting-hid.md#bursts-during-colour-transfers) cover a third type.
+
+Use the [offline commands](#reproduce-offline). On stderr, `sent` counts turns accepting a Lens report and `other` covers the rest, including blocked writes. `first`, `last` and `peak_poll` count from one within each request. `through_turn` measures injection to the completion of both socket and USB polls. This includes key dispatch after rearming, queue compaction and mock endpoint work. The marker precedes report verification. A long turn can delay a subsequent arrival even if both current transfers have already rearmed.
+
+| Poll order | HID | Socket 1 max | Socket 2 max | Full turn max |
+| --- | --- | ---: | ---: | ---: |
+| Sockets first | Control | 773 | 1,513 | 11,098 |
+| Sockets first | Ready | 773 | 1,513 | 11,994 |
+| Sockets first | Block 12 turns | 773 | 1,513 | 11,985 |
+| Sockets first | Block 36 turns | 773 | 1,513 | 14,357 |
+| USB first | Control | 5,894 | 6,347 | 11,098 |
+| USB first | Ready | 6,414 | 7,154 | 11,985 |
+| USB first | Block 12 turns | 6,414 | 7,154 | 11,985 |
+| USB first | Block 36 turns | 6,343 | 7,003 | 14,357 |
+
+Each column gives an independent maximum in guest instructions over four requests. With USB first, the second socket waited up to 807 more instructions with ready HID than in the control. The maximum occurred during a colour upload. Macro uploads rose from 6,314 to 7,053 on socket two. The comparison includes the physical actions, layer handling and mock report copy. It does not isolate the USB writer. With sockets first, both waits stayed constant. The longest full turns occurred on poll 18 of cases 159 and 175, when the queue compacted during a colour upload. Both sockets had already rearmed. A staggered arrival during that work remains unmeasured.
+
+Both runs matched across 178 cases and 15,723 paired completions. The 32 new cases contributed 3,440 pairs and 456 accepted Lens reports excluding initial state. All eight groups took 86, 84, 131 and 129 turns respectively. The earlier 146 cases retained their poll counts, first IN turns and packet counts. Case 125 reached 6,988 and the overall socket two peak stayed at 8,714 in cases 141 and 145. The 93 standalone cases also matched twice. The largest staggered wait remained 5,521. The device image hash matched `7ff05d5`.
+
+The Lens replay uses a fixed clock, paired incoming keys and no other HID traffic after setup. It does not drain outgoing lighting packets, model real DMA or measure elapsed time. Profile arrivals during compaction and mixed key and lighting traffic before drawing conclusions about physical timing.

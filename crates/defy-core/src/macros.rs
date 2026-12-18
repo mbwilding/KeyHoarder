@@ -1,3 +1,6 @@
+mod keyboard;
+use keyboard::MacroKeyboard;
+
 const FIRST: u16 = 53_852;
 const COUNT: u16 = 128;
 const STORAGE: usize = 2048;
@@ -206,8 +209,7 @@ pub(crate) struct Playback {
     pub(crate) activity: bool,
     pub(crate) led_press: Option<u16>,
     release: bool,
-    pub(crate) tap_edge: Option<(u16, bool)>,
-    pub(crate) suppressed: Option<[u8; 28]>,
+    pub(crate) keyboard: MacroKeyboard,
 }
 
 impl Playback {
@@ -222,8 +224,8 @@ impl Playback {
     }
     pub fn cancel(&mut self) {
         self.player.cancel();
-        self.tap_edge = None;
-        self.release |= self.suppressed.take().is_some();
+        self.release |= self.keyboard.active();
+        self.keyboard = MacroKeyboard::default();
         self.activity = false;
         self.led_press = None;
         self.release |= self.shown != 0 || self.overlay != 0;
@@ -238,23 +240,29 @@ impl Playback {
         &self.visible[..self.shown]
     }
 
-    pub fn tick(&mut self, now: u32) -> bool {
+    pub fn tick(&mut self, now: u32, allowed: u8, physical: u8) -> bool {
         if core::mem::take(&mut self.release) {
+            self.keyboard = MacroKeyboard::default();
+            self.shown = 0;
             return true;
         }
         if !self.player.active() {
             return false;
         }
-        let releasing_tap = self.player.release.is_some();
         match self
             .player
             .poll_with_activity(&self.map.as_ref().unwrap().0, now, &mut self.activity)
         {
             None => return self.activity,
             Some(Event::End) => {
-                self.suppressed = None;
-                self.count = 0;
                 self.overlay = 0;
+                if !self.keyboard.dirty() {
+                    self.keyboard = MacroKeyboard::default();
+                    self.count = 0;
+                    self.shown = 0;
+                    return true;
+                }
+                self.release = true;
             }
             Some(Event::Key {
                 code: code @ 54112..=54114,
@@ -281,11 +289,9 @@ impl Playback {
                 report,
             }) => {
                 self.activity = true;
-                if (releasing_tap || self.player.release.is_some()) && (1..=0x1fff).contains(&code)
-                {
-                    self.tap_edge = Some((code, pressed));
-                }
-                if pressed {
+                if (1..=0x1fff).contains(&code) {
+                    self.keyboard.edge(code, pressed, allowed);
+                } else if pressed {
                     if self.count == self.keys.len() {
                         self.cancel();
                         return true;
@@ -302,8 +308,12 @@ impl Playback {
             }
             Some(Event::Report) => {}
         }
+        self.keyboard.send(allowed, physical);
         self.shown = self.count;
         self.visible[..self.count].copy_from_slice(&self.keys[..self.count]);
+        if self.release {
+            self.count = 0;
+        }
         true
     }
 }

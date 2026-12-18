@@ -231,7 +231,7 @@ impl Keymap {
     }
 }
 
-fn hid_modifiers(flags: u8) -> u8 {
+pub(crate) fn hid_modifiers(flags: u8) -> u8 {
     (flags & 1) | ((flags & 2) << 1) | ((flags & 4) << 4) | ((flags & 8) >> 2) | ((flags & 16) >> 1)
 }
 
@@ -312,7 +312,9 @@ impl Keyboard {
 
     pub fn tick(&mut self, now: u32) -> bool {
         self.now = now;
-        let mut changed = self.playback.tick(now);
+        let mut changed = self
+            .playback
+            .tick(now, self.allowed_flags, self.requested_flags);
         if self.shift.pending()
             && let Some((position, code)) = self.shift.tick(now)
         {
@@ -522,31 +524,6 @@ impl Keyboard {
         }
     }
 
-    fn apply_macro_tap(&mut self, keys: &mut [u8; 29]) {
-        if let Some((code, pressed)) = self.playback.tap_edge.take() {
-            let usage = code as u8;
-            if pressed {
-                self.allowed_flags = (code >> 8) as u8;
-                self.last_usage = usage;
-            } else {
-                self.allowed_flags &= !((code >> 8) as u8);
-                if (4..=0xdd).contains(&usage) {
-                    let byte = usize::from(usage / 8);
-                    let bit = 1 << (usage % 8);
-                    if keys[1 + byte] & bit != 0 {
-                        self.playback.suppressed.get_or_insert([0; 28])[byte] |= bit;
-                    }
-                }
-            }
-        }
-        if let Some(suppressed) = &mut self.playback.suppressed {
-            for (byte, mask) in keys[1..].iter_mut().zip(suppressed) {
-                *mask &= *byte;
-                *byte &= !*mask;
-            }
-        }
-    }
-
     fn super_tap(&mut self, code: u16, cached: u8, twice: bool, emit: &mut impl FnMut(Output)) {
         for _ in 0..=usize::from(twice) {
             if !(1..=0x1fff).contains(&code) {
@@ -737,9 +714,13 @@ impl Keyboard {
         if let Some(code) = combo {
             add_usage(code, &mut keys, &mut media);
         }
-        if self.playback.tap_edge.is_some() || self.playback.suppressed.is_some() {
-            self.apply_macro_tap(&mut keys);
-        }
+        let macro_usage = if self.playback.keyboard.active() {
+            self.playback
+                .keyboard
+                .apply(&mut keys, requested, &mut self.allowed_flags)
+        } else {
+            None
+        };
         for &key in self.playback.visible() {
             add_usage(key, &mut keys, &mut media);
         }
@@ -765,7 +746,14 @@ impl Keyboard {
 
         keys[0] |= self.injected_modifiers;
         let usage = core::mem::take(&mut self.last_usage);
-        self.send_keys(keys, usage, &mut emit);
+        if let Some(last @ 4..=0xdd) = macro_usage {
+            let mut before = keys;
+            before[1 + usize::from(last / 8)] &= !(1 << (last % 8));
+            self.send_keys(before, 0, &mut emit);
+            self.update_keys(keys, &mut emit);
+        } else {
+            self.send_keys(keys, usage, &mut emit);
+        }
         if self.consumer != consumer {
             self.consumer = consumer;
             emit(self.consumer_report());

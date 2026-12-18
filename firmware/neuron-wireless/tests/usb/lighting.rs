@@ -1,4 +1,6 @@
+mod explicit;
 mod injected;
+mod macro_keys;
 mod overlap;
 mod qukeys;
 mod remap;

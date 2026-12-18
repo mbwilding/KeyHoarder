@@ -966,3 +966,5 @@ Across 14,640 comparisons, all 7,320 present bindings matched the injected key a
 | Later | 3,422 | G | F |
 
 The release stores an offset after each end marker before testing for two consecutive ends. Its second missing ID can start inside the old program. The four byte fixture leaves a complete tap there. Later slots keep old offsets until the cache is cleared, then point to macro zero. This matches the pinned DynamicMacros source. Keep the bounded Rust behaviour. Remove absent references or supply complete programs before relying on a profile. The test never indexes outside the released cache and makes no prediction for larger IDs.
+
+Both `--replay` and `--replay-template` now warn about missing macro targets in the restored image. The warning reports aggregate counts and leaves the original data and strict readback checks intact. A complete synthetic export triggered the warning for two keymap positions and one combo. The private export passed from factory and over itself without missing targets.

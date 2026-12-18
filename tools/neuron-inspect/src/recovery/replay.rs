@@ -405,8 +405,9 @@ fn interrupted_restores(
     Ok(result)
 }
 
-fn preserve_tails(
+fn prepare_tables(
     focus: &mut Focus,
+    format: Format,
     entries: &mut [Entry<'_>],
 ) -> Result<image::template::Supplied> {
     let mut supplied = image::template::Supplied::default();
@@ -415,6 +416,9 @@ fn preserve_tails(
             "macros.map" => supplied.macro_bytes = entry.expected.len(),
             "superkeys.map" => supplied.superkey_words = entry.expected.len(),
             _ => continue,
+        }
+        if format == Format::Export {
+            continue;
         }
         let previous = decimal(command(focus, entry.name)?.trim())?;
         let count = entry.expected.len();
@@ -433,7 +437,12 @@ fn preserve_tails(
     Ok(supplied)
 }
 
-fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Result<()> {
+fn apply(
+    journal: &mut Journal,
+    data: &[u8],
+    repeat: bool,
+    format: Format,
+) -> Result<image::template::References> {
     let mut json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
     adapt_tables(&mut json)?;
     let mut entries = entries(&json, format)?;
@@ -445,9 +454,7 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Re
     }
     let initial = journal.clone();
     let mut session = Session::open(journal).map_err(|_| "cannot initialise replay")?;
-    let template = (format == Format::Template)
-        .then(|| preserve_tails(session.focus(), &mut entries))
-        .transpose()?;
+    let tables = prepare_tables(session.focus(), format, &mut entries)?;
     let supplied = entries.len();
     let mut retained = Vec::new();
     for name in image::backup_commands() {
@@ -467,8 +474,8 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Re
     let pages = journal.selected();
     let mut cold = image::restore(pages).map_err(|_| "strict cold start failed")?;
     check(&mut cold, &entries, "cold start", true)?;
-    if let Some(template) = template {
-        let refs = template.references(&cold);
+    let refs = tables.references(&cold);
+    if format == Format::Template {
         println!(
             "After cold start, {} keymap positions reach retained macro bytes, {} reach missing macros and {} reference incomplete Superkey records. Counts include nested macros and can overlap.",
             refs.retained_macros, refs.missing_macros, refs.incomplete_superkeys
@@ -476,6 +483,12 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Re
         println!(
             "Of the configured combos, {} reach retained macro bytes and {} reach missing macros.",
             refs.retained_combo_macros, refs.missing_combo_macros
+        );
+    }
+    if refs.missing_macros != 0 || refs.missing_combo_macros != 0 {
+        eprintln!(
+            "Missing macro targets affect {} keymap positions and {} configured combos. Rust skips missing calls. Stock 2.6.0 can play retained instructions or macro zero. Check these bindings before restoring.",
+            refs.missing_macros, refs.missing_combo_macros
         );
     }
     let mut first = image::boot::replay(pages).map_err(|_| "first stock startup model failed")?;
@@ -542,7 +555,7 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Re
             missing.join(", ")
         );
     }
-    Ok(())
+    Ok(refs)
 }
 
 pub(super) fn run(

@@ -26,6 +26,43 @@ fn replay(value: &Value) -> Result<()> {
 }
 
 #[test]
+fn complete_export_flags_missing_nested_and_combo_targets_without_rewriting_tables() {
+    let mut json = export();
+    replace(
+        &mut json,
+        "keymap.custom",
+        &format!("53852 53853 {}", "0 ".repeat(798)),
+    );
+    replace(
+        &mut json,
+        "macros.map",
+        &format!("5 210 93 0 {}", "0 ".repeat(2044)),
+    );
+    let mut combos = vec![
+        "1", "0", "15", "255", "255", "255", "255", "0", "1", "53854",
+    ];
+    for _ in 1..32 {
+        combos.extend(["255", "255", "255", "255", "255", "255", "0", "0", "0"]);
+    }
+    replace(&mut json, "combos.map", &combos.join(" "));
+    let refs = apply(
+        &mut Journal::factory(),
+        &serde_json::to_vec(&json).unwrap(),
+        false,
+        Format::Export,
+    )
+    .unwrap();
+    assert_eq!(
+        refs,
+        image::template::References {
+            missing_macros: 2,
+            missing_combo_macros: 1,
+            ..Default::default()
+        }
+    );
+}
+
+#[test]
 fn complete_and_partial_exports() {
     let mut json = export();
     assert_eq!(entries(&json, Format::Export).unwrap().len(), 43);
@@ -396,7 +433,7 @@ fn template_replays_only_the_supplied_prefixes_and_retains_nonzero_tails() {
     command(&mut focus, "superkeys.map 7 224 1 1 1 1 0 8 224 1 1 1 1").unwrap();
     image::save(&mut focus, &mut previous).unwrap();
     let mut prefix = entries(&json, Format::Template).unwrap();
-    let supplied = preserve_tails(&mut focus, &mut prefix).unwrap();
+    let supplied = prepare_tables(&mut focus, Format::Template, &mut prefix).unwrap();
     assert_eq!((supplied.macro_bytes, supplied.superkey_words), (4, 7));
     let mut journal = Journal::new(previous).unwrap();
     apply(

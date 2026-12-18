@@ -13,7 +13,13 @@ const UP: Snapshot = {
 
 const FRESH_REPORTS: usize = 4;
 
+struct Progress {
+    pending: u16,
+    allowance: u16,
+}
+
 struct Fresh {
+    progress: Option<Progress>,
     epoch: u32,
     cutoff: usize,
     initial: Snapshot,
@@ -27,6 +33,7 @@ impl Drop for Capture<'_> {
     fn drop(&mut self) {
         let mut tracker = self.0.tracked.borrow_mut();
         tracker.fresh = None;
+        self.0.resume_hid.signal(());
         tracker.epoch = tracker.epoch.wrapping_add(1);
     }
 }
@@ -105,6 +112,7 @@ impl Tracker {
     }
 
     fn accepted(&mut self, bytes: &[u8]) -> Option<Snapshot> {
+        let prior = self.epoch;
         self.epoch = self.epoch.wrapping_add(1);
         if bytes.len() == KEYBOARD_REPORT_BYTES && bytes[0] == KEYBOARD_REPORT_ID {
             self.accepted.copy_from_slice(bytes);
@@ -112,12 +120,25 @@ impl Tracker {
             if self.incomplete == Some(self.sent) {
                 self.incomplete = None;
             }
+            let before = self.releases.len();
             while self
                 .releases
                 .front()
                 .is_some_and(|&(seq, _)| seq == self.sent)
             {
                 self.releases.pop_front();
+            }
+            if let Some(fresh) = &mut self.fresh
+                && fresh.epoch == prior
+                && let Some(progress) = &mut fresh.progress
+                && progress.allowance != 0
+                && progress.pending != 0
+            {
+                // Only reports queued before capture can advance the old release boundary.
+                progress.pending -= 1;
+                progress.allowance -= 1;
+                fresh.cutoff -= before - self.releases.len();
+                fresh.epoch = self.epoch;
             }
         }
         self.deferred.take().filter(|latest| *latest != self.tail)
@@ -170,11 +191,34 @@ impl Events {
         (tracker.releases.len(), tracker.incomplete.is_some())
     }
 
+    pub(super) async fn wait_for_recovery(&self) {
+        while self.recovery_paused() {
+            self.resume_hid.wait().await;
+        }
+    }
+
+    fn recovery_paused(&self) -> bool {
+        let tracker = self.tracked.borrow();
+        tracker.fresh.as_ref().is_some_and(|fresh| {
+            fresh.epoch == tracker.epoch
+                && fresh.progress.as_ref().is_some_and(|p| p.allowance == 0)
+        })
+    }
+
     pub fn capture_recovery_input(&self) -> impl Drop + '_ {
+        self.capture_with_progress(0)
+    }
+
+    pub fn capture_with_progress(&self, writes: u16) -> impl Drop + '_ {
         let mut tracker = self.tracked.borrow_mut();
         assert!(tracker.fresh.is_none());
         tracker.epoch = tracker.epoch.wrapping_add(1);
+        let pending = tracker.queued.wrapping_sub(tracker.sent);
         tracker.fresh = Some(Fresh {
+            progress: (writes > 0 && pending > 0).then_some(Progress {
+                pending,
+                allowance: writes.min(pending),
+            }),
             epoch: tracker.epoch,
             cutoff: tracker.releases.len(),
             initial: tracker.tail,
@@ -548,6 +592,158 @@ mod tests {
             }
         }
         panic!("recovery did not terminate")
+    }
+
+    #[test]
+    fn accepted_releases_advance_the_boundary_across_sequence_wrap() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+        for allowance in [1, 2, 3] {
+            let events = staged_events();
+            let capture = events.capture_with_progress(allowance);
+            let tap = chord(0, 0, 32);
+            events.output(Output::Keyboard(tap));
+            events.output(Output::Keyboard(UP));
+            let mut original = pin!(events.replay_batched_expiry(171, true, 8));
+            assert!(poll_once(original.as_mut()).is_pending());
+            for (i, report) in [tap, UP].into_iter().take(allowance.into()).enumerate() {
+                assert!(!events.recovery_paused());
+                assert_eq!(next_keyboard(&events), report);
+                events.accepted(&report);
+                assert_eq!(events.release_log(), (2 - i, false));
+            }
+            assert_eq!(poll_once(original), Poll::Ready(false));
+            let mut wait = pin!(events.wait_for_recovery());
+            assert!(poll_once(wait.as_mut()).is_pending());
+            assert!(recover_fresh(&events));
+            assert!(poll_once(wait).is_ready());
+            drop(capture);
+            if allowance == 1 {
+                assert_eq!(next_keyboard(&events), UP);
+                events.accepted(&UP);
+            }
+            for report in [tap, UP] {
+                assert_eq!(next_keyboard(&events), report);
+                events.accepted(&report);
+            }
+            assert_eq!(events.release_log(), (0, false));
+        }
+    }
+
+    #[test]
+    fn restarting_after_a_press_keeps_the_accepted_modifier_continuous() {
+        let events = staged_events();
+        let held = chord(1, 0, 0);
+        let press = chord(1, 16, 0);
+        events.reports.clear();
+        {
+            let mut tracker = events.tracked.borrow_mut();
+            tracker.reset();
+            tracker.observe(held);
+            tracker.accepted(&held);
+        }
+        events.output(Output::Keyboard(press));
+        events.output(Output::Keyboard(held));
+        let _capture = events.capture_with_progress(1);
+        assert_eq!(next_keyboard(&events), press);
+        events.accepted(&press);
+        let overlap = chord(1, 0, 32);
+        for keys in [overlap, held, UP] {
+            events.output(Output::Keyboard(keys));
+        }
+        assert!(recover_fresh(&events));
+        for keys in [held, overlap, held, UP] {
+            assert_eq!(next_keyboard(&events), keys);
+            events.accepted(&keys);
+        }
+        assert_eq!(events.release_log(), (0, false));
+    }
+
+    #[test]
+    fn two_accepted_presses_keep_both_release_groups_and_a_fresh_repress() {
+        let events = Events::new();
+        events.set_configured(true);
+        events.invalidate_hid.reset();
+        events.reports.clear();
+        let a = chord(0, 16, 0);
+        let b = chord(0, 0, 32);
+        let both = chord(0, 16, 32);
+        for keys in [a, both, b, UP, a, UP] {
+            events.output(Output::Keyboard(keys));
+        }
+        let _capture = events.capture_with_progress(2);
+        events.output(Output::Keyboard(b));
+        events.output(Output::Keyboard(UP));
+        for keys in [a, both] {
+            assert_eq!(next_keyboard(&events), keys);
+            events.accepted(&keys);
+        }
+        assert!(events.recovery_paused());
+        assert!(recover_fresh(&events));
+        for keys in [b, UP, b, UP] {
+            assert_eq!(next_keyboard(&events), keys);
+            events.accepted(&keys);
+        }
+        assert_eq!(events.release_log(), (0, false));
+        while let core::task::Poll::Ready(report) =
+            embassy_futures::poll_once(events.reports.receive())
+        {
+            assert_ne!(report.bytes()[0], KEYBOARD_REPORT_ID);
+        }
+    }
+
+    #[test]
+    fn paused_transport_resumes_on_reset_cancellation_or_saturation() {
+        use core::pin::pin;
+        use embassy_futures::poll_once;
+        enum Change {
+            Reset,
+            Cancel,
+            Saturate,
+        }
+        for change in [Change::Reset, Change::Cancel, Change::Saturate] {
+            let events = staged_events();
+            let capture = events.capture_with_progress(1);
+            events.accepted(&next_keyboard(&events));
+            let mut wait = pin!(events.wait_for_recovery());
+            assert!(poll_once(wait.as_mut()).is_pending());
+            match change {
+                Change::Reset => {
+                    events.set_configured(false);
+                    assert!(poll_once(wait).is_ready());
+                    events.set_configured(true);
+                    events.invalidate_hid.reset();
+                    assert!(!recover_fresh(&events));
+                    assert_eq!(events.release_log(), (0, false));
+                }
+                Change::Cancel => {
+                    let mut recovery = pin!(events.replay_batched_expiry(171, true, 8));
+                    assert!(poll_once(recovery.as_mut()).is_pending());
+                    drop(capture);
+                    let _replacement = events.capture_with_progress(1);
+                    assert!(poll_once(wait).is_ready());
+                    assert_eq!(poll_once(recovery), core::task::Poll::Ready(false));
+                    assert_eq!(next_keyboard(&events), UP);
+                }
+                Change::Saturate => {
+                    let mut full = [u8::MAX; KEYBOARD_REPORT_BYTES];
+                    full[0] = KEYBOARD_REPORT_ID;
+                    for _ in 0..3 {
+                        events.output(Output::Keyboard(full));
+                        events.output(Output::Keyboard(UP));
+                    }
+                    assert_eq!(events.release_log(), (512, true));
+                    assert!(!recover_fresh(&events));
+                    drop(capture);
+                    assert!(poll_once(wait).is_ready());
+                    for report in [UP, full, UP, full, UP, full, UP] {
+                        assert_eq!(next_keyboard(&events), report);
+                        events.accepted(&report);
+                    }
+                    assert_eq!(events.release_log(), (0, false));
+                }
+            }
+        }
     }
 
     #[test]

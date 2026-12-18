@@ -58,6 +58,8 @@ pub struct Events {
     reports: Reports,
     #[cfg(feature = "hid-tracking")]
     tracked: RefCell<tracked::Tracker>,
+    #[cfg(feature = "hid-tracking")]
+    resume_hid: Signal<NoopRawMutex, ()>,
     leds: Cell<u8>,
     raw: Cell<Option<[u8; 63]>>,
 }
@@ -82,6 +84,8 @@ impl Default for Events {
             reports: Reports::new(),
             #[cfg(feature = "hid-tracking")]
             tracked: RefCell::default(),
+            #[cfg(feature = "hid-tracking")]
+            resume_hid: Signal::new(),
             leds: Cell::new(0),
             raw: Cell::new(None),
         }
@@ -159,6 +163,8 @@ impl Events {
 
     fn cancel_hid(&self) {
         self.invalidate_hid.signal(());
+        #[cfg(feature = "hid-tracking")]
+        self.resume_hid.signal(());
         self.rescan.set(true);
         self.reports.clear();
     }
@@ -292,6 +298,8 @@ impl Events {
         wired::invalidate_polls();
         #[cfg(feature = "hid-tracking")]
         self.tracked.borrow_mut().reset();
+        #[cfg(feature = "hid-tracking")]
+        self.resume_hid.signal(());
         if self.online() {
             self.release();
         } else {
@@ -469,6 +477,8 @@ impl<'a> Usb<'a> {
                 events.changed.reset();
                 let send = async {
                     loop {
+                        #[cfg(feature = "hid-tracking")]
+                        events.wait_for_recovery().await;
                         let report = if let Some(event) = events.lens.interleave(&events.reports) {
                             Report::lens(raw_report(&event).unwrap())
                         } else {

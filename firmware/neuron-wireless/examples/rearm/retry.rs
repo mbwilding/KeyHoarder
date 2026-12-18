@@ -37,7 +37,13 @@ pub(super) fn measure(
 ) {
     use Scenario::*;
     let preserve = case >= 30;
-    let (budget, scenario) = if preserve {
+    let writes = if case >= 42 { 1 + (case - 42) % 2 } else { 0 };
+    let (budget, scenario) = if writes > 0 {
+        (
+            [256, 171][(case - 42) / 6],
+            [Progress, Overlap, Repeat][(case - 42) % 6 / 2],
+        )
+    } else if preserve {
         (
             [256, 171][(case - 30) / 6],
             [Retry, Hold, Progress, Overlap, Saturated, Repeat][case % 6],
@@ -49,7 +55,7 @@ pub(super) fn measure(
         )
     };
     let retry = matches!(scenario, Retry | Progress | Overlap | Repeat);
-    let capture = preserve.then(|| events.capture_recovery_input());
+    let capture = preserve.then(|| events.capture_with_progress(writes as u16));
     let scans = 511usize.div_ceil(budget);
     let baseline = traffic.keyboard_reports.get();
     let mut turns = 0;
@@ -57,9 +63,9 @@ pub(super) fn measure(
     let mut resume = None;
     let committed = 'attempt: loop {
         attempts += 1;
-        assert!(attempts <= 2);
+        assert!(attempts <= 3);
         let mut recovery = pin!(events.replay_batched_expiry(budget, true, 8));
-        for step in 0..=scans + 5 {
+        for step in 0..=scans + 6 {
             time(1010 + turns);
             service();
             if attempts == 1 && step == scans + 1 && !matches!(scenario, Quiet | Deadline) {
@@ -80,7 +86,7 @@ pub(super) fn measure(
                     assert_eq!(events.release_log(), (512, scenario == Saturated));
                 }
             }
-            if (scenario == Progress && attempts == 2 && step == 0)
+            if ((scenario == Progress || writes > 0) && attempts == 2 && step == 0)
                 || (scenario == Deadline && turns == 7)
             {
                 resume = Some(turns);
@@ -100,14 +106,32 @@ pub(super) fn measure(
             }
             assert_eq!(traffic.output_len.get(), bytes + 64);
             turns += 1;
-            if let Some(start) = resume.filter(|_| result != Poll::Ready(true)) {
+            if writes > 0
+                && let Some(start) = resume
+            {
+                let accepted = (turns - start).min(writes);
+                if result == Poll::Ready(true) {
+                    assert_eq!(traffic.keyboard_reports.get(), baseline + writes + 1);
+                    assert_eq!(
+                        traffic.keyboard.get(),
+                        if writes == 1 {
+                            stale(1)
+                        } else {
+                            chord::report(expected[0], true)
+                        }
+                    );
+                } else {
+                    assert_eq!(traffic.keyboard_reports.get(), baseline + accepted);
+                    assert_eq!(traffic.keyboard.get(), stale(accepted - 1));
+                }
+            } else if let Some(start) = resume.filter(|_| result != Poll::Ready(true)) {
                 assert_eq!(traffic.keyboard_reports.get() - baseline, turns - start);
                 assert_eq!(traffic.keyboard.get(), stale(turns - start - 1));
             } else {
                 assert_eq!(traffic.keyboard_reports.get(), baseline);
             }
             if let Poll::Ready(ok) = result {
-                if !ok && attempts == 1 && retry {
+                if !ok && ((attempts == 1 && retry) || (attempts == 2 && writes > 0)) {
                     continue 'attempt;
                 }
                 break 'attempt ok;
@@ -118,13 +142,20 @@ pub(super) fn measure(
     drop(capture);
     assert_eq!(
         committed,
-        matches!(scenario, Quiet | Hold | Retry | Overlap | Repeat)
+        writes > 0
+            || matches!(scenario, Quiet | Hold | Retry | Overlap | Repeat)
             || (scenario == Deadline && scans <= 3)
     );
-    assert_eq!(attempts, 1 + usize::from(retry));
+    assert_eq!(attempts, 1 + usize::from(retry) + usize::from(writes > 0));
     let resume = resume.unwrap_or(turns);
     traffic.blocked.set(false);
-    let stale_count = if committed { 0 } else { 160 };
+    let stale_count = if !committed {
+        160
+    } else if writes > 0 {
+        2
+    } else {
+        0
+    };
     let fresh: &[[u8; 2]] = match scenario {
         Hold | Progress | Retain => &[[0, 2], [0, 0]],
         Retry if preserve => &[[0, 2], [0, 0]],
@@ -134,7 +165,7 @@ pub(super) fn measure(
         _ => &[],
     };
     let reports = stale_count + expected.len() + fresh.len();
-    let mut first = None;
+    let mut first = (writes == 2).then_some(turns - 1);
     let mut tables = 0;
     for ms in turns..turns + 270 {
         time(1010 + ms);
@@ -178,9 +209,16 @@ pub(super) fn measure(
     assert_eq!(traffic.replies.get(), TABLE.div_ceil(64));
     assert!(traffic.input.get().is_empty());
     let first = first.unwrap();
-    assert_eq!(first, turns.max(resume + stale_count));
+    assert_eq!(
+        first,
+        if writes > 0 {
+            turns - usize::from(writes == 2)
+        } else {
+            turns.max(resume + stale_count)
+        }
+    );
     print(format_args!(
-        "retry {scenario:?} budget={budget} preserve={preserve} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
+        "retry {scenario:?} budget={budget} preserve={preserve} writes={writes} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
         first - resume,
         tables + 1
     ));

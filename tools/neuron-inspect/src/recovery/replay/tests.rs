@@ -377,12 +377,16 @@ fn interrupted_cross_table_restore_identifies_mixed_macro_bindings_in_either_ord
     }
     let stops = |initial: &Journal, entries: &[Entry<'_>]| {
         let result = interrupted_restores(initial.clone(), entries, expected.selected()).unwrap();
-        (result.mixed_positions, result.mixed_combos)
+        (
+            result.mixed_positions,
+            result.mixed_combos,
+            result.mixed_resumes,
+        )
     };
-    assert_eq!(stops(&original, &edits), (2, 1));
-    assert_eq!(stops(&expected, &edits), (0, 0));
+    assert_eq!(stops(&original, &edits), (2, 1, 2));
+    assert_eq!(stops(&expected, &edits), (0, 0, 0));
     edits.reverse();
-    assert_eq!(stops(&original, &edits), (0, 0));
+    assert_eq!(stops(&original, &edits), (0, 0, 2));
 }
 
 #[test]

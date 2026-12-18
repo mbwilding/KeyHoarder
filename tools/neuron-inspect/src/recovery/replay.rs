@@ -347,6 +347,7 @@ struct Restarts {
     lost_partial: usize,
     mixed_positions: usize,
     mixed_combos: usize,
+    mixed_resumes: usize,
     partial: usize,
     volatile: usize,
 }
@@ -358,6 +359,18 @@ fn interrupted_restores(
 ) -> Result<Restarts> {
     let before = image::restore(initial.selected()).map_err(|_| "cannot open original bindings")?;
     let after = image::restore(expected).map_err(|_| "cannot open final bindings")?;
+    let bindings = |journal: &Journal| -> Result<image::template::Mixed> {
+        let saved = journal.selected();
+        if saved == initial.selected() || saved == expected {
+            return Ok(Default::default());
+        }
+        let current = image::restore(saved).map_err(|_| "cannot reopen intermediate bindings")?;
+        Ok(image::template::mixed_bindings(&before, &current, &after))
+    };
+    let mixed_resume = |journal: &Journal| -> Result<usize> {
+        let mixed = bindings(journal)?;
+        Ok(usize::from(mixed.positions + mixed.combos > 0))
+    };
     let mut saved = initial.clone();
     let mut session = Session::open(&mut saved).map_err(|_| "cannot start interrupted restore")?;
     let mut result = Restarts::default();
@@ -385,20 +398,16 @@ fn interrupted_restores(
             }
             published = true;
         }
-        let saved = session.journal().selected();
-        if saved != initial.selected() && saved != expected {
-            let current =
-                image::restore(saved).map_err(|_| "cannot reopen intermediate bindings")?;
-            let mixed = image::template::mixed_bindings(&before, &current, &after);
-            result.mixed_positions += usize::from(mixed.positions > 0);
-            result.mixed_combos += usize::from(mixed.combos > 0);
-        }
+        let mixed = bindings(session.journal())?;
+        result.mixed_positions += usize::from(mixed.positions > 0);
+        result.mixed_combos += usize::from(mixed.combos > 0);
         let remaining = &entries[index + 1..];
-        if restart(&initial, remaining, Replay::Remaining)?.selected() != expected {
-            result.lost_before += 1;
-        }
+        let resumed = restart(&initial, remaining, Replay::Remaining)?;
+        result.lost_before += usize::from(resumed.selected() != expected);
+        result.mixed_resumes += mixed_resume(&resumed)?;
         for skipped in 0..=remaining.len() {
             let resumed = restart(session.journal(), &remaining[skipped..], Replay::Remaining)?;
+            result.mixed_resumes += mixed_resume(&resumed)?;
             let differs = usize::from(resumed.selected() != expected);
             if skipped == 0 {
                 result.lost_after += differs;
@@ -558,6 +567,13 @@ fn apply(
         println!(
             "With some earlier commands saved, {} of {} resumes produced a different image.",
             restarts.lost_partial, restarts.partial
+        );
+    }
+    if restarts.mixed_resumes > 0 {
+        eprintln!(
+            "After resuming from the last acknowledgement, {} of {} completed restores left mixed macro bindings. Replay the entire profile before using the keyboard.",
+            restarts.mixed_resumes,
+            2 * supplied + restarts.partial
         );
     }
     if restarts.volatile != 0 {

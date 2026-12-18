@@ -227,28 +227,7 @@ fn bundled_wireless_template_after_each_acknowledgement() {
     let previous = replay(&prior, u32::MAX - 20, 1001);
     let mut factory = *Journal::factory().selected();
     factory[0] = 128;
-    let seeded = replay(&["macros.map 8 23 0 0\n".into()], 0, 1001);
-    for (initial, prior_key) in [
-        (factory, None),
-        (*seeded.selected(), Some(defy_core::hid::Key::T)),
-    ] {
-        let before = image::restore(&initial).unwrap();
-        let end = replay_over(initial, &lines, 0, 1001);
-        let after = image::restore(end.selected()).unwrap();
-        for stop in 1..=30 {
-            let partial = replay_over(initial, &lines[..stop], 0, 1001);
-            let focus = image::restore(partial.selected()).unwrap();
-            let mixed = image::template::mixed_bindings(&before, &focus, &after);
-            let exposed = (2..20).contains(&stop);
-            assert_eq!(mixed.positions, usize::from(exposed), "stop {stop}");
-            if exposed {
-                super::super::lighting_wired::template::partial_thumb(
-                    partial.selected(),
-                    prior_key,
-                );
-            }
-        }
-    }
+    check_thumb_resumes(factory, &lines);
     for initial in [factory, *previous.selected()] {
         let expected = replay_over(initial, &lines, 0, 1001);
         super::super::lighting_wired::template::check(expected.selected(), &text);
@@ -262,5 +241,77 @@ fn bundled_wireless_template_after_each_acknowledgement() {
                 );
             }
         }
+    }
+}
+
+fn binding_readback(journal: &mut Journal) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let mut values = Default::default();
+    live(journal, |io, _, turn| {
+        let mut read = |line| request(io, &mut || settle(turn), line);
+        values = (
+            read("settings.crc\n"),
+            read("keymap.custom\n"),
+            read("macros.map\n"),
+        );
+    });
+    values
+}
+
+fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
+    let seeded = replay(&["macros.map 8 23 0 0\n".into()], 0, 1001);
+    for (initial, prior_key) in [
+        (factory, None),
+        (*seeded.selected(), Some(defy_core::hid::Key::T)),
+    ] {
+        let before = image::restore(&initial).unwrap();
+        let end = replay_over(initial, lines, 0, 1001);
+        let after = image::restore(end.selected()).unwrap();
+        let mut complete = end.clone();
+        let (crc, keys, macros) = binding_readback(&mut complete);
+        let mut hazards = 0;
+        for stop in 0..=30 {
+            let partial = if stop == 0 {
+                Journal::new(initial).unwrap()
+            } else {
+                replay_over(initial, &lines[..stop], 0, 1001)
+            };
+            let focus = image::restore(partial.selected()).unwrap();
+            let mixed = image::template::mixed_bindings(&before, &focus, &after);
+            let exposed = (2..20).contains(&stop);
+            assert_eq!(mixed.positions, usize::from(exposed), "stop {stop}");
+            if exposed {
+                super::super::lighting_wired::template::partial_thumb(
+                    partial.selected(),
+                    prior_key,
+                );
+            }
+            for ack in stop.max(1)..=30 {
+                let (mut resumed, _) = continue_restore(partial.clone(), &lines[ack..]);
+                let cold = image::restore(resumed.selected()).unwrap();
+                let stale = exposed && ack >= 20;
+                assert_eq!(
+                    image::template::mixed_bindings(&before, &cold, &after).positions,
+                    usize::from(stale),
+                    "saved {stop}, acknowledged {ack}"
+                );
+                if stale {
+                    hazards += 1;
+                    let (layout, binding, programs) = binding_readback(&mut resumed);
+                    assert_eq!(layout, crc);
+                    assert!(binding == keys);
+                    assert!(programs != macros);
+                    super::super::lighting_wired::template::partial_thumb(
+                        resumed.selected(),
+                        prior_key,
+                    );
+                    let (fixed, _) = continue_restore(resumed, lines);
+                    assert!(
+                        fixed.selected() == end.selected(),
+                        "saved {stop}, acknowledged {ack}"
+                    );
+                }
+            }
+        }
+        assert_eq!(hazards, 198);
     }
 }

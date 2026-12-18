@@ -1020,3 +1020,11 @@ In the Embassy simulation the starting profile bound left position 0 to P throug
 Saving the keymap first produced P on the right. Saving the macro first produced Q on the left. Repair preserved the selected image. Acknowledgement of the second edit did not update the frozen first save. The quiet timer can group edits but provides no transaction guarantee.
 
 The bundled public wireless template assigns position 79 at command 2 and writes macro 0 at command 20. All 18 saved prefixes from 2 through 19 exposed the new binding with the previous program. The right thumb sent no keyboard report from factory settings and tapped T with a seeded T program. These 36 simulated presses used the public template in its original order. Avoid typing during restoration and replay the complete validated profile after interruption. The model uses disposable RAM only.
+
+### Completed suffix retries
+
+For a 30 command restore, every acknowledgement from 1 through 30 can coincide with any saved prefix up to that point, including none. This gives 495 schedules per starting profile. With the public template, saving through command 2 to 19 and acknowledging through command 20 to 30 leaves 198 schedules where sending only the remaining commands skips the new macro. These counts describe coverage, not failure probabilities.
+
+The [Embassy replay](../firmware/neuron-wireless/tests/usb/sockets/journal/profile.rs) checked all 990 schedules from factory and seeded settings. All 396 mixed results reproduced the earlier right thumb behaviour. Each returned the expected `settings.crc` and `keymap.custom` after cold start. Only `macros.map` among those three queries detected the mismatch. The CRC checks the layout. Compare all restored tables after cold start. Replaying the full profile restored every byte in each of the 396 cases.
+
+The offline checker now counts completed suffix retries with unexpected macro bindings separately from stops during an upload. Neither the private export from factory nor the public template over that export triggered a mixed macro warning. Other settings still differed after skipped writes.

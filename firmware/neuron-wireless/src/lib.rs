@@ -9,6 +9,7 @@ pub mod connection;
 mod ep0;
 mod lens;
 mod reports;
+pub mod rf_resources;
 #[cfg(feature = "hid-tracking")]
 mod tracked;
 #[cfg(feature = "hid-tracking")]

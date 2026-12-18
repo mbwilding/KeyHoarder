@@ -1,4 +1,11 @@
 use super::*;
+use neuron_wireless::HidResume;
+
+const RESUME_CASES: usize = 208 - 154;
+
+pub(super) fn consecutive(case: usize) -> bool {
+    case >= RESUME_CASES && (case - RESUME_CASES) % 6 >= 3
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Scenario {
@@ -13,9 +20,13 @@ enum Scenario {
     Repeat,
 }
 
-fn stale(index: usize) -> [u8; 30] {
+fn stale(index: usize, consecutive: bool) -> [u8; 30] {
     let mut keys = chord::report([16, 16], true);
-    if index.is_multiple_of(2) {
+    if consecutive && index < 4 {
+        let extra = packet([[126, 0], [126, 126], [0, 126], [0, 0]][index]);
+        keys[2] |= extra[2];
+        keys[3] |= extra[3];
+    } else if index.is_multiple_of(2) {
         let group = index / 2;
         let mut taps = [0; 2];
         taps[group % 2] = if group == 79 { 62 } else { 126 };
@@ -37,8 +48,28 @@ pub(super) fn measure(
 ) {
     use Scenario::*;
     let preserve = case >= 30;
-    let writes = if case >= 42 { 1 + (case - 42) % 2 } else { 0 };
-    let (budget, scenario) = if writes > 0 {
+    let variant = case.checked_sub(RESUME_CASES);
+    let policy = variant.map_or(HidResume::Immediate, |v| {
+        [
+            HidResume::Immediate,
+            HidResume::AfterService,
+            HidResume::ReleaseOnly,
+        ][v % 3]
+    });
+    let consecutive = consecutive(case);
+    let writes = if variant.is_some() {
+        2
+    } else if case >= 42 {
+        1 + (case - 42) % 2
+    } else {
+        0
+    };
+    let allowed = writes - usize::from(consecutive && policy == HidResume::ReleaseOnly);
+    let extended = consecutive && allowed == 2;
+    let deferred = policy != HidResume::Immediate;
+    let (budget, scenario) = if let Some(v) = variant {
+        ([256, 171][v / 12], [Progress, Overlap][v / 6 % 2])
+    } else if writes > 0 {
         (
             [256, 171][(case - 42) / 6],
             [Progress, Overlap, Repeat][(case - 42) % 6 / 2],
@@ -55,7 +86,7 @@ pub(super) fn measure(
         )
     };
     let retry = matches!(scenario, Retry | Progress | Overlap | Repeat);
-    let capture = preserve.then(|| events.capture_with_progress(writes as u16));
+    let capture = preserve.then(|| events.capture_until_resume(writes as u16, policy));
     let scans = 511usize.div_ceil(budget);
     let baseline = traffic.keyboard_reports.get();
     let mut turns = 0;
@@ -109,24 +140,24 @@ pub(super) fn measure(
             if writes > 0
                 && let Some(start) = resume
             {
-                let accepted = (turns - start).min(writes);
-                if result == Poll::Ready(true) {
+                let accepted = (turns - start).min(allowed);
+                if result == Poll::Ready(true) && !deferred {
                     assert_eq!(traffic.keyboard_reports.get(), baseline + writes + 1);
                     assert_eq!(
                         traffic.keyboard.get(),
-                        if writes == 1 {
-                            stale(1)
+                        if writes == 1 || extended {
+                            stale(writes, extended)
                         } else {
                             chord::report(expected[0], true)
                         }
                     );
                 } else {
                     assert_eq!(traffic.keyboard_reports.get(), baseline + accepted);
-                    assert_eq!(traffic.keyboard.get(), stale(accepted - 1));
+                    assert_eq!(traffic.keyboard.get(), stale(accepted - 1, consecutive));
                 }
             } else if let Some(start) = resume.filter(|_| result != Poll::Ready(true)) {
                 assert_eq!(traffic.keyboard_reports.get() - baseline, turns - start);
-                assert_eq!(traffic.keyboard.get(), stale(turns - start - 1));
+                assert_eq!(traffic.keyboard.get(), stale(turns - start - 1, false));
             } else {
                 assert_eq!(traffic.keyboard_reports.get(), baseline);
             }
@@ -151,6 +182,8 @@ pub(super) fn measure(
     traffic.blocked.set(false);
     let stale_count = if !committed {
         160
+    } else if extended {
+        4
     } else if writes > 0 {
         2
     } else {
@@ -165,7 +198,16 @@ pub(super) fn measure(
         _ => &[],
     };
     let reports = stale_count + expected.len() + fresh.len();
-    let mut first = (writes == 2).then_some(turns - 1);
+    let mut first = (allowed == 2 && !extended && !deferred).then_some(turns - 1);
+    let mut released = if extended && !deferred {
+        Some(turns - 1)
+    } else if allowed == 2 && !extended {
+        Some(resume + 1)
+    } else if writes == 1 {
+        Some(turns - 1)
+    } else {
+        None
+    };
     let mut tables = 0;
     for ms in turns..turns + 270 {
         time(1010 + ms);
@@ -179,12 +221,27 @@ pub(super) fn measure(
             traffic.input.set(b"colormap.map\n");
         }
         let index = traffic.keyboard_reports.get() - baseline;
+        let timed = variant.is_some() && ms == turns;
+        let bytes = traffic.output_len.get();
+        if timed {
+            expiry_begin();
+            pair([&[2, 2]; 2]);
+        }
         usb();
+        if timed {
+            service();
+            expiry_end();
+            assert_eq!(traffic.output_len.get(), bytes + 64);
+            for base in BASE {
+                assert_eq!(get(base + RELEASE), 1);
+            }
+        }
         if traffic.keyboard_reports.get() != baseline + index {
             assert_eq!(traffic.keyboard_reports.get(), baseline + index + 1);
             assert!(index < reports);
             let keys = if index < stale_count {
-                stale(index)
+                released.get_or_insert(ms);
+                stale(index, extended)
             } else if index < stale_count + expected.len() {
                 first.get_or_insert(ms);
                 chord::report(expected[index - stale_count], true)
@@ -212,13 +269,14 @@ pub(super) fn measure(
     assert_eq!(
         first,
         if writes > 0 {
-            turns - usize::from(writes == 2)
+            turns + usize::from(deferred) + 2 * usize::from(extended) - usize::from(allowed == 2)
         } else {
             turns.max(resume + stale_count)
         }
     );
+    let held = released.map_or(0, |ms| ms - resume);
     print(format_args!(
-        "retry {scenario:?} budget={budget} preserve={preserve} writes={writes} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
+        "retry {scenario:?} budget={budget} preserve={preserve} writes={writes} policy={policy:?} consecutive={consecutive} held={held} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
         first - resume,
         tables + 1
     ));

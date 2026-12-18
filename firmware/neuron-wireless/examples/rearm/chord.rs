@@ -9,6 +9,7 @@ pub(super) struct Case {
     pub keys: usize,
     pub batch: usize,
     pub wide: bool,
+    pub consecutive: bool,
     grouped: bool,
     first: usize,
     reload: u32,
@@ -19,24 +20,25 @@ impl Case {
         let variant = index % 7;
         // Calibrated from simultaneous arrivals. Five guest instructions per SysTick tick.
         let (keys, grouped, wide, batch, span) = [
-            (2, false, false, 0, 8828u32),
-            (8, false, false, 0, 18881),
-            (16, false, false, 0, 32294),
-            (32, false, false, 0, 59221),
-            (32, true, false, 0, 13378),
-            (2, false, false, 8, 5728),
-            (8, false, false, 8, 5868),
-            (16, false, false, 8, 6059),
-            (32, false, false, 8, 6446),
-            (32, true, false, 8, 6361),
-            (32, false, true, 0, 61682),
-            (32, true, true, 0, 13968),
-            (32, false, true, 8, 6454),
-            (32, true, true, 8, 6368),
+            (2, false, false, 0, 8904u32),
+            (8, false, false, 0, 19149),
+            (16, false, false, 0, 32817),
+            (32, false, false, 0, 60257),
+            (32, true, false, 0, 13454),
+            (2, false, false, 8, 5717),
+            (8, false, false, 8, 5857),
+            (16, false, false, 8, 6048),
+            (32, false, false, 8, 6435),
+            (32, true, false, 8, 6350),
+            (32, false, true, 0, 62718),
+            (32, true, true, 0, 14044),
+            (32, false, true, 8, 6442),
+            (32, true, true, 8, 6357),
         ][index / 7];
         let tenth = [0, 1, 5, 9][variant.div_ceil(2)];
         let reload = span * tenth / 50;
         Self {
+            consecutive: false,
             batch,
             wide,
             keys,
@@ -83,6 +85,13 @@ impl Case {
             let side = i % 2;
             let n = left.min(6);
             edge(side, counts[side], ((1 << n) - 1) << 1);
+            if self.consecutive && i == 0 {
+                left -= n;
+                continue;
+            }
+            if self.consecutive && i == 1 {
+                edge(0, counts[0], 0);
+            }
             edge(side, counts[side], 0);
             left -= n;
         }

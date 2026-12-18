@@ -9,6 +9,8 @@ mod lens;
 mod reports;
 #[cfg(feature = "hid-tracking")]
 mod tracked;
+#[cfg(feature = "hid-tracking")]
+pub use tracked::HidResume;
 pub mod vbus;
 pub mod wired;
 
@@ -488,6 +490,13 @@ impl<'a> Usb<'a> {
                             }
                         };
                         events.invalidate_hid.reset();
+                        #[cfg(feature = "hid-tracking")]
+                        if events.defer_press(report.bytes()) {
+                            events.wait_for_recovery().await;
+                            if events.invalidate_hid.signaled() {
+                                continue;
+                            }
+                        }
                         let sent =
                             select(events.invalidate_hid.wait(), writer.write(report.bytes()))
                                 .await;

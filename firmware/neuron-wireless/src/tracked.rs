@@ -13,7 +13,16 @@ const UP: Snapshot = {
 
 const FRESH_REPORTS: usize = 4;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HidResume {
+    Immediate,
+    AfterService,
+    ReleaseOnly,
+}
+
 struct Progress {
+    policy: HidResume,
+    committed: Option<u32>,
     pending: u16,
     allowance: u16,
 }
@@ -200,9 +209,36 @@ impl Events {
     fn recovery_paused(&self) -> bool {
         let tracker = self.tracked.borrow();
         tracker.fresh.as_ref().is_some_and(|fresh| {
-            fresh.epoch == tracker.epoch
-                && fresh.progress.as_ref().is_some_and(|p| p.allowance == 0)
+            fresh.progress.as_ref().is_some_and(|p| {
+                p.committed == Some(tracker.epoch)
+                    || (fresh.epoch == tracker.epoch && p.allowance == 0)
+            })
         })
+    }
+
+    pub(super) fn defer_press(&self, report: &[u8]) -> bool {
+        let mut tracker = self.tracked.borrow_mut();
+        let epoch = tracker.epoch;
+        let accepted = tracker.accepted;
+        if let Some(fresh) = &mut tracker.fresh
+            && fresh.epoch == epoch
+            && let Some(progress) = &mut fresh.progress
+            && progress.policy == HidResume::ReleaseOnly
+            && progress.allowance == 1
+        {
+            let release = report.len() == KEYBOARD_REPORT_BYTES
+                && report[0] == KEYBOARD_REPORT_ID
+                && report != accepted
+                && report
+                    .iter()
+                    .zip(accepted)
+                    .all(|(new, old)| new & !old == 0);
+            if !release {
+                progress.allowance = 0;
+                return true;
+            }
+        }
+        false
     }
 
     pub fn capture_recovery_input(&self) -> impl Drop + '_ {
@@ -210,12 +246,19 @@ impl Events {
     }
 
     pub fn capture_with_progress(&self, writes: u16) -> impl Drop + '_ {
+        self.capture_until_resume(writes, HidResume::Immediate)
+    }
+
+    pub fn capture_until_resume(&self, writes: u16, policy: HidResume) -> impl Drop + '_ {
+        assert!(policy != HidResume::ReleaseOnly || writes == 2);
         let mut tracker = self.tracked.borrow_mut();
         assert!(tracker.fresh.is_none());
         tracker.epoch = tracker.epoch.wrapping_add(1);
         let pending = tracker.queued.wrapping_sub(tracker.sent);
         tracker.fresh = Some(Fresh {
             progress: (writes > 0 && pending > 0).then_some(Progress {
+                policy,
+                committed: None,
                 pending,
                 allowance: writes.min(pending),
             }),
@@ -399,6 +442,11 @@ impl Events {
             self.reports
                 .append_releases(tracker.accepted, &bytes, count);
             tracker.finish(keys, live, |data| self.reports.try_keyboard(data).unwrap());
+            if let Some(progress) = tracker.fresh.as_mut().and_then(|f| f.progress.as_mut())
+                && progress.policy != HidResume::Immediate
+            {
+                progress.committed = Some(tracker.epoch);
+            }
         });
         true
     }
@@ -592,6 +640,102 @@ mod tests {
             }
         }
         panic!("recovery did not terminate")
+    }
+
+    #[test]
+    fn second_write_must_be_a_strict_subset_of_accepted_keys() {
+        let accepted = chord(1, 16, 32);
+        let short = [4, 0];
+        for (candidate, defer) in [
+            (&UP[..], false),
+            (&chord(0, 16, 32)[..], false),
+            (&chord(1, 0, 32)[..], false),
+            (&chord(1, 16, 0)[..], false),
+            (&accepted[..], true),
+            (&chord(1, 16, 64)[..], true),
+            (&chord(2, 0, 0)[..], true),
+            (&chord(0, 32, 32)[..], true),
+            (&short[..], true),
+        ] {
+            let events = Events::new();
+            events.output(Output::Keyboard(accepted));
+            events.output(Output::Keyboard(UP));
+            let _capture = events.capture_until_resume(2, HidResume::ReleaseOnly);
+            events.accepted(&next_keyboard(&events));
+            assert_eq!(events.defer_press(candidate), defer);
+            assert_eq!(events.recovery_paused(), defer);
+        }
+    }
+
+    #[test]
+    fn deferred_press_survives_cancellation_before_commit() {
+        use core::pin::pin;
+        use embassy_futures::poll_once;
+        let events = Events::new();
+        events.output(Output::Keyboard(chord(0, 0, 32)));
+        events.output(Output::Keyboard(chord(1, 0, 0)));
+        events.output(Output::Keyboard(UP));
+        let capture = events.capture_until_resume(2, HidResume::ReleaseOnly);
+        events.accepted(&next_keyboard(&events));
+        let mixed = next_keyboard(&events);
+        assert!(events.defer_press(&mixed));
+        let mut wait = pin!(events.wait_for_recovery());
+        assert!(poll_once(wait.as_mut()).is_pending());
+        drop(capture);
+        assert!(poll_once(wait).is_ready());
+        assert!(!events.invalidate_hid.signaled());
+        events.accepted(&mixed);
+        assert_eq!(next_keyboard(&events), UP);
+        events.accepted(&UP);
+        assert_eq!(events.release_log(), (0, false));
+    }
+
+    #[test]
+    fn post_commit_pause_ends_on_guard_drop_or_reset() {
+        use core::pin::pin;
+        use embassy_futures::poll_once;
+        for reset in [false, true] {
+            for policy in [HidResume::AfterService, HidResume::ReleaseOnly] {
+                let events = staged_events();
+                events.reports.clear();
+                {
+                    let mut tracker = events.tracked.borrow_mut();
+                    tracker.reset();
+                }
+                let first = chord(1, 16, 0);
+                let second = chord(1, 16, 32);
+                for keys in [first, second, UP] {
+                    events.output(Output::Keyboard(keys));
+                }
+                let capture = events.capture_until_resume(2, policy);
+                events.accepted(&next_keyboard(&events));
+                let pending = next_keyboard(&events);
+                assert_eq!(pending, second);
+                if !events.defer_press(&pending) {
+                    events.accepted(&pending);
+                }
+                let mut wait = pin!(events.wait_for_recovery());
+                assert!(poll_once(wait.as_mut()).is_pending());
+                assert!(recover_fresh(&events));
+                assert!(events.invalidate_hid.signaled());
+                assert!(poll_once(wait.as_mut()).is_pending());
+                if reset {
+                    events.set_configured(false);
+                    assert!(poll_once(wait).is_ready());
+                    events.set_configured(true);
+                    events.invalidate_hid.reset();
+                    drop(capture);
+                    assert_eq!(events.release_log(), (0, false));
+                    assert_eq!(events.tracked.borrow().accepted, UP);
+                } else {
+                    drop(capture);
+                    assert!(poll_once(wait).is_ready());
+                    assert_eq!(next_keyboard(&events), UP);
+                    events.accepted(&UP);
+                    assert_eq!(events.release_log(), (0, false));
+                }
+            }
+        }
     }
 
     #[test]

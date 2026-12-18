@@ -83,7 +83,9 @@ pub(super) fn measure(
     let retry = index.checked_sub(154 - 44);
     let chord = index.checked_sub(EXPIRY.len()).map(|i| {
         if retry.is_some() {
-            chord::Case::new(140 - 56)
+            let mut case = chord::Case::new(140 - 56);
+            case.consecutive = retry.is_some_and(retry::consecutive);
+            case
         } else {
             chord::Case::new(i)
         }

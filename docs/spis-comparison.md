@@ -1,5 +1,30 @@
 # SPI rearming on stock and Embassy
 
+## Scan budgets and first accepted release
+
+At `230ab19`, **171 entries per scan** gave the lowest scan peak among the schedules that avoided stale replay when USB resumed at 7 simulated ms. It took one extra turn compared with 256 entries. Both 171 and 192 took three scans, but 171 distributed the work more evenly. Use 171 as the next experimental comparison point. Keep production retention unchanged because retrying expiry can discard a fresh tap.
+
+The [retry replay](../firmware/neuron-wireless/examples/rearm/retry.rs) starts with 32 accepted keys including usages 220 and 221, 511 release entries and a blocked HID write. After a simulated second of blockage, each turn advances the clock by 1 ms. Both sockets request foreground reads together before each recovery poll. The guest polls recovery, then USB, then services the sockets. Each recovery turn sends 64 bytes of a Focus read. The [counter](../tools/rearm/count.rs) counts guest instructions from the leading handler to each release store. Scan peaks below use the quiet run. Overall peaks include all six scenarios per budget and exclude the subsequent drain.
+
+| Cases | Entries | Scan peak | Overall peak | Quiet first release | USB resumes at 7 ms | Retry first release |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 154 to 159 | 256 | 13,320 | 13,320 | 7 ms | 7 ms | 11 ms |
+| 160 to 165 | 192 | 11,466 | 12,316 | 8 ms | 8 ms | 13 ms |
+| 166 to 171 | 171 | 10,912 | 12,316 | 8 ms | 8 ms | 13 ms |
+| 172 to 177 | 128 | 9,736 | 12,316 | 9 ms | 167 ms | 15 ms |
+| 178 to 183 | 64 | 7,944 | 12,317 | 13 ms | 167 ms | 23 ms |
+
+Times start at the first recovery poll and end when the mock USB writer accepts the first release of the original chord. Quiet and successful retry runs unblock USB on the turn after commit. The fixed resume runs make the pending write ready at 7 ms regardless of recovery progress. At 171 and 192 the commit cancels it on that very turn. At 128 and 64 the old write succeeds before commit, invalidating the scan. The queue then delivers 160 stale snapshots before the first chord release. The boundary depends on polling order and cadence. These times cannot predict hardware USB latency.
+
+### Fresh input during reconstruction
+
+Each block runs Quiet, Hold, Retry, Progress, Retain and Deadline in that order. Fresh input arrives on socket two after staging eight releases. A held key survives the rescan and follows all 32 ordered releases. A complete tap fills the last release slot and invalidates the staged result.
+
+* **Retry** immediately starts a new scan while USB stays blocked. The new filter treats the tap as stale, delivering only the 32 chord releases. Every budget loses the tap.
+* **Progress** makes the old write ready during the first retry scan. **Retain** unblocks the writer instead of retrying. Both preserve the tap and deliver all 194 keyboard reports. The first chord release trails USB resumption by 160 turns.
+
+The guest checks every keyboard bitmap, an empty release log and all keys up. Each Focus read finishes with 3,565 bytes in 56 packets. The retry harness used up to 7,968 bytes of painted traffic stack. Reproduce with `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. The `retry case` lines show paired instruction counts. The scenario lines show simulated turns, USB resumption and first acceptance.
+
 ## Compact release groups and full width reports
 
 At `5ef6067`, the [tracker](../firmware/neuron-wireless/src/tracked.rs) reduced temporary report storage from **6,960 to 696 bytes**. The painted traffic stack fell from 12,084 to 5,844 bytes in the QEMU replay. Events grew by 32 bytes to 22,588. The release images still use the normal queue without timed expiry.

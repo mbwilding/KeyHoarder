@@ -126,6 +126,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [RF receive turns](docs/connection.md#rf-receive-turns) including partial frames, queue backpressure and ring wrap against the release.
 * [x] Compare [RF transmission and routing](docs/connection.md#rf-transmission-and-routing) with queue wrap, limited space, disconnect and gateway errors.
 * [x] Check [confirmed gateway rejections](docs/connection.md#confirmed-gateway-rejections) and prototype retaining the unsent head without automatic retries.
+* [x] Compare [side handshakes and cable priority](docs/connection.md#side-handshake-and-cable-priority) with reconnect requests, blocked sends and timer boundaries.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

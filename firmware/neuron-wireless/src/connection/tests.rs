@@ -357,3 +357,98 @@ fn interrupted_force_flag_publication_dispatches_the_selected_mode_before_repair
         assert!(session.journal().selected() == new);
     }
 }
+
+#[test]
+fn rf_key_on_cable_arrival_precedes_disconnect_and_wired_probe() {
+    use link::{Backend, Handshake, Link, Signals, State};
+    let mut side = Link::default();
+    let rf = Signals {
+        rf: true,
+        can_send: true,
+        ..Signals::default()
+    };
+    side.enable(Backend::Rf);
+    side.step(0, rf);
+    assert_eq!(side.mode, Some(Backend::Rf));
+    assert_eq!(side.step(1, rf).send, Some(1));
+    assert_eq!(side.state, State::Disconnecting);
+    let early = side.step(
+        2,
+        Signals {
+            command: Some(2),
+            ..rf
+        },
+    );
+    assert!(early.detach && !early.read && !early.unregister_spi);
+    assert_eq!(early.callback, None);
+    assert_eq!(side.state, State::Detached);
+    side.step(3, rf);
+    assert_eq!(side.step(4, rf).send, Some(1));
+    let ack = side.step(
+        5,
+        Signals {
+            command: Some(2),
+            ..rf
+        },
+    );
+    assert_eq!((ack.send, ack.callback), (Some(2), Some(2)));
+    assert_eq!(side.state, State::Connected);
+
+    let both = Signals {
+        spi: true,
+        command: Some(10),
+        ..rf
+    };
+    assert_eq!(side.step(6, both).callback, Some(10));
+    assert_eq!(side.state, State::Disconnecting);
+    assert!(!side.step(7, both).read);
+    assert_eq!(side.handshake, Handshake::Disconnect);
+    let released = side.step(8, both);
+    assert_eq!(released.callback, Some(3));
+    assert!(released.detach && !released.unregister_spi);
+    assert_eq!(side.state, State::Detached);
+    side.step(9, both);
+    assert_eq!(side.mode, Some(Backend::Wired));
+    assert_eq!(side.step(10, both).send, Some(1));
+}
+
+#[test]
+fn a_reply_at_the_probe_deadline_waits_until_after_the_next_successful_send() {
+    use link::{Handshake, Link, Signals, State};
+    for delta in [99_999, 100_000, 100_001] {
+        let mut side = Link::default();
+        let cable = Signals {
+            spi: true,
+            can_send: true,
+            ..Signals::default()
+        };
+        let reply = Signals {
+            command: Some(2),
+            ..cable
+        };
+        side.step(0, cable);
+        let start = u64::from(u32::MAX) - 1;
+        assert_eq!(side.step(start, cable).send, Some(1));
+        assert_eq!(side.handshake, Handshake::Wait(start + 100_000));
+        let now = start + delta;
+        let mut result = side.step(now, reply);
+        if delta >= 100_000 {
+            assert!(!result.read);
+            assert_eq!(side.handshake, Handshake::Probe);
+            let blocked = side.step(
+                now + 1,
+                Signals {
+                    can_send: false,
+                    ..reply
+                },
+            );
+            assert_eq!(blocked.send, Some(1));
+            assert!(!blocked.read);
+            assert_eq!(side.handshake, Handshake::Probe);
+            assert_eq!(side.step(now + 2, reply).send, Some(1));
+            result = side.step(now + 3, reply);
+        }
+        assert_eq!(result.callback, Some(2));
+        assert_eq!(side.state, State::Connected);
+    }
+}

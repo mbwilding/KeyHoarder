@@ -5,6 +5,7 @@ mod channels;
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
 mod connection;
 mod gateway;
+mod link;
 mod peers;
 mod pipe;
 mod radio;
@@ -192,6 +193,7 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
+    link::exercise();
     peers::exercise();
     install();
     radio::exercise();

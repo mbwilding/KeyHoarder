@@ -2,6 +2,8 @@
 
 #[path = "connection/channel.rs"]
 pub mod channel;
+#[path = "connection/link.rs"]
+pub mod link;
 
 const CHECK_MS: u32 = 250;
 const USB_TIMEOUT_MS: u32 = 500;

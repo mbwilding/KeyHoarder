@@ -203,21 +203,33 @@ impl Events {
         }
 
         // Stage whole groups privately so a cancelled future leaves the old FIFO intact.
-        let mut bytes = heapless::Vec::<u8, { BITS * KEYBOARD_REPORT_BYTES }>::new();
+        let mut bytes = heapless::Vec::<u8, { BITS * 3 }>::new();
         let mut count: usize = 0;
         let mut i = 0;
         while i < keep.len() {
             let seq = keep[i].0;
             queued = queued.wrapping_add(1);
+            let tag = bytes.len();
+            bytes.push(super::reports::RELEASE_TAG).unwrap();
+            let mut last = None;
             while i < keep.len() && keep[i].0 == seq {
                 let bit = keep[i].1;
-                keys[usize::from(bit / 8)] &= !(1 << (bit % 8));
+                let index = bit / 8;
+                let byte = &mut keys[usize::from(index)];
+                *byte &= !(1 << (bit % 8));
+                // Each original group visits the bitmap in ascending byte order.
+                if last != Some(index) {
+                    if last.is_some() {
+                        bytes[tag] += 1;
+                    }
+                    bytes.extend_from_slice(&[index, *byte]).unwrap();
+                    last = Some(index);
+                } else {
+                    *bytes.last_mut().unwrap() = *byte;
+                }
                 keep[i].0 = queued;
                 i += 1;
             }
-            bytes
-                .extend_from_slice(super::reports::Reports::encode_keyboard(&mut { keys }))
-                .unwrap();
             count += 1;
             if count.is_multiple_of(reports_per_poll) || i == keep.len() {
                 embassy_futures::yield_now().await;
@@ -238,7 +250,8 @@ impl Events {
             tracker.tail = keys;
             tracker.queued = queued;
             tracker.deferred = None;
-            self.reports.append_keyboards(&bytes, count);
+            self.reports
+                .append_releases(tracker.accepted, &bytes, count);
             tracker.finish(keys, live, |data| self.reports.try_keyboard(data).unwrap());
         });
         true
@@ -524,6 +537,64 @@ mod tests {
             events.accepted(&expected);
         }
         assert_eq!(events.release_log(), (0, false));
+    }
+
+    #[test]
+    fn one_group_can_release_all_bits_without_splitting_the_report() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+        let events = staged_events();
+        let mut full = [u8::MAX; KEYBOARD_REPORT_BYTES];
+        full[0] = KEYBOARD_REPORT_ID;
+        {
+            let mut tracker = events.tracked.borrow_mut();
+            tracker.reset();
+            tracker.observe(full);
+            tracker.accepted(&full);
+            tracker.observe(UP);
+        }
+        let mut recovery = pin!(events.replay_batched_expiry(128, true, 1));
+        for _ in 0..3 {
+            assert!(poll_once(recovery.as_mut()).is_pending());
+        }
+        assert_eq!(poll_once(recovery), Poll::Ready(true));
+        assert_eq!(events.release_log(), (BITS, false));
+        assert_eq!(next_keyboard(&events), UP);
+        events.accepted(&UP);
+        assert_eq!(events.release_log(), (0, false));
+        while let Poll::Ready(report) = poll_once(events.reports.receive()) {
+            assert_ne!(report.bytes()[0], KEYBOARD_REPORT_ID);
+        }
+    }
+
+    #[test]
+    fn repeated_expiry_restarts_from_usb_acceptance_even_after_dequeue() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+        for accepted in [false, true] {
+            let events = staged_events();
+            let expire = || {
+                let mut recovery = pin!(events.replay_batched_expiry(256, true, 8));
+                assert!(poll_once(recovery.as_mut()).is_pending());
+                assert!(poll_once(recovery.as_mut()).is_pending());
+                assert_eq!(poll_once(recovery), Poll::Ready(true));
+                events.invalidate_hid.reset();
+            };
+            expire();
+            let pending = next_keyboard(&events);
+            assert_eq!(pending, chord(0, 0, 32));
+            if accepted {
+                events.accepted(&pending);
+            }
+            expire();
+            if !accepted {
+                assert_eq!(next_keyboard(&events), pending);
+                events.accepted(&pending);
+            }
+            assert_eq!(next_keyboard(&events), UP);
+            events.accepted(&UP);
+            assert_eq!(events.release_log(), (0, false));
+        }
     }
 
     #[test]

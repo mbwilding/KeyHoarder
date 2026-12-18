@@ -8,6 +8,8 @@ const MAX_REPORT: usize = 64;
 const KEYBOARD_TAG: u8 = MAX_REPORT as u8;
 // Keep the ID slot, modifiers and first half of the NKRO bitmap.
 const SHORT_KEYBOARD: usize = 2 + (KEYBOARD_REPORT_BYTES - 2) / 2;
+#[cfg(feature = "hid-tracking")]
+pub(super) const RELEASE_TAG: u8 = KEYBOARD_TAG + KEYBOARD_REPORT_BYTES as u8;
 const SCAN_BYTES: usize = super::SCAN_RESERVE * (MAX_REPORT + 1);
 const LENS: u8 = 0x80;
 const PLAYBACK_WINDOW: usize = 16;
@@ -42,6 +44,8 @@ impl Report {
 }
 
 pub(super) struct Reports {
+    #[cfg(feature = "hid-tracking")]
+    recovery: Cell<[u8; KEYBOARD_REPORT_BYTES]>,
     fifo: Pipe<NoopRawMutex, FIFO_BYTES>,
     count: Cell<usize>,
     macro_lens: Cell<usize>,
@@ -50,6 +54,8 @@ pub(super) struct Reports {
 impl Reports {
     pub fn new() -> Self {
         Self {
+            #[cfg(feature = "hid-tracking")]
+            recovery: Cell::new([0; KEYBOARD_REPORT_BYTES]),
             fifo: Pipe::new(),
             count: Cell::new(0),
             macro_lens: Cell::new(0),
@@ -77,22 +83,24 @@ impl Reports {
     }
 
     pub fn try_keyboard(&self, mut data: [u8; KEYBOARD_REPORT_BYTES]) -> Result<(), ()> {
-        self.write(Self::encode_keyboard(&mut data))
-    }
-
-    pub(super) fn encode_keyboard(data: &mut [u8; KEYBOARD_REPORT_BYTES]) -> &[u8] {
         let len = if data[SHORT_KEYBOARD..] == [0; KEYBOARD_REPORT_BYTES - SHORT_KEYBOARD] {
             SHORT_KEYBOARD
         } else {
             KEYBOARD_REPORT_BYTES
         };
         data[0] = KEYBOARD_TAG + (len - 1) as u8;
-        &data[..len]
+        self.write(&data[..len])
     }
 
     #[cfg(feature = "hid-tracking")]
-    pub(super) fn append_keyboards(&self, bytes: &[u8], count: usize) {
+    pub(super) fn append_releases(
+        &self,
+        initial: [u8; KEYBOARD_REPORT_BYTES],
+        bytes: &[u8],
+        count: usize,
+    ) {
         if count != 0 {
+            self.recovery.set(initial);
             self.write(bytes).unwrap();
             self.count.set(self.count.get() + count - 1);
         }
@@ -133,6 +141,22 @@ impl Reports {
         self.fifo.read(&mut report.0[..1]).await;
         // No yield within a record, even when the pipe wraps.
         let tag = report.0[0];
+        #[cfg(feature = "hid-tracking")]
+        if (RELEASE_TAG..LENS).contains(&tag) {
+            let len = (usize::from(tag - RELEASE_TAG) + 1) * 2;
+            let mut keys = self.recovery.get();
+            let mut pairs = &mut report.0[1..=len];
+            while !pairs.is_empty() {
+                let read = self.fifo.try_read(pairs).unwrap();
+                pairs = &mut pairs[read..];
+            }
+            for &[index, value] in report.0[1..=len].as_chunks::<2>().0 {
+                keys[usize::from(index)] = value;
+            }
+            self.recovery.set(keys);
+            self.count.set(self.count.get() - 1);
+            return Report::new(&keys);
+        }
         let mut payload = if tag > KEYBOARD_TAG && tag < LENS {
             report.0[0] = KEYBOARD_REPORT_BYTES as u8;
             report.0[1] = KEYBOARD_REPORT_ID;
@@ -176,6 +200,46 @@ mod tests {
             assert_eq!(queue.fifo.len(), if index < 16 { 16 } else { 30 });
             assert_eq!(next(&queue).bytes(), bytes);
         }
+    }
+
+    #[cfg(feature = "hid-tracking")]
+    #[test]
+    fn release_pairs_wrap_and_stay_distinct_from_other_records() {
+        let queue = Reports::new();
+        let raw = [5; MAX_REPORT];
+        let count = FIFO_BYTES / (MAX_REPORT + 1);
+        for _ in 0..count {
+            queue.try_send(Report::new(&raw)).unwrap();
+        }
+        for _ in 0..2 {
+            assert_eq!(next(&queue).bytes(), raw);
+        }
+        assert_eq!(FIFO_BYTES - count * (MAX_REPORT + 1), 5);
+        let mut keys = [0; KEYBOARD_REPORT_BYTES];
+        keys[0] = KEYBOARD_REPORT_ID;
+        keys[1] = 0x81;
+        keys[2] = 0x30;
+        keys[29] = 0x20;
+        queue.append_releases(
+            keys,
+            &[RELEASE_TAG + 2, 1, 1, 2, 0, 29, 0, RELEASE_TAG, 1, 0],
+            2,
+        );
+        queue.try_send(Report::lens(raw)).unwrap();
+        queue.try_keyboard(keys).unwrap();
+        for _ in 2..count {
+            assert_eq!(next(&queue).bytes(), raw);
+        }
+        let mut expected = [0; KEYBOARD_REPORT_BYTES];
+        expected[0] = KEYBOARD_REPORT_ID;
+        expected[1] = 1;
+        assert_eq!(next(&queue).bytes(), expected);
+        expected[1] = 0;
+        assert_eq!(next(&queue).bytes(), expected);
+        assert!(next(&queue).is_lens());
+        assert_eq!(next(&queue).bytes(), keys);
+        assert_eq!(queue.playback_space(), PLAYBACK_WINDOW);
+        assert!(poll_once(queue.receive()).is_pending());
     }
 
     #[test]

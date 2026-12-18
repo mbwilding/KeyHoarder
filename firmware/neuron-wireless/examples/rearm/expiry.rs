@@ -3,13 +3,24 @@ use core::task::Poll;
 #[path = "chord.rs"]
 mod chord;
 
-const PREFIX: &[u8] = concat!(
-    "keymap.custom 41 4 5 6 7 8 9 0 0 15 14 13 12 11 10 42",
-    " 50 51 52 53 54 55 0 0 0 0 70 69 68 67 66 65",
-    " 56 57 58 59 60 61 0 0 0 0 76 75 74 73 72 71",
-    " 62 63 64 0 0 0 0 0 0 0 0 0 0 79 78 77"
-)
-.as_bytes();
+macro_rules! keymap {
+    ($left:literal, $right:literal) => {
+        concat!(
+            "keymap.custom ",
+            $left,
+            " 4 5 6 7 8 9 0 0 15 14 13 12 11 10 ",
+            $right,
+            " 50 51 52 53 54 55 0 0 0 0 70 69 68 67 66 65",
+            " 56 57 58 59 60 61 0 0 0 0 76 75 74 73 72 71",
+            " 62 63 64 0 0 0 0 0 0 0 0 0 0 79 78 77"
+        )
+        .as_bytes()
+    };
+}
+
+const PREFIX: &[u8] = keymap!(41, 42);
+const WIDE: &[u8] = keymap!(220, 221);
+pub(super) static WIDE_MAP: [u8; WIDE.len() + 736 * 2 + 1] = traffic::line(WIDE, b" 0");
 pub(super) static MAP: [u8; PREFIX.len() + 736 * 2 + 1] = traffic::line(PREFIX, b" 0");
 
 #[inline(never)]
@@ -207,14 +218,28 @@ pub(super) fn measure(
         time(1011 + turns + turn);
         service();
         let prior = traffic.keyboard_reports.get();
+        let draining = chord.is_some() && keys < expected.len();
+        let bytes = traffic.output_len.get();
+        if draining {
+            expiry_begin();
+            pair([&[2, 2]; 2]);
+        }
         usb();
+        if draining {
+            service();
+            expiry_end();
+            assert_eq!(traffic.output_len.get(), bytes + 64);
+            for base in BASE {
+                assert_eq!(get(base + RELEASE), 1);
+            }
+        }
         if prior != traffic.keyboard_reports.get() {
             assert_eq!(traffic.keyboard_reports.get(), prior + 1);
             let state = expected[keys];
             assert_eq!(
                 traffic.keyboard.get(),
-                if chord.is_some() {
-                    chord::report(state)
+                if let Some(case) = chord {
+                    chord::report(state, case.wide)
                 } else {
                     packet(state)
                 }

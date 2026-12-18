@@ -197,6 +197,8 @@ async fn profile(case: u32) {
         Some(Layer) => &LAYER_MAP,
         Some(Keypad) => &HIGH_MAP,
         #[cfg(feature = "rearm-tracked")]
+        None if case >= 126 => &expiry::WIDE_MAP,
+        #[cfg(feature = "rearm-tracked")]
         None if expiry_case.is_some() => &expiry::MAP,
         None => &MIXED_MAP,
     };

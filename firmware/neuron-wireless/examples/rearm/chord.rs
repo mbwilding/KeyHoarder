@@ -8,6 +8,7 @@ static LATE: AtomicUsize = AtomicUsize::new(0);
 pub(super) struct Case {
     pub keys: usize,
     pub batch: usize,
+    pub wide: bool,
     grouped: bool,
     first: usize,
     reload: u32,
@@ -17,22 +18,27 @@ impl Case {
     pub(super) fn new(index: usize) -> Self {
         let variant = index % 7;
         // Calibrated from simultaneous arrivals. Five guest instructions per SysTick tick.
-        let (keys, grouped, span) = [
-            (2, false, 8800u32),
-            (8, false, 18853),
-            (16, false, 32266),
-            (32, false, 59193),
-            (32, true, 13380),
-            (2, false, 5729),
-            (8, false, 5957),
-            (16, false, 6261),
-            (32, false, 6869),
-            (32, true, 6359),
+        let (keys, grouped, wide, batch, span) = [
+            (2, false, false, 0, 8828u32),
+            (8, false, false, 0, 18881),
+            (16, false, false, 0, 32294),
+            (32, false, false, 0, 59221),
+            (32, true, false, 0, 13378),
+            (2, false, false, 8, 5728),
+            (8, false, false, 8, 5868),
+            (16, false, false, 8, 6059),
+            (32, false, false, 8, 6446),
+            (32, true, false, 8, 6361),
+            (32, false, true, 0, 61682),
+            (32, true, true, 0, 13968),
+            (32, false, true, 8, 6454),
+            (32, true, true, 8, 6368),
         ][index / 7];
         let tenth = [0, 1, 5, 9][variant.div_ceil(2)];
         let reload = span * tenth / 50;
         Self {
-            batch: if index >= 35 { 8 } else { 0 },
+            batch,
+            wide,
             keys,
             grouped,
             first: usize::from(variant != 0 && variant.is_multiple_of(2)),
@@ -61,7 +67,7 @@ impl Case {
             counts[i] = (self.keys / 2) as u8;
             send(i, counts[i], 0, service);
             usb();
-            assert_eq!(traffic.keyboard.get(), report(counts));
+            assert_eq!(traffic.keyboard.get(), report(counts, self.wide));
         }
         let before = traffic.reports.get();
         traffic.blocked.set(true);
@@ -115,8 +121,12 @@ fn send(side: usize, count: u8, taps: u8, service: &mut impl FnMut()) {
     rows(side, &state, service);
 }
 
-pub(super) fn report(counts: [u8; 2]) -> [u8; 30] {
+pub(super) fn report(counts: [u8; 2], wide: bool) -> [u8; 30] {
     let mut bytes = packet(counts.map(|n| u8::from(n > 0)));
+    if wide {
+        bytes[29] = bytes[7] << 3;
+        bytes[7] = 0;
+    }
     for (side, count) in counts.into_iter().enumerate() {
         for n in 0..usize::from(count.saturating_sub(1)) {
             let code = 50 + 15 * side + n;

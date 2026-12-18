@@ -106,7 +106,8 @@ fn expiry(case: usize) {
     let mut commit = None;
     let mut finish = None;
     let mut arrivals = [0; 2];
-    let mut final_wait = None;
+    let mut committed = false;
+    let mut drain = Vec::new();
     while input.read_line(&mut line).unwrap() != 0 {
         let row = line.trim_end();
         if row.starts_with("0x") {
@@ -120,7 +121,9 @@ fn expiry(case: usize) {
                 inside = true;
             } else if inside && row.ends_with(" expiry_end") {
                 assert_eq!(stops.len(), 2);
-                if let Some(start) = commit {
+                let draining = committed;
+                if let Some(start) = commit.take() {
+                    assert!(!committed);
                     let end = finish.unwrap();
                     let variant = (case - 56) % 7;
                     if variant == 0 {
@@ -140,7 +143,7 @@ fn expiry(case: usize) {
                     assert!(end < stops[0]);
                     // The bridge polls socket one then two after both read requests have latched.
                     let wait = [stops[0] - arrivals[0], stops[1] - arrivals[1]];
-                    final_wait = Some(wait);
+                    committed = true;
                     println!(
                         "chord case={case} first={} arrivals={arrivals:?} commit={start}..{end} span={} wait={wait:?}",
                         handlers[0],
@@ -150,7 +153,12 @@ fn expiry(case: usize) {
                     assert_eq!(handlers, [1, 2]);
                 }
                 arrivals = [0; 2];
-                samples.push([stops[0], stops[1]]);
+                if draining {
+                    drain.push([stops[0], stops[1]]);
+                } else {
+                    samples.push([stops[0], stops[1]]);
+                }
+                finish = None;
                 stops.clear();
                 handlers.clear();
                 count = 0;
@@ -180,13 +188,17 @@ fn expiry(case: usize) {
         line.clear();
     }
     assert!(!inside && samples.len() >= 3);
-    assert_eq!(case >= 56, final_wait.is_some());
+    assert_eq!(case >= 56, committed);
+    if case >= 56 {
+        let peak = drain.iter().max_by_key(|s| s[1]).unwrap();
+        println!("unblock case={case} polls={} peak={peak:?}", drain.len());
+    }
     let work = &samples[2..];
     let peak = work.iter().max_by_key(|s| s[1]).unwrap();
     let total: usize = work.iter().map(|s| s[1]).sum();
     let before_commit = work.len() - 1;
-    let scans = if case >= 91 { 2 } else { before_commit };
-    if case >= 91 {
+    let scans = if case >= 56 { 2 } else { before_commit };
+    if scans < before_commit {
         let reconstruction = &work[scans..before_commit];
         let peak = reconstruction.iter().max_by_key(|s| s[1]).unwrap();
         println!(

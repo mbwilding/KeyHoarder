@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-The [cooperative writer](docs/focus-storage.md#cooperative-settings-writer) and [USB cold starts](docs/focus-storage.md#cold-starts-over-emulated-usb) through `617007c` passed 503 standard tests, 297 tracking tests, both private replays, formatting, host and ARM Clippy and both image checks. ARM hashes are unchanged. The writer is host only, has no rollback and runs separately from emulated CDC. Next check restored defaults and wired lighting before USB configuration and Layer Lens on reconnect. Keep hardware untouched.
+The [ARM settings replay](docs/focus-storage.md#arm-settings-replay) through `f32ed99` passed twice with 899 paired status polls and 26,460 bytes spare in the replay stack trace. Early startup now restores the saved palette before USB. The [alias change](docs/focus-timing.md#alias-rebuild-during-settings-saves) passed 1,184 matched upload turns and all 178 ordering cases. Formatting, 506 standard tests, 298 tracking tests, private core and CDC replays, Clippy and both release image checks passed. Next combine active USB, settings writes and both simulated halves. No physical writes or rollback capability.
+
+The [cooperative writer](docs/focus-storage.md#cooperative-settings-writer) and [USB cold starts](docs/focus-storage.md#cold-starts-over-emulated-usb) through `617007c` passed 503 standard tests, 297 tracking tests, both private replays, formatting, host and ARM Clippy and both image checks. ARM hashes are unchanged. The writer has no rollback. Keep hardware untouched.
 
 The [Focus commit replay](docs/focus-storage.md#focus-commit-requests) at `1e848a3` passed 493 standard tests, 294 tracking tests, the private export, formatting, host and ARM Clippy and both image checks. ARM hashes are unchanged. A pause or planned reset can persist a partial backup. Interrupted lines reflect the Rust parser only.
 

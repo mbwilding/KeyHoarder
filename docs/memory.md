@@ -631,3 +631,12 @@ At `0896be6` the default image includes volatile Focus settings, wired telemetry
 | Application SHA256 | `5e38967e4e69b7d426297fb0f9394e6608d44bc5c475c13f26a83f423fafc26c` | `3563cde7c543d4c0f22ca39d8437c5303aebc2a57bb7cf43418697dd4a14bf8e` |
 
 The default application is 64,544 bytes. [Aligned tables and the readback yield](focus-timing.md#aligned-tables-and-the-readback-yield) saved 528 load bytes and added 24 static RAM bytes compared with `55d0501`. The simulated combined image starts at `0x27000`, spans 23 pages and hashes to `94b955b9888e27705bf7adc91c08682f763579cfe395ed08968448a581d587e8`. All four dry runs passed with the stock and default Rust images. The optional build received layout inspection only. Its [bootloader request](n2-reboot.md) can modify the last page separately. Installed erase behaviour and [physical recovery](physical-recovery.md) remain unverified.
+
+### Bounded alias rebuild
+
+At `98f9285` the [alias change](focus-timing.md#alias-rebuild-during-settings-saves) adds 168 application bytes to both release variants with unchanged page ceilings and static RAM. The separate [settings replay](focus-storage.md#arm-settings-replay) is excluded from these builds.
+
+| Build | Application end | Page ceiling | Space above static RAM | Application SHA256 |
+| --- | --- | --- | ---: | --- |
+| Default | `0x44C10` | `0x45000` | 47,340 | `a0d5e24de9e888bc55b7fc6a976efaa23c9a83e4cdfc2509d978c9af3e420d6b` |
+| Optional N2 | `0x45508` | `0x46000` | 47,308 | `e347e1bb1d66bc36dc42ac958b378042a19abb14b187ac4b42f0c1828e303069` |

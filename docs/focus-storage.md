@@ -51,7 +51,7 @@ Run `cargo test --locked -p defy-core focus::storage` for offline query and writ
 
 ## Host settings images
 
-The [host model](../crates/defy-core/src/focus/image.rs) accepts an 8,192 byte RAM buffer. It is excluded from both ARM builds. The query table above describes the firmware and a fresh host session. No image was read from the Neuron.
+The [host model](../crates/defy-core/src/focus/image.rs) accepts an 8,192 byte RAM buffer. It is excluded from ordinary firmware builds and available to the explicit ARM replay. The query table above describes the firmware and a fresh host session. No image was read from the Neuron.
 
 ```rust
 use defy_core::focus::{Focus, image};
@@ -140,4 +140,39 @@ The [two socket test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wir
 ```sh
 cargo test --offline --locked -p defy-core --lib focus::image
 cargo test --offline --locked -p neuron-wireless --test usb persistence
+```
+
+When the halves connected before USB configuration the original replay sent a blank palette. At `e03c196` the replay applies the restored settings before starting USB. With both cable assignments, the halves now get the saved palette and layer tables while brightness is off. Connecting USB enables saved brightness and layer 2. Layer Lens reports layer 2, a held key on that layer reaches HID, and a second USB reset restores the hold without duplicating the layer notification. This is a mock startup sequence.
+
+## ARM settings replay
+
+The [QEMU example](../firmware/neuron-wireless/examples/focus-replay/settings.rs) runs against disposable RAM under the `settings-replay` feature. Ordinary firmware builds exclude the image module. The replay pends two interrupts, polls one writer step and services both SPI status polls. The measurements count guest instructions from injection to each socket rearm. The simulated erase, program copy and completion callback run after both rearms. This does not measure NVMC stalls, radio contention, time in microseconds or simultaneous CDC traffic.
+
+| Workload | Before alias batching at `67dc9ab` | After batching at `98f9285` | After scalar indexing at `a675157` | Final polls |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 479 / 873 | 479 / 873 | 479 / 873 | 1 |
+| Unchanged brightness | 3,499 / 3,893 | 3,499 / 3,893 | 2,313 / 2,707 | 97 |
+| Changed brightness | 3,499 / 3,893 | 3,499 / 3,893 | 2,313 / 2,707 | 203 |
+| 800 converted keys, one alias | 5,989 / 6,383 | 3,499 / 3,893 | 2,497 / 2,891 | 295 |
+| Same keys, 70 eligible aliases | 8,296 / 8,690 | 3,499 / 3,893 | 2,383 / 2,777 | 303 |
+
+Both final runs agreed across 899 paired polls. The initial attempt to open a writer from a returned Focus value used stack below the application RAM boundary. Loading the fresh Focus directly and isolating writer construction fixed the overlap. The final instruction trace sampled SP down to `0x2000FB78` with a linked floor of `0x2000941C` and top of `0x20020000`. The standalone replay used 66,696 bytes of stack with 26,460 bytes spare. Its stack includes simulated pages, writer, Focus and bridge. This is a different allocation from the firmware. Do not infer that another writer fits alongside the running application.
+
+### Repeat the ARM checks
+
+Run in the development shell. Keep the replay ELF off hardware.
+
+```sh
+set -eo pipefail
+cargo build --offline --locked --release -p neuron-inspect --example focus-trace
+cargo build --offline --locked --release --target thumbv7em-none-eabihf \
+  -p neuron-wireless --features settings-replay --example focus-replay
+elf=target/thumbv7em-none-eabihf/release/examples/focus-replay
+objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" target/settings-vectors
+floor=$(nm "$elf" | sed -n 's/ .* _stack_end$//p')
+guest=(qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -monitor none
+  -serial none -nic none -no-reboot -accel tcg,one-insn-per-tb=on
+  -device loader,file=target/settings-vectors,addr=0,force-raw=on -D /dev/stdout)
+timeout 90s "${guest[@]}" -d exec,nochain | target/release/examples/focus-trace --settings
+timeout 90s "${guest[@]}" -d cpu,exec,nochain | target/release/examples/focus-trace --settings-stack "$floor"
 ```

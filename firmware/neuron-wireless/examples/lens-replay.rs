@@ -7,55 +7,27 @@ mod frames;
 mod usb;
 
 use core::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     future::poll_fn,
     hint::black_box,
     panic::PanicInfo,
     pin::pin,
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    sync::atomic::Ordering::Relaxed,
     task::{Context, Poll, Waker},
 };
-use cortex_m::{
-    interrupt::{Mutex, free},
-    peripheral::{SYST, syst::SystClkSource},
-};
+#[path = "spis-replay/irq.rs"]
+mod irq;
+#[path = "spis-replay/traffic.rs"]
+mod traffic;
 use defy_protocol::HAS_KEYS;
-use embassy_nrf::interrupt::{self, InterruptExt, Priority};
+use embassy_nrf::interrupt::{self, InterruptExt};
+use irq::{LATE_ONE, ONE, TWO};
 use neuron_wireless::{
     Events, Usb,
-    vbus::SessionPower,
     wired::{Bridge, Socket},
 };
+use traffic::{Power, line};
 use usb::{DriverMock, Traffic};
-
-static TIMER: Mutex<RefCell<Option<SYST>>> = Mutex::new(RefCell::new(None));
-static ONE: AtomicBool = AtomicBool::new(false);
-static TWO: AtomicBool = AtomicBool::new(false);
-static LATE_ONE: AtomicBool = AtomicBool::new(false);
-
-#[cortex_m_rt::interrupt]
-fn TWISPI1() {
-    ONE.store(true, Relaxed);
-}
-
-#[cortex_m_rt::interrupt]
-fn GPIOTE() {
-    TWO.store(true, Relaxed);
-}
-
-#[cortex_m_rt::exception]
-fn SysTick() {
-    free(|cs| {
-        TIMER
-            .borrow(cs)
-            .borrow_mut()
-            .as_mut()
-            .unwrap()
-            .disable_counter()
-    });
-    let late = if LATE_ONE.load(Relaxed) { &ONE } else { &TWO };
-    late.store(true, Relaxed);
-}
 
 #[inline(never)]
 fn begin() {
@@ -112,27 +84,9 @@ impl Socket for Half<'_> {
     }
 }
 
-struct Power;
-impl SessionPower for Power {
-    fn begin_session(&self) -> bool {
-        true
-    }
-    fn take_removal(&self) -> bool {
-        false
-    }
-}
-
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let mut timer = cortex_m::Peripherals::take().unwrap().SYST;
-    timer.set_clock_source(SystClkSource::Core);
-    timer.enable_interrupt();
-    free(|cs| TIMER.borrow(cs).replace(Some(timer)));
-    for irq in [interrupt::TWISPI1, interrupt::GPIOTE] {
-        irq.set_priority(Priority::P6);
-        // Both replay vectors only set their completion flag.
-        unsafe { irq.enable() };
-    }
+    irq::init();
     for reverse in [false, true] {
         let phases = if reverse {
             [540, 580, 620]
@@ -211,13 +165,7 @@ fn scenario(reverse: bool, compact: bool, reload: u32) {
                 right.set(&matrices[1][bit][..34]);
             }
             if turn == 17 {
-                free(|cs| {
-                    let mut timer = TIMER.borrow(cs).borrow_mut();
-                    let timer = timer.as_mut().unwrap();
-                    timer.set_reload(reload);
-                    timer.clear_current();
-                    timer.enable_counter();
-                });
+                irq::schedule(reload);
                 begin();
                 if reverse {
                     interrupt::GPIOTE.pend();
@@ -304,19 +252,4 @@ fn expected_event(reverse: bool, compact: bool, index: usize) -> [u8; 2] {
 #[panic_handler]
 fn panic(_: &PanicInfo<'_>) -> ! {
     cortex_m::peripheral::SCB::sys_reset()
-}
-
-const fn line<const N: usize>(prefix: &[u8], field: &[u8]) -> [u8; N] {
-    let mut buf = [0; N];
-    let mut i = 0;
-    while i < N - 1 {
-        buf[i] = if i < prefix.len() {
-            prefix[i]
-        } else {
-            field[(i - prefix.len()) % field.len()]
-        };
-        i += 1;
-    }
-    buf[N - 1] = b'\n';
-    buf
 }

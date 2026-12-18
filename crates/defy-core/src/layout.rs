@@ -19,7 +19,7 @@ pub enum Action {
     Qwerty,
 }
 
-use Action::{Consumer, Key as K, NextEffect, None as No, Qwerty, Trans};
+use Action::{Consumer, Key, NextEffect, None as No, Qwerty, Trans};
 
 type Layout = [[Action; 16]; ROWS];
 
@@ -29,20 +29,20 @@ const VOL_DOWN: Action = Consumer(ConsumerKey::VolumeDown);
 // HID usages in matrix order after expanding PER_KEY_DATA_STACKED for Defy 2.6.0.
 #[rustfmt::skip]
 const QWERTY: Layout = [
-    [K(Esc),       K(N1),   K(N2),        K(N3),     K(N4),    K(N5),    K(N6),    No,        No,       K(N7),   K(N8),   K(N9),         K(N0),      K(Minus),     K(Equal),    K(Backspace)],
-    [K(Tab),       K(Q),    K(W),         K(E),      K(R),     K(T),     VOL_UP,   No,        No,       K(Y),    K(U),    K(I),          K(O),       K(P),         K(LBracket), K(RBracket)],
-    [K(CapsLock),  K(A),    K(S),         K(D),      K(F),     K(G),     VOL_DOWN, No,        No,       K(H),    K(J),    K(KeyCode::K), K(L),       K(Semicolon), K(Quote),    K(RShift)],
-    [K(Backslash), K(Z),    K(X),         K(C),      K(V),     K(B),     No,       No,        No,       No,      K(N),    K(M),          K(Comma),   K(Dot),       K(Slash),    K(RShift)],
-    [K(LCtrl),     K(LGui), K(Backspace), K(Delete), K(Space), K(Enter), K(LAlt),  K(LShift), K(Right), K(Down), K(Left), K(Enter),      NextEffect, K(Home),      K(Up),       K(End)],
+    [Key(Esc),       Key(N1),   Key(N2),        Key(N3),     Key(N4),    Key(N5),    Key(N6),   No,          No,         Key(N7),   Key(N8),   Key(N9),    Key(N0),    Key(Minus),     Key(Equal),    Key(Backspace)],
+    [Key(Tab),       Key(Q),    Key(W),         Key(E),      Key(R),     Key(T),     VOL_UP,    No,          No,         Key(Y),    Key(U),    Key(I),     Key(O),     Key(P),         Key(LBracket), Key(RBracket)],
+    [Key(CapsLock),  Key(A),    Key(S),         Key(D),      Key(F),     Key(G),     VOL_DOWN,  No,          No,         Key(H),    Key(J),    Key(K),     Key(L),     Key(Semicolon), Key(Quote),    Key(RShift)],
+    [Key(Backslash), Key(Z),    Key(X),         Key(C),      Key(V),     Key(B),     No,        No,          No,         No,        Key(N),    Key(M),     Key(Comma), Key(Dot),       Key(Slash),    Key(RShift)],
+    [Key(LCtrl),     Key(LGui), Key(Backspace), Key(Delete), Key(Space), Key(Enter), Key(LAlt), Key(LShift), Key(Right), Key(Down), Key(Left), Key(Enter), NextEffect, Key(Home),      Key(Up),       Key(End)],
 ];
 
 #[rustfmt::skip]
 const NUMPAD: Layout = [
-    [K(Esc),      K(F1),        K(F2),   K(F3),    K(F4),     K(F5),    K(F6),        No,       No,       K(F7),      K(F8),     K(F9),  K(F10), K(F11),        K(F12),  K(Backspace)],
-    [K(Tab),      No,           K(Up),   No,       No,        No,       No,           No,       No,       K(KpMinus), K(N7),     K(N8),  K(N9),  K(KpDivide),   No,      K(Enter)],
-    [K(CapsLock), K(Left),      K(Down), K(Right), No,        No,       No,           No,       No,       K(KpPlus),  K(N4),     K(N5),  K(N6),  K(KpMultiply), No,      K(Backslash)],
-    [K(LShift),   K(Backslash), No,      No,       No,        No,       No,           No,       No,       No,         K(KpDot),  K(N1),  K(N2),  K(N3),         K(Up),   K(RShift)],
-    [K(LCtrl),    K(LGui),      K(LAlt), K(Space), K(Delete), K(Enter), K(Backspace), K(Space), K(Right), K(RCtrl),   K(Delete), Qwerty, K(N0),  K(Space),      K(Left), K(Down)],
+    [Key(Esc),      Key(F1),        Key(F2),   Key(F3),    Key(F4),     Key(F5),    Key(F6),        No,         No,         Key(F7),      Key(F8),     Key(F9), Key(F10), Key(F11),        Key(F12),  Key(Backspace)],
+    [Key(Tab),      No,             Key(Up),   No,         No,          No,         No,             No,         No,         Key(KpMinus), Key(N7),     Key(N8), Key(N9),  Key(KpDivide),   No,        Key(Enter)],
+    [Key(CapsLock), Key(Left),      Key(Down), Key(Right), No,          No,         No,             No,         No,         Key(KpPlus),  Key(N4),     Key(N5), Key(N6),  Key(KpMultiply), No,        Key(Backslash)],
+    [Key(LShift),   Key(Backslash), No,        No,         No,          No,         No,             No,         No,         No,           Key(KpDot),  Key(N1), Key(N2),  Key(N3),         Key(Up),   Key(RShift)],
+    [Key(LCtrl),    Key(LGui),      Key(LAlt), Key(Space), Key(Delete), Key(Enter), Key(Backspace), Key(Space), Key(Right), Key(RCtrl),   Key(Delete), Qwerty,  Key(N0),  Key(Space),      Key(Left), Key(Down)],
 ];
 
 impl Layer {
@@ -73,7 +73,7 @@ impl Action {
         match self {
             No => 0,
             Trans => 0xffff,
-            Self::Key(key) => key as u16,
+            Key(key) => key as u16,
             Consumer(usage) => 0x4800 | usage as u16,
             NextEffect => 0x4300,
             Qwerty => 0x4454,
@@ -99,12 +99,12 @@ mod tests {
 
     #[test]
     fn thumb_groups_follow_scanner_order() {
-        assert_eq!(Layer::Qwerty.action(4, 4), K(Space));
-        assert_eq!(Layer::Qwerty.action(4, 7), K(LShift));
-        assert_eq!(Layer::Qwerty.action(4, 8), K(Right));
+        assert_eq!(Layer::Qwerty.action(4, 4), Key(Space));
+        assert_eq!(Layer::Qwerty.action(4, 7), Key(LShift));
+        assert_eq!(Layer::Qwerty.action(4, 8), Key(Right));
         assert_eq!(Layer::Qwerty.action(4, 12), NextEffect);
         assert_eq!(Layer::Numpad.action(4, 11), Qwerty);
-        assert_eq!(Layer::Numpad.action(4, 12), K(N0));
+        assert_eq!(Layer::Numpad.action(4, 12), Key(N0));
     }
 
     #[test]

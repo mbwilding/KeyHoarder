@@ -173,7 +173,7 @@ fn settings(trace: Vec<(Marker, usize)>) {
         .into_iter()
         .skip_while(|&(marker, _)| marker == Armed)
         .peekable();
-    for name in ["idle", "unchanged", "brightness", "remap"] {
+    for name in ["idle", "unchanged", "brightness", "remap", "dense"] {
         assert_eq!(trace.next().unwrap().0, Begin);
         let mut peaks = [(0, 0); 2];
         let mut polls = 0;

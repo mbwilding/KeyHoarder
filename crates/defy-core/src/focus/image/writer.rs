@@ -150,11 +150,14 @@ impl Writer {
 
     fn check(&mut self, now: u32, pages: &[u8; SIZE], check: Check, offset: usize) {
         let end = offset + CHUNK;
-        let matches = (offset..end).all(|i| {
-            let erased =
-                matches!(check, Check::Erased) || (matches!(check, Check::Body) && i < HEADER);
-            pages[i] == if erased { 0xff } else { self.snapshot[i] }
-        });
+        let matches = match check {
+            Check::Erased => pages[offset..end] == [0xff; CHUNK],
+            Check::Body if offset == 0 => {
+                pages[..HEADER] == [0xff; HEADER]
+                    && pages[HEADER..end] == self.snapshot[HEADER..end]
+            }
+            _ => pages[offset..end] == self.snapshot[offset..end],
+        };
         if !matches {
             match check {
                 Check::Unchanged => self.phase = Phase::Erase,

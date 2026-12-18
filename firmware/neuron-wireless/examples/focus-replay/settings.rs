@@ -35,15 +35,18 @@ fn replay(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
     let mut cx = Context::from_waker(Waker::noop());
     assert!(sockets.as_mut().poll(&mut cx).is_pending());
     static KEYS: [u8; 13 + 6 * 800 + 1] = line(b"keymap.custom", b" 53980");
-    for case in 0..4 {
+    const ROLE: &[u8] = b" 5 224 1 1 1 1";
+    static DENSE: [u8; 13 + ROLE.len() * 70 + 1] = line(b"superkeys.map", ROLE);
+    for case in 0..5 {
         match case {
             0 => (),
             1 => edit(&mut writer.focus, b"led.brightness 255\n"),
             2 => edit(&mut writer.focus, b"led.brightness 42\n"),
-            _ => {
+            3 => {
                 edit(&mut writer.focus, &KEYS);
                 edit(&mut writer.focus, b"superkeys.map 4 224 1 1 1 1\n");
             }
+            _ => edit(&mut writer.focus, &DENSE),
         }
         writer.request_reset();
         let mut writes = 0;
@@ -78,6 +81,9 @@ fn replay(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
         finish();
         assert_eq!(writer.poll(512, pages), Step::ResetReady);
         assert_eq!(writes, if case < 2 { 0 } else { 33 });
+        if case == 3 {
+            assert_eq!(&pages[1901..1905], &[0xc0, 0x15, 0xc0, 0x15]);
+        }
     }
-    assert_eq!(&pages[1901..1905], &[0xc0, 0x15, 0xc0, 0x15]);
+    assert_eq!(&pages[1901..1905], &[0xc0, 0x16, 0xc0, 0x16]);
 }

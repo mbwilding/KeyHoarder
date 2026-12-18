@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod cdc;
+mod ep0;
 pub mod vbus;
 pub mod wired;
 
@@ -260,7 +261,7 @@ impl<'a> Usb<'a> {
         config.supports_remote_wakeup = true;
         config.max_power = 500;
         let mut builder = Builder::new(
-            driver,
+            ep0::Cooperative(driver),
             config,
             &mut self.descriptors,
             &mut self.bos,

@@ -179,6 +179,13 @@ fn repeated_configuration_rearms_both_sockets_with_and_without_pending_power() {
                 assert_eq!(io.control(), None);
                 assert_eq!(io.pending_power(), PowerEvents::default());
                 assert!(events.online());
+                if !pending {
+                    let mut release = [0; 30];
+                    release[0] = 1;
+                    for _ in 1..BURST {
+                        assert_eq!(io.recv(0x83).unwrap(), release);
+                    }
+                }
                 crate::released(io);
                 io.deliver_power();
                 io.send(1, b"hardware.version\n");

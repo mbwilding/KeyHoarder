@@ -106,7 +106,8 @@ fn scenario(
     poll();
     assert_eq!(
         traffic.bytes.get(),
-        descriptors * include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin").len()
+        descriptors.min(1)
+            * include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin").len()
     );
     let after_first = (late.skip.get(), traffic.replies.get());
     poll();
@@ -120,6 +121,14 @@ fn scenario(
     assert!(late.skip.get().is_none() && !late.received.get());
     assert_eq!(traffic.reports.get() == 0, blocked);
     assert_eq!(traffic.replies.get(), 2 * usize::from(commands));
+    for _ in 2..descriptors {
+        poll();
+    }
+    assert_eq!(traffic.descriptors.get(), 0);
+    assert_eq!(
+        traffic.bytes.get(),
+        descriptors * include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin").len()
+    );
 }
 
 pub fn run() {

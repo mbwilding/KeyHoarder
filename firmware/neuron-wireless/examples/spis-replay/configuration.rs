@@ -141,8 +141,13 @@ fn replay(global: bool, pending: bool, count: usize) {
     }
     traffic.configurations.set(count);
     poll();
+    assert_eq!(traffic.accepted.get(), 1);
     assert!(ONE.load(Ordering::Relaxed) && TWO.load(Ordering::Relaxed));
     poll();
+    for expected in 3..=count {
+        assert_eq!(traffic.accepted.get(), expected - 1);
+        poll();
+    }
     complete();
     assert_eq!(traffic.accepted.get(), count);
     assert_eq!(power.calls.get(), count);

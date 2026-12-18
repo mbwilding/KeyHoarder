@@ -24,6 +24,7 @@ struct Clock {
     polled: Cell<bool>,
     hold: Cell<Option<u64>>,
     pending: Cell<Option<u64>>,
+    units: Cell<usize>,
     manual: Cell<bool>,
     markers: Cell<bool>,
     apply: Cell<Option<std::ops::Range<usize>>>,
@@ -72,6 +73,7 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
                     assert_eq!(ticket, clock.submitted.get() + 1);
                     clock.submitted.set(ticket);
                     if clock.hold.get() == Some(ticket) {
+                        clock.units.set(controller.pending(ticket).unwrap().units());
                         assert!(clock.pending.replace(Some(ticket)).is_none());
                     } else {
                         if clock.markers.get() {

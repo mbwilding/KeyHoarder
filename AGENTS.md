@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Later edits](docs/focus-storage.md#pending-callbacks-during-later-edits) passed 280 schedules, 17 core and 18 USB journal tests and Clippy. Next check the resource cost of retaining settings on the application build. Stay offline.
+
 [Complete backup replay](docs/focus-storage.md#complete-backup-transaction-cuts) passed private restore and repeat, ten CLI tests, 657 standard and 377 tracking tests, both builds and repeated stock replay. Next test concurrent edits while waiting on either journal marker. Stay offline.
 
 [Raw restart](docs/focus-storage.md#raw-journal-restart) passed 17 core and 17 USB journal tests and Clippy. Selection bit corruption remains undetectable. Next add delayed marker cuts to offline backup replay. Stay offline.

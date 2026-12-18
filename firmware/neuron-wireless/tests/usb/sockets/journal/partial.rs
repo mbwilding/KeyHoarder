@@ -176,3 +176,67 @@ fn emulated_reboot_requires_confirmed_marker_changes_even_if_both_copies_match()
         }
     }
 }
+
+#[test]
+fn later_edits_wait_for_both_saves_across_every_pending_request() {
+    let publish = COPY + 1;
+    let retire = 2 * publish;
+    for ticket in 1..=retire {
+        for applied in [false, true] {
+            for reboot in [false, true] {
+                let mut journal = Journal::factory();
+                let mut expected = *journal.selected();
+                expected[1896] = 77;
+                expected[4458] = 57;
+                expected[4471] = 19;
+                live(&mut journal, |io, clock, turn| {
+                    clock.markers.set(true);
+                    clock.manual.set(true);
+                    clock.hold.set(Some(ticket));
+                    request(io, &mut || settle(turn), "led.brightness 77\n");
+                    clock.now.set(1001);
+                    settle(turn);
+                    assert_eq!(clock.pending.get(), Some(ticket));
+                    let units = clock.units.get();
+                    if applied {
+                        clock.apply.set(Some(0..units));
+                    }
+                    clock.now.set(1100);
+                    request(io, &mut || settle(turn), "qukeys.minimumHoldTime 57\n");
+                    clock.now.set(1200);
+                    request(io, &mut || settle(turn), "superkeys.overlap 19\n");
+                    if reboot {
+                        acknowledged(io, clock, turn);
+                    }
+                    clock.now.set(1500);
+                    settle(turn);
+                    assert_eq!(clock.delay.get(), Some(1));
+                    assert!(!clock.ready.get());
+                    if !applied {
+                        clock.apply.set(Some(0..units));
+                    }
+                    clock.hold.set(Some(retire + publish));
+                    clock.completed.set(Some(Completion::Success));
+                    settle(turn);
+                    if !reboot {
+                        assert_eq!(clock.delay.get(), Some(701));
+                        assert_eq!(clock.submitted.get(), retire);
+                        clock.now.set(2201);
+                        settle(turn);
+                    }
+                    assert_eq!(clock.pending.get(), Some(retire + publish));
+                    assert!(!clock.ready.get());
+                    clock.apply.set(Some(0..1));
+                    clock.completed.set(Some(Completion::Success));
+                    settle(turn);
+                    assert_eq!(clock.ready.get(), reboot);
+                    assert_eq!(clock.idle.get(), !reboot);
+                    assert_eq!(clock.submitted.get(), 2 * retire);
+                    assert_eq!(clock.fault.get(), None);
+                });
+                assert!(!journal.recovering());
+                assert!(journal.selected() == &expected);
+            }
+        }
+    }
+}

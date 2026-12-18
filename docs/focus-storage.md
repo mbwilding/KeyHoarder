@@ -526,3 +526,7 @@ Flipping any of bits 1 through 31 of either legal marker rejected all 62 malform
 `cargo check-recovery --replay` now also models applying all setters before the save. Every request is submitted separately. Each page erase, batch of up to 64 words and marker change advances the clock one millisecond before completion. After submission and each mutation the check cold starts a copy and compares all 8,192 bytes against the previous or expected profile. Immediately before publication it also retries the entire export. This complements the check that pauses after individual setters.
 
 The private fixture passed 142 boundaries and 60 paused restore retries from factory settings. Over itself it needed no transaction writes and passed 35 paused retries. Neither run accesses the device. Synthetic tests also reject a mismatched expected image.
+
+## Pending callbacks during later edits
+
+The dual socket replay holds each of 70 requests for 499 milliseconds. It accepts a minimum hold edit and a later independent Superkey overlap edit both before and after the held mutation, with normal debounce or an acknowledged simulated reboot. All 280 runs waited for a second save, including a separate hold at its publication. Normal debounce followed the last edit. Simulated reboot skipped that delay and required the final callback. Both paths issued 140 requests, retained the first brightness change and matched all 8,192 expected bytes.

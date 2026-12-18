@@ -73,6 +73,16 @@ pub(super) fn exercise() {
                 compare(&keyboard);
             }
         }
+        for descending in [false, true] {
+            for mask in 1..1024 {
+                select(&mut keyboard, 10, mask, descending);
+                toggle(&mut rust, &mut keyboard, 1 - only);
+                compare(&keyboard);
+                toggle(&mut rust, &mut keyboard, only);
+                compare(&keyboard);
+                assert_eq!(keyboard.active_layers(), mask);
+            }
+        }
         for a in 0..limit {
             for b in 0..limit {
                 if a == b {
@@ -107,6 +117,7 @@ pub(super) fn exercise() {
             }
         }
     }
+    print(b"layout matched 8184 live mode switches\n\0");
     print(b"layout matched 222 double edits and cold rebuilds\n\0");
     print(b"layout matched 160 factory words and 10240 layer stacks\n\0");
 }
@@ -136,4 +147,19 @@ fn cold(pages: &[u8; image::SIZE], limit: usize, mask: u32, descending: bool) {
     rust.apply_keyboard(&mut keyboard);
     select(&mut keyboard, limit, mask, descending);
     compare(&keyboard);
+}
+
+fn toggle(rust: &mut Focus, keyboard: &mut Keyboard, only: u16) {
+    let focus: extern "C" fn(usize, *const u8) -> u32 =
+        unsafe { core::mem::transmute(0x48025usize) };
+    feed(rust, b"keymap.onlyCustom");
+    arg(rust, 0, only);
+    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    word(INDEX, 0);
+    word(LENGTH, 1);
+    put(COMMIT, 0);
+    focus(0, c"keymap.onlyCustom".as_ptr().cast());
+    assert_eq!(get(COMMIT), 1);
+    assert_eq!(get(IMAGE) >> 7, only as u8);
+    rust.apply_keyboard(keyboard);
 }

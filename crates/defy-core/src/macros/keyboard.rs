@@ -6,6 +6,7 @@ struct Overlay {
     up: [u8; 29],
     changed: u32,
     latched: u8,
+    cancelled: u8,
 }
 
 impl Overlay {
@@ -32,7 +33,6 @@ pub(crate) struct MacroKeyboard {
     working: Overlay,
     visible: Overlay,
     requested: u8,
-    cancelled: u8,
     allowed: Option<u8>,
     last: u8,
     report: Option<(u8, u8)>,
@@ -56,7 +56,7 @@ impl MacroKeyboard {
         } else {
             *allowed &= !flags;
             if !modifier {
-                self.cancelled |= flags;
+                self.working.cancelled |= flags;
                 self.requested &= !flags;
                 if self.last == usage {
                     self.last = 0;
@@ -69,7 +69,7 @@ impl MacroKeyboard {
         }
         if modifier {
             self.working.update(0, 1 << (usage - 0xe0), pressed);
-        } else if (4..=0xdd).contains(&usage) {
+        } else if usage <= 0xdd {
             self.working
                 .update(1 + usize::from(usage / 8), 1 << (usage % 8), pressed);
         }
@@ -80,13 +80,17 @@ impl MacroKeyboard {
         self.working
             .update(0, hid_modifiers(self.requested & allowed), true);
         // Even a duplicate report applies modifiers for the rest of the macro.
-        self.working.latched |= hid_modifiers(physical & !self.cancelled & allowed);
+        self.working.latched |= hid_modifiers(physical & !self.working.cancelled & allowed);
         self.visible = self.working;
         self.report = Some((allowed, core::mem::take(&mut self.last)));
     }
 
     pub(super) fn dirty(&self) -> bool {
         self.allowed.is_some()
+    }
+
+    pub(crate) fn cancelled(&self) -> u8 {
+        self.visible.cancelled
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -107,6 +111,8 @@ impl MacroKeyboard {
             self.working.up[i] &= keys[i];
             keys[i] = (keys[i] & !self.visible.up[i]) | self.visible.down[i];
         }
+        self.visible.cancelled &= requested;
+        self.working.cancelled &= requested;
         let held = hid_modifiers(requested);
         self.visible.latched &= held;
         self.working.latched &= held;

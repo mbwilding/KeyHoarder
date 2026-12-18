@@ -1,4 +1,6 @@
 mod burst;
+#[cfg(test)]
+mod macro_reports;
 use burst::Pass;
 pub(crate) mod idle;
 mod lens;
@@ -312,16 +314,20 @@ impl Keyboard {
 
     pub fn tick(&mut self, now: u32) -> bool {
         self.now = now;
-        let mut changed = self
-            .playback
-            .tick(now, self.allowed_flags, self.requested_flags);
+        let mut changed = false;
         if self.shift.pending()
-            && let Some((position, code)) = self.shift.tick(now)
+            && let Some((position, code)) = self.shift.tick(now, self.playback.active())
         {
             self.held[position / 16][position % 16] = code;
             self.idle.press(position);
             changed = true;
         }
+        changed |= self.playback.tick(
+            now,
+            self.allowed_flags,
+            self.requested_flags,
+            &mut self.shift,
+        );
         changed
             || self.burst.pending()
             || self.injected_modifiers != 0
@@ -727,7 +733,8 @@ impl Keyboard {
         self.direct_modifiers = keys[0];
         self.requested_flags = requested;
         if requested != 0 {
-            keys[0] |= hid_modifiers(requested & self.allowed_flags);
+            keys[0] |=
+                hid_modifiers(requested & self.allowed_flags & !self.playback.keyboard.cancelled());
         }
         self.previous = rows;
 
@@ -746,7 +753,7 @@ impl Keyboard {
 
         keys[0] |= self.injected_modifiers;
         let usage = core::mem::take(&mut self.last_usage);
-        if let Some(last @ 4..=0xdd) = macro_usage {
+        if let Some(last @ 1..=0xdd) = macro_usage {
             let mut before = keys;
             before[1 + usize::from(last / 8)] &= !(1 << (last % 8));
             self.send_keys(before, 0, &mut emit);

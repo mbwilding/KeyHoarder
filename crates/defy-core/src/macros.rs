@@ -90,6 +90,7 @@ pub struct Player {
     end: usize,
     explicit: bool,
     interval: u16,
+    started: u32,
     due: u32,
     release: Option<u16>,
 }
@@ -124,6 +125,7 @@ impl Player {
                 *self = Self {
                     cursor: start,
                     end: cursor.pos,
+                    started: now,
                     due: now,
                     ..Self::default()
                 };
@@ -133,10 +135,6 @@ impl Player {
     }
 
     pub fn poll(&mut self, map: &[u8], now: u32) -> Option<Event> {
-        self.poll_with_activity(map, now, &mut false)
-    }
-
-    fn poll_with_activity(&mut self, map: &[u8], now: u32, activity: &mut bool) -> Option<Event> {
         if !self.active() || (now.wrapping_sub(self.due) as i32) < 0 {
             return None;
         }
@@ -177,7 +175,11 @@ impl Player {
                 }
                 Some(Step::SequenceEnd) => {
                     // Stock injects the zero terminator before checking it.
-                    *activity = true;
+                    event = Some(Event::Key {
+                        code: 0,
+                        pressed: true,
+                        report: true,
+                    });
                     delay *= 2;
                 }
                 Some(Step::End) | None => {
@@ -233,6 +235,9 @@ impl Playback {
         self.count = 0;
         self.shown = 0;
     }
+    pub fn active(&self) -> bool {
+        self.player.active()
+    }
     pub fn overlay(&self) -> u8 {
         self.overlay
     }
@@ -240,7 +245,13 @@ impl Playback {
         &self.visible[..self.shown]
     }
 
-    pub fn tick(&mut self, now: u32, allowed: u8, physical: u8) -> bool {
+    pub fn tick(
+        &mut self,
+        now: u32,
+        allowed: u8,
+        physical: u8,
+        shift: &mut crate::shift::Shift,
+    ) -> bool {
         if core::mem::take(&mut self.release) {
             self.keyboard = MacroKeyboard::default();
             self.shown = 0;
@@ -249,10 +260,7 @@ impl Playback {
         if !self.player.active() {
             return false;
         }
-        match self
-            .player
-            .poll_with_activity(&self.map.as_ref().unwrap().0, now, &mut self.activity)
-        {
+        match self.player.poll(&self.map.as_ref().unwrap().0, now) {
             None => return self.activity,
             Some(Event::End) => {
                 self.overlay = 0;
@@ -267,7 +275,7 @@ impl Playback {
             Some(Event::Key {
                 code: code @ 54112..=54114,
                 pressed,
-                ..
+                report,
             }) => {
                 let bit = 1 << (code - 54112);
                 if pressed {
@@ -275,13 +283,21 @@ impl Playback {
                 } else {
                     self.overlay &= !bit;
                 }
-                return true;
+                if !report {
+                    return true;
+                }
             }
-            Some(Event::Key { code, pressed, .. }) if crate::keyboard::led_control(code) => {
+            Some(Event::Key {
+                code,
+                pressed,
+                report,
+            }) if crate::keyboard::led_control(code) => {
                 if pressed {
                     self.led_press = Some(code);
                 }
-                return pressed || self.activity;
+                if !report {
+                    return pressed || self.activity;
+                }
             }
             Some(Event::Key {
                 code,
@@ -289,8 +305,15 @@ impl Playback {
                 report,
             }) => {
                 self.activity = true;
-                if (1..=0x1fff).contains(&code) {
-                    self.keyboard.edge(code, pressed, allowed);
+                if code < 0x4000 {
+                    let code = if pressed {
+                        shift.macro_press(code, self.player.started, now)
+                    } else {
+                        code
+                    };
+                    if code != 0 {
+                        self.keyboard.edge(code, pressed, allowed);
+                    }
                 } else if pressed {
                     if self.count == self.keys.len() {
                         self.cancel();
@@ -365,14 +388,14 @@ mod tests {
     }
 
     #[test]
-    fn sequence_terminator_preserves_interval_without_injecting_a_zero_key() {
+    fn sequence_terminator_forces_a_report_and_preserves_interval() {
         let map = [1, 0, 1, 13, 4, 0, 11, 0];
         let mut p = Player::default();
         assert!(p.start(&map, 0, 0));
         assert_eq!(p.poll(&map, 0), None);
         assert_eq!(p.poll(&map, 1), key(4, true, true));
         assert_eq!(p.poll(&map, 1), key(4, false, true));
-        assert_eq!(p.poll(&map, 2), None);
+        assert_eq!(p.poll(&map, 2), key(0, true, true));
         assert_eq!(p.poll(&map, 3), None);
         assert_eq!(p.poll(&map, 4), Some(Event::Report));
         assert_eq!(p.poll(&map, 5), Some(Event::End));
@@ -417,9 +440,12 @@ mod tests {
         let map = [12, 0, 5, 1, 6, 0, 0, 13, 7, 8, 0, 0];
         let mut p = Player::default();
         assert!(p.start(&map, 0, 0));
-        for code in [5, 0x106, 7, 8] {
-            assert_eq!(p.poll(&map, 0), key(code, true, true));
-            assert_eq!(p.poll(&map, 0), key(code, false, true));
+        for sequence in [[5, 0x106], [7, 8]] {
+            for code in sequence {
+                assert_eq!(p.poll(&map, 0), key(code, true, true));
+                assert_eq!(p.poll(&map, 0), key(code, false, true));
+            }
+            assert_eq!(p.poll(&map, 0), key(0, true, true));
         }
         assert_eq!(p.poll(&map, 0), Some(Event::End));
     }

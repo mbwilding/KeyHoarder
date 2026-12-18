@@ -121,6 +121,20 @@ impl Shift {
                 return 0;
             }
         }
+        self.caps_press(code, now)
+    }
+
+    pub(crate) fn macro_press(&mut self, code: u16, started: u32, now: u32) -> u16 {
+        // Stock macros share a cycle timestamp. Keep newer physical activity.
+        let time = if now.wrapping_sub(self.activity) < now.wrapping_sub(started) {
+            self.activity
+        } else {
+            started
+        };
+        self.caps_press(code, time)
+    }
+
+    fn caps_press(&mut self, mut code: u16, now: u32) -> u16 {
         if self.active && code & 0xc000 == 0 {
             match code as u8 {
                 4..=0x1d => {
@@ -159,8 +173,11 @@ impl Shift {
         }
     }
 
-    pub(crate) fn tick(&mut self, now: u32) -> Option<(usize, u16)> {
-        if self.active && self.caps_ms != 0 && now.wrapping_sub(self.activity) > self.caps_ms.into()
+    pub(crate) fn tick(&mut self, now: u32, playing: bool) -> Option<(usize, u16)> {
+        if !playing
+            && self.active
+            && self.caps_ms != 0
+            && now.wrapping_sub(self.activity) > self.caps_ms.into()
         {
             self.active = false;
         }
@@ -222,9 +239,9 @@ mod tests {
         assert_eq!(shift.take_tap(), Some(4));
         assert_eq!(shift.take_tap(), None);
         shift.release(0, start + 2);
-        assert_eq!(shift.tick(75), None);
-        assert_eq!(shift.tick(76), Some((1, SHIFT | 5)));
-        assert_eq!(shift.tick(77), None);
+        assert_eq!(shift.tick(75, false), None);
+        assert_eq!(shift.tick(76, false), Some((1, SHIFT | 5)));
+        assert_eq!(shift.tick(77, false), None);
         assert_eq!(shift.auto_state(), [1, 175, 2, 2, 1, 1, 0, 0]);
         shift.release(1, 80);
         assert_eq!(shift.take_tap(), None);
@@ -280,7 +297,7 @@ mod tests {
         for end in [0x1e, 0x2a, 0x2b, 0x28, 0x37] {
             shift.transform(CAPS_WORD, 0, 30);
             assert!(!shift.pending());
-            shift.tick(u32::MAX);
+            shift.tick(u32::MAX, false);
             for dash in [0x2d, 0x38, 0x56] {
                 assert_eq!(shift.transform(dash, 1, 31), dash);
                 assert_eq!(shift.caps_state()[1], 1);
@@ -299,9 +316,9 @@ mod tests {
         shift.transform(0x27, 1, u32::MAX - 10);
         shift.transform(0xe1, 2, 5);
         shift.transform(0x4400, 3, 9);
-        shift.tick(9);
+        shift.tick(9, false);
         assert!(shift.pending());
-        shift.tick(10);
+        shift.tick(10, false);
         assert_eq!(shift.caps_state()[1], 0);
         shift.transform(CAPS_WORD, 0, 12);
         shift.configure(true, 60, false, 20, 1);

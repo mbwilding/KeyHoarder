@@ -4,7 +4,7 @@
 
 On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../firmware/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
 
-See [aligned tables and the readback yield](#aligned-tables-and-the-readback-yield) for the latest measurements. Earlier sections record the results at each revision.
+See [matched Superkey uploads](#matched-superkey-uploads) for the latest timing investigation. Earlier sections record the results at each revision.
 
 ## Results
 
@@ -455,4 +455,59 @@ Both strict runs matched across 178 Focus cases and 23,511 pairs. All reply pack
 
 The 32 mixed cases also matched twice across 5,152 pairs. Of 1,032 measured key frames, 320 overlapped lighting grants, 328 overlapped data reads and 384 occurred during other exchanges. The final release in each scenario ran outside the measurement. Peak key frame wait specifically during uploads rose from 3,479 to 3,485. The 32 staggered Lens cases and 93 standalone SPI cases each repeated identically. The standalone peak moved from 5,522 to 5,525.
 
-The largest remaining increase across the Focus suite was 231 instructions on socket two in both late Superkey uploads. Case 69 rose from 4,494 to 4,725 and case 73 from 4,488 to 4,719. With only alignment, case 69 took 4,424. Next compare the macro playback phase at the peak before changing scheduling.
+The largest remaining increase across the Focus suite was 231 instructions on socket two in both late Superkey uploads. Case 69 rose from 4,494 to 4,725 and case 73 from 4,488 to 4,719. With only alignment, case 69 took 4,424. The [matched runs](#matched-superkey-uploads) below explain the increase.
+
+## Matched Superkey uploads
+
+**The extra colour readback turn shifted fresh CDC packets onto the same turns as two SPI data frames.** The 231 instruction increase in cases 69 and 73 is reproducible on the original schedule. When the Superkey input, macro playback and SPI traffic start together, both sockets rearm sooner than at `c4708fe`. Keep the readback yield.
+
+### Where the time went
+
+The full replay at `0896be6` starts the Superkey upload at turn 255 of the dense typing sequence. Earlier builds started at turn 254. Sequence turns count from zero and upload polls from one. At sequence turn 271 both sockets complete 34 byte data frames. USB runs before the bridge and sends one keyboard report with no macro transition.
+
+| Build | Upload poll at turn 271 | CDC input | Case 69 socket 1 / 2 | Case 73 socket 1 / 2 |
+| --- | ---: | --- | ---: | ---: |
+| Previous `c4708fe` | 18 | Buffered half | 3,752 / 4,494 | 3,746 / 4,488 |
+| Aligned `5997f8f` | 18 | Buffered half | 3,679 / 4,424 | 3,673 / 4,418 |
+| Aligned with yield `0896be6` | 17 | Fresh packet | 3,980 / 4,725 | 3,974 / 4,719 |
+
+These are individual turns. Socket two ties its maximum here. Compare `focus-trace --timeline 69 18` on the earlier builds with `--timeline 69 17` on the current firmware and repeat with 73. In case 69 the first HID write moved from offset 2,706 with alignment alone to 3,007 with the yield. Both then took 1,718 instructions to reach the second rearm. In case 73 the write moved from 2,700 to 3,001. Of the 301 extra instructions before HID, 229 came from the [mock endpoint](../firmware/neuron-wireless/examples/spis-replay/usb.rs) copying 64 bytes at offsets 199 to 428. The endpoint copy is specific to this driver. It gives no estimate for nRF EasyDMA.
+
+The final table edit on poll 147 reached 4,346 and 4,222 on socket two. Acknowledgement and settings application on poll 148 reached 3,346 and 3,349. The peaks occur earlier while receiving numeric fields.
+
+### Matched controls
+
+The [isolated replay](../firmware/neuron-wireless/examples/focus-replay/typing.rs) at `5f32262` keeps both sockets and the 120 tap macro active for zero to three extra turns with no CDC input before each Superkey upload. Case 69 ticks on grants and 73 on data. The added turn on each older build matches the exact sequence turn, matrix state, SPI transaction, macro edge and HID delivery on the newer build. The delay is a test control only.
+
+| Matched peak across 148 upload polls | Delay | Case 69 socket 1 / 2 | Case 73 socket 1 / 2 |
+| --- | ---: | ---: | ---: |
+| Previous | 1 | 4,126 / 4,780 | 4,120 / 4,774 |
+| Aligned | 1 | 4,044 / 4,701 | 4,038 / 4,695 |
+| Aligned with yield | 0 | 4,046 / 4,703 | 4,040 / 4,697 |
+
+For each comparison, pair older delays 1, 2 and 3 with newer delays 0, 1 and 2. All 888 matched upload turns improved against the previous build, by 14 to 80 guest instructions on socket one and 11 to 77 on socket two. Against alignment alone, differences ranged from 60 fewer to 12 more on either socket. The matched peaks increased by two. The smaller replay changes code generation, so compare absolute counts within each replay.
+
+Three strict runs per build matched across 1,184 upload pairs per run. Two normal runs reproduced all 178 cases and 23,511 paired completions with unchanged counts. The default application hash also matched `0896be6`. Each upload delivered 74 macro transitions and 148 HID reports, then completed readback. Both hands released at the end. The [analyser](../tools/neuron-inspect/examples/trace/superkeys.rs) rejected traces missing a macro press, HID delivery, interrupt, rearm, CDC packet or final success marker.
+
+### Reproduce the phase comparison
+
+Use the [offline pipeline](#reproduce-offline) in the development shell. Set `DEFY_SUPERKEY_PHASES` only when building the replay example and use `focus-trace --superkeys` at the end of the QEMU pipeline. Leave it unset for the full suite. For older firmware, use the same two example sources and current host analyser. This builds three isolated ELFs in the ignored target directory.
+
+```sh
+set -eo pipefail
+cargo build --locked --release -p neuron-inspect --example focus-trace
+for rev in c4708fe 5997f8f 0896be6; do
+  dir="target/superkeys/$rev"
+  mkdir -p "$dir"
+  git archive "$rev" | tar -x -C "$dir"
+  git archive 5f32262 firmware/neuron-wireless/examples/focus-replay{.rs,/typing.rs} | tar -x -C "$dir"
+  (cd "$dir" && DEFY_SUPERKEY_PHASES=1 cargo build --release --locked \
+    --target thumbv7em-none-eabihf -p neuron-wireless --features device --example focus-replay)
+  elf="$dir/target/thumbv7em-none-eabihf/release/examples/focus-replay"
+  objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$dir/vectors.bin"
+  timeout 240s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -monitor none \
+    -serial none -nic none -no-reboot -device loader,file="$dir/vectors.bin",addr=0,force-raw=on \
+    -accel tcg,one-insn-per-tb=on -d exec,nochain -D /dev/stdout | \
+    target/release/examples/focus-trace --superkeys > "$dir/turns.txt"
+done
+```

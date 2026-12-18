@@ -75,7 +75,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Split [CDC uploads](docs/focus-timing.md#bounded-cdc-input) into 32 byte steps. Check reset, rejected binary input, readback and rearming on both sockets.
 * [x] Profile [final Focus acknowledgements and colour readback](docs/focus-timing.md#final-acknowledgements-and-colour-readback). Check both lighting streams across a blocked reply and USB reset. Compare matched lighting phases.
 * [x] Benchmark [aligned colour and macro copies and yielding before readback](docs/focus-timing.md#aligned-tables-and-the-readback-yield) separately and together. Verify atomic edits, reset and both socket orders.
-* [ ] Profile the Superkey upload regression in cases 69 and 73. Match macro playback timing across readback schedules and check both sockets.
+* [x] Explain [Superkey cases 69 and 73](docs/focus-timing.md#matched-superkey-uploads) with both sockets active. Matched phase tests isolated the fresh CDC packet overlap. Keep the readback yield.
+* [ ] Compare the mock CDC receive copy with the Embassy nRF USB receive path before tuning the input budget further.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.

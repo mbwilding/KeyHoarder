@@ -640,3 +640,12 @@ At `98f9285` the [alias change](focus-timing.md#alias-rebuild-during-settings-sa
 | --- | --- | --- | ---: | --- |
 | Default | `0x44C10` | `0x45000` | 47,340 | `a0d5e24de9e888bc55b7fc6a976efaa23c9a83e4cdfc2509d978c9af3e420d6b` |
 | Optional N2 | `0x45508` | `0x46000` | 47,308 | `e347e1bb1d66bc36dc42ac958b378042a19abb14b187ac4b42f0c1828e303069` |
+
+### Qukey timeout byte pairs
+
+At `2a93973` the [timing setter](focus-storage.md#split-timing-setters-and-reset-during-remapping) reduces the default application by 176 bytes and optional N2 by 184 bytes relative to `98f9285`. Static RAM and page ceilings are unchanged. The QEMU block trace passed all 178 Focus cases for ordering only.
+
+| Build | Application end | Page ceiling | Space above static RAM | Application SHA256 |
+| --- | --- | --- | ---: | --- |
+| Default | `0x44B60` | `0x45000` | 47,340 | `c8514a72b37f1ab79654ede1ed1655c1de91869e4eaa6b2afba436b201fec2b2` |
+| Optional N2 | `0x45450` | `0x46000` | 47,308 | `9ef7b93538a6e7342fa6a62846d76865929cd41faa17e9d87494c8497f444684` |

@@ -438,3 +438,9 @@ At `8aae6cc` both general runs matched across 93 cases and both mixed runs match
 ### Macro backpressure replay
 
 At `8e55683` both 93 case runs matched `8aae6cc`. Both mixed runs agreed across 30 cases. Neither socket's confirmation counts changed. The second to third HID report gap shortened by six guest instructions in 20 cases and 13 in ten. The 178 Focus scenarios retained poll counts, first IN turns and packet counts. These runs measure ordinary playback overhead. The [blocked endpoint tests](bazecor-focus.md#macro-backpressure) exercise pausing and resuming separately.
+
+### Nested macro replay
+
+At `39b9d53` the new playback and OneShot handling raised case 48 from 5,585 to 5,851 guest instructions. Skipping inactive OneShot handlers at `dfaff38` reduced this to 5,639 and case 10 from 4,846 to 4,634. Compared with `8e55683`, 20 staggered waits shortened and 56 grew. The largest increase was 356 instructions in case 59. Mixed confirmation peaks on sockets one and two changed from 4,286 and 4,695 to 4,314 and 4,720 via intermediate peaks of 4,384 and 4,790.
+
+Each build reproduced its counts across two runs of 93 general and 30 mixed cases. All 178 Focus cases retained poll counts, first IN turns and packet counts. This measures the cost on existing workloads. The [nested macro and OneShot tests](bazecor-focus.md#nested-macros-and-oneshot) check behaviour separately. Deep call timing on the Neuron remains unmeasured.

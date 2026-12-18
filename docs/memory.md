@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `dfaff38` nested macros and OneShot add 1,912 load bytes to the default build and 1,672 to the optional build relative to `8e55683`. Both use 1,312 additional static RAM bytes, including the bounded call frames and program offsets. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x42F90` | `0x2E000..0x43A40` |
+| Load bytes | 85,904 | 88,640 |
+| Page ceiling | `0x43000`, 21 pages | `0x44000`, 22 pages |
+| Static RAM end | `0x20012838` | `0x20012858` |
+| Bytes above static RAM | 55,240 | 55,208 |
+| Application SHA256 | `7efdf5955f0812720b52a978ef4e1e900ecaf0c3c99cb6eea35e7d70b6c4afa9` | `0ea6cb4f34a63cc854324d80c1aa928bb9ffadd52f3e4b1af7a217eed88e30bd` |
+
+The default combined simulation spans 28 pages from `0x27000` with SHA256 `f390aeadd56eebaa21111853c292e30b816a760b3ef4f0596ce4c37b7966b02b`. Four offline dry runs passed. Installed erase behaviour and stack usage remain unverified.
+
+### Macro backpressure
+
 At `8e55683` playback throttling saves 160 load bytes in the default build and adds 32 to the optional build relative to `8aae6cc`. Static RAM usage is unchanged. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

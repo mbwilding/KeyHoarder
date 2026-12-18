@@ -31,7 +31,7 @@ pub(super) fn frame(port: Port, command: u8, payloads: &[&[u8]]) -> Vec<u8> {
     frame
 }
 
-fn send(bridge: &Bridge, port: Port, ms: u32, command: u8, payloads: &[&[u8]]) {
+pub(super) fn send(bridge: &Bridge, port: Port, ms: u32, command: u8, payloads: &[&[u8]]) {
     let frame = frame(port, command, payloads);
     bridge.transfer(port, ms, &[2, 1]).unwrap();
     assert_eq!(response(bridge, port), [2, 0x80]);

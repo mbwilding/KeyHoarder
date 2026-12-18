@@ -46,6 +46,8 @@ const MACRO_REPORTS: usize = 6;
 
 pub struct Events {
     #[cfg(not(target_os = "none"))]
+    inputs: RefCell<connection::inputs::Inputs>,
+    #[cfg(not(target_os = "none"))]
     rf: connection::rf::FocusEvents,
     keyscan: Cell<Option<u8>>,
     telemetry: Cell<defy_core::wired::Telemetry>,
@@ -76,6 +78,8 @@ impl Default for Events {
             keyscan: Cell::default(),
             #[cfg(not(target_os = "none"))]
             rf: Default::default(),
+            #[cfg(not(target_os = "none"))]
+            inputs: Default::default(),
             telemetry: Cell::default(),
             configured: Cell::new(false),
             suspended: Cell::new(false),

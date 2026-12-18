@@ -1,4 +1,5 @@
 mod lighting;
+mod mixed;
 use super::{Events, session, typing::reports};
 use defy_protocol::{
     Error, HAS_KEYS, MAX_RF_SIZE, Packet,
@@ -149,10 +150,9 @@ fn malformed_and_misdirected_rf_packets_do_not_hide_the_other_hands_release() {
         gateway(&mut pair, Left, &frame(Left, HAS_KEYS, &[0; 4]), None);
         gateway(&mut pair, Right, &frame(Right, HAS_KEYS, UP), None);
         assert_eq!(
-            pair.dispatch(7),
+            pair.poll_usb(events, 7),
             [Err(Error::InvalidLength), Ok(Some(HAS_KEYS))]
         );
-        events.scan(&pair.matrix());
         reports(io, poll, &[(1, 0)]);
         gateway(&mut pair, Left, &frame(Right, HAS_KEYS, P), None);
         for t in 8..10 {

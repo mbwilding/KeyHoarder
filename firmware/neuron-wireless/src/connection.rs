@@ -4,6 +4,9 @@
 pub mod channel;
 #[path = "connection/hands.rs"]
 pub mod hands;
+#[cfg(not(target_os = "none"))]
+#[path = "connection/inputs.rs"]
+pub(crate) mod inputs;
 #[path = "connection/link.rs"]
 pub mod link;
 #[cfg(not(target_os = "none"))]

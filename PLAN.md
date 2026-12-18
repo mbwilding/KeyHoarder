@@ -141,6 +141,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Check the [brightness continuation bit](docs/lighting-stock.md#brightness-continuation-bit) with opposite stack seeds.
 * [x] Replay [RF brightness delivery](docs/connection.md#rf-brightness-delivery) across both halves with blocked CDC and full queues.
 * [x] Replay [bounded RF lighting delivery](docs/connection.md#bounded-rf-lighting-delivery) during retries and independent wired reads.
+* [x] Merge [mixed cable and RF input](docs/connection.md#mixed-cable-and-rf-input) through overlapping links, USB reset and suspend.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

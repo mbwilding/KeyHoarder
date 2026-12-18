@@ -715,3 +715,12 @@ Sharing the brightness settings accessor changed both hashes. Application ends, 
 | --- | --- |
 | Default | `b824f8a2ff06e4576477325d78224973877624d52153de713414f8f9b81cd918` |
 | Optional N2 | `be22e0b3fe46917d269af6fd9220a80aa66d9f9ce45744d3c53086c14796ea1f` |
+
+### Mixed input replay
+
+The merged matrix is host only. The shared scan call sites changed the default hash and reduced the optional application by eight bytes. RAM margins remain unchanged.
+
+| Build | Application end | Application SHA256 |
+| --- | --- | --- |
+| Default | `0x44AC0` | `bac5bd527872031ffad9cf911e89b2b248658db3be1565788d706f3af4f84c94` |
+| Optional N2 | `0x453B0` | `23a4fb741b90f94c9b2d0efadba62d1b6ba6c0b8e6ec8e2693f96bf272880e67` |

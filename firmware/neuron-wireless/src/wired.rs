@@ -44,6 +44,20 @@ pub struct Bridge<'a> {
 }
 
 impl<'a> Bridge<'a> {
+    #[inline(always)]
+    fn rows(&self, controller: &mut Controller) -> [u16; defy_protocol::ROWS] {
+        #[cfg(target_os = "none")]
+        {
+            controller.matrix().rows()
+        }
+        #[cfg(not(target_os = "none"))]
+        {
+            let mut inputs = self.events.inputs.borrow_mut();
+            let rows = inputs.wired(controller);
+            self.events.telemetry.set(inputs.telemetry());
+            rows
+        }
+    }
     pub fn new(events: &'a Events) -> Self {
         Self {
             controller: RefCell::default(),
@@ -69,8 +83,9 @@ impl<'a> Bridge<'a> {
             invalidate_polls();
             controller.set_keyscan_interval(value);
         }
+        #[cfg(target_os = "none")]
         self.events.telemetry.set(controller.telemetry());
-        let rows = controller.matrix().rows();
+        let rows = self.rows(&mut controller);
         drop(controller);
         if self.events.online() {
             self.events
@@ -116,12 +131,15 @@ impl<'a> Bridge<'a> {
         controller.set_host_connected(self.events.online());
         controller.finish_lit(port, now_ms, rx, &mut self.events.display.borrow_mut())?;
         publish(&controller, port);
-        self.events.scan(controller.matrix());
+        self.events
+            .scan_rows(self.rows(&mut controller), &mut || {});
         let mut result = Ok(());
         while let Some(received) = self.dispatch(&mut controller, port) {
             result = result.and(received);
-            self.events.scan(controller.matrix());
+            self.events
+                .scan_rows(self.rows(&mut controller), &mut || {});
         }
+        #[cfg(target_os = "none")]
         self.events.telemetry.set(controller.telemetry());
         result
     }
@@ -169,7 +187,8 @@ impl<'a> Bridge<'a> {
                 let two = completed[1].replace(false);
                 let progress = one || two;
                 if progress && !paired {
-                    self.events.scan(controller.matrix());
+                    self.events
+                        .scan_rows(self.rows(&mut controller), &mut || {});
                 }
                 if round == 2 * SLOTS {
                     cx.waker().wake_by_ref();
@@ -201,12 +220,13 @@ impl<'a> Bridge<'a> {
                     paired = false;
                     self.events.keyboard.borrow_mut().begin_paired_scan();
                 }
-                let rows = controller.matrix().rows();
+                let rows = self.rows(&mut controller);
                 drop(controller);
                 self.events.scan_rows(rows, &mut || {
                     let _ = sockets.as_mut().poll(cx);
                 });
             }
+            #[cfg(target_os = "none")]
             self.events
                 .telemetry
                 .set(self.controller.borrow().telemetry());

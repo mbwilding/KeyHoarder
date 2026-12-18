@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Mixed input](docs/connection.md#mixed-cable-and-rf-input) fixed an unintended release. Passed 624 standard tests, 359 tracking tests, private checks, Clippy, both builds and QEMU twice. All 19 RF USB tests passed after adding outage coverage. Next share battery samples across overlapping links. Stay offline.
+
 [Bounded RF lighting](docs/connection.md#bounded-rf-lighting-delivery) passed 622 standard and 357 tracking tests, private checks, Clippy, unchanged builds and QEMU twice. Next merge mixed cable and RF matrix scans and telemetry in the host replay. Stay offline.
 
 [RF brightness delivery](docs/connection.md#rf-brightness-delivery) passed 620 standard and 355 tracking tests, private checks, Clippy, both builds and QEMU twice. Fixed the QEMU stack seeding assembly warning and repeated the guest. Next replay palette, layer and mode traffic with blocked queues. Remain offline.

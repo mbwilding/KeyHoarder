@@ -107,6 +107,8 @@ impl Peer {
 
 #[derive(Default)]
 pub struct Wired {
+    #[cfg(not(target_os = "none"))]
+    pub(crate) samples: [bool; 2],
     now_ms: u32,
     ports: [Option<Peer>; 2],
     activity_ms: [Option<u32>; 2],
@@ -293,6 +295,10 @@ impl Wired {
             }
             (Phase::Connected(_), _) => {
                 if let Some(rows) = keys {
+                    #[cfg(not(target_os = "none"))]
+                    {
+                        self.samples[usize::from(side == Side::Right)] = true;
+                    }
                     self.matrix.update(side, rows);
                 }
             }

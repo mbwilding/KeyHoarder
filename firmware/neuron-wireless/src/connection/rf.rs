@@ -415,8 +415,13 @@ impl Pair {
         }
         let callbacks = self.dispatch(now_us);
         events.rf.clock.set((now_us / 1000) as u32);
-        events.telemetry.set(self.telemetry());
-        events.scan(&self.matrix());
+        let rows = events.inputs.borrow_mut().radio(
+            self.telemetry(),
+            self.matrix().rows(),
+            callbacks.map(|c| c == Ok(Some(HAS_KEYS))),
+        );
+        events.telemetry.set(events.inputs.borrow().telemetry());
+        events.scan_rows(rows, &mut || {});
         callbacks
     }
 

@@ -1,0 +1,132 @@
+use super::*;
+use defy_core::focus::image;
+
+fn interrupt(io: &Io, turn: &mut dyn FnMut() -> bool, event: Event) {
+    match event {
+        Event::Suspend => {
+            io.event(Event::Suspend);
+            settle(turn);
+            io.event(Event::Resume);
+            settle(turn);
+            crate::released(io);
+            return;
+        }
+        Event::PowerRemoved => {
+            io.set_vbus(false);
+            settle(turn);
+            io.set_vbus(true);
+            settle(turn);
+        }
+        Event::Reset => (),
+        _ => unreachable!(),
+    }
+    io.event(Event::Reset);
+    settle(turn);
+    address_and_configure(io, &mut || settle(turn));
+}
+
+#[test]
+fn all_backup_queries_wait_for_the_newline_across_every_name_split() {
+    let mut journal = Journal::factory();
+    let original = *journal.selected();
+    let mut reference = image::restore(&original).unwrap();
+    live(&mut journal, |io, clock, turn| {
+        let mut cuts = 0;
+        for name in image::backup_commands() {
+            let line = format!("{name}\n");
+            let expected = line
+                .bytes()
+                .find_map(|b| reference.push(b).map(<[u8]>::to_vec))
+                .unwrap();
+            let body = expected.strip_suffix(b"\r\n.\r\n").unwrap();
+            for at in 1..line.len() {
+                io.send(1, &line.as_bytes()[..at]);
+                settle(turn);
+                clock.now.set(clock.now.get().wrapping_add(1001));
+                settle(turn);
+                assert_eq!(io.recv(0x82), None);
+                let reply = request(io, &mut || settle(turn), &line[at..]);
+                assert!(reply == body, "{name} at {at}");
+                cuts += 1;
+            }
+        }
+        assert_eq!(cuts, 732);
+        assert_eq!(clock.submitted.get(), 0);
+    });
+    assert!(journal.selected() == &original);
+}
+
+#[test]
+fn reconnect_discards_each_unfinished_query_before_the_first_new_command() {
+    for event in [Event::Reset, Event::PowerRemoved, Event::Suspend] {
+        let mut journal = Journal::factory();
+        live(&mut journal, |io, clock, turn| {
+            for name in image::backup_commands() {
+                for at in 1..=name.len() {
+                    io.send(1, &name.as_bytes()[..at]);
+                    settle(turn);
+                    assert_eq!(io.recv(0x82), None);
+                    interrupt(io, turn, event);
+                    assert_eq!(io.recv(0x82), None);
+                    assert_eq!(
+                        request(io, &mut || settle(turn), "settings.crc\n"),
+                        b"7418/7418",
+                        "{event:?} {name} at {at}"
+                    );
+                }
+            }
+            assert_eq!(clock.submitted.get(), 0);
+        });
+    }
+}
+
+#[test]
+fn disconnected_table_prefixes_cannot_leak_into_the_next_save() {
+    let mut cuts = 0;
+    let source = Journal::factory();
+    let mut expected = *source.selected();
+    let mut reference = image::restore(&expected).unwrap();
+    for &byte in b"led.brightness 17\n" {
+        reference.push(byte);
+    }
+    image::save(&mut reference, &mut expected).unwrap();
+    for (name, data) in super::retry::profile(false) {
+        let line = format!("{name} {}", data.trim());
+        if line.len() <= 64 {
+            continue;
+        }
+        for at in (64..line.len()).step_by(64).chain([line.len()]) {
+            for event in [Event::Reset, Event::PowerRemoved, Event::Suspend] {
+                let mut journal = source.clone();
+                live(&mut journal, |io, clock, turn| {
+                    let query = format!("{name}\n");
+                    let before = request(io, &mut || settle(turn), &query);
+                    for chunk in line.as_bytes()[..at].chunks(64) {
+                        io.send(1, chunk);
+                        settle(turn);
+                    }
+                    clock.now.set(1001);
+                    settle(turn);
+                    assert_eq!(io.recv(0x82), None);
+                    assert_eq!(clock.submitted.get(), 0);
+                    interrupt(io, turn, event);
+                    assert!(
+                        request(io, &mut || settle(turn), &query) == before,
+                        "{name} at {at} after {event:?}"
+                    );
+                    request(io, &mut || settle(turn), "led.brightness 17\n");
+                    clock.now.set(2002);
+                    settle(turn);
+                    assert_eq!(clock.submitted.get(), 2 * REQUESTS_PER_COPY);
+                    assert!(clock.idle.get());
+                });
+                assert!(
+                    journal.selected() == &expected,
+                    "{name} at {at} after {event:?}"
+                );
+                cuts += 1;
+            }
+        }
+    }
+    assert_eq!(cuts, 852);
+}

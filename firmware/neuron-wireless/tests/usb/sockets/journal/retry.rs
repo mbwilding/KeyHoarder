@@ -133,7 +133,7 @@ fn retry(
     });
 }
 
-fn profile(alternate: bool) -> [(&'static str, String); 8] {
+pub(super) fn profile(alternate: bool) -> [(&'static str, String); 8] {
     let (key, brightness, layer, colours, palette) = if alternate {
         (7, "82", "2", "4 3 2 1 ", "40 30 20 10 ")
     } else {

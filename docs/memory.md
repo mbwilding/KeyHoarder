@@ -203,3 +203,15 @@ At `e669135` the [selective interrupt mask](spis-timing.md#repeated-configuratio
 | Static RAM | `0x20009400..0x2000A790`, 88,176 bytes remaining below initial SP |
 | Application byte SHA256 | `c960a5d3e52195281b523a24d13963342a7c85d09cec5a19437f95f2e1da55ea` |
 | Simulated combined byte SHA256 | `95e3146eee138245032c576e0070ce40a7cbeb8acaa95a91eeffd46d9a055aa3` |
+
+## Stage 4 wired candidate
+
+At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), host authorised wake and startup retry add 656 load bytes and 48 static RAM bytes relative to `e669135`. The pinned stock hashes and reconstructed bytes matched. All four simulated uploads passed. Application and combined plans still request seven and fourteen pages. This is an offline candidate only. Installed erase behaviour remains unknown.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x34500`, 25,856 bytes |
+| Smallest application page span | `0x2E000..0x35000`, seven pages |
+| Static RAM | `0x20009400..0x2000A7C0`, 88,128 bytes remaining below initial SP |
+| Application byte SHA256 | `c947afa87ecdfb7e613e514444a54af31e50804e8aa10470380735340c49ac03` |
+| Simulated combined byte SHA256 | `1921cd48c5c54386d8977e05a3699ae6397a62b47e0d3b8695b598c170fa4b24` |

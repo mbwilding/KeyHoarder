@@ -45,6 +45,28 @@ The [port assignment](https://github.com/Dygmalab/DefyCommunications/blob/bd2d9b
 
 RTC1 uses the internal low frequency RC clock and interrupt priority 6. Housekeeping samples both reset inputs with no pulls and requests a 1 ms delay between checks. Only two high inputs indicate both halves wired. Unlike stock startup, this build never asserts either reset. A half could begin clocking before both ports are ready. Confirm the board revision and startup sequence before adding reset control.
 
-After 1000 ms of silence the controller releases the affected keys and resets the link, including a partially started handshake. **An already armed transfer retains its previous reply** until the half clocks it out. Do not cancel an active `transfer_from_ram` or mutate its buffers. The locked driver waits for END without a cancellation guard. The [fresh presence poll](stock-half.md#reconnect-limits) consumes only the header. A restart during a pending grant is a separate unresolved risk. The interrupt wakes the executor to process and rearm the bus. Measure the gap required under simultaneous traffic and USB load before relying on this scheduling.
+After 1000 ms of silence the controller releases the affected keys and resets the link, including a partially started handshake. **An already armed transfer retains its previous reply** until the half clocks it out. Do not cancel an active `transfer_from_ram` or mutate its buffers. The locked driver waits for END without a cancellation guard. The [fresh presence poll](stock-half.md#reconnect-limits) consumes only the header. The [lost grant retry](stock-half.md#lost-grant-recovery) is verified only in simulation. The interrupt wakes the executor to process and rearm the bus. Measure the gap required under simultaneous traffic and USB load before relying on this scheduling.
 
 Run `cargo test --locked -p neuron-wireless --test usb`. [Socket tests](../firmware/neuron-wireless/tests/usb/sockets.rs) exercise both asynchronous loops with synthetic completions across timer wrap, including a stalled exchange, short input and overflow. [Typing tests](../firmware/neuron-wireless/tests/usb/typing.rs) inject completed frames into the same bridge with a simulated Embassy USB host. These tests do not model electrical signalling, DMA timing or interrupt delivery.
+
+## Wired lifecycle and wake
+
+The [lifecycle replay](../firmware/neuron-wireless/tests/usb/sockets/lifecycle.rs) exercises either hand first with both socket assignments. In each case one half completes the handshake and sends 32 rapid taps. The other joins a held chord and keeps polling during a one second timeout. Only the absent key releases. Reconnection, suspend, a tap during sleep, resume and final release are checked against expected 30 byte HID reports. The fixtures capture descriptors. The input sequences are synthetic.
+
+In pinned `10edd2a:KeyboardioHID/src/hidDefy.cpp` the nRF report path calls TinyUSB remote wake while suspended. The [Rust USB task](../firmware/neuron-wireless/src/lib.rs) requests wake on a new press only with current configuration and host permission. Matrix history survives a forced rescan. A held key cannot wake twice across immediate resuspension. Resume sends neutral reports first and the next scan restores held keys. Taps released before that scan can be lost.
+
+The [wake replay](../firmware/neuron-wireless/tests/usb/sockets/wake.rs) covers either hand, disabled or withdrawn permission, deconfiguration, reset, power loss while polling resume, unsupported wake and a pending wake across a power pulse. Bus events have priority. A second removal check runs before initiating wake. Only Embassy's cancel safe resume wait races key input. A started remote wake runs to completion. In locked `embassy-nrf` 0.11.0 `usb/mod.rs` lines 368 to 400 the low power path waits for reset, resume or USBWUALLOWED between paired erratum calls. VBUS loss alone may leave it waiting indefinitely. The sockets still ran in the simulated pending case. Electrical wake, host policy, sleep current and actual stock half behaviour remain unverified.
+
+## Hardware acceptance record
+
+Keep all rows open until stage 3 recovery evidence and explicit trial approval. Record board revision, image SHA256, cold or warm entry, host and each failure with the result.
+
+| Trial | Required observations |
+| --- | --- |
+| Neither half | Clock and watchdog handoff, USB enumeration, Focus, reboot and recovery |
+| Each socket alone with either hand | Reset levels, presence, handshake, held key on connection, rapid taps and release |
+| Both socket assignments | Simultaneous and staggered traffic under USB load, minimum rearm slack per socket and missed CS counts |
+| Hotplug and power | Independent timeout releases, reconnection, lost grant retry, power interruption and fresh configuration |
+| Sleep | Host resume and permitted key wake, denied wake, resuspension, no stuck reports |
+
+Stop on reset, enumeration, recovery, power or input failure. Use only the reviewed rollback path.

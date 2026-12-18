@@ -41,7 +41,7 @@ The [application](https://github.com/Dygmalab/NeuronWireless_defy/blob/Defy_v2.6
 **Packing hazards**
 
 * The ARM bitfields for commands 24 and 25 put the first index in the **low** nibble. For indices 3 and 12 expect storage byte `3C` and SPI byte `C3`. The sender leaves the unused final high nibble uninitialised. Use zero for deterministic synthetic frames.
-* Command 23 copies 24, 24 and 16 colour bytes after the offset, but declares only 24, 24 and 16 bytes **including** that offset. The last white byte can still occupy slot padding. The receiver copies `header.size - 1`, leaving white channels 5, 11 and 15 untouched. The release check below corroborates the discrepancy. Test complete 25, 25 and 17 byte payloads in an offline receiver model before choosing a compatibility policy.
+* Command 23 copies 24, 24 and 16 colour bytes after the offset, but declares only 24, 24 and 16 bytes **including** that offset. The last white byte can still occupy slot padding. The receiver copies `header.size - 1`, leaving white channels 5, 11 and 15 untouched. The release check below corroborates the discrepancy. The Rust sender includes the offset in the declared length.
 
 ## Palette discrepancy in the release
 
@@ -64,6 +64,23 @@ llvm-objcopy -I binary -O elf32-littlearm -B arm \
 llvm-objdump --adjust-vma=0x27000 --triple=thumbv7em-none-eabihf \
   -d --no-show-raw-insn target/lighting/neuron.elf >target/lighting/neuron.dis
 ```
+
+## Asynchronous wired delivery
+
+The Rust target is the unmodified 2.6.0 half. The [codec](../crates/defy-core/src/lighting.rs) uses the existing commands, CRC, sender 5 and one 32 byte slot per read. Two choices follow the receiver where the stock sender disagrees.
+
+* Palette sizes 25, 25 and 17 cover the offset and every RGBW channel. The last copy ends at byte 64, exclusive.
+* The released Stalker reader at half file offset `0xB7C8` uses payload offsets 10, 12, 14 and 16. A 17 byte payload puts the default RGBW values 100, 0, 0 and 100 at those offsets. Rendering remains unverified.
+
+[Focus](../crates/defy-core/src/focus.rs) publishes complete validated edits to one volatile display state. Each [peer](../crates/defy-core/src/delivery.rs) tracks 25 pending bits. A poll advertises DATA_READY. Only an accepted read request builds and consumes one pending slot. Edits can replace unsent data while an armed reply stays intact. There is no positive acknowledgement of rendering. Both ports continue to accept keys independently.
+
+1. After connection, prioritise the handshake, host status and any pending keyscan interval. Send three palette chunks, ten key layers, ten underglow layers, brightness and finally mode. Set the more bit while another eligible reply remains. Use the announced hand for the map slice. Discard peer progress on timeout, reboot or disconnect.
+2. An empty command 28 starts a fresh transfer for the requesting half with keys before palette. Repeated requests during the retry coalesce. The half issues this request after an incomplete configuration at offsets `0x10554..0x1058A`. Command 21 with a single zero requests a mode refresh at `0x10608..0x10624`. Command 53 requests host status. Both refresh the mode for connected peers when online.
+3. A layer change in layer mode schedules the latest mode without resending maps. Layer indices outside the ten lighting rows use row zero. The physical effect key cycles through 0 to 7. Numeric Focus modes cover 0 to 10. Host suspension schedules zero brightness and defers mode until resume. Reset inputs select the brightness pair.
+
+The [socket tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) use the Embassy bridge with two simulated masters in both assignments. They check actual transmitted bytes, typing during uploads, invalid writes and requests, mid-transfer edits, timeout with a stale armed slot, retry, resume and momentary changes. Run `direnv exec . cargo test --locked -p neuron-wireless --test usb lighting`.
+
+The port sends effect snapshots. Periodic animation synchronisation, idle policy, ownership changes, live battery and pairing displays and the Neuron's own LEDs remain incomplete. Mode 10 sends inactive display state with erase clear. No RF or pairing action is involved. Test physical rendering and retry timing only after recovery approval.
 
 ## Momentary layer changes
 

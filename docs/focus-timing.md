@@ -140,3 +140,16 @@ timeout 300s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -moni
 ```
 
 Cases 1 through 15 are ready. Cases 16 through 30 repeat with a pause. Cases 31 through 34 cover populated combos in both modes. The output gives poll count, first IN poll, IN packet count, maximum wait per socket and maximum wait for socket two after the first IN packet. Cases 35 through 66 alternate the tick phase for each workload, with four requests per phase. Cases 67 through 74 inject just before USB. The analyser checks that the USB marker follows both rearms in cases 35 through 66 and precedes them in the late cases. Cases 75 through 90 also print scan statistics on stderr. The last column on stdout measures injection to the end of housekeeping when marked, including any intervening socket polls. Late and idle cases omit the marker and report zero. Cases 91 through 122 inject at housekeeping entry. The analyser reports the two decision turns per cycle on stderr for each workload. Cases 123 through 130 inject just before USB with both bindings enabled. For the historical idle comparison use the replay, mock and analyser from `69939ce` with both firmware revisions. Keep the same Rust toolchain, target settings and emulator.
+
+## Wired lighting build
+
+The existing 130 cases exercise the bridge with [wired lighting](lighting-stock.md#asynchronous-wired-delivery) enabled at `1dd3efb`. The 10,499 paired completions include key traffic while uploading colour maps. These cases do not measure simultaneous lighting read requests. The separate [host tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check the contents of those replies.
+
+| Socket two wait in guest instructions | Previous binding replay | Wired lighting build |
+| --- | ---: | ---: |
+| Serviced early scan arrival | 1,664 | 1,775 |
+| Combined hold decision | 4,477 | 4,618 |
+| Combined chord resolution | 4,146 | 4,287 |
+| Late grant during macro write, case 125 | 7,320 | 8,845 |
+
+The largest increase in this table occurs during a macro write. It cannot be attributed to encoding a lighting packet from this replay. Profile the CDC parsing and socket service paths separately. Add lighting read grants and full slot reads on both sockets while editing maps, including retries and a blocked CDC endpoint. Check physical timing independently after recovery approval.

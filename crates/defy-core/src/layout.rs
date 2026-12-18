@@ -50,9 +50,36 @@ impl Layer {
     }
 }
 
+pub fn default_code(index: usize) -> u16 {
+    let layer = match index {
+        0..80 => Layer::Qwerty,
+        80..160 => Layer::Numpad,
+        _ => return 0,
+    };
+    match layer.action(index % 80 / 16, index % 16) {
+        X => 0,
+        K(key) => key.into(),
+        Consumer(usage) => 0x4800 | usage,
+        NextEffect => 0x4300,
+        Qwerty => 0x4454,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_defaults_use_kaleidoscope_key_codes() {
+        assert_eq!(default_code(0), 0x29);
+        assert_eq!(default_code(22), 0x48e9);
+        assert_eq!(default_code(38), 0x48ea);
+        assert_eq!(default_code(76), 0x4300);
+        assert_eq!(default_code(81), 0x3a);
+        assert_eq!(default_code(155), 0x4454);
+        assert_eq!(default_code(159), 0x51);
+        assert_eq!(default_code(160), 0);
+    }
 
     #[test]
     fn thumb_groups_follow_scanner_order() {

@@ -1,6 +1,6 @@
 use crate::{
     Matrix,
-    layout::{Action, Layer},
+    layout::{Layer, default_code},
 };
 use defy_protocol::ROWS;
 
@@ -13,27 +13,177 @@ pub enum Output {
 
 #[derive(Default)]
 pub struct Keyboard {
-    layer: Layer,
+    map: Keymap,
     previous: [u16; ROWS],
-    held: [[Action; 16]; ROWS],
+    held: [[u16; 16]; ROWS],
+    momentary: [u16; ROWS],
     keys: [u8; 29],
     consumer: [u16; 4],
 }
 
+const TOGGLE: u16 = 0x4400;
+const SHIFT: u16 = TOGGLE + 42;
+const MOVE: u16 = TOGGLE + 84;
+const LAYERS: usize = 12;
+
+struct Keymap {
+    custom: Option<[u16; 800]>,
+    only_custom: bool,
+    order: [u8; LAYERS],
+    count: usize,
+    active: u32,
+    shifted: [u8; LAYERS],
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Self {
+            custom: None,
+            only_custom: false,
+            order: [0; LAYERS],
+            count: 1,
+            active: 1,
+            shifted: [0; LAYERS],
+        }
+    }
+}
+
+impl Keymap {
+    fn limit(&self) -> u8 {
+        if self.only_custom { 10 } else { 12 }
+    }
+
+    fn top(&self) -> u8 {
+        self.order[self.count.saturating_sub(1)]
+    }
+
+    fn activate(&mut self, layer: u8) {
+        if layer < self.limit() && self.active & (1 << layer) == 0 {
+            self.order[self.count] = layer;
+            self.count += 1;
+            self.active |= 1 << layer;
+        }
+    }
+
+    fn deactivate(&mut self, layer: u8) {
+        if let Some(i) = self.order[..self.count].iter().position(|&l| l == layer) {
+            self.order.copy_within(i + 1..self.count, i);
+            self.count -= 1;
+            self.order[self.count] = 0;
+            self.active &= !(1 << layer);
+        }
+    }
+
+    fn custom_code(&self, index: usize) -> u16 {
+        self.custom
+            .as_ref()
+            .map_or_else(|| default_code(index), |map| map[index])
+    }
+
+    fn lookup(&self, position: usize) -> u16 {
+        for &layer in self.order[..self.count].iter().rev() {
+            let index = layer as usize * 80 + position;
+            if !self.only_custom && layer < 2 {
+                return default_code(index);
+            }
+            let index = if self.only_custom { index } else { index - 160 };
+            let code = self.custom_code(index);
+            if code != 0xffff {
+                return code;
+            }
+        }
+        if self.only_custom {
+            self.custom_code(position)
+        } else {
+            default_code(position)
+        }
+    }
+
+    fn press_layer(&mut self, code: u16) -> bool {
+        if code >= MOVE {
+            let target = (code - MOVE) as u8;
+            self.count = 0;
+            self.active = 0;
+            self.activate(if target < self.limit() { target } else { 0 });
+        } else if code >= SHIFT {
+            match (code - SHIFT) as u8 {
+                33 => self.deactivate(self.top()),
+                34 => self.activate(self.top() + 1),
+                target if target < self.limit() => {
+                    self.shifted[target as usize] += 1;
+                    self.activate(target);
+                }
+                _ => return false,
+            }
+            return true;
+        } else {
+            let target = (code - TOGGLE) as u8;
+            if target > 0 && target < self.limit() && self.active & (1 << target) != 0 {
+                self.deactivate(target);
+            } else {
+                self.activate(target);
+            }
+        }
+        false
+    }
+
+    fn release_shift(&mut self, code: u16) {
+        match (code - SHIFT) as u8 {
+            33 => self.activate(self.top() + 1),
+            34 => self.deactivate(self.top()),
+            target if target < LAYERS as u8 => {
+                let held = &mut self.shifted[target as usize];
+                *held -= 1;
+                if *held == 0 {
+                    self.deactivate(target);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Keyboard {
+    pub fn configure_keymap(&mut self, custom: &[u16; 800], only_custom: bool) {
+        self.map.custom = Some(*custom);
+        self.map.only_custom = only_custom;
+        self.set_active_layers(self.active_layers());
+    }
+
+    pub fn set_active_layers(&mut self, mask: u32) {
+        for layer in 0..LAYERS as u8 {
+            if layer < self.map.limit() && mask & (1 << layer) != 0 {
+                self.map.activate(layer);
+            } else {
+                self.map.deactivate(layer);
+            }
+        }
+    }
+
+    pub fn active_layers(&self) -> u32 {
+        self.map.active
+    }
+
     pub fn set_layer(&mut self, layer: Layer) {
-        self.layer = layer;
+        self.set_active_layers(match layer {
+            Layer::Qwerty => 1,
+            Layer::Numpad => 2,
+        });
     }
 
     pub fn layer(&self) -> Layer {
-        self.layer
+        if self.map.top() == 1 {
+            Layer::Numpad
+        } else {
+            Layer::Qwerty
+        }
     }
 
     pub fn scan(&mut self, matrix: &Matrix, emit: impl FnMut(Output)) {
         self.scan_rows(matrix.rows(), || {}, emit);
     }
 
-    /// Service other work every 16 held positions without splitting a matrix report.
+    /// Service other work every 16 held positions or momentary releases.
     pub fn scan_rows(
         &mut self,
         rows: [u16; ROWS],
@@ -44,6 +194,20 @@ impl Keyboard {
         let mut consumer = [0; 4];
         let mut media = consumer.iter_mut();
         let mut processed = 0;
+        for (row, &now) in rows.iter().enumerate() {
+            let mut released = self.momentary[row] & !now;
+            self.momentary[row] &= now;
+            while released != 0 {
+                let code = self.held[row][released.trailing_zeros() as usize];
+                released &= released - 1;
+                self.map.release_shift(code);
+                processed += 1;
+                if processed == 16 {
+                    service();
+                    processed = 0;
+                }
+            }
+        }
         for (row, mut bits) in rows.into_iter().enumerate() {
             while bits != 0 {
                 let column = bits.trailing_zeros() as usize;
@@ -51,21 +215,36 @@ impl Keyboard {
                 let action = &mut self.held[row][column];
                 let mask = 1 << column;
                 if self.previous[row] & mask == 0 {
-                    *action = self.layer.action(row, column);
+                    *action = self.map.lookup(row * 16 + column);
                     match *action {
-                        Action::Qwerty => self.layer = Layer::Qwerty,
-                        Action::NextEffect => emit(Output::NextEffect),
+                        0x4400..=0x44ff => {
+                            if self.map.press_layer(*action) {
+                                self.momentary[row] |= mask;
+                            }
+                        }
+                        0x4300 => emit(Output::NextEffect),
                         _ => {}
                     }
                 }
                 match *action {
-                    Action::Key(code @ 0xe0..=0xe7) => keys[0] |= 1 << (code - 0xe0),
-                    Action::Key(code @ 4..=0xdd) => {
-                        keys[1 + usize::from(code / 8)] |= 1 << (code % 8)
+                    raw @ 0..=0x1fff => {
+                        if raw > 0xff {
+                            let flags = (raw >> 8) as u8;
+                            keys[0] |= (flags & 1)
+                                | ((flags & 2) << 1)
+                                | ((flags & 4) << 4)
+                                | ((flags & 8) >> 2)
+                                | ((flags & 16) >> 1);
+                        }
+                        match raw as u8 {
+                            code @ 0xe0..=0xe7 => keys[0] |= 1 << (code - 0xe0),
+                            code @ 4..=0xdd => keys[1 + usize::from(code / 8)] |= 1 << (code % 8),
+                            _ => {}
+                        }
                     }
-                    Action::Consumer(code) => {
+                    code @ 0x4800..=0x4bff => {
                         if let Some(slot) = media.next() {
-                            *slot = code;
+                            *slot = code & 0x03ff;
                         }
                     }
                     _ => {}
@@ -129,5 +308,117 @@ impl Keyboard {
             *pair = code.to_le_bytes();
         }
         Output::Consumer(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scan(keyboard: &mut Keyboard, bits: u16) {
+        keyboard.scan_rows([bits, 0, 0, 0, 0], || {}, |_| {});
+    }
+
+    #[test]
+    fn extended_and_custom_only_layers_follow_activation_order() {
+        let mut k = Keyboard::default();
+        assert_eq!(k.active_layers(), 1);
+        k.set_active_layers(1 << 3);
+        assert_eq!(k.map.lookup(1), 0x3a);
+        k.set_active_layers(1);
+        let mut map = [0xffff; 800];
+        map[0] = 4;
+        map[80] = 5;
+        map[720] = 6;
+        k.configure_keymap(&map, false);
+        assert_eq!(k.map.lookup(0), 0x29);
+        k.set_active_layers(1 << 11);
+        assert_eq!(k.map.lookup(0), 6);
+        k.set_active_layers((1 << 11) | (1 << 2));
+        assert_eq!(k.map.lookup(0), 4);
+        assert_eq!(k.map.lookup(1), 0x1e);
+        k.configure_keymap(&map, true);
+        assert_eq!(k.active_layers(), 1 << 2);
+        assert_eq!(k.map.lookup(0), 4);
+        k.set_active_layers(u32::MAX);
+        assert_eq!(k.active_layers(), 0x3ff);
+        assert_eq!(k.map.lookup(0), 6);
+        k.set_active_layers(3);
+        assert_eq!(k.map.lookup(0), 5);
+    }
+
+    #[test]
+    fn toggle_and_move_are_edges_and_transparent_differs_from_empty() {
+        let mut k = Keyboard::default();
+        let mut map = [0xffff; 800];
+        map[..4].copy_from_slice(&[TOGGLE + 1, 4, 5, MOVE + 2]);
+        map[81] = 0;
+        map[163] = MOVE;
+        k.configure_keymap(&map, true);
+        scan(&mut k, 1);
+        scan(&mut k, 1);
+        assert_eq!(k.active_layers(), 3);
+        scan(&mut k, 6);
+        assert_eq!(k.keys[1], 1 << 5);
+        scan(&mut k, 1);
+        assert_eq!(k.active_layers(), 1);
+        scan(&mut k, 8);
+        assert_eq!(k.active_layers(), 4);
+        scan(&mut k, 0);
+        scan(&mut k, 8);
+        assert_eq!(k.active_layers(), 1);
+    }
+
+    #[test]
+    fn duplicate_shifts_and_held_keys_survive_remapping() {
+        let mut k = Keyboard::default();
+        let mut map = [0xffff; 800];
+        map[..4].copy_from_slice(&[SHIFT + 1, SHIFT + 1, 4, 5]);
+        map[82] = 6;
+        map[83] = 7;
+        k.configure_keymap(&map, true);
+        scan(&mut k, 3);
+        scan(&mut k, 6);
+        assert_eq!(k.active_layers(), 3);
+        assert_eq!(k.keys[1], 1 << 6);
+        map[2] = 7;
+        k.configure_keymap(&map, true);
+        scan(&mut k, 12);
+        assert_eq!(k.active_layers(), 1);
+        assert_eq!(k.keys[1], (1 << 5) | (1 << 6));
+        scan(&mut k, 0);
+        assert_eq!(k.keys, [0; 29]);
+        scan(&mut k, 4);
+        assert_eq!(k.keys[1], 1 << 7);
+    }
+
+    #[test]
+    fn chords_and_ten_bit_consumer_codes_release_independently() {
+        let mut k = Keyboard::default();
+        let mut map = [0; 800];
+        map[..4].copy_from_slice(&[0x0904, 0x1605, 0x4a23, 0xe4]);
+        k.configure_keymap(&map, true);
+        scan(&mut k, 15);
+        assert_eq!(k.keys[..2], [0x5f, 0x30]);
+        assert_eq!(k.consumer, [0x223, 0, 0, 0]);
+        scan(&mut k, 1);
+        assert_eq!(k.keys[..2], [3, 0x10]);
+        assert_eq!(k.consumer, [0; 4]);
+        scan(&mut k, 0);
+        assert_eq!(k.keys, [0; 29]);
+    }
+
+    #[test]
+    fn unavailable_shift_is_ignored_across_mode_changes() {
+        let mut k = Keyboard::default();
+        let mut map = [0; 800];
+        map[0] = SHIFT + 11;
+        k.configure_keymap(&map, true);
+        scan(&mut k, 1);
+        assert_eq!(k.active_layers(), 1);
+        k.configure_keymap(&map, false);
+        k.set_active_layers(1 << 11);
+        scan(&mut k, 0);
+        assert_eq!(k.active_layers(), 1 << 11);
     }
 }

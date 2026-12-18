@@ -27,7 +27,9 @@ struct Press {
     code: u16,
     position: usize,
     start: u32,
-    release: Option<u32>,
+    timestamp: u32,
+    released: bool,
+    superkey: bool,
     taps: u8,
     modifier: u16,
 }
@@ -163,12 +165,13 @@ impl Roles {
             let last = &mut self.queue[self.length - 1];
             if last.position == position
                 && last.code == code
-                && last.release.is_some()
+                && last.released
                 && matches!(role, Role::Super(_, false))
             {
                 last.taps = last.taps.saturating_add(1);
-                last.release = None;
+                last.released = false;
                 last.start = now;
+                last.timestamp = now;
                 return 0;
             }
             if matches!(self.role(self.queue[0].code), Role::Super(..)) {
@@ -195,6 +198,8 @@ impl Roles {
             code,
             position,
             start: now,
+            timestamp: now,
+            superkey: matches!(role, Role::Super(..)),
             ..Press::default()
         };
         self.length += 1;
@@ -205,14 +210,34 @@ impl Roles {
     pub(crate) fn release(&mut self, position: usize, now: u32) {
         if let Some(key) = self.queue[..self.length]
             .iter_mut()
-            .find(|k| k.position == position && k.release.is_none())
+            .find(|k| k.position == position && !k.released)
         {
-            key.release = Some(now);
+            key.released = true;
+            if !key.superkey {
+                key.timestamp = now;
+            }
         }
         self.tick(now);
     }
 
-    pub(crate) fn tick(&mut self, now: u32) {
+    pub(crate) fn scan(&mut self, now: u32, rows: &[u16; defy_protocol::ROWS]) {
+        if self.length == 0 {
+            return;
+        }
+        for key in &mut self.queue[..self.length] {
+            if key.superkey {
+                // Stock refreshes the tap clock on down scans before checking timeouts.
+                if rows[key.position / 16] & (1 << (key.position % 16)) != 0 {
+                    key.timestamp = now;
+                } else {
+                    key.released = true;
+                }
+            }
+        }
+        self.tick(now);
+    }
+
+    fn tick(&mut self, now: u32) {
         while self.length > 0 && self.resolve(now, self.length == CAPACITY) {}
     }
 
@@ -220,7 +245,7 @@ impl Roles {
         let key = self.queue[0];
         let elapsed = now.wrapping_sub(key.start);
         let rest = &self.queue[1..self.length];
-        let mut tap = key.release.is_some();
+        let mut tap = key.released;
         let mut twice = false;
         let mut relook = false;
         let mut modifier = 0;
@@ -229,8 +254,8 @@ impl Roles {
             Role::Super(actions, fast) => {
                 if force || !rest.is_empty() {
                     tap = true;
-                } else if let Some(up) = key.release {
-                    if !fast && now.wrapping_sub(up) <= u32::from(self.sk[1]) {
+                } else if key.released {
+                    if !fast && now.wrapping_sub(key.timestamp) <= u32::from(self.sk[1]) {
                         return false;
                     }
                 } else if elapsed <= u32::from(self.sk[3]) {
@@ -249,17 +274,17 @@ impl Roles {
                 }
             }
             Role::Dual(primary, hold) => {
-                let delayed = match (key.release, rest.first(), self.qu[1]) {
-                    (Some(up), Some(next), threshold) if threshold > 0 => {
-                        let overlap = up.wrapping_sub(next.start);
+                let delayed = match (key.released, rest.first(), self.qu[1]) {
+                    (true, Some(next), threshold) if threshold > 0 => {
+                        let overlap = key.timestamp.wrapping_sub(next.start);
                         overlap <= elapsed
                             && now.wrapping_sub(next.start)
                                 <= overlap.saturating_mul(100) / u32::from(threshold)
                     }
                     _ => false,
                 };
-                let chord = elapsed > u32::from(self.qu[2])
-                    && rest.iter().any(|other| other.release.is_some());
+                let chord =
+                    elapsed > u32::from(self.qu[2]) && rest.iter().any(|other| other.released);
                 if force || self.recent(key.start) || (tap && !delayed) {
                     primary
                 } else if chord || elapsed > u32::from(self.qu[0]) {
@@ -291,7 +316,7 @@ impl Roles {
             }
         }
         for other in &mut self.queue[..self.length] {
-            if other.release.is_some() && modifier != 0 {
+            if other.released && modifier != 0 {
                 other.modifier = modifier;
             } else if relook {
                 other.code = u16::MAX;
@@ -403,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn superkey_actions_use_press_and_release_deadlines() {
+    fn superkey_actions_use_press_and_last_held_deadlines() {
         for (taps, hold, event) in [
             (1, false, Tap(4)),
             (0, true, Hold(7, 5)),
@@ -414,13 +439,14 @@ mod tests {
             let mut r = configured([4, 5, 6, 7, 8]);
             for i in 0..taps {
                 assert_eq!(r.press(SUPER, 7, i * 50), 0);
+                r.scan(i * 50 + 17, &[128, 0, 0, 0, 0]);
                 r.release(7, i * 50 + 20);
             }
             let deadline = if hold {
                 r.press(SUPER, 7, taps * 50);
                 taps * 50 + 236
             } else {
-                (taps - 1) * 50 + 20 + 144
+                (taps - 1) * 50 + 17 + 144
             };
             r.tick(deadline);
             assert_eq!(r.pop(), None);
@@ -429,6 +455,45 @@ mod tests {
             r.release(7, deadline + 2);
             assert!(!r.pending());
         }
+    }
+
+    #[test]
+    fn release_scan_precedes_hold_resolution_even_after_a_gap() {
+        let mut r = configured([4, 5, 6, 7, 8]);
+        r.press(SUPER, 31, 0);
+        r.scan(236, &[0, 0x8000, 0, 0, 0]);
+        r.scan(237, &[0; 5]);
+        r.release(31, 237);
+        r.scan(380, &[0; 5]);
+        assert_eq!(r.pop(), None);
+        r.scan(381, &[0; 5]);
+        assert_eq!(r.pop(), Some(Tap(4)));
+        assert!(!r.pending());
+
+        r.press(SUPER, 31, 500);
+        r.scan(800, &[0; 5]);
+        r.release(31, 800);
+        assert_eq!(r.pop(), Some(Tap(4)));
+        assert!(!r.pending());
+    }
+
+    #[test]
+    fn repeat_press_on_expiry_scan_refreshes_the_tap_clock_across_wrap() {
+        let mut r = configured([4, 5, 6, 7, 8]);
+        r.press(SUPER, 0, u32::MAX - 105);
+        r.scan(u32::MAX - 100, &[1, 0, 0, 0, 0]);
+        r.scan(u32::MAX - 99, &[0; 5]);
+        r.release(0, u32::MAX - 99);
+        r.scan(43, &[0; 5]);
+        r.scan(44, &[1, 0, 0, 0, 0]);
+        r.press(SUPER, 0, 44);
+        r.scan(46, &[0; 5]);
+        r.release(0, 46);
+        r.scan(188, &[0; 5]);
+        assert_eq!(r.pop(), None);
+        r.scan(189, &[0; 5]);
+        assert_eq!(r.pop(), Some(Tap(7)));
+        assert!(!r.pending());
     }
 
     #[test]

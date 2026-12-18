@@ -628,3 +628,28 @@ fn resume_enables_lighting_and_processes_a_pending_effect_once() {
         assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
     });
 }
+
+#[test]
+fn superkey_timeout_uses_the_last_down_scan_before_release() {
+    session(|io, events, poll| {
+        request(io, poll, "superkeys.map 4 5 6 7 8 1\n");
+        request(io, poll, "superkeys.holdstart 10\n");
+        request(io, poll, "superkeys.timeout 20\n");
+        map_keys(io, poll, &[53980]);
+        for (now, bits) in [(100, 1), (106, 1), (111, 0), (126, 0)] {
+            scan(events, now, bits);
+            poll();
+            assert_eq!(io.recv(0x83), None, "unexpected report at {now}");
+        }
+        scan(events, 127, 0);
+        poll();
+        let mut expected = [0; 30];
+        expected[0] = 1;
+        for usage in [1 << 4, 0] {
+            expected[2] = usage;
+            assert_eq!(io.recv(0x83).unwrap(), expected);
+            poll();
+        }
+        assert_eq!(io.recv(0x83), None);
+    });
+}

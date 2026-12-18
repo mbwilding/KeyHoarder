@@ -454,7 +454,7 @@ impl Keyboard {
         let mut consumer = [0; 4];
         let mut media = consumer.iter_mut();
         let mut processed = 0;
-        self.roles.tick(self.now);
+        self.roles.scan(self.now, &rows);
         self.role_events(&mut emit);
         for (row, &now) in rows.iter().enumerate() {
             let mut released = self.previous[row] & !now;

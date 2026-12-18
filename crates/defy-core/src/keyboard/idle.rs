@@ -375,10 +375,11 @@ mod tests {
         bindings[..6].copy_from_slice(&[4, 5, 6, 7, 8, 1]);
         k.roles.set_map(&bindings);
         assert!(scan(&mut k, 1).is_empty());
+        assert!(cycle(&mut k, 1017, 1).is_empty());
         assert!(cycle(&mut k, 1020, 0).is_empty());
-        assert!(cycle(&mut k, 1164, 0).is_empty());
+        assert!(cycle(&mut k, 1161, 0).is_empty());
         assert!(matches!(
-            cycle(&mut k, 1165, 0).as_slice(),
+            cycle(&mut k, 1162, 0).as_slice(),
             [
                 LightingEnabled(true),
                 Output::Keyboard(_),

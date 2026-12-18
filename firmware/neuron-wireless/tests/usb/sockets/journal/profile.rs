@@ -258,7 +258,14 @@ fn binding_readback(journal: &mut Journal) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
 }
 
 fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
-    let seeded = replay(&["macros.map 8 23 0 0\n".into()], 0, 1001);
+    let seeded = replay(
+        &[
+            "superkeys.map 4 7 1 1 1 1\n".into(),
+            "macros.map 8 23 0 0\n".into(),
+        ],
+        0,
+        1001,
+    );
     for (initial, prior_key) in [
         (factory, None),
         (*seeded.selected(), Some(defy_core::hid::Key::T)),
@@ -289,8 +296,23 @@ fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
                 let (mut resumed, _) = continue_restore(partial.clone(), &lines[ack..]);
                 let cold = image::restore(resumed.selected()).unwrap();
                 let stale = exposed && ack >= 20;
+                let mixed = image::template::mixed_bindings(&before, &cold, &after);
+                let skipped_role = stop == 0 && ack == 1;
                 assert_eq!(
-                    image::template::mixed_bindings(&before, &cold, &after).positions,
+                    mixed.actions,
+                    usize::from(skipped_role),
+                    "saved {stop}, acknowledged {ack}"
+                );
+                if skipped_role {
+                    super::super::lighting_wired::template::stale_left_thumb(
+                        resumed.selected(),
+                        prior_key.is_some(),
+                    );
+                    let (fixed, _) = continue_restore(resumed.clone(), lines);
+                    assert!(fixed.selected() == end.selected());
+                }
+                assert_eq!(
+                    mixed.positions,
                     usize::from(stale),
                     "saved {stop}, acknowledged {ack}"
                 );

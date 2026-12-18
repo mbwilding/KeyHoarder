@@ -345,6 +345,8 @@ struct Restarts {
     lost_before: usize,
     lost_after: usize,
     lost_partial: usize,
+    mixed_actions: usize,
+    resumed_actions: usize,
     mixed_positions: usize,
     mixed_combos: usize,
     mixed_resumes: usize,
@@ -367,9 +369,11 @@ fn interrupted_restores(
         let current = image::restore(saved).map_err(|_| "cannot reopen intermediate bindings")?;
         Ok(image::template::mixed_bindings(&before, &current, &after))
     };
-    let mixed_resume = |journal: &Journal| -> Result<usize> {
+    let record_resume = |result: &mut Restarts, journal: &Journal| -> Result<()> {
         let mixed = bindings(journal)?;
-        Ok(usize::from(mixed.positions + mixed.combos > 0))
+        result.resumed_actions += usize::from(mixed.actions > 0);
+        result.mixed_resumes += usize::from(mixed.positions + mixed.combos > 0);
+        Ok(())
     };
     let mut saved = initial.clone();
     let mut session = Session::open(&mut saved).map_err(|_| "cannot start interrupted restore")?;
@@ -399,15 +403,16 @@ fn interrupted_restores(
             published = true;
         }
         let mixed = bindings(session.journal())?;
+        result.mixed_actions += usize::from(mixed.actions > 0);
         result.mixed_positions += usize::from(mixed.positions > 0);
         result.mixed_combos += usize::from(mixed.combos > 0);
         let remaining = &entries[index + 1..];
         let resumed = restart(&initial, remaining, Replay::Remaining)?;
         result.lost_before += usize::from(resumed.selected() != expected);
-        result.mixed_resumes += mixed_resume(&resumed)?;
+        record_resume(&mut result, &resumed)?;
         for skipped in 0..=remaining.len() {
             let resumed = restart(session.journal(), &remaining[skipped..], Replay::Remaining)?;
-            result.mixed_resumes += mixed_resume(&resumed)?;
+            record_resume(&mut result, &resumed)?;
             let differs = usize::from(resumed.selected() != expected);
             if skipped == 0 {
                 result.lost_after += differs;
@@ -557,6 +562,12 @@ fn apply(
         "Resuming after the last acknowledgement produced a different saved image at {} of {supplied} stops before any save and {} after saving each command.",
         restarts.lost_before, restarts.lost_after
     );
+    if restarts.mixed_actions + restarts.resumed_actions > 0 {
+        eprintln!(
+            "Key actions differed from both starting and final bindings at {} saved stops and after {} resumes. Check the keymap and Superkey tables together.",
+            restarts.mixed_actions, restarts.resumed_actions
+        );
+    }
     if restarts.mixed_positions != 0 || restarts.mixed_combos != 0 {
         eprintln!(
             "After saving each command, {} stops had keymap macro bindings and {} had combo macro bindings that matched neither starting nor final programs. Avoid using these bindings until the restore finishes.",

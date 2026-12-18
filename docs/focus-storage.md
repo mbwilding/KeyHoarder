@@ -1028,3 +1028,11 @@ For a 30 command restore, every acknowledgement from 1 through 30 can coincide w
 The [Embassy replay](../firmware/neuron-wireless/tests/usb/sockets/journal/profile.rs) checked all 990 schedules from factory and seeded settings. All 396 mixed results reproduced the earlier right thumb behaviour. Each returned the expected `settings.crc` and `keymap.custom` after cold start. Only `macros.map` among those three queries detected the mismatch. The CRC checks the layout. Compare all restored tables after cold start. Replaying the full profile restored every byte in each of the 396 cases.
 
 The offline checker now counts completed suffix retries with unexpected macro bindings separately from stops during an upload. Neither the private export from factory nor the public template over that export triggered a mixed macro warning. Other settings still differed after skipped writes.
+
+### Superkey actions after a suffix retry
+
+Compare all five effective action slots at each custom position against both cold profiles, including converted Qukeys and modifier flags. This is separate from following the macro programs referenced by those slots. A change in timing alone does not change the slots. An inactive position can still contribute to a warning.
+
+In each public template run one of the 495 schedules lost the first acknowledged command before saving, then wrote the keymap and everything after it. Position 64 referenced the previous Superkey record. On the simulated left thumb, tap and hold sent no reports from factory and produced A and D from a seeded record. The complete template binds Ctrl+C and Ctrl+V there. Full replay repaired both images. Moving a separate synthetic Superkey between positions also gave one mixed saved stop and three mixed resumes in either command order with a third unrelated setter.
+
+The private export from factory flagged one of 665 resumes. The public template over that export flagged one of 30 saved stops and 30 of 495 resumes. Repeating the same private profile was clean. These are static comparisons in RAM. No private actions were played.

@@ -390,6 +390,35 @@ fn interrupted_cross_table_restore_identifies_mixed_macro_bindings_in_either_ord
 }
 
 #[test]
+fn moving_a_superkey_can_change_either_hand_after_a_suffix_retry() {
+    let initial = restart(
+        &Journal::factory(),
+        &[
+            Entry::new("superkeys.map", "4 7 1 1 1 1").unwrap(),
+            Entry::new("keymap.custom", "53980 0").unwrap(),
+        ],
+        Replay::Remaining,
+    )
+    .unwrap();
+    let mut entries = [
+        Entry::new("superkeys.map", "6 25 1 1 1 1").unwrap(),
+        Entry::new("keymap.custom", "0 53980").unwrap(),
+        Entry::new("led.brightness", "55").unwrap(),
+    ];
+    let expected = restart(&initial, &entries, Replay::Remaining).unwrap();
+    let mut focus = image::restore(expected.selected()).unwrap();
+    for entry in &mut entries {
+        entry.expected = decimal(command(&mut focus, entry.name).unwrap().trim()).unwrap();
+    }
+    for _ in 0..2 {
+        let result = interrupted_restores(initial.clone(), &entries, expected.selected()).unwrap();
+        assert_eq!((result.mixed_actions, result.resumed_actions), (1, 3));
+        assert_eq!(result.mixed_resumes, 0);
+        entries.swap(0, 1);
+    }
+}
+
+#[test]
 fn suffix_replay_separates_unsaved_edits_from_volatile_values() {
     let start = Journal::factory();
     let entries = [

@@ -72,6 +72,7 @@ fn combos(focus: &Focus) -> impl Iterator<Item = [u16; 9]> + '_ {
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Mixed {
+    pub actions: usize,
     pub positions: usize,
     pub combos: usize,
 }
@@ -87,12 +88,14 @@ pub fn mixed_bindings(before: &Focus, current: &Focus, after: &Focus) -> Mixed {
     let final_roles = roles(after);
     for (position, &key) in current.custom.iter().enumerate() {
         let actions = active.binding_actions(key);
+        let original = prior.binding_actions(before.custom[position]);
+        let target = final_roles.binding_actions(after.custom[position]);
+        mixed.actions += usize::from(actions != original && actions != target);
         for (slot, action) in actions.into_iter().enumerate() {
             let Some(id) = macro_id(action) else { continue };
             let calls = index.reachable(id);
-            if (calls & old == 0 && prior.binding_actions(before.custom[position])[slot] == action)
-                || (calls & new == 0
-                    && final_roles.binding_actions(after.custom[position])[slot] == action)
+            if (calls & old == 0 && original[slot] == action)
+                || (calls & new == 0 && target[slot] == action)
             {
                 continue;
             }
@@ -122,6 +125,34 @@ mod tests {
     use std::format;
 
     #[test]
+    fn mixed_actions_compare_tap_hold_gestures_and_flagged_aliases() {
+        let profile = |keys: &str, roles: &str| {
+            let mut focus = Focus::default();
+            send(&mut focus, &format!("superkeys.map {roles}"));
+            send(&mut focus, &format!("keymap.custom {keys}"));
+            focus
+        };
+        for (old, new) in [
+            ("4 7 1 1 1 1", "4 8 1 1 1 1"),
+            ("4 7 23 1 1 1", "4 7 28 1 1 1"),
+            ("4 224 1 1 1 1", "260 224 1 1 1 1"),
+        ] {
+            let before = profile("53980 0", old);
+            let after = profile("0 53980", new);
+            for current in [profile("53980 0", new), profile("0 53980", old)] {
+                assert_eq!(
+                    mixed_bindings(&before, &current, &after),
+                    Mixed {
+                        actions: 1,
+                        ..Default::default()
+                    },
+                    "{old}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn mixed_bindings_follow_changed_children_and_ignore_program_offsets() {
         let profile = |key: &str, combo: &str, program: &str| {
             let mut focus = Focus::default();
@@ -145,6 +176,7 @@ mod tests {
             assert_eq!(
                 mixed_bindings(&before, &profile(key, combo, program), &after),
                 Mixed {
+                    actions: 0,
                     positions,
                     combos: 1
                 }

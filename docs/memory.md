@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `b579418` macro keyboard handling adds 1,712 load bytes to the default build and 2,032 to the optional build relative to `9fa9804`. Static RAM increases by 112 bytes in both. The optional build occupies one extra page. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x427D8` | `0x2E000..0x43360` |
+| Load bytes | 83,928 | 86,880 |
+| Page ceiling | `0x43000`, 21 pages | `0x44000`, 22 pages |
+| Static RAM end | `0x20012390` | `0x200123B0` |
+| Bytes above static RAM | 56,432 | 56,400 |
+| Application SHA256 | `da2a243e0d0053e35d53604662042cb28fa401ffc1536e655f3954dd87d54412` | `d288bac4c089f8be5e7927f18c5d68c9e44e3846a97ee2e0c3c56d5a924cb730` |
+
+The default combined simulation spans 28 pages from `0x27000` with SHA256 `05df6ebbef8edda1232898fd383649aec04507323eaba9203d027575d321ba85`. Four offline dry runs passed. Installed erase behaviour and stack usage remain unverified.
+
+### Injected tap handling
+
 At `9fa9804` injected tap handling adds 1,168 load bytes to the default build and 1,240 to the optional build relative to `5be4ffb`. Static RAM increases by 32 bytes in both. The default application now occupies one extra page. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

@@ -102,7 +102,47 @@ In Kaleidoscope `9b1fc45`, `plugin/Superkeys/Superkey/Superkey.cpp:339..349` rep
 
 `plugin/DynamicMacros.cpp:33..65,163..245,269..282,320..325` injects both edges of a tap and forces reports even with explicit reporting enabled. `key_events.cpp:49..62` routes the injected release to `driver/hid/base/Keyboard.h:344..367`, which clears the released flags and removes the usage. A macro that taps A then B therefore releases A before B and leaves it absent until the physical scan rebuilds it. `Runtime.cpp:39..51` clears the report after each cycle. `plugin/FocusSerial.cpp:35..60` processes the Focus trigger in the reporting hook.
 
-Run `cargo test --locked -p neuron-wireless --test usb lighting::injected`. The [five USB tests](../firmware/neuron-wireless/tests/usb/lighting/injected.rs) exercise 21 sessions, including both trigger paths, duplicate usages, explicit reporting, double tap fallback and a Ctrl+Alt hold. This compares source predictions with Rust reports. Stock playback blocks. Rust keeps scanning, clears duplicate suppression on macro replacement or completion and recognises a fresh press after physical release during a wait. The two wait cases test Rust behaviour. Report timing and simultaneous physical modifier changes at a Superkey deadline remain unverified. Separate macro down and up opcodes still need comparison.
+Run `cargo test --locked -p neuron-wireless --test usb lighting::injected`. The [five USB tests](../firmware/neuron-wireless/tests/usb/lighting/injected.rs) exercise 21 sessions, including both trigger paths, duplicate usages, explicit reporting, double tap fallback and a Ctrl+Alt hold. This compares source predictions with Rust reports. Stock playback blocks. Rust keeps scanning, clears duplicate suppression on macro replacement or completion and recognises a fresh press after physical release during a wait. The two wait cases test Rust behaviour. Report timing and simultaneous physical modifier changes at a Superkey deadline remain unverified. See [macro keyboard reports](#macro-keyboard-reports) for separate down and up instructions.
+
+## Macro keyboard reports
+
+The Rust [macro keyboard](../crates/defy-core/src/macros/keyboard.rs) keeps the working keyboard state separate from the last published state. It records presses and releases by HID usage, including releases with no matching macro press. This lets normal matrix scans continue during a wait without exposing a partially assembled chord. Several presses of one usage set the same bit. One release clears it.
+
+### Instruction behaviour
+
+The pinned Kaleidoscope source at `9b1fc45` defines the following rules in `plugin/DynamicMacros.cpp:33..65,163..282,320..325`. Bazecor's [macro editor codec](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/macros.ts#L7-L135) handles a subset. The explicit sequences below use raw Focus bytes.
+
+| Opcode | Effect on keyboard reports |
+| --- | --- |
+| 3, 4 | Down or up with a flag byte followed by a usage byte. Up uses its own flags, even when they differ from down. |
+| 6, 7 | Down or up with a single usage byte. Releasing a usage alone can leave an applied modifier latched. |
+| 9, 10 | Select explicit or implicit mode. Neither sends a report. Playback starts in implicit mode. |
+| 11 | Publish accumulated changes. Even an unchanged report can apply a modifier for subsequent keys. |
+| 5, 8, 12, 13 | Tap or sequence. Each tap forces reports in either mode. The zero sequence terminator also forces a send. |
+| 0 | Return to the runtime. It sends pending changes before clearing the working report. The next scan rebuilds physical holds. |
+
+The injected release path in `key_events.cpp:49..62,124..132` calls `driver/hid/base/Keyboard.h:344..367`. It removes the usage, clears the specified flags and cancels matching nonmodifier requests. A later raw modifier release cannot revive a cancelled request. The allowed mask persists across cycles. See `Keyboard.h:145..218,266..317,428..539` and `Runtime.cpp:39..51`. Stock publishes the chord without the last new usage and then with it. Libraries `10edd2a` in `KeyboardioHID/src/MultiReport/Keyboard.cpp:124..158,234..276` split modifier transitions and suppress duplicates.
+
+The following reports start with Shift+A already held. Each sequence includes the eventual physical rebuild. A comma separates consecutive changed reports.
+
+| Macro bytes including END | Changed reports |
+| --- | --- |
+| `9 6 5 10 7 5 0` | A |
+| `9 6 5 0` | A, A+B, A |
+| `9 6 5 6 6 11 7 5 7 6 11 0` | A, A+B, A+B+C, A |
+| `7 4 0` | Shift, Shift+A |
+| `4 8 4 0` | Shift, empty, A |
+| `11 6 5 7 5 0` | Shift+A+B, Shift+A, A |
+
+Caps Word in `plugin/CapsWordDygma.cpp:71..123,263..347` adds Shift on letter down. Up keeps the original operand. With Caps Word active, plain B down and up therefore leave Shift+A, while explicit Shift+B down and up leave A. A sequence terminator can end the word before the no key check. Rust uses the macro start time for Caps Word across waits, retains newer physical activity and checks expiry again after playback.
+
+### Offline comparison
+
+* The [independent Rust model of the stock code](../crates/defy-core/src/keyboard/macro_reports.rs) checks 65,536 combinations of three edges, eight report boundaries and two fixed physical actions. Another 2,048 deterministic programs mix implicit and explicit sends over sixteen edges. These tests compare ordered keyboard reports with a source model. They do not execute the vendor firmware.
+* The [macro instruction tests](../firmware/neuron-wireless/tests/usb/lighting/macro_keys.rs) and [explicit report tests](../firmware/neuron-wireless/tests/usb/lighting/explicit.rs) cover 78 emulated USB sessions. They exercise physical and Focus triggers, the converted Shift+A tap and Ctrl+Alt hold, shared modifiers, usage collisions, Caps Word, waits, map replacement and a 40 key chord.
+* Run `cargo test --locked -p defy-core --lib keyboard::macro_reports` and `cargo test --locked -p neuron-wireless --test usb -- lighting::macro_keys lighting::explicit`.
+
+Stock blocks while playing a macro. Rust processes bounded steps, so a new physical input, replacement or USB reset can arrive during playback. Tests for these asynchronous cases check Rust behaviour. Exact hardware timing, nonkeyboard plugin actions and nested playback are outside this comparison. Keep bounded program validation and reject absent IDs. Stock's `plugin/DynamicMacros.h:44` and `plugin/DynamicMacros.cpp:91..159` use a smaller index cache than the range of editor IDs. Stale and out of bounds reads are unsuitable compatibility targets.
 
 ## Lighting and Layer Lens
 
@@ -177,6 +217,6 @@ The remaining 18 names from the first comparison break down as follows.
 The original client author reported unsuccessful calls during earlier testing. The exact firmware build and affected commands were not established by the offline tests. Treat the code paths and emulated responses as separate evidence from observed device behaviour.
 
 * Configuration lives in RAM. It survives USB resets while powered. Power loss or a CPU reset discards changes. Settings validity is false. EEPROM layout, CRC and writes remain open.
-* The keyboard uses custom keymaps, layer actions, combos, macro playback, Auto Shift, Caps Word, Qukeys, Superkeys and relative pointer actions. The [Superkey release tests](lighting-stock.md#superkey-release-timing) cover sparse scans and repeat presses. The [Qukey queue](lighting-stock.md#qukey-backlog-and-superkey-overflow) counts eight press or release events and advances one event per reporting pass, with extra flushes at capacity and during stock prior interval fallthrough. [Interrupted Superkeys](lighting-stock.md#interrupted-superkeys-and-overlapping-modifiers) replay cached modifiers and preserve the order of a subsequent ordinary press. The separate [ten entry timeline](lighting-stock.md#multiple-pending-superkeys-and-paired-input) covers overlapping deadlines and rapid releases. [Mixed bursts and duplicate bindings](lighting-stock.md#mixed-bursts-duplicate-bindings-and-saturation) have simulated coverage. [HID spacing and SPI rearming](spis-timing.md#mixed-superkey-interruptions) were measured offline with both sockets active. Excess Superkey holds and fast releases have paired USB coverage. [Live remapping](#live-remapping) has simulated coverage. [Numeric role collisions](#numeric-qukey-collisions) have source and USB simulation coverage. The [modifier mask tests](#overlapping-flagged-taps) cover ordinary presses and both release orders. [Injected taps](#injected-taps) have source and simulation coverage. Check macro down and up instructions, absolute pointer actions and plugin interactions against stock.
+* The keyboard uses custom keymaps, layer actions, combos, macro playback, Auto Shift, Caps Word, Qukeys, Superkeys and relative pointer actions. The [Superkey release tests](lighting-stock.md#superkey-release-timing) cover sparse scans and repeat presses. The [Qukey queue](lighting-stock.md#qukey-backlog-and-superkey-overflow) counts eight press or release events and advances one event per reporting pass, with extra flushes at capacity and during stock prior interval fallthrough. [Interrupted Superkeys](lighting-stock.md#interrupted-superkeys-and-overlapping-modifiers) replay cached modifiers and preserve the order of a subsequent ordinary press. The separate [ten entry timeline](lighting-stock.md#multiple-pending-superkeys-and-paired-input) covers overlapping deadlines and rapid releases. [Mixed bursts and duplicate bindings](lighting-stock.md#mixed-bursts-duplicate-bindings-and-saturation) have simulated coverage. [HID spacing and SPI rearming](spis-timing.md#mixed-superkey-interruptions) were measured offline with both sockets active. Excess Superkey holds and fast releases have paired USB coverage. [Live remapping](#live-remapping) has simulated coverage. [Numeric role collisions](#numeric-qukey-collisions) have source and USB simulation coverage. The [modifier mask tests](#overlapping-flagged-taps) cover ordinary presses and both release orders. [Injected taps](#injected-taps) have source and simulation coverage. [Macro keyboard reports](#macro-keyboard-reports) match the tested stock sequences for held flagged Qukeys. Check absolute pointer actions and remaining plugin interactions against stock.
 * Wired battery levels and status depend on received packets. Missing samples return empty frames. Side versions default to zero. The ARM application reads chip information from FICR.
 * Lighting, idle and radio settings round trip in memory. Physical lighting, Layer Lens, sleep behaviour, RF, Bluetooth, pairing, stock updates and live Bazecor operation remain unverified or incomplete. Prototype version gating still applies.

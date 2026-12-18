@@ -503,7 +503,7 @@ The 64 word variant minimised turns among split cases. Applying bits one byte at
 
 ## Journal marker callbacks
 
-Use `poll_transaction` to submit publication and retirement separately. Each save issues 70 tickets. Ticket 35 clears one bit to publish verified staging. Ticket 70 restores the erased marker after verification of primary. The simulated erase only fills four bytes. Physical erase would require an isolated page. No extra pages are assigned on the device.
+Use `poll_transaction` to submit publication and retirement separately. Each save issues 70 tickets. Ticket 35 programs one word to publish verified staging. Ticket 70 restores the erased marker after verification of primary. The simulated erase only fills four bytes. Physical erase would require an isolated page. No extra pages are assigned on the device.
 
 Core and dual socket tests each cover 16 combinations of marker, effect present or absent, and rejection, failure, success or timeout. They check cold selection, delayed callbacks and stale completions across clock wrap. A missing effect cannot confirm a save. A lost callback after publication can leave a recoverable new image even when the running controller reports failure.
 
@@ -519,7 +519,7 @@ All 142 cuts after submission or mutation passed. Cuts 1 through 70 kept the old
 
 The host constructor `Journal::from_parts` validates the marker before decoding the selected image. It allows torn bytes in the inactive copy and refuses an invalid selected header even if the other header looks usable. All 8,336 restart checks now construct a fresh journal from the two buffers and marker.
 
-Flipping any of bits 1 through 31 of either legal marker rejected all 62 malformed words. Flipping bit zero turns each marker into the other legal value. Two structurally valid copies can therefore produce a silent rollback or premature publication under that fault. This scheme still assumes reliable marker reads and stable verified data. The stock layout CRC cannot authenticate settings contents.
+The initial marker at `92bef2a` had a single decision bit. Flipping that bit silently switched copies when both were valid. The [redundant marker](#redundant-marker) addresses this fault.
 
 ## Complete backup transaction cuts
 
@@ -611,3 +611,9 @@ The private export passed 142 save boundaries, 4,903 second interruptions and 60
 Use `CUTS=edit SPLIT=1 tools/rearm/journal.sh` and repeat with `N2=1`. Interrupt the first save midway through primary programming or the second immediately after publication. During repair, set brightness to 83 and read it back. Both CDC replies must arrive by turn 24 while the previous image still needs repair. Keep the same blocked CDC and HID intervals, both sockets, three arrival schedules and both release orders.
 
 Each build exercises 1,752 cases. Each starting state and schedule includes an uninterrupted run, three cuts in repair and all 142 boundaries of the subsequent save. Check the entire image, then restart with the opposite release order and query brightness. The acknowledged edit is volatile until publication. Earlier cuts recover 42 or 61 and later cuts recover 83.
+
+## Redundant marker
+
+In the disposable journal, an erased word selects primary and `0xa5a5a5a5` selects staging. The patterns differ in 16 bits. Programming needs one word, retirement still needs an isolated erase page and stock settings bytes are unchanged. No deployed journal needs migration.
+
+With two different valid settings images, the reader rejected all 64 single bit flips, the all zero word and all 65,534 intermediate values formed by changing a strict nonempty subset of the 16 bits in either direction. An incomplete marker can prevent startup. Guessing between two valid copies risks reverting an acknowledged save. This test assumes stable reads. It cannot detect corruption within the selected settings, a whole erased marker page or a fault that produces the other exact pattern.

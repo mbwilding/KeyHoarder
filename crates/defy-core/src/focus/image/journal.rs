@@ -8,7 +8,7 @@ mod validation;
 pub use cooperative::{Controller, Progress, Runtime, Session};
 
 const PRIMARY: [u8; WORD] = u32::MAX.to_le_bytes();
-const STAGED: [u8; WORD] = (u32::MAX - 1).to_le_bytes();
+const STAGED: [u8; WORD] = [0xa5; WORD];
 const WORD: usize = 4;
 
 #[derive(Clone)]
@@ -197,13 +197,40 @@ mod tests {
     }
 
     #[test]
+    fn partial_marker_programs_and_erases_never_select_a_copy() {
+        let (old, new) = fixture();
+        let staged = u32::from_le_bytes(STAGED);
+        let changed = !staged;
+        assert_eq!(changed.count_ones(), 16);
+        let mut bits = changed;
+        let mut rejected = 0;
+        loop {
+            bits = (bits - 1) & changed;
+            if bits == 0 {
+                break;
+            }
+            let partial = (staged | bits).to_le_bytes();
+            assert_eq!(
+                Journal::from_parts(old, new, partial).err(),
+                Some(Error::InvalidMarker)
+            );
+            rejected += 1;
+        }
+        assert_eq!(rejected, 65_534);
+        assert_eq!(
+            Journal::from_parts(old, new, [0; WORD]).err(),
+            Some(Error::InvalidMarker)
+        );
+    }
+
+    #[test]
     fn raw_parts_validate_only_the_copy_selected_by_a_known_marker() {
         let (old, new) = fixture();
         let mut torn = old;
         torn[..WORD].fill(0xff);
         let error = restore(&torn).err().unwrap();
         for marker in [PRIMARY, STAGED] {
-            for bit in 1..32 {
+            for bit in 0..32 {
                 let damaged = (u32::from_le_bytes(marker) ^ (1 << bit)).to_le_bytes();
                 assert_eq!(
                     Journal::from_parts(old, new, damaged).err(),
@@ -223,10 +250,6 @@ mod tests {
                 Journal::from_parts(staged, primary, marker).err(),
                 Some(error)
             );
-
-            let flipped = (u32::from_le_bytes(marker) ^ 1).to_le_bytes();
-            let other = Journal::from_parts(old, new, flipped).unwrap();
-            assert!(other.selected() == if marker == PRIMARY { &new } else { &old });
         }
     }
 

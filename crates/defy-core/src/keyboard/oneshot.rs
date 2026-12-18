@@ -1,4 +1,5 @@
-use super::{Keymap, Output, SHIFT};
+use super::{Keymap, Output};
+use crate::layout::LayerAction;
 
 const FIRST: u16 = 0xc001;
 const HOLD: u16 = 250;
@@ -17,8 +18,8 @@ pub(super) struct OneShot {
     during_macro: u8,
 }
 
-fn layer(bit: u16) -> u16 {
-    SHIFT + bit.trailing_zeros() as u16 - 8
+fn layer(bit: u16) -> LayerAction {
+    LayerAction::Shift(bit.trailing_zeros() as u8 - 8)
 }
 
 impl OneShot {
@@ -157,7 +158,7 @@ impl OneShot {
         let mut layers = self.active & bits & 0xff00;
         self.active &= !bits;
         while layers != 0 {
-            map.release_shift(layer(layers), emit);
+            map.release_layer(layer(layers), emit);
             layers &= layers - 1;
         }
     }

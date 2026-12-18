@@ -482,6 +482,7 @@ impl Focus {
             );
         }
         if core::mem::take(&mut self.macro_dirty) {
+            keyboard.cancel_macro_layers(&mut emit);
             keyboard.playback.replace(&self.settings.macros);
         }
         if let Some(id) = self.trigger.take() {

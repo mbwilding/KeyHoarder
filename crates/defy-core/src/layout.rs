@@ -30,6 +30,30 @@ pub(crate) const TOGGLE: u16 = 0x4400;
 pub(crate) const SHIFT: u16 = TOGGLE + 42;
 pub(crate) const MOVE: u16 = SHIFT + 42;
 
+#[derive(Clone, Copy)]
+pub(crate) enum LayerAction {
+    Toggle(u8),
+    Shift(u8),
+    Previous,
+    Next,
+    Move(u8),
+}
+
+impl LayerAction {
+    pub(crate) fn decode(code: u16) -> Option<Self> {
+        const PREVIOUS: u16 = SHIFT + 33;
+        const NEXT: u16 = SHIFT + 34;
+        Some(match code {
+            PREVIOUS => Self::Previous,
+            NEXT => Self::Next,
+            MOVE..=0x44ff => Self::Move((code - MOVE) as u8),
+            SHIFT..MOVE => Self::Shift((code - SHIFT) as u8),
+            TOGGLE..SHIFT => Self::Toggle((code - TOGGLE) as u8),
+            _ => return None,
+        })
+    }
+}
+
 type Layout = [[Action; 16]; ROWS];
 
 // HID usages in matrix order after expanding PER_KEY_DATA_STACKED for Defy 2.6.0.

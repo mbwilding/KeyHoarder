@@ -333,6 +333,11 @@ impl Auxiliary {
     }
 }
 
+pub(crate) enum Control {
+    Led(u16),
+    Layer(crate::layout::LayerAction, bool),
+}
+
 #[derive(Default)]
 pub(crate) struct Playback {
     map: Option<MacroMap>,
@@ -342,7 +347,7 @@ pub(crate) struct Playback {
     overlay: u8,
     pub(crate) published: bool,
     pub(crate) activity: bool,
-    pub(crate) led_press: Option<u16>,
+    pub(crate) control: Option<Control>,
     release: bool,
     pub(crate) keyboard: MacroKeyboard,
 }
@@ -363,7 +368,7 @@ impl Playback {
         self.keyboard = MacroKeyboard::default();
         self.published = false;
         self.activity = false;
-        self.led_press = None;
+        self.control = None;
         self.release |= self.shown != Auxiliary::default() || self.overlay != 0;
         self.overlay = 0;
         self.working = Auxiliary::default();
@@ -438,7 +443,7 @@ impl Playback {
                 report,
             }) if crate::keyboard::led_control(code) => {
                 if pressed {
-                    self.led_press = Some(code);
+                    self.control = Some(Control::Led(code));
                 }
                 if !report {
                     return pressed || self.activity;
@@ -459,6 +464,8 @@ impl Playback {
                     if code != 0 {
                         self.keyboard.edge(code, pressed, allowed);
                     }
+                } else if let Some(action) = crate::layout::LayerAction::decode(code) {
+                    self.control = Some(Control::Layer(action, pressed));
                 } else {
                     self.working.edge(code, pressed);
                 }

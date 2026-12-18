@@ -1,6 +1,7 @@
 mod explicit;
 mod injected;
 mod macro_keys;
+mod macro_layers;
 mod macro_mouse;
 mod nested;
 mod oneshot;

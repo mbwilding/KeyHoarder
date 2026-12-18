@@ -4,12 +4,16 @@ mod macro_reports;
 use burst::Pass;
 pub(crate) mod idle;
 mod lens;
+mod macro_layers;
 mod oneshot;
 
+#[cfg(test)]
+use crate::layout::{MOVE, SHIFT, TOGGLE};
 use crate::{
     Matrix,
-    layout::{Action, Layer, MOVE, SHIFT, TOGGLE, default_code},
+    layout::{Action, Layer, LayerAction, default_code},
     lighting::Direction,
+    macros::Control,
     roles::{RoleEvent, Roles, first_column},
 };
 use defy_protocol::ROWS;
@@ -44,6 +48,7 @@ pub struct Keyboard {
     previous: [u16; ROWS],
     held: [[u16; 16]; ROWS],
     momentary: [u16; ROWS],
+    restore_layers: bool,
     keys: [u8; 29],
     injected_modifiers: u8,
     allowed_flags: u8,
@@ -97,6 +102,7 @@ struct Keymap {
     count: usize,
     active: u32,
     shifted: [u8; LAYERS],
+    temporary: macro_layers::Temporary,
 }
 
 impl Default for Keymap {
@@ -110,6 +116,7 @@ impl Default for Keymap {
             count: 1,
             active: 1,
             shifted: [0; LAYERS],
+            temporary: macro_layers::Temporary::default(),
         }
     }
 }
@@ -125,6 +132,7 @@ impl Keymap {
 
     fn activate(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
         if layer < self.limit() && self.active & (1 << layer) == 0 {
+            self.temporary.reactivated(layer);
             self.order[self.count] = layer;
             self.count += 1;
             self.frozen = None;
@@ -140,6 +148,7 @@ impl Keymap {
             self.order[self.count] = 0;
             self.frozen = None;
             self.active &= !(1 << layer);
+            self.temporary.added &= !(1 << layer);
             emit(Output::Lens([0xaa, 2, self.top()]));
         }
     }
@@ -189,49 +198,57 @@ impl Keymap {
     }
 
     fn move_to(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
+        self.temporary.clear();
         self.count = 0;
         self.active = 0;
         self.activate(if layer < self.limit() { layer } else { 0 }, emit);
     }
 
-    fn press_layer(&mut self, code: u16, emit: &mut impl FnMut(Output)) -> bool {
-        if code >= MOVE {
-            self.move_to((code - MOVE) as u8, emit);
-        } else if code >= SHIFT {
-            match (code - SHIFT) as u8 {
-                33 => self.deactivate(self.top(), emit),
-                34 => self.activate(self.top() + 1, emit),
-                target if target < self.limit() => {
-                    self.shifted[target as usize] += 1;
-                    self.activate(target, emit);
+    fn layer_edge(&mut self, action: LayerAction, pressed: bool, emit: &mut impl FnMut(Output)) {
+        use LayerAction::*;
+        match (action, pressed) {
+            (Move(layer), true) => self.move_to(layer, emit),
+            (Toggle(layer), true) => {
+                if layer > 0 && layer < self.limit() && self.active & (1 << layer) != 0 {
+                    self.deactivate(layer, emit);
+                } else {
+                    self.activate(layer, emit);
                 }
-                _ => return false,
             }
-            return true;
-        } else {
-            let target = (code - TOGGLE) as u8;
-            if target > 0 && target < self.limit() && self.active & (1 << target) != 0 {
-                self.deactivate(target, emit);
-            } else {
-                self.activate(target, emit);
-            }
+            (Move(_) | Toggle(_), false) => {}
+            (Previous, true) | (Next, false) => self.deactivate(self.top(), emit),
+            (Next, true) | (Previous, false) => self.activate(self.top() + 1, emit),
+            (Shift(layer), true) => self.activate(layer, emit),
+            (Shift(layer), false) => self.deactivate(layer, emit),
         }
-        false
+    }
+
+    fn press_layer(&mut self, action: LayerAction, emit: &mut impl FnMut(Output)) -> bool {
+        if let LayerAction::Shift(target) = action {
+            if target >= self.limit() {
+                return false;
+            }
+            self.shifted[target as usize] += 1;
+        }
+        self.layer_edge(action, true, emit);
+        !matches!(action, LayerAction::Move(_) | LayerAction::Toggle(_))
     }
 
     fn release_shift(&mut self, code: u16, emit: &mut impl FnMut(Output)) {
-        match (code - SHIFT) as u8 {
-            33 => self.activate(self.top() + 1, emit),
-            34 => self.deactivate(self.top(), emit),
-            target if target < LAYERS as u8 => {
-                let held = &mut self.shifted[target as usize];
-                *held -= 1;
-                if *held == 0 {
-                    self.deactivate(target, emit);
-                }
-            }
-            _ => {}
+        if let Some(action) = LayerAction::decode(code) {
+            self.release_layer(action, emit);
         }
+    }
+
+    fn release_layer(&mut self, action: LayerAction, emit: &mut impl FnMut(Output)) {
+        if let LayerAction::Shift(target) = action {
+            let held = &mut self.shifted[target as usize];
+            *held -= 1;
+            if *held != 0 {
+                return;
+            }
+        }
+        self.layer_edge(action, false, emit);
     }
 }
 
@@ -337,6 +354,7 @@ impl Keyboard {
                 self.oneshot.modifiers() != 0,
             );
             if playing && !self.playback.active() {
+                self.map.temporary.clear();
                 self.oneshot.macro_end();
             }
         }
@@ -346,6 +364,7 @@ impl Keyboard {
             || self.combos.pending()
             || self.roles.pending()
             || self.oneshot.pending(now, self.playback.active())
+            || (self.restore_layers && !self.playback.active())
             || self.lens.due(now)
     }
 
@@ -432,8 +451,17 @@ impl Keyboard {
         if core::mem::take(&mut self.playback.activity) {
             self.idle.input(self.now, &mut emit);
         }
-        if let Some(code) = self.playback.led_press.take() {
-            self.action(code, &mut emit);
+        match self.playback.control.take() {
+            Some(Control::Led(code)) => {
+                self.action(code, &mut emit);
+            }
+            Some(Control::Layer(action, pressed)) => {
+                self.restore_layers |= self.map.inject_layer(action, pressed, &mut emit);
+            }
+            None => {}
+        }
+        if self.restore_layers && !self.playback.active() {
+            self.restore_held_layers(&rows, &mut service, &mut emit);
         }
         let (effective, combo) = self
             .combos
@@ -497,8 +525,8 @@ impl Keyboard {
     }
 
     fn action(&mut self, code: u16, emit: &mut impl FnMut(Output)) -> bool {
-        if (TOGGLE..=0x44ff).contains(&code) {
-            return self.map.press_layer(code, emit);
+        if let Some(action) = LayerAction::decode(code) {
+            return self.map.press_layer(action, emit);
         }
         if led_control(code) {
             self.idle.reset(self.now, emit);
@@ -813,6 +841,7 @@ impl Keyboard {
         self.burst = burst::Burst::default();
         self.pointer.update(self.now, core::iter::empty());
         self.oneshot.reset(&mut self.map, &mut emit);
+        self.map.cancel_layers(&mut emit);
         self.playback.cancel();
         self.lens = lens::Lens::default();
         self.shift.reset();

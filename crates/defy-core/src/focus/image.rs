@@ -1,5 +1,5 @@
 //! Host model of the Defy 2.6.0 EEPROM buffer. No physical addresses or flash operations.
-use super::{Focus, LayerEdit, LightingEdits, SUPER, conversion, storage};
+use super::{Focus, LayerEdit, LightingEdits, NO_LAYER, SUPER, conversion, storage};
 
 #[cfg(not(target_os = "none"))]
 pub mod ble;
@@ -20,7 +20,6 @@ pub(super) enum State {
 
 const VERSION: u8 = 1;
 const ONLY_CUSTOM: u8 = 0x80;
-const NO_LAYER: u8 = 0x7e;
 const fn offset(slice: usize) -> usize {
     let mut pos = storage::HEADER as usize;
     let mut i = 0;

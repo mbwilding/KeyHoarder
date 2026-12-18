@@ -2,6 +2,8 @@
 mod colour;
 #[path = "tables/combos.rs"]
 mod combos;
+#[path = "tables/header.rs"]
+mod header;
 #[path = "tables/shift.rs"]
 mod shift;
 use defy_core::focus::{Focus, image};
@@ -165,6 +167,7 @@ pub fn exercise() {
     combos::exercise();
     shift::exercise();
     idle();
+    header::exercise();
     colour::exercise();
 }
 

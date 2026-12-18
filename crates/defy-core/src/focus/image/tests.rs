@@ -798,3 +798,51 @@ fn sleep_activation_uses_a_byte_and_preserves_padding_across_cold_starts() {
         assert_eq!(send(&mut f, "idleleds.true_sleep")[0], b'0' + expected);
     }
 }
+
+#[test]
+fn clearing_the_default_keeps_the_live_layer_and_boots_on_layer_zero() {
+    let mut f = Focus::default();
+    let mut pages = [0xff; SIZE];
+    for command in [
+        "settings.defaultLayer 259",
+        "settings.defaultLayer 12",
+        "settings.defaultLayer 125",
+    ] {
+        assert_eq!(send(&mut f, command), END);
+        assert_eq!(f.active, 1 << 3);
+        assert_eq!(f.default_layer, 3);
+    }
+    for command in [
+        "settings.defaultLayer 255",
+        "keymap.onlyCustom 1",
+        "settings.defaultLayer 127",
+    ] {
+        assert_eq!(send(&mut f, command), END);
+        assert_eq!(f.active, 1 << 3);
+        assert_eq!(f.default_layer, 126);
+    }
+    save(&mut f, &mut pages).unwrap();
+    assert_eq!(pages[0], 0xfe);
+    let mut boot = restore(&pages).unwrap();
+    assert_eq!(boot.active, 1);
+    assert_eq!(send(&mut boot, "settings.defaultLayer"), b"126 \r\n.\r\n");
+    pages[0] = 0xff;
+    let mut unset = restore(&pages).unwrap();
+    assert_eq!(send(&mut unset, "keymap.onlyCustom 0"), END);
+    save(&mut unset, &mut pages).unwrap();
+    assert_eq!(pages[0], 126);
+}
+
+#[test]
+fn custom_only_switch_does_not_publish_an_unbootable_layer_index() {
+    let mut f = Focus::default();
+    let mut pages = [0xff; SIZE];
+    for command in ["settings.defaultLayer 10", "settings.defaultLayer 11"] {
+        send(&mut f, "keymap.onlyCustom 0");
+        send(&mut f, command);
+        send(&mut f, "keymap.onlyCustom 1");
+        save(&mut f, &mut pages).unwrap();
+        assert_eq!(pages[0], 0x80);
+        assert_eq!(restore(&pages).unwrap().active, 1);
+    }
+}

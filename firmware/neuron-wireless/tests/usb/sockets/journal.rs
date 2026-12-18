@@ -1,5 +1,6 @@
 mod channel;
 mod colour;
+mod header;
 mod metadata;
 mod overlap;
 mod partial;

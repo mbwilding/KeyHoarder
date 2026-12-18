@@ -743,3 +743,11 @@ All 8,192 bytes were compared before [booting each assignment](../firmware/neuro
 ## Idle timer uploads
 
 The [ARM table guest](../tools/connection/tables.rs) calls the release handler at `0x48974` and Rust Focus for 2,052 edits. The four settings agreed on the full 16 byte region, one stock commit per edit and decimal readback. A nonzero low byte enables true sleep, so 256 disables it and 257 enables it. The timers store seconds multiplied by 1,000 in four little endian bytes. The comparison includes 65,535 seconds and three distinct padding bytes. Strict cold validation continues to reject an invalid stored boolean.
+
+## Default layer header
+
+The [release guest](../tools/connection/tables/header.rs) feeds the handlers at `0x48404` and `0x48024`, intercepting layer moves at `0x44760`. The four header bytes, decimal readback and commit requests matched Rust over 6,144 default layer edits and 30 custom mode switches. The setter uses the low byte. Values below the layer count select that layer. Values from the layer count through 125 leave the selection alone. Values 126 through 255 store 126, which disables the startup move. Either custom mode edit changes an uninitialised default of 127 to 126.
+
+Two further transitions deliberately differ. Selecting custom layers only after storing layer 10 or 11 leaves that index in the stock header despite a limit of ten. Rust falls back to zero and strict restore rejects the two stock headers. The guest checks both outcomes. No physical boot was attempted.
+
+The [USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal/header.rs) starts on layer three and clears the default with 255. A USB reset while the acknowledgement is blocked preserves layer three and discards the queued move to one. Across 280 interruptions in both layer modes, cold startup selected three before publication or zero with a saved default of 126 after publication.

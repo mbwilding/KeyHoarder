@@ -20,6 +20,7 @@ use settings::Settings;
 
 const STOCK_HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt");
 const END: &[u8] = b"\r\n.\r\n";
+const NO_LAYER: u8 = 0x7e;
 const NUMBER_BYTES: usize = 6;
 const OVERRUN: usize = NUMBER_BYTES - 1;
 const WINDOW: usize = STOCK_HELP.len() + b"\r\n".len() + END.len();
@@ -902,21 +903,27 @@ impl Focus {
             ("settings.valid?", []) => out.write_str("false ").unwrap(),
             ("settings.version", []) => out.number(1),
             ("settings.defaultLayer", []) => out.number(self.default_layer),
-            ("settings.defaultLayer", &[n]) if n < layers => {
-                self.default_layer = n;
-                self.active = 1 << n;
-                self.layer_edit = Some(LayerEdit::Move(n as u8));
+            ("settings.defaultLayer", &[value]) => {
+                let layer = value as u8;
+                if u16::from(layer) < layers {
+                    self.default_layer = layer.into();
+                    self.active = 1 << layer;
+                    self.layer_edit = Some(LayerEdit::Move(layer));
+                } else if layer >= NO_LAYER {
+                    self.default_layer = NO_LAYER.into();
+                }
             }
             ("keymap.onlyCustom", []) => out.number(self.only_custom as u16),
             ("keymap.onlyCustom", &[n]) if n <= 1 => {
                 self.only_custom = n == 1;
+                self.default_layer = self.default_layer.min(NO_LAYER.into());
                 self.keymap_dirty = true;
                 if self.only_custom {
                     self.active &= 0x3ff;
                     if self.active == 0 {
                         self.active = 1;
                     }
-                    if self.default_layer >= 10 {
+                    if (10..u16::from(NO_LAYER)).contains(&self.default_layer) {
                         self.default_layer = 0;
                     }
                     self.layer_edit = Some(LayerEdit::Limit);

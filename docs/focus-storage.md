@@ -751,3 +751,9 @@ The [release guest](../tools/connection/tables/header.rs) feeds the handlers at 
 Two further transitions deliberately differ. Selecting custom layers only after storing layer 10 or 11 leaves that index in the stock header despite a limit of ten. Rust falls back to zero and strict restore rejects the two stock headers. The guest checks both outcomes. No physical boot was attempted.
 
 The [USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal/header.rs) starts on layer three and clears the default with 255. A USB reset while the acknowledgement is blocked preserves layer three and discards the queued move to one. Across 280 interruptions in both layer modes, cold startup selected three before publication or zero with a saved default of 126 after publication.
+
+## Factory layouts and transparent layers
+
+The [layout guest](../tools/connection/tables/layout.rs) compares `keymap.default` against the 160 little endian words at `0x502AD` and the Rust named layouts in both modes. It supplies the released layer mask and order, rebuilds the stock source cache at `0x446C0` and updates each live position at `0x44690`. The Rust probe calls the normal keyboard lookup through the settings replay feature.
+
+Both sides agreed across every active mask in ascending and descending activation order, including empty sets. That is 10,240 stacks and 819,200 positions. A synthetic map mixes explicit empty positions, transparent entries, ordinary keys, modifier flags and volume. For each of 222 ordered layer pairs, two live uploads changed transparency without refreshing the cached source. Every position matched after both edits, after a Rust cold restore with the stack reapplied and after refreshing the running stack. This compares lookups before any key action runs.

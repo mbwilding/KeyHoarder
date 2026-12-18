@@ -418,6 +418,11 @@ impl Keyboard {
         self.map.move_to(layer, &mut emit);
     }
 
+    #[cfg(feature = "settings-replay")]
+    pub fn replay_keymap(&self) -> [u16; 80] {
+        core::array::from_fn(|position| self.map.lookup(position))
+    }
+
     pub fn top_layer(&self) -> u8 {
         self.map.top()
     }

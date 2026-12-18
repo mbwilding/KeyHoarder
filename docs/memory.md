@@ -774,3 +774,7 @@ Building a whole journal before placing it in a singleton used 41,440 stack byte
 ## Direct decimal replies
 
 Both [formatter builds](focus-timing.md#direct-decimal-replies) added 16 application bytes with unchanged page ceilings and static RAM. Default ends at `0x44B98` with SHA256 `3b81db6c11c9c16c7890d0e34800fea74e93a85048273955b035c537c4db2140`. Optional N2 ends at `0x45520` with SHA256 `64f7bc30ee268c3e048cdaff9c8155a2ccd78d66b91b301356e73ab0e68dcef6`.
+
+## Fixed setting lookups
+
+Resolving [fixed setting names](focus-timing.md#fixed-setting-lookups) at compile time saved 1,064 application bytes on both builds with no change to page ceilings or static RAM. Default ends at `0x44770` with SHA256 `15f82e96c7494cc303d30dcf4909d25cdd4ee3c77c7e27143cb045c3edc98d43`. Optional N2 ends at `0x450F8` with SHA256 `033d8fe80b826002be4528f1f158428a31d666984a804b5d1ee19876cf8f6147`.

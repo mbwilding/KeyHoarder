@@ -134,14 +134,17 @@ impl Settings {
     }
 
     pub(super) fn brightness(&self) -> [[u8; 2]; 2] {
-        let get = |name| self.value(name) as u8;
-        [
-            [get("led.brightness"), get("led.brightnessUG")],
+        const CHANNELS: [[usize; 2]; 2] = [
             [
-                get("led.brightness.wireless"),
-                get("led.brightnessUG.wireless"),
+                Settings::scalar_index("led.brightness"),
+                Settings::scalar_index("led.brightnessUG"),
             ],
-        ]
+            [
+                Settings::scalar_index("led.brightness.wireless"),
+                Settings::scalar_index("led.brightnessUG.wireless"),
+            ],
+        ];
+        CHANNELS.map(|pair| pair.map(|index| self.values[index] as u8))
     }
 
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
@@ -166,7 +169,7 @@ impl Settings {
             }
             i += 1;
         }
-        panic!("unknown image setting")
+        panic!("unknown scalar setting")
     }
 
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
@@ -175,11 +178,11 @@ impl Settings {
         self.values[index] = FIELDS[index].initial;
     }
 
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub(super) fn scalar_at(&self, index: usize) -> u16 {
         self.values[index]
     }
 
+    #[cfg(test)]
     pub(super) fn value(&self, name: &str) -> u16 {
         self.values[FIELDS.iter().position(|f| f.name == name).unwrap()]
     }

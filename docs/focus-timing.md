@@ -549,3 +549,9 @@ Four independently linked ARM builds ran the 178 Focus cases using one guest ins
 The last trial had the largest aggregate reduction. On socket two, macro readback fell from 3,352 to 2,504 instructions, colours from 3,830 to 2,708 and combos from 4,428 to 2,380. Case 140 with lighting fell from 6,795 to 5,724. Overall peaks remained 6,681 and 7,360 at case 79. No reported later packet or housekeeping maximum increased.
 
 The [wired journal](focus-storage.md#wired-journal-under-usb-traffic) peaked at 5,397 / 6,152 on the default build and 5,398 / 6,153 with N2. Both peaks moved from turn 60 to turn 290. Total guest instructions over 490 turns fell to 6,304,313 and 6,305,052. Both builds still delivered the same 452 reports through the HID stall.
+
+## Fixed setting lookups
+
+The [queued edit](focus-storage.md#queued-edit-after-blocked-cdc) already yields between commands. On turn 343 of N2, 676 guest instructions were in `Settings::value` and 1,222 in `memcmp` across all callers. Resolve fixed settings at compile time using the existing scalar table. Incoming command names still use the live parser. No yield was added.
+
+The second socket peak for split service fell from 7,035 to 5,735 instructions on default and from 7,001 to 5,701 on N2. The combined peaks moved to turn 290 at 7,378 and 7,379. The second save was unchanged. Both schedules passed the keyboard and CDC comparisons. In the separate 178 case benchmark, two populated uploads improved by 285 instructions, 169 cases tied and seven increased by three or six on both sockets. No packet counts, poll counts, later packet maxima or housekeeping maxima changed. Case 79 still peaked at 6,681 / 7,360.

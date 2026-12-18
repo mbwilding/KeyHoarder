@@ -430,7 +430,8 @@ impl Focus {
     }
     #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub fn saving_mode(&self) -> u8 {
-        self.settings.value("wireless.battery.savingMode") as u8
+        const SAVING: usize = Settings::scalar_index("wireless.battery.savingMode");
+        self.settings.scalar_at(SAVING) as u8
     }
 
     #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
@@ -482,7 +483,8 @@ impl Focus {
             display.set_brightness(wired, wireless);
         }
         if edits.mode {
-            display.set_mode(self.settings.mode, self.settings.value("led.fade") != 0);
+            const FADE: usize = Settings::scalar_index("led.fade");
+            display.set_mode(self.settings.mode, self.settings.scalar_at(FADE) != 0);
         }
     }
 
@@ -501,12 +503,17 @@ impl Focus {
     /// Apply each completed Focus command before parsing the next one.
     pub fn apply_keyboard_with(&mut self, keyboard: &mut Keyboard, mut emit: impl FnMut(Output)) {
         while self.remap_step() {}
-        let get = |name| self.settings.value(name);
+        macro_rules! get {
+            ($name:literal) => {
+                self.settings
+                    .scalar_at(const { Settings::scalar_index($name) })
+            };
+        }
         if core::mem::take(&mut self.combo_dirty) {
             keyboard.combos.configure(
                 &self.settings.combos,
-                get("combos.window"),
-                get("combos.idleTime"),
+                get!("combos.window"),
+                get!("combos.idleTime"),
             );
         }
         if core::mem::take(&mut self.role_map_dirty) {
@@ -517,50 +524,45 @@ impl Focus {
         if core::mem::take(&mut self.role_dirty) {
             keyboard.roles.configure(
                 [
-                    "qukeys.holdTimeout",
-                    "qukeys.overlapThreshold",
-                    "qukeys.minimumHoldTime",
-                    "qukeys.minimumPriorInterval",
-                ]
-                .map(get),
+                    get!("qukeys.holdTimeout"),
+                    get!("qukeys.overlapThreshold"),
+                    get!("qukeys.minimumHoldTime"),
+                    get!("qukeys.minimumPriorInterval"),
+                ],
                 [
-                    "superkeys.waitfor",
-                    "superkeys.timeout",
-                    "superkeys.repeat",
-                    "superkeys.holdstart",
-                    "superkeys.overlap",
-                ]
-                .map(get),
+                    get!("superkeys.waitfor"),
+                    get!("superkeys.timeout"),
+                    get!("superkeys.repeat"),
+                    get!("superkeys.holdstart"),
+                    get!("superkeys.overlap"),
+                ],
             );
         }
         if core::mem::take(&mut self.pointer_dirty) {
-            keyboard.pointer.configure(
-                [
-                    "mouse.speed",
-                    "mouse.speedDelay",
-                    "mouse.accelSpeed",
-                    "mouse.accelDelay",
-                    "mouse.wheelSpeed",
-                    "mouse.wheelDelay",
-                    "mouse.speedLimit",
-                ]
-                .map(get),
-            );
+            keyboard.pointer.configure([
+                get!("mouse.speed"),
+                get!("mouse.speedDelay"),
+                get!("mouse.accelSpeed"),
+                get!("mouse.accelDelay"),
+                get!("mouse.wheelSpeed"),
+                get!("mouse.wheelDelay"),
+                get!("mouse.speedLimit"),
+            ]);
         }
         if core::mem::take(&mut self.idle_dirty) {
             keyboard.idle.configure(
-                get("idleleds.time_limit"),
-                get("idleleds.wireless"),
-                (get("idleleds.true_sleep") != 0).then(|| get("idleleds.true_sleep_time")),
+                get!("idleleds.time_limit"),
+                get!("idleleds.wireless"),
+                (get!("idleleds.true_sleep") != 0).then(|| get!("idleleds.true_sleep_time")),
             );
         }
         if core::mem::take(&mut self.shift_dirty) {
             keyboard.shift.configure(
-                get("autoshift.enabled") != 0,
-                get("autoshift.timeout"),
-                get("capsword.enabled") != 0,
-                get("capsword.timeout"),
-                get("capsword.continuation") as u8,
+                get!("autoshift.enabled") != 0,
+                get!("autoshift.timeout"),
+                get!("capsword.enabled") != 0,
+                get!("capsword.timeout"),
+                get!("capsword.continuation") as u8,
             );
         }
         if core::mem::take(&mut self.macro_dirty) {

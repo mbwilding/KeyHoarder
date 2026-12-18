@@ -421,7 +421,7 @@ fn blocked_focus_reply_starts_refresh_and_keeps_the_original_sample() {
     });
 }
 
-fn saving(pair: &mut Pair, side: Side, mode: u8, more: bool) {
+fn setting(pair: &mut Pair, side: Side, command: u8, value: u8, more: bool) {
     let (_, tx) = pair
         .pipe(side)
         .gateway([&[], &[]], 64, MAX_RF_SIZE, |bytes| {
@@ -431,9 +431,9 @@ fn saving(pair: &mut Pair, side: Side, mode: u8, more: bool) {
                 packet,
                 Packet {
                     device: 6,
-                    command: 42,
+                    command,
                     more,
-                    payload: &[mode]
+                    payload: &[value]
                 }
             );
         })
@@ -448,6 +448,9 @@ fn edits_broadcast_in_order_and_only_the_reconnecting_hand_gets_its_mode() {
         connect(&mut pair, events);
         for value in [257, 257, 65535] {
             assert!(
+                super::request(io, poll, &format!("hardware.keyscanInterval {value}\n")).is_empty()
+            );
+            assert!(
                 super::request(io, poll, &format!("wireless.battery.savingMode {value}\n"))
                     .is_empty()
             );
@@ -460,7 +463,8 @@ fn edits_broadcast_in_order_and_only_the_reconnecting_hand_gets_its_mode() {
         turn(&mut pair, events, 6);
         for side in SIDES {
             for mode in [1, 1, 255] {
-                saving(&mut pair, side, mode, false);
+                setting(&mut pair, side, 11, mode, false);
+                setting(&mut pair, side, 42, mode, false);
             }
             gateway(&mut pair, side, &[], None);
         }
@@ -480,7 +484,7 @@ fn edits_broadcast_in_order_and_only_the_reconnecting_hand_gets_its_mode() {
                 gateway(&mut pair, target, &[], Some(51));
                 gateway(&mut pair, target, &[], Some(52));
                 if side == target {
-                    saving(&mut pair, target, 255, true);
+                    setting(&mut pair, target, 42, 255, true);
                 }
                 gateway(&mut pair, target, &[], None);
             }

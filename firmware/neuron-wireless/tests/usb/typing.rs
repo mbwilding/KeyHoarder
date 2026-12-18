@@ -204,6 +204,8 @@ fn focus_interval_reaches_both_sockets_without_reset_pairing_or_upgrade() {
         assert_eq!(request("upgrade.keyscanner.isConnected 1\n"), b"false ");
         assert!(request("hardware.keyscanInterval 42\n").is_empty());
         assert!(request("hardware.keyscanInterval 256\n").is_empty());
+        assert_eq!(request("hardware.keyscanInterval\n"), b"0 ");
+        assert!(request("hardware.keyscanInterval 298\n").is_empty());
         assert!(request("hardware.keyscanInterval 11 12\n").is_empty());
         assert_eq!(request("hardware.keyscanInterval\n"), b"42 ");
         bridge.tick(1, [true; 2]);

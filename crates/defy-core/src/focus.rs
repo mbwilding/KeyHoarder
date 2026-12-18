@@ -23,14 +23,15 @@ const END: &[u8] = b"\r\n.\r\n";
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
 
 #[cfg(not(target_os = "none"))]
-pub enum BatteryEvent {
-    Status(defy_protocol::Side),
-    Saving(u8),
+pub enum SideEvent {
+    BatteryStatus(defy_protocol::Side),
+    BatterySaving(u8),
+    Keyscan(u8),
 }
 
 struct Reply {
     #[cfg(not(target_os = "none"))]
-    battery: Option<BatteryEvent>,
+    side_event: Option<SideEvent>,
     bytes: [u8; 2048 * 4 + 5],
     len: usize,
 }
@@ -83,7 +84,7 @@ enum Values<'a> {
 
 pub struct Response<'a> {
     #[cfg(not(target_os = "none"))]
-    pub battery: Option<BatteryEvent>,
+    pub side_event: Option<SideEvent>,
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     read: Option<image::Read<'a>>,
     out: &'a mut Reply,
@@ -348,7 +349,7 @@ impl Default for Focus {
             },
             reply: Reply {
                 #[cfg(not(target_os = "none"))]
-                battery: None,
+                side_event: None,
                 bytes: [0; 2048 * 4 + 5],
                 len: 0,
             },
@@ -588,7 +589,7 @@ impl Focus {
             self.reply.write_str("false ").unwrap();
             return Some(Response {
                 #[cfg(not(target_os = "none"))]
-                battery: None,
+                side_event: None,
                 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                 read: None,
                 out: &mut self.reply,
@@ -692,7 +693,7 @@ impl Focus {
         self.line.reset();
         Response {
             #[cfg(not(target_os = "none"))]
-            battery: self.reply.battery.take(),
+            side_event: self.reply.side_event.take(),
             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             read: self.remap_remaining.is_none().then_some(image::Read {
                 fields: image::Fields {
@@ -800,32 +801,30 @@ impl Focus {
             ("version", []) => out.write_str(VERSION).unwrap(),
             ("hardware.side_power", []) => out.number(0),
             ("hardware.keyscanInterval", []) => out.number(self.keyscan.into()),
-            ("hardware.keyscanInterval", &[value]) if value <= 255 => {
+            ("hardware.keyscanInterval", &[value]) => {
                 self.keyscan = value as u8;
+                #[cfg(not(target_os = "none"))]
+                {
+                    out.side_event = Some(SideEvent::Keyscan(self.keyscan));
+                }
                 self.keyscan_pending = true;
             }
             ("hardware.version", []) => out.write_str("Defy-wireless ").unwrap(),
             ("hardware.firmware", []) => write!(out, "{VERSION} ").unwrap(),
-            ("hardware.side_ver", []) => write!(
-                out,
-                "{} {} ",
-                self.telemetry.left.version.unwrap_or(0),
-                self.telemetry.right.version.unwrap_or(0)
-            )
-            .unwrap(),
+            ("hardware.side_ver", []) => out.write_str("0 0 ").unwrap(),
             ("wireless.battery.left.level", []) => out.values(self.telemetry.left.level),
             ("wireless.battery.right.level", []) => out.values(self.telemetry.right.level),
             ("wireless.battery.left.status", []) => {
                 #[cfg(not(target_os = "none"))]
                 {
-                    out.battery = Some(BatteryEvent::Status(defy_protocol::Side::Left));
+                    out.side_event = Some(SideEvent::BatteryStatus(defy_protocol::Side::Left));
                 }
                 out.values(self.telemetry.left.status)
             }
             ("wireless.battery.right.status", []) => {
                 #[cfg(not(target_os = "none"))]
                 {
-                    out.battery = Some(BatteryEvent::Status(defy_protocol::Side::Right));
+                    out.side_event = Some(SideEvent::BatteryStatus(defy_protocol::Side::Right));
                 }
                 out.values(self.telemetry.right.status)
             }
@@ -833,7 +832,7 @@ impl Focus {
                 let mode = mode as u8;
                 #[cfg(not(target_os = "none"))]
                 {
-                    out.battery = Some(BatteryEvent::Saving(mode));
+                    out.side_event = Some(SideEvent::BatterySaving(mode));
                 }
                 return self.settings.command(name, &[mode.into()], out);
             }

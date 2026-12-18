@@ -4,11 +4,11 @@ use super::{
     link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
 };
 use core::cell::{Cell, RefCell};
-use defy_core::focus::BatteryEvent;
+use defy_core::focus::SideEvent;
 use defy_core::{
     Matrix,
     battery::Battery,
-    wired::{BATTERY_LEVEL, BATTERY_STATUS, Info, Telemetry},
+    wired::{BATTERY_LEVEL, BATTERY_STATUS, Info, KEYSCAN_INTERVAL, Telemetry},
 };
 use defy_protocol::{
     Error, HAS_KEYS, Packet, SLOT_SIZE, Side,
@@ -23,18 +23,24 @@ pub(crate) struct FocusEvents {
     clock: Cell<u32>,
     requests: [Cell<Option<u32>>; 2],
     pub(crate) mode: Cell<u8>,
-    edits: RefCell<Deque<u8, QUEUE_CAPACITY>>,
+    edits: RefCell<Deque<(u8, u8), QUEUE_CAPACITY>>,
 }
 
 impl FocusEvents {
-    pub(crate) fn record(&self, event: &BatteryEvent) {
+    pub(crate) fn record(&self, event: &SideEvent) {
         match *event {
-            BatteryEvent::Status(side) => {
+            SideEvent::BatteryStatus(side) => {
                 self.requests[usize::from(side == Side::Right)].set(Some(self.clock.get()))
             }
-            BatteryEvent::Saving(mode) => {
+            SideEvent::Keyscan(interval) => {
+                let _ = self
+                    .edits
+                    .borrow_mut()
+                    .push_back((KEYSCAN_INTERVAL, interval));
+            }
+            SideEvent::BatterySaving(mode) => {
                 self.mode.set(mode);
-                let _ = self.edits.borrow_mut().push_back(mode);
+                let _ = self.edits.borrow_mut().push_back((BATTERY_SAVING, mode));
             }
         }
     }
@@ -260,12 +266,12 @@ impl Pair {
         }
     }
 
-    fn send_saving(&mut self, device: u8, more: bool, mode: u8) {
+    fn send_setting(&mut self, device: u8, more: bool, command: u8, value: u8) {
         let _ = self.send(Packet {
-            command: BATTERY_SAVING,
+            command,
             device,
             more,
-            payload: &[mode],
+            payload: &[value],
         });
     }
 
@@ -277,7 +283,12 @@ impl Pair {
                 for packet in super::connection_frames(&status) {
                     let _ = self.send(packet);
                 }
-                self.send_saving(rf::side_device(self.pipes[i].side), more, self.saving_mode);
+                self.send_setting(
+                    rf::side_device(self.pipes[i].side),
+                    more,
+                    BATTERY_SAVING,
+                    self.saving_mode,
+                );
             }
             Ok(result)
         });
@@ -321,8 +332,8 @@ impl Pair {
             }
         }
         self.saving_mode = events.rf.mode.get();
-        while let Some(mode) = events.rf.edits.borrow_mut().pop_front() {
-            self.send_saving(0, false, mode);
+        while let Some((command, value)) = events.rf.edits.borrow_mut().pop_front() {
+            self.send_setting(0, false, command, value);
         }
         let callbacks = self.dispatch(now_us);
         events.rf.clock.set((now_us / 1000) as u32);

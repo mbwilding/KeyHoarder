@@ -8,6 +8,7 @@ mod channels;
 mod connection;
 mod gateway;
 mod hands;
+mod hardware;
 mod link;
 mod peers;
 mod pipe;
@@ -310,6 +311,7 @@ pub extern "C" fn start() -> ! {
     gateway::exercise();
     hands::exercise();
     battery::exercise();
+    hardware::exercise();
     exit(0)
 }
 

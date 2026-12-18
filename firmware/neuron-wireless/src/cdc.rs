@@ -218,7 +218,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                     }
                     if let Some(reply) = focus.push_stream(byte) {
                         #[cfg(not(target_os = "none"))]
-                        if let Some(event) = &reply.battery {
+                        if let Some(event) = &reply.side_event {
                             events.rf.record(event);
                         }
                         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]

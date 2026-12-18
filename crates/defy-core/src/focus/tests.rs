@@ -118,6 +118,9 @@ fn legacy_queries_use_current_wired_peers_and_real_chip_fields() {
     f.telemetry.right.connected = true;
     assert_eq!(send(&mut f, b"hardware.sideLeft"), b"1 \r\n.\r\n");
     assert_eq!(send(&mut f, b"hardware.sideRight"), b"2 \r\n.\r\n");
+    f.telemetry.left.version = Some(0x01020304);
+    f.telemetry.right.version = Some(7);
+    assert_eq!(send(&mut f, b"hardware.side_ver"), b"0 0 \r\n.\r\n");
     assert_eq!(send(&mut f, b"hardware.chip_info"), END);
     f.set_device_id([0xabc, 0x01234567]);
     f.chip_info = Some([0x52833, 0x1234, 0xa, 128, 512]);

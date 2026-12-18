@@ -697,3 +697,12 @@ The [setter correction](connection.md#battery-saving-mode) adds 64 bytes by defa
 | --- | --- | --- |
 | Default | `0x44B08` | `01cc71adf8be59abacecf8543debd1ed076e331c8225fd4dda975bafc9481c88` |
 | Optional N2 | `0x45400` | `e7cee93db91bd703ca8766d2cd1b5e7ad55179543fbc13d6bff746f9c03d644b` |
+
+### Hardware Focus replies
+
+Matching [side versions and scan intervals](focus-hardware.md#released-hardware-handler) reduced each application by 72 bytes. The page ceilings are unchanged.
+
+| Build | Application end | Space above static RAM | Application SHA256 |
+| --- | --- | ---: | --- |
+| Default | `0x44AC0` | 47,340 | `e8d063a55e044b2d11dc6d6381584b6b05d713fdc8a65313c6dd4debe57808a8` |
+| Optional N2 | `0x453B8` | 47,308 | `376fe8aa1cd04b1be58eb8b13a1a557f5e3dfb270e3d87d532b248f41b21b851` |

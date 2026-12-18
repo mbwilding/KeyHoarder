@@ -121,3 +121,7 @@ The ARM application now connects both SPIS peripherals to composite USB. Physica
 Continue the [2.6.0 Focus inventory](docs/bazecor-focus.md) and compare Kaleidoscope plugins against actual use. Prioritise saved keymaps, layers, key roles, macros, combos, LED state, battery and power management. Implement configuration reads first. Test the storage layout and CRC on disposable images before enabling writes. Keep Focus, Bazecor and the stock update path interoperable. Document any outstanding gaps.
 
 Run a regression matrix across both sockets, single and paired halves, cable swaps, RF, BLE, host sleep, battery states and cold boots. Compare latency and reliability with stock. Verify settings and bonds survive upgrades and rollback. A working replacement requires these results and a repeatable restore procedure.
+
+## After parity
+
+Use the [improvements list](IMPROVEMENTS.md) in a later session for immediate lighting on momentary layer entry and release, and an asynchronous scheduling review across the firmware.

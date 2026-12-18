@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+Keep [post-parity improvements](IMPROVEMENTS.md) for a later session. The owner reports lighting lag on both press and release of a momentary layer key. Prefer nonblocking Embassy I/O and bounded work throughout the port.
+
 Port the **Defy Wireless Neuron** application to Rust with Embassy. Keep both stock keyboard halves working. The wired Neuron and half firmware ports come later.
 
 The connected device reported package `v2.6.0`, Neuron `v2.2.1` and nRF52833. Use tag `Defy_v2.6.0` and its pinned libraries. The ignored checkout is on a newer revision with incompatible key data and storage layouts.

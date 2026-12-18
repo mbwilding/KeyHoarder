@@ -194,7 +194,8 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         loop {
             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             let n =
-                crate::poll_during(poll, crate::Input::Live(focus), self.rx.read(&mut buf)).await?;
+                crate::poll_during(poll, &mut crate::Input::Live(focus), self.rx.read(&mut buf))
+                    .await?;
             #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
             let n = self.rx.read(&mut buf).await?;
             for (part, chunk) in buf[..n].chunks(INPUT_BUDGET).enumerate() {
@@ -213,23 +214,22 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                     }
                     if let Some(reply) = focus.push_stream(byte) {
                         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-                        let (mut reply, read) = reply.split_read();
+                        let (mut reply, mut read) = reply.split_read();
                         if bulk || reply.has_table_values() {
                             yield_now().await;
                         }
                         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                         let result = if let Some(ack) = reply.acknowledgement() {
-                            crate::poll_during(poll, crate::Input::Live(focus), self.tx.write(ack))
-                                .await
+                            crate::poll_during(
+                                poll,
+                                &mut crate::Input::Live(focus),
+                                self.tx.write(ack),
+                            )
+                            .await
                         } else {
-                            match read {
+                            match read.as_mut() {
                                 Some(read) => {
-                                    crate::poll_during(
-                                        poll,
-                                        crate::Input::Read(read),
-                                        self.reply(&mut reply),
-                                    )
-                                    .await
+                                    crate::poll_during(poll, read, self.reply(&mut reply)).await
                                 }
                                 None => self.reply(&mut reply).await,
                             }

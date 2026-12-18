@@ -83,8 +83,8 @@ pub struct Response<'a> {
 
 impl<'a> Response<'a> {
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-    pub fn split_read(mut self) -> (Self, Option<image::Read<'a>>) {
-        let read = self.read.take();
+    pub fn split_read(mut self) -> (Self, Option<image::writer::Input<'a>>) {
+        let read = self.read.take().map(image::writer::Input::Read);
         (self, read)
     }
 

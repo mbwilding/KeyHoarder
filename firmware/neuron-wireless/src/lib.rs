@@ -420,18 +420,18 @@ impl FocusReplay for Focus {
 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 async fn with_storage<F: Future>(replay: &mut dyn FocusReplay, wait: F) -> F::Output {
     let (focus, poll) = replay.split();
-    poll_during(poll, Input::Live(focus), wait).await
+    poll_during(poll, &mut Input::Live(focus), wait).await
 }
 
 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 async fn poll_during<F: Future>(
     poll: &StoragePoll<'_>,
-    mut input: Input<'_>,
+    input: &mut Input<'_>,
     wait: F,
 ) -> F::Output {
     let mut wait = pin!(wait);
     poll_fn(|cx| {
-        poll(&mut input, cx);
+        poll(input, cx);
         wait.as_mut().poll(cx)
     })
     .await

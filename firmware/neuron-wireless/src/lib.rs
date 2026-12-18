@@ -402,6 +402,16 @@ impl FocusReplay for Focus {
     }
 }
 
+#[cfg(not(target_os = "none"))]
+async fn with_storage<F: Future>(replay: &mut dyn FocusReplay, wait: F) -> F::Output {
+    let mut wait = pin!(wait);
+    poll_fn(|cx| {
+        replay.poll_storage(cx);
+        wait.as_mut().poll(cx)
+    })
+    .await
+}
+
 pub struct Usb<'a> {
     #[cfg(not(target_os = "none"))]
     replay_focus: Option<&'a mut dyn FocusReplay>,
@@ -502,6 +512,9 @@ impl<'a> Usb<'a> {
         let transport = async {
             loop {
                 if !events.online() {
+                    #[cfg(not(target_os = "none"))]
+                    with_storage(replay, events.changed.wait()).await;
+                    #[cfg(target_os = "none")]
                     events.changed.wait().await;
                     continue;
                 }

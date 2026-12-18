@@ -188,3 +188,59 @@ fn submitted_save_finishes_during_blocked_ack_and_collects_new_edit_after_reset(
         assert_eq!(request(io, poll, "led.brightness\n"), b"94 ");
     });
 }
+
+#[test]
+fn completed_edit_saves_without_a_host_after_reset_suspend_or_vbus_loss() {
+    for disruption in [Event::Reset, Event::Suspend, Event::PowerRemoved] {
+        for blocked in [false, true] {
+            let clock = Clock::default();
+            let mut boot = live(&clock, |io, turn| {
+                clock.now.set(50);
+                if blocked {
+                    io.limit_in(0x82, 0);
+                    io.send(1, b"led.brightness 61\nled.brightness 45\n");
+                } else {
+                    request(io, &mut || settle(turn), "led.brightness 61\n");
+                    io.send(1, b"led.brightness 45");
+                }
+                settle(turn);
+                clock.now.set(350);
+                if matches!(disruption, Event::PowerRemoved) {
+                    io.set_vbus(false);
+                } else {
+                    io.event(disruption);
+                }
+                settle(turn);
+                let deadline = if blocked { 1350 } else { 1050 };
+                clock.now.set(deadline);
+                assert!(!turn());
+                assert_eq!(clock.erases.get(), 0);
+                clock.now.set(deadline + 1);
+                settle(turn);
+                assert_eq!(clock.erases.get(), 1);
+                assert_eq!(clock.programs.get(), 33);
+                assert_eq!(io.recv(0x82), None);
+                io.limit_in(0x82, 16);
+                if matches!(disruption, Event::Suspend) {
+                    io.event(Event::Resume);
+                    settle(turn);
+                    crate::released(io);
+                } else {
+                    if matches!(disruption, Event::PowerRemoved) {
+                        io.set_vbus(true);
+                        settle(turn);
+                        io.event(Event::Reset);
+                    }
+                    address_and_configure(io, &mut || settle(turn));
+                }
+                assert_eq!(
+                    request(io, &mut || settle(turn), "led.brightness\n"),
+                    b"61 "
+                );
+            });
+            session_with(Some(&mut boot), |io, _, poll| {
+                assert_eq!(request(io, poll, "led.brightness\n"), b"61 ");
+            });
+        }
+    }
+}

@@ -189,14 +189,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
             #[cfg(not(target_os = "none"))]
-            let n = {
-                let mut read = core::pin::pin!(self.rx.read(&mut buf));
-                core::future::poll_fn(|cx| {
-                    replay.poll_storage(cx);
-                    read.as_mut().poll(cx)
-                })
-                .await?
-            };
+            let n = crate::with_storage(replay, self.rx.read(&mut buf)).await?;
             #[cfg(not(target_os = "none"))]
             let focus = replay.focus();
             #[cfg(target_os = "none")]

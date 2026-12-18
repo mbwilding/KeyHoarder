@@ -8,7 +8,7 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 The active work is [settings persistence](docs/focus-storage.md). The [blocked CDC replay](docs/focus-storage.md#queued-edit-after-blocked-cdc) passed on both ARM builds, including 4,119 reply bytes, keyboard report ordering and 48 USB disruptions. Device settings are still volatile. The proposed journal has no assigned flash space. [Connection replay](docs/connection.md) models both RF pipes, BLE metadata and wired takeover. Keep actual radios disabled.
 
-[Fixed settings](docs/focus-timing.md#fixed-setting-lookups) passed 662 standard and 379 tracking tests, private checks, both builds, Clippy and 178 ARM cases. Next cold start both saves at each mutation and submission under wired traffic.
+[Fixed settings](docs/focus-timing.md#fixed-setting-lookups) passed 662 standard and 379 tracking tests, private checks, both builds, Clippy and 178 ARM cases. [Two interrupted saves](docs/focus-storage.md#two-interrupted-saves-on-arm) passed 852 ARM restarts per build. Next exercise cold repair while both sockets and the USB transport restart.
 
 Update this section in place with the latest results and next task. Put detailed measurements in the topic documents and completed milestones in the plan. [Earlier handovers](docs/handover-history.md) retain prior findings and superseded tasks.
 

@@ -113,9 +113,10 @@ pub(crate) fn wired(
     focus: &mut Focus,
     controller: image::journal::Controller<'_>,
     arrival: Arrival,
+    cut: u64,
 ) {
     use core::cell::Cell;
-    let storage = crate::storage::Storage::<true>::new(controller, 0);
+    let storage = crate::storage::Storage::<true>::new(controller, cut);
     let mut session = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
         storage.service(input, cx)
     });
@@ -208,6 +209,9 @@ pub(crate) fn wired(
         let blocked = LATER && turn >= 10 && storage.boundary.get() < 71;
         traffic.pause.set(blocked);
         wired_turn(&storage, arrival, &mut poll, &mut service);
+        if storage.interrupted() {
+            return;
+        }
         if blocked {
             let length = traffic.output_len.get();
             assert!(length > 5 && length < 4106);
@@ -254,12 +258,14 @@ pub(crate) fn wired(
             last = i;
         }
     }
-    crate::memory::print(format_args!(
-        "drain={last} reports={} total={} held={}",
-        traffic.keyboard_reports.get(),
-        traffic.reports.get(),
-        traffic.keys_down.get()
-    ));
+    if cut == 0 {
+        crate::memory::print(format_args!(
+            "drain={last} reports={} total={} held={}",
+            traffic.keyboard_reports.get(),
+            traffic.reports.get(),
+            traffic.keys_down.get()
+        ));
+    }
     assert_eq!(traffic.keyboard_reports.get(), 452);
     assert_eq!(last, if stall { 97 } else { 49 });
     assert!(!traffic.keys_down.get());
@@ -279,12 +285,16 @@ pub(crate) fn wired(
             right.set(&[2, 1]);
             clock.set(clock.get() + 1);
             wired_turn(&storage, arrival, &mut poll, &mut service);
+            if storage.interrupted() {
+                return;
+            }
             later_turns += 1;
             if storage.idle.get() {
                 break;
             }
         }
         finish();
+        assert_eq!(cut, 0);
         assert_eq!(later_turns, 490);
         assert!(storage.idle.get());
         assert_eq!(storage.tickets.get(), 140);
@@ -332,4 +342,59 @@ fn verify_reply(offset: usize, bytes: &[u8]) {
         };
         assert_eq!(*byte, expected);
     }
+}
+
+#[inline(never)]
+pub(crate) fn cuts(runtime: &mut Runtime, slot: &mut core::mem::MaybeUninit<Journal>) {
+    assert!(option_env!("DEFY_SETTINGS_LATER").is_some());
+    let mut expected = *Journal::factory_in(slot).selected();
+    let mut checked = 0;
+    for arrival in [Arrival::Combined, Arrival::Usb, Arrival::Storage] {
+        for cut in 1..=284 {
+            let journal = Journal::factory_in(slot);
+            *runtime = Runtime::default();
+            let (focus, controller) = runtime.open(journal).unwrap();
+            wired(focus, controller, arrival, cut);
+            expected[1896] = match cut {
+                1..=70 => 255,
+                71..=212 => 42,
+                _ => 61,
+            };
+            assert_eq!(journal.recovering(), matches!(cut, 71..142 | 213..284));
+            assert!(journal.selected() == &expected);
+            *runtime = Runtime::default();
+            repair(runtime.open(journal).unwrap(), expected[1896]);
+            assert!(!journal.recovering());
+            assert!(journal.selected() == &expected);
+            checked += 1;
+        }
+    }
+    crate::memory::print(format_args!("wired recovered {checked} interrupted saves"));
+}
+
+#[inline(never)]
+fn repair((focus, controller): (&mut Focus, image::journal::Controller<'_>), expected: u8) {
+    let storage = crate::storage::Storage::<true>::new(controller, 0);
+    let mut cx = Context::from_waker(Waker::noop());
+    for now in 0..512 {
+        storage.clock.set(now);
+        storage.begin_turn(false);
+        storage.service(&mut Input::Live(focus), &mut cx);
+        if storage.idle.get() {
+            break;
+        }
+    }
+    assert!(storage.idle.get());
+    for &byte in b"led.brightness" {
+        assert!(focus.push_stream(byte).is_none());
+    }
+    let mut reply = focus.push_stream(b'\n').unwrap();
+    let text: &[u8] = match expected {
+        255 => b"255 ",
+        42 => b"42 ",
+        61 => b"61 ",
+        _ => unreachable!(),
+    };
+    assert_eq!(reply.next_packet(text.len()), text);
+    assert_eq!(reply.next_packet(64), b"\r\n.\r\n");
 }

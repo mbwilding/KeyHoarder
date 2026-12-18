@@ -75,16 +75,19 @@ fn journal_startup() {
     let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
     use core::mem::MaybeUninit;
     let slot = cortex_m::singleton!(: MaybeUninit<Journal> = MaybeUninit::uninit()).unwrap();
+    if option_env!("DEFY_SETTINGS_CUTS").is_some() {
+        return super::settings::journal::cuts(runtime, slot);
+    }
     let journal = Journal::factory_in(slot);
     let (focus, mut controller) = runtime.open(journal).unwrap();
     if option_env!("DEFY_SETTINGS_USB").is_some() {
         use super::settings::journal::{Arrival, wired};
-        wired(focus, controller, Arrival::Combined);
+        wired(focus, controller, Arrival::Combined, 0);
         if option_env!("DEFY_SETTINGS_SPLIT").is_some() {
             for arrival in [Arrival::Usb, Arrival::Storage] {
                 *runtime = Runtime::default();
                 let (focus, controller) = runtime.open(Journal::factory_in(slot)).unwrap();
-                wired(focus, controller, arrival);
+                wired(focus, controller, arrival, 0);
             }
         }
         return;

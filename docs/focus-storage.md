@@ -581,3 +581,9 @@ Run `LATER=1 SPLIT=1 TRACE=1 tools/rearm/journal.sh` with and without `N2=1`. Th
 The first peak occurred on turn 343 as the brightness edit was accepted. In the first save 170 turns improved on both builds. Six turns on default and seven on N2 increased by up to 376 instructions. During the second save 142 turns improved and one increased by two instructions.
 
 Another 48 dual socket host cases interrupt blocked input with bus reset, suspend or simulated VBUS removal during publication or retirement. They vary whether the marker already changed, whether the edit preceded the blocked response and whether confirmation beat the 500 ms deadline. Reconnection kept the accepted RAM edit and discarded trailing input. Cold restart after timeout used the last published image.
+
+## Two interrupted saves on ARM
+
+Run `CUTS=1 SPLIT=1 tools/rearm/journal.sh` and repeat with `N2=1`. The guest runs the [queued edit](#queued-edit-after-blocked-cdc) from factory settings and interrupts it after each of 284 submissions or effects. It repeats every cut in three schedules, with USB and storage together or with SPI arrivals before USB or before deferred storage work. Both builds passed 852 restarts each.
+
+Cuts 1 through 70 kept factory brightness 255. Cuts 71 through 212 selected 42. Cuts 213 through 284 selected 61. Recovery used staging at cuts 71 through 141 and 213 through 283. Each case discarded the runtime, checked the entire selected image before and after recovery and read brightness through the fresh parser. SPI and USB are active before interruption. Cold repair uses the isolated storage service. The test assumes the journal bytes survive intact and gives no evidence for physical erase or bootloader recovery.

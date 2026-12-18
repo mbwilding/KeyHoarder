@@ -25,9 +25,9 @@ if [[ ${SPLIT:-0} == 1 ]]; then
     trace_mode=--settings-split
     runs=3
 fi
-unset DEFY_SETTINGS_LATER
+unset DEFY_SETTINGS_LATER DEFY_SETTINGS_CUTS
 trace_args=("$trace_mode")
-if [[ ${LATER:-0} == 1 ]]; then
+if [[ ${LATER:-0} == 1 || ${CUTS:-0} == 1 ]]; then
     export DEFY_SETTINGS_LATER=1
     trace_args+=(--later)
 fi
@@ -47,15 +47,23 @@ for mode in open blocked; do
     fi
     [[ $(grep -c '^drain=.* held=false$' "$out/$mode.log") == "$runs" ]]
     grep '^drain=' "$out/$mode.log"
-    if [[ ${LATER:-0} == 1 ]]; then
+    if [[ -n ${DEFY_SETTINGS_LATER:-} ]]; then
         [[ $(grep -c '^later edit accepted' "$out/$mode.log") == "$runs" ]]
         grep '^later edit accepted' "$out/$mode.log"
     fi
 done
 cmp "$out/open.keys" "$out/blocked.keys"
 
+unset DEFY_SETTINGS_AUDIT
+if [[ ${CUTS:-0} == 1 ]]; then
+    export DEFY_SETTINGS_CUTS=1
+    build_guest
+    timeout 120s "${guest[@]}" 2>"$out/cuts.log"
+    grep -x 'wired recovered 852 interrupted saves' "$out/cuts.log"
+    unset DEFY_SETTINGS_CUTS
+fi
+
 if [[ ${TRACE:-0} == 1 || ${TRACE_STACK:-0} == 1 ]]; then
-    unset DEFY_SETTINGS_AUDIT
     build_guest
     cargo build --offline --locked --release -p neuron-inspect --example focus-trace
     guest+=(-accel tcg,one-insn-per-tb=on -D /dev/stdout)

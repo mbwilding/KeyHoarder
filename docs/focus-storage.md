@@ -48,3 +48,35 @@ At `0x482B0` the allocator updates the [layout CRC](https://github.com/Dygmalab/
 At `0x4829C` the stored CRC getter returns zero until sealed. The [seal routine](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/EEPROM-Settings.cpp#L100-L129) at `0x48394` finalises the calculated CRC. For version 1, a stored word of `0xFFFF` is replaced with the calculated value. A previous nonmatching word stays in place. At `0x48454..0x4847E` the firmware prints both decimal words separated by a slash.
 
 Run `cargo test --locked -p defy-core focus::storage` for offline query and write isolation checks.
+
+## Host settings images
+
+The [host model](../crates/defy-core/src/focus/image.rs) accepts an 8,192 byte RAM buffer. It is excluded from both ARM builds. The query table above describes the firmware and a fresh host session. No image was read from the Neuron.
+
+```rust
+use defy_core::focus::{Focus, image};
+
+fn cold_start(focus: &mut Focus) -> Result<Focus, image::Error> {
+    let mut bytes = [0xff; image::SIZE];
+    image::save(focus, &mut bytes)?;
+    image::restore(&bytes)
+}
+```
+
+* `seal` only initialises the header. Byte zero packs the default layer and the high bit for custom layers only. Version 1 and the little endian layout CRC follow. An incompatible header stops the save before any bytes change.
+* `save` finishes pending role conversions and overlays committed settings. It preserves half specifications, BLE data, padding, unrelated role fields and the unused tail in the supplied buffer. Keep that buffer between saves. A fresh buffer cannot reconstruct those bytes.
+* `restore` validates the header, scalar fields and combo structure before returning a fresh session. It rebuilds aliases and transparency, queues the scan interval and marks keyboard and lighting settings for application. Incomplete commands, active gestures and transient layer changes disappear.
+* After save and restore, `settings.crc` returns `7418/7418`. The model sets `settings.valid?` true on explicit save and false on a fresh load. The [stock validity flag](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/EEPROM-Settings.cpp#L26-L129) starts clear and is set by an update. Matching an existing CRC alone does not set it. Neither query establishes payload integrity.
+
+The [byte tests](../crates/defy-core/src/focus/image/tests.rs) cover two cold starts, keymap flags before codes, little endian Superkeys, inverted RGBW, packed palette indices, millisecond timers and appended records. The [Bazecor fixture](../crates/defy-core/tests/bazecor.rs) restores 42 of 43 synthetic settings. In libraries revision `10edd2a`, `RF_manager/Radio_manager.cpp:109..121` leaves `wireless.rf.channelHop` in RAM. It resets to zero. The private export also passed in memory. These tests exercise the Rust model against source expectations. Stock boot repairs and arbitrary corrupted table contents remain unverified.
+
+## Interrupted rewrites
+
+[Stock EEPROM](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/EEPROM/EEPROM.cpp#L328-L523) marks a dirty commit pending and restarts its timer. The [main loop](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/src/mainDefy.cpp#L439) supplies 1,000 ms. The [reset path](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/src/mainDefy.cpp#L505-L518) also flushes pending data. Update requests erasure of both [settings pages](memory.md) before writing the RAM buffer. Both pages belong to one image.
+
+The offline test erases a disposable buffer and tries every ascending four byte prefix through 8,192 bytes. For this fixture the strict reader rejects every cut before byte 6,856. With legacy defaults enabled, all 513 prefixes from 4,472 through 6,520 bytes pass despite losing the final macro byte and a changed combo window. Only use `restore_legacy` with independent evidence of an older backup. The simulation assumes ordered whole words. It cannot establish actual programming order, detect all corruption or recover erased settings.
+
+```sh
+cargo test --offline --locked -p defy-core --lib focus::image
+cargo test --offline --locked -p defy-core --test bazecor
+```

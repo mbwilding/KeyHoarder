@@ -21,7 +21,7 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 The wired prototype passes offline protocol, USB and dual socket checks. It has not run on the Neuron. The next hardware milestone is a recoverable USB trial. [Stage 3](#3-establish-safe-startup-and-recovery) still blocks that trial, including verification of the installed bootloader, erase boundaries and physical rollback. Do not infer readiness from test counts.
 
-The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. Configuration is volatile. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. Prioritise the offline settings image and CRC work while hardware recovery is unresolved. Leave further experimental HID scheduling changes for evidence of a specific problem.
+The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. Configuration is volatile. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. Model deferred settings commits and reset flushing offline while hardware recovery is unresolved. Leave further experimental HID scheduling changes for evidence of a specific problem.
 
 ### Checklist
 
@@ -85,7 +85,9 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] [Compare conditional SPI polling](docs/spis-comparison.md#conditional-spi-polling-on-recovery-commit) with a single poll and an unconditional second poll. Check wake delivery after the decision and during USB.
 * [x] [Inject reads during the completion scan](docs/spis-comparison.md#interrupts-during-the-completion-scan) at all nine signal boundaries and compare a bounded wake check. Verify later wake delivery through USB.
 * [x] [Exercise a real Embassy task waker](docs/spis-comparison.md#embassy-executor-wake-delivery) across WFE and resume in QEMU. Check task scheduling, redundant polls and USB delay.
-* [ ] Build a host only settings image fixture from the [stock storage layout](docs/focus-storage.md). Test header validity, CRC sealing, invalid images and restoration across simulated resets without device writes.
+* [x] Build a [host settings image](docs/focus-storage.md#host-settings-images). Test header validity, CRC sealing, invalid images and restoration across simulated resets without device writes.
+* [x] Simulate [interrupted settings rewrites](docs/focus-storage.md#interrupted-rewrites) after both pages are erased. Require explicit legacy import when appended records are missing.
+* [ ] Model deferred commits, repeated edits, timer wraparound and reset flushing against the stock EEPROM backend. Test failed writes and retry handling on disposable RAM buffers.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

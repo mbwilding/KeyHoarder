@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-The [Embassy executor replay](docs/spis-comparison.md#embassy-executor-wake-delivery) at `8c1f713` passed all 12 wake cases twice with identical timings. Immediate SPI service delayed USB and left one redundant poll. Keep production scheduling unchanged. All 441 tracked profiles, 29 earlier detailed traces, formatting, 476 standard tests, 294 tracking tests and host and ARM tracking Clippy passed. Next prioritise a host only settings image fixture, CRC sealing and restoration across simulated resets. See [replacement readiness](PLAN.md#replacement-readiness). Stage 3 still blocks flashing.
+The [host settings image](docs/focus-storage.md#host-settings-images) at `3ed033f` and [interruption tests](docs/focus-storage.md#interrupted-rewrites) at `534580d` passed 484 standard tests, 294 tracking tests, the private Bazecor replay, formatting, host and ARM Clippy and both image verifications. ARM hashes are unchanged. The stock layout CRC misses payload loss. Keep legacy import explicit. Next model the 1,000 ms commit timer, reset flushing and failed writes in RAM. Firmware settings remain volatile. Keep work offline and leave the Neuron untouched.
+
+The [Embassy executor replay](docs/spis-comparison.md#embassy-executor-wake-delivery) at `8c1f713` passed all 12 wake cases twice with identical timings. Immediate SPI service delayed USB and left one redundant poll. Keep production scheduling unchanged. All 441 tracked profiles, 29 earlier detailed traces, formatting, 476 standard tests, 294 tracking tests and host and ARM tracking Clippy passed. See [replacement readiness](PLAN.md#replacement-readiness). Stage 3 still blocks flashing.
 
 Keep [post-parity improvements](IMPROVEMENTS.md) for a later session. The owner reports lighting lag on both press and release of a momentary layer key. Prefer nonblocking Embassy I/O and bounded work throughout the port.
 

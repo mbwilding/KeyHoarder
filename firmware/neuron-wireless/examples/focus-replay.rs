@@ -62,6 +62,10 @@ fn housekeeping_done() {
     black_box(7);
 }
 #[inline(never)]
+fn usb_poll() {
+    black_box(8);
+}
+#[inline(never)]
 fn success() {
     black_box(6);
 }

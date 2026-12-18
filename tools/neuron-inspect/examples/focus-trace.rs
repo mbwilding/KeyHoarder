@@ -5,6 +5,7 @@ enum Marker {
     Begin,
     Inject,
     Housekeeping,
+    Usb,
     One,
     Two,
     Armed,
@@ -32,6 +33,7 @@ fn markers(mut input: impl BufRead) -> io::Result<Vec<(Marker, usize)>> {
         let name = line.trim_ascii_end().rsplit(|&b| b == b' ').next().unwrap();
         let marker = match name {
             _ if name.ends_with(b"focus_replay17housekeeping_done") => Some(Housekeeping),
+            _ if name.ends_with(b"focus_replay8usb_poll") => Some(Usb),
             b"TWISPI1" => Some(One),
             b"GPIOTE" => Some(Two),
             _ if name.ends_with(b"focus_replay5begin") => Some(Begin),
@@ -69,7 +71,7 @@ fn main() -> io::Result<()> {
     ];
     println!("case table direction polls first_in packets socket1 socket2 later2 through_tick");
     let mut turn = 0;
-    for n in 1usize..=66 {
+    for n in 1usize..=74 {
         if n > 34 && (n - 35) % 4 == 0 {
             for _ in 0..2 {
                 assert_eq!(trace.next().map(|v| v.0), Some(Armed));
@@ -91,7 +93,9 @@ fn main() -> io::Result<()> {
             };
             expect(One);
             expect(Two);
-            if n > 34 {
+            if n > 66 {
+                expect(Usb);
+            } else if n > 34 {
                 if turn % 2 == (n - 35) / 4 % 2 {
                     through_tick = through_tick.max(expect(Housekeeping));
                 }
@@ -99,6 +103,9 @@ fn main() -> io::Result<()> {
             }
             one = one.max(expect(Armed));
             let second = expect(Armed);
+            if (35..=66).contains(&n) {
+                expect(Usb);
+            }
             two = two.max(second);
             if packets > 0 {
                 tail = tail.max(second);
@@ -115,7 +122,7 @@ fn main() -> io::Result<()> {
         let idx = (n - 1) % 15;
         let (name, write) = if n > 34 {
             let group = (n - 35) / 4;
-            let workload = ["empty", "macro", "dense", "both"][group / 2];
+            let workload = ["empty", "macro", "dense", "both", "late"][group / 2];
             let phase = ["grant", "data"][group % 2];
             let table = ["colormap", "superkeys"][(n - 35) % 4 / 2];
             let direction = if n % 2 == 1 { "write" } else { "read" };

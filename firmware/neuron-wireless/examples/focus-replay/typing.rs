@@ -47,14 +47,23 @@ pub(super) fn run() {
     for dense in [false, true] {
         for playback in [false, true] {
             for tick_on_data in [false, true] {
-                scenario(dense, playback, tick_on_data);
+                scenario(dense, playback, tick_on_data, false);
             }
         }
     }
+    for tick_on_data in [false, true] {
+        scenario(true, true, tick_on_data, true);
+    }
+}
+
+fn complete_pair() {
+    inject();
+    interrupt::TWISPI1.pend();
+    interrupt::GPIOTE.pend();
 }
 
 #[inline(never)]
-fn scenario(dense: bool, playback: bool, tick_on_data: bool) {
+fn scenario(dense: bool, playback: bool, tick_on_data: bool, late: bool) {
     let events = Events::new();
     events.set_configured(true);
     let bridge = Bridge::new(&events);
@@ -70,7 +79,23 @@ fn scenario(dense: bool, playback: bool, tick_on_data: bool) {
     let left = Cell::new(&[2, 1][..]);
     let right = Cell::new(&[2, 1][..]);
     let now = Cell::new(0);
-    let mut sockets = pin!(bridge.run(
+    let arrival = Cell::new(None);
+    let housekeeping = poll_fn(|_| {
+        if let Some(tick) = arrival.take() {
+            if !late {
+                complete_pair();
+            }
+            if tick {
+                now.set(now.get() + 1);
+                bridge.tick(now.get(), [true; 2]);
+                if !late {
+                    housekeeping_done();
+                }
+            }
+        }
+        Poll::Pending
+    });
+    let mut sockets = pin!(bridge.run_with_housekeeping(
         Half {
             ready: &ONE,
             frame: &left
@@ -79,12 +104,26 @@ fn scenario(dense: bool, playback: bool, tick_on_data: bool) {
             ready: &TWO,
             frame: &right
         },
-        || now.get()
+        || now.get(),
+        housekeeping
     ));
     let mut cx = Context::from_waker(Waker::noop());
     let mut poll = || {
+        let measured = arrival.get().is_some();
+        if late {
+            if measured {
+                complete_pair();
+            }
+        } else {
+            assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        }
+        if measured {
+            usb_poll();
+        }
         assert!(transport.as_mut().poll(&mut cx).is_pending());
-        assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        if late {
+            assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        }
     };
     for _ in 0..5 {
         poll();
@@ -121,14 +160,7 @@ fn scenario(dense: bool, playback: bool, tick_on_data: bool) {
                 frame.set(if data { &options[mask][..34] } else { &[2, 1] });
             }
             let before = traffic.replies.get();
-            inject();
-            interrupt::TWISPI1.pend();
-            interrupt::GPIOTE.pend();
-            if data == tick_on_data {
-                now.set(now.get() + 1);
-                bridge.tick(now.get(), [true; 2]);
-                housekeeping_done();
-            }
+            arrival.set(Some(data == tick_on_data));
             poll();
             assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
             turn += 1;

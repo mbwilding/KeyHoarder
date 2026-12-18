@@ -26,6 +26,7 @@ impl Matrix {
     }
 }
 
+pub mod battery;
 pub mod combos;
 pub mod controller;
 pub mod delivery;

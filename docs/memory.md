@@ -679,3 +679,12 @@ The [RF setters](connection.md#rf-startup-and-focus-power) reduce each release a
 | --- | --- | --- | ---: | --- |
 | Default | `0x44AC8` | `0x45000` | 47,340 | `70f8d46e4e5698ffe30985660db40bf874f33dbf9f72741400261cf9cf706e78` |
 | Optional N2 | `0x453B8` | `0x46000` | 47,308 | `e01e793392e060659960bb56fd3f036c9be2c4ca3b2db0e1ac35925fc2eece2c` |
+
+### Shared battery filter
+
+Extracting the [sample filter](connection.md#battery-callbacks-and-focus-reads) changed application hashes. Both application ends, page ceilings and static RAM margins match the RF setter builds above.
+
+| Build | Application SHA256 |
+| --- | --- |
+| Default | `0c7e908b6ebf690cdfea223dd9f15258d3591e7324d268dcbaa591b8d36a8b6f` |
+| Optional N2 | `a62fa1c9c195d92c5fb1d4afc59ee48f7793cb35a71c1ba4de5d904ff5843a51` |

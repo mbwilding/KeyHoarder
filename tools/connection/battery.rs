@@ -1,0 +1,146 @@
+use super::{IO, Packet, fail, get, print, put, redirect, word};
+use defy_protocol::Side;
+#[path = "../../crates/defy-core/src/battery.rs"]
+mod model;
+use model::Battery;
+
+const NOW: usize = 0x20011eb0;
+const STATUS: usize = 0x20009b90;
+const LEVEL: usize = STATUS + 2;
+const CONTROL: [usize; 2] = [STATUS + 4, STATUS + 24];
+const REFRESH: usize = IO + 4096;
+const RESPONSE: usize = REFRESH + 1;
+const COUNT: usize = REFRESH + 2;
+const MINIMUM: usize = REFRESH + 3;
+extern "C" fn signal(_: usize, packet: Packet) -> u32 {
+    if packet.0[0] != 41 || packet.0[1..] != [0; 7] {
+        fail(b"battery request frame\0")
+    }
+    put(REFRESH, get(REFRESH) + 1);
+    1
+}
+extern "C" fn yes() -> u32 {
+    1
+}
+extern "C" fn value(v: u32) {
+    put(RESPONSE, v as u8);
+    put(COUNT, get(COUNT) + 1);
+}
+extern "C" fn minimum(v: u32) {
+    put(MINIMUM, v as u8);
+}
+fn read_status(i: usize, battery: &mut Battery, now: u32) {
+    let focus: extern "C" fn(usize, *const u8) -> u32 =
+        unsafe { core::mem::transmute(0x41d25usize) };
+    let command = if i == 0 {
+        c"wireless.battery.left.status"
+    } else {
+        c"wireless.battery.right.status"
+    };
+    word(NOW, now);
+    put(COUNT, 0);
+    focus(0, command.as_ptr().cast());
+    if get(COUNT) != 1 || get(RESPONSE) != battery.request_status(now) {
+        fail(b"battery focus\0")
+    }
+}
+fn event(model: &mut [Battery; 2], i: usize, device: u8, cmd: u8, sample: u8, now: u32) {
+    let addr = match cmd {
+        3 => 0x41be9usize,
+        40 => 0x41c5d,
+        41 => 0x41fb5,
+        _ => unreachable!(),
+    };
+    let callback: extern "C" fn(usize, *const u8) = unsafe { core::mem::transmute(addr) };
+    let mut bytes = [0u8; 32];
+    bytes[0] = cmd;
+    bytes[1] = device;
+    bytes[2] = match cmd {
+        40 => 3,
+        41 => 1,
+        _ => 0,
+    };
+    bytes[4] = sample;
+    word(NOW, now);
+    callback(0, bytes.as_ptr());
+    match cmd {
+        3 => model[i].disconnected(now),
+        40 => model[i].level_sample(sample),
+        _ => model[i].status_sample([Side::Left, Side::Right][i], sample),
+    }
+    if cmd != 41 && get(MINIMUM) != model[0].level.min(model[1].level) {
+        fail(b"battery minimum\0")
+    }
+    check(model);
+}
+fn check(model: &[Battery; 2]) {
+    for (i, b) in model.iter().enumerate() {
+        if b.level != get(LEVEL + i) || b.status != get(STATUS + i) {
+            fail(b"battery sample\0")
+        }
+    }
+}
+fn tick(model: &mut [Battery; 2], now: u32) {
+    let run: extern "C" fn(usize) -> u32 = unsafe { core::mem::transmute(0x41ea9usize) };
+    word(NOW, now);
+    put(REFRESH, 0);
+    run(0);
+    let request = model[0].tick(Side::Left, now) | model[1].tick(Side::Right, now);
+    if get(REFRESH) != u8::from(request) {
+        fail(b"battery refresh\0")
+    }
+    check(model);
+}
+pub fn exercise() {
+    for (addr, target) in [
+        (0x41bbc, yes as *const ()),
+        (0x41b80, value as *const ()),
+        (0x32364, minimum as *const ()),
+        (0x4b9ac, signal as *const ()),
+    ] {
+        redirect(addr, target);
+    }
+    unsafe { core::arch::asm!("dsb", "isb") };
+    let mut cases = 0;
+    for device in [1, 2, 3, 4, 9, 10] {
+        let i = usize::from(device % 2 == 0);
+        for sample in 0..=255 {
+            for now in [100u32, u32::MAX - 1499, u32::MAX - 3000] {
+                for interrupt in [0, 3, 40, 41] {
+                    let mut model = [Battery::default(), Battery::default()];
+                    for (j, &at) in CONTROL.iter().enumerate() {
+                        put(STATUS + j, 4);
+                        put(LEVEL + j, 100);
+                        for k in 0..20 {
+                            put(at + k, 0);
+                        }
+                        put(at, 4);
+                    }
+                    for _ in 0..5 {
+                        event(&mut model, i, device, 41, sample, now);
+                    }
+                    event(&mut model, i, device, 40, sample, now);
+                    read_status(i, &mut model[i], now);
+                    tick(&mut model, now.wrapping_add(1499));
+                    if interrupt != 0 {
+                        event(&mut model, i, device, interrupt, 19, now.wrapping_add(1499));
+                    }
+                    tick(&mut model, now.wrapping_add(1500));
+                    let now = now.wrapping_add(1501);
+                    event(&mut model, i, device, 3, 0, now);
+                    tick(&mut model, now.wrapping_add(2999));
+                    if interrupt != 0 {
+                        event(&mut model, i, device, interrupt, 11, now.wrapping_add(2999));
+                    }
+                    tick(&mut model, now.wrapping_add(3000));
+                    tick(&mut model, now.wrapping_add(6000));
+                    cases += 1;
+                }
+            }
+        }
+    }
+    if cases != 18432 {
+        fail(b"battery count\0")
+    }
+    print(b"battery passed 18432 status, grace and Focus sequences\n\0")
+}

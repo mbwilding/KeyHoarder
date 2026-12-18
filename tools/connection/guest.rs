@@ -1,6 +1,7 @@
 #![no_std]
 #![no_main]
 
+mod battery;
 mod broadcast;
 mod channels;
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
@@ -308,6 +309,7 @@ pub extern "C" fn start() -> ! {
     pipe::exercise();
     gateway::exercise();
     hands::exercise();
+    battery::exercise();
     exit(0)
 }
 

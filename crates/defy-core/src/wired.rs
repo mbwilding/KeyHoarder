@@ -1,5 +1,6 @@
 use crate::{
     Matrix,
+    battery::Filter,
     delivery::Delivery,
     lighting::{Lighting, RETRY_LAYERS},
 };
@@ -64,8 +65,7 @@ struct Peer {
     info: Info,
     interval_pending: bool,
     lighting: Delivery,
-    last_status: u8,
-    status_count: u8,
+    status_filter: Filter,
 }
 
 impl Peer {
@@ -82,22 +82,13 @@ impl Peer {
             },
             interval_pending: false,
             lighting: Delivery::default(),
-            last_status: 4,
-            status_count: 0,
+            status_filter: Filter::default(),
         }
     }
 
     fn report_status(&mut self, status: u8) {
-        if status != self.last_status {
-            self.last_status = status;
-            // Battery.cpp counts the first changed sample only on the right.
-            self.status_count = u8::from(self.side == Side::Right);
-        } else {
-            self.status_count += 1;
-            if self.status_count == 4 {
-                self.info.status = Some(status);
-                self.status_count = 0;
-            }
+        if let Some(value) = self.status_filter.observe(self.side, status) {
+            self.info.status = Some(value);
         }
     }
 }

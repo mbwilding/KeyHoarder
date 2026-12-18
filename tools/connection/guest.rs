@@ -5,6 +5,7 @@ mod channels;
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
 mod connection;
 mod peers;
+mod pipe;
 mod radio;
 use connection::{Action, Ble, Phase, Selector, Signals};
 use core::arch::asm;
@@ -294,6 +295,7 @@ pub extern "C" fn start() -> ! {
     print(b"\n\0");
     print(b"selector passed 4096 scenarios, 122880 turns\n\0");
     channels::exercise();
+    pipe::exercise();
     exit(0)
 }
 

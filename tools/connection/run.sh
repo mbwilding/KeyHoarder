@@ -6,10 +6,12 @@ mkdir -p "$out"
 hex="official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex"
 echo "786e733734d1680d2929b780a0007c140bf91345a5ca5a790627b90125c19678  $hex" | sha256sum -c -
 objcopy -I ihex -O binary "$hex" "$out/stock.bin"
-rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O -C link-arg=-Ttools/connection/link.x tools/connection/guest.rs -o "$out/guest.elf"
+rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O --crate-type rlib --crate-name defy_protocol crates/defy-protocol/src/lib.rs -o "$out/libdefy_protocol.rlib"
+rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O --extern defy_protocol="$out/libdefy_protocol.rlib" -C link-arg=-Ttools/connection/link.x tools/connection/guest.rs -o "$out/guest.elf"
 timeout 20s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -kernel "$out/guest.elf" -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
     -semihosting-config enable=on,target=native 2>"$out/result" || { cat "$out/result"; exit 1; }
 grep -q '^selector passed' "$out/result"
 grep -q '^channels passed' "$out/result"
-grep -E '^(selector|radio|peers|channels) ' "$out/result"
+grep -q '^pipe passed' "$out/result"
+grep -E '^(selector|radio|peers|channels|pipe) ' "$out/result"

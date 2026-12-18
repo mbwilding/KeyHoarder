@@ -1,6 +1,6 @@
 use super::{ACTION, IO, connection::radio_power_dbm, fail, get, print, put, word};
 
-const TABLE: usize = IO + 128;
+pub(super) const TABLE: usize = IO + 128;
 pub(super) const EEPROM: usize = 0x20009b08;
 pub(super) const IMAGE: usize = 0x20032000;
 const POWER: usize = 0x2000ff59;

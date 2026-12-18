@@ -4,6 +4,8 @@
 #[cfg(any(test, all(feature = "n2-reboot", target_arch = "arm")))]
 mod bootloader;
 mod cdc;
+#[cfg(not(target_os = "none"))]
+pub mod connection;
 mod ep0;
 mod lens;
 mod reports;

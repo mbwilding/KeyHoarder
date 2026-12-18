@@ -30,3 +30,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## BLE peer reconciliation
 
 - [ ] After parity, compare [stock insertion order](docs/focus-storage.md#ble-peer-reconciliation) with removing stale references before assigning new ones. Preserve retained channel positions and require successful Peer Manager enumeration before considering removals. Test a full table with a single replacement and a restart during the save.
+
+## Wireless mode selection
+
+- [ ] Reproduce the [connector check stall](docs/connection.md#cable-change-stall) with a real cable transition after hardware approval. Compare a bounded return to USB sampling while retaining the BLE denial. Verify pending host replies, pairing, lighting, both connector orders and RF ownership before adopting a change.

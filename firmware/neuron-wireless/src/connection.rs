@@ -1,0 +1,209 @@
+//! Offline replay of the 2.6.0 CommunicationsN2 connection selector.
+
+const CHECK_MS: u32 = 250;
+const USB_TIMEOUT_MS: u32 = 500;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Ble {
+    #[default]
+    Off,
+    Initialised,
+    Advertising,
+    Connected,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Signals {
+    pub usb_ready: bool,
+    pub ble: Ble,
+    pub rf_started: bool,
+    pub wireless_board: bool,
+    pub connectors: [bool; 2],
+    pub battery_status: [u8; 2],
+    pub pairing_pressed: bool,
+    pub request_host: bool,
+    pub request_mode: bool,
+}
+
+impl Signals {
+    pub fn host_status(&self, connected: bool) -> [u8; 4] {
+        [
+            connected as u8,
+            (self.ble != Ble::Off) as u8,
+            (self.connectors == [true, true]) as u8,
+            0,
+        ]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    StartRf,
+    StartBleAndClearForce,
+    Reset,
+}
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Effects {
+    pub action: Option<Action>,
+    pub notify_host: Option<bool>,
+    pub refresh_mode: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    SetTimer,
+    CheckForce,
+    InitialiseBle,
+    CheckUsb,
+    Notify,
+    Board,
+    Timeout,
+    Connectors,
+    Pairing,
+    Reset,
+    Idle,
+}
+
+pub struct Selector {
+    phase: Phase,
+    pub(crate) force: bool,
+    pub(crate) denied: bool,
+    pub(crate) last_check: u32,
+    pub(crate) host: bool,
+    pub(crate) notified: bool,
+    pub(crate) host_requested: bool,
+    pub(crate) mode_requested: bool,
+}
+
+impl Selector {
+    pub fn new(force_ble: bool) -> Self {
+        Self {
+            phase: Phase::SetTimer,
+            force: force_ble,
+            denied: false,
+            last_check: 0,
+            host: false,
+            notified: false,
+            host_requested: false,
+            mode_requested: false,
+        }
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    fn notify(&mut self, effects: &mut Effects) {
+        effects.notify_host = Some(self.host);
+        self.notified = self.host;
+        self.host_requested = false;
+    }
+
+    pub fn step(&mut self, now: u32, signals: Signals) -> Effects {
+        use Phase::*;
+        let mut effects = Effects::default();
+        self.host_requested |= signals.request_host;
+        self.mode_requested |= signals.request_mode;
+        match self.phase {
+            SetTimer => self.phase = CheckForce,
+            CheckForce => self.phase = if self.force { InitialiseBle } else { CheckUsb },
+            InitialiseBle => {
+                effects.action = Some(Action::StartBleAndClearForce);
+                self.denied = false;
+                self.phase = CheckUsb;
+            }
+            CheckUsb => {
+                if now.wrapping_sub(self.last_check) < CHECK_MS {
+                    return effects;
+                }
+                self.last_check = now;
+                self.host = signals.usb_ready || signals.ble != Ble::Off;
+                if !self.host {
+                    self.phase = Board;
+                } else {
+                    if matches!(signals.ble, Ble::Connected | Ble::Advertising) {
+                        if !signals.connectors.contains(&true) {
+                            self.phase = Reset;
+                        }
+                        effects.refresh_mode += 1;
+                    }
+                    if signals.pairing_pressed {
+                        self.phase = Idle;
+                        return effects;
+                    }
+                }
+                if self.notified != self.host || self.host_requested {
+                    self.phase = Notify;
+                }
+                if self.mode_requested && (!self.host || !self.force) {
+                    self.mode_requested = false;
+                    effects.refresh_mode += u8::from(self.host);
+                }
+            }
+            Notify => {
+                if self.host {
+                    if signals.ble == Ble::Off {
+                        if !signals.rf_started {
+                            effects.action = Some(Action::StartRf);
+                        }
+                        effects.refresh_mode += 1;
+                    }
+                    self.phase = Pairing;
+                } else {
+                    self.last_check = now;
+                    self.phase = Board;
+                }
+                self.notify(&mut effects);
+            }
+            Board => {
+                self.phase = if signals.wireless_board {
+                    Timeout
+                } else {
+                    CheckUsb
+                }
+            }
+            Timeout => {
+                // Stock recreates usbConnectionTime as zero on each call.
+                self.phase = if (now > USB_TIMEOUT_MS && signals.ble == Ble::Off) || self.force {
+                    Connectors
+                } else {
+                    CheckUsb
+                };
+            }
+            Connectors => {
+                if signals.connectors[0] == signals.connectors[1]
+                    || signals
+                        .battery_status
+                        .iter()
+                        .any(|&status| matches!(status, 1 | 2))
+                {
+                    self.denied = true;
+                    self.phase = Pairing;
+                } else if !self.denied {
+                    self.phase = InitialiseBle;
+                }
+            }
+            Pairing => {
+                self.phase = if signals.pairing_pressed {
+                    Reset
+                } else {
+                    CheckUsb
+                }
+            }
+            Reset => {
+                effects.action = Some(Action::Reset);
+                self.phase = Idle;
+            }
+            Idle if self.host != self.notified || self.host_requested => {
+                effects.refresh_mode += 1;
+                self.notify(&mut effects);
+            }
+            Idle => (),
+        }
+        effects
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -113,6 +113,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Restart [USB restores](docs/focus-storage.md#interrupted-usb-restores) at each missing newline and blocked acknowledgement with both sockets active.
 * [x] Trace [BLE metadata at startup](docs/focus-storage.md#ble-metadata-at-startup) and test loss of staging during primary recovery.
 * [x] Compare [BLE peer reconciliation](docs/focus-storage.md#ble-peer-reconciliation) with the release for occupied, retained and new reference combinations.
+* [x] Compare the [wireless mode selector](docs/connection.md) and host status packet against the published ARM application in QEMU. Keep both radio backends disabled.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

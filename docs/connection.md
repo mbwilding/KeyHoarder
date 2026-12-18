@@ -1,0 +1,24 @@
+# Stock wireless mode selection
+
+The [Rust selector](../firmware/neuron-wireless/src/connection.rs) models one call to [CommunicationsN2](https://github.com/Dygmalab/DefyCommunications/blob/bd2d9b0f94764b793dd5e9f46671c403ccbdec02/src/device/neuron/defyN2/CommunicationsN2.cpp#L325-L614) at a time. It only emits decisions. The ordinary firmware excludes this replay. The [main loop](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/src/mainDefy.cpp#L430-L441) calls Communications after Kaleidoscope. The older [KeyboardManager call](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/KeyboardManager.cpp#L510-L515) is commented out. Its three second window does not describe this release.
+
+## Startup and persistence
+
+* The selector reads [force BLE](focus-storage.md#ble-metadata-at-startup) once. When set it requests BLE before testing USB. BLE startup detaches USB, starts advertising and reconciles peer references. It then clears the stored flag and requests a commit. The cached flag remains true. This suppresses servicing some pending lighting requests until restart.
+* Stock samples USB readiness or BLE initialisation every 250 ms using unsigned elapsed time. It can report an available host while BLE is advertising. On a newly available USB host with neither wireless backend running it requests RF and enables both pipes. A host status request can trigger another notification.
+* On wireless boards without a host, the timeout comparison is strictly above 500 ms of uptime. The local timer is zeroed on each call at `0x4BAC8`. The earlier timer assignment never reaches the test at `0x4BC46`. Automatic BLE requires exactly one asserted side input and neither battery status equal to 1 or 2. Connector inputs are GPIO observations. A simulated SPI connection alone cannot establish their level.
+* With an active BLE connection or advertising and both side inputs low, the selector requests reset. A pending host notification can override that transition. A pairing press observed during the host check instead selects idle. A press during the separate pairing check selects reset.
+
+## Cable change stall
+
+The selector records a denial when both connector levels match or either battery status is 1 or 2. A later check with exactly one connector and no blocking battery status can stay in the connector check indefinitely. At `0x4BC98..0x4BCA0` the previously set flag causes an immediate return without changing the phase. USB readiness and pending host requests go unexamined. The rest of the main loop can still run.
+
+The [host test](../firmware/neuron-wireless/src/connection/tests.rs) repeats 64 calls with USB available and a pending request. Returning to equal inputs advances to the pairing check. The QEMU matrix hit this delay in 448 scenarios. All left the connector check on the next equal input sample. After two more calls they reached host notification or a simulated reset depending on the pairing key. This is evidence from synthetic inputs. Reproducing the symptom on an actual cable change remains unverified.
+
+## Release comparison
+
+Run `direnv exec . tools/connection/run.sh` from the repository root with the cached release. The script checks the original HEX hash and runs [the guest](../tools/connection/guest.rs) on QEMU MPS2. It loads the application at its linked address, then redirects peripheral queries, time, logging, guard routines, transport initialisation, storage, packet delivery and reset in guest RAM. The selector at `0x4BAA0` and host packet construction at `0x4BA44` execute directly from the release. All guest addresses depend on this exact build. Never load the guest on hardware.
+
+Two runs matched across 4,096 scenarios with 30 turns each. Checks include the phase, timer wrap, cached flags, pending requests, RF and BLE requests, stored force flag, lighting refresh count and reset requests. All 10,432 host packets matched command 52, zero initial device, length four, payload and padding before routing. Payload bytes are host availability, BLE initialisation, both connectors asserted and zero. The current wired implementation always uses zero for BLE and derives connector state from wired peers.
+
+The comparison uses stable samples within each call. Timers are scripted. Reset returns to allow inspection of the next state. There is no radio execution, durable settings write, physical USB activity or timing measurement.

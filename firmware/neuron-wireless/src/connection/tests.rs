@@ -1,0 +1,168 @@
+use super::*;
+use defy_core::focus::image::{SIZE, ble};
+
+fn board() -> Signals {
+    Signals {
+        wireless_board: true,
+        connectors: [true, false],
+        battery_status: [0, 4],
+        ..Signals::default()
+    }
+}
+
+fn start(force: bool) -> Selector {
+    let mut image = [0xff; SIZE];
+    ble::replay(&mut image).unwrap();
+    image[1894] = u8::from(force);
+    Selector::new(ble::replay(&mut image).unwrap().force_ble)
+}
+
+fn advance(model: &mut Selector, now: u32, signals: Signals, count: usize) {
+    for _ in 0..count {
+        assert_eq!(model.step(now, signals), Effects::default());
+    }
+}
+
+#[test]
+fn forced_start_ignores_usb_and_keeps_the_boot_flag_cached() {
+    let mut model = start(true);
+    let mut signals = Signals {
+        usb_ready: true,
+        request_mode: true,
+        ..board()
+    };
+    advance(&mut model, 0, signals, 2);
+    assert_eq!(
+        model.step(0, signals).action,
+        Some(Action::StartBleAndClearForce)
+    );
+    signals.ble = Ble::Advertising;
+    signals.request_mode = false;
+    advance(&mut model, 249, signals, 1);
+    assert_eq!(model.step(250, signals).refresh_mode, 1);
+    let host = model.step(250, signals);
+    assert_eq!(host.notify_host, Some(true));
+    assert_eq!(host.action, None);
+    assert!(model.mode_requested);
+}
+
+#[test]
+fn usb_selects_rf_and_requested_reports_do_not_restart_it() {
+    let mut model = start(false);
+    let mut signals = Signals {
+        usb_ready: true,
+        ..board()
+    };
+    advance(&mut model, 249, signals, 4);
+    signals.request_mode = true;
+    assert_eq!(model.step(250, signals).refresh_mode, 1);
+    signals.request_mode = false;
+    assert_eq!(
+        model.step(250, signals),
+        Effects {
+            action: Some(Action::StartRf),
+            notify_host: Some(true),
+            refresh_mode: 1
+        }
+    );
+    signals.rf_started = true;
+    signals.request_host = true;
+    advance(&mut model, 251, signals, 1);
+    signals.request_host = false;
+    advance(&mut model, 499, signals, 1);
+    advance(&mut model, 500, signals, 1);
+    let result = model.step(500, signals);
+    assert_eq!(result.notify_host, Some(true));
+    assert_eq!(result.action, None);
+    signals.usb_ready = false;
+    advance(&mut model, 750, signals, 2);
+    assert_eq!(model.step(750, signals).notify_host, Some(false));
+}
+
+#[test]
+fn timeout_uses_uptime_and_host_sampling_wraps() {
+    for (time, phase) in [(500, Phase::CheckUsb), (501, Phase::Connectors)] {
+        let mut model = start(false);
+        advance(&mut model, time, board(), 5);
+        assert_eq!(model.phase(), phase);
+    }
+    let signals = Signals {
+        wireless_board: false,
+        ..board()
+    };
+    let mut model = start(false);
+    advance(&mut model, u32::MAX - 100, signals, 4);
+    advance(&mut model, 148, signals, 1);
+    assert_eq!(model.phase(), Phase::CheckUsb);
+    advance(&mut model, 149, signals, 1);
+    assert_eq!(model.phase(), Phase::Board);
+}
+
+#[test]
+fn automatic_ble_requires_one_connector_and_no_usb_power_status() {
+    let mut allowed = 0;
+    for left in [false, true] {
+        for right in [false, true] {
+            for l in 0..=4 {
+                for r in 0..=4 {
+                    let mut model = start(false);
+                    let signals = Signals {
+                        connectors: [left, right],
+                        battery_status: [l, r],
+                        ..board()
+                    };
+                    advance(&mut model, 501, signals, 6);
+                    if left != right && ![l, r].iter().any(|status| [1, 2].contains(status)) {
+                        assert_eq!(
+                            model.step(501, signals).action,
+                            Some(Action::StartBleAndClearForce)
+                        );
+                        allowed += 1;
+                    } else {
+                        assert_eq!(model.phase(), Phase::Pairing);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(allowed, 18);
+}
+
+#[test]
+fn stock_denial_can_leave_selector_stuck_after_a_cable_change() {
+    let mut model = start(false);
+    let both = Signals {
+        connectors: [true, true],
+        ..board()
+    };
+    advance(&mut model, 501, both, 7);
+    advance(&mut model, 751, board(), 4);
+    assert_eq!(model.phase(), Phase::Connectors);
+    let back = Signals {
+        usb_ready: true,
+        request_host: true,
+        ..board()
+    };
+    advance(&mut model, 2000, back, 64);
+    assert_eq!(model.phase(), Phase::Connectors);
+    advance(&mut model, 2000, both, 3);
+    assert_eq!(model.phase(), Phase::Notify);
+}
+
+#[test]
+fn host_notification_can_override_disconnect_reset_for_one_check() {
+    let mut model = start(false);
+    let signals = Signals {
+        ble: Ble::Connected,
+        connectors: [false, false],
+        ..board()
+    };
+    advance(&mut model, 250, signals, 2);
+    assert_eq!(model.step(250, signals).refresh_mode, 1);
+    assert_eq!(model.phase(), Phase::Notify);
+    assert_eq!(model.step(250, signals).notify_host, Some(true));
+    advance(&mut model, 250, signals, 1);
+    assert_eq!(model.step(500, signals).refresh_mode, 1);
+    assert_eq!(model.phase(), Phase::Reset);
+    assert_eq!(model.step(500, signals).action, Some(Action::Reset));
+}

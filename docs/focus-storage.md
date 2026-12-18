@@ -705,3 +705,7 @@ Each of the 32 maps then receives 774, 420, 60, seven and one field through `0x4
 ## Cold role readback
 
 After each live replacement the ARM guest saves and clears the 2,392 byte stock manager, reloads the simulated EEPROM through `0x470C8`, compares all 800 keymap fields with a fresh Rust restore and resumes the live sequence. The final probe per sequence writes 70 numeric Qukeys starting at `0xC095`. All 70 stay numeric in storage. The live query returns ten numeric values and 60 stale Superkey IDs from the previous alias list. After a cold rebuild all 70 return numeric values on both implementations. The 192 cold queries requested no stock commits. This isolates manager startup from a whole device restart.
+
+## Interrupted role publication
+
+The [USB journal test](../firmware/neuron-wireless/tests/usb/sockets/journal/roles.rs) switches between 70 unflagged bindings and ten flagged bindings with 60 erased rows. All 800 key words change in both directions. It blocks CDC replies, queues a brightness change behind the replacement and interrupts each of 70 RAM requests before and after the effect. Across 280 cold starts the selected 8,192 bytes were always the complete previous or replacement image, with no queued brightness change. Both sockets service polls, and cold Focus reads verify the original binding IDs and corresponding rows after repair.

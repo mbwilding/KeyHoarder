@@ -2,6 +2,7 @@ mod channel;
 mod metadata;
 mod overlap;
 mod partial;
+mod roles;
 use super::bursts::with_replay_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
 use defy_core::focus::image::{

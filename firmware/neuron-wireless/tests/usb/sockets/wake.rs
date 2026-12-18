@@ -183,3 +183,31 @@ fn pending_wake_survives_a_power_pulse_until_reset_and_requires_reconfiguration(
         typing::reports(io, poll, &[(0, 0)]);
     });
 }
+
+#[test]
+fn lens_hold_wakes_then_reports_once_on_the_resumed_scan() {
+    staggered_session(|io, events, bridge, halves, poll| {
+        let keys = format!("keymap.custom 54114 {}\n", "0 ".repeat(799));
+        crate::request(io, poll, &keys);
+        crate::request(io, poll, "keymap.onlyCustom 1\n");
+        remote_wake(io, poll, true);
+        io.event(Event::Suspend);
+        poll();
+        let down = &[1, 0, 0, 0, 0];
+        staggered_keys(halves, poll, &[UP], &[down], 0);
+        assert_eq!(io.wake_attempts(), 1);
+        assert!(events.online());
+        crate::release_reports(io);
+        bridge.tick(1, [true; 2]);
+        poll();
+        let mut report = [0; 64];
+        report[..4].copy_from_slice(&[5, 0xaa, 4, 2]);
+        assert_eq!(io.recv(0x83).unwrap(), report);
+        staggered_keys(halves, poll, &[UP], &[down], 1);
+        assert_eq!(io.recv(0x83), None);
+        staggered_keys(halves, poll, &[UP], &[UP], 0);
+        report[3] = 0;
+        assert_eq!(io.recv(0x83).unwrap(), report);
+        assert_eq!(io.recv(0x83), None);
+    });
+}

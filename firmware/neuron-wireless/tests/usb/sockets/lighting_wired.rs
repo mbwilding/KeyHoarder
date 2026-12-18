@@ -238,6 +238,12 @@ fn momentary_layer_and_next_effect_update_both_hands_without_reuploading_tables(
                     mode(&mut peer, bits);
                 }
             }
+            if bits != 2 {
+                let mut report = [0; 64];
+                report[..4].copy_from_slice(&[5, 0xaa, 2, bits]);
+                assert_eq!(io.recv(0x83).unwrap(), report);
+            }
+            assert_eq!(io.recv(0x83), None);
         }
         assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
         master(halves, LEFT, poll).send(HAS_KEYS, UP);

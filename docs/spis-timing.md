@@ -2,6 +2,8 @@
 
 **Offline result.** The normal half transaction path leaves an estimated 130.6 µs or more between CS assertions under the clock assumptions below. The two halves have independent clocks and can finish together. A positive hardware margin remains unverified.
 
+See the [matched stock and Embassy comparison](spis-comparison.md) for interrupt entry through TASKS_RELEASE on both sockets.
+
 ## Cold startup
 
 Use [the v1.1 map and pinned sources](spis.md#reset-and-startup-order). These are absolute Thumb addresses in the pinned `Wireless_neuron.hex`.

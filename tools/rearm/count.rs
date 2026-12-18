@@ -1,0 +1,141 @@
+use std::{env, fs};
+
+fn main() {
+    let args: Vec<_> = env::args().collect();
+    let log = fs::read_to_string(&args[1]).unwrap();
+    let config = args[2].parse::<usize>().unwrap();
+    let stock = config & 3 == 0;
+    let irq = config & 3 == 2;
+    let paired = config & 4 != 0;
+    let deferred = config & 32 != 0;
+    let second = config & 16 != 0;
+    let expected = if paired { 2 } else { 1 };
+    let mut release = stock.then_some(0x3c020);
+    let mut previous = "";
+    let mut measured = false;
+    let mut started = false;
+    let mut count = 0;
+    let mut stops = Vec::new();
+    let mut resume = None;
+    let mut handlers = Vec::new();
+    let mut swi = false;
+    let mut passed = false;
+    for line in log.lines() {
+        if let Some(instruction) = line.strip_prefix("0x") {
+            if !stock
+                && previous.ends_with(", #0x104]")
+                && previous.contains("str")
+                && line.ends_with(", #0x28]")
+                && line.contains("str ")
+            {
+                let base = |s: &str| {
+                    s.split_once('[')
+                        .unwrap()
+                        .1
+                        .split_once(',')
+                        .unwrap()
+                        .0
+                        .to_owned()
+                };
+                assert_eq!(base(previous), base(line));
+                let pc = usize::from_str_radix(instruction.split_once(':').unwrap().0, 16).unwrap();
+                let clear =
+                    usize::from_str_radix(previous[2..].split_once(':').unwrap().0, 16).unwrap();
+                assert_eq!(pc, clear + 4);
+                assert!(release.replace(pc).is_none());
+            }
+            previous = line;
+            continue;
+        }
+        if !line.starts_with("Trace ") {
+            continue;
+        }
+        let pc = usize::from_str_radix(line.split('/').nth(1).unwrap(), 16).unwrap();
+        if line.ends_with(" measure") {
+            if started {
+                resume.get_or_insert(count);
+            }
+            measured = true;
+        }
+        if !measured {
+            continue;
+        }
+        if line.ends_with(" passed") {
+            passed = true;
+            break;
+        }
+        if stock {
+            if !(0x2e000..0x51dac).contains(&pc) {
+                continue;
+            }
+            if matches!(pc, 0x3c058 | 0x3c068) {
+                handlers.push(pc);
+            }
+            started = true;
+        } else {
+            if line.ends_with(" TWISPI1") || line.ends_with(" SPI2") {
+                started = true;
+                let socket = if line.ends_with(" SPI2") { 2 } else { 1 };
+                if handlers.last() != Some(&socket) {
+                    handlers.push(socket);
+                }
+            }
+            swi |= line.ends_with(" EGU0_SWI0");
+        }
+        if !started {
+            continue;
+        }
+        count += 1;
+        if Some(pc) == release {
+            stops.push(count);
+        }
+    }
+    assert!(passed, "guest failed for {config}");
+    assert_eq!(stops.len(), expected);
+    assert_eq!(swi, irq);
+    let ports: Vec<_> = if paired {
+        vec![1, 2]
+    } else if second {
+        vec![2]
+    } else {
+        vec![1]
+    };
+    if deferred {
+        assert!(stock && paired);
+        assert_eq!(handlers, [0x3c058, 0x3c068, 0x3c058, 0x3c068]);
+    } else if stock {
+        assert_eq!(
+            handlers,
+            ports
+                .iter()
+                .flat_map(|&p| [if p == 1 { 0x3c058 } else { 0x3c068 }; 2])
+                .collect::<Vec<_>>()
+        );
+    } else {
+        assert_eq!(handlers, ports);
+    }
+    let resume = resume.unwrap();
+    assert_eq!(resume >= stops[expected - 1], stock || irq);
+    println!(
+        "{} {} {} {} {} {} {}",
+        ["stock", "thread", "irq"][config & 3],
+        config >> 8,
+        if paired {
+            "both"
+        } else if second {
+            "two"
+        } else {
+            "one"
+        },
+        if deferred {
+            "deferred"
+        } else if config & 8 != 0 {
+            "busy"
+        } else {
+            "idle"
+        },
+        stops[0],
+        stops.get(1).copied().unwrap_or_default(),
+        resume
+    );
+}

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+out="$PWD/target/rearm"
+mkdir -p "$out"
+hex="official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex"
+echo "786e733734d1680d2929b780a0007c140bf91345a5ca5a790627b90125c19678  $hex" | sha256sum -c - >&2
+objcopy -I ihex -O binary "$hex" "$out/stock.bin"
+printf '\x20' | dd of="$out/stock.bin" bs=1 seek=$((0x3c05c-0x27000)) conv=notrunc status=none
+printf '\x00\x30\x00\x20' | dd of="$out/stock.bin" bs=1 seek=$((0x3c074-0x27000)) conv=notrunc status=none
+pac=nrf-pac-0.4.0
+cp -R "${CARGO_HOME:-$HOME/.cargo}"/registry/src/index.crates.io-*/"$pac" "$out/"
+sed -i '/pub const RTC1:/s/4001_1000/2000_4000/; /pub const P[01]:/s/5000_/2010_/; /pub const SPIS1:/s/4000_4000/2000_2000/; /pub const SPIS2:/s/4002_3000/2000_3000/' "$out/$pac/src/chips/nrf52833/pac.rs"
+target=thumbv7em-none-eabihf
+rustc --edition 2024 -O tools/rearm/count.rs -o "$out/count"
+elf="$out/$target/release/examples/rearm"
+run_case() {
+    timeout 5s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+        -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
+        -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
+        -device loader,addr=0x20001000,data="$1",data-len=4 \
+        -accel tcg,one-insn-per-tb=on -d in_asm,exec,nochain -D "$out/log" 2>"$out/stderr" || {
+        cat "$out/stderr" >&2
+        exit 1
+    }
+    "$out/count" "$out/log" "$1"
+}
+echo "driver slots sockets load first second resume"
+for features in device rearm-interrupt; do
+    RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
+        --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
+    objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
+    modes=(0 1)
+    if [[ "$features" == rearm-interrupt ]]; then modes=(2); fi
+    for mode in "${modes[@]}"; do
+        for slots in 0 1 4; do
+            for ports in 0 16 4; do
+                config=$((slots << 8 | ports | mode))
+                run_case "$config"
+                if ((ports == 4)); then run_case "$((config | 8))"; fi
+                if ((ports == 4 && mode == 0)); then run_case "$((config | 32))"; fi
+            done
+        done
+    done
+done

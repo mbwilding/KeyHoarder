@@ -12,6 +12,7 @@ required-features = ["device"]
 
 [features]
 device = []
+rearm-interrupt = ["device", "embassy-executor/executor-interrupt"]
 n2-reboot = ["dep:embedded-storage", "dep:sha2"]
 
 [target.thumbv7em-none-eabihf.dependencies]
@@ -52,4 +53,8 @@ required-features = ["device"]
 
 [[example]]
 name = "mixed-replay"
+required-features = ["device"]
+
+[[example]]
+name = "rearm"
 required-features = ["device"]

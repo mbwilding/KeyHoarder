@@ -57,7 +57,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Check [Focus and Bazecor compatibility](docs/bazecor-focus.md) offline. Compare the legacy Rust API, all 89 help names, 43 passive settings and 35 private values after an emulated USB reset. Connect volatile keymaps, macros, combos, roles, shift settings and relative mouse reports to the keyboard.
 * [x] Repeat the [ARM contention measurements](docs/spis-timing.md#focus-input-processing) with role handling and both sockets polled every eight positions. Verify both image layouts.
 * [x] Audit the [remaining 18 stock commands](docs/bazecor-focus.md#coverage-and-remaining-work) against 2.6.0, Bazecor and dygma-focus. Check unsealed storage, binary write rejection, inactive updater queries, protected reset pins and interval delivery to both simulated sockets. Record 77 advertised names and 12 omissions.
-* [ ] Measure rearming during large CDC tables and populated role, combo and macro processing. Trace lighting and raw HID overlays. Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
+* [x] Measure [large CDC table transfers](docs/focus-timing.md) with both sockets active. Replay 34 cases, bound numeric formatting per packet and verify complete readbacks, malformed writes, resets and blocked endpoints.
+* [ ] Measure simultaneous table traffic, dense transitions and active role, combo and macro processing. Trace lighting and raw HID overlays. Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
@@ -96,7 +97,7 @@ The ARM application now connects both SPIS peripherals to composite USB. Physica
 
 ## 4. Run the wired path on the wireless Neuron
 
-**Offline checks passed. Hardware acceptance blocked.** See the [pin map and validation notes](docs/spis.md) and [image measurements](docs/memory.md#focus-candidate). Complete stage 3 recovery checks before any hardware trial. At `d8e89b0` all 193 host tests and 93 QEMU socket scenarios passed. Neither proves stock hardware operation. Both half reset lines remain inputs and the watchdog is untouched.
+**Offline checks passed. Hardware acceptance blocked.** See the [pin map and validation notes](docs/spis.md) and [image measurements](docs/memory.md#focus-candidate). Complete stage 3 recovery checks before any hardware trial. At `7b5b7f7` all 198 host tests, 93 QEMU socket scenarios and 34 Focus transfer cases passed. Neither proves stock hardware operation. Both half reset lines remain inputs and the watchdog is untouched.
 
 1. Bring up the verified clock, watchdog and USB path first. Confirm safe reboot, host enumeration, Focus access and recovery with no halves attached.
 2. Connect the shared code to two Embassy SPIS instances with bounded buffers. Measure response timing against stock transactions. Avoid blocking the USB task or starving the watchdog.

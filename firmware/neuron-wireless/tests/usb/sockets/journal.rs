@@ -5,6 +5,7 @@ mod header;
 mod metadata;
 mod overlap;
 mod partial;
+mod profile;
 mod retry;
 mod roles;
 use super::bursts::with_replay_turns;

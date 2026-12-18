@@ -1,4 +1,7 @@
 use super::*;
+#[path = "fixture.rs"]
+mod fixture;
+use fixture::decimal;
 #[path = "batch.rs"]
 mod batch;
 #[path = "preferences.rs"]
@@ -83,8 +86,8 @@ pub(super) fn restore(saved: (u32, u8)) {
         }
     }
     print(b"seal covered 43 backup commands in both directions\n\0");
-    assert_eq!(read(PAIRS), 7512);
-    print(b"seal matched 7512 queued command pairs\n\0");
+    assert_eq!(read(PAIRS), 7770);
+    print(b"seal matched 7770 queued command pairs\n\0");
     word(STREAM, saved.0);
     put(super::super::IO + 4, saved.1);
 }
@@ -223,17 +226,6 @@ pub(super) fn edits(pages: &mut [u8; image::SIZE]) {
         }
     }
     print(b"seal matched 1034 decimal edits and 3102 readbacks\n\0");
-}
-
-fn decimal(out: &mut [u8], value: u16) -> usize {
-    let mut pos = if value < 10 {
-        0
-    } else {
-        decimal(out, value / 10)
-    };
-    out[pos] = b'0' + (value % 10) as u8;
-    pos += 1;
-    pos
 }
 
 #[inline(never)]

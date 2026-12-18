@@ -1,28 +1,9 @@
+#[path = "profile.rs"]
+mod profile;
+use super::fixture::{TABLES, arguments};
 use super::*;
 use crate::eeprom;
 use image::eeprom::{Eeprom, Operation, Outcome};
-
-const TABLES: [(&core::ffi::CStr, usize, u8); 6] = [
-    (c"macros.map", SIZE, 1),
-    (c"keymap.custom", KEYS, 1),
-    (c"superkeys.map", 774, 2),
-    (c"combos.map", 289, 33),
-    (c"palette", 64, 1),
-    (c"colormap.map", 1780, 1),
-];
-
-fn value(table: usize, i: usize) -> u16 {
-    match table {
-        0 if i + 2 >= SIZE => 0,
-        0 => 11,
-        1 => [53980, 4, 53981, 65535, 0x104, 0x48e9][i % 6],
-        2 => [4, 224, 1, 1, 1, 1][i % 6],
-        3 if i == 0 => 32,
-        3 => [1, 2, 0, 0, 0, 0, 0, 0, 4][(i - 1) % 9],
-        4 => (i * 17) as u8 as u16,
-        _ => (i * 7 % 16) as u16,
-    }
-}
 
 fn initialise(pages: &[u8; image::SIZE]) {
     for (i, &b) in pages.iter().enumerate() {
@@ -37,25 +18,6 @@ fn initialise(pages: &[u8; image::SIZE]) {
     }
     load(roles::MANAGER);
     put(header::VALID, 0);
-}
-
-fn arguments(index: usize, len: usize, bound: bool, args: &mut [u8; CAPACITY]) -> usize {
-    let mut used = 0;
-    for i in 0..len {
-        if i != 0 {
-            args[used] = b' ';
-            used += 1;
-        }
-        used += decimal(
-            &mut args[used..],
-            if index == 1 && !bound {
-                4
-            } else {
-                value(index, i)
-            },
-        );
-    }
-    used
 }
 
 #[inline(never)]
@@ -159,6 +121,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE], timed: bool) {
         }
     });
     if timed {
+        profile::exercise(pages);
         print(b"seal matched 49224 journal boundaries and 12 unchanged retries\n\0");
         print(b"seal matched 72 warm and 72 cold repeated uploads\n\0");
         print(b"seal matched 12 release saves and 72 timed uploads\n\0");

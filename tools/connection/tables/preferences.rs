@@ -88,6 +88,14 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
 }
 
 pub(super) fn other(pages: &[u8; image::SIZE]) {
+    initialise(pages);
+    crate::with_hooks(
+        [0x40d28, 0x40ca8, 0x4b9ac].map(|at| (at, no as *const ())),
+        || edits(pages),
+    );
+}
+
+pub(super) fn initialise(pages: &[u8; image::SIZE]) {
     for (i, &b) in pages.iter().enumerate() {
         put(IMAGE + i, b);
     }
@@ -117,10 +125,7 @@ pub(super) fn other(pages: &[u8; image::SIZE]) {
     put(0x2000ff58, 0);
     header::set_half(0x2000ff54, 0);
     word(0x20009b1c, 0);
-    crate::with_hooks(
-        [0x40d28, 0x40ca8, 0x4b9ac, 0x3fab0].map(|at| (at, no as *const ())),
-        || edits(pages),
-    );
+    crate::brightness::attach_effect();
 }
 
 fn edits(pages: &[u8; image::SIZE]) {

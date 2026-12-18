@@ -82,10 +82,11 @@ pub fn exercise() {
 }
 
 const FADE: usize = 0x20011e1b;
-const FADE_FLAG: usize = PAYLOAD + 4;
+const EFFECT: usize = 0x2003f300;
+const FADE_FLAG: usize = EFFECT + 13;
 
-extern "C" fn fade(_: usize, on: u32) {
-    put(FADE_FLAG, on as u8);
+pub(super) fn attach_effect() {
+    word(0x20009b20, EFFECT as u32);
 }
 
 fn setters() {
@@ -94,8 +95,7 @@ fn setters() {
         unsafe { core::mem::transmute(0x49315usize) };
     redirect(0x48f78, no as *const ());
     redirect(0x3d6d4, number as *const ());
-    let saved: [u8; 8] = core::array::from_fn(|i| get(0x3fab0 + i));
-    redirect(0x3fab0, fade as *const ());
+    attach_effect();
     redirect(0x3f640, commit as *const ());
     unsafe { core::arch::asm!("dsb", "isb") };
     word(EEPROM, IMAGE as u32);
@@ -170,9 +170,6 @@ fn setters() {
             }
         }
     }
-    for (i, b) in saved.into_iter().enumerate() {
-        put(0x3fab0 + i, b);
-    }
-    unsafe { core::arch::asm!("dsb", "isb") };
+
     print(b"brightness matched 327680 Focus LED writes\n\0");
 }

@@ -61,11 +61,11 @@ const FIELDS: &[Scalar] = &[
 pub(super) struct Settings {
     pub(super) macros: [u8; 2048],
     pub(super) colors: [u8; 1780],
+    pub(super) palette: [u8; 64],
+    pub(super) superkeys: [u16; 774],
     pub(super) mode: u8,
     values: [u16; FIELDS.len()],
     pub(super) combos: [u16; 289],
-    pub(super) superkeys: [u16; 774],
-    pub(super) palette: [u8; 64],
     leds: legacy::Leds,
 }
 

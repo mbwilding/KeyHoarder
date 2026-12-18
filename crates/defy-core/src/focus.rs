@@ -109,6 +109,7 @@ enum Parse {
     Effect(Direction),
 }
 
+#[repr(C, align(4))]
 struct Line {
     head: [u8; 48],
     len: usize,

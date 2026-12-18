@@ -262,6 +262,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [publication marker loss](docs/focus-storage.md#losing-the-publication-marker) with one and two decision words. Confirm both rollback after total loss and blocked startup during disagreement.
 * [x] Compare [accepting either published word](docs/focus-storage.md#accepting-either-published-word) and expose rollback with stale identical copies. Keep the retirement shortcut out of both decision rules.
 * [x] Compare [cached restore retries](docs/focus-storage.md#cached-restore-retries) against uncached full replay. Verify 60 public USB cases and check the active layout after interrupted keymap uploads.
+* [x] Compare [serial callbacks after a timeout](docs/bazecor-focus.md#serial-callbacks-after-a-timeout) across all 43 setters with a late acknowledgement or USB reset and a fresh client.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

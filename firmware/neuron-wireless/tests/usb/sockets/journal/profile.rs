@@ -1,3 +1,4 @@
+mod serial;
 use super::*;
 use defy_core::focus::{Focus, image};
 

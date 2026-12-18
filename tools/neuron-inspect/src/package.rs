@@ -81,6 +81,40 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires the official Defy 2.6.0 Neuron and half images"]
+    fn lighting_mode_ids_in_both_releases() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../official/Firmware-release/Defy/Wireless Neuron/2.6.0");
+        let stock = std::fs::read_to_string(dir.join("Wireless_neuron.hex")).unwrap();
+        let neuron = pinned(&stock, RELEASE_HASH, elf::LIMIT).unwrap();
+        let half = std::fs::read(dir.join("keyscanner.bin")).unwrap();
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&half)),
+            "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d"
+        );
+        for (name, address, offset) in [
+            ("Layer", 0x402b8, 0xe58c),
+            ("RainbowWave", 0x40418, 0xe568),
+            ("Rainbow", 0x4040c, 0xe550),
+            ("Stalker", 0x3ecc0, 0xe580),
+            ("SolidColor", 0x3ecbc, 0xe574),
+            ("BatteryStatus", 0x3ecb8, 0xe59c),
+            ("BluetoothPairing", 0x40338, 0xe5b0),
+        ] {
+            let mut crc = !0u32;
+            for byte in format!("LedModeSerializable_{name}").bytes() {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = (crc >> 1) ^ if crc & 1 != 0 { 0xedb88320 } else { 0 };
+                }
+            }
+            let id = (!crc).to_le_bytes();
+            assert_eq!(neuron[address - RF..address - RF + 4], id, "{name}");
+            assert_eq!(half[offset..offset + 4], id, "{name}");
+        }
+    }
+
+    #[test]
     fn pads_only_between_images_and_round_trips_across_banks() {
         let radio = [0x12, 0x34];
         let app = vec![0xab; 0x12001];

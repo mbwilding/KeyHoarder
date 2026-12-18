@@ -116,6 +116,7 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
         compare(&mut cold, entry, name, b"");
     }
     if timed {
+        publication(pages, store.pages(), start, reverse);
         for restart in [false, true] {
             for (index, (entry, name, len, _)) in TABLES.into_iter().enumerate() {
                 if restart {
@@ -170,9 +171,90 @@ pub(super) fn exercise(pages: &[u8; image::SIZE], timed: bool) {
         core::arch::asm!("dsb", "isb");
     }
     if timed {
+        print(b"seal matched 49224 journal boundaries and 12 unchanged retries\n\0");
         print(b"seal matched 72 warm and 72 cold repeated uploads\n\0");
         print(b"seal matched 12 release saves and 72 timed uploads\n\0");
     } else {
         print(b"seal matched 12 save orders and 72 complete buffers\n\0");
+    }
+}
+
+#[inline(never)]
+fn publication(before: &[u8; image::SIZE], after: &[u8; image::SIZE], start: usize, reverse: bool) {
+    use image::journal::{Journal, Operation as Request, Progress, Runtime};
+    use image::writer::{Completion, Input};
+
+    let mut runtime = Runtime::default();
+    let mut slot = core::mem::MaybeUninit::<Journal>::uninit();
+    let (focus, mut controller) = runtime
+        .open_parts(&mut slot, before, &[0xff; image::SIZE], [255; 4])
+        .unwrap();
+    let mut args = [0; CAPACITY];
+    let mut now = if reverse { u32::MAX - 3 } else { 0 };
+    for retry in [false, true] {
+        for step in 0..6 {
+            let index = (start + if reverse { 6 - step } else { step }) % 6;
+            let (_, name, len, _) = TABLES[index];
+            let used = arguments(index, len, start < 3, &mut args);
+            feed(focus, name.to_bytes());
+            feed(focus, b" ");
+            feed(focus, &args[..used]);
+            ack(focus);
+            assert_eq!(
+                controller.poll_transaction(&mut Input::Live(focus), now),
+                Progress::Wait(1001)
+            );
+            now = now.wrapping_add(1);
+        }
+        now = now.wrapping_add(999);
+        assert_eq!(
+            controller.poll_transaction(&mut Input::Live(focus), now),
+            Progress::Wait(1)
+        );
+        now = now.wrapping_add(1);
+        let mut requests = 0;
+        let mut boundaries = 0;
+        let mut active = if retry { after } else { before };
+        for _ in 0..1024 {
+            match controller.poll_transaction(&mut Input::Live(focus), now) {
+                Progress::Idle => break,
+                Progress::More => (),
+                Progress::Submitted(ticket) => {
+                    assert!(!retry);
+                    assert_eq!(controller.journal().selected(), active);
+                    let pending = controller.pending(ticket).unwrap();
+                    let operation = pending.operation();
+                    let units = pending.units();
+                    match requests {
+                        34 => assert_eq!(operation, Request::Publish),
+                        69 => assert_eq!(operation, Request::Retire),
+                        0 | 35 => assert_eq!(operation, Request::Erase),
+                        _ => assert!(matches!(operation, Request::Program { .. })),
+                    }
+                    for unit in 0..units {
+                        assert!(controller.pending(ticket).unwrap().apply(unit..unit + 1));
+                        if operation == Request::Publish {
+                            active = after;
+                        }
+                        assert_eq!(controller.journal().selected(), active);
+                        boundaries += 1;
+                    }
+                    assert!(controller.complete(now, ticket, Completion::Success));
+                    requests += 1;
+                }
+                _ => fail(b"journal progress\0"),
+            }
+        }
+        assert_eq!(
+            controller.poll_transaction(&mut Input::Live(focus), now),
+            Progress::Idle
+        );
+        assert_eq!(boundaries, if retry { 0 } else { 4102 });
+        assert_eq!(requests, if retry { 0 } else { 70 });
+        assert_eq!(controller.journal().selected(), after);
+        assert!(!controller.journal().recovering());
+        for (entry, name, _, _) in TABLES {
+            compare(focus, entry, name, b"");
+        }
     }
 }

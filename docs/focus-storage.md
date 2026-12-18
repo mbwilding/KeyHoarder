@@ -805,3 +805,9 @@ The batch guest repeats all six uploads after each successful save and again fro
 Stock requests another delayed save on all 72 warm repeats. Its dirty flag persists through a successful write. On cold repeats, only the six Superkey table uploads with bound aliases schedule another save. The two conversion passes temporarily restore Superkey IDs before reapplying the numeric Qukeys. This matters even when the final stored bytes match. Both the stored pages and the timer state matched through all 144 repeats after the replay fix.
 
 The [EEPROM replay](../crates/defy-core/src/focus/image/eeprom.rs) records the temporary change as each bounded remap step resolves an alias. The [cooperative writer](../crates/defy-core/src/focus/image/writer/tests.rs) compares the final snapshot and skips an unnecessary erase. Device builds omit the replay flag.
+
+### Publication against release pages
+
+The ARM guest feeds the same six decimal commands in each of the 12 orders to the cooperative Rust journal. It checks the selected 8,192 bytes before each request and after every simulated page erase and word program. The old image stays selected through the first copy. The publish word selects the complete release result before its callback. Selection remains unchanged during the second copy and retirement.
+
+All 49,224 boundaries matched across 840 requests, including clock wrap. Each complete retry of the six commands issued zero storage requests and retained the same readbacks. The comparison assumes whole word marker updates and checks selection in RAM. Physical erase and partial marker behaviour remain unverified.

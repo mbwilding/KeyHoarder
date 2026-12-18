@@ -63,3 +63,69 @@ impl Lens {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Lens;
+    use core::task::Poll;
+    use embassy_futures::poll_once;
+
+    fn deliver(lens: &Lens, kind: u8, value: u8) {
+        let event = [0xaa, kind, value];
+        assert_eq!(poll_once(lens.receive()), Poll::Ready(event));
+        lens.delivered(event);
+    }
+
+    #[test]
+    fn repeated_overflow_keeps_both_hold_releases_before_a_later_tap() {
+        let lens = Lens::new();
+        for kind in [1, 4] {
+            lens.enqueue([0xaa, kind, 2]);
+            deliver(&lens, kind, 2);
+        }
+        let edges = [[1, 0], [4, 0], [1, 1], [3, 0]];
+        for [kind, value] in edges {
+            lens.enqueue([0xaa, kind, value]);
+        }
+        for i in 0..49 {
+            lens.enqueue([0xaa, 2, i % 10]);
+        }
+        for [kind, value] in edges {
+            deliver(&lens, kind, value);
+        }
+        deliver(&lens, 2, 8);
+        assert!(poll_once(lens.receive()).is_pending());
+        lens.resync(8);
+        assert!(poll_once(lens.receive()).is_pending());
+    }
+
+    #[test]
+    fn overflow_orders_all_five_groups_by_last_occurrence_across_wraps() {
+        let mut latest = [[1, 3], [1, 0], [4, 0], [3, 0], [2, 9]];
+        for _ in 0..latest.len() {
+            for offset in 0..16 {
+                let lens = Lens::new();
+                for _ in 0..4 {
+                    lens.enqueue([0xaa, 2, 0]);
+                }
+                for _ in 0..offset {
+                    deliver(&lens, 2, 0);
+                    lens.enqueue([0xaa, 2, 0]);
+                }
+                for _ in 0..2 {
+                    for [kind, value] in [[2, 1], [3, 1], [1, 2], [4, 2]] {
+                        lens.enqueue([0xaa, kind, value]);
+                    }
+                }
+                for [kind, value] in latest {
+                    lens.enqueue([0xaa, kind, value]);
+                }
+                for [kind, value] in latest {
+                    deliver(&lens, kind, value);
+                }
+                assert!(poll_once(lens.receive()).is_pending());
+            }
+            latest.rotate_left(1);
+        }
+    }
+}

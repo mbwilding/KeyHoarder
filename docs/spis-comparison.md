@@ -1,5 +1,27 @@
 # SPI rearming on stock and Embassy
 
+## Compact keyboard records
+
+At `abc3f44`, the [8,000 byte pipe](../firmware/neuron-wireless/src/reports.rs) uses the constant keyboard ID slot for a private length tag. Each snapshot takes 16 bytes when usages 112 and above in the bitmap are clear, otherwise 30. Both widths preserve the modifier byte. The reader restores the ID and any omitted zeros before USB sees the 30 byte report. No snapshot depends on a previous write. Other HID records retain their existing format.
+
+The [drain replay](../firmware/neuron-wireless/examples/rearm/profile.rs) starts with one blocked write and 247 queued reports. Both SPI sockets alternate through 320 more transitions at one per simulated millisecond while Focus reads colour tables. USB accepts one HID write per turn. The scheduler still offers Lens a turn after four ordinary writes.
+
+| Storage in bytes | Binding | Lens events | Longest Lens wait (ms) | Key mean (ms) | Key p95 and max (ms) | Last key (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 31 original | Overlay | 8 | 324 | 253.83 | 256 | 575 |
+| 30 fixed | Overlay | 8 | 7 | 256 | 256 | 575 |
+| 30 fixed | Overlay | 16 | 163 | 262.05 | 264 | 583 |
+| 16 or 30 | Overlay | 8 | 7 | 256 | 256 | 575 |
+| 16 or 30 | Overlay | 16 | 7 | 263.85 | 264 | 583 |
+| 16 or 30 | Momentary layer | 8 | 7 | 256 | 256 | 575 |
+| 16 or 30 | Overlay with keypad usages 220 and 221 | 8 | 7 | 256 | 256 | 575 |
+
+The fixed trial always used the full width in `try_keyboard`. The shorter format leaves room for earlier notifications even at twice the rate. This moves some keyboard reports later. The maximum delivered hold to release gap was five turns in every row. With the keypad bindings, three of every four snapshots need the full width. Sustained high usages or mixed traffic can still exhaust the reserve. These measurements do not guarantee a deadline on hardware.
+
+Two offline runs of `TRACE_STACK=1 bash tools/rearm/run.sh` matched across 13 profiles and 39 timing cases. Each run checked 6,352 keyboard reports and 128 ordered Lens events. All 125 Focus reads completed within 57 turns. Paired READY and DATA second releases remained at 427 and 401 thread instructions. The short burst's first and last keyboard writes reached 29,999 and 73,811 instructions. See [memory and stack](memory.md#focus-candidate).
+
+The [host tests](../firmware/neuron-wireless/tests/usb/typing.rs) check both Ctrl and P release orders around a Lens pair with 248 blocked reports. Without Lens they preserve 482 reports including the two releases. At 242 intervening Escape taps the scan reserve triggers recovery while the chord is held. The test checks neutral reports, chord restoration and independent releases. A longer queue can replay older taps after a stall. The pipe tests also wrap both widths between raw, macro Lens and system reports and reject partial writes.
+
 ## Bounded Layer Lens scheduling
 
 At `95937d1`, the [HID sender](../firmware/neuron-wireless/src/lib.rs) offers a waiting Lens event a turn after four successful ordinary writes. When the report pipe is empty, Lens can go immediately. A pending USB write always keeps its place. The [queue guards](lighting-hid.md#rust-usb-delivery) defer Lens for older macro notifications and low space. Actual latency also depends on USB availability.
@@ -23,7 +45,7 @@ Each case alternates both sockets, verifies the full bitmap and checks each noti
 
 With 240 waiting and a new transition every 2 ms, limits of four, eight and sixteen ordinary reports gave maximum Lens waits of 5, 13 and 29 ms. Keyboard p95 was 228 ms for all three and keyboard catch up took 495, 493 and 491 ms respectively. Four gave the shortest Lens wait at the same keyboard p95 and maximum. Under [keyboard priority](#draining-hid-during-active-typing) Lens waited 481 ms, keyboard p95 was 224 ms and catch up took 479 ms. To repeat the comparison change `REPORTS_BEFORE_LENS` in the [scheduler](../firmware/neuron-wireless/src/lens.rs) and rerun the same profiles.
 
-At 248 reports and one new transition every millisecond the pipe cannot safely give up every fifth write. The first trial allowed a hold through and then delayed its release until typing stopped. Requiring space for two incoming keyboard records before the hold kept the pair within five turns of each other. Continuous saturation can still defer Lens indefinitely. Next test whether more compact keyboard storage can reduce this delay without losing transitions.
+With 31 byte records, 248 reports and one new transition every millisecond the pipe could not safely give up every fifth write. The first trial allowed a hold through and then delayed its release until typing stopped. Requiring space for two incoming keyboard records before the hold kept the pair within five turns of each other. Continuous saturation can still defer Lens indefinitely.
 
 Two runs matched across the ten profiles and 39 timing cases. Paired READY and DATA releases stayed at 427 and 401 thread instructions. The shorter burst delivered the first and last keyboard writes at 30,389 and 74,899 instructions. See the [stack and image results](memory.md#focus-candidate).
 

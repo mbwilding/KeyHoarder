@@ -248,6 +248,22 @@ llvm-readelf --stack-sizes "$elf" | llvm-cxxfilt | sort -rn
 
 ## Focus candidate
 
+At `abc3f44` [compact keyboard records](spis-comparison.md#compact-keyboard-records) add 104 default load bytes and 80 optional load bytes. Static RAM and page counts are unchanged. All four offline simulations passed. The combined default simulation covers 30 pages from `0x27000` with SHA256 `3734636dbd691aa17c48e2444fce517a960456c5b1b705dfe27093bfce4ba11a`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x44B68` | `0x2E000..0x45460` |
+| Load bytes | 93,032 | 95,328 |
+| Page ceiling | `0x45000` | `0x46000` |
+| Static RAM end | `0x20014714` | `0x20014734` |
+| Bytes above static RAM | 47,340 | 47,308 |
+| Main poll frame | 7,840 | 7,848 |
+| Application SHA256 | `d829bce57ac9eb9e96bfe0cb9ebb87b77b0e9d311145778664944ef759b3501e` | `e424b86572aaced59c8c1eab57cf7c5c3d64ee3248d4273d40e0589e6682c202` |
+
+Both frame audits reproduced the release binaries. Across 13 profiles [QEMU stack painting](#hid-drain-stack-measurements) reported 7,208 bytes in setup and 3,804 during traffic. Sampling the stack pointer at 240 waiting reports and 2 ms input gave 7,208 and 3,832 bytes. The replay and release use different tasks. Device peak remains unknown.
+
+### Bounded Lens candidate
+
 At `95937d1` [bounded Lens service](spis-comparison.md#bounded-layer-lens-scheduling) adds 728 load bytes to the default build relative to `e962d66`. Both builds retain their previous static RAM boundaries and application page counts. All four offline simulations passed. The combined default simulation uses 30 pages from `0x27000` with SHA256 `b0096f8cad5b23765271fc9ee8c2f14b0f580808dea11bfc059b89da4d07dfdf`.
 
 | Measurement | Default | Optional N2 reboot |

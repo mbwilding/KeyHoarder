@@ -1,4 +1,5 @@
 mod burst;
+use burst::Pass;
 pub(crate) mod idle;
 mod lens;
 
@@ -214,7 +215,7 @@ impl Keyboard {
     }
 
     pub(crate) fn superkey_edge(&self, position: usize) -> bool {
-        self.roles.superkey_edge(self.map.lookup(position))
+        self.burst.pending() || self.roles.superkey_edge(self.map.lookup(position))
     }
 
     pub fn mouse_report(&mut self, changed: bool) -> Option<[u8; 6]> {
@@ -335,16 +336,16 @@ impl Keyboard {
             self.idle.input(self.now, &mut emit);
         }
         while let Some((prior, action)) = self.combos.take_deferred() {
-            if self.burst.pending() {
+            if self.needs_queue(&prior) {
                 self.process_burst(prior, action, &mut service, &mut emit);
             } else {
-                self.process(prior, action, &mut service, &mut emit);
+                self.process(prior, action, Pass::Matrix, &mut service, &mut emit);
             }
         }
-        if self.burst.paired || self.burst.pending() {
+        if self.needs_queue(&effective) {
             self.process_burst(effective, combo, &mut service, &mut emit);
         } else {
-            self.process(effective, combo, service, &mut emit);
+            self.process(effective, combo, Pass::Matrix, service, &mut emit);
         }
         self.lens
             .macro_edges(self.playback.overlay(), self.now, &mut emit);
@@ -441,28 +442,6 @@ impl Keyboard {
                     self.tap(code, emit);
                     cached = 0;
                 }
-                RoleEvent::Chord {
-                    position,
-                    code,
-                    modifier,
-                } => {
-                    if modifier >= SHIFT {
-                        let layer = (modifier - SHIFT) as u8;
-                        let temporary = self.map.active & (1 << layer) == 0;
-                        if temporary {
-                            self.map.activate(layer, emit);
-                        }
-                        self.tap(self.map.lookup(position), emit);
-                        if temporary {
-                            self.map.deactivate(layer, emit);
-                        }
-                    } else {
-                        let mut modified = self.keys;
-                        add_usage(modifier, &mut modified, &mut [].iter_mut());
-                        self.update_keys(modified, emit);
-                        self.tap(code, emit);
-                    }
-                }
                 RoleEvent::Hold(position, code) => {
                     self.injected_modifiers |= core::mem::take(&mut cached);
                     let action = if code == u16::MAX {
@@ -482,6 +461,7 @@ impl Keyboard {
         &mut self,
         rows: [u16; ROWS],
         combo: Option<u16>,
+        pass: Pass,
         mut service: impl FnMut(),
         mut emit: impl FnMut(Output),
     ) {
@@ -490,8 +470,15 @@ impl Keyboard {
         let mut media = consumer.iter_mut();
         let mut processed = 0;
         self.injected_modifiers = 0;
-        self.roles
-            .scan_mapped(self.now, &rows, &self.previous, |pos| self.map.lookup(pos));
+        self.roles.scan_mapped(
+            self.now,
+            &rows,
+            || match pass {
+                Pass::Matrix => crate::roles::first_change(&self.previous, &rows),
+                Pass::Queued(first) => first,
+            },
+            |pos| self.map.lookup(pos),
+        );
         self.role_events(&mut emit);
         for (row, &now) in rows.iter().enumerate() {
             let mut released = self.previous[row] & !now;
@@ -528,16 +515,21 @@ impl Keyboard {
                 bits &= !mask;
                 if self.previous[row] & mask == 0 {
                     let position = row * 16 + column;
-                    let mapped = self.map.lookup(position);
+                    let (mapped, original) = self
+                        .burst
+                        .resolved
+                        .take()
+                        .unwrap_or_else(|| (self.map.lookup(position), self.now));
                     let code = if matches!(mapped, 54112..=54114) {
                         mapped
                     } else {
-                        self.shift.set_role_pending(self.roles.pending());
+                        self.shift
+                            .set_role_pending(self.roles.pending() || self.burst.pending());
                         let action = self.shift.transform(mapped, position, self.now);
                         if let Some(tap) = self.shift.take_tap() {
                             self.tap(tap, &mut emit);
                         }
-                        self.roles.press(action, position, self.now)
+                        self.roles.press_at(action, position, self.now, original)
                     };
                     if mapped == 0 && !self.roles.pending() {
                         self.idle.press(position);
@@ -565,6 +557,9 @@ impl Keyboard {
                 }
                 service();
             }
+        }
+        if self.burst.restored != 0 {
+            add_usage(self.burst.restored, &mut keys, &mut media);
         }
         if self.combo != combo {
             if let Some(old) = self.combo {
@@ -685,26 +680,22 @@ mod tests {
         let mut k = role_keyboard([4, 0xe1, 1, 1, 1]);
         scan(&mut k, 1);
         assert!(k.tick(20));
-        let mut taps = [0; 2];
-        let mut count = 0;
-        k.scan_rows(
-            [0; ROWS],
-            || {},
-            |report| {
-                if let Output::Keyboard(bytes) = report {
-                    taps[count] = bytes[2];
-                    count += 1;
-                }
-            },
-        );
-        assert_eq!(count, 2);
-        assert_eq!(taps, [1 << 4, 0]);
+        scan(&mut k, 0);
+        assert_eq!(k.keys[1], 1 << 4);
+        assert!(k.tick(21));
+        scan(&mut k, 0);
+        assert_eq!(k.keys[1], 1 << 4);
+        assert!(k.tick(22));
+        scan(&mut k, 0);
+        assert_eq!(k.keys, [0; 29]);
         k.tick(100);
         scan(&mut k, 1);
         assert!(k.tick(351));
         scan(&mut k, 1);
         assert_eq!(k.keys[0], 2);
         scan(&mut k, 3);
+        assert_eq!(k.keys[..2], [2, 1 << 5]);
+        scan(&mut k, 2);
         assert_eq!(k.keys[..2], [2, 1 << 5]);
         scan(&mut k, 2);
         assert_eq!(k.keys[..2], [0, 1 << 5]);
@@ -722,6 +713,9 @@ mod tests {
         k.tick(251);
         scan(&mut k, 3);
         assert_eq!(k.active_layers(), 3);
+        assert_eq!(k.keys, [0; 29]);
+        assert!(k.tick(252));
+        scan(&mut k, 3);
         assert_eq!(k.keys[1], 1 << 6);
         scan(&mut k, 2);
         assert_eq!(k.active_layers(), 1);
@@ -756,20 +750,18 @@ mod tests {
         scan(&mut k, 1);
         k.tick(60);
         scan(&mut k, 5);
-        assert_eq!(k.shift.auto_state()[6], 1);
+        assert_eq!(k.shift.auto_state()[6], 0);
         k.tick(80);
-        let mut chord = false;
-        k.scan_rows(
-            [1, 0, 0, 0, 0],
-            || {},
-            |report| {
-                if let Output::Keyboard(bytes) = report {
-                    chord |= bytes[1..3] == [1, 1 << 4];
-                }
-            },
-        );
-        assert!(chord);
-        assert_eq!(k.keys[0], 1);
+        scan(&mut k, 1);
+        assert_eq!(k.keys[..2], [1, 0]);
+        scan(&mut k, 1);
+        assert_eq!(k.shift.auto_state()[6], 1);
+        assert_eq!(k.keys[..2], [1, 1 << 4]);
+        scan(&mut k, 1);
+        assert_eq!(k.keys[..2], [1, 1 << 4]);
+        scan(&mut k, 1);
+        assert_eq!(k.keys[..2], [1, 0]);
+        scan(&mut k, 0);
         scan(&mut k, 0);
         assert_eq!(k.keys, [0; 29]);
     }
@@ -785,18 +777,16 @@ mod tests {
             scan(&mut k, 2);
             assert_eq!(k.keys, [0; 29]);
             k.tick(125);
-            let mut chord = false;
-            k.scan_rows(
-                [0; ROWS],
-                || {},
-                |report| {
-                    if let Output::Keyboard(bytes) = report {
-                        chord |= bytes[1..3] == expected;
-                    }
-                },
-            );
-            assert!(chord);
+            scan(&mut k, 0);
+            assert_eq!(k.keys[..2], [expected[0], 0]);
+            scan(&mut k, 0);
+            assert_eq!(k.keys[..2], expected);
+            scan(&mut k, 0);
+            assert_eq!(k.keys[..2], expected);
             assert_eq!(k.active_layers(), 1);
+            scan(&mut k, 0);
+            assert_eq!(k.keys[..2], [0, expected[1]]);
+            scan(&mut k, 0);
             assert_eq!(k.keys, [0; 29]);
         }
     }

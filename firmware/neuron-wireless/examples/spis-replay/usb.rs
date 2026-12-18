@@ -16,6 +16,7 @@ pub struct Traffic {
     pub commands: Cell<bool>,
     pub blocked: Cell<bool>,
     pub replies: Cell<usize>,
+    pub keyboard: Cell<[u8; 30]>,
     pub keys_down: Cell<bool>,
     pub tap_edges: Cell<usize>,
     pub reports: Cell<usize>,
@@ -158,6 +159,7 @@ impl EndpointIn for Ep<'_> {
             3 if self.traffic.blocked.get() => pending().await,
             3 => {
                 if data.len() == 30 && data[0] == 1 {
+                    self.traffic.keyboard.set(data.try_into().unwrap());
                     self.traffic
                         .keys_down
                         .set(data[1..].iter().any(|b| *b != 0));

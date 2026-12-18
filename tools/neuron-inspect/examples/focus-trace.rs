@@ -74,7 +74,8 @@ fn main() -> io::Result<()> {
     println!("case table direction polls first_in packets socket1 socket2 later2 through_tick");
     let mut turn = 0;
     let mut scans = [[(0, 0, 0, 0); 3]; 2];
-    for n in 1usize..=90 {
+    let mut actions = [[(0, 0, 0, 0); 2]; 4];
+    for n in 1usize..=130 {
         if n > 34 && (n - 35) % 4 == 0 {
             turn = 0;
             for _ in 0..2 {
@@ -97,11 +98,11 @@ fn main() -> io::Result<()> {
             };
             expect(One);
             expect(Two);
-            let late = (67..=74).contains(&n);
+            let late = (67..=74).contains(&n) || n >= 123;
             let tick = n > 34 && !late && turn % 2 == (n - 35) / 4 % 2;
-            let mid = n > 74 && tick && turn >= 2;
+            let mid = (75..=90).contains(&n) && tick && turn >= 2;
             assert_eq!(kind == ScanInject, mid, "request {n} poll {polls}");
-            let in_scan = tick && turn >= 2 && ((59..=66).contains(&n) || n > 82);
+            let in_scan = tick && turn >= 2 && ((59..=66).contains(&n) || (83..=90).contains(&n));
             if late {
                 expect(Usb);
             }
@@ -121,7 +122,14 @@ fn main() -> io::Result<()> {
                 stats.2 = stats.2.max(second);
                 stats.3 = stats.3.max(usb);
             } else if n > 34 && !late {
-                expect(Usb);
+                let usb = expect(Usb);
+                if n >= 91 && tick && turn < 420 && matches!(turn % 28, 6 | 7 | 18 | 19) {
+                    let slot = &mut actions[(n - 91) / 8][usize::from(turn % 28 >= 18)];
+                    slot.0 += 1;
+                    slot.1 = slot.1.max(first_arm);
+                    slot.2 = slot.2.max(second);
+                    slot.3 = slot.3.max(usb);
+                }
             }
             turn += 1;
             one = one.max(first_arm);
@@ -142,10 +150,22 @@ fn main() -> io::Result<()> {
         let (name, write) = if n > 34 {
             let group = (n - 35) / 4;
             let workload = [
-                "empty", "macro", "dense", "both", "late", "deferred", "serviced",
+                "empty",
+                "macro",
+                "dense",
+                "both",
+                "late",
+                "deferred",
+                "serviced",
+                "plain",
+                "superkey",
+                "combo",
+                "combined",
+                "combined-late",
             ][group / 2];
             let phase = ["grant", "data"][group % 2];
-            let table = ["colormap", "superkeys"][(n - 35) % 4 / 2];
+            let second_table = if n >= 91 { "macros" } else { "superkeys" };
+            let table = ["colormap", second_table][(n - 35) % 4 / 2];
             let direction = if n % 2 == 1 { "write" } else { "read" };
             println!(
                 "{n} {workload}.{phase}.{table} {direction} {polls} {first} {packets} {one} {two} {tail} {through_tick}"
@@ -171,6 +191,17 @@ fn main() -> io::Result<()> {
         for (point, (pairs, one, two, usb)) in ["early", "middle", "last"].into_iter().zip(points) {
             assert_eq!(pairs, if point == "last" { 104 } else { 106 });
             eprintln!("scan {mode} {point} pairs={pairs} socket1={one} socket2={two} usb={usb}");
+        }
+    }
+    for (workload, slots) in ["plain", "superkey", "combo", "combined"]
+        .into_iter()
+        .zip(actions)
+    {
+        for (phase, (count, one, two, usb)) in ["hold", "chord"].into_iter().zip(slots) {
+            assert_eq!(count, 30);
+            eprintln!(
+                "bindings {workload} {phase} pairs={count} socket1={one} socket2={two} usb={usb}"
+            );
         }
     }
     Ok(())

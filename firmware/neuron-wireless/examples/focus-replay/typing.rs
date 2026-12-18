@@ -1,4 +1,6 @@
+mod bindings;
 use super::*;
+use bindings::Bindings;
 use core::cell::Cell;
 use defy_protocol::HAS_KEYS;
 
@@ -55,13 +57,30 @@ pub(super) fn run() {
     for dense in [false, true] {
         for playback in [false, true] {
             for tick_on_data in [false, true] {
-                scenario(dense, playback, tick_on_data, Arrival::Entry);
+                scenario(dense, playback, tick_on_data, Arrival::Entry, None);
             }
         }
     }
     for arrival in [Arrival::Late, Arrival::Deferred, Arrival::Serviced] {
         for tick_on_data in [false, true] {
-            scenario(true, true, tick_on_data, arrival);
+            scenario(true, true, tick_on_data, arrival, None);
+        }
+    }
+    for (superkey, combo, mode) in [
+        (false, false, Arrival::Entry),
+        (true, false, Arrival::Entry),
+        (false, true, Arrival::Entry),
+        (true, true, Arrival::Entry),
+        (true, true, Arrival::Late),
+    ] {
+        for tick_on_data in [false, true] {
+            scenario(
+                false,
+                false,
+                tick_on_data,
+                mode,
+                Some(Bindings { superkey, combo }),
+            );
         }
     }
 }
@@ -73,7 +92,13 @@ fn complete_pair() {
 }
 
 #[inline(never)]
-fn scenario(dense: bool, playback: bool, tick_on_data: bool, mode: Arrival) {
+fn scenario(
+    dense: bool,
+    playback: bool,
+    tick_on_data: bool,
+    mode: Arrival,
+    bindings: Option<Bindings>,
+) {
     let late = mode == Arrival::Late;
     let events = Events::new();
     events.set_configured(true);
@@ -85,8 +110,15 @@ fn scenario(dense: bool, playback: bool, tick_on_data: bool, mode: Arrival) {
         traffic: &traffic,
         next_in: 0
     }));
-    let matrices =
-        [1, 2].map(|id| [0, 0x0f, 0xff].map(|mask| frames::frame(id, HAS_KEYS, &[mask; 5], 1)));
+    let matrices = [1, 2].map(|id| {
+        let rows = if bindings.is_some() {
+            let (single, chord) = if id == 1 { (1, 3) } else { (0, 1) };
+            [[0; 5], [single, 0, 0, 0, 0], [chord, 0, 0, 0, 0]]
+        } else {
+            [[0; 5], [0x0f; 5], [0xff; 5]]
+        };
+        rows.map(|row| frames::frame(id, HAS_KEYS, &row, 1))
+    });
     let left = Cell::new(&[2, 1][..]);
     let right = Cell::new(&[2, 1][..]);
     let now = Cell::new(0u32);
@@ -173,21 +205,32 @@ fn scenario(dense: bool, playback: bool, tick_on_data: bool, mode: Arrival) {
         }
         panic!();
     };
-    setup(&KEYS);
-    setup(b"keymap.onlyCustom 1\n");
+    if let Some(keys) = bindings {
+        keys.configure(&mut setup);
+    } else {
+        setup(&KEYS);
+        setup(b"keymap.onlyCustom 1\n");
+    }
     if playback {
         setup(&TAPS);
         setup(b"macros.trigger 0\n");
     }
+    let mut observed = bindings.map(|keys| keys.observe(&traffic, tick_on_data != late));
     let mut turn = 0;
     let mut request = |input: &'static [u8], expected: usize| {
         traffic.input.set(input);
         traffic.output_len.set(0);
         traffic.replies.set(0);
         begin();
-        for _ in 0..128 {
+        for _ in 0..160 {
             let data = turn % 2 == 1;
-            let mask = if dense { 1 + (turn / 4) % 2 } else { 0 };
+            let mask = if bindings.is_some() {
+                bindings::matrix(turn / 2)
+            } else if dense {
+                1 + (turn / 4) % 2
+            } else {
+                0
+            };
             for (frame, options) in [(&left, &matrices[0]), (&right, &matrices[1])] {
                 frame.set(if data { &options[mask][..34] } else { &[2, 1] });
             }
@@ -195,6 +238,9 @@ fn scenario(dense: bool, playback: bool, tick_on_data: bool, mode: Arrival) {
             arrival.set(Some(data == tick_on_data));
             poll();
             assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
+            if let Some(check) = &mut observed {
+                check(turn);
+            }
             turn += 1;
             if traffic.replies.get() != before {
                 packet();
@@ -213,6 +259,21 @@ fn scenario(dense: bool, playback: bool, tick_on_data: bool, mode: Arrival) {
     static SUPER: [u8; 14 + 774 * 6] = line(b"superkeys.map", b" 65534");
     request(&COLOURS, 5);
     request(b"colormap.map\n", 1780 * 3 + 5);
+    if bindings.is_some() {
+        static MACROS: [u8; 11 + 2048 * 4] = line(b"macros.map", b" 255");
+        request(&MACROS, 5);
+        request(b"macros.map\n", 2048 * 4 + 5);
+        let mut check = observed.unwrap();
+        for _ in 0..4 {
+            poll();
+            check(turn);
+        }
+        assert_eq!(now.get(), 215);
+        assert_eq!(traffic.reports.get(), 4 + 15 * 4);
+        assert_eq!(traffic.tap_edges.get(), 30);
+        assert!(!traffic.keys_down.get());
+        return;
+    }
     request(&SUPER, 5);
     request(b"superkeys.map\n", 774 * 6 + 5);
     for _ in 0..4 {

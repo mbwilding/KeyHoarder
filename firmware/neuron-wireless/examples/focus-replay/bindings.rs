@@ -1,0 +1,66 @@
+use super::{Traffic, line};
+
+#[derive(Clone, Copy)]
+pub(super) struct Bindings {
+    pub superkey: bool,
+    pub combo: bool,
+}
+
+pub(super) fn matrix(step: usize) -> usize {
+    if step >= 210 {
+        return 0;
+    }
+    match step % 14 {
+        0..=3 | 11 => 1,
+        4..=10 => 2,
+        _ => 0,
+    }
+}
+
+impl Bindings {
+    pub(super) fn configure(self, setup: &mut impl FnMut(&'static [u8])) {
+        const PLAIN: &[u8] = b"keymap.custom 100";
+        const SUPER: &[u8] = b"keymap.custom 53980";
+        static KEYS: [u8; PLAIN.len() + 799 * 4 + 1] = line(PLAIN, b" 102");
+        static ROLES: [u8; SUPER.len() + 799 * 4 + 1] = line(SUPER, b" 102");
+        const CHORDS: &[u8] =
+            b"combos.map 2 1 15 255 255 255 255 0 1 101 1 15 2 255 255 255 0 1 103";
+        static COMBOS: [u8; CHORDS.len() + 270 * 2 + 1] = line(CHORDS, b" 0");
+        setup(if self.superkey { &ROLES } else { &KEYS });
+        setup(b"keymap.onlyCustom 1\n");
+        if self.superkey {
+            setup(b"superkeys.map 104 100 1 1 1 0\n");
+            setup(b"superkeys.holdstart 2\n");
+        }
+        if self.combo {
+            setup(b"combos.idleTime 0\n");
+            setup(b"combos.window 5\n");
+            setup(&COMBOS);
+        }
+    }
+
+    pub(super) fn observe(self, traffic: &Traffic, odd_report: bool) -> impl FnMut(usize) {
+        let mut count = traffic.reports.get();
+        assert_eq!(count, 4);
+        let phase = usize::from(odd_report);
+        let turns = [
+            if self.superkey { 6 + phase } else { 2 },
+            if self.combo { 18 + phase } else { 10 },
+            24,
+            26,
+        ];
+        move |turn| {
+            if traffic.reports.get() == count {
+                return;
+            }
+            assert_eq!(turn, (count - 4) / 4 * 28 + turns[count % 4]);
+            let mut expected = [0; 30];
+            expected[0] = 1;
+            let chord = if self.combo { 0x30 } else { 0x50 };
+            expected[2 + 100 / 8] = [0x10, chord, 0x10, 0][count % 4];
+            count += 1;
+            assert_eq!(traffic.reports.get(), count);
+            assert_eq!(traffic.keyboard.get(), expected);
+        }
+    }
+}

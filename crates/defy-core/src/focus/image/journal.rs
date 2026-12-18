@@ -2,6 +2,8 @@
 use super::{Error, SIZE, restore};
 
 mod cooperative;
+mod pending;
+pub use pending::{Operation, Pending};
 mod validation;
 pub use cooperative::{Controller, Progress, Runtime, Session};
 

@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Staged RAM operations](docs/focus-storage.md#staged-ram-operations) passed 8,336 restart checks, 652 standard and 374 tracking tests, private checks, Clippy, both builds and the 412 turn trace. Next split ARM erase and program batches and test partial writes under USB pressure. Stay offline.
+
 [Interrupted minimum hold changes](docs/focus-storage.md#interrupted-minimum-hold-changes) passed 272 cuts and both acknowledgement order checks. USB Clippy passed. Next separate simulated journal submission from partial operation effects and callback delivery. Stay offline.
 
 [Byte setters](docs/focus-storage.md#byte-setters-and-coupled-overlap) passed 327,680 LED writes and 458,752 mouse and Qukey writes in QEMU, 647 standard and 372 tracking tests, 13 legacy tests, private checks, Clippy and both builds. Next exercise journal interruptions between the coupled writes. Stay offline.

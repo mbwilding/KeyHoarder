@@ -372,6 +372,21 @@ impl Transfer {
         true
     }
 
+    pub(super) fn pending(&self, ticket: u64) -> Option<Step<'_>> {
+        if self.started.is_none() || ticket != self.ticket {
+            return None;
+        }
+        match self.phase {
+            Phase::Erase => Some(Step::Erase { ticket }),
+            Phase::Program(offset) => Some(Step::Program {
+                ticket,
+                offset,
+                bytes: &self.snapshot[offset..Self::end(offset)],
+            }),
+            _ => None,
+        }
+    }
+
     fn end(offset: usize) -> usize {
         if offset == 0 {
             HEADER
@@ -435,17 +450,10 @@ impl Transfer {
             Phase::Erase | Phase::Program(_) => {
                 self.started = Some(now);
                 self.ticket += 1;
-                let ticket = self.ticket;
-                if let Phase::Program(offset) = self.phase {
-                    Step::Program {
-                        ticket,
-                        offset,
-                        bytes: &self.snapshot[offset..Self::end(offset)],
-                    }
-                } else {
+                if matches!(self.phase, Phase::Erase) {
                     self.attempts += 1;
-                    Step::Erase { ticket }
                 }
+                self.pending(self.ticket).unwrap()
             }
         }
     }

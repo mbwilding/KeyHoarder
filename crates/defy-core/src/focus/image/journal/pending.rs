@@ -1,0 +1,233 @@
+use super::{SIZE, WORD};
+use crate::focus::image::writer::Step;
+use core::ops::Range;
+
+const PAGE: usize = 4096;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    Erase,
+    Program { offset: usize },
+}
+
+/// A simulated request borrowed from the writer until completion or timeout.
+pub struct Pending<'a> {
+    operation: Operation,
+    destination: &'a mut [u8],
+    source: &'a [u8],
+}
+
+impl<'a> Pending<'a> {
+    pub(super) fn new(destination: &'a mut [u8; SIZE], step: Step<'a>) -> Self {
+        match step {
+            Step::Erase { .. } => Self {
+                operation: Operation::Erase,
+                destination,
+                source: &[],
+            },
+            Step::Program { offset, bytes, .. } => Self {
+                operation: Operation::Program { offset },
+                destination: &mut destination[offset..offset + bytes.len()],
+                source: bytes,
+            },
+            _ => unreachable!(),
+        }
+    }
+
+    pub fn operation(&self) -> Operation {
+        self.operation
+    }
+
+    fn stride(&self) -> usize {
+        match self.operation {
+            Operation::Erase => PAGE,
+            Operation::Program { .. } => WORD,
+        }
+    }
+
+    pub fn units(&self) -> usize {
+        self.destination.len() / self.stride()
+    }
+
+    /// Apply whole pages for erase or whole words for program, relative to this request.
+    pub fn apply(&mut self, units: Range<usize>) -> bool {
+        if units.start > units.end || units.end > self.units() {
+            return false;
+        }
+        let bytes = units.start * self.stride()..units.end * self.stride();
+        match self.operation {
+            Operation::Erase => self.destination[bytes].fill(0xff),
+            Operation::Program { .. } => {
+                for (to, &from) in self.destination[bytes.clone()]
+                    .iter_mut()
+                    .zip(&self.source[bytes])
+                {
+                    *to &= from;
+                }
+            }
+        }
+        true
+    }
+
+    pub(super) fn finish(self) {
+        match self.operation {
+            Operation::Erase => self.destination.fill(0xff),
+            Operation::Program { .. } => self.destination.copy_from_slice(self.source),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::focus::image::{
+        journal::{Journal, Progress, Session, tests::fixture},
+        tests::send,
+        writer::{Completion, Failure, Input},
+    };
+
+    fn start(journal: &mut Journal) -> Session<'_> {
+        journal.staged.fill(0x5a);
+        let mut session = Session::open(journal).unwrap();
+        for line in [
+            "settings.defaultLayer 3",
+            "led.brightness 17",
+            "macros.map 3 4 0",
+        ] {
+            send(session.focus(), line);
+        }
+        session.request_reset();
+        session
+    }
+
+    fn restart(journal: &Journal, expected: &[u8; SIZE]) {
+        assert!(journal.selected() == expected);
+        let mut copy = journal.clone();
+        let mut session = Session::open(&mut copy).unwrap();
+        assert!((0..256).any(|_| session.poll(0) == Progress::Idle));
+        assert!(!copy.recovering());
+        assert!(copy.selected() == expected);
+    }
+
+    #[test]
+    fn every_page_and_word_boundary_restarts_from_the_selected_copy() {
+        let (old, new) = fixture();
+        for reversed in [false, true] {
+            let mut journal = Journal::new(old).unwrap();
+            let mut session = start(&mut journal);
+            let (focus, mut controller) = session.split();
+            let mut cuts = 0;
+            let mut requests = 0;
+            for _ in 0..512 {
+                match controller.poll_request(&mut Input::Live(focus), 0) {
+                    Progress::More => continue,
+                    Progress::Submitted(ticket) => {
+                        requests += 1;
+                        let expected = if ticket <= 34 { &old } else { &new };
+                        assert!(controller.pending(ticket + 1).is_none());
+                        let count = controller.pending(ticket).unwrap().units();
+                        assert!(!controller.pending(ticket).unwrap().apply(0..count + 1));
+                        restart(controller.journal(), expected);
+                        cuts += 1;
+                        for i in 0..count {
+                            let unit = if reversed { count - i - 1 } else { i };
+                            assert!(controller.pending(ticket).unwrap().apply(unit..unit + 1));
+                            restart(controller.journal(), expected);
+                            cuts += 1;
+                        }
+                        assert!(controller.complete(0, ticket, Completion::Success));
+                        assert!(controller.pending(ticket).is_none());
+                    }
+                    Progress::ResetReady => break,
+                    other => panic!("{other:?}"),
+                }
+            }
+            assert_eq!(requests, 68);
+            assert_eq!(cuts, 2 * (SIZE / PAGE + SIZE / WORD) + requests);
+            assert!(!controller.journal().recovering());
+            assert!(controller.journal().primary == new);
+        }
+    }
+
+    #[test]
+    fn missing_page_body_or_header_never_completes_reset_on_false_success() {
+        for recovery in [false, true] {
+            for fail_at in [
+                Operation::Erase,
+                Operation::Program { offset: SIZE - 256 },
+                Operation::Program { offset: 0 },
+            ] {
+                let (old, new) = fixture();
+                let mut journal = Journal::new(old).unwrap();
+                let mut session = start(&mut journal);
+                let (focus, mut controller) = session.split();
+                let mut now = 0;
+                let mut failures = 0;
+                let mut fault = None;
+                for _ in 0..1600 {
+                    match controller.poll_request(&mut Input::Live(focus), now) {
+                        Progress::More => (),
+                        Progress::Wait(delay) => now += delay,
+                        Progress::Submitted(ticket) => {
+                            let target = controller.journal().recovering() == recovery;
+                            let mut pending = controller.pending(ticket).unwrap();
+                            let skip = target && pending.operation() == fail_at;
+                            failures += usize::from(skip);
+                            assert!(pending.apply(0..pending.units() - usize::from(skip)));
+                            assert!(controller.complete(now, ticket, Completion::Success));
+                        }
+                        Progress::Fault(reason) => {
+                            fault = Some(reason);
+                            break;
+                        }
+                        other => panic!("{other:?}"),
+                    }
+                }
+                assert_eq!(failures, 3);
+                assert_eq!(
+                    fault,
+                    Some(if fail_at == Operation::Erase {
+                        Failure::EraseMismatch
+                    } else {
+                        Failure::WriteMismatch
+                    })
+                );
+                restart(controller.journal(), if recovery { &new } else { &old });
+            }
+        }
+    }
+
+    #[test]
+    fn rejected_and_expired_requests_cannot_mutate_the_simulated_pages() {
+        let (old, _) = fixture();
+        let mut journal = Journal::new(old).unwrap();
+        let mut session = start(&mut journal);
+        let (focus, mut controller) = session.split();
+        let mut input = Input::Live(focus);
+        let now = u32::MAX - 100;
+        assert!(
+            (0..256).any(|_| controller.poll_request(&mut input, now) == Progress::Submitted(1))
+        );
+        assert!(controller.complete(now, 1, Completion::Rejected));
+        assert!(controller.pending(1).is_none());
+        assert_eq!(controller.poll_request(&mut input, now), Progress::Wait(50));
+        assert_eq!(
+            controller.poll_request(&mut input, now + 50),
+            Progress::More
+        );
+        assert_eq!(
+            controller.poll_request(&mut input, now + 50),
+            Progress::Submitted(2)
+        );
+        assert!(controller.pending(2).is_some());
+        assert!(!controller.complete(now + 50, 1, Completion::Success));
+        assert_eq!(
+            controller.poll_request(&mut input, 449),
+            Progress::Fault(Failure::Timeout)
+        );
+        assert!(controller.pending(2).is_none());
+        assert!(!controller.complete(450, 2, Completion::Success));
+        assert!(controller.journal().staged.iter().all(|&b| b == 0x5a));
+        restart(controller.journal(), &old);
+    }
+}

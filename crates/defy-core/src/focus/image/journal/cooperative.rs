@@ -160,6 +160,15 @@ impl Controller<'_> {
 
     /// The RAM operation takes effect before its simulated callback.
     pub fn poll_deferred(&mut self, input: &mut Input<'_>, now: u32) -> Progress {
+        let progress = self.poll_request(input, now);
+        if let Progress::Submitted(ticket) = progress {
+            self.pending(ticket).unwrap().finish();
+        }
+        progress
+    }
+
+    /// Queue a simulated erase or program without changing either image.
+    pub fn poll_request(&mut self, input: &mut Input<'_>, now: u32) -> Progress {
         let journal = &mut self.journal;
         let save = &mut self.save;
         let step = match *self.phase {
@@ -214,19 +223,16 @@ impl Controller<'_> {
                 if *self.phase == Phase::Prepare {
                     *self.phase = Phase::Stage;
                 }
-                journal.inactive().fill(0xff);
                 ticket
             }
-            Step::Program {
-                ticket,
-                offset,
-                bytes,
-            } => {
-                journal.inactive()[offset..offset + bytes.len()].copy_from_slice(bytes);
-                ticket
-            }
+            Step::Program { ticket, .. } => ticket,
         };
         Progress::Submitted(ticket)
+    }
+
+    pub fn pending(&mut self, ticket: u64) -> Option<super::Pending<'_>> {
+        let step = self.save.active()?.pending(ticket)?;
+        Some(super::Pending::new(self.journal.inactive(), step))
     }
 }
 

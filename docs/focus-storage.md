@@ -476,3 +476,11 @@ The [CDC tests](../firmware/neuron-wireless/tests/usb/persistence.rs) check both
 The [dual socket test](../firmware/neuron-wireless/tests/usb/sockets/journal/overlap.rs) spaces minimum hold and Superkey overlap beyond the save delay. It withholds each of 136 callbacks in both command orders. The second acknowledgement stays blocked with a trailing command unread. After every restart both sockets service status polls on each USB turn.
 
 All 272 interrupted sessions selected the expected complete image before and after repair. Cuts 1 through 34 kept the original pair. Cuts 35 through 102 kept the first command, including its side effect when applicable. Cuts 103 through 136 kept both commands in their original order. Two further resets between acknowledgements confirmed that a correction waiting behind a blocked acknowledgement only takes effect once parsed.
+
+## Staged RAM operations
+
+[Controller::poll_request](../crates/defy-core/src/focus/image/journal/cooperative.rs) leaves a simulated erase or program pending with a ticket. Use [pending](../crates/defy-core/src/focus/image/journal/pending.rs) to apply a range of pages or words, then submit the completion separately. A program only clears bits. The previous poll_deferred shortcut applies the whole operation immediately and still waits for a callback. These APIs affect only the inactive RAM copy. Publication and retirement still use atomic simulated marker changes.
+
+The tests restarted from both copies before each request and after each unit, in ascending and descending order within each request. All 8,336 checks recovered the expected full image. Rejection left the target untouched. Timeout across clock wrap invalidated a pending ticket. False success with a missing erase page, last body word or header word failed readback and prevented reset after three attempts on either copy. This does not simulate electrical behaviour within a single word or page.
+
+The earlier 412 turn wired QEMU trace now reaches 4,164 guest instructions on socket two for a simulated erase and 1,716 elsewhere. The previous compact trace reached 4,079 and 1,709. Sampled stack stayed at 45,856 bytes with 24,744 spare. Both device hashes remain unchanged.

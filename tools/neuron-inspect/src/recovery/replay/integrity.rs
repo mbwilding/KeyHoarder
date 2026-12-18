@@ -103,8 +103,7 @@ fn independent_records_survive_publication_repair_and_reuse() {
     }
 }
 
-#[test]
-fn detects_payload_flips_partial_records_and_swapped_references() {
+fn profiles() -> (Journal, Journal) {
     let start = Journal::factory();
     let updated = restart(
         &start,
@@ -112,6 +111,12 @@ fn detects_payload_flips_partial_records_and_swapped_references() {
         Replay::Remaining,
     )
     .unwrap();
+    (start, updated)
+}
+
+#[test]
+fn detects_payload_flips_partial_records_and_swapped_references() {
+    let (start, updated) = profiles();
     let records = Records {
         primary: record(start.selected()),
         staged: record(updated.selected()),
@@ -181,13 +186,7 @@ fn retain_words(reference: &mut Record, mask: u16) {
 
 #[test]
 fn interrupted_retirement_requires_identical_verified_bytes_for_a_missing_reference() {
-    let start = Journal::factory();
-    let updated = restart(
-        &start,
-        &[Entry::new("led.brightness", "17").unwrap()],
-        Replay::Remaining,
-    )
-    .unwrap();
+    let (start, updated) = profiles();
     let old = start.selected();
     let new = updated.selected();
     assert!(old != new);
@@ -216,5 +215,106 @@ fn interrupted_retirement_requires_identical_verified_bytes_for_a_missing_refere
         );
         records.primary = ERASED;
         assert!(records.verified(new, new, staged).is_none());
+    }
+}
+
+#[test]
+fn losing_the_marker_can_reproduce_the_exact_prepublication_state() {
+    let (start, updated) = profiles();
+    let old = start.selected();
+    let new = updated.selected();
+    let records = Records {
+        primary: record(old),
+        staged: record(new),
+    };
+    let erased = [0xff; 4];
+    let published = [0xa5; 4];
+    let before = records.verified(old, new, erased).unwrap();
+    let after = records.verified(old, new, published).unwrap();
+    assert!(before.selected() == old);
+    assert!(after.selected() == new);
+    let mut marker = u32::from_le_bytes(published);
+    let mutable = !marker;
+    let mut subset = mutable;
+    let mut rejected = 0;
+    loop {
+        subset = (subset - 1) & mutable;
+        if subset == 0 {
+            break;
+        }
+        let partial = (marker | subset).to_le_bytes();
+        assert!(records.verified(old, new, partial).is_none());
+        rejected += 1;
+    }
+    assert_eq!(rejected, 65534);
+    marker |= mutable;
+    let lost = records.verified(old, new, marker.to_le_bytes()).unwrap();
+    assert!(lost.selected() == before.selected());
+    assert!(lost.selected() != after.selected());
+    let reset = Records {
+        primary: records.primary,
+        staged: ERASED,
+    };
+    let lost_both = reset.verified(old, &[0xff; image::SIZE], erased).unwrap();
+    assert!(lost_both.selected() == old);
+}
+
+fn witnessed(
+    records: Records,
+    primary: &Image,
+    staged: &Image,
+    marker: [u8; 4],
+    witness: [u8; 4],
+) -> Option<Journal> {
+    let selected = records.verified(primary, staged, marker)?;
+    if marker != witness {
+        let other = records.verified(primary, staged, witness)?;
+        if selected.selected() != other.selected() {
+            return None;
+        }
+    }
+    Some(selected)
+}
+
+#[test]
+fn separate_publication_words_detect_single_loss_but_can_block_startup() {
+    let (start, updated) = profiles();
+    let old = start.selected();
+    let new = updated.selected();
+    let records = Records {
+        primary: record(old),
+        staged: record(new),
+    };
+    let retired = Records {
+        primary: records.staged,
+        staged: records.staged,
+    };
+    let erased = [0xff; 4];
+    let published = [0xa5; 4];
+    for marker in [erased, published] {
+        for witness in [erased, published] {
+            let pending = witnessed(records, old, new, marker, witness);
+            if marker == witness {
+                assert!(pending.unwrap().selected() == if marker == published { new } else { old });
+            } else {
+                assert!(pending.is_none());
+            }
+            assert!(
+                witnessed(retired, new, new, marker, witness)
+                    .unwrap()
+                    .selected()
+                    == new
+            );
+            assert!(witnessed(retired, old, old, marker, witness).is_none());
+        }
+    }
+    for bit in 0..32 {
+        for word in [erased, published] {
+            let partial = (u32::from_le_bytes(word) ^ (1 << bit)).to_le_bytes();
+            for (marker, witness) in [(partial, word), (word, partial)] {
+                assert!(witnessed(records, old, new, marker, witness).is_none());
+                assert!(witnessed(retired, new, new, marker, witness).is_none());
+            }
+        }
     }
 }

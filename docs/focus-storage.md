@@ -1070,3 +1070,11 @@ For the two test images every single bit change altered the digest across 131,07
 The host experiment can still verify a selected staged image during marker retirement when the two complete images are identical and the primary reference independently matches their digest. It leaves marker selection unchanged. The test retires the marker through the normal RAM session and checks the resulting primary bytes.
 
 All 255 incomplete staged word patterns recovered under those conditions. For each pattern the test refused either direction of mismatched copies, identical stale copies, a partial marker and a missing primary reference. A damaged marker remains an error even if the images match. The stock firmware has no such records. This experiment does not establish physical erase order, freshness or a deployable layout.
+
+### Losing the publication marker
+
+With the old primary and a verified new staging image, losing the entire marker immediately after publication recreates the exact bytes present just before publication. Either digest still matches its own copy. Every one of the 65,534 intermediate marker patterns stops selection. Complete erasure selects the old profile, including when the staged image and its reference are also lost.
+
+An experimental second independent word prevents silent selection after losing one of the two published words. The check requires both words to select the same verified content. Disagreement blocks startup with different copies, including a normal interruption between the two publication writes. Once both copies contain the verified replacement, either retirement order preserves the same content. A single bit changed in either word blocks both cases. Losing both words still permits rollback.
+
+This is a comparison in disposable host memory. No second word was added to the journal. A second decision word alone trades rollback risk for an extra interruption that can prevent startup. Keep that tradeoff separate from verifying accidental payload damage and from determining what storage survives an actual update.

@@ -1,4 +1,4 @@
-//! Explicit host comparison of stock plugin startup on a sealed image.
+//! Explicit comparison of stock plugin startup on a sealed image.
 use super::*;
 
 pub struct Boot {

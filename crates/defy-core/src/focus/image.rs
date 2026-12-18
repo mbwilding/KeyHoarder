@@ -3,7 +3,6 @@ use super::{Focus, LayerEdit, LightingEdits, SUPER, conversion, storage};
 
 #[cfg(not(target_os = "none"))]
 pub mod ble;
-#[cfg(not(target_os = "none"))]
 pub mod boot;
 pub mod eeprom;
 pub mod journal;

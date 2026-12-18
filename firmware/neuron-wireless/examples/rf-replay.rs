@@ -32,6 +32,61 @@ use defy_core::focus::{
     },
 };
 
+#[cfg(feature = "settings-replay")]
+#[path = "rf-replay/startup.rs"]
+mod startup;
+
+#[cfg(feature = "settings-replay")]
+struct Storage<'a> {
+    controller: RefCell<Controller<'a>>,
+    clock: Cell<u32>,
+    polled: Cell<bool>,
+    idle: Cell<bool>,
+    tickets: Cell<u64>,
+    cut: u64,
+}
+
+#[cfg(feature = "settings-replay")]
+impl<'a> Storage<'a> {
+    fn new(controller: Controller<'a>, cut: u64) -> Self {
+        Self {
+            controller: RefCell::new(controller),
+            clock: Cell::new(0),
+            polled: Cell::new(false),
+            idle: Cell::new(false),
+            tickets: Cell::new(0),
+            cut,
+        }
+    }
+    fn service(&self, input: &mut Input<'_>, cx: &mut Context<'_>) {
+        let mut save = self.controller.borrow_mut();
+        let now = self.clock.get();
+        if self.polled.replace(true) {
+            save.observe(input, now);
+            return;
+        }
+        self.idle.set(false);
+        match save.poll_deferred(input, now) {
+            Progress::Idle => {
+                self.idle.set(true);
+                return;
+            }
+            Progress::Wait(_) => return,
+            Progress::More => (),
+            Progress::Submitted(ticket) => {
+                assert_eq!(ticket, self.tickets.get() + 1);
+                self.tickets.set(ticket);
+                if self.cut == ticket {
+                    return;
+                }
+                assert!(save.complete(now, ticket, Completion::Success));
+            }
+            p => panic!("journal {p:?}"),
+        }
+        cx.waker().wake_by_ref();
+    }
+}
+
 const SIDES: [Side; 2] = [Side::Left, Side::Right];
 static INPUT: [u8; 10 + 4 * 2048 + 1] = line(b"macros.map", b" 255");
 
@@ -78,10 +133,17 @@ fn connect(pair: &mut Pair, events: &Events) {
         assert_eq!(pair.poll_usb(events, now), [Ok((now == 5).then_some(2)); 2]);
     }
     for side in SIDES {
+        let mut modes = 0;
         for _ in 0..10 {
             if pair
                 .pipe(side)
-                .gateway([&[], &[]], 127, MAX_RF_SIZE, |_| ())
+                .gateway([&[], &[]], 127, MAX_RF_SIZE, |bytes| {
+                    let packet = Packet::from_rf(bytes).unwrap().0;
+                    if packet.command == 42 {
+                        assert_eq!(packet.payload, &[0]);
+                        modes += 1;
+                    }
+                })
                 .unwrap()
                 .1
                 == Transmit::Idle
@@ -89,6 +151,7 @@ fn connect(pair: &mut Pair, events: &Events) {
                 break;
             }
         }
+        assert_eq!(modes, 1);
     }
 }
 
@@ -120,35 +183,10 @@ fn replay(
         next_in: 0,
     };
     #[cfg(feature = "settings-replay")]
-    let clock = Cell::new(0u32);
-    #[cfg(feature = "settings-replay")]
-    let polled = Cell::new(false);
-    #[cfg(feature = "settings-replay")]
-    let tickets = Cell::new(0);
-    #[cfg(feature = "settings-replay")]
-    let controller = RefCell::new(controller);
+    let storage = Storage::new(controller, cut);
     #[cfg(feature = "settings-replay")]
     let mut session = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
-        let mut save = controller.borrow_mut();
-        let now = clock.get();
-        if polled.replace(true) {
-            save.observe(input, now);
-            return;
-        }
-        match save.poll_deferred(input, now) {
-            Progress::Idle | Progress::Wait(_) => return,
-            Progress::More => (),
-            Progress::Submitted(ticket) => {
-                assert_eq!(ticket, tickets.get() + 1);
-                tickets.set(ticket);
-                if cut == ticket {
-                    return;
-                }
-                assert!(save.complete(now, ticket, Completion::Success));
-            }
-            p => panic!("journal {p:?}"),
-        }
-        cx.waker().wake_by_ref();
+        storage.service(input, cx)
     });
     #[cfg(feature = "settings-replay")]
     usb.set_replay_focus(&mut session);
@@ -160,8 +198,8 @@ fn replay(
     let mut poll = || {
         #[cfg(feature = "settings-replay")]
         {
-            clock.set(clock.get() + 1);
-            polled.set(false);
+            storage.clock.set(storage.clock.get() + 1);
+            storage.polled.set(false);
         }
         assert!(transport.as_mut().poll(&mut cx).is_pending());
     };
@@ -232,7 +270,7 @@ fn replay(
     }
     assert_eq!(traffic.output_len.get(), 5);
     #[cfg(feature = "settings-replay")]
-    clock.set(clock.get() + 5000);
+    storage.clock.set(storage.clock.get() + 5000);
     #[cfg(feature = "settings-replay")]
     let mut now = 6_000_000;
     #[cfg(feature = "settings-replay")]
@@ -251,7 +289,7 @@ fn replay(
         service();
         poll();
         #[cfg(feature = "settings-replay")]
-        if cut > 0 && tickets.get() == cut {
+        if cut > 0 && storage.tickets.get() == cut {
             return;
         }
         if traffic.output_len.get() >= 8202 {
@@ -270,16 +308,16 @@ fn replay(
         for _ in 0..512 {
             service();
             poll();
-            if cut > 0 && tickets.get() == cut {
+            if cut > 0 && storage.tickets.get() == cut {
                 return;
             }
-            if tickets.get() == 68 && !controller.borrow().journal().recovering() {
+            if storage.tickets.get() == 68 && !storage.controller.borrow().journal().recovering() {
                 break;
             }
         }
         assert_eq!(cut, 0);
-        assert_eq!(tickets.get(), 68);
-        assert!(!controller.borrow().journal().recovering());
+        assert_eq!(storage.tickets.get(), 68);
+        assert!(!storage.controller.borrow().journal().recovering());
     }
     assert!(traffic.input.get().is_empty());
 
@@ -395,6 +433,14 @@ fn main() -> ! {
     ));
     #[cfg(feature = "settings-replay")]
     let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
+    #[cfg(feature = "settings-replay")]
+    let mode = unsafe { core::ptr::read_volatile(0x20001000 as *const u32) };
+    #[cfg(feature = "settings-replay")]
+    if mode >= 2 {
+        startup::run(runtime, mode == 2);
+        success();
+        cortex_m::peripheral::SCB::sys_reset()
+    }
     for side in SIDES {
         for extra in [0, 3, 7, 15] {
             #[cfg(not(feature = "settings-replay"))]
@@ -405,7 +451,7 @@ fn main() -> ! {
     }
     #[cfg(feature = "settings-replay")]
     {
-        let exhaustive = unsafe { core::ptr::read_volatile(0x20001000 as *const u32) } == 1;
+        let exhaustive = mode == 1;
         let mut checked = 0;
         for cut in 1..=68 {
             if !exhaustive && !matches!(cut, 34 | 35) {

@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[ARM startup repairs](docs/focus-storage.md#arm-startup-repairs) passed 204 interruptions with both RF halves and paused CDC. Both guest builds passed Clippy. Next verify stack margins and the startup timing fields that stock updates one byte at a time. Stay offline.
+
 [Compact Focus replies](docs/connection.md#compact-focus-replay) save 6,544 static bytes in both device builds. All 68 cuts passed with 12,120 bytes spare in the ARM guest. The wired journal replay matched all 412 turns. Next exercise side defaults during interrupted ARM recovery. Stay offline.
 
 [Interrupted ARM RF saves](docs/connection.md#interrupted-arm-rf-saves) recovered all 68 cuts with 3,032 bytes spare after fixing a guest stack overlap. Next compare a smaller streaming Focus reply window. Stay offline.

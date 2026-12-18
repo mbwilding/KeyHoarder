@@ -520,3 +520,16 @@ done
 [ARM settings replay](focus-storage.md#arm-settings-replay) identified a large final remap step. An initial eight row schedule added nine polls even for inactive rows and broke the matched playback trace. At `98f9285` the [alias scan](../crates/defy-core/src/roles/aliases.rs) skips rows without a candidate third slot, preserves the erased row terminator and processes up to eight candidates per step. A fully populated table takes eight additional yields. The old keyboard map remains active until publication.
 
 The [phase comparison](#reproduce-the-phase-comparison) between `67dc9ab` and `98f9285` matched all 1,184 Superkey upload turns for cases 69 and 73. Both socket maxima fell from 10,689 / 11,364 to 6,793 / 7,468 guest instructions. Poll 147 cost 18 more instructions on socket two for each of the eight cases. Poll 148 saved 3,896 each. The other 1,168 socket two waits matched. All SPI phases, macro edges and HID delivery turns matched. All 178 normal cases also passed a separate block trace for event ordering only.
+
+## Compact Focus window
+
+The [instruction replay](#reproduce-offline) compared `caefa51` and `83d3b3c` with one instruction per translated block. All 178 cases matched on polls, first IN turn and packet count. The maximum waits remained 6,681 and 7,360 instructions for sockets one and two. Socket two improved in 61 cases, matched in 105 and regressed in 12. The largest increase was 51 instructions in case 24. Three late Layer Lens uploads improved by 141 each.
+
+| Case | Transfer | Full socket two | Compact socket two |
+| ---: | --- | ---: | ---: |
+| 3 | Macro read | 3,340 | 3,352 |
+| 24 | Superkey read | 3,070 | 3,121 |
+| 79 | Deferred colour upload | 7,360 | 7,360 |
+| 169 | Late Layer Lens macro upload | 5,243 | 5,102 |
+
+Keep the [smaller window](memory.md#compact-focus-replies) for its static RAM saving. A quick replay with the default TCG block size can confirm packet order but cannot measure instruction counts. These traces exclude physical interrupt and DMA latency.

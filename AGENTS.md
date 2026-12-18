@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+The [compact instruction comparison](docs/focus-timing.md#compact-focus-window) matched both worst waits and all 178 packet schedules. Always use one-insn-per-tb=on for guest instruction counts. All 204 startup repairs left at least 13,008 sampled bytes spare.
+
 [ARM startup repairs](docs/focus-storage.md#arm-startup-repairs) passed 204 interruptions with both RF halves and paused CDC. Both guest builds passed Clippy. Next verify stack margins and the startup timing fields that stock updates one byte at a time. Stay offline.
 
 [Compact Focus replies](docs/connection.md#compact-focus-replay) save 6,544 static bytes in both device builds. All 68 cuts passed with 12,120 bytes spare in the ARM guest. The wired journal replay matched all 412 turns. Next exercise side defaults during interrupted ARM recovery. Stay offline.

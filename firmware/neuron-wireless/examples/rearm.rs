@@ -7,8 +7,16 @@ mod burst;
 mod frames;
 #[path = "rearm/handoff.rs"]
 mod handoff;
-#[path = "../src/spis.rs"]
-mod spis;
+mod spis {
+    include!("../src/spis.rs");
+
+    #[cfg(feature = "rearm-tracked")]
+    pub fn completion_pending() -> bool {
+        [&ONE, &TWO]
+            .iter()
+            .any(|bus| bus.done.iter().any(Signal::signaled))
+    }
+}
 #[path = "rearm/stock_hid.rs"]
 mod stock_hid;
 

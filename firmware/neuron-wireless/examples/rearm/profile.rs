@@ -10,6 +10,29 @@ mod policy;
 #[path = "stall.rs"]
 mod stall;
 
+#[cfg(feature = "rearm-tracked")]
+mod socket_wake {
+    use core::{
+        sync::atomic::{AtomicBool, Ordering},
+        task::{RawWaker, RawWakerVTable, Waker},
+    };
+
+    static WOKEN: AtomicBool = AtomicBool::new(false);
+    fn wake(_: *const ()) {
+        WOKEN.store(true, Ordering::Relaxed);
+    }
+    const RAW: RawWaker = RawWaker::new(
+        core::ptr::null(),
+        &RawWakerVTable::new(|_| RAW, wake, wake, |_| {}),
+    );
+    // All clones refer to the same static flag without dereferencing the pointer.
+    pub static WAKER: Waker = unsafe { Waker::from_raw(RAW) };
+
+    pub fn take() -> bool {
+        WOKEN.swap(false, Ordering::Relaxed)
+    }
+}
+
 const RTC: usize = 0x20004504;
 const STACK_WINDOW: usize = 128 * 1024;
 const PAINT: u32 = 0xa55ac33c;
@@ -144,11 +167,18 @@ async fn profile(case: u32) {
             bridge.tick_with_service(ms, [true; 2], service);
         }
     }));
+    let waker = Waker::noop();
+    #[cfg(feature = "rearm-tracked")]
+    let waker = if case >= 294 {
+        &socket_wake::WAKER
+    } else {
+        waker
+    };
     let mut service = || {
         assert!(
             sockets
                 .as_mut()
-                .poll(&mut Context::from_waker(Waker::noop()))
+                .poll(&mut Context::from_waker(waker))
                 .is_pending()
         )
     };

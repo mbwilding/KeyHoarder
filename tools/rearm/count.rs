@@ -130,7 +130,11 @@ fn expiry(case: usize) {
                     let end = finish.unwrap();
                     let first = (case - 274) % 2;
                     let late = 1 - first;
-                    let phase = (case - 274) / 4;
+                    let phase = match case {
+                        354..=357 => 2,
+                        358..=361 => 4,
+                        _ => (case - 274) / 4,
+                    };
                     assert_eq!(handlers, [first + 1, late + 1]);
                     assert_eq!(arrivals[first], 0);
                     assert!(arrivals[late] > start);
@@ -144,7 +148,7 @@ fn expiry(case: usize) {
                             0 | 1 => true,
                             2 | 3 => late == 1,
                             4 => false,
-                            5..=9 => true,
+                            5..=14 => true,
                             _ => unreachable!(),
                         };
                         assert_eq!(

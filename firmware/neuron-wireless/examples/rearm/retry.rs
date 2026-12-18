@@ -9,6 +9,8 @@ const STAGGER_CASES: usize = 274 - 154;
 const POLL_CASES: usize = 294 - 154;
 const POLL_RELOADS: [u32; 5] = [260, 345, 350, 358, 366];
 const REPOLL_CASES: usize = POLL_CASES + 4 * POLL_RELOADS.len();
+const CONDITIONAL_CASES: usize = REPOLL_CASES + 4 * POLL_RELOADS.len();
+const WAKE_CASES: usize = CONDITIONAL_CASES + 4 * POLL_RELOADS.len();
 const USB_RELOAD: u32 = 320;
 const REPORTS_PER_POLL: usize = 8;
 
@@ -83,7 +85,9 @@ pub(super) fn measure(
     use Arrival::*;
     use Scenario::*;
     let stagger = case.checked_sub(STAGGER_CASES).map(|v| {
-        let phase = if case >= POLL_CASES {
+        let phase = if case >= WAKE_CASES {
+            [AfterService, DuringUsbAfterService][(case - WAKE_CASES) / 4]
+        } else if case >= POLL_CASES {
             DuringService(POLL_RELOADS[(case - POLL_CASES) / 4 % POLL_RELOADS.len()])
         } else {
             [
@@ -99,7 +103,9 @@ pub(super) fn measure(
     let service_commit = stagger.map_or(case >= SERVICE_CASES, |(phase, _)| {
         !matches!(phase, BeforeUsb | DuringUsb)
     });
-    let repoll = case >= REPOLL_CASES;
+    let repoll = (REPOLL_CASES..CONDITIONAL_CASES).contains(&case);
+    let conditional = case >= CONDITIONAL_CASES;
+    let check_wake = case >= WAKE_CASES;
     let case = if stagger.is_some() {
         CANCEL_CASES + 6 + (case - STAGGER_CASES) / 2 % 2
     } else if service_commit {
@@ -168,6 +174,7 @@ pub(super) fn measure(
     let baseline = traffic.keyboard_reports.get();
     let mut turns = 0;
     let mut attempts = 0;
+    let mut repolled = false;
     let mut resume = None;
     let mut released = None;
     let release_index = if extended { 2 } else { 1 };
@@ -237,7 +244,8 @@ pub(super) fn measure(
             }
             if service_commit && result == Poll::Ready(true) {
                 service();
-                if repoll {
+                repolled = repoll || (conditional && spis::completion_pending());
+                if repolled {
                     service();
                 }
                 if let Some((_, first)) = split {
@@ -251,11 +259,15 @@ pub(super) fn measure(
             let mut serviced = false;
             if let Some((phase, first)) = split {
                 chord::commit_end();
+                if check_wake {
+                    assert!(!repolled);
+                    socket_wake::take();
+                }
                 match phase {
                     DuringService(_) => {
                         assert_eq!(get(BASE[1 - first] + END), 0);
                         serviced = get(BASE[1 - first] + RELEASE) == 1;
-                        if repoll {
+                        if repoll || conditional {
                             assert!(serviced);
                         }
                     }
@@ -268,6 +280,10 @@ pub(super) fn measure(
                 }
             }
             usb();
+            if check_wake && split.is_some() {
+                assert!(socket_wake::take());
+                assert!(spis::completion_pending());
+            }
             if let Some((phase, first)) = split {
                 assert_eq!(
                     get(BASE[1 - first] + RELEASE),
@@ -277,6 +293,9 @@ pub(super) fn measure(
             }
             service();
             expiry_end();
+            if conditional && split.is_some() {
+                assert!(!spis::completion_pending());
+            }
             for base in BASE {
                 assert_eq!(get(base + RELEASE), 1);
             }
@@ -447,7 +466,7 @@ pub(super) fn measure(
         assert_eq!(held, 1 + usize::from(pending));
     }
     print(format_args!(
-        "retry {scenario:?} budget={budget} preserve={preserve} writes={writes} policy={policy:?} consecutive={consecutive} mixed={mixed} held={held} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
+        "retry {scenario:?} budget={budget} preserve={preserve} writes={writes} policy={policy:?} consecutive={consecutive} mixed={mixed} held={held} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={} repolled={repolled}",
         first - resume,
         tables + 1
     ));

@@ -58,10 +58,10 @@ Each socket leads in turn. Sweep all five checks for one bit pressed or all nine
 
 | Leading socket | Matrix | Largest wait during scanning | HID only | CDC and HID | CDC with HID blocked | CDC and HID plus one read | CDC and HID plus eight reads |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | One bit | 2,835 | 1,624 | 1,822 | 1,803 | 2,281 | 5,494 |
-| 1 | Full half | 4,680 | 1,624 | 1,822 | 1,803 | 2,281 | 5,494 |
-| 2 | One bit | 3,798 | 1,623 | 1,821 | 1,802 | 2,280 | 5,493 |
-| 2 | Full half | 4,015 | 1,623 | 1,821 | 1,802 | 2,280 | 5,493 |
+| 1 | One bit | 2,835 | 1,656 | 1,854 | 1,835 | 2,315 | 5,542 |
+| 1 | Full half | 4,680 | 1,656 | 1,854 | 1,835 | 2,315 | 5,542 |
+| 2 | One bit | 3,798 | 1,655 | 1,853 | 1,834 | 2,314 | 5,541 |
+| 2 | Full half | 4,015 | 1,655 | 1,853 | 1,834 | 2,314 | 5,541 |
 
 At `faeeaef` the largest wait across the USB turn was 13,572 instructions. CDC could drain a complete command burst and HID could drain the pending queue before returning. [CDC](../firmware/neuron-wireless/src/cdc.rs) now yields after each reply and at packet boundaries. [HID](../firmware/neuron-wireless/src/lib.rs) yields after each write. This limits immediately ready work in the application. It does not bound control traffic or a synchronous DMA wait. In the locked [nRF USB driver](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/usb/mod.rs.html) lines 500 to 596, waiting for endpoint readiness is asynchronous. Once DMA starts, the driver spins on ENDEPOUT or ENDEPIN. USB priority 2 also precedes SPIS priority 6.
 
@@ -75,7 +75,7 @@ The [host tests](../firmware/neuron-wireless/tests/usb/sockets.rs) pause the 236
 
 In `embassy-nrf` 0.11.0, USB driver lines 644 to 713, EP0 IN calls `write_dma` before waiting asynchronously for DATADONE. EP0 OUT waits for DATADONE before `read_dma`. One successful descriptor read needs four IN transfers of 64, 64, 64 and 44 bytes. Each synchronous wait holds the executor until its DMA event, with no software timeout. Pending DATADONE allows socket polling, even though the IN path wakes itself. Keep the active control future intact. A yield between requests cannot shorten an individual spin.
 
-**Budget interpretation.** At a hypothetical two cycles per instruction, 5,494 instructions would cost 10,988 cycles, more than the conditional 8,358 cycle window. At one cycle per instruction the same case would leave 2,864 cycles for other costs. Neither assumption establishes actual latency. The maximum across these cases is not a worst case bound.
+**Budget interpretation.** At a hypothetical two cycles per instruction, 5,542 instructions would cost 11,084 cycles, more than the conditional 8,358 cycle window. At one cycle per instruction the same case would leave 2,816 cycles for other costs. Neither assumption establishes actual latency. The maximum across these cases is not a worst case bound.
 
 The emulator omits real SPI registers, IRQ delivery, the USB driver, RTC reads, DMA contention, flash stalls and peripheral acceptance time. A hardware result needs, per socket, the next falling CS timestamp minus the time the new buffers become available. Record minimum slack over both sockets with staggered and coincident traffic under USB load. Account for setup time and measurement uncertainty. Check external CS counts against successful transfers because an ignored CS can return DEF without an END notification. No such observations exist yet.
 
@@ -120,7 +120,7 @@ The [USB task](../firmware/neuron-wireless/src/lib.rs) takes the latch before po
 
 The [host replay](../firmware/neuron-wireless/tests/usb/sockets.rs) injects a low then high pulse and sets the same atomic flag. Both sockets rearm. Each of the six EP0 interruption points runs with a pending packet through reset and separately with repeated pulses followed by an immediate LED SETUP. No stale tap or Focus fragment survives. The unconfigured LED write is rejected. Further tests inject a pulse inside bus polling before blocked writes resume and before reset with immediate configuration. A second outage invalidates the fresh session. The missed outage test deliberately omits both detection paths.
 
-These tests assume a powered MCU and halves. They do not exercise the physical interrupt, regulator or wake latency. A removal after the final latch check may overlap a write. No in progress DMA or control transfer is cancelled. EP0 still needs packet completion, reset or SETUP. The QEMU table above was rerun with the latch clear. Each USB column increased by 17 guest instructions. The example omits IRQ execution.
+These tests assume a powered MCU and halves. They do not exercise the physical interrupt, regulator or wake latency. A removal after the final latch check may overlap a write. No in progress DMA or control transfer is cancelled. EP0 still needs packet completion, reset or SETUP. The original latch replay added 17 guest instructions to each USB column. The example omits IRQ execution.
 
 ### USB startup and regulator readiness
 
@@ -175,6 +175,24 @@ The [retry guard](../firmware/neuron-wireless/src/vbus.rs) now requires both pub
 | Stale regulator success with live VBUS and low OUTPUTRDY | One enable remained active for 32 input batches. Stable power completed it. Removal followed by reconnection required one new enable. |
 
 The ARM replay independently checks 64 absent power observations, cooperative retry wakes and 32 pending regulator polls without self waking. Publishing fresh power wakes the waiter. A concurrent removal latch rejects the stale success. Host polls and QEMU assertions do not establish interrupt latency, real SPI slack or progress if the required hardware events never arrive.
+
+### Delayed removal across bus reset and configuration
+
+At `c5084b8` the [host replay](../firmware/neuron-wireless/tests/usb/sockets/removal.rs) held a Focus reply and Ctrl+P behind blocked CDC and HID endpoints. VBUS fell and returned before CLOCK_POWER ran. Reopening both endpoints before interrupt delivery let the old writes escape. Resetting and configuring first exposed a second failure. The delayed interrupt cleared the fresh session, including LED state and pending writes.
+
+At `bc4592e` the [USB task](../firmware/neuron-wireless/src/lib.rs) checks pending USBREMOVED and the application latch before and after polling the bus. On configuration the [power code](../firmware/neuron-wireless/src/power.rs) masks interrupts, services pending flags through the same routine as CLOCK_POWER, clears the application latch and checks live VBUS and pending removal again. The separate pullup latch survives. The next interrupt still processes any new flags.
+
+| Simulated ordering with both sockets active | Result |
+| --- | --- |
+| Endpoints reopen before interrupt delivery | No stale Focus or key packet. Session offline. |
+| Interrupt delivered after reset, before configuration | Fresh version reply, LED value 3 and held keys preserved. |
+| Interrupt delivered after fresh writes block | Same result. Both socket orders produced Ctrl, Ctrl+P, Ctrl and release. |
+| Second outage during configuration acknowledgement | No initial reports escaped. A subsequent reset and configuration restored the session. |
+| Second outage after fresh writes block, before the first interrupt | Fresh writes discarded. Reconfiguration succeeded. |
+
+In the release ELF, CLOCK_POWER and configuration both call `0x2F3D4`. Stores at `0x2F3F2` and `0x2F3FC` precede the removal clear at `0x2F400`. The task reads USBREMOVED at `0x32134` before exchanging the latch. Configuration masks interrupts at `0x32158`, samples USBREGSTATUS and USBREMOVED at `0x32172` and `0x32176`, then restores PRIMASK at `0x32178`.
+
+The QEMU table uses a simulated pending flag. The largest wait increased by 48 guest instructions. It excludes interrupt service and the configuration critical section, which can delay SPIS interrupts. The firmware treats any removal already pending at the configuration callback as old. A single flag cannot distinguish coalesced outages. A new outage after the final check can overlap a write. DMA already submitted remains outside the replay.
 
 ## Repeat the instruction count
 

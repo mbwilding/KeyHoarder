@@ -179,3 +179,15 @@ At `d843e30` the [USB retry changes](spis-timing.md#repeated-outages-and-delayed
 | Static RAM | `0x20009400..0x2000A788`, 88,184 bytes remaining below initial SP |
 | Application byte SHA256 | `b98d3a6c9634f06059d453f6bdb226b4707d72035279079cf2a8fd9c7eb0fb47` |
 | Simulated combined byte SHA256 | `0a51b3d73c9d47690a046bb14d161d1f5affaa9af54dbf783450f21033b0c765` |
+
+## Stage 4 USB session boundaries
+
+At `bc4592e` the [delayed removal fix](spis-timing.md#delayed-removal-across-bus-reset-and-configuration) adds 504 load bytes and eight static RAM bytes compared with `d843e30`. All four simulated uploads passed. The Rust application and combined plans still request seven and fourteen pages respectively. Actual erase behaviour remains unknown.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x34258`, 25,176 bytes |
+| Smallest application page span | `0x2E000..0x35000`, seven pages |
+| Static RAM | `0x20009400..0x2000A790`, 88,176 bytes remaining below initial SP |
+| Application byte SHA256 | `12bd08a243454b331fdea477d72087008c89816b53742edda2253eb471b9c6e5` |
+| Simulated combined byte SHA256 | `e6a0213c3b2f3cf0c8638d8c308ad99865470efb17b6729f512c840102a2e5af` |

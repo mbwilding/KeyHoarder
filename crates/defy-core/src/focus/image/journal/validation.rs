@@ -79,6 +79,31 @@ mod tests {
     }
 
     #[test]
+    fn single_bit_damage_can_survive_layout_and_field_checks() {
+        use crate::focus::image::{CAPS_WORD, KEYMAP, MACROS, PALETTE};
+        let (_, mut data) = fixture();
+        let mut rejected = [0usize; 4];
+        for offset in 0..SIZE {
+            for bit in 0..8 {
+                data[offset] ^= 1 << bit;
+                let valid = accepted(&data);
+                assert_eq!(valid, restore(&data).is_ok(), "offset {offset}, bit {bit}");
+                if !valid {
+                    let group = match offset {
+                        KEYMAP..PALETTE => 0,
+                        MACROS..COMBOS => 1,
+                        n if n >= CAPS_WORD + 4 => 2,
+                        _ => 3,
+                    };
+                    rejected[group] += 1;
+                }
+                data[offset] ^= 1 << bit;
+            }
+        }
+        assert_eq!(rejected, [0, 0, 0, 1724]);
+    }
+
+    #[test]
     fn staged_validation_matches_cold_boot_at_every_byte() {
         let (_, mut data) = fixture();
         assert!(accepted(&data));

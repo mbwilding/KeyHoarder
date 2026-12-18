@@ -427,3 +427,62 @@ fn only_separate_saves_expose_mixed_bindings_in_either_upload_order() {
         }
     }
 }
+
+#[test]
+fn one_bit_of_damage_after_verification_can_change_a_key_through_repair() {
+    let base = saved("macros.map 8 19 0 0\n");
+    let mut keys = [0; 16];
+    keys[0] = Key::P as u16;
+    keys[15] = 53852;
+    let mut clean = base.clone();
+    live(&mut clean, |io, clock, turn| {
+        crate::lighting::map_keys(io, &mut || settle(turn), &keys);
+        clock.now.set(1001);
+        settle(turn);
+    });
+    for (command, affected) in [
+        ("keymap.custom 18\n", Port::Two),
+        ("macros.map 8 18 0 0\n", Port::One),
+    ] {
+        let damaged = replace_and_save(&clean, command);
+        let changed: u32 = clean
+            .selected()
+            .iter()
+            .zip(damaged.selected())
+            .map(|(a, b)| (a ^ b).count_ones())
+            .sum();
+        assert_eq!(changed, 1);
+        for staged in [true, false] {
+            let mut journal = if staged {
+                Journal::from_parts(*base.selected(), *damaged.selected(), [0xa5; 4]).unwrap()
+            } else {
+                Journal::from_parts(*damaged.selected(), *clean.selected(), [0xff; 4]).unwrap()
+            };
+            assert_eq!(journal.recovering(), staged);
+            for _ in 0..2 {
+                live_input(&mut journal, |io, events, halves, _, turn| {
+                    assert_eq!(
+                        request(io, &mut || settle(turn), "settings.crc\n"),
+                        b"7418/7418"
+                    );
+                    for port in [Port::One, Port::Two] {
+                        send(halves, port, 1, turn);
+                        send(halves, port, 0, turn);
+                        for now in 1..=5 {
+                            events.tick(now + port.index() as u32 * 10);
+                            settle(turn);
+                        }
+                        let key = if port == affected { Key::O } else { Key::P };
+                        crate::typing::reports(
+                            io,
+                            &mut || settle(turn),
+                            &[(0, 1 << (key as u8 % 8)), (0, 0)],
+                        );
+                    }
+                });
+                assert!(!journal.recovering());
+                assert!(journal.selected() == damaged.selected());
+            }
+        }
+    }
+}

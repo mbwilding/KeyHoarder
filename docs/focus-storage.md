@@ -1046,3 +1046,11 @@ The checker reopens each different saved image produced by a suffix retry, sends
 The Embassy simulation uploaded all 43 synthetic settings in forward order and then tested reverse order across timer wrap. For each order it held each of 70 requests and tested both sides of applying the request in RAM. All 43 replies matched the live profile in all 280 cases while waiting and again at the 500 ms callback timeout. The fault blocked reset readiness. Reading the settings did not cause another submission. These reads ran with the simulated clock fixed at each observation point.
 
 Cold start selected the starting profile in 140 cases and the replacement in 140. All cold replies matched the selected image including the reset of volatile channel hopping. The publication marker determined the result. Even complete live readback can mask a lost save. Compare the restored settings after a cold start when checking persistence. No device reset or storage write was performed.
+
+### Damage after verification
+
+The [single bit sweep](../crates/defy-core/src/focus/image/journal/validation.rs) changed every bit individually in an 8,192 byte synthetic image. Cooperative validation and strict cold restore agreed in all 65,536 cases. They rejected 1,724 changes and accepted 63,812. All 12,800 keymap bit changes and 16,384 macro bit changes passed. This measures field validation on a particular fixture. It does not estimate device failure rates.
+
+The [socket test](../firmware/neuron-wireless/tests/usb/sockets/journal/macros.rs) placed P on the left directly and P on the right through macro 0. Clearing one low bit in either usage changed P to O on that hand. Both the selected primary and selected staging cases reported `7418/7418`. With staging selected, recovery copied the altered bytes into primary. With primary selected, clean staging was ignored. Two consecutive starts preserved the altered output in each case. The simulated change occurs after write verification. The writer still compares all bytes during a save.
+
+A payload integrity check needs a trusted reference independent of the selected bytes. The other copy can legitimately contain an older or incomplete image. Do not select it solely because it differs. The stock layout CRC and strict field checks cannot provide that reference.

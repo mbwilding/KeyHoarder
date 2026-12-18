@@ -40,6 +40,11 @@ struct Fresh {
 
 struct Capture<'a>(&'a Events);
 
+struct Suppressed {
+    keys: Snapshot,
+    last_old: u16,
+}
+
 impl Drop for Capture<'_> {
     fn drop(&mut self) {
         let mut tracker = self.0.tracked.borrow_mut();
@@ -50,6 +55,7 @@ impl Drop for Capture<'_> {
 }
 
 pub(super) struct Tracker {
+    suppressed: Option<Suppressed>,
     fresh: Option<Fresh>,
     accepted: Snapshot,
     tail: Snapshot,
@@ -64,6 +70,7 @@ pub(super) struct Tracker {
 impl Default for Tracker {
     fn default() -> Self {
         Self {
+            suppressed: None,
             fresh: None,
             accepted: UP,
             tail: UP,
@@ -84,6 +91,7 @@ impl Tracker {
     }
 
     pub(super) fn discard(&mut self) {
+        self.suppressed = None;
         self.epoch = self.epoch.wrapping_add(1);
         self.tail = self.accepted;
         self.queued = self.sent;
@@ -219,7 +227,25 @@ impl Events {
     }
 
     pub(super) fn early_release(&self, report: &[u8]) -> Option<super::Report> {
-        let tracker = self.tracked.borrow();
+        if report.len() != KEYBOARD_REPORT_BYTES || report[0] != KEYBOARD_REPORT_ID {
+            return None;
+        }
+        let mut tracker = self.tracked.borrow_mut();
+        let seq = tracker.sent.wrapping_add(1);
+        let snapshot: Snapshot = report.try_into().unwrap();
+        if let Some(mask) = &mut tracker.suppressed {
+            // Restore continuous holds at the old queue boundary.
+            mask.keys = intersection(mask.keys, snapshot);
+            if seq == mask.last_old || mask.keys == UP {
+                tracker.suppressed = None;
+                return None;
+            }
+            let mut filtered = snapshot;
+            for (byte, hidden) in filtered.iter_mut().zip(mask.keys).skip(1) {
+                *byte &= !hidden;
+            }
+            return Some(super::Report::new(&filtered));
+        }
         let fresh = tracker.fresh.as_ref()?;
         let progress = fresh.progress.as_ref()?;
         if progress.policy != HidResume::EarlyRelease
@@ -227,16 +253,15 @@ impl Events {
             || tracker.epoch != fresh.epoch
             || tracker.incomplete.is_some()
             || fresh.overflow
-            || report.len() != KEYBOARD_REPORT_BYTES
-            || report[0] != KEYBOARD_REPORT_ID
+            || progress.pending < 2
         {
             return None;
         }
-        let mut keys = intersection(tracker.accepted, report.try_into().unwrap());
+        let mut keys = intersection(tracker.accepted, snapshot);
         if keys == tracker.accepted {
             // Only look one snapshot ahead. A fallback must not reassert a released bit.
             let next = tracker.sent.wrapping_add(2);
-            if progress.pending < 2 || report == tracker.accepted {
+            if report == tracker.accepted {
                 return None;
             }
             for (i, &(seq, bit)) in tracker.releases.iter().take(fresh.cutoff).enumerate() {
@@ -249,7 +274,18 @@ impl Events {
                 keys[usize::from(bit / 8)] &= !(1 << (bit % 8));
             }
         }
-        (keys != tracker.accepted && keys != report).then(|| super::Report::new(&keys))
+        if keys == tracker.accepted || keys == snapshot {
+            return None;
+        }
+        let mut hidden = snapshot;
+        for (byte, accepted) in hidden.iter_mut().zip(tracker.accepted).skip(1) {
+            *byte &= !accepted;
+        }
+        tracker.suppressed = Some(Suppressed {
+            keys: hidden,
+            last_old: tracker.sent.wrapping_add(progress.pending),
+        });
+        Some(super::Report::new(&keys))
     }
 
     pub(super) fn defer_press(&self, report: &[u8]) -> bool {
@@ -506,6 +542,7 @@ impl Events {
         self.cancel_hid();
         {
             let mut tracker = self.tracked.borrow_mut();
+            tracker.suppressed = None;
             tracker.epoch = tracker.epoch.wrapping_add(1);
         }
         let mut keyboard = self.keyboard.borrow_mut();
@@ -735,6 +772,7 @@ mod tests {
         let more = chord(1, 24, 32);
         for old in [
             &[first, both][..],
+            &[first, chord(1, 0, 32)],
             &[first, both, more, UP],
             &[first, both, first, UP],
         ] {
@@ -792,7 +830,6 @@ mod tests {
             let _capture = events.capture_until_resume(2, HidResume::EarlyRelease);
             events.accepted(&next_keyboard(&events));
             let pending = next_keyboard(&events);
-            assert!(events.early_release(&pending).is_some());
             if saturate_log {
                 for _ in 0..2 {
                     events.output(Output::Keyboard(full));
@@ -830,19 +867,83 @@ mod tests {
                 assert!(events.invalidate_hid.signaled());
                 assert!(events.early_release(&both).is_none());
                 assert_eq!(events.tracked.borrow().accepted, UP);
+                assert!(events.tracked.borrow().suppressed.is_none());
                 assert_eq!(events.release_log(), (0, false));
             } else {
                 drop(capture);
                 assert_eq!(events.tracked.borrow().accepted, first);
                 events.accepted(pending.bytes());
                 assert_eq!(events.tracked.borrow().accepted, chord(1, 0, 0));
-                for keys in [second, UP] {
-                    assert_eq!(next_keyboard(&events), keys);
-                    events.accepted(&keys);
-                }
+                drain(&events, &[chord(1, 0, 0), UP]);
                 assert_eq!(events.release_log(), (0, false));
             }
         }
+    }
+
+    fn drain(events: &Events, expected: &[Snapshot]) {
+        for keys in expected {
+            let raw = next_keyboard(events);
+            let filtered = events.early_release(&raw);
+            let sent = filtered
+                .as_ref()
+                .map_or(raw.as_slice(), super::super::Report::bytes);
+            assert_eq!(sent, keys);
+            events.accepted(sent);
+        }
+        assert!(events.tracked.borrow().suppressed.is_none());
+    }
+
+    #[test]
+    fn cancelled_projection_masks_only_the_original_press_across_wrap() {
+        let first = chord(3, 16, 0);
+        let held = chord(1, 0, 0);
+        let second = chord(1, 0, 32);
+        let extra = chord(1, 8, 32);
+        for candidate in [second, chord(3, 16, 32)] {
+            for pending in [false, true] {
+                let events = backlog(&[first, candidate, second, extra, held, second, UP]);
+                let mut capture = Some(events.capture_until_resume(2, HidResume::EarlyRelease));
+                events.accepted(&next_keyboard(&events));
+                let projected = events.early_release(&next_keyboard(&events)).unwrap();
+                assert_eq!(projected.bytes(), held);
+                if pending {
+                    drop(capture.take());
+                }
+                events.accepted(projected.bytes());
+                drop(capture);
+                assert!(events.early_release(&[4, 0]).is_none());
+                events.accepted(&[4, 0]);
+                events.output(Output::Keyboard(second));
+                events.output(Output::Keyboard(UP));
+                drain(
+                    &events,
+                    &[held, chord(1, 8, 0), held, second, UP, second, UP],
+                );
+                assert_eq!(events.release_log(), (0, false));
+            }
+        }
+    }
+
+    #[test]
+    fn cancelled_projection_restores_a_continuous_hold_before_fresh_input() {
+        let first = chord(1, 16, 0);
+        let both = chord(1, 16, 32);
+        let second = chord(1, 0, 32);
+        let events = backlog(&[first, both, second, chord(1, 8, 32)]);
+        let capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+        events.accepted(&next_keyboard(&events));
+        let projected = events.early_release(&next_keyboard(&events)).unwrap();
+        events.accepted(projected.bytes());
+        for keys in [UP, second, UP, second, UP] {
+            events.output(Output::Keyboard(keys));
+        }
+        assert!(!recover_fresh(&events));
+        drop(capture);
+        drain(
+            &events,
+            &[chord(1, 0, 0), chord(1, 8, 32), UP, second, UP, second, UP],
+        );
+        assert_eq!(events.release_log(), (0, false));
     }
 
     #[test]

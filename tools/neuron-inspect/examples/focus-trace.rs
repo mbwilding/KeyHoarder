@@ -15,6 +15,7 @@ enum Marker {
     ScanInject,
     Housekeeping,
     Usb,
+    Receive(usize),
     One,
     Two,
     Armed,
@@ -36,10 +37,12 @@ fn markers(
     mut input: impl BufRead,
     profile: Option<(usize, usize)>,
     chronological: bool,
+    receive_pc: Option<u64>,
 ) -> io::Result<Vec<(Marker, usize)>> {
     let mut line = Vec::new();
     let mut result = Vec::new();
     let mut previous = None;
+    let mut copy = superkeys::CopyTrace::default();
     let mut index = 0;
     let (mut case, mut poll, mut arms) = (0, 0, 0);
     let mut complete = false;
@@ -55,6 +58,13 @@ fn markers(
         }
         index += 1;
         let name = line.trim_ascii_end().rsplit(|&b| b == b' ').next().unwrap();
+        if let Some(pc) = receive_pc
+            && case % 4 == 3
+            && arms == 0
+            && let Some(length) = copy.observe(index, &line, name, pc)
+        {
+            result.push((Receive(length), index));
+        }
         let marker = match name {
             _ if name.ends_with(b"focus_replay10read_grant") => Some(ReadGrant),
             _ if name.ends_with(b"focus_replay9read_data") => Some(ReadData),
@@ -159,7 +169,13 @@ fn main() -> io::Result<()> {
     let profile = match args.as_slice() {
         [] => None,
         [flag] if flag == "--superkeys" => {
-            superkeys::analyse(markers(io::stdin().lock(), None, false)?);
+            superkeys::analyse(markers(io::stdin().lock(), None, false, None)?, false);
+            return Ok(());
+        }
+        [flag, addr] if flag == "--receive" => {
+            let pc = u64::from_str_radix(addr.trim_start_matches("0x"), 16)
+                .expect("expected a hex return address");
+            superkeys::analyse(markers(io::stdin().lock(), None, false, Some(pc))?, true);
             return Ok(());
         }
         [flag, case, poll] if flag == "--profile" || flag == "--timeline" => {
@@ -169,13 +185,16 @@ fn main() -> io::Result<()> {
             Some((case, poll))
         }
         _ => {
-            panic!("usage: focus-trace [--profile CASE POLL | --timeline CASE POLL | --superkeys]")
+            panic!(
+                "usage: focus-trace [--profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC]"
+            )
         }
     };
     let trace = markers(
         io::stdin().lock(),
         profile,
         args.first().is_some_and(|f| f == "--timeline"),
+        None,
     )?;
     if profile.is_some() {
         return Ok(());

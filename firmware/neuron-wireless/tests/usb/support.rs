@@ -30,7 +30,7 @@ struct State {
     live: PowerStatus,
     detector: PowerStatus,
     pending: PowerEvents,
-    on_accept: Option<fn(&Io)>,
+    on_accept: VecDeque<fn(&Io)>,
     enables: usize,
     immediate: usize,
     guard: EnableGuard,
@@ -98,8 +98,12 @@ impl Io {
         self.deliver_power();
     }
 
-    pub fn on_next_accept(&self, hook: fn(&Io)) {
-        self.0.borrow_mut().on_accept = Some(hook);
+    pub fn queue_accept_hook(&self, hook: fn(&Io)) {
+        self.0.borrow_mut().on_accept.push_back(hook);
+    }
+
+    pub fn pending_power(&self) -> PowerEvents {
+        self.0.borrow().pending
     }
 
     pub fn defer_power(&self, flags: PowerEvents, present: bool, output_ready: bool) {
@@ -536,7 +540,7 @@ impl ControlPipe for MockControl {
     }
 
     async fn accept(&mut self) {
-        let hook = self.io.0.borrow_mut().on_accept.take();
+        let hook = self.io.0.borrow_mut().on_accept.pop_front();
         if let Some(hook) = hook {
             hook(&self.io);
         }

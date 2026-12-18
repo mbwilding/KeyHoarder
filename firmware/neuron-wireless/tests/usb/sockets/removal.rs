@@ -20,6 +20,7 @@ fn block_writes(io: &Io, halves: &[Half; 2], poll: &mut dyn FnMut(), late: usize
 }
 
 fn defer_outage(io: &Io) {
+    assert_eq!(io.pending_power(), PowerEvents::default());
     io.defer_power(
         PowerEvents {
             removed: true,
@@ -109,7 +110,7 @@ fn new_outage_on_configuration_ack_prevents_initial_reports() {
             io.setup([0, 5, 1, 0, 0, 0, 0, 0], &[]);
             poll();
             assert_eq!(io.control(), Some(Ok(vec![])));
-            io.on_next_accept(defer_outage);
+            io.queue_accept_hook(defer_outage);
             io.setup([0, 9, 1, 0, 0, 0, 0, 0], &[]);
             poll();
             assert_eq!(io.control(), Some(Ok(vec![])));
@@ -147,6 +148,49 @@ fn first_interrupt_after_configuration_still_cancels_writes_for_new_outage() {
             address_and_configure(io, poll);
             assert!(events.online());
             assert_eq!(io.recv(0x82), None);
+        });
+    }
+}
+
+#[test]
+fn repeated_configuration_rearms_both_sockets_with_and_without_pending_power() {
+    const BURST: usize = 8;
+    for pending in [false, true] {
+        staggered_session(|io, events, _, halves, poll| {
+            for round in 0..32 {
+                let late = round % 2;
+                for (index, half) in halves.iter().enumerate() {
+                    half.request.set(Some(vec![2, 1]));
+                    half.delay.set(if index == late { 2 } else { 1 });
+                }
+                if pending {
+                    defer_outage(io);
+                    for _ in 1..BURST {
+                        io.queue_accept_hook(defer_outage);
+                    }
+                }
+                for _ in 0..BURST {
+                    io.setup([0, 9, 1, 0, 0, 0, 0, 0], &[]);
+                }
+                poll();
+                for _ in 0..BURST {
+                    assert_eq!(io.control(), Some(Ok(vec![])));
+                }
+                assert_eq!(io.control(), None);
+                assert_eq!(io.pending_power(), PowerEvents::default());
+                assert!(events.online());
+                crate::released(io);
+                io.deliver_power();
+                io.send(1, b"hardware.version\n");
+                super::send_granted_keys(halves, poll, &[P], &[CTRL], late);
+                assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+                let first = if late == 0 { (1, 0) } else { (0, 8) };
+                typing::reports(io, poll, &[first, (1, 8)]);
+                staggered_keys(halves, poll, &[UP], &[UP], 1 - late);
+                typing::reports(io, poll, &[first, (0, 0)]);
+            }
+            assert_eq!(io.enables(), 1);
+            assert_eq!(io.pullup_writes(), 1);
         });
     }
 }

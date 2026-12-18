@@ -665,3 +665,9 @@ The [channel guest](../tools/connection/channels.rs) starts a connection timer, 
 In all 480 cases the stock RAM and EEPROM buffers matched the Rust replay across all five records. No metadata commit occurred at 2,000 ms. At 2,001 ms the routines used the selected channel and current getter values. In 340 schedules at least one old field replaced a destination field. In 160 cases the ID and address came from different slots. These are deliberately constructed combinations. No bond was accessed and the test cannot establish which event orders occur on a keyboard.
 
 The [pinned BLE implementation](https://github.com/Dygmalab/Ble_composite_dev/blob/01ea9aba4c13bea9608f2b2acc0683850249f431/Ble_composite_dev.c) stores the address at connection, updates the peer ID at security success and obtains the name separately. Disconnect clears the connected flag and handle. The three getter buffers remain available. Preserve this comparison before testing any [future safeguard](../IMPROVEMENTS.md#ble-peer-reconciliation).
+
+## Shorter cached device names
+
+The [name replay](../tools/connection/peers/names.rs) passes synthetic name responses to the released event handler at `0x321C4`. The callback at `0x42130` starts the name timer. It simulates a disconnect, a second response at 1,500 ms and timer polls at 3,500 and 3,501 ms. Empty response lists trigger no update.
+
+All 1,089 pairs of lengths from zero through 32 matched the Rust cache, timer behaviour, final metadata and commit count. In all 528 pairs where the second response was shorter, bytes from the first response persisted in the saved suffix. This test supplies synthetic events directly. It makes no claim about which lengths a real peer sends. Rust refuses a response longer than the cache and leaves the previous bytes untouched.

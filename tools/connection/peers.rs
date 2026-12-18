@@ -195,6 +195,9 @@ fn saved_records(image: &mut [u8; SIZE]) {
     print(b"peers matched 820 connection and name saves\n\0");
 }
 
+#[path = "peers/names.rs"]
+mod names;
+
 pub fn exercise() {
     install();
     put(IMAGE + START - 1, 0xab);
@@ -219,6 +222,7 @@ pub fn exercise() {
             fail(b"BLE force dirty\0")
         }
     }
+    names::exercise(&mut image);
     saved_records(&mut image);
     let mut cases = 0;
     for occupied in 0..32u8 {

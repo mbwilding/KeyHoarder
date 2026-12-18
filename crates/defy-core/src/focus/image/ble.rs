@@ -55,6 +55,15 @@ pub enum Edit<'a> {
     },
 }
 
+/// Replay a bounded name response. Stock keeps the previous suffix in its cache.
+pub fn cache_name(cache: &mut [u8; NAME_LEN], response: &[u8]) -> bool {
+    let Some(prefix) = cache.get_mut(..response.len()) else {
+        return false;
+    };
+    prefix.copy_from_slice(response);
+    true
+}
+
 #[derive(Default)]
 pub(super) struct Pending {
     channel: Option<u8>,
@@ -237,6 +246,17 @@ impl Pending {
 mod tests {
     use super::*;
     use crate::focus::image::eeprom::{Eeprom, Operation};
+
+    #[test]
+    fn a_shorter_name_retains_the_previous_tail_and_overlong_names_are_rejected() {
+        let mut cache = [0; NAME_LEN];
+        assert!(cache_name(&mut cache, b"example"));
+        assert!(cache_name(&mut cache, b"new"));
+        assert_eq!(&cache[..8], b"newmple\0");
+        let before = cache;
+        assert!(!cache_name(&mut cache, &[1; NAME_LEN + 1]));
+        assert_eq!(cache, before);
+    }
 
     #[test]
     fn queued_records_stay_on_the_channel_selected_when_each_edit_arrived() {

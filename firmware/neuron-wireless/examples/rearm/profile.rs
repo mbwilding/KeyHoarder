@@ -2,6 +2,8 @@ use super::*;
 use core::fmt::{Arguments, Write};
 use embassy_futures::yield_now;
 use usb::Traffic;
+#[path = "stall.rs"]
+mod stall;
 
 const RTC: usize = 0x20004504;
 const STACK_WINDOW: usize = 128 * 1024;
@@ -94,7 +96,7 @@ struct Stats {
 #[embassy_executor::task]
 async fn profile(case: u32) {
     use Binding::*;
-    let (backlog, interval, lens_interval, binding) = [
+    const DRAINS: &[(usize, usize, usize, Binding)] = &[
         (0, 2, 80, Gesture),
         (120, 2, 80, Gesture),
         (240, 4, 80, Gesture),
@@ -108,13 +110,8 @@ async fn profile(case: u32) {
         (248, 1, 80, Layer),
         (248, 1, 40, Gesture),
         (248, 1, 80, Keypad),
-    ][case as usize];
-    let load = Workload {
-        backlog,
-        interval,
-        lens_interval,
-        binding,
-    };
+    ];
+    let drain_case = DRAINS.get(case as usize).copied();
     let p = unsafe { embassy_nrf::Peripherals::steal() };
     let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
     let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
@@ -164,10 +161,13 @@ async fn profile(case: u32) {
     static LAYER_MAP: [u8; LAYER.len() + 784 * 6 + 1] = traffic::line(LAYER, b" 65535");
     const HIGH: &[u8] = b"keymap.custom 220 54114 0 0 0 0 0 0 0 0 0 0 0 0 0 221";
     static HIGH_MAP: [u8; HIGH.len() + 784 * 2 + 1] = traffic::line(HIGH, b" 0");
-    let map: &[u8] = match binding {
-        Gesture => &MAP,
-        Layer => &LAYER_MAP,
-        Keypad => &HIGH_MAP,
+    const MIXED: &[u8] = b"keymap.custom 220 41 0 0 0 0 0 0 0 0 0 0 0 0 42 221";
+    static MIXED_MAP: [u8; MIXED.len() + 784 * 2 + 1] = traffic::line(MIXED, b" 0");
+    let map: &[u8] = match drain_case.map(|case| case.3) {
+        Some(Gesture) => &MAP,
+        Some(Layer) => &LAYER_MAP,
+        Some(Keypad) => &HIGH_MAP,
+        None => &MIXED_MAP,
     };
     for input in [map, b"keymap.onlyCustom 1\n"] {
         traffic.input.set(input);
@@ -183,6 +183,22 @@ async fn profile(case: u32) {
     let mut stats = Stats::default();
     // Each yield marks a separate stack measurement in run().
     yield_now().await;
+    let Some((backlog, interval, lens_interval, binding)) = drain_case else {
+        stall::measure(
+            case as usize - DRAINS.len(),
+            &traffic,
+            &mut service,
+            &mut usb,
+        );
+        yield_now().await;
+        passed()
+    };
+    let load = Workload {
+        backlog,
+        interval,
+        lens_interval,
+        binding,
+    };
     measure_queue(&traffic, &mut service, &mut usb, load, &mut stats);
     yield_now().await;
     stats.waits.sort_unstable();
@@ -211,6 +227,10 @@ async fn profile(case: u32) {
 fn key(index: usize, lens: bool, service: &mut impl FnMut()) {
     let i = index % 2;
     let bits = u8::from(index & 2 == 0) | (u8::from(lens) << 1);
+    input(i, bits, service);
+}
+
+fn input(i: usize, bits: u8, service: &mut impl FnMut()) {
     let frame = frames::frame(i as u8 + 1, HAS_KEYS, &[bits, 0, 0, 0, 0], 1);
     sustained::transfer(i, POLL);
     service();

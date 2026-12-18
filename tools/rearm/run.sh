@@ -33,8 +33,11 @@ run_case() {
         }
     fi
     if (( ($1 & 4095) == 259 )); then
-        grep -q "^drain " "$out/stderr" || { cat "$out/stderr" >&2; exit 1; }
-        grep -E '^(stack|drain) ' "$out/stderr" >&2
+        if grep -q '^failed ' "$out/stderr" || ! grep -Eq '^(drain|stall) ' "$out/stderr"; then
+            cat "$out/stderr" >&2
+            exit 1
+        fi
+        grep -E '^(stack|drain|stall) ' "$out/stderr" >&2
     elif (( $1 == 195 )); then
         grep -q "^Trace .* passed$" "$out/log"
         echo "Stock HID retries, 242 reports in both release orders and partial overwrite passed" >&2
@@ -51,7 +54,7 @@ for features in device rearm-interrupt; do
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
     if [[ "$features" == device ]]; then
-        for case_id in {0..12}; do run_case "$((259 + (case_id << 12)))"; done
+        for case_id in {0..26}; do run_case "$((259 + (case_id << 12)))"; done
         run_case 195
     fi
     run_case 131

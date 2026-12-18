@@ -162,3 +162,49 @@ fn losing_one_link_while_usb_is_down_rescans_only_the_survivor() {
         }
     }
 }
+
+#[test]
+fn alternating_status_samples_share_one_filter_and_a_cable_sample_cancels_rf_refresh() {
+    for (side, port, name, count) in [(Left, Port::Two, "left", 5), (Right, Port::One, "right", 4)]
+    {
+        session(|io, events, poll| {
+            let mut pair = Pair::default();
+            connect(&mut pair, events);
+            let bridge = Bridge::new(events);
+            bridge.tick(1, [port == Port::One, port == Port::Two]);
+            typing::connect(&bridge, port, 1);
+            let status = format!("wireless.battery.{name}.status\n");
+            let level = format!("wireless.battery.{name}.level\n");
+            for i in 0..count {
+                let time = i + 2;
+                if i % 2 == 0 {
+                    typing::send(&bridge, port, time, 41, &[&[1]]);
+                } else {
+                    gateway(&mut pair, side, &frame(side, 41, &[1]), None);
+                    turn(&mut pair, events, u64::from(time) * 1000);
+                }
+                assert_eq!(
+                    request(io, poll, &status),
+                    if i + 1 == count { b"1 " } else { b"4 " }
+                );
+            }
+            typing::send(&bridge, port, 10, 41, &[&[2]]);
+            typing::send(&bridge, port, 11, 40, &[&[37]]);
+            assert_eq!(request(io, poll, &level), b"37 ");
+            gateway(&mut pair, side, &frame(side, 40, &[72]), None);
+            turn(&mut pair, events, 12000);
+            assert_eq!(request(io, poll, &level), b"72 ");
+            bridge.tick(1011, [false, false]);
+            assert_eq!(request(io, poll, &level), b"100 ");
+            turn(&mut pair, events, 1_600_000);
+            for hand in SIDES {
+                gateway(&mut pair, hand, &[], None);
+            }
+            gateway(&mut pair, side, &frame(side, 40, &[63]), None);
+            turn(&mut pair, events, 4_010_999);
+            turn(&mut pair, events, 4_011_000);
+            assert_eq!(request(io, poll, &level), b"63 ");
+            assert_eq!(request(io, poll, &status), b"1 ");
+        });
+    }
+}

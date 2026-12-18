@@ -319,33 +319,46 @@ fn requests_from_both_halves_are_seen_after_dispatch_and_share_one_status_broadc
             ..Signals::default()
         };
         for now in [0, 1, 250_000] {
-            assert!(pair.step(&mut selector, now, signals).notified.is_none());
+            assert!(
+                pair.step(events, &mut selector, now, signals)
+                    .notified
+                    .is_none()
+            );
         }
         let sent = Some([Ok(true); 2]);
-        assert_eq!(pair.step(&mut selector, 250_001, signals).notified, sent);
+        assert_eq!(
+            pair.step(events, &mut selector, 250_001, signals).notified,
+            sent
+        );
         for side in SIDES {
             gateway(&mut pair, side, &frame(side, 53, &[]), Some(52));
         }
-        let requested = pair.step(&mut selector, 250_002, signals);
+        let requested = pair.step(events, &mut selector, 250_002, signals);
         assert_eq!(requested.callbacks, [Ok(Some(53)); 2]);
         assert_eq!(requested.notified, None);
         for side in SIDES {
             gateway(&mut pair, side, &frame(side, 21, &[]), None);
         }
         assert_eq!(
-            pair.step(&mut selector, 499_999, signals).callbacks,
+            pair.step(events, &mut selector, 499_999, signals).callbacks,
             [Ok(Some(21)); 2]
         );
-        let ready = pair.step(&mut selector, 500_000, signals);
+        let ready = pair.step(events, &mut selector, 500_000, signals);
         assert_eq!(ready.effects.refresh_mode, 1);
         assert_eq!(ready.notified, None);
-        assert_eq!(pair.step(&mut selector, 500_001, signals).notified, sent);
+        assert_eq!(
+            pair.step(events, &mut selector, 500_001, signals).notified,
+            sent
+        );
         for side in SIDES {
             gateway(&mut pair, side, &[], Some(52));
             gateway(&mut pair, side, &[], None);
         }
         for now in [500_002, 750_000, 750_001] {
-            assert_eq!(pair.step(&mut selector, now, signals).notified, None);
+            assert_eq!(
+                pair.step(events, &mut selector, now, signals).notified,
+                None
+            );
         }
     });
 }
@@ -686,10 +699,10 @@ fn expired_disconnect_is_visible_to_connector_selection_in_the_same_cycle() {
                 let mut selector = Selector::new(false);
                 let deadline = (elapsed + 1) * 1000;
                 for i in 0..5 {
-                    pair.step(&mut selector, deadline - 5 + i, signals);
+                    pair.step(events, &mut selector, deadline - 5 + i, signals);
                 }
                 assert_eq!(selector.phase(), Phase::Connectors);
-                pair.step(&mut selector, deadline, signals);
+                pair.step(events, &mut selector, deadline, signals);
                 assert_eq!(
                     selector.phase(),
                     if elapsed == 2999 {

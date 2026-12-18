@@ -6,11 +6,10 @@ use super::{
 use core::cell::{Cell, RefCell};
 use defy_core::focus::SideEvent;
 use defy_core::{
-    Matrix,
     battery::Battery,
     delivery::radio::RadioLighting,
     lighting::{Lighting, RETRY_LAYERS, Update},
-    wired::{BATTERY_LEVEL, BATTERY_STATUS, Info, KEYSCAN_INTERVAL, Telemetry},
+    wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
 };
 use defy_protocol::{
     Error, HAS_KEYS, Packet, SLOT_SIZE, Side,
@@ -22,8 +21,6 @@ const BATTERY_SAVING: u8 = 42;
 
 #[derive(Default)]
 pub(crate) struct FocusEvents {
-    clock: Cell<u32>,
-    requests: [Cell<Option<u32>>; 2],
     mode: Cell<u8>,
     levels: Cell<Option<[[u8; 2]; 2]>>,
     edits: RefCell<Deque<SideEvent, QUEUE_CAPACITY>>,
@@ -35,10 +32,10 @@ impl FocusEvents {
         self.levels.set(Some(focus.brightness()));
     }
 
-    pub(crate) fn record(&self, event: &SideEvent) {
+    pub(crate) fn record(&self, event: &SideEvent, inputs: &mut super::inputs::Inputs) {
         match *event {
             SideEvent::BatteryStatus(side) => {
-                self.requests[usize::from(side == Side::Right)].set(Some(self.clock.get()));
+                inputs.request(side);
                 return;
             }
             SideEvent::Keyscan(_) => (),
@@ -62,7 +59,6 @@ pub struct Pipe {
     online: bool,
     lost: bool,
     link: Link,
-    battery: Battery,
     rx: Deque<[u8; SLOT_SIZE], QUEUE_CAPACITY>,
     tx: Transmitter,
 }
@@ -76,7 +72,6 @@ impl Pipe {
             online: false,
             lost: false,
             link,
-            battery: Battery::default(),
             rx: Deque::new(),
             tx: Transmitter::default(),
         }
@@ -117,6 +112,7 @@ impl Pipe {
         &mut self,
         now_us: u64,
         hands: &mut Hands,
+        battery: &mut Battery,
         release: Release,
     ) -> Result<(Option<u8>, bool), Error> {
         let lost = core::mem::take(&mut self.lost) && release == Release::LatchedLoss;
@@ -148,18 +144,18 @@ impl Pipe {
             }
             Some(DISCONNECTED) => {
                 hands.disconnected(rf::side_device(self.side));
-                self.battery.disconnected((now_us / 1000) as u32);
+                battery.disconnected((now_us / 1000) as u32);
                 Ok(())
             }
             Some(BATTERY_LEVEL | BATTERY_STATUS) => {
                 let packet = packet.expect("battery callback requires a received frame");
                 match (packet.command, packet.payload) {
                     (BATTERY_LEVEL, [level] | [level, _, _]) => {
-                        self.battery.level_sample(*level);
+                        battery.level_sample(*level);
                         Ok(())
                     }
                     (BATTERY_STATUS, [status]) => {
-                        self.battery.status_sample(self.side, *status);
+                        battery.status_sample(self.side, *status);
                         Ok(())
                     }
                     _ => Err(Error::InvalidLength),
@@ -248,15 +244,16 @@ impl Pair {
 
     pub fn step(
         &mut self,
+        events: &crate::Events,
         selector: &mut super::Selector,
         now_us: u64,
         signals: super::Signals,
     ) -> Turn {
         const MODE_LED: u8 = 21;
         const HOST_CONNECTION_STATUS: u8 = 53;
-        self.before_reporting(now_us);
+        self.before_reporting(events, now_us);
         let signals = super::Signals {
-            battery_status: self.pipes.each_ref().map(|p| p.battery.status),
+            battery_status: events.inputs.borrow().battery.each_ref().map(|b| b.status),
             ..signals
         };
         let effects = selector.step((now_us / 1000) as u32, signals);
@@ -267,7 +264,7 @@ impl Pair {
         let notified = effects
             .notify_host
             .map(|host| self.notify_host(signals, host));
-        let callbacks = self.dispatch_sides(now_us);
+        let callbacks = self.dispatch_sides(events, now_us);
         selector.host_requested |= callbacks.contains(&Ok(Some(HOST_CONNECTION_STATUS)));
         selector.mode_requested |= callbacks.contains(&Ok(Some(MODE_LED)));
         Turn {
@@ -284,11 +281,6 @@ impl Pair {
             more,
             payload: &[value],
         });
-    }
-
-    pub fn dispatch(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
-        self.before_reporting(now_us);
-        self.dispatch_sides(now_us)
     }
 
     fn brightness(&mut self) {
@@ -328,9 +320,18 @@ impl Pair {
         )
     }
 
-    fn dispatch_sides(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
-        core::array::from_fn(|i| {
-            let (result, more) = self.pipes[i].dispatch(now_us, &mut self.hands, self.release)?;
+    fn dispatch_sides(
+        &mut self,
+        events: &crate::Events,
+        now_us: u64,
+    ) -> [Result<Option<u8>, Error>; 2] {
+        let callbacks = core::array::from_fn(|i| {
+            let (result, more) = self.pipes[i].dispatch(
+                now_us,
+                &mut self.hands,
+                &mut events.inputs.borrow_mut().battery[i],
+                self.release,
+            )?;
             let side = self.pipes[i].side;
             if result == Some(CONNECTED) {
                 self.delivery.connected(side);
@@ -353,48 +354,17 @@ impl Pair {
                 self.delivery.retry(side);
             }
             Ok(result)
-        })
-    }
-
-    fn before_reporting(&mut self, now_us: u64) {
-        let refresh = self
-            .pipes
-            .each_mut()
-            .map(|p| p.battery.tick(p.side, (now_us / 1000) as u32));
-        if refresh.contains(&true) {
-            let _ = self.send(Packet {
-                device: 0,
-                command: BATTERY_STATUS,
-                more: false,
-                payload: &[],
-            });
-        }
-    }
-
-    pub fn telemetry(&self) -> Telemetry {
-        let [left, right] = self.pipes.each_ref().map(|p| {
-            let device = self.hands.preferred(p.side);
-            Info {
-                wireless_device: device,
-                connected: device.is_some(),
-                level: Some(p.battery.level),
-                status: Some(p.battery.status),
-                version: None,
-            }
         });
-        Telemetry { left, right }
+        let rows = events
+            .inputs
+            .borrow_mut()
+            .radio(&self.hands, callbacks.map(|c| c == Ok(Some(HAS_KEYS))));
+        events.telemetry.set(events.inputs.borrow().telemetry());
+        events.scan_rows(rows, &mut || {});
+        callbacks
     }
 
-    pub fn poll_usb(
-        &mut self,
-        events: &crate::Events,
-        now_us: u64,
-    ) -> [Result<Option<u8>, Error>; 2] {
-        for (pipe, request) in self.pipes.iter_mut().zip(&events.rf.requests) {
-            if let Some(time) = request.take() {
-                pipe.battery.request_status(time);
-            }
-        }
+    fn before_reporting(&mut self, events: &crate::Events, now_us: u64) {
         self.saving_mode = events.rf.mode.get();
         self.lighting.disabled = events.display.borrow().disabled();
         while let Some(edit) = events.rf.edits.borrow_mut().pop_front() {
@@ -413,19 +383,26 @@ impl Pair {
         if let Some(levels) = events.rf.levels.get() {
             [self.lighting.brightness, self.lighting.wireless] = levels;
         }
-        let callbacks = self.dispatch(now_us);
-        events.rf.clock.set((now_us / 1000) as u32);
-        let rows = events.inputs.borrow_mut().radio(
-            self.telemetry(),
-            self.matrix().rows(),
-            callbacks.map(|c| c == Ok(Some(HAS_KEYS))),
-        );
-        events.telemetry.set(events.inputs.borrow().telemetry());
-        events.scan_rows(rows, &mut || {});
-        callbacks
+        if events
+            .inputs
+            .borrow_mut()
+            .before_reporting((now_us / 1000) as u32)
+        {
+            let _ = self.send(Packet {
+                device: 0,
+                command: BATTERY_STATUS,
+                more: false,
+                payload: &[],
+            });
+        }
     }
 
-    pub fn matrix(&self) -> Matrix {
-        self.hands.matrix()
+    pub fn poll_usb(
+        &mut self,
+        events: &crate::Events,
+        now_us: u64,
+    ) -> [Result<Option<u8>, Error>; 2] {
+        self.before_reporting(events, now_us);
+        self.dispatch_sides(events, now_us)
     }
 }

@@ -1,16 +1,19 @@
 //! Combine accepted callbacks before scanning the simulated keyboard.
 use defy_core::{
+    battery::Battery,
     controller::Controller,
-    wired::{Info, Port, Telemetry},
+    wired::{Info, Port, Sample, Telemetry},
 };
 use defy_protocol::{ROWS, Side};
 
 #[derive(Default)]
 pub(crate) struct Inputs {
     cable: Telemetry,
-    radio: Option<Telemetry>,
+    radio: Option<[Option<u8>; 2]>,
     connected: [bool; 2],
     rows: [u16; ROWS],
+    pub battery: [Battery; 2],
+    now: u32,
 }
 
 impl Inputs {
@@ -18,22 +21,43 @@ impl Inputs {
         self.cable = controller.telemetry();
         let ports = [Port::One, Port::Two].map(|p| controller.connected(p));
         self.connected = [Side::Left, Side::Right].map(|s| ports.contains(&Some(s)));
-        self.merge(controller.matrix().rows(), controller.take_samples())
+        let (now, samples) = controller.take_samples();
+        self.now = now;
+        for (i, sample) in samples.into_iter().enumerate() {
+            match sample {
+                Some(Sample::Level(level)) => self.battery[i].level_sample(level),
+                Some(Sample::Status(status)) => {
+                    self.battery[i].status_sample([Side::Left, Side::Right][i], status)
+                }
+                Some(Sample::Disconnect) => self.battery[i].disconnected(now),
+                _ => (),
+            }
+        }
+        self.merge(
+            controller.matrix().rows(),
+            samples.map(|s| matches!(s, Some(Sample::Keys))),
+        )
     }
 
-    pub fn radio(&mut self, info: Telemetry, rows: [u16; ROWS], samples: [bool; 2]) -> [u16; ROWS] {
-        self.radio = Some(info);
-        self.merge(rows, samples)
+    pub fn request(&mut self, side: Side) {
+        self.battery[usize::from(side == Side::Right)].request_status(self.now);
+    }
+
+    pub fn before_reporting(&mut self, now: u32) -> bool {
+        self.now = now;
+        self.battery[0].tick(Side::Left, now) | self.battery[1].tick(Side::Right, now)
+    }
+
+    pub fn radio(&mut self, hands: &super::hands::Hands, samples: [bool; 2]) -> [u16; ROWS] {
+        self.radio = Some([Side::Left, Side::Right].map(|s| hands.preferred(s)));
+        self.merge(hands.matrix().rows(), samples)
     }
 
     fn merge(&mut self, rows: [u16; ROWS], samples: [bool; 2]) -> [u16; ROWS] {
         let radio = self.radio.unwrap_or_default();
-        for (i, online) in [radio.left.connected, radio.right.connected]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, device) in radio.into_iter().enumerate() {
             let mask = 0xffu16 << (8 * i);
-            if !self.connected[i] && !online {
+            if !self.connected[i] && device.is_none() {
                 for row in &mut self.rows {
                     *row &= !mask;
                 }
@@ -50,20 +74,20 @@ impl Inputs {
         let Some(radio) = self.radio else {
             return self.cable;
         };
-        let preferred = |cable: Info, radio: Info, connected: bool| {
-            if connected {
-                Info {
-                    level: cable.level.or(radio.level),
-                    status: cable.status.or(radio.status),
-                    ..cable
-                }
+        let [left, right] = core::array::from_fn(|i| {
+            let mut info = if self.connected[i] {
+                [self.cable.left, self.cable.right][i]
             } else {
-                radio
-            }
-        };
-        Telemetry {
-            left: preferred(self.cable.left, radio.left, self.connected[0]),
-            right: preferred(self.cable.right, radio.right, self.connected[1]),
-        }
+                Info {
+                    wireless_device: radio[i],
+                    connected: radio[i].is_some(),
+                    ..Info::default()
+                }
+            };
+            info.level = Some(self.battery[i].level);
+            info.status = Some(self.battery[i].status);
+            info
+        });
+        Telemetry { left, right }
     }
 }

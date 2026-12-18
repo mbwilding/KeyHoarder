@@ -219,7 +219,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                     if let Some(reply) = focus.push_stream(byte) {
                         #[cfg(not(target_os = "none"))]
                         if let Some(event) = &reply.side_event {
-                            events.rf.record(event);
+                            events.rf.record(event, &mut events.inputs.borrow_mut());
                         }
                         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                         let (mut reply, mut read) = reply.split_read();

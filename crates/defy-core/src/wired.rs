@@ -105,10 +105,19 @@ impl Peer {
     }
 }
 
+#[cfg(not(target_os = "none"))]
+#[derive(Clone, Copy)]
+pub enum Sample {
+    Keys,
+    Level(u8),
+    Status(u8),
+    Disconnect,
+}
+
 #[derive(Default)]
 pub struct Wired {
     #[cfg(not(target_os = "none"))]
-    pub(crate) samples: [bool; 2],
+    pub(crate) samples: [Option<Sample>; 2],
     now_ms: u32,
     ports: [Option<Peer>; 2],
     activity_ms: [Option<u32>; 2],
@@ -119,6 +128,10 @@ pub struct Wired {
 }
 
 impl Wired {
+    #[cfg(not(target_os = "none"))]
+    pub(crate) fn take_samples(&mut self) -> (u32, [Option<Sample>; 2]) {
+        (self.now_ms, core::mem::take(&mut self.samples))
+    }
     pub fn telemetry(&self) -> Telemetry {
         let mut telemetry = Telemetry::default();
         for peer in self.ports.iter().flatten() {
@@ -178,6 +191,10 @@ impl Wired {
 
     pub fn disconnect(&mut self, port: Port) {
         if let Some(peer) = self.ports[port.index()].take() {
+            #[cfg(not(target_os = "none"))]
+            if matches!(peer.phase, Phase::Connected(_)) {
+                self.samples[usize::from(peer.side == Side::Right)] = Some(Sample::Disconnect);
+            }
             self.matrix.release(peer.side);
         }
     }
@@ -277,7 +294,14 @@ impl Wired {
                 }
             }
             (Phase::Connected(_), BATTERY_LEVEL) => match packet.payload {
-                [level] | [level, _, _] => peer.info.level = Some(*level),
+                [level] | [level, _, _] => {
+                    #[cfg(not(target_os = "none"))]
+                    {
+                        self.samples[usize::from(side == Side::Right)] =
+                            Some(Sample::Level(*level));
+                    }
+                    peer.info.level = Some(*level)
+                }
                 _ => return Err(Error::InvalidLength),
             },
             (Phase::Connected(_), BATTERY_STATUS) => {
@@ -285,6 +309,10 @@ impl Wired {
                     return Err(Error::InvalidLength);
                 };
                 peer.report_status(*status);
+                #[cfg(not(target_os = "none"))]
+                {
+                    self.samples[usize::from(side == Side::Right)] = Some(Sample::Status(*status));
+                }
             }
             (Phase::Connected(_), VERSION) => {
                 let bytes = packet
@@ -297,7 +325,7 @@ impl Wired {
                 if let Some(rows) = keys {
                     #[cfg(not(target_os = "none"))]
                     {
-                        self.samples[usize::from(side == Side::Right)] = true;
+                        self.samples[usize::from(side == Side::Right)] = Some(Sample::Keys);
                     }
                     self.matrix.update(side, rows);
                 }

@@ -13,8 +13,8 @@ pub struct Controller {
 
 impl Controller {
     #[cfg(not(target_os = "none"))]
-    pub fn take_samples(&mut self) -> [bool; 2] {
-        core::mem::take(&mut self.wired.samples)
+    pub fn take_samples(&mut self) -> (u32, [Option<crate::wired::Sample>; 2]) {
+        self.wired.take_samples()
     }
 
     pub fn set_host_connected(&mut self, connected: bool) {

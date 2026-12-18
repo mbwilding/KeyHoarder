@@ -170,3 +170,115 @@ fn unfinished_superkey_upload_leaves_old_gestures_active_until_newline() {
         keyboard_reports(io, poll, &[(0, C), (0, 0)]);
     });
 }
+
+#[test]
+fn pending_qukey_follows_superkey_conversion_with_the_original_press_time() {
+    for promote in [false, true] {
+        session(|io, events, poll| {
+            request(io, poll, "superkeys.map 4 224 1 1 1 1\n");
+            request(io, poll, "superkeys.holdstart 10\n");
+            map_keys(io, poll, &[53980]);
+            scan(events, 1, 1);
+            scan(events, 200, 1);
+            keyboard_reports(io, poll, &[]);
+            if promote {
+                request(io, poll, REPLACEMENT);
+                scan(events, 201, 1);
+                scan(events, 211, 1);
+                keyboard_reports(io, poll, &[]);
+                scan(events, 212, 1);
+                keyboard_reports(io, poll, &[(0, D)]);
+                scan(events, 213, 0);
+            } else {
+                request(io, poll, "superkeys.map 6 225\n");
+                scan(events, 251, 1);
+                keyboard_reports(io, poll, &[]);
+                scan(events, 252, 1);
+                keyboard_reports(io, poll, &[(2, 0)]);
+                scan(events, 253, 0);
+                scan(events, 254, 0);
+            }
+            keyboard_reports(io, poll, &[(0, 0)]);
+        });
+    }
+}
+
+#[test]
+fn keymap_prefix_is_atomic_and_leaves_the_remaining_positions_untouched() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[Key::A as u16, Key::B as u16]);
+        io.send(1, b"keymap.custom 6");
+        poll();
+        scan(events, 1, 1);
+        keyboard_reports(io, poll, &[(0, A)]);
+        request(io, poll, "\n");
+        request(io, poll, "keymap.custom 7 65536\n");
+        let map = request(io, poll, "keymap.custom\n");
+        assert!(map.starts_with(b"6 5 0 "));
+        assert_eq!(map.iter().filter(|&&b| b == b' ').count(), 800);
+        scan(events, 2, 3);
+        scan(events, 3, 2);
+        scan(events, 4, 3);
+        scan(events, 5, 0);
+        keyboard_reports(io, poll, &[(0, A | B), (0, B), (0, C | B), (0, 0)]);
+    });
+}
+
+#[test]
+fn assigning_transparency_keeps_the_selected_source_until_a_layer_transition() {
+    session(|io, events, poll| {
+        let mut keys = [0; 81];
+        keys[0] = Key::A as u16;
+        keys[80] = Key::B as u16;
+        map_keys(io, poll, &keys);
+        request(io, poll, "layer.activate 1\n");
+        super::lens(io, 2, 1);
+        let prefix = format!("keymap.custom 6 {}65535\n", "0 ".repeat(79));
+        request(io, poll, &prefix);
+        request(io, poll, "keymap.custom 7\n");
+        scan(events, 1, 1);
+        scan(events, 2, 0);
+        keyboard_reports(io, poll, &[]);
+        request(io, poll, "layer.moveTo 1\n");
+        super::lens(io, 2, 1);
+        scan(events, 3, 1);
+        scan(events, 4, 0);
+        keyboard_reports(io, poll, &[(0, D), (0, 0)]);
+    });
+}
+
+#[test]
+fn bazecor_save_orders_cancel_the_tap_and_preserve_the_pending_qukey_deadline() {
+    for superkeys_first in [true, false] {
+        session(|io, events, poll| {
+            request(io, poll, "superkeys.map 4 5 6 7 8 1 5 224 1 1 1 1\n");
+            map_keys(io, poll, &[53980, 53981]);
+            scan(events, 1, 1);
+            scan(events, 2, 0);
+            scan(events, 3, 2);
+            let update = "superkeys.map 6 7 4 5 8 1 5 225 1 1 1 1 0 0\n";
+            let layout = format!("keymap.custom 53980 53981 7 {}\n", "0 ".repeat(797));
+            if superkeys_first {
+                request(io, poll, update);
+                request(io, poll, &layout);
+                request(io, poll, "keymap.onlyCustom 1\n");
+            } else {
+                request(io, poll, "macros.map 0 0\n");
+                request(io, poll, &layout);
+                request(io, poll, update);
+            }
+            scan(events, 147, 2);
+            scan(events, 253, 2);
+            keyboard_reports(io, poll, &[]);
+            scan(events, 254, 2);
+            keyboard_reports(io, poll, &[(2, 0)]);
+            scan(events, 255, 0);
+            scan(events, 256, 0);
+            keyboard_reports(io, poll, &[(0, 0)]);
+            scan(events, 300, 1);
+            scan(events, 301, 0);
+            scan(events, 446, 0);
+            keyboard_reports(io, poll, &[(0, C), (0, 0)]);
+        });
+    }
+}

@@ -1,3 +1,4 @@
+mod remap;
 mod superkeys;
 
 use super::{Bridge, Half, Master, POLL, typing};

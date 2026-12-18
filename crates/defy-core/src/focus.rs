@@ -4,7 +4,7 @@ mod upgrade;
 
 use crate::{
     delivery::Display,
-    keyboard::{Keyboard, Output},
+    keyboard::{Keyboard, Output, Transparency},
     layout::default_code,
     lighting::Direction,
 };
@@ -118,6 +118,7 @@ struct Line {
     head: [u8; 48],
     len: usize,
     args: [u16; 800],
+    transparency: Option<Transparency>,
     packed: [u8; 2048],
     byte_limit: Option<u16>,
     count: usize,
@@ -134,6 +135,7 @@ impl Line {
         self.number = None;
         self.parse = Parse::Head;
         self.byte_limit = None;
+        self.transparency = None;
         self.invalid = false;
         self.cr = false;
     }
@@ -148,6 +150,9 @@ impl Line {
                 self.packed[self.count] = n as u8;
             } else if let Some(slot) = self.args.get_mut(self.count) {
                 *slot = n;
+                if let Some(mask) = &mut self.transparency {
+                    mask.set(self.count, n);
+                }
             } else {
                 self.invalid = true;
                 return;
@@ -171,7 +176,7 @@ impl Line {
             _ => self.invalid = true,
         }
     }
-    fn feed_head(&mut self, byte: u8) {
+    fn feed_head(&mut self, byte: u8, current: &Transparency) {
         if matches!(self.parse, Parse::Effect(_)) {
             return;
         }
@@ -193,6 +198,10 @@ impl Line {
                 Parse::Numbers
             };
             self.byte_limit = match &self.head[..self.len] {
+                b"keymap.custom" => {
+                    self.transparency = Some(*current);
+                    None
+                }
                 b"colormap.map" => Some(15),
                 b"macros.map" | b"palette" | b"led.theme" => Some(255),
                 _ => None,
@@ -230,6 +239,7 @@ pub struct Focus {
     lighting: LightingEdits,
     layer: u8,
     custom: [u16; 800],
+    transparency: Transparency,
     only_custom: bool,
     default_layer: u16,
     active: u32,
@@ -263,6 +273,7 @@ impl Default for Focus {
                 head: [0; 48],
                 len: 0,
                 args: [0; 800],
+                transparency: None,
                 packed: [0; 2048],
                 byte_limit: None,
                 count: 0,
@@ -279,6 +290,7 @@ impl Default for Focus {
             lighting: LightingEdits::default(),
             layer: 0,
             custom: core::array::from_fn(|i| if i < 160 { default_code(i) } else { 0 }),
+            transparency: Transparency::default(),
             only_custom: false,
             default_layer: 0,
             active: 1,
@@ -452,7 +464,7 @@ impl Focus {
         }
         let previous = keyboard.active_layers();
         if core::mem::take(&mut self.keymap_dirty) {
-            keyboard.configure_keymap(&self.custom, self.only_custom);
+            keyboard.install_keymap(&self.custom, self.only_custom, self.transparency);
         }
         match self.layer_edit.take() {
             None => return,
@@ -518,7 +530,7 @@ impl Focus {
             self.line.reset();
             self.reboot = false;
         } else {
-            self.line.feed_head(byte);
+            self.line.feed_head(byte, &self.transparency);
         }
         None
     }
@@ -712,8 +724,9 @@ impl Focus {
                     self.layer_edit = Some(LayerEdit::Limit);
                 }
             }
-            ("keymap.custom", a) if a.len() == 800 => {
-                self.custom.copy_from_slice(a);
+            ("keymap.custom", a) if let Some(mask) = self.line.transparency => {
+                self.custom[..a.len()].copy_from_slice(a);
+                self.transparency = mask;
                 self.keymap_dirty = true;
             }
             ("layer.state", []) => out.values((0..32).map(|i| ((self.active >> i) & 1) as u16)),

@@ -55,7 +55,34 @@ fn reaches_idle(code: u16) -> bool {
     !led_control(code) && !matches!(code, 54112..=54114)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Transparency([u16; 10 * ROWS]);
+
+impl Default for Transparency {
+    fn default() -> Self {
+        Self([0; 10 * ROWS])
+    }
+}
+
+impl Transparency {
+    pub(crate) fn set(&mut self, index: usize, code: u16) {
+        let bit = 1 << (index % 16);
+        let row = &mut self.0[index / 16];
+        if code == Action::Trans.code() {
+            *row |= bit;
+        } else {
+            *row &= !bit;
+        }
+    }
+
+    fn contains(&self, index: usize) -> bool {
+        self.0[index / 16] & (1 << (index % 16)) != 0
+    }
+}
+
 struct Keymap {
+    transparency: Transparency,
+    frozen: Option<(bool, Transparency)>,
     custom: Option<[u16; 800]>,
     only_custom: bool,
     order: [u8; LAYERS],
@@ -67,6 +94,8 @@ struct Keymap {
 impl Default for Keymap {
     fn default() -> Self {
         Self {
+            transparency: Transparency::default(),
+            frozen: None,
             custom: None,
             only_custom: false,
             order: [0; LAYERS],
@@ -90,6 +119,7 @@ impl Keymap {
         if layer < self.limit() && self.active & (1 << layer) == 0 {
             self.order[self.count] = layer;
             self.count += 1;
+            self.frozen = None;
             self.active |= 1 << layer;
             emit(Output::Lens([0xaa, 2, layer]));
         }
@@ -100,6 +130,7 @@ impl Keymap {
             self.order.copy_within(i + 1..self.count, i);
             self.count -= 1;
             self.order[self.count] = 0;
+            self.frozen = None;
             self.active &= !(1 << layer);
             emit(Output::Lens([0xaa, 2, self.top()]));
         }
@@ -125,7 +156,13 @@ impl Keymap {
             } else {
                 self.custom_code(index - 160)
             };
-            if code != Action::Trans.code() {
+            let transparent = match &self.frozen {
+                None => code == Action::Trans.code(),
+                Some((true, mask)) => mask.contains(index),
+                Some((false, _)) if layer < 2 => factory(index) == Action::Trans.code(),
+                Some((false, mask)) => mask.contains(index - 160),
+            };
+            if !transparent {
                 return code;
             }
         }
@@ -262,6 +299,24 @@ impl Keyboard {
     }
 
     pub fn configure_keymap(&mut self, custom: &[u16; 800], only_custom: bool) {
+        let mut transparency = Transparency::default();
+        for (index, &code) in custom.iter().enumerate() {
+            transparency.set(index, code);
+        }
+        self.install_keymap(custom, only_custom, transparency);
+    }
+
+    pub(crate) fn install_keymap(
+        &mut self,
+        custom: &[u16; 800],
+        only_custom: bool,
+        transparency: Transparency,
+    ) {
+        // Stock refreshes the source layer for each position only on a layer change.
+        if self.map.active > 1 && self.map.frozen.is_none() {
+            self.map.frozen = Some((self.map.only_custom, self.map.transparency));
+        }
+        self.map.transparency = transparency;
         self.map.custom = Some(*custom);
         self.map.only_custom = only_custom;
         self.set_active_layers(self.active_layers());

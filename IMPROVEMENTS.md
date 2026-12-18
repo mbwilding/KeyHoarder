@@ -22,3 +22,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## Qukey rollover and backlog
 
 - [ ] Compare the [stock prior interval fallthrough and timestamp wrap](docs/lighting-stock.md#qukey-backlog-and-superkey-overflow) with an immediate return after flushing the primary key and a wrapping 16 bit overlap calculation. Check for unintended substitutions when typing quickly. Keep the stock cases as regression fixtures.
+
+## Superkey edits
+
+- [ ] After parity, evaluate clearing stale [numeric Qukey aliases](docs/bazecor-focus.md#numeric-qukey-collisions) when the list shrinks. Check existing backups and both editor save orders before changing readback or modifier flags.

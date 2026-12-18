@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `ace192f` the resolved input and macro idle changes added 1,504 load bytes and 16 static RAM bytes to the default build. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`. The optional reboot build now uses one additional application page.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x3E958` | `0x2E000..0x3F400` |
+| Load bytes | 67,928 | 70,656 |
+| Page ceiling | `0x3F000`, 17 pages | `0x40000`, 18 pages |
+| Static RAM end | `0x200114B0` | `0x200114C8` |
+| Bytes above static RAM | 60,240 | 60,216 |
+| Application SHA256 | `f3521336f9f3b90fe44d06a213b43e0412a6e9a30f90f2fd7c088f40b2000af7` | `7416fcb066d0b03d91b4fd7dfe0f59e4b11886ff899b5ea407b78609495befdd` |
+
+The default combined simulation spans 24 pages from `0x27000` with SHA256 `c7d2f5efa28fc049d93b42bc867f2a7c00c184c5b404b235041b6027b0aec42d`. All four stock and default dry runs passed. Both builds remain untested on hardware.
+
+### Initial idle timers and dependency update
+
 At `c116ae4` idle lighting and side sleep are included. The default image grew by 1,576 load bytes and 40 static RAM bytes from `35243de`. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

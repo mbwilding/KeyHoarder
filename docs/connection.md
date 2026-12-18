@@ -22,3 +22,16 @@ Run `direnv exec . tools/connection/run.sh` from the repository root with the ca
 Two runs matched across 4,096 scenarios with 30 turns each. Checks include the phase, timer wrap, cached flags, pending requests, RF and BLE requests, stored force flag, lighting refresh count and reset requests. All 10,432 host packets matched command 52, zero initial device, length four, payload and padding before routing. Payload bytes are host availability, BLE initialisation, both connectors asserted and zero. The current wired implementation always uses zero for BLE and derives connector state from wired peers.
 
 The comparison uses stable samples within each call. Timers are scripted. Reset returns to allow inspection of the next state. There is no radio execution, durable settings write, physical USB activity or timing measurement.
+
+## RF table layout
+
+The [package verifier](../tools/neuron-inspect/src/radio.rs) checks the four directory entries starting at `0x27200` against the pinned [JayLabs headers](https://github.com/Dygmalab/rf_host_device/tree/983721e1e6842bf4b51d4a8786db109f493c2fa5/includes). It checks the 16 byte markers and exact declared Thumb pointers after verifying the input hash. This is static inspection. The tool never calls an RF entry.
+
+| Directory slot | Table address | Marker | Declared functions |
+| --- | --- | --- | ---: |
+| 0 | `0x2CBE0` | RFHDEV_API | 1 |
+| 1 | `0x2CAB4` | BUFFER_API | 9 |
+| 2 | `0x2CB10` | CRC32_API | 1 |
+| 3 | `0x2CB8C` | RFGW_API | 17 |
+
+The declared buffer table ends before the next marker. Do not infer extra API entries from adjacent words. The header fixes the registration callback order as clock start, clock stop, PPI allocation, sleep postponement and millisecond clock. Stock passes null for sleep postponement. Callback ownership and availability during interrupts still need verification.

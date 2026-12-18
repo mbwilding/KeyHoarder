@@ -46,6 +46,7 @@ pub fn build_image(release: &str, rf: &str, candidate: Option<&[u8]>) -> Result<
 fn checked(release: &str, rf: &str, candidate: Option<&[u8]>) -> Result<(Vec<u8>, usize)> {
     let stock = pinned(release, RELEASE_HASH, elf::LIMIT)?;
     let radio = pinned(rf, RADIO_HASH, APP)?;
+    crate::radio::verify(&radio)?;
     let app = stock.get(APP - RF..).ok_or("missing stock application")?;
     let rebuilt = combine(&radio, app)?;
     if decode(&hex(&rebuilt)?, elf::LIMIT)? != stock {

@@ -4,6 +4,7 @@ pub mod bootloader;
 mod elf;
 pub mod layout;
 mod package;
+mod radio;
 pub use elf::LIMIT;
 use ihex::Record;
 pub use package::build_image;

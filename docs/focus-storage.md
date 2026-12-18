@@ -739,3 +739,7 @@ All 35,600 layer packets matched Rust's encoder on command, declared length, lay
 The [journal replay](../firmware/neuron-wireless/tests/usb/sockets/journal/colour.rs) sends all 64 palette bytes and 1,780 indices in both orders. The second command enters at 1,000 or 1,001 ms, with its acknowledgement blocked and an additional brightness edit queued. Across 840 interruptions immediately before or after request effects, the earlier schedule selected only the original or complete updated image. The later schedule also allowed the first table alone once its marker was published. The blocked trailing edit never changed storage.
 
 All 8,192 bytes were compared before [booting each assignment](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs). The 1,680 simulated cold starts checked all three palette chunks, ten key and ten underglow layers, brightness and mode for each half. The journal guarantees a complete published image. A user profile spanning multiple Focus commands can still cross a save boundary.
+
+## Idle timer uploads
+
+The [ARM table guest](../tools/connection/tables.rs) calls the release handler at `0x48974` and Rust Focus for 2,052 edits. The four settings agreed on the full 16 byte region, one stock commit per edit and decimal readback. A nonzero low byte enables true sleep, so 256 disables it and 257 enables it. The timers store seconds multiplied by 1,000 in four little endian bytes. The comparison includes 65,535 seconds and three distinct padding bytes. Strict cold validation continues to reject an invalid stored boolean.

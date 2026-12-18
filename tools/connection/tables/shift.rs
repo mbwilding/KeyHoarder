@@ -22,25 +22,7 @@ fn edit(rust: &mut Focus, pages: &mut [u8; image::SIZE], name: &core::ffi::CStr,
     } else {
         0x44fe5
     };
-    let focus: extern "C" fn(usize, *const u8) -> u32 = unsafe { core::mem::transmute(addr) };
-    feed(rust, name.to_bytes());
-    arg(rust, 0, v);
-    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
-    image::save(rust, pages).unwrap();
-    word(INDEX, 0);
-    word(LENGTH, 1);
-    put(COMMIT, 0);
-    focus(OBJECT, name.as_ptr().cast());
-    assert_eq!(get(COMMIT), 1);
-    assert_eq!(read(INDEX), 1);
-    for i in AUTO..CAPS + 4 {
-        assert_eq!(get(IMAGE + i), pages[i]);
-    }
-    feed(rust, name.to_bytes());
-    expect(rust, 1);
-    focus(OBJECT, name.as_ptr().cast());
-    assert_eq!(read(OUTPUT), 1);
-    assert_eq!(get(COMMIT), 1);
+    scalar(rust, pages, name, v, addr, OBJECT, AUTO..CAPS + 4);
 }
 
 pub(super) fn exercise() {

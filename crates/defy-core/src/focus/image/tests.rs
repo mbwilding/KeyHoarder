@@ -780,3 +780,21 @@ fn live_shift_edits_use_low_bytes_and_clamps_while_startup_restores_defaults() {
     assert_eq!(repaired.buffer[AUTO_SHIFT..AUTO_SHIFT + 3], [175, 0, 1]);
     assert_eq!(repaired.buffer[CAPS_WORD..CAPS_WORD + 4], [136, 19, 1, 7]);
 }
+
+#[test]
+fn sleep_activation_uses_a_byte_and_preserves_padding_across_cold_starts() {
+    let mut pages = [0xff; SIZE];
+    let mut f = Focus::default();
+    pages[IDLE + 1..IDLE + 4].copy_from_slice(&[12, 34, 56]);
+    for (line, expected) in [
+        ("idleleds.true_sleep 2", 1),
+        ("idleleds.true_sleep 256", 0),
+        ("idleleds.true_sleep 65535", 1),
+    ] {
+        assert_eq!(send(&mut f, line), END);
+        save(&mut f, &mut pages).unwrap();
+        assert_eq!(pages[IDLE..IDLE + 4], [expected, 12, 34, 56]);
+        f = restore(&pages).unwrap();
+        assert_eq!(send(&mut f, "idleleds.true_sleep")[0], b'0' + expected);
+    }
+}

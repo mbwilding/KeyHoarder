@@ -244,7 +244,11 @@ impl Settings {
                 match args {
                     [] => out.number(self.values[i]),
                     [_] if name == "superkeys.waitfor" && self.values[i] >= 2000 => return false,
-                    &[v] if matches!(name, "autoshift.enabled" | "capsword.enabled") => {
+                    &[v] if matches!(
+                        name,
+                        "autoshift.enabled" | "capsword.enabled" | "idleleds.true_sleep"
+                    ) =>
+                    {
                         self.values[i] = u16::from(v as u8 != 0)
                     }
                     &[v] if name == "capsword.continuation" => self.values[i] = v & f.max,

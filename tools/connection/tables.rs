@@ -164,13 +164,18 @@ pub fn exercise() {
     roles::exercise();
     combos::exercise();
     shift::exercise();
+    idle();
     colour::exercise();
 }
 
 fn keymaps() {
     redirect(0x47e94, eol as *const ());
     redirect(0x3d6d4, parse::<2> as *const ());
-    redirect(0x3d5fa, number::<2> as *const ());
+    // The adjacent signed and unsigned print entries share one decimal capture.
+    unsafe {
+        core::ptr::write_volatile(0x3d5fa as *mut u16, 0xe000);
+    }
+    redirect(0x3d5fe, number::<2> as *const ());
     unsafe {
         core::arch::asm!("dsb", "isb");
     }
@@ -231,4 +236,77 @@ fn expect(rust: &mut Focus, len: usize) {
     assert!(values.next().is_none());
 
     word(OUTPUT, 0);
+}
+
+fn scalar(
+    rust: &mut Focus,
+    pages: &mut [u8; image::SIZE],
+    name: &core::ffi::CStr,
+    v: u16,
+    addr: usize,
+    object: usize,
+    region: core::ops::Range<usize>,
+) {
+    let focus: extern "C" fn(usize, *const u8) -> u32 = unsafe { core::mem::transmute(addr) };
+    feed(rust, name.to_bytes());
+    arg(rust, 0, v);
+    assert_eq!(rust.push(b'\n'), Some(&b"\r\n.\r\n"[..]));
+    image::save(rust, pages).unwrap();
+    word(INDEX, 0);
+    word(LENGTH, 1);
+    put(COMMIT, 0);
+    focus(object, name.as_ptr().cast());
+    assert_eq!(get(COMMIT), 1);
+    assert_eq!(read(INDEX), 1);
+    for i in region {
+        assert_eq!(get(IMAGE + i), pages[i]);
+    }
+    feed(rust, name.to_bytes());
+    expect(rust, 1);
+    focus(object, name.as_ptr().cast());
+    assert_eq!(read(OUTPUT), 1);
+    assert_eq!(get(COMMIT), 1);
+}
+
+fn idle() {
+    const BASE: usize = 1633;
+    const CACHE: usize = 0x20011dec;
+    redirect(0x48738, eol as *const ());
+    unsafe {
+        core::arch::asm!("dsb", "isb");
+    }
+    let mut pages = [0xff; image::SIZE];
+    let mut rust = Focus::default();
+    image::save(&mut rust, &mut pages).unwrap();
+    pages[BASE + 1..BASE + 4].copy_from_slice(&[51, 102, 153]);
+    for i in 0..16 {
+        put(IMAGE + BASE + i, pages[BASE + i]);
+        put(CACHE + i, pages[BASE + i]);
+    }
+    put(0x20011e0e, BASE as u8);
+    put(0x20011e0f, (BASE >> 8) as u8);
+    for name in [
+        c"idleleds.true_sleep",
+        c"idleleds.true_sleep_time",
+        c"idleleds.time_limit",
+        c"idleleds.wireless",
+    ] {
+        for v in (0..512u16).chain([u16::MAX]) {
+            let value = if name == c"idleleds.true_sleep" || v < 256 || v == u16::MAX {
+                v
+            } else {
+                v.wrapping_mul(257)
+            };
+            scalar(
+                &mut rust,
+                &mut pages,
+                name,
+                value,
+                0x48975,
+                0,
+                BASE..BASE + 16,
+            );
+        }
+    }
+    print(b"idle matched 2052 timer and sleep edits\n\0");
 }

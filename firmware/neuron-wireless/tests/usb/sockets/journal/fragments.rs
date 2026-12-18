@@ -135,14 +135,25 @@ fn disconnected_table_prefixes_cannot_leak_into_the_next_save() {
 fn decimal_pauses_do_not_join_an_earlier_save_or_extend_its_deadline() {
     let mut cases = 0;
     let initial = Journal::factory();
+    let earlier = "led.brightness 17\n";
+    let mut first = *initial.selected();
+    let mut reference = image::restore(&first).unwrap();
+    for b in earlier.bytes() {
+        reference.push(b);
+    }
+    image::save(&mut reference, &mut first).unwrap();
     for (name, digits) in [
         ("mouse.speed", "253"),
         ("qukeys.minimumHoldTime", "149"),
         ("superkeys.timeout", "54321"),
         ("superkeys.holdstart", "21234"),
+        ("mouse.speedDelay", "253 149"),
+        ("mouse.accelDelay", "253 149"),
+        ("mouse.wheelDelay", "253 149"),
+        ("qukeys.holdTimeout", "253 149"),
     ] {
         let line = format!("{name} {digits}\n");
-        let earlier = "led.brightness 17\n";
+
         let mut expected = *initial.selected();
         let mut reference = image::restore(&expected).unwrap();
         for b in earlier.bytes().chain(line.bytes()) {
@@ -154,40 +165,50 @@ fn decimal_pauses_do_not_join_an_earlier_save_or_extend_its_deadline() {
                 for split in 0..=digits.len() {
                     let at = name.len() + 1 + split;
                     let now = start.wrapping_add(delay);
-                    let mut journal = initial.clone();
-                    live(&mut journal, |io, clock, turn| {
-                        let save = 2 * (REQUESTS_PER_COPY + 1);
-                        clock.markers.set(true);
-                        clock.now.set(start);
-                        request(io, &mut || settle(turn), earlier);
-                        io.send(1, &line.as_bytes()[..at]);
-                        settle(turn);
-                        clock.now.set(now);
-                        settle(turn);
-                        assert_eq!(io.recv(0x82), None);
-                        let prior = if delay == 1001 { save } else { 0 };
-                        assert_eq!(clock.submitted.get(), prior);
-                        if prior == 0 {
-                            assert_eq!(clock.delay.get(), Some(1001 - delay));
-                        }
-                        assert!(request(io, &mut || settle(turn), &line[at..]).is_empty());
-                        assert_eq!(clock.delay.get(), Some(1001));
-                        clock.now.set(now.wrapping_add(1000));
-                        settle(turn);
-                        assert_eq!(clock.submitted.get(), prior);
-                        clock.now.set(now.wrapping_add(1001));
-                        settle(turn);
-                        assert_eq!(clock.submitted.get(), prior + save);
-                        assert!(clock.idle.get());
-                    });
-                    assert!(
-                        journal.selected() == &expected,
-                        "{name} at {split} after {delay} ms"
-                    );
+                    for cut in [true, false] {
+                        let mut journal = initial.clone();
+                        live(&mut journal, |io, clock, turn| {
+                            let save = 2 * (REQUESTS_PER_COPY + 1);
+                            clock.markers.set(true);
+                            clock.now.set(start);
+                            request(io, &mut || settle(turn), earlier);
+                            io.send(1, &line.as_bytes()[..at]);
+                            settle(turn);
+                            clock.now.set(now);
+                            settle(turn);
+                            assert_eq!(io.recv(0x82), None);
+                            let prior = if delay == 1001 { save } else { 0 };
+                            assert_eq!(clock.submitted.get(), prior);
+                            if prior == 0 {
+                                assert_eq!(clock.delay.get(), Some(1001 - delay));
+                            }
+                            if cut {
+                                return;
+                            }
+                            assert!(request(io, &mut || settle(turn), &line[at..]).is_empty());
+                            assert_eq!(clock.delay.get(), Some(1001));
+                            clock.now.set(now.wrapping_add(1000));
+                            settle(turn);
+                            assert_eq!(clock.submitted.get(), prior);
+                            clock.now.set(now.wrapping_add(1001));
+                            settle(turn);
+                            assert_eq!(clock.submitted.get(), prior + save);
+                            assert!(clock.idle.get());
+                        });
+                        let saved = match (cut, delay) {
+                            (true, 1001) => &first,
+                            (true, _) => initial.selected(),
+                            (false, _) => &expected,
+                        };
+                        assert!(
+                            journal.selected() == saved,
+                            "{name} at {split} after {delay} ms, cut {cut}"
+                        );
+                    }
                     cases += 1;
                 }
             }
         }
     }
-    assert_eq!(cases, 160);
+    assert_eq!(cases, 416);
 }

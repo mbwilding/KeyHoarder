@@ -25,11 +25,16 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
         ],
         || {
             let mut count = 0;
+            let mut changed = 0;
             for (name, digits, offset, width) in [
                 ("mouse.speed", "253", 1649, 1),
                 ("qukeys.minimumHoldTime", "149", 4458, 1),
                 ("superkeys.timeout", "54321", 4472, 2),
                 ("superkeys.holdstart", "21234", 4468, 2),
+                ("mouse.speedDelay", "253 149", 1650, 2),
+                ("mouse.accelDelay", "253 149", 1653, 2),
+                ("mouse.wheelDelay", "253 149", 1656, 2),
+                ("qukeys.holdTimeout", "253 149", 4455, 2),
             ] {
                 for start in [0, u32::MAX - 500] {
                     for delay in [0, TIMEOUT - 1, TIMEOUT, TIMEOUT + 1] {
@@ -41,17 +46,18 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
                                 width,
                                 split,
                             };
-                            case.run(pages, start, delay);
+                            changed += usize::from(case.run(pages, start, delay));
                             count += 1;
                         }
                     }
                 }
             }
-            assert_eq!(count, 160);
+            assert_eq!(count, 416);
+            assert_eq!(changed, 144);
         },
     );
     word(STREAM + 8, timeout as u32);
-    print(b"seal matched 160 decimal input stalls\n\0");
+    print(b"seal matched 416 decimal input stalls with 144 stock divergences\n\0");
 }
 
 struct Case<'a> {
@@ -63,7 +69,7 @@ struct Case<'a> {
 }
 
 impl Case<'_> {
-    fn run(self, pages: &[u8; image::SIZE], start: u32, delay: u32) {
+    fn run(self, pages: &[u8; image::SIZE], start: u32, delay: u32) -> bool {
         let Self {
             name,
             digits,
@@ -108,8 +114,21 @@ impl Case<'_> {
         feed(&mut rust, &digits.as_bytes()[split..]);
         ack(&mut rust);
         assert!(store.capture(&mut rust, millis()).unwrap());
-        let all = digits.parse::<u16>().unwrap().to_le_bytes();
-        let partial = digits[..split].parse::<u16>().unwrap_or(0).to_le_bytes();
+        let (all, partial) = if let Some((low, high)) = digits.split_once(' ') {
+            let all = [low.parse().unwrap(), high.parse().unwrap()];
+            let mut partial = all;
+            if split < low.len() {
+                partial[0] = low[..split].parse().unwrap_or(0);
+            } else if split > low.len() + 1 && split < digits.len() {
+                partial[1] = digits[split..].parse().unwrap();
+            }
+            (all, partial)
+        } else {
+            (
+                digits.parse::<u16>().unwrap().to_le_bytes(),
+                digits[..split].parse::<u16>().unwrap_or(0).to_le_bytes(),
+            )
+        };
         let chosen = if delay < TIMEOUT { all } else { partial };
         let mut expected = *pages;
         expected[offset..offset + width].copy_from_slice(&chosen[..width]);
@@ -124,5 +143,6 @@ impl Case<'_> {
             expected[4471] = all[0];
         }
         assert_eq!(store.buffer(), &expected);
+        chosen != all
     }
 }

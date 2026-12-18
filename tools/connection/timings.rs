@@ -6,7 +6,7 @@ use super::{
 
 const MOUSE: usize = 1649;
 const QUKEYS: usize = 4455;
-pub(super) const INSTANCE: usize = IO + 4608;
+const INSTANCE: usize = 0x20011e7c;
 const MOUSE_CACHE: [usize; 10] = [
     0x20009bd3, 0x20009bce, 0x20009bcf, 0x20009bcc, 0x20009bca, 0x20009bcb, 0x20009bd2, 0x20009bd0,
     0x20009bd1, 0x20009bd4,
@@ -108,7 +108,7 @@ pub fn exercise() {
     setters()
 }
 
-const ARGUMENTS: usize = INSTANCE + 64;
+const ARGUMENTS: usize = IO + 4608 + 64;
 const COUNT: usize = ARGUMENTS + 12;
 const NEXT: usize = COUNT + 1;
 

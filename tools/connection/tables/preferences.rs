@@ -1,9 +1,5 @@
 use super::*;
 
-const MOUSE: usize = 0x499c1;
-const QUKEY: usize = 0x4acad;
-const SUPER: usize = 0x46a99;
-
 pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     let mut rust = image::restore(pages).unwrap();
     let mut store = image::eeprom::Eeprom::begin(*pages);
@@ -13,25 +9,25 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     crate::timings::initialise_serial(pages);
     let mut count = 0;
     let mut truncated = 0;
-    for (entry, name, split) in [
-        (MOUSE, c"mouse.speed", false),
-        (MOUSE, c"mouse.speedDelay", true),
-        (MOUSE, c"mouse.accelSpeed", false),
-        (MOUSE, c"mouse.accelDelay", true),
-        (MOUSE, c"mouse.wheelSpeed", false),
-        (MOUSE, c"mouse.wheelDelay", true),
-        (MOUSE, c"mouse.speedLimit", false),
-        (QUKEY, c"qukeys.holdTimeout", true),
-        (QUKEY, c"qukeys.overlapThreshold", false),
-        (QUKEY, c"qukeys.minimumHoldTime", false),
-        (QUKEY, c"qukeys.minimumPriorInterval", false),
-        (SUPER, c"superkeys.repeat", false),
-        (SUPER, c"superkeys.timeout", false),
-        (SUPER, c"superkeys.overlap", false),
-        (SUPER, c"superkeys.holdstart", false),
-        (SUPER, c"superkeys.waitfor", false),
+    for (name, split) in [
+        (c"mouse.speed", false),
+        (c"mouse.speedDelay", true),
+        (c"mouse.accelSpeed", false),
+        (c"mouse.accelDelay", true),
+        (c"mouse.wheelSpeed", false),
+        (c"mouse.wheelDelay", true),
+        (c"mouse.speedLimit", false),
+        (c"qukeys.holdTimeout", true),
+        (c"qukeys.overlapThreshold", false),
+        (c"qukeys.minimumHoldTime", false),
+        (c"qukeys.minimumPriorInterval", false),
+        (c"superkeys.repeat", false),
+        (c"superkeys.timeout", false),
+        (c"superkeys.overlap", false),
+        (c"superkeys.holdstart", false),
+        (c"superkeys.waitfor", false),
     ] {
-        compare(&mut rust, entry, name, b"");
+        compare(&mut rust, name, b"");
         for v in [
             0u16, 1, 99, 100, 101, 127, 128, 254, 255, 256, 257, 511, 512, 1999, 2000, 2001, 60000,
             60001, 65534, 65535,
@@ -47,7 +43,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
                 };
                 let full = decimal(&mut digits, v);
                 put(COMMIT, 0);
-                compare(&mut rust, entry, name, &digits[..full]);
+                compare(&mut rust, name, &digits[..full]);
                 assert_eq!(get(COMMIT), 1);
                 assert!(store.capture(&mut rust, count).unwrap());
                 assert_eq!(&store.buffer()[at..at + 2], &v.to_le_bytes());
@@ -58,7 +54,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
                 feed(&mut low, b" ");
                 feed(&mut low, &digits[..n]);
                 ack(&mut low);
-                compare(&mut low, entry, name, b"");
+                compare(&mut low, name, b"");
                 truncated += 1;
                 digits[n] = b' ';
                 n + 1 + decimal(&mut digits[n + 1..], v >> 8)
@@ -66,7 +62,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
                 decimal(&mut digits, v)
             };
             put(COMMIT, 0);
-            compare(&mut rust, entry, name, &digits[..used]);
+            compare(&mut rust, name, &digits[..used]);
             let commits = match name.to_bytes() {
                 b"qukeys.minimumHoldTime" => 2,
                 b"superkeys.holdstart" if v == u16::MAX => 2,
@@ -78,9 +74,9 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
             for (i, &b) in store.buffer().iter().enumerate() {
                 assert_eq!(get(IMAGE + i), b);
             }
-            compare(&mut rust, entry, name, b"");
+            compare(&mut rust, name, b"");
             if name == c"qukeys.minimumHoldTime" {
-                compare(&mut rust, SUPER, c"superkeys.overlap", b"");
+                compare(&mut rust, c"superkeys.overlap", b"");
             }
             count += 1;
         }
@@ -131,27 +127,27 @@ fn edits(pages: &[u8; image::SIZE]) {
     let mut rust = image::restore(pages).unwrap();
     let mut store = image::eeprom::Eeprom::begin(*pages);
     let mut count = 0;
-    for (entry, name) in [
-        (0x45b31, c"combos.window"),
-        (0x45b31, c"combos.idleTime"),
-        (0x44ab1, c"autoshift.enabled"),
-        (0x44ab1, c"autoshift.timeout"),
-        (0x44fe5, c"capsword.enabled"),
-        (0x44fe5, c"capsword.timeout"),
-        (0x44fe5, c"capsword.continuation"),
-        (0x48975, c"idleleds.true_sleep"),
-        (0x48975, c"idleleds.true_sleep_time"),
-        (0x48975, c"idleleds.time_limit"),
-        (0x48975, c"idleleds.wireless"),
-        (0x49315, c"led.brightness"),
-        (0x49315, c"led.brightnessUG"),
-        (0x49315, c"led.brightness.wireless"),
-        (0x49315, c"led.brightnessUG.wireless"),
-        (0x49315, c"led.fade"),
-        (0x4374d, c"hardware.keyscanInterval"),
-        (0x41d25, c"wireless.battery.savingMode"),
-        (0x432b1, c"wireless.rf.power"),
-        (0x432b1, c"wireless.rf.channelHop"),
+    for name in [
+        c"combos.window",
+        c"combos.idleTime",
+        c"autoshift.enabled",
+        c"autoshift.timeout",
+        c"capsword.enabled",
+        c"capsword.timeout",
+        c"capsword.continuation",
+        c"idleleds.true_sleep",
+        c"idleleds.true_sleep_time",
+        c"idleleds.time_limit",
+        c"idleleds.wireless",
+        c"led.brightness",
+        c"led.brightnessUG",
+        c"led.brightness.wireless",
+        c"led.brightnessUG.wireless",
+        c"led.fade",
+        c"hardware.keyscanInterval",
+        c"wireless.battery.savingMode",
+        c"wireless.rf.power",
+        c"wireless.rf.channelHop",
     ] {
         if name == c"autoshift.enabled" {
             shift::initialise(false);
@@ -159,7 +155,7 @@ fn edits(pages: &[u8; image::SIZE]) {
         if name == c"capsword.enabled" {
             shift::initialise(true);
         }
-        compare(&mut rust, entry, name, b"");
+        compare(&mut rust, name, b"");
         for v in [
             0, 1, 2, 3, 4, 5, 7, 8, 49, 50, 255, 256, 257, 500, 501, 1000, 2001, 30000, 30001,
             65535,
@@ -167,7 +163,7 @@ fn edits(pages: &[u8; image::SIZE]) {
             let mut digits = [0; 5];
             let len = decimal(&mut digits, v);
             put(COMMIT, 0);
-            compare(&mut rust, entry, name, &digits[..len]);
+            compare(&mut rust, name, &digits[..len]);
             let commit =
                 name != c"wireless.rf.channelHop" && (name != c"wireless.rf.power" || v as u8 <= 2);
             assert_eq!(store.capture(&mut rust, count).unwrap(), commit);
@@ -175,7 +171,7 @@ fn edits(pages: &[u8; image::SIZE]) {
             for (i, &b) in store.buffer().iter().enumerate() {
                 assert_eq!(get(IMAGE + i), b);
             }
-            compare(&mut rust, entry, name, b"");
+            compare(&mut rust, name, b"");
             count += 1;
         }
     }

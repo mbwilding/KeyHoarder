@@ -1,6 +1,6 @@
 use super::*;
 const BASE: usize = 6522;
-pub(super) const MANAGER: usize = 0x2003a000;
+const MANAGER: usize = 0x200107a0;
 const CONFIG: usize = MANAGER + 75;
 fn compare(
     rust: &mut Focus,

@@ -7,17 +7,23 @@ mod preferences;
 const STREAM: usize = 0x2000ca70;
 const METHODS: usize = 0x2003f200;
 const COVERAGE: usize = METHODS + 32;
+const RX: usize = INPUT - 64;
 const TX: usize = 0x2003d100;
 const CAPACITY: usize = SIZE * 4;
+
+extern "C" fn available(at: usize) -> u32 {
+    assert_eq!(at, STREAM);
+    (read(LENGTH) - read(INDEX)) as u32
+}
 
 extern "C" fn peek(at: usize) -> u32 {
     assert_eq!(at, STREAM);
     let i = read(INDEX);
     assert!(i <= read(LENGTH));
     if i == read(LENGTH) {
-        b'\n' as u32
+        u32::MAX
     } else {
-        get(INPUT + i) as u32
+        get(RX + i) as u32
     }
 }
 
@@ -30,7 +36,7 @@ extern "C" fn take(at: usize) -> u32 {
 extern "C" fn byte(at: usize, value: u8) -> usize {
     assert_eq!(at, STREAM);
     let i = read(OUTPUT);
-    assert!(i < CAPACITY);
+    assert!(i < CAPACITY + 5);
     put(TX + i, value);
     word(OUTPUT, (i + 1) as u32);
     1
@@ -55,6 +61,7 @@ pub(super) fn install() -> (u32, u8) {
     word(METHODS + 4, bytes as *const () as u32);
     word(INDEX, 0);
     word(LENGTH, 0);
+    word(METHODS + 12, available as *const () as u32);
     word(METHODS + 16, take as *const () as u32);
     word(METHODS + 20, peek as *const () as u32);
     saved
@@ -80,64 +87,55 @@ pub(super) fn queries(pages: &mut [u8], fresh: bool) {
         image::save(&mut rust, pages).unwrap();
     }
     let commits = get(COMMIT);
-    for (entry, name) in [
-        (0x48405usize, c"settings.crc"),
-        (0x48405, c"settings.version"),
-        (0x48405, c"settings.valid?"),
-        (0x48405, c"settings.defaultLayer"),
-        (0x484f9, c"eeprom.free"),
-        (0x484f9, c"eeprom.contents"),
+    for name in [
+        c"settings.crc",
+        c"settings.version",
+        c"settings.valid?",
+        c"settings.defaultLayer",
+        c"eeprom.free",
+        c"eeprom.contents",
     ] {
-        compare(&mut rust, entry, name, b"");
+        compare(&mut rust, name, b"");
         assert_eq!(get(COMMIT), commits);
     }
 }
 
-fn compare(rust: &mut Focus, entry: usize, name: &core::ffi::CStr, args: &[u8]) {
-    let handler: extern "C" fn(usize, *const u8) -> u32 = unsafe { core::mem::transmute(entry) };
-    assert!(args.len() <= CAPACITY);
+fn compare(rust: &mut Focus, name: &core::ffi::CStr, args: &[u8]) {
+    let cycle: extern "C" fn() -> u32 = unsafe { core::mem::transmute(0x48615usize) };
+    let mut len = 0;
+    let space: &[u8] = if args.is_empty() { b"" } else { b" " };
+    for field in [name.to_bytes(), space, args] {
+        assert!(len + field.len() < LENGTH - RX);
+        feed(rust, field);
+        for &b in field {
+            put(RX + len, b);
+            len += 1;
+        }
+    }
+    put(RX + len, b'\n');
+    len += 1;
     word(OUTPUT, 0);
     word(INDEX, 0);
-    word(LENGTH, args.len() as u32);
-    for (i, &b) in args.iter().enumerate() {
-        put(INPUT + i, b);
-    }
-    let manager = match name.to_bytes() {
-        b"superkeys.map" => roles::MANAGER,
-        _ if entry == 0x45b31 => combos::MANAGER,
-        _ if matches!(entry, 0x44ab1 | 0x44fe5) => shift::OBJECT,
-        _ if matches!(entry, 0x499c1 | 0x4acad | 0x46a99) => crate::timings::INSTANCE,
-        _ => 0,
-    };
-    assert_eq!(handler(manager, name.as_ptr().cast()), 1);
-    assert_eq!(read(INDEX), args.len());
-    feed(rust, name.to_bytes());
-    if !args.is_empty() {
-        feed(rust, b" ");
-        feed(rust, args);
-    }
+    word(LENGTH, len as u32);
+    assert_eq!(cycle(), 0);
+    assert_eq!(read(INDEX), len);
     let mut reply = rust.push_stream(b'\n').unwrap();
-    let body = read(OUTPUT);
-    let end = b"\r\n.\r\n";
+    let frame = read(OUTPUT);
     let mut pos = 0;
     loop {
         let packet = reply.next_packet(64);
         for &b in packet {
-            assert_eq!(
-                b,
-                if pos < body {
-                    get(TX + pos)
-                } else {
-                    end[pos - body]
-                }
-            );
+            if pos >= frame || b != get(TX + pos) {
+                print(name.to_bytes_with_nul());
+                fail(b" frame mismatch\0");
+            }
             pos += 1;
         }
         if packet.len() < 64 {
             break;
         }
     }
-    assert_eq!(pos, body + end.len());
+    assert_eq!(pos, frame);
     if let Some(i) = image::backup_commands().position(|cmd| cmd.as_bytes() == name.to_bytes()) {
         let flag = if args.is_empty() { 1 } else { 2 };
         put(COVERAGE + i, get(COVERAGE + i) | flag);
@@ -171,25 +169,24 @@ pub(super) fn edits(pages: &mut [u8; image::SIZE]) {
                 *digit += (n % 10) as u8;
                 n /= 10;
             }
-            let (entry, name, args) = if value == 0 {
-                (0x48025, c"keymap.onlyCustom", &digits[4..])
+            let (name, args) = if value == 0 {
+                (c"keymap.onlyCustom", &digits[4..])
             } else if value == 1 {
                 (
-                    0x48025,
                     c"keymap.onlyCustom",
                     if only { &b"1"[..] } else { &b"0"[..] },
                 )
             } else {
-                (0x48405, c"settings.defaultLayer", &digits[..])
+                (c"settings.defaultLayer", &digits[..])
             };
-            compare(&mut rust, entry, name, args);
+            compare(&mut rust, name, args);
             assert!(store.capture(&mut rust, value.into()).unwrap());
             for (i, &v) in store.buffer()[..4].iter().enumerate() {
                 assert_eq!(get(IMAGE + i), v);
             }
-            compare(&mut rust, 0x48405, c"settings.valid?", b"");
-            compare(&mut rust, 0x48405, c"settings.defaultLayer", b"");
-            compare(&mut rust, 0x48025, c"keymap.onlyCustom", b"");
+            compare(&mut rust, c"settings.valid?", b"");
+            compare(&mut rust, c"settings.defaultLayer", b"");
+            compare(&mut rust, c"keymap.onlyCustom", b"");
             assert_eq!(get(COMMIT), 1);
         }
     }
@@ -219,19 +216,10 @@ fn uploads(pages: &[u8; image::SIZE]) {
     let mut store = image::eeprom::Eeprom::begin(*pages);
     let mut args = [0; CAPACITY];
     put(header::VALID, 0);
-    for (macros, entry, name, offset, size, reserve, count) in [
-        (
-            true,
-            0x462ed,
-            c"macros.map",
-            START,
-            SIZE,
-            0x46049usize,
-            SIZE,
-        ),
+    for (macros, name, offset, size, reserve, count) in [
+        (true, c"macros.map", START, SIZE, 0x46049usize, SIZE),
         (
             false,
-            0x48025,
             c"keymap.custom",
             KEYMAP,
             KEYS * 2,
@@ -284,18 +272,18 @@ fn uploads(pages: &[u8; image::SIZE]) {
                 used += decimal(&mut args[used..], value);
             }
             put(COMMIT, 0);
-            compare(&mut rust, entry, name, &args[..used]);
+            compare(&mut rust, name, &args[..used]);
             assert!(store.capture(&mut rust, len as u32).unwrap());
             for i in offset..offset + size {
                 assert_eq!(get(IMAGE + i), store.buffer()[i]);
             }
-            compare(&mut rust, entry, name, b"");
+            compare(&mut rust, name, b"");
             if let Some(n) = prefix {
-                assert_eq!(read(OUTPUT) + 5, count * 2 + n + 5);
+                assert_eq!(read(OUTPUT), count * 2 + n + 5);
             }
             let mut cold = image::restore(store.buffer()).unwrap();
-            compare(&mut cold, entry, name, b"");
-            compare(&mut rust, 0x48405, c"settings.valid?", b"");
+            compare(&mut cold, name, b"");
+            compare(&mut rust, c"settings.valid?", b"");
             assert_eq!(get(COMMIT), 1);
         }
     }

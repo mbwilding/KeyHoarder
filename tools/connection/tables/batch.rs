@@ -2,13 +2,13 @@ use super::*;
 use crate::eeprom;
 use image::eeprom::{Eeprom, Operation, Outcome};
 
-const TABLES: [(usize, &core::ffi::CStr, usize, u8); 6] = [
-    (0x462ed, c"macros.map", SIZE, 1),
-    (0x48025, c"keymap.custom", KEYS, 1),
-    (0x47555, c"superkeys.map", 774, 2),
-    (0x45b31, c"combos.map", 289, 33),
-    (0x407dd, c"palette", 64, 1),
-    (0x3fea9, c"colormap.map", 1780, 1),
+const TABLES: [(&core::ffi::CStr, usize, u8); 6] = [
+    (c"macros.map", SIZE, 1),
+    (c"keymap.custom", KEYS, 1),
+    (c"superkeys.map", 774, 2),
+    (c"combos.map", 289, 33),
+    (c"palette", 64, 1),
+    (c"colormap.map", 1780, 1),
 ];
 
 fn value(table: usize, i: usize) -> u16 {
@@ -76,18 +76,18 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
     let mut args = [0; CAPACITY];
     for step in 0..6 {
         let index = (start + if reverse { 6 - step } else { step }) % 6;
-        let (entry, name, len, commits) = TABLES[index];
+        let (name, len, commits) = TABLES[index];
         let used = arguments(index, len, start < 3, &mut args);
         let now = time(step as u32);
         eeprom::set_time(now);
         put(COMMIT, 0);
-        compare(&mut rust, entry, name, &args[..used]);
+        compare(&mut rust, name, &args[..used]);
         assert!(store.capture(&mut rust, now).unwrap());
         for (i, &b) in store.buffer().iter().enumerate() {
             assert_eq!(get(IMAGE + i), b);
         }
         assert_eq!(store.pages(), pages);
-        compare(&mut rust, entry, name, b"");
+        compare(&mut rust, name, b"");
         if timed {
             eeprom::check(&store);
         } else {
@@ -111,14 +111,14 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
     }
     assert_eq!(store.buffer(), store.pages());
     let mut cold = image::restore(store.pages()).unwrap();
-    for (entry, name, _, _) in TABLES {
-        compare(&mut rust, entry, name, b"");
-        compare(&mut cold, entry, name, b"");
+    for (name, _, _) in TABLES {
+        compare(&mut rust, name, b"");
+        compare(&mut cold, name, b"");
     }
     if timed {
         publication(pages, store.pages(), start, reverse);
         for restart in [false, true] {
-            for (index, (entry, name, len, _)) in TABLES.into_iter().enumerate() {
+            for (index, (name, len, _)) in TABLES.into_iter().enumerate() {
                 if restart {
                     store = Eeprom::begin(*store.pages());
                     cold = image::restore(store.pages()).unwrap();
@@ -130,7 +130,7 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
                 eeprom::poll_upload(&mut store, now);
                 let used = arguments(index, len, start < 3, &mut args);
                 eeprom::set_time(now);
-                compare(focus, entry, name, &args[..used]);
+                compare(focus, name, &args[..used]);
                 assert!(store.capture(focus, now).unwrap());
                 assert_eq!(store.pages(), store.buffer());
                 assert_eq!(
@@ -143,7 +143,7 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
                 eeprom::check(&store);
                 eeprom::poll_upload(&mut store, now.wrapping_add(1001));
                 assert!(!store.pending());
-                compare(focus, entry, name, b"");
+                compare(focus, name, b"");
             }
         }
     }
@@ -182,7 +182,7 @@ fn publication(before: &[u8; image::SIZE], after: &[u8; image::SIZE], start: usi
     for retry in [false, true] {
         for step in 0..6 {
             let index = (start + if reverse { 6 - step } else { step }) % 6;
-            let (_, name, len, _) = TABLES[index];
+            let (name, len, _) = TABLES[index];
             let used = arguments(index, len, start < 3, &mut args);
             feed(focus, name.to_bytes());
             feed(focus, b" ");
@@ -241,8 +241,8 @@ fn publication(before: &[u8; image::SIZE], after: &[u8; image::SIZE], start: usi
         assert_eq!(requests, if retry { 0 } else { 70 });
         assert_eq!(controller.journal().selected(), after);
         assert!(!controller.journal().recovering());
-        for (entry, name, _, _) in TABLES {
-            compare(focus, entry, name, b"");
+        for (name, _, _) in TABLES {
+            compare(focus, name, b"");
         }
     }
 }

@@ -1,8 +1,9 @@
 use super::*;
 const AUTO: usize = 6848;
 const CAPS: usize = AUTO + 4;
-pub(super) const OBJECT: usize = 0x2003a400;
-const OFFSET: usize = OBJECT + 128;
+const OFFSET: usize = 0x2003a480;
+const AUTO_MANAGER: usize = 0x20010758;
+const CAPS_MANAGER: usize = 0x2001078c;
 
 extern "C" fn reserve(size: u32) -> u32 {
     assert_eq!(size, 4);
@@ -13,16 +14,20 @@ fn setup(base: usize) {
     word(OFFSET, base as u32);
     let addr = if base == AUTO { 0x44bd5usize } else { 0x4510d };
     let init: extern "C" fn(usize) = unsafe { core::mem::transmute(addr) };
-    init(OBJECT);
+    init(if base == AUTO {
+        AUTO_MANAGER
+    } else {
+        CAPS_MANAGER
+    });
 }
 
 fn edit(rust: &mut Focus, pages: &mut [u8; image::SIZE], name: &core::ffi::CStr, v: u16) {
-    let addr = if name.to_bytes().starts_with(b"auto") {
-        0x44ab1usize
+    let (addr, manager) = if name.to_bytes().starts_with(b"auto") {
+        (0x44ab1usize, AUTO_MANAGER)
     } else {
-        0x44fe5
+        (0x44fe5, CAPS_MANAGER)
     };
-    scalar(rust, pages, name, v, addr, OBJECT, AUTO..CAPS + 4);
+    scalar(rust, pages, name, v, addr, manager, AUTO..CAPS + 4);
 }
 
 pub(super) fn exercise() {

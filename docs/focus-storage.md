@@ -770,7 +770,7 @@ Rust accepted 104 of 196,608 combinations and matched the resulting four bytes. 
 
 ### Serial storage replies
 
-For each of the 104 accepted headers the [serial guest](../tools/connection/tables/serial.rs) gives the release USB stream a RAM write sink and a newline to peek at. Stock dispatch inside the settings and EEPROM plugins, decimal conversion, string printing and spaces all run from the pinned image. Rust receives each command through `Focus::push_stream`. The guest removes the Rust frame terminator because the stock outer loop is outside this comparison.
+The [serial guest](../tools/connection/tables/serial.rs) supplies a RAM stream to the stock command loop at `0x48614`. Command extraction, routing through `0x3ec40` and `0x3eae4`, plugin handling, printing and the final `\r\n.\r\n` all run from the pinned image. Manager storage follows the pointer literals in that dispatcher. Rust receives the same complete line through `Focus::push_stream`. The guest compares every byte including the terminator and checks consumption through the newline.
 
 All 624 bodies matched for `settings.crc`, `settings.version`, `settings.valid?`, `settings.defaultLayer`, `eeprom.free` and `eeprom.contents`. No query requested a commit. Rust uses an explicit model save for a newly sealed CRC and a restored session for an existing CRC. This comparison covers the disposable persistence model. The volatile device still answers as described at the top of this page.
 
@@ -778,13 +778,13 @@ All 624 bodies matched for `settings.crc`, `settings.version`, `settings.valid?`
 
 The guest also provides the USB stream read and peek methods, holds the clock fixed and calls the unmodified release integer parser at `0x3d6d4`. Each pass sets up two factory and ten custom layers. It writes `keymap.onlyCustom` twice and then sends five digit `settings.defaultLayer` values from 2 through 511 plus 999, 1,000, 32,767, 32,768 and 65,535. The two passes end in different layer modes.
 
-All 1,034 edits consumed the decimal bytes, left the newline for the dispatcher and requested a commit. Rust captured each edit into the disposable EEPROM buffer. The four stored bytes and all 3,102 serial responses for validity, default layer and layer mode matched, including repeated values and out of range layer numbers. The first mode write sets validity even when it leaves the header unchanged.
+All 1,034 edits consumed the decimal bytes, finished at the newline and requested a commit. Rust captured each edit into the disposable EEPROM buffer. The four stored bytes and all 3,102 serial responses for validity, default layer and layer mode matched, including repeated values and out of range layer numbers. The first mode write sets validity even when it leaves the header unchanged.
 
 ### Serial table transfers
 
 The same stream runs the release macro and custom keymap handlers with decimal text for 20 uploads each. Lengths range from two values to the full 2,048 bytes or 800 words. The guest checks consumption, one commit, the complete affected EEPROM slice including untouched tails, and `settings.valid?` staying false. All 40 transfers matched. The pinned image produced the same body as both live Rust and Rust restored from the captured buffer for all 80 readbacks.
 
-Rust drains responses in 64 byte packets, including a final empty packet when the framed length is divisible by 64. The last three uploads per table use 58, 59 and 60 two digit values followed by zeros. Framed macro lengths are 4,159, 4,160 and 4,161 bytes. Keymap lengths are 1,663, 1,664 and 1,665 bytes. The guest checks stock body bytes and the Rust terminator separately. It does not simulate USB scheduling or measure packet timing here.
+Rust drains responses in 64 byte packets, including a final empty packet when the framed length is divisible by 64. The last three uploads per table use 58, 59 and 60 two digit values followed by zeros. Framed macro lengths are 4,159, 4,160 and 4,161 bytes. Keymap lengths are 1,663, 1,664 and 1,665 bytes. The guest compares both complete response frames. It does not simulate USB scheduling or measure packet timing here.
 
 The regular [release comparison](../tools/connection/run.sh) enables the compact device reply window. All numeric table checks drain 64 byte packets, retaining at most five decimal digits across a packet boundary before writing each expected word. The full and compact builds produced identical guest summaries with the same assertions enabled.
 

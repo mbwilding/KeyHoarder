@@ -340,3 +340,74 @@ mod cooperative_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod rollback {
+    use super::*;
+    use crate::focus::image::{MACROS, boot, seal};
+
+    #[test]
+    fn losing_the_journal_during_recovery_can_hide_an_unrecoverable_primary() {
+        let (old, new) = tests::fixture();
+        let mut journal = Journal::new(old).unwrap();
+        journal.staged = new;
+        journal.marker = STAGED;
+        let mut session = Session::open(&mut journal).unwrap();
+        let mut counts = [0; 5];
+        for turn in 0..=131 {
+            if turn != 0 {
+                assert_eq!(session.poll(0), Progress::More);
+            }
+            let state = session.journal();
+            assert!(state.selected() == &new);
+            let mut erased = state.clone();
+            erased.staged.fill(0xff);
+            erased.marker = PRIMARY;
+            let mut primary = *erased.selected();
+            match turn {
+                0 => {
+                    assert!(primary == old);
+                    counts[0] += 1;
+                }
+                1..=97 => {
+                    assert!(Session::open(&mut erased).is_err());
+                    seal(&mut primary).unwrap();
+                    match boot::replay(&primary) {
+                        Err(_) => counts[1] += 1,
+                        Ok(started) => {
+                            assert_eq!(started.focus.default_layer, 0);
+                            if started.buffer[MACROS..MACROS + 3] == [3, 4, 0] {
+                                counts[2] += 1;
+                            } else {
+                                counts[3] += 1;
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    assert!(primary == new);
+                    counts[4] += 1;
+                }
+            }
+        }
+        assert_eq!(counts, [1, 0, 47, 50, 34]);
+    }
+
+    #[test]
+    fn losing_the_staged_header_does_not_select_the_primary() {
+        let (old, new) = tests::fixture();
+        for corrupt_primary in [true, false] {
+            let mut journal = Journal::new(old).unwrap();
+            journal.staged = new;
+            journal.marker = STAGED;
+            if corrupt_primary {
+                journal.primary.fill(0xff);
+            }
+            journal.staged[..SIZE / 2].fill(0xff);
+            let before = journal.primary;
+            assert!(Session::open(&mut journal).is_err());
+            assert!(journal.primary == before);
+            assert!(journal.recovering());
+        }
+    }
+}

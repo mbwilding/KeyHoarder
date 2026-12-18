@@ -176,3 +176,11 @@ guest=(qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -monitor no
 timeout 90s "${guest[@]}" -d exec,nochain | target/release/examples/focus-trace --settings
 timeout 90s "${guest[@]}" -d cpu,exec,nochain | target/release/examples/focus-trace --settings-stack "$floor"
 ```
+
+## Concurrent USB and storage
+
+After erase submission, [the writer](../crates/defy-core/src/focus/image/writer.rs) can lend Focus to CDC and the frozen snapshot to a separate transfer poller. The transfer can finish but cannot authorise reset. Poll the joined writer again to collect newer edits and start their quiet timer or flush a requested reset. Preparation still needs exclusive access to Focus.
+
+The [dual socket replay](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) starts saving brightness 62, accepts 94 with blocked CDC and HID writes, handles staggered Ctrl and P and resets the USB bus. It then drives 84 colour map upload and 84 readback turns with dense typing, 84 macro taps and three checked HID reports per turn. The simulated clock advances 4 ms per turn. Success and a rejected erase followed by retry each preserve the first snapshot, then flush the new brightness and colours before reset. Losing the callback after erase leaves blank pages. USB continues, the late callback is ignored and reset stays blocked.
+
+Repeating the separate ARM benchmark at `a67605e` gave maxima of 476 / 870 for idle, 2,320 / 2,714 for either brightness case, 2,494 / 2,888 for one alias and 2,380 / 2,774 for 70 aliases. Poll counts were unchanged. Minimum SP was `0x2000FB70`, with 66,704 bytes used and 26,452 spare. The concurrent test checks host ordering only.

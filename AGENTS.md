@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-The [ARM settings replay](docs/focus-storage.md#arm-settings-replay) through `f32ed99` passed twice with 899 paired status polls and 26,460 bytes spare in the replay stack trace. Early startup now restores the saved palette before USB. The [alias change](docs/focus-timing.md#alias-rebuild-during-settings-saves) passed 1,184 matched upload turns and all 178 ordering cases. Formatting, 506 standard tests, 298 tracking tests, private core and CDC replays, Clippy and both release image checks passed. Next combine active USB, settings writes and both simulated halves. No physical writes or rollback capability.
+[Concurrent USB and storage](docs/focus-storage.md#concurrent-usb-and-storage) at `a67605e` passed 507 standard tests, 299 tracking tests, private replays, formatting, host and ARM Clippy and both release image checks. Hashes remain unchanged. Next check interrupted erases and torn headers offline.
+
+The [ARM settings replay](docs/focus-storage.md#arm-settings-replay) through `f32ed99` passed twice with 899 paired status polls and 26,460 bytes spare in the replay stack trace. Early startup now restores the saved palette before USB. The [alias change](docs/focus-timing.md#alias-rebuild-during-settings-saves) passed 1,184 matched upload turns and all 178 ordering cases. Formatting, 506 standard tests, 298 tracking tests, private core and CDC replays, Clippy and both release image checks passed. No physical writes or rollback capability.
 
 The [cooperative writer](docs/focus-storage.md#cooperative-settings-writer) and [USB cold starts](docs/focus-storage.md#cold-starts-over-emulated-usb) through `617007c` passed 503 standard tests, 297 tracking tests, both private replays, formatting, host and ARM Clippy and both image checks. ARM hashes are unchanged. The writer has no rollback. Keep hardware untouched.
 

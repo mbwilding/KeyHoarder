@@ -508,3 +508,9 @@ Use `poll_transaction` to submit publication and retirement separately. Each sav
 Core and dual socket tests each cover 16 combinations of marker, effect present or absent, and rejection, failure, success or timeout. They check cold selection, delayed callbacks and stale completions across clock wrap. A missing effect cannot confirm a save. A lost callback after publication can leave a recoverable new image even when the running controller reports failure.
 
 Build the ARM journal replay with `DEFY_SETTINGS_WORDS=64` and compare with and without `DEFY_SETTINGS_MARKERS=1`. Two runs per variant gave 617 and 621 paired arrivals respectively, both peaking at 3,947 guest instructions on socket two. Outside erase the peak rose from 1,719 to 1,721. Both used 45,856 sampled stack bytes with 24,744 spare. These are matched RAM simulations. Firmware settings remain volatile.
+
+## RF traffic across marker changes
+
+Run `MARKERS=1 TRACE_STACK=1 tools/connection/replay.sh`. The Cortex M4 guest keeps HID blocked through a complete save while both simulated pipes deliver telemetry. It checks the 2,048 byte macro table over CDC, then drains both queued keyboard reports in order. Each of eight uninterrupted runs used 70 callbacks. Submission, page erase, programming up to 64 words, marker mutation and completion run on separate turns.
+
+All 142 cuts after submission or mutation passed. Cuts 1 through 70 kept the old table. Cuts 71 through 141 selected staging and cut 142 selected the verified new primary. Each restart reopened the journal, serviced both key pipes through recovery and checked the entire encoded table. The stack trace sampled the eight uninterrupted runs and cuts 70, 71, 141 and 142. Peak stack was 58,528 bytes with 12,072 spare. This uses simulated pipes, USB and RAM storage.

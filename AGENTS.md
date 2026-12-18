@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[RF marker replay](docs/focus-storage.md#rf-traffic-across-marker-changes) passed 142 cuts and four sampled stack boundaries. Earlier 68, 170 and 204 cut suites and guest Clippy passed. Next test reopening separate raw journal parts with damaged marker words. Stay offline.
+
 [Marker callbacks](docs/focus-storage.md#journal-marker-callbacks) passed 656 standard and 377 tracking tests, private checks, Clippy, both builds and repeated ARM traces. Next interrupt each marker and data operation with both simulated RF pipes active. Stay offline.
 
 [Partial operations](docs/focus-storage.md#partial-operations-with-two-sockets) passed 24 USB pressure cases, journal tests, Clippy and five repeated ARM traces. Use 64 words per batch for split replay. Next cover marker publication and retirement as separate simulated requests. Stay offline.

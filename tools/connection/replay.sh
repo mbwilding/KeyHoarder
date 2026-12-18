@@ -9,7 +9,13 @@ features=rf-replay
 mode=1
 sample=0
 expected="journal recovered 68 interrupted uploads"
-if [[ ${STARTUP:-0} == timings ]]; then
+unset DEFY_RF_MARKERS
+if [[ ${MARKERS:-0} == 1 ]]; then
+    [[ ${STARTUP:-0} == 0 ]] || exit 2
+    JOURNAL=1
+    export DEFY_RF_MARKERS=1
+    expected="journal recovered 142 interrupted uploads"
+elif [[ ${STARTUP:-0} == timings ]]; then
     JOURNAL=1
     mode=4
     sample=5

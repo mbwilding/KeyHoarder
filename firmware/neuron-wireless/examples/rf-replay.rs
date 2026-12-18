@@ -37,12 +37,17 @@ use defy_core::focus::{
 mod startup;
 
 #[cfg(feature = "settings-replay")]
+const MARKERS: bool = option_env!("DEFY_RF_MARKERS").is_some();
+
+#[cfg(feature = "settings-replay")]
 struct Storage<'a> {
     controller: RefCell<Controller<'a>>,
     clock: Cell<u32>,
     polled: Cell<bool>,
     idle: Cell<bool>,
     tickets: Cell<u64>,
+    boundary: Cell<u64>,
+    pending: Cell<Option<(u64, usize)>>,
     cut: u64,
 }
 
@@ -55,9 +60,39 @@ impl<'a> Storage<'a> {
             polled: Cell::new(false),
             idle: Cell::new(false),
             tickets: Cell::new(0),
+            boundary: Cell::new(0),
+            pending: Cell::new(None),
             cut,
         }
     }
+    fn interrupted(&self) -> bool {
+        self.cut != 0 && self.boundary.get() == self.cut
+    }
+
+    fn transaction(&self, save: &mut Controller<'_>, input: &mut Input<'_>, now: u32) -> Progress {
+        use defy_core::focus::image::journal::Operation;
+        let Some((ticket, first)) = self.pending.get() else {
+            return save.poll_transaction(input, now);
+        };
+        save.observe(input, now);
+        let mut request = save.pending(ticket).unwrap();
+        if first == request.units() {
+            assert!(save.complete(now, ticket, Completion::Success));
+            self.tickets.set(ticket);
+            self.pending.set(None);
+        } else {
+            let stride = match request.operation() {
+                Operation::Program { .. } => 64,
+                _ => 1,
+            };
+            let end = (first + stride).min(request.units());
+            assert!(request.apply(first..end));
+            self.pending.set(Some((ticket, end)));
+            self.boundary.set(self.boundary.get() + 1);
+        }
+        Progress::More
+    }
+
     fn service(&self, input: &mut Input<'_>, cx: &mut Context<'_>) {
         let mut save = self.controller.borrow_mut();
         let now = self.clock.get();
@@ -66,7 +101,12 @@ impl<'a> Storage<'a> {
             return;
         }
         self.idle.set(false);
-        match save.poll_deferred(input, now) {
+        let progress = if MARKERS {
+            self.transaction(&mut save, input, now)
+        } else {
+            save.poll_deferred(input, now)
+        };
+        match progress {
             Progress::Idle => {
                 self.idle.set(true);
                 return;
@@ -75,11 +115,16 @@ impl<'a> Storage<'a> {
             Progress::More => (),
             Progress::Submitted(ticket) => {
                 assert_eq!(ticket, self.tickets.get() + 1);
-                self.tickets.set(ticket);
-                if self.cut == ticket {
-                    return;
+                self.boundary.set(self.boundary.get() + 1);
+                if MARKERS {
+                    self.pending.set(Some((ticket, 0)));
+                } else {
+                    self.tickets.set(ticket);
+                    if self.interrupted() {
+                        return;
+                    }
+                    assert!(save.complete(now, ticket, Completion::Success));
                 }
-                assert!(save.complete(now, ticket, Completion::Success));
             }
             p => panic!("journal {p:?}"),
         }
@@ -289,7 +334,7 @@ fn replay(
         service();
         poll();
         #[cfg(feature = "settings-replay")]
-        if cut > 0 && storage.tickets.get() == cut {
+        if storage.interrupted() {
             return;
         }
         if traffic.output_len.get() >= 8202 {
@@ -298,25 +343,39 @@ fn replay(
     }
     assert_eq!(traffic.output_len.get(), 8202);
     assert_eq!(traffic.keyboard_reports.get(), baseline);
-    traffic.blocked.set(false);
     #[cfg(not(feature = "settings-replay"))]
-    for _ in 0..128 {
-        poll();
+    {
+        traffic.blocked.set(false);
+        for _ in 0..128 {
+            poll();
+        }
     }
     #[cfg(feature = "settings-replay")]
     {
-        for _ in 0..512 {
+        if !MARKERS {
+            traffic.blocked.set(false);
+        }
+        for _ in 0..1024 {
             service();
             poll();
-            if cut > 0 && storage.tickets.get() == cut {
+            if storage.interrupted() {
                 return;
             }
-            if storage.tickets.get() == 68 && !storage.controller.borrow().journal().recovering() {
+            if storage.idle.get() && storage.tickets.get() > 0 {
                 break;
             }
         }
         assert_eq!(cut, 0);
-        assert_eq!(storage.tickets.get(), 68);
+        assert_eq!(storage.tickets.get(), if MARKERS { 70 } else { 68 });
+        if MARKERS {
+            assert_eq!(storage.boundary.get(), 142);
+            assert_eq!(traffic.keyboard_reports.get(), baseline);
+            traffic.blocked.set(false);
+            for _ in 0..128 {
+                service();
+                poll();
+            }
+        }
         assert!(!storage.controller.borrow().journal().recovering());
     }
     assert!(traffic.input.get().is_empty());
@@ -340,12 +399,13 @@ fn replay(
 
 #[cfg(feature = "settings-replay")]
 #[inline(never)]
-fn recover(events: &Events, (focus, mut controller): (&mut Focus, Controller<'_>), new: bool) {
+fn recover(events: &Events, (focus, controller): (&mut Focus, Controller<'_>), new: bool) {
     events.set_configured(true);
     let mut pair = Pair::default();
     connect(&mut pair, events);
-    let mut idle = false;
-    for t in 0..256 {
+    let storage = Storage::new(controller, 0);
+    let mut cx = Context::from_waker(Waker::noop());
+    for t in 0..512 {
         for side in SIDES {
             assert_eq!(
                 input(&mut pair, side, HAS_KEYS, &[0; 5]),
@@ -356,16 +416,14 @@ fn recover(events: &Events, (focus, mut controller): (&mut Focus, Controller<'_>
             pair.poll_usb(events, 1000 + t * 1000),
             [Ok(Some(HAS_KEYS)); 2]
         );
-        match controller.poll(&mut Input::Live(focus), t as u32) {
-            Progress::More => (),
-            Progress::Idle => {
-                idle = true;
-                break;
-            }
-            p => panic!("repair {p:?}"),
+        storage.clock.set(t as u32);
+        storage.polled.set(false);
+        storage.service(&mut Input::Live(focus), &mut cx);
+        if storage.idle.get() {
+            break;
         }
     }
-    assert!(idle);
+    assert!(storage.idle.get());
     for b in b"macros.map" {
         assert!(focus.push_stream(*b).is_none());
     }
@@ -415,9 +473,10 @@ fn with_journal(runtime: &mut Runtime, journal: &mut Journal, side: Side, extra:
                 .all(|&v| v == 255)
         );
     } else {
-        assert_eq!(journal.recovering(), cut > 34);
+        let new = if MARKERS { cut >= 71 } else { cut > 34 };
+        assert_eq!(journal.recovering(), new && !(MARKERS && cut == 142));
         *runtime = Runtime::default();
-        recover(&Events::new(), runtime.open(journal).unwrap(), cut > 34);
+        recover(&Events::new(), runtime.open(journal).unwrap(), new);
     }
     assert!(!journal.recovering());
 }
@@ -453,8 +512,13 @@ fn main() -> ! {
     {
         let exhaustive = mode == 1;
         let mut checked = 0;
-        for cut in 1..=68 {
-            if !exhaustive && !matches!(cut, 34 | 35) {
+        for cut in 1..=if MARKERS { 142 } else { 68 } {
+            let sample = if MARKERS {
+                matches!(cut, 70 | 71 | 141 | 142)
+            } else {
+                matches!(cut, 34 | 35)
+            };
+            if !exhaustive && !sample {
                 continue;
             }
             run_journal(runtime, SIDES[cut as usize % 2], 7, cut);

@@ -117,27 +117,32 @@ impl Events {
         self.raw.take()
     }
 
+    fn change_display(&self) -> core::cell::RefMut<'_, Display> {
+        wired::invalidate_polls();
+        self.display.borrow_mut()
+    }
+
     fn output(&self, output: Output) {
         let report = match output {
             Output::Keyboard(data) => Report::Keyboard(data),
             Output::Consumer(data) => Report::Consumer(data),
             Output::MacroLens(event) => {
                 if event[1] == 2 {
-                    self.display.borrow_mut().layer_changed();
+                    self.change_display().layer_changed();
                 }
                 Report::Lens(raw_report(&event).unwrap())
             }
             Output::Lens(event) => {
                 if let [0xaa, 2, _] = event {
-                    self.display.borrow_mut().layer_changed();
+                    self.change_display().layer_changed();
                 }
                 return self.lens.enqueue(event);
             }
-            Output::Sleep(requested) => return self.display.borrow_mut().set_sleep(requested),
+            Output::Sleep(requested) => return self.change_display().set_sleep(requested),
             Output::LightingEnabled(enabled) => {
-                return self.display.borrow_mut().set_enabled(enabled);
+                return self.change_display().set_enabled(enabled);
             }
-            Output::Effect(direction) => return self.display.borrow_mut().step_effect(direction),
+            Output::Effect(direction) => return self.change_display().step_effect(direction),
         };
         if self.reports.try_send(report).is_err() {
             self.overflow.set(true);
@@ -208,8 +213,7 @@ impl Events {
         self.keyboard
             .borrow_mut()
             .scan_rows(rows, service, |out| self.output(out));
-        self.display
-            .borrow_mut()
+        self.change_display()
             .set_layer(self.keyboard.borrow().top_layer());
         self.rescan.set(false);
         if let Some(data) = self.keyboard.borrow_mut().mouse_report(true)
@@ -245,6 +249,7 @@ impl Events {
     }
 
     fn transition(&self) {
+        wired::invalidate_polls();
         if self.online() {
             self.release();
         } else {

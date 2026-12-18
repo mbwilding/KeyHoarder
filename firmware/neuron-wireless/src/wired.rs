@@ -3,16 +3,36 @@ use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
     pin::pin,
+    sync::atomic::{AtomicBool, Ordering},
     task::{Context, Poll},
 };
 use defy_core::{controller::Controller, wired::Port};
 use defy_protocol::{
     Error, Side,
-    spi::{MAX_TRANSFER, SLOTS},
+    spi::{MAX_TRANSFER, Rearm, SLOTS},
 };
 use embassy_futures::{join::join, yield_now};
 
+// Only the two hardware sockets consult these hints. A change forces a fresh controller poll.
+static IDLE: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+
+pub(crate) fn invalidate_polls() {
+    for idle in &IDLE {
+        idle.store(false, Ordering::Relaxed);
+    }
+}
+
+pub fn idle(port: Port) -> bool {
+    IDLE[port.index()].load(Ordering::Relaxed)
+}
+
+fn publish(controller: &Controller, port: Port) {
+    IDLE[port.index()].store(controller.connected(port).is_some(), Ordering::Relaxed);
+}
+
 pub trait Socket {
+    fn prepare(&mut self, _plan: Option<(Rearm, u32)>) {}
+
     /// Resolve only when DMA has released both buffers. Discard overflowed transfers.
     fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> impl Future<Output = Option<usize>>;
 }
@@ -20,6 +40,7 @@ pub trait Socket {
 pub struct Bridge<'a> {
     controller: RefCell<Controller>,
     events: &'a Events,
+    both_wired: Cell<bool>,
 }
 
 impl<'a> Bridge<'a> {
@@ -27,6 +48,7 @@ impl<'a> Bridge<'a> {
         Self {
             controller: RefCell::default(),
             events,
+            both_wired: Cell::default(),
         }
     }
 
@@ -38,9 +60,13 @@ impl<'a> Bridge<'a> {
         let mut controller = self.controller.borrow_mut();
         controller.set_host_connected(self.events.online());
         let both_wired = reset_high == [true; 2];
-        controller.set_both_wired(both_wired);
+        if self.both_wired.replace(both_wired) != both_wired {
+            invalidate_polls();
+            controller.set_both_wired(both_wired);
+        }
         controller.tick(now_ms);
         if let Some(value) = self.events.keyscan.take() {
+            invalidate_polls();
             controller.set_keyscan_interval(value);
         }
         self.events.telemetry.set(controller.telemetry());
@@ -68,7 +94,7 @@ impl<'a> Bridge<'a> {
     }
 
     fn dispatch(&self, controller: &mut Controller, port: Port) -> Option<Result<(), Error>> {
-        controller.dispatch_next_with(port, |fresh, now| {
+        let result = controller.dispatch_next_with(port, |fresh, now| {
             if fresh {
                 self.events
                     .keyboard
@@ -78,13 +104,18 @@ impl<'a> Bridge<'a> {
             } else {
                 self.events.enable_lighting();
             }
-        })
+        });
+        if result.is_some() {
+            invalidate_polls();
+        }
+        result
     }
 
     pub fn transfer(&self, port: Port, now_ms: u32, rx: &[u8]) -> Result<(), Error> {
         let mut controller = self.controller.borrow_mut();
         controller.set_host_connected(self.events.online());
         controller.finish_lit(port, now_ms, rx, &mut self.events.display.borrow_mut())?;
+        publish(&controller, port);
         self.events.scan(controller.matrix());
         let mut result = Ok(());
         while let Some(received) = self.dispatch(&mut controller, port) {
@@ -207,6 +238,7 @@ impl<'a> Bridge<'a> {
         let mut rx = [0; MAX_TRANSFER];
         let mut tx = [0; MAX_TRANSFER];
         loop {
+            socket.prepare(self.controller.borrow().rearm(port));
             let len = self.response(port, &mut tx);
             let count = socket.exchange(&tx[..len], &mut rx).await;
             while completed.get() {
@@ -221,6 +253,7 @@ impl<'a> Bridge<'a> {
                 received,
                 &mut self.events.display.borrow_mut(),
             );
+            publish(&controller, port);
             completed.set(true);
         }
     }

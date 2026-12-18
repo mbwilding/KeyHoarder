@@ -22,13 +22,19 @@ run_case() {
         cat "$out/stderr" >&2
         exit 1
     }
-    "$out/count" "$out/log" "$1"
+    if (( $1 == 3 )); then
+        grep -q "^Trace .* passed$" "$out/log"
+        echo "DMA handoff passed" >&2
+    else
+        "$out/count" "$out/log" "$1"
+    fi
 }
 echo "driver slots sockets load first second resume"
 for features in device rearm-interrupt; do
     RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
+    run_case 3
     modes=(0 1)
     if [[ "$features" == rearm-interrupt ]]; then modes=(2); fi
     for mode in "${modes[@]}"; do

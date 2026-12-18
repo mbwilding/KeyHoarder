@@ -180,3 +180,67 @@ fn lazy_slot_only_built_on_an_available_read_grant() {
     link.transfer_with(READ, Some(|| Some([3; SLOT_SIZE])));
     assert_eq!(link.response(), data(&[3]));
 }
+
+#[test]
+fn immediate_replies_match_normal_processing_across_headers_and_lengths() {
+    for setup in [0, 1, 2, 3, 4, 5] {
+        for command in [0xff, 1, 2, 3, 4] {
+            for length in 0..=255 {
+                for clocks in [0, 1, 2, 33, 34, 35, 66, 98, 130, 131] {
+                    let mut link = Link::default();
+                    if setup >= 1 {
+                        link.transfer(&[2, 0]);
+                    }
+                    if setup >= 2 {
+                        link.transfer(SEND);
+                    }
+                    if setup >= 3 {
+                        link.transfer(&data(&[1]));
+                        link.transfer(SEND);
+                    }
+                    if setup >= 4 {
+                        link.transfer(&data(&[2]));
+                    }
+                    if setup == 5 {
+                        link.pop();
+                        link.pop();
+                    }
+                    let mut bytes = [0xff; MAX_TRANSFER + 1];
+                    bytes[..2].copy_from_slice(&[length, command]);
+                    let rx = &bytes[..clocks];
+                    let plan = link.rearm();
+                    let reply = plan.reply(rx, true);
+                    link.transfer(rx);
+                    if let Some(reply) = reply {
+                        assert_eq!(reply, link.response());
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn early_rearming_respects_startup_pending_output_and_saturation() {
+    let mut link = Link::default();
+    assert_eq!(link.rearm().reply(POLL, true), None);
+    link.transfer(&[2, 0]);
+    assert_eq!(link.rearm().reply(POLL, true), Some([2, 0x82]));
+    link.queue([7; SLOT_SIZE]).unwrap();
+    assert_eq!(link.rearm().reply(POLL, false), None);
+    assert_eq!(link.rearm().reply(READ, true), None);
+    assert_eq!(link.rearm().reply(SEND, false), Some([2, 0x80]));
+    link.transfer(SEND);
+    for count in 1..=4 {
+        assert_eq!(
+            link.rearm().reply(&data(&vec![1; count]), false),
+            Some([2, 0x80])
+        );
+    }
+    link.transfer(&data(&[1]));
+    link.transfer(SEND);
+    assert_eq!(link.rearm().reply(&data(&[2]), true), None);
+    link.transfer(&data(&[2]));
+    assert_eq!(link.rearm().reply(SEND, true), None);
+    assert_eq!(link.rearm().reply(POLL, true), None);
+}

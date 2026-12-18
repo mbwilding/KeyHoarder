@@ -6,7 +6,7 @@ use crate::{
 use defy_protocol::{Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
 
 const PROBE_MS: u32 = 100;
-const DISCONNECT_MS: u32 = 1000;
+pub const DISCONNECT_MS: u32 = 1000;
 const NEURON: u8 = 5;
 const IS_ALIVE: u8 = 1;
 const CONNECTED: u8 = 2;
@@ -188,6 +188,10 @@ impl Wired {
             }
             false
         })
+    }
+
+    pub(crate) fn last_activity(&self, port: Port) -> Option<u32> {
+        self.activity_ms[port.index()]
     }
 
     pub fn activity(&mut self, port: Port, now_ms: u32) -> [bool; 2] {

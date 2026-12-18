@@ -10,7 +10,10 @@ fn main() {
     let deferred = config & 32 != 0;
     let second = config & 16 != 0;
     let expected = if paired { 2 } else { 1 };
-    let mut release = stock.then_some(0x3c020);
+    let mut releases = Vec::new();
+    if stock {
+        releases.push(0x3c020);
+    }
     let mut previous = "";
     let mut measured = false;
     let mut started = false;
@@ -26,7 +29,7 @@ fn main() {
                 && previous.ends_with(", #0x104]")
                 && previous.contains("str")
                 && line.ends_with(", #0x28]")
-                && line.contains("str ")
+                && (line.contains("str ") || line.contains("str.w "))
             {
                 let base = |s: &str| {
                     s.split_once('[')
@@ -41,10 +44,12 @@ fn main() {
                 let pc = usize::from_str_radix(instruction.split_once(':').unwrap().0, 16).unwrap();
                 let clear =
                     usize::from_str_radix(previous[2..].split_once(':').unwrap().0, 16).unwrap();
-                assert_eq!(pc, clear + 4);
-                assert!(release.replace(pc).is_none());
+                assert!((4..=8).contains(&(pc - clear)));
+                releases.push(pc);
             }
-            previous = line;
+            if !line.contains("movs ") && !line.contains("mov.w ") {
+                previous = line;
+            }
             continue;
         }
         if !line.starts_with("Trace ") {
@@ -86,7 +91,7 @@ fn main() {
             continue;
         }
         count += 1;
-        if Some(pc) == release {
+        if releases.contains(&pc) {
             stops.push(count);
         }
     }
@@ -115,7 +120,10 @@ fn main() {
         assert_eq!(handlers, ports);
     }
     let resume = resume.unwrap();
-    assert_eq!(resume >= stops[expected - 1], stock || irq);
+    assert!(
+        resume >= stops[expected - 1],
+        "release escaped into foreground work"
+    );
     println!(
         "{} {} {} {} {} {} {}",
         ["stock", "thread", "irq"][config & 3],

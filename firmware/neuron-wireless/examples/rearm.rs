@@ -3,6 +3,8 @@
 
 #[path = "spis-replay/frames.rs"]
 mod frames;
+#[path = "rearm/handoff.rs"]
+mod handoff;
 #[path = "../src/spis.rs"]
 mod spis;
 
@@ -199,6 +201,7 @@ fn main() -> ! {
     interrupt::GPIOTE.set_priority(Priority::P6);
     put(0xe000e100, MASK[0] | MASK[1]);
     match mode {
+        3 => handoff::run(),
         0 => {
             put(0x200099f0, 0x20011000);
             stock_init(0);

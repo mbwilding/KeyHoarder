@@ -49,6 +49,12 @@ impl Controller {
         }
     }
 
+    pub fn rearm(&self, port: Port) -> Option<(defy_protocol::spi::Rearm, u32)> {
+        let last = self.wired.last_activity(port)?;
+        let plan = self.links[port.index()].rearm();
+        Some((plan, last))
+    }
+
     pub fn response(&self, port: Port) -> &[u8] {
         self.links[port.index()].response()
     }

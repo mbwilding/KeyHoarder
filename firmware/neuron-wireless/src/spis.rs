@@ -1,18 +1,209 @@
+use core::{
+    cell::Cell,
+    ptr,
+    sync::atomic::{Ordering, compiler_fence},
+};
+use cortex_m::interrupt::{Mutex, free};
+use defy_core::wired::{DISCONNECT_MS, Port};
+use defy_protocol::{
+    SLOT_SIZE,
+    spi::{MAX_TRANSFER, Rearm},
+};
 use embassy_nrf::{
     Peri, bind_interrupts,
     gpio::OutputDrive,
-    interrupt::{self, InterruptExt, Priority},
+    interrupt::{
+        self, InterruptExt, Priority,
+        typelevel::{self, Handler},
+    },
+    pac::{self, spis::Spis as Registers},
     peripherals::{P0_00, P0_01, P0_02, P0_03, P0_11, P0_17, P0_20, P1_09, SPI2, TWISPI1},
     spis::{BitOrder, Config, InterruptHandler, MODE_1, Spis},
 };
-use neuron_wireless::wired::Socket;
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use neuron_wireless::wired::{self, Socket};
 
 bind_interrupts!(struct Irqs {
-    TWISPI1 => InterruptHandler<TWISPI1>;
-    SPI2 => InterruptHandler<SPI2>;
+    TWISPI1 => InterruptHandler<TWISPI1>, First;
+    SPI2 => InterruptHandler<SPI2>, Second;
 });
 
-pub struct Bus(Spis<'static>);
+struct First;
+struct Second;
+
+static ONE: Shared = Shared::new(Port::One);
+static TWO: Shared = Shared::new(Port::Two);
+
+impl Handler<typelevel::TWISPI1> for First {
+    unsafe fn on_interrupt() {
+        ONE.complete(pac::SPIS1);
+    }
+}
+
+impl Handler<typelevel::SPI2> for Second {
+    unsafe fn on_interrupt() {
+        TWO.complete(pac::SPIS2);
+    }
+}
+
+struct Buffers {
+    rx: [[u8; MAX_TRANSFER]; 2],
+    tx: [u8; 2 + SLOT_SIZE],
+}
+
+#[derive(Clone, Copy)]
+struct Flight {
+    index: usize,
+    plan: Rearm,
+    last: u32,
+}
+
+#[derive(Clone, Copy)]
+enum Pending {
+    Idle,
+    Acquire,
+    Transfer(Flight),
+}
+
+struct Completion {
+    count: Option<usize>,
+    ahead: bool,
+}
+
+struct Shared {
+    port: Port,
+    memory: Mutex<Cell<Buffers>>,
+    pending: Mutex<Cell<Pending>>,
+    done: Signal<CriticalSectionRawMutex, Completion>,
+}
+
+impl Shared {
+    const fn new(port: Port) -> Self {
+        Self {
+            port,
+            memory: Mutex::new(Cell::new(Buffers {
+                rx: [[0; MAX_TRANSFER]; 2],
+                tx: [0; 2 + SLOT_SIZE],
+            })),
+            pending: Mutex::new(Cell::new(Pending::Idle)),
+            done: Signal::new(),
+        }
+    }
+
+    fn set_pending(&self, pending: Pending) {
+        free(|cs| self.pending.borrow(cs).set(pending));
+    }
+
+    // Static banks keep DMA pointers valid even if the async task stops.
+    fn memory(&self) -> *mut Buffers {
+        free(|cs| self.memory.borrow(cs).as_ptr())
+    }
+
+    fn rx(&self, index: usize) -> *mut u8 {
+        unsafe { ptr::addr_of_mut!((*self.memory()).rx[index]).cast() }
+    }
+
+    // Only the semaphore owner writes TX and arms the next RX bank.
+    #[inline(always)]
+    fn arm(&self, r: Registers, index: usize, reply: &[u8]) {
+        let tx = unsafe { ptr::addr_of_mut!((*self.memory()).tx).cast::<u8>() };
+        assert!(reply.len() <= 2 + SLOT_SIZE);
+        unsafe { ptr::copy_nonoverlapping(reply.as_ptr(), tx, reply.len()) };
+        r.status().write(|w| {
+            w.set_overflow(true);
+            w.set_overread(true);
+        });
+        r.dma().tx().ptr().write_value(tx as u32);
+        r.dma()
+            .tx()
+            .maxcnt()
+            .write(|w| w.set_maxcnt(reply.len() as _));
+        r.dma().rx().ptr().write_value(self.rx(index) as u32);
+        r.dma()
+            .rx()
+            .maxcnt()
+            .write(|w| w.set_maxcnt(MAX_TRANSFER as _));
+        compiler_fence(Ordering::SeqCst);
+        Self::release(r);
+    }
+
+    // Keep a single RELEASE store for the QEMU trace.
+    #[inline(never)]
+    fn release(r: Registers) {
+        r.events_end().write_value(0);
+        r.tasks_release().write_value(1);
+    }
+
+    fn complete(&self, r: Registers) {
+        let pending = free(|cs| self.pending.borrow(cs).get());
+        match pending {
+            Pending::Idle => return,
+            Pending::Acquire if r.events_acquired().read() == 0 => return,
+            Pending::Transfer(_) if r.events_end().read() == 0 => return,
+            _ => {}
+        }
+        if r.semstat().read().0 != 1 {
+            r.intenset().write(|w| w.set_acquired(true));
+            return;
+        }
+        self.set_pending(Pending::Idle);
+        r.events_acquired().write_value(0);
+        let Pending::Transfer(flight) = pending else {
+            self.done.signal(Completion {
+                count: None,
+                ahead: false,
+            });
+            return;
+        };
+        compiler_fence(Ordering::SeqCst);
+        let count = r.dma().rx().amount().read().0 as usize;
+        let count = (!r.status().read().overflow() && count <= MAX_TRANSFER).then_some(count);
+        let reply = count.and_then(|len| {
+            let rx = unsafe { core::slice::from_raw_parts(self.rx(flight.index), len) };
+            let now = embassy_time::Instant::now().as_millis() as u32;
+            // Leave half the disconnect interval for a delayed handoff.
+            if now.wrapping_sub(flight.last) >= DISCONNECT_MS / 2 {
+                return None;
+            }
+            flight.plan.reply(rx, wired::idle(self.port))
+        });
+        if let Some(reply) = reply {
+            self.arm(r, flight.index ^ 1, &reply);
+        } else {
+            r.events_end().write_value(0);
+        }
+        self.done.signal(Completion {
+            count,
+            ahead: reply.is_some(),
+        });
+    }
+}
+
+pub struct Bus {
+    _driver: Spis<'static>,
+    shared: &'static Shared,
+    regs: Registers,
+    flight: Flight,
+    ahead: bool,
+    exchanging: bool,
+}
+
+impl Bus {
+    fn new(driver: Spis<'static>, shared: &'static Shared, regs: Registers) -> Self {
+        Self {
+            _driver: driver,
+            exchanging: false,
+            shared,
+            regs,
+            flight: Flight {
+                index: 0,
+                plan: Rearm::Wait,
+                last: 0,
+            },
+            ahead: false,
+        }
+    }
+}
 
 fn config() -> Config {
     let mut config = Config::default();
@@ -33,7 +224,11 @@ pub fn one(
     mosi: Peri<'static, P0_20>,
 ) -> Bus {
     interrupt::TWISPI1.set_priority(Priority::P6);
-    Bus(Spis::new(spi, Irqs, cs, sck, miso, mosi, config()))
+    Bus::new(
+        Spis::new(spi, Irqs, cs, sck, miso, mosi, config()),
+        &ONE,
+        pac::SPIS1,
+    )
 }
 
 pub fn two(
@@ -44,13 +239,49 @@ pub fn two(
     mosi: Peri<'static, P0_11>,
 ) -> Bus {
     interrupt::SPI2.set_priority(Priority::P6);
-    Bus(Spis::new(spi, Irqs, cs, sck, miso, mosi, config()))
+    Bus::new(
+        Spis::new(spi, Irqs, cs, sck, miso, mosi, config()),
+        &TWO,
+        pac::SPIS2,
+    )
 }
 
 impl Socket for Bus {
+    fn prepare(&mut self, plan: Option<(Rearm, u32)>) {
+        (self.flight.plan, self.flight.last) = plan.unwrap_or_default();
+    }
+
     async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
-        let (received, _) = self.0.transfer_from_ram(rx, tx).await.ok()?;
-        // A short status reply can be clocked past its end during a longer request.
-        (!self.0.is_overflow()).then_some(received)
+        assert!(!self.exchanging, "cancelled SPIS exchange");
+        self.exchanging = true;
+        let r = self.regs;
+        if !self.ahead && r.semstat().read().0 != 1 {
+            r.events_acquired().write_value(0);
+            self.shared.set_pending(Pending::Acquire);
+            r.intenset().write(|w| w.set_acquired(true));
+            r.tasks_acquire().write_value(1);
+            self.shared.done.wait().await;
+        }
+        if !self.ahead {
+            r.events_acquired().write_value(0);
+            self.shared.arm(r, self.flight.index, tx);
+        }
+        // Embassy masked END before complete(). A second END can latch during the handoff.
+        free(|cs| {
+            self.shared
+                .pending
+                .borrow(cs)
+                .set(Pending::Transfer(self.flight));
+            r.intenset().write(|w| w.set_end(true));
+        });
+        let done = self.shared.done.wait().await;
+        self.exchanging = false;
+        self.ahead = done.ahead;
+        let source = self.shared.rx(self.flight.index);
+        self.flight.index ^= 1;
+        let count = done.count?;
+        let dest = rx.get_mut(..count)?;
+        unsafe { ptr::copy_nonoverlapping(source, dest.as_mut_ptr(), count) };
+        Some(count)
     }
 }

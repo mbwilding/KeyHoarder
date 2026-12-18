@@ -42,6 +42,37 @@ enum State {
     Saturated,
 }
 
+/// Replies that do not require consuming an outbound slot or allocating a second batch.
+#[derive(Clone, Copy, Default)]
+pub enum Rearm {
+    #[default]
+    Wait,
+    Listening,
+    Idle,
+    Receiving,
+}
+
+impl Rearm {
+    pub fn reply(self, rx: &[u8], unchanged: bool) -> Option<[u8; HEADER]> {
+        if matches!(self, Self::Wait) || !(HEADER..=MAX_TRANSFER).contains(&rx.len()) {
+            return None;
+        }
+        let len = usize::from(rx[0]);
+        let status = match (self, rx[1]) {
+            (_, SEND_START) if len == HEADER => OK,
+            (Self::Receiving, DATA)
+                if len > HEADER && len <= rx.len() && (len - HEADER).is_multiple_of(SLOT_SIZE) =>
+            {
+                OK
+            }
+            (Self::Receiving, _) if rx == [0xff; HEADER] => OK,
+            (Self::Idle, _) if unchanged && rx == [0xff; HEADER] => READY,
+            _ => return None,
+        };
+        Some([HEADER as u8, status])
+    }
+}
+
 pub struct Link {
     state: State,
     reply: [u8; HEADER + SLOT_SIZE],
@@ -65,6 +96,15 @@ impl Default for Link {
 }
 
 impl Link {
+    pub fn rearm(&self) -> Rearm {
+        match self.state {
+            State::Saturated => Rearm::Wait,
+            State::Receiving if self.input.empty() => Rearm::Receiving,
+            State::Listening if self.reply[1] == READY && self.pending.is_none() => Rearm::Idle,
+            _ => Rearm::Listening,
+        }
+    }
+
     /// The bytes to arm before the half asserts chip select.
     pub fn response(&self) -> &[u8] {
         &self.reply[..usize::from(self.reply[0])]

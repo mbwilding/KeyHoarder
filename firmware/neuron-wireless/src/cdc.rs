@@ -148,7 +148,7 @@ fn apply_settings(focus: &mut Focus, events: &Events, starting: bool) {
     } else {
         focus.apply_keyboard_with(&mut keyboard, |out| events.output(out));
     }
-    let mut display = events.display.borrow_mut();
+    let mut display = events.change_display();
     focus.apply_lighting(&mut display);
     display.set_layer(keyboard.top_layer());
 }
@@ -197,7 +197,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                             yield_now().await;
                         }
                         focus.set_telemetry(events.telemetry.get());
-                        focus.sync_display(&mut events.display.borrow_mut());
+                        focus.sync_display(&mut events.change_display());
                         focus.update_keyboard(&events.keyboard.borrow());
                     }
                     if let Some(reply) = focus.push_stream(byte) {

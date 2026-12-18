@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-[Saving during blocked reads](docs/focus-storage.md#saving-during-blocked-reads) through `821fa39` passed 536 standard tests, 314 tracking tests, eight trace tests, both private replays, formatting, Clippy and both release checks. The ARM timing and delivery audit at `bd8dd49` passed with 26,108 stack bytes spare in the timed run. Next measure storage RAM and startup costs. Keep all operations offline.
+[Reserved storage](docs/focus-storage.md#reserved-writer-in-the-arm-replay) through `de15c3a` passed 538 standard tests, 314 tracking tests, private replays, eight trace tests, formatting, Clippy and release checks. Four ARM sizing variants, 899 standalone pairs and the stalled timing and delivery checks passed. A naive whole writer initialiser crossed static RAM. Use separate startup frames. Next combine the writer and journal in RAM only.
+
+[Saving during blocked reads](docs/focus-storage.md#saving-during-blocked-reads) through `821fa39` passed 536 standard tests, 314 tracking tests, eight trace tests, both private replays, formatting, Clippy and both release checks. The ARM timing and delivery audit at `bd8dd49` passed with 26,108 stack bytes spare in the timed run. Keep all operations offline.
 
 [Dense ARM saves](docs/focus-storage.md#dense-typing-during-arm-saves) through `2a687c5` passed 531 standard tests, 309 tracking tests, eight trace tests, private backup checks, formatting, Clippy and both release checks. All 557 turns improved on both sockets in the split replay even with a 48 poll HID stall. Macro playback slowed but all edges arrived. Keep hardware untouched.
 

@@ -649,3 +649,24 @@ At `2a93973` the [timing setter](focus-storage.md#split-timing-setters-and-reset
 | --- | --- | --- | ---: | --- |
 | Default | `0x44B60` | `0x45000` | 47,340 | `c8514a72b37f1ab79654ede1ed1655c1de91869e4eaa6b2afba436b201fec2b2` |
 | Optional N2 | `0x45450` | `0x46000` | 47,308 | `9ef7b93538a6e7342fa6a62846d76865929cd41faa17e9d87494c8497f444684` |
+
+### Settings startup in reserved RAM
+
+The [ARM memory replay](../firmware/neuron-wireless/examples/focus-replay/memory.rs) at `de15c3a` measures Rust types compiled for the nRF52833. It uses the Embassy nRF USB driver type with the same zero sized power callback representation as the application. It never constructs the driver. QEMU runs the settings initialisation with disposable memory.
+
+| Bytes | Default | Default with replay | N2 | N2 with replay |
+| --- | ---: | ---: | ---: | ---: |
+| Events | 20,388 | 20,388 | 20,388 | 20,388 |
+| USB object | 432 | 440 | 436 | 444 |
+| Focus parser | 20,820 | 20,824 | 20,820 | 20,824 |
+| USB run future including default parser | 22,024 | 22,188 | 22,048 | 22,216 |
+| USB run future sharing the writer parser | | 1,364 | | 1,392 |
+| Writer storage including parser and 8,240 byte save state | | 29,064 | | 29,064 |
+
+Use the shared future when retaining a writer. Counting the USB object, shared future and writer once adds 8,412 bytes over the default USB object and run future. The N2 difference is 8,416 bytes. Using the [release budgets](#qukey-timeout-byte-pairs) leaves an estimated 38,928 and 38,892 bytes above static data respectively. Subtract another 8,192 bytes if a separate full page pair must live in RAM. The storage step runs inside the replay callback. There is no separate storage future in these figures. They exclude callback captures, driver buffers, timers, task layout changes and interrupts. Recheck the actual linked image before using a backend.
+
+A trial using `OnceLock::get_or_init` with `Writer::open(...).unwrap()` reserved two writer temporaries. The very first frame crossed the simulated static boundary, reaching `0x20011CA8` with a floor of `0x200125B0`. A single combined slot used 31,528 stack bytes. The [reserved writer](../crates/defy-core/src/focus/image/writer.rs) separates parser initialisation from snapshot creation. The measured startup peak was 23,384 bytes with 32,508 spare in the memory example. A constant empty slot also put a 29,064 byte initialiser in read only data. Constructing the empty slot through Default avoided it.
+
+With the additional 8,192 byte buffer the component estimate leaves only 7,352 bytes for other costs at startup in the default build and 7,316 in N2. The QEMU stack figure includes fixture generation, but excludes a running Embassy main task, nested interrupts and peripherals. This calculation cannot establish hardware stack safety. A failed load leaves the slot available for a fresh attempt. A second open after success returns AlreadyOpen and preserves the active save.
+
+To repeat, set `DEFY_SETTINGS_MEMORY=1` for the [ARM build](focus-storage.md#repeat-the-arm-checks) and repeat with features `device`, `settings-replay`, `device,n2-reboot` and `settings-replay,n2-reboot`. Extract fresh vectors and the stack floor after each build. Run only the stack command for this mode and add `-semihosting-config enable=on,target=native` to QEMU for the size output. Only run trusted locally built examples with semihosting. Unset the variable before running traffic cases.

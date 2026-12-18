@@ -106,6 +106,7 @@ pub fn exercise() {
         fail(b"pipe cases\0")
     }
     transmit();
+    bursts();
     routing();
     print(b"pipe passed 18676 RF receive cases\n\0");
 }
@@ -289,4 +290,119 @@ fn routing() {
         fail(b"rf route count\0")
     }
     print(b"pipe matched 1024 device routes in each direction\n\0")
+}
+
+const BURST: usize = 0x20039000;
+const RING: usize = 128;
+const FRAME: usize = 11;
+const FRAMES: usize = (RING - 1) / FRAME;
+
+extern "C" fn burst_buffer(id: u32, out: *mut usize) -> u32 {
+    if !(1..=2).contains(&id) {
+        fail(b"burst pipe id\0");
+    }
+    unsafe {
+        out.write(BURST + (id as usize - 1) * 256);
+    }
+    0
+}
+
+fn bursts() {
+    let init: extern "C" fn(usize, u32) = unsafe { core::mem::transmute(0x4b625usize) };
+    let connect: extern "C" fn(usize) = unsafe { core::mem::transmute(0x4b755usize) };
+    let run: extern "C" fn(usize) = unsafe { core::mem::transmute(0x4b6e3usize) };
+    let pop: extern "C" fn(usize, *mut u8) -> u32 = unsafe { core::mem::transmute(0x4b7b1usize) };
+    word(TABLE + 0x44, burst_buffer as *const () as u32);
+    let pipes = [PIPE, 0x2003a000];
+
+    let buffers = [BURST, BURST + 256];
+    let frame = |hand: usize, index: usize, chord: bool| {
+        let mut buf = [0; MAX_RF_SIZE];
+        let rows = if index + 1 == FRAMES {
+            [0; 5]
+        } else if chord {
+            [[0, 0, 0, 0, 1], [0, 4, 0, 0, 0]][hand]
+        } else {
+            [index as u8 + 1, 0, 0, 0, 0]
+        };
+        let packet = Packet {
+            command: 10,
+            device: hand as u8 + 3,
+            more: false,
+            payload: &rows,
+        };
+        packet.write_rf(&mut buf).unwrap();
+        buf
+    };
+    for start in 0..RING {
+        for blocked in 0..2 {
+            let filler = Packet {
+                command: 40,
+                device: 3 + blocked as u8,
+                more: false,
+                payload: &[75],
+            }
+            .to_spi_slot()
+            .unwrap();
+            let chord = start % 2 == 0;
+            let positions = [start, RING - 1 - start];
+            for hand in 0..2 {
+                let pipe = pipes[hand];
+                init(pipe, hand as u32 + 1);
+                connect(pipe);
+                let buf = buffers[hand];
+                word(buf + 4, (buf + 32) as u32);
+                half(buf + 8, RING);
+                half(buf + 10, positions[hand]);
+                half(buf + 12, (positions[hand] + FRAME * FRAMES) % RING);
+                half(buf + 14, FRAME * FRAMES);
+                half(buf + 16, RING - 1 - FRAME * FRAMES);
+                for i in 0..FRAMES {
+                    for (j, &byte) in frame(hand, i, chord)[..FRAME].iter().enumerate() {
+                        put(buf + 32 + (positions[hand] + i * FRAME + j) % RING, byte);
+                    }
+                }
+                if hand == blocked {
+                    for index in 0..QUEUE_CAPACITY {
+                        for (j, &byte) in filler.iter().enumerate() {
+                            put(pipe + (RX - PIPE) + index * MAX_RF_SIZE + 2 + j, byte);
+                        }
+                    }
+                    half(pipe + COUNT - PIPE, QUEUE_CAPACITY);
+                    half(pipe + WRITE - PIPE, QUEUE_CAPACITY);
+                }
+            }
+            for t in 0..FRAMES + QUEUE_CAPACITY {
+                for hand in 0..2 {
+                    let pipe = pipes[hand];
+                    let buf = buffers[hand];
+                    run(pipe);
+                    let delay = usize::from(hand == blocked);
+                    let consumed = (t + 1 - delay).min(FRAMES) * FRAME;
+                    if read(buf + 10) != (positions[hand] + consumed) % RING
+                        || read(buf + 14) != FRAME * FRAMES - consumed
+                        || read(buf + 16) != RING - 1 - FRAME * FRAMES + consumed
+                    {
+                        fail(b"burst ring cursor\0");
+                    }
+                    let mut slot = [0u8; defy_protocol::SLOT_SIZE];
+                    let got = pop(pipe, slot.as_mut_ptr()) != 0;
+                    let prior = delay * QUEUE_CAPACITY;
+                    if t < prior && slot[..5] != filler[..5] {
+                        fail(b"burst previous queue\0");
+                    }
+                    if got != (t < prior + FRAMES) {
+                        fail(b"burst queue count\0");
+                    }
+                    if (prior..prior + FRAMES).contains(&t)
+                        && slot[..FRAME - 2] != frame(hand, t - prior, chord)[2..FRAME]
+                    {
+                        fail(b"burst key order\0");
+                    }
+                }
+            }
+        }
+    }
+    word(TABLE + 0x44, buffer as *const () as u32);
+    print(b"pipe drained 5632 key frames across 256 paired backlogs\n\0");
 }

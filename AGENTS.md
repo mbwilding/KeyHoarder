@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Paired backlogs](docs/connection.md#paired-rf-backlogs) passed 634 standard and 368 tracking tests, private checks, Clippy, both builds and QEMU twice. Next measure bounded telemetry draining before a pending release. Stay offline.
+
 [Gateway polling](docs/connection.md#gateway-poll-and-shutdown) passed 1,056 delayed stops and 7,168 pipe opens twice. Next exercise accumulated receive work across polling gaps. Keep everything offline.
 
 [Nested IRQs](docs/startup.md#repeated-interrupts-inside-a-handler) matched 7,296 pairs twice. Repeated pending bits merged in 5,728 cases. Next check how the gateway retains work across missed polls. Stay offline.

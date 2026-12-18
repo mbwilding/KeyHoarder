@@ -230,3 +230,9 @@ The [poll guest](../tools/connection/poll.rs) runs release enable, disable, poll
 * A failed start leaves the host inactive. Successful enable enters state 1. Repeated enable and immediate disable return 1. The first poll enters state 2 and services the driver once. Further running polls each invoke service once.
 * Disable from state 2 enters state 3. The next poll requests driver stop once. Across 1,056 combinations of 1 through 32 running polls and 0 through 32 extra waiting polls, the driver closed on the first poll after its busy flag cleared. One further poll returned the host to state 0. This does not permit enabling S140 without reset.
 * Opening a pipe checks the engine state separately. Across seven phases, all byte IDs and four driver results, IDs 1 through 7 reached the driver exactly while the engine was running. That includes immediately after enable and after disable before the next poll. Other IDs and phases returned 1. The Rust integration should open only IDs 1 and 2, reject new work during shutdown and keep polling while stopping.
+
+## Paired RF backlogs
+
+The [release guest](../tools/connection/pipe.rs) ran both ComRfPipe instances with synthetic 128 byte rings. Each ring started with eleven key packets including a final release. One receive queue already held 127 battery levels. Across all 128 starting positions and both blocked hands, 5,632 key packets retained order. A full queue delayed consumption of the first frame by one poll. With one queue read per poll, the queued telemetry delayed the first key by 127 polls. The last release arrived on poll 138 compared with poll 11 on the other hand.
+
+[USB replay](../firmware/neuron-wireless/tests/usb/rf.rs) reproduced both release positions with Ctrl and P held. When HID writes resumed it reported only the surviving hold followed by all keys up. Ring size and backlog are synthetic. Counts measure polling turns and cannot establish elapsed latency.

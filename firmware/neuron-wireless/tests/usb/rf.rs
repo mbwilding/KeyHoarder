@@ -849,3 +849,77 @@ fn blocked_brightness_edits_select_the_pair_at_each_write_and_reach_the_survivor
         });
     }
 }
+
+#[test]
+fn queued_battery_samples_delay_only_their_own_hands_release() {
+    for blocked in SIDES {
+        session(|io, events, poll| {
+            let mut pair = Pair::default();
+            connect(&mut pair, events);
+            for (side, rows) in [(Left, CTRL), (Right, P)] {
+                gateway(&mut pair, side, &frame(side, HAS_KEYS, rows), None);
+            }
+            turn(&mut pair, events, 6);
+            reports(io, poll, &[(1, 0), (1, 8)]);
+            for _ in 0..rf::QUEUE_CAPACITY {
+                gateway(&mut pair, blocked, &frame(blocked, 40, &[75]), None);
+            }
+            let mut bursts = SIDES.map(|side| {
+                let held = if side == Left { CTRL } else { P };
+                (0..11)
+                    .flat_map(|i| frame(side, HAS_KEYS, if i == 10 { UP } else { held }))
+                    .collect::<Vec<_>>()
+            });
+            let mut expected = [0; 2];
+            io.limit_in(0x83, 0);
+            for t in 0..rf::QUEUE_CAPACITY + 11 {
+                for (side, bytes) in SIDES.into_iter().zip(&mut bursts) {
+                    let split = bytes.len().min(3);
+                    let (rx, tx) = pair
+                        .pipe(side)
+                        .gateway(
+                            [&bytes[..split], &bytes[split..]],
+                            127,
+                            MAX_RF_SIZE,
+                            |_| panic!(),
+                        )
+                        .unwrap();
+                    assert_eq!(tx, Transmit::Idle);
+                    assert_eq!(
+                        rx,
+                        if side == blocked && t == 0 {
+                            Receive::Blocked
+                        } else if bytes.is_empty() {
+                            Receive::Incomplete
+                        } else {
+                            Receive::Accepted(11)
+                        }
+                    );
+                    bytes.drain(..rx.consumed());
+                }
+                let callbacks = turn(&mut pair, events, 7 + t as u64);
+                for (i, side) in SIDES.into_iter().enumerate() {
+                    let prior = usize::from(side == blocked) * rf::QUEUE_CAPACITY;
+                    let command = if t < prior {
+                        Some(40)
+                    } else if t < prior + 11 {
+                        Some(HAS_KEYS)
+                    } else {
+                        None
+                    };
+                    assert_eq!(callbacks[i], command);
+                    if command == Some(HAS_KEYS) {
+                        expected[i] = t + 1;
+                    }
+                }
+                poll();
+            }
+            assert!(bursts.iter().all(Vec::is_empty));
+            assert_eq!(expected, SIDES.map(|s| if s == blocked { 138 } else { 11 }));
+            assert_eq!(io.recv(0x83), None);
+            io.limit_in(0x83, 2);
+            let remaining = if blocked == Left { (1, 0) } else { (0, 8) };
+            reports(io, poll, &[remaining, (0, 0)]);
+        });
+    }
+}

@@ -4,6 +4,7 @@ use crate::macros::{
     dependencies::{Dependencies, stock_cache},
     macro_id,
 };
+use crate::{combos::Combos, roles::Roles};
 
 #[derive(Default)]
 pub struct Supplied {
@@ -27,8 +28,7 @@ impl Supplied {
             stock_cache: stock_cache(&focus.settings.macros, self.macro_bytes),
             ..Default::default()
         };
-        let mut roles = crate::roles::Roles::default();
-        roles.install_map(&focus.settings.superkeys, &focus.aliases);
+        let roles = roles(focus);
         let macros = Dependencies::new(&focus.settings.macros, self.macro_bytes);
         for &key in &focus.custom {
             let code = focus.aliases.read(key);
@@ -46,8 +46,7 @@ impl Supplied {
                 result.incomplete_superkeys += usize::from(end > self.superkey_words);
             }
         }
-        for id in
-            crate::combos::Combos::configured_actions(&focus.settings.combos).filter_map(macro_id)
+        for id in Combos::configured_rows(&focus.settings.combos).filter_map(|row| macro_id(row[8]))
         {
             let (retained, missing) = macros.check(id);
             result.retained_combo_macros += usize::from(retained);
@@ -57,10 +56,103 @@ impl Supplied {
     }
 }
 
+fn roles(focus: &Focus) -> Roles {
+    let mut roles = Roles::default();
+    roles.install_map(&focus.settings.superkeys, &focus.aliases);
+    roles
+}
+
+fn combos(focus: &Focus) -> impl Iterator<Item = [u16; 9]> + '_ {
+    Combos::configured_rows(&focus.settings.combos).map(|mut row| {
+        row[..6].sort_unstable();
+        row[7] &= 1;
+        row
+    })
+}
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Mixed {
+    pub positions: usize,
+    pub combos: usize,
+}
+
+pub fn mixed_bindings(before: &Focus, current: &Focus, after: &Focus) -> Mixed {
+    let mut mixed = Mixed::default();
+    let map = &current.settings.macros;
+    let index = Dependencies::new(map, map.len());
+    let old = index.changed(&before.settings.macros);
+    let new = index.changed(&after.settings.macros);
+    let prior = roles(before);
+    let active = roles(current);
+    let final_roles = roles(after);
+    for (position, &key) in current.custom.iter().enumerate() {
+        let actions = active.binding_actions(key);
+        for (slot, action) in actions.into_iter().enumerate() {
+            let Some(id) = macro_id(action) else { continue };
+            let calls = index.reachable(id);
+            if (calls & old == 0 && prior.binding_actions(before.custom[position])[slot] == action)
+                || (calls & new == 0
+                    && final_roles.binding_actions(after.custom[position])[slot] == action)
+            {
+                continue;
+            }
+            mixed.positions += 1;
+            break;
+        }
+    }
+    for row in combos(current) {
+        if let Some(id) = macro_id(row[8]) {
+            let calls = index.reachable(id);
+            if (calls & old == 0 && combos(before).any(|other| other == row))
+                || (calls & new == 0 && combos(after).any(|other| other == row))
+            {
+                continue;
+            }
+            mixed.combos += 1;
+        }
+    }
+    mixed
+}
+
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use crate::focus::image::tests::send;
+    use std::format;
+
+    #[test]
+    fn mixed_bindings_follow_changed_children_and_ignore_program_offsets() {
+        let profile = |key: &str, combo: &str, program: &str| {
+            let mut focus = Focus::default();
+            send(&mut focus, &format!("macros.map {program}"));
+            send(&mut focus, "superkeys.map 53852 53852 1 1 1 1");
+            send(&mut focus, &format!("keymap.custom {key}"));
+            send(
+                &mut focus,
+                &format!("combos.map 1 {combo} 255 255 255 255 0 1 53852"),
+            );
+            focus
+        };
+        let old = "5 210 94 0 8 5 0 8 23 0 0";
+        let new = "5 210 94 0 8 5 0 8 28 0 0";
+        let before = profile("0 0 53852", "0 15", old);
+        let after = profile("53852 53980 0", "1 14", new);
+        for (key, combo, program, positions) in [
+            ("53852 53980 0", "14 1", old, 2),
+            ("0 0 53852", "0 15", new, 1),
+        ] {
+            assert_eq!(
+                mixed_bindings(&before, &profile(key, combo, program), &after),
+                Mixed {
+                    positions,
+                    combos: 1
+                }
+            );
+        }
+        let shifted = profile("53852 53980 0", "14 1", "5 210 94 0 8 5 8 6 0 8 28 0 0");
+        assert_eq!(mixed_bindings(&before, &shifted, &after), Mixed::default());
+    }
 
     #[test]
     fn combo_actions_skip_disabled_duplicate_and_out_of_count_rows() {

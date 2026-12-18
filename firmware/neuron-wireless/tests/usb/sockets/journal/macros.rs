@@ -1,5 +1,20 @@
 use super::*;
 use crate::macro_scan;
+use defy_core::{focus::image, hid::Key, wired::Port};
+use defy_protocol::HAS_KEYS;
+
+fn send(halves: &[super::super::Half; 2], port: Port, down: u8, turn: &mut dyn FnMut() -> bool) {
+    let half = &halves[port.index()];
+    half.request.set(Some(vec![2, 1]));
+    turn();
+    assert_eq!(*half.armed.borrow(), [2, 0x80]);
+    half.request.set(Some(crate::typing::frame(
+        port,
+        HAS_KEYS,
+        &[&[down, 0, 0, 0, 0]],
+    )));
+    settle(turn);
+}
 
 const PUBLISH: u64 = REQUESTS_PER_COPY + 1;
 const OLD: &str = "macros.map 8 4 0 6 5 2 0 10 7 5 0 0\n";
@@ -93,8 +108,6 @@ fn replacement_releases_a_waiting_macro_and_restarts_only_published_programs() {
 #[test]
 fn cancelling_during_publication_preserves_both_physical_release_orders() {
     use crate::lighting::{keyboard_reports, map_keys};
-    use defy_core::{hid::Key, wired::Port};
-    use defy_protocol::HAS_KEYS;
     let mut original = saved(OLD);
     live(&mut original, |io, clock, turn| {
         let mut keys = [0; 16];
@@ -116,22 +129,11 @@ fn cancelling_during_publication_preserves_both_physical_release_orders() {
                     clock.markers.set(true);
                     clock.manual.set(true);
                     clock.hold.set(Some(ticket));
-                    let send = |port: Port, down: u8, turn: &mut dyn FnMut() -> bool| {
-                        let half = &halves[port.index()];
-                        half.request.set(Some(vec![2, 1]));
-                        turn();
-                        assert_eq!(*half.armed.borrow(), [2, 0x80]);
-                        half.request.set(Some(crate::typing::frame(
-                            port,
-                            HAS_KEYS,
-                            &[&[down, 0, 0, 0, 0]],
-                        )));
-                        settle(turn);
-                    };
+
                     events.tick(1);
-                    send(Port::Two, 1, turn);
+                    send(halves, Port::Two, 1, turn);
                     keyboard_reports(io, &mut || settle(turn), &[(0, B)]);
-                    send(Port::One, 1, turn);
+                    send(halves, Port::One, 1, turn);
                     keyboard_reports(io, &mut || settle(turn), &[(0, A | B)]);
                     request(io, &mut || settle(turn), "macros.trigger 1\n");
                     events.tick(2);
@@ -155,7 +157,7 @@ fn cancelling_during_publication_preserves_both_physical_release_orders() {
                     };
                     for (index, port) in order.into_iter().enumerate() {
                         events.tick(4 + index as u32);
-                        send(port, 0, turn);
+                        send(halves, port, 0, turn);
                     }
                     settle(turn);
                     io.limit_in(0x83, 1);
@@ -309,6 +311,118 @@ fn blocked_replacement_recovers_only_delivered_lens_state_and_drops_queued_trigg
                 });
                 let expected = if ticket > PUBLISH { &updated } else { &old };
                 assert!(journal.selected() == expected.selected());
+            }
+        }
+    }
+}
+
+fn interrupt_edits(
+    initial: &Journal,
+    edit: &str,
+    following: Option<(&str, u32)>,
+    ticket: u64,
+    applied: bool,
+) -> Journal {
+    let mut journal = initial.clone();
+    live(&mut journal, |io, clock, turn| {
+        clock.markers.set(true);
+        clock.manual.set(true);
+        clock.hold.set(Some(ticket));
+        request(io, &mut || settle(turn), edit);
+        if let Some((second, delay)) = following {
+            clock.now.set(delay);
+            settle(turn);
+            if delay == 1001 {
+                assert_eq!(clock.pending.get(), Some(ticket));
+            } else {
+                assert_eq!(clock.submitted.get(), 0);
+            }
+            request(io, &mut || settle(turn), second);
+        }
+        if clock.pending.get().is_none() {
+            clock.now.set(clock.now.get() + 1001);
+        }
+        settle(turn);
+        assert_eq!(clock.pending.get(), Some(ticket));
+        if applied {
+            clock.apply.set(Some(0..clock.units.get()));
+            settle(turn);
+        }
+    });
+
+    journal
+}
+
+#[test]
+fn only_separate_saves_expose_mixed_bindings_in_either_upload_order() {
+    let mut start = saved("macros.map 8 19 0 0\n");
+    live(&mut start, |io, clock, turn| {
+        crate::lighting::map_keys(io, &mut || settle(turn), &[53852]);
+        clock.now.set(1001);
+        settle(turn);
+        assert!(clock.idle.get());
+    });
+    let keys = format!("keymap.custom {}53852\n", "0 ".repeat(15));
+    let program = "macros.map 8 20 0 0\n";
+    let end = replace_and_save(&replace_and_save(&start, &keys), program);
+    let before = image::restore(start.selected()).unwrap();
+    let after = image::restore(end.selected()).unwrap();
+    for (first, second, keys_first) in [
+        (keys.as_str(), program, true),
+        (program, keys.as_str(), false),
+    ] {
+        let middle = replace_and_save(&start, first);
+        for (initial, edit, following, final_state) in [
+            (&start, first, None, &middle),
+            (&middle, second, None, &end),
+            (&start, first, Some((second, 0)), &end),
+            (&start, first, Some((second, 1000)), &end),
+            (&start, first, Some((second, 1001)), &middle),
+        ] {
+            for ticket in 1..=2 * PUBLISH {
+                for applied in [false, true] {
+                    let mut journal = interrupt_edits(initial, edit, following, ticket, applied);
+                    let expected = if ticket - 1 + u64::from(applied) >= PUBLISH {
+                        final_state
+                    } else {
+                        initial
+                    };
+                    assert!(journal.selected() == expected.selected());
+                    let mixed = journal.selected() == middle.selected();
+                    assert!(!mixed || matches!(following, None | Some((_, 1001))));
+                    let finalised = journal.selected() == end.selected();
+                    let current = image::restore(journal.selected()).unwrap();
+                    let refs = image::template::mixed_bindings(&before, &current, &after);
+                    assert_eq!(refs.positions, usize::from(mixed));
+                    let trigger = if finalised || (mixed && keys_first) {
+                        Port::One
+                    } else {
+                        Port::Two
+                    };
+                    let key = if finalised || (mixed && !keys_first) {
+                        Key::Q
+                    } else {
+                        Key::P
+                    };
+                    live_input(&mut journal, |io, events, halves, _, turn| {
+                        for port in [Port::One, Port::Two] {
+                            send(halves, port, 1, turn);
+                            send(halves, port, 0, turn);
+                            for now in 1..=5 {
+                                events.tick(now + port.index() as u32 * 10);
+                                settle(turn);
+                            }
+                            let reports = [(0, 1 << (key as u8 % 8)), (0, 0)];
+                            crate::typing::reports(
+                                io,
+                                &mut || settle(turn),
+                                if port == trigger { &reports } else { &[] },
+                            );
+                        }
+                    });
+                    assert!(!journal.recovering());
+                    assert!(journal.selected() == expected.selected());
+                }
             }
         }
     }

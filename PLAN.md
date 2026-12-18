@@ -251,6 +251,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Check [layer restoration](docs/focus-storage.md#layer-restoration-while-cdc-is-stalled) on both wired hands during macro cancellation with stalled CDC and HID.
 * [x] Verify [OneShots and held triggers](docs/focus-storage.md#oneshots-and-held-triggers-during-replacement) during replacement and require a fresh physical press.
 * [x] Verify [mixed HID recovery](docs/focus-storage.md#other-hid-outputs-during-replacement) and [178 timing cases](docs/focus-timing.md#macro-cancellation-and-early-installation) with early macro installation.
+* [x] Detect [mixed macro bindings during restore](docs/focus-storage.md#mixed-macro-bindings-during-restore) across nested calls, gestures and combos. Check both upload orders through 1,400 interruptions and both starting programs across 18 public template stops.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

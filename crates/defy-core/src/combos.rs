@@ -117,10 +117,14 @@ impl Flight {
 
 impl Combos {
     #[cfg(not(target_os = "none"))]
-    pub(crate) fn configured_actions(map: &[u16; 289]) -> impl Iterator<Item = u16> {
+    pub(crate) fn configured_rows(map: &[u16; 289]) -> impl Iterator<Item = [u16; 9]> + '_ {
         let mut combos = Self::default();
         combos.configure(map, combos.window, combos.idle);
-        combos.actions.into_iter().filter(|&code| code != 0)
+        combos
+            .actions
+            .into_iter()
+            .zip(map[1..].as_chunks::<9>().0)
+            .filter_map(|(code, &row)| (code != 0).then_some(row))
     }
 
     pub fn configure(&mut self, map: &[u16; 289], window: u16, idle: u16) {

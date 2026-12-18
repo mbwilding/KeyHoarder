@@ -1004,3 +1004,19 @@ The [USB tests](../firmware/neuron-wireless/tests/usb/lighting/oneshot.rs) cover
 In [eight mixed output cases](../firmware/neuron-wireless/tests/usb/lighting/macro_mouse.rs), cancellation dropped hidden actions, released published B, volume and pointer buttons, and preserved overlapping physical volume and mouse holds until their own releases. The [nested overlay test](../firmware/neuron-wireless/tests/usb/lighting/macro_overlay.rs) varied the number of delivered events from zero to three across both trigger paths. All eight runs closed the double tap and both simple controls after their queued downs.
 
 A further [18 journal cases](../firmware/neuron-wireless/tests/usb/sockets/journal/macros.rs) interrupted a replacement with bus reset, suspend or simulated USB removal at either publication marker. The old macro had injected a Lens hold and a temporary layer. Reconnection cleared only delivered state, discarded the trailing trigger and played the new program on a fresh command. The complete selected image still depended on which marker had taken effect. The [ARM timing and interruption checks](focus-timing.md#macro-cancellation-and-early-installation) passed on both builds.
+
+## Mixed macro bindings during restore
+
+The offline replay checks every saved prefix against the starting and final cold images. It compares each custom position and gesture slot, plus configured combos by member set and layer. It follows nested macro calls and compares complete programs by ID, ignoring changes in byte offsets. The warning counts stops with at least one unexpected combination. The check covers stored bindings even on inactive layers. It cannot predict whether a particular gesture will fire or whether different programs emit equivalent reports.
+
+In the Embassy simulation the starting profile bound left position 0 to P through macro 0. The replacement moved that trigger to right position 15 and changed its program to Q. Both halves sent a press and release after each cold start. Each order covered 70 storage requests with interruption before and after applying the request in RAM.
+
+| Save schedule | Interruptions | Mixed cold images |
+| --- | ---: | ---: |
+| Each command saved separately, both transactions | 560 | 280 |
+| Second edit immediately or at 1,000 ms | 560 | 0 |
+| Second edit acknowledged with the first save pending at 1,001 ms | 280 | 140 |
+
+Saving the keymap first produced P on the right. Saving the macro first produced Q on the left. Repair preserved the selected image. Acknowledgement of the second edit did not update the frozen first save. The quiet timer can group edits but provides no transaction guarantee.
+
+The bundled public wireless template assigns position 79 at command 2 and writes macro 0 at command 20. All 18 saved prefixes from 2 through 19 exposed the new binding with the previous program. The right thumb sent no keyboard report from factory settings and tapped T with a seeded T program. These 36 simulated presses used the public template in its original order. Avoid typing during restoration and replay the complete validated profile after interruption. The model uses disposable RAM only.

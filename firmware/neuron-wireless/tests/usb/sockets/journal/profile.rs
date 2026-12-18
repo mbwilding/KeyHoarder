@@ -227,6 +227,28 @@ fn bundled_wireless_template_after_each_acknowledgement() {
     let previous = replay(&prior, u32::MAX - 20, 1001);
     let mut factory = *Journal::factory().selected();
     factory[0] = 128;
+    let seeded = replay(&["macros.map 8 23 0 0\n".into()], 0, 1001);
+    for (initial, prior_key) in [
+        (factory, None),
+        (*seeded.selected(), Some(defy_core::hid::Key::T)),
+    ] {
+        let before = image::restore(&initial).unwrap();
+        let end = replay_over(initial, &lines, 0, 1001);
+        let after = image::restore(end.selected()).unwrap();
+        for stop in 1..=30 {
+            let partial = replay_over(initial, &lines[..stop], 0, 1001);
+            let focus = image::restore(partial.selected()).unwrap();
+            let mixed = image::template::mixed_bindings(&before, &focus, &after);
+            let exposed = (2..20).contains(&stop);
+            assert_eq!(mixed.positions, usize::from(exposed), "stop {stop}");
+            if exposed {
+                super::super::lighting_wired::template::partial_thumb(
+                    partial.selected(),
+                    prior_key,
+                );
+            }
+        }
+    }
     for initial in [factory, *previous.selected()] {
         let expected = replay_over(initial, &lines, 0, 1001);
         super::super::lighting_wired::template::check(expected.selected(), &text);

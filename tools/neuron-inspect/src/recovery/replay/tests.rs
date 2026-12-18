@@ -357,6 +357,35 @@ fn detects_superkey_overlap_overwritten_by_a_later_minimum_hold_or_missing_from_
 }
 
 #[test]
+fn interrupted_cross_table_restore_identifies_mixed_macro_bindings_in_either_order() {
+    let start = Journal::factory();
+    let original = restart(
+        &start,
+        &[Entry::new("macros.map", "8 23 0 0").unwrap()],
+        Replay::Remaining,
+    )
+    .unwrap();
+    let mut edits = [
+        Entry::new("keymap.custom", "53852").unwrap(),
+        Entry::new("combos.map", "1 0 15 255 255 255 255 0 1 53852").unwrap(),
+        Entry::new("macros.map", "8 28 0 0").unwrap(),
+    ];
+    let expected = restart(&original, &edits, Replay::Remaining).unwrap();
+    let mut focus = image::restore(expected.selected()).unwrap();
+    for entry in &mut edits {
+        entry.expected = decimal(command(&mut focus, entry.name).unwrap().trim()).unwrap();
+    }
+    let stops = |initial: &Journal, entries: &[Entry<'_>]| {
+        let result = interrupted_restores(initial.clone(), entries, expected.selected()).unwrap();
+        (result.mixed_positions, result.mixed_combos)
+    };
+    assert_eq!(stops(&original, &edits), (2, 1));
+    assert_eq!(stops(&expected, &edits), (0, 0));
+    edits.reverse();
+    assert_eq!(stops(&original, &edits), (0, 0));
+}
+
+#[test]
 fn suffix_replay_separates_unsaved_edits_from_volatile_values() {
     let start = Journal::factory();
     let entries = [
@@ -379,7 +408,8 @@ fn suffix_replay_separates_unsaved_edits_from_volatile_values() {
             partial: 3,
             lost_partial: 2,
             lost_after: 0,
-            volatile: 2
+            volatile: 2,
+            ..Default::default()
         }
     );
     let repeat = interrupted_restores(saved.clone(), &entries, saved.selected()).unwrap();
@@ -391,7 +421,8 @@ fn suffix_replay_separates_unsaved_edits_from_volatile_values() {
             partial: 3,
             lost_partial: 0,
             lost_after: 0,
-            volatile: 2
+            volatile: 2,
+            ..Default::default()
         }
     );
 }

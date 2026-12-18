@@ -345,6 +345,8 @@ struct Restarts {
     lost_before: usize,
     lost_after: usize,
     lost_partial: usize,
+    mixed_positions: usize,
+    mixed_combos: usize,
     partial: usize,
     volatile: usize,
 }
@@ -354,6 +356,8 @@ fn interrupted_restores(
     entries: &[Entry<'_>],
     expected: &[u8; image::SIZE],
 ) -> Result<Restarts> {
+    let before = image::restore(initial.selected()).map_err(|_| "cannot open original bindings")?;
+    let after = image::restore(expected).map_err(|_| "cannot open final bindings")?;
     let mut saved = initial.clone();
     let mut session = Session::open(&mut saved).map_err(|_| "cannot start interrupted restore")?;
     let mut result = Restarts::default();
@@ -380,6 +384,14 @@ fn interrupted_restores(
                 break;
             }
             published = true;
+        }
+        let saved = session.journal().selected();
+        if saved != initial.selected() && saved != expected {
+            let current =
+                image::restore(saved).map_err(|_| "cannot reopen intermediate bindings")?;
+            let mixed = image::template::mixed_bindings(&before, &current, &after);
+            result.mixed_positions += usize::from(mixed.positions > 0);
+            result.mixed_combos += usize::from(mixed.combos > 0);
         }
         let remaining = &entries[index + 1..];
         if restart(&initial, remaining, Replay::Remaining)?.selected() != expected {
@@ -536,6 +548,12 @@ fn apply(
         "Resuming after the last acknowledgement produced a different saved image at {} of {supplied} stops before any save and {} after saving each command.",
         restarts.lost_before, restarts.lost_after
     );
+    if restarts.mixed_positions != 0 || restarts.mixed_combos != 0 {
+        eprintln!(
+            "After saving each command, {} stops had keymap macro bindings and {} had combo macro bindings that matched neither starting nor final programs. Avoid using these bindings until the restore finishes.",
+            restarts.mixed_positions, restarts.mixed_combos
+        );
+    }
     if restarts.partial > 0 {
         println!(
             "With some earlier commands saved, {} of {} resumes produced a different image.",

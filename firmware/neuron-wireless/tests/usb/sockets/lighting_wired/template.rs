@@ -31,6 +31,25 @@ fn gesture(peer: &mut Master<'_>, bridge: &Bridge, ms: &Cell<u32>, down: &[u8], 
     }
 }
 
+pub(crate) fn partial_thumb(pages: &[u8; image::SIZE], previous: Option<Key>) {
+    boot_halves(
+        || Some(image::restore(pages).unwrap()),
+        |io, bridge, halves, ms, poll| {
+            gesture(
+                &mut master(halves, RIGHT, poll),
+                bridge,
+                ms,
+                &[0, 0, 0, 0, 1],
+                0,
+            );
+            if let Some(key) = previous {
+                tap(io, key, None);
+            }
+            assert_eq!(io.recv(0x83), None);
+        },
+    );
+}
+
 pub(crate) fn check(pages: &[u8; image::SIZE], text: &str) {
     let table = |name: &str| {
         text.lines()

@@ -34,14 +34,16 @@ pub(crate) fn stock_cache(map: &[u8], supplied: usize) -> StockCache {
     StockCache::UnverifiedEnd
 }
 
-pub(crate) struct Dependencies {
+pub(crate) struct Dependencies<'a> {
+    map: &'a [u8],
+    ends: [u16; PROGRAMS],
     calls: [u128; PROGRAMS],
     retained: u128,
     missing: u128,
 }
 
-impl Dependencies {
-    pub(crate) fn new(map: &[u8], supplied: usize) -> Self {
+impl<'a> Dependencies<'a> {
+    pub(crate) fn new(map: &'a [u8], supplied: usize) -> Self {
         let mut index = Player::default();
         let mut calls = [0; PROGRAMS];
         let mut retained = 0;
@@ -75,13 +77,35 @@ impl Dependencies {
             }
         }
         Self {
+            map,
+            ends: index.ends,
             calls,
             retained,
             missing,
         }
     }
 
-    pub(crate) fn check(&self, id: u8) -> (bool, bool) {
+    fn program(&self, id: usize) -> Option<&[u8]> {
+        let end = self.ends[id];
+        if end == 0 {
+            return None;
+        }
+        let start = if id == 0 { 0 } else { self.ends[id - 1] };
+        Some(&self.map[usize::from(start)..usize::from(end)])
+    }
+
+    pub(crate) fn changed(&self, other: &[u8]) -> u128 {
+        let other_index = Dependencies::new(other, other.len());
+        let mut changed = 0;
+        for id in 0..PROGRAMS {
+            if self.program(id) != other_index.program(id) {
+                changed |= 1u128 << id;
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn reachable(&self, id: u8) -> u128 {
         let mut pending = 1u128 << id;
         let mut visited = 0;
         while pending != 0 {
@@ -89,6 +113,11 @@ impl Dependencies {
             visited |= 1u128 << next;
             pending = (pending | self.calls[next as usize]) & !visited;
         }
+        visited
+    }
+
+    pub(crate) fn check(&self, id: u8) -> (bool, bool) {
+        let visited = self.reachable(id);
         (visited & self.retained != 0, visited & self.missing != 0)
     }
 }

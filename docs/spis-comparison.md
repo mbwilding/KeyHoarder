@@ -1,5 +1,27 @@
 # SPI rearming on stock and Embassy
 
+## Staggered arrivals around SPI service on commit
+
+Cases 274 to 293 repeat the [interrupted scan](#restarting-an-interrupted-recovery-scan) with an overlapping hold, a fresh tap, both socket orders and either a pending or accepted replacement write. One socket requests a read before the queue commits. The other arrives at a service boundary or during the USB poll. Every case still services both sockets after USB.
+
+The table shows **first arrival / later arrival** in guest instructions on the commit turn. The [trace counter](../tools/rearm/count.rs) measures each socket from its own interrupt entry to its release store. When both reads wait together, the bridge handles the left socket first. When only the right socket is ready at early service, it releases first. The pending and accepted cases gave the same commit waits.
+
+| Cases | Later arrival | Extra service | Left first | Right first |
+| --- | --- | --- | ---: | ---: |
+| 274 to 277 | Before USB | No | 11,936 / 5,381 | 12,757 / 4,560 |
+| 278 to 281 | Just before service | Yes | 8,273 / 1,718 | 9,094 / 897 |
+| 282 to 285 | Just after service | Yes | 8,015 / 4,624 | 8,101 / 4,538 |
+| 286 to 289 | During USB | No | 11,981 / 3,764 | 12,802 / 2,943 |
+| 290 to 293 | During USB | Yes | 8,015 / 3,029 | 8,101 / 2,943 |
+
+The worst commit wait fell from 12,802 to 9,094 instructions. Across all measured turns the peak fell to 11,251 instructions. A request arriving just after service still waited up to 4,624 instructions. The extra poll changes when work runs, so these results establish neither total CPU savings nor physical timing margins.
+
+The [guest](../firmware/neuron-wireless/examples/rearm/retry.rs) injects boundary reads directly and uses a one shot SysTick with reload 320 for arrivals during USB. It checks socket state before and after the USB poll. All cases delivered 38 keyboard reports in order and completed two colour table reads. Focus advanced 64 bytes per measured turn. The first original chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,516 bytes.
+
+All 20 cases reproduced the same commit waits and peaks. Case 286 varied by one instruction on the fifteenth measured poll before commit. Three isolated repeats matched its first run.
+
+Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` in the cached development shell. The `split` lines report zero based socket indices and waits in left then right order. Cases 56 to 153 retain their three percentage point arrival tolerance. Their [timer calibration](../firmware/neuron-wireless/examples/rearm/chord.rs) uses simultaneous commit spans measured in this build.
+
 ## Restarting an interrupted recovery scan
 
 Keep the original input capture open while restarting the scan. Dropping it and starting a new capture moves the cutoff past any taps that arrived during the first attempt. The [host comparison](../firmware/neuron-wireless/src/tracked.rs) cancelled a partially scanned future, repeated the suppressed key and supplied a second tap across the restart. Recapture lost the first tap in both write states. Retaining the capture delivered both taps in order and cleared the suppression filter on commit.

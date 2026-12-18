@@ -92,6 +92,8 @@ pub(super) fn measure(
     let mut turns = 0;
     let mut attempts = 0;
     let mut resume = None;
+    let mut released = None;
+    let release_index = if extended { 2 } else { 1 };
     let committed = 'attempt: loop {
         attempts += 1;
         assert!(attempts <= 3);
@@ -123,6 +125,7 @@ pub(super) fn measure(
                 resume = Some(turns);
                 traffic.blocked.set(false);
             }
+            let prior = traffic.keyboard_reports.get() - baseline;
             let bytes = traffic.output_len.get();
             expiry_begin();
             pair([&[2, 2]; 2]);
@@ -136,6 +139,9 @@ pub(super) fn measure(
                 assert_eq!(get(base + RELEASE), 1);
             }
             assert_eq!(traffic.output_len.get(), bytes + 64);
+            if prior == release_index && traffic.keyboard_reports.get() == baseline + prior + 1 {
+                released = Some(turns);
+            }
             turns += 1;
             if writes > 0
                 && let Some(start) = resume
@@ -199,15 +205,6 @@ pub(super) fn measure(
     };
     let reports = stale_count + expected.len() + fresh.len();
     let mut first = (allowed == 2 && !extended && !deferred).then_some(turns - 1);
-    let mut released = if extended && !deferred {
-        Some(turns - 1)
-    } else if allowed == 2 && !extended {
-        Some(resume + 1)
-    } else if writes == 1 {
-        Some(turns - 1)
-    } else {
-        None
-    };
     let mut tables = 0;
     for ms in turns..turns + 270 {
         time(1010 + ms);
@@ -240,7 +237,9 @@ pub(super) fn measure(
             assert_eq!(traffic.keyboard_reports.get(), baseline + index + 1);
             assert!(index < reports);
             let keys = if index < stale_count {
-                released.get_or_insert(ms);
+                if index == release_index {
+                    released = Some(ms);
+                }
                 stale(index, extended)
             } else if index < stale_count + expected.len() {
                 first.get_or_insert(ms);
@@ -274,7 +273,11 @@ pub(super) fn measure(
             turns.max(resume + stale_count)
         }
     );
+    assert_eq!(released.is_some(), stale_count != 0);
     let held = released.map_or(0, |ms| ms - resume);
+    if stale_count != 0 && !extended && allowed != 1 {
+        assert_eq!(held, 1);
+    }
     print(format_args!(
         "retry {scenario:?} budget={budget} preserve={preserve} writes={writes} policy={policy:?} consecutive={consecutive} held={held} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
         first - resume,

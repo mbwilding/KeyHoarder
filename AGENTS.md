@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-The [Focus commit replay](docs/focus-storage.md#focus-commit-requests) at `1e848a3` passed 493 standard tests, 294 tracking tests, the private export, formatting, host and ARM Clippy and both image checks. ARM hashes are unchanged. A pause or planned reset can persist a partial backup. Interrupted lines reflect the Rust parser only. Next prototype bounded asynchronous retries, readback verification and reset gating on disposable RAM pages. Keep device storage disabled.
+The [cooperative writer](docs/focus-storage.md#cooperative-settings-writer) and [USB cold starts](docs/focus-storage.md#cold-starts-over-emulated-usb) through `617007c` passed 503 standard tests, 297 tracking tests, both private replays, formatting, host and ARM Clippy and both image checks. ARM hashes are unchanged. The writer is host only, has no rollback and runs separately from emulated CDC. Next check restored defaults and wired lighting before USB configuration and Layer Lens on reconnect. Keep hardware untouched.
+
+The [Focus commit replay](docs/focus-storage.md#focus-commit-requests) at `1e848a3` passed 493 standard tests, 294 tracking tests, the private export, formatting, host and ARM Clippy and both image checks. ARM hashes are unchanged. A pause or planned reset can persist a partial backup. Interrupted lines reflect the Rust parser only.
 
 The [deferred EEPROM replay](docs/focus-storage.md#deferred-commits-and-reset) at `cb8ac47` passed 491 standard tests, 294 tracking tests, the private backup, formatting, host and ARM Clippy and both image checks. ARM hashes are unchanged. Stock can continue after a rejected erase or wait indefinitely after an error callback. Keep those outcomes confined to simulations.
 

@@ -21,7 +21,7 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 The wired prototype passes offline protocol, USB and dual socket checks. It has not run on the Neuron. The next hardware milestone is a recoverable USB trial. [Stage 3](#3-establish-safe-startup-and-recovery) still blocks that trial, including verification of the installed bootloader, erase boundaries and physical rollback. Do not infer readiness from test counts.
 
-The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. Configuration is volatile. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. Compare bounded storage failure handling with the stock replay offline while hardware recovery is unresolved. Leave further experimental HID scheduling changes for evidence of a specific problem.
+The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. Configuration is volatile. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. Check restored settings before USB configuration offline while hardware recovery is unresolved. Leave further experimental HID scheduling changes for evidence of a specific problem.
 
 ### Checklist
 
@@ -89,7 +89,9 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Simulate [interrupted settings rewrites](docs/focus-storage.md#interrupted-rewrites) after both pages are erased. Require explicit legacy import when appended records are missing.
 * [x] Model [deferred commits](docs/focus-storage.md#deferred-commits-and-reset), repeated edits, timer wraparound and reset flushing against the stock EEPROM backend. Test failed writes and retry handling on disposable RAM buffers.
 * [x] Trace [stock Focus commit requests](docs/focus-storage.md#focus-commit-requests). Replay the Bazecor save order with pauses, incomplete commands and simulated resets between settings.
-* [ ] Prototype bounded asynchronous storage failure handling in RAM. Test rejected erases, callback timeouts, verification failures and reset requests during pending writes.
+* [x] Prototype [bounded asynchronous storage failure handling](docs/focus-storage.md#cooperative-settings-writer) in RAM. Test rejected erases, callback timeouts, verification failures and reset requests during pending writes.
+* [x] Check [emulated CDC cold starts](docs/focus-storage.md#cold-starts-over-emulated-usb), blocked acknowledgements, private backup readbacks and both wired lighting streams and release orders.
+* [ ] Check restored default layers, Layer Lens and wired startup before USB configuration and after reconnect.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

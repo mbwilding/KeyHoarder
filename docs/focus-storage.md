@@ -119,3 +119,25 @@ The image replay also covers `hardware.keyscanInterval` outside the backup list 
 The [backup tests](../crates/defy-core/tests/bazecor.rs) follow [Bazecor ordering](bazecor-focus.md#backup-and-restore) with synthetic 10 ms intervals. At each of 43 synthetic and 35 private settings, independent copies simulate a planned reset and a pause past the deadline. Both yield identical pages. The uninterrupted run keeps the original pages until the final timeout. A power cut before a flush loses pending changes. A long pause can persist just the completed prefix of a restore.
 
 The Rust parser stages an unfinished keymap line without changing the buffer or delaying a previous save. [Stock FocusSerial](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/FocusSerial.cpp#L35-L55) dispatches after reading the command name and handlers consume arguments from serial. The replay does not establish stock behaviour inside a stalled line, exact scalar coercion, or physical write timing.
+
+## Cooperative settings writer
+
+The [Rust writer](../crates/defy-core/src/focus/image/writer.rs) models an alternative to the stock update loop on disposable host pages. Open a valid image, feed the embedded Focus parser and poll after each frame. A caller must also poll on each timer, completion or requested yield. No flash driver, physical address or reset instruction is involved.
+
+* The writer keeps a single 8,192 byte snapshot alongside Focus. It waits for more than 1,000 ms of quiet, or starts preparation immediately on a planned reset request. Preparation yields after each remap step, four scalar lookups, 64 key words, 64 palette components or colour pairs, 256 macro bytes or eight combo records. It compares up to 256 bytes per poll and skips unchanged saves.
+* A newer edit can restart preparation before the first erase request. After submission the snapshot stays fixed. Further edits stay in Focus for a subsequent save. Reset readiness requires all pending work to finish.
+* The caller erases both simulated pages. The writer verifies all erased bytes, supplies 32 body writes of at most 256 bytes, checks the body and erased header, then supplies the four byte header and verifies all 8,192 bytes again. The layout CRC stays compatible. An interruption can still destroy the only copy. This design provides no rollback or protection against later corruption.
+* Prototype limits are three attempts with a 50 ms retry delay and a 500 ms timeout per request. These are simulation choices. Rejection, confirmed callback failure or a readback mismatch retries from erase. A timeout stops further work because the previous operation may still be active. Stale and duplicate completions are ignored. A terminal fault blocks planned reset.
+
+[Fault injection](../crates/defy-core/src/focus/image/writer/tests.rs) covers both callback orders at timeout, timer wraparound, bad erase, body and final readback, repeated rejection and interrupted preparation. All 34 erase and program requests were interrupted by an edit and reset request under success, rejection and failed completion, giving 102 cases. For an ordered rewrite with both pages already erased, the strict reader rejected all 2,048 incomplete word prefixes before the header. This does not model a torn header word, interrupted erase or the stock boot repair path.
+
+## Cold starts over emulated USB
+
+The [CDC tests](../firmware/neuron-wireless/tests/usb/persistence.rs) pass a host Focus session through the Embassy transport, stop that transport, drive the writer and open a fresh session from the verified bytes. The transport and storage polls run in separate phases. A blocked acknowledgement followed by bus reset preserves the accepted edit and drops the unprocessed second command. An incomplete keymap replacement leaves the previous map active after a simulated cold start.
+
+The [two socket test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) checks both cable assignments, the palette, ten layers of key and underglow colours per hand, brightness and a custom Ctrl+P chord in both release orders. The private backup test checks 35 entries after USB reset and again after a simulated cold start in memory. No private fixture is stored by the tests.
+
+```sh
+cargo test --offline --locked -p defy-core --lib focus::image
+cargo test --offline --locked -p neuron-wireless --test usb persistence
+```

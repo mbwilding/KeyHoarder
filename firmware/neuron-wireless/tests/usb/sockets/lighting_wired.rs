@@ -21,12 +21,39 @@ fn master<'a>(halves: &'a [Half; 2], hand: Port, poll: &'a mut dyn FnMut()) -> M
     }
 }
 
+fn upload_colours(io: &Io, poll: &mut dyn FnMut()) {
+    let palette = (1..=64)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let map = (0..1780)
+        .map(|i| colour(i / 178, i % 178).to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    for line in [
+        format!("colormap.map {map}\n"),
+        format!("palette {palette}\n"),
+    ] {
+        assert!(request(io, poll, &line).is_empty());
+    }
+}
+
 fn with_halves(test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMut())) {
+    boot_halves(|| None, test);
+}
+
+fn boot_halves(
+    boot: impl Fn() -> Option<defy_core::focus::Focus>,
+    test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMut()),
+) {
     for [one, two] in [[RIGHT, LEFT], [LEFT, RIGHT]] {
+        let mut focus = boot();
+        let restored = focus.is_some();
         let driver = MockDriver::default();
         let io = driver.io();
         let events = Events::new();
         let mut device = Usb::new([0; 2], &events, &io);
+        device.replay_focus = focus.as_mut();
         let bridge = Bridge::new(&events);
         let halves = [Half::default(), Half::default()];
         let ms = Cell::new(0);
@@ -36,19 +63,8 @@ fn with_halves(test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMu
         ));
         let mut poll = || drain(runtime.as_mut());
         configure(&io, &mut poll);
-        let palette = (1..=64)
-            .map(|i| i.to_string())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let map = (0..1780)
-            .map(|i| colour(i / 178, i % 178).to_string())
-            .collect::<Vec<_>>()
-            .join(" ");
-        for line in [
-            format!("colormap.map {map}\n"),
-            format!("palette {palette}\n"),
-        ] {
-            assert!(request(&io, &mut poll, &line).is_empty());
+        if !restored {
+            upload_colours(&io, &mut poll);
         }
         bridge.tick(0, [true; 2]);
         for hand in [LEFT, RIGHT] {
@@ -60,6 +76,50 @@ fn with_halves(test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMu
         assert_eq!(left.read(52, true), [1, 0, 1, 0]);
         test(&io, &bridge, &halves, &ms, &mut poll);
     }
+}
+
+#[test]
+fn persistence_restores_both_lighting_streams_and_custom_chord_before_first_scan() {
+    boot_halves(
+        || {
+            let (mut writer, pages) = crate::persistence::start();
+            crate::session_with(Some(&mut writer.focus), |io, _, poll| {
+                upload_colours(io, poll);
+                for line in [
+                    "keymap.onlyCustom 1\n",
+                    "keymap.custom 224 0 0 0 0 0 0 0 0 0 0 0 0 0 0 19\n",
+                    "led.brightness 91\n",
+                    "led.brightnessUG 32\n",
+                    "hardware.keyscanInterval 28\n",
+                ] {
+                    request(io, poll, line);
+                }
+            });
+            Some(crate::persistence::reboot(writer, pages))
+        },
+        |io, _, halves, _, poll| {
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                palette(&mut peer, 1);
+                layers(&mut peer, 24);
+                layers(&mut peer, 25);
+                assert_eq!(peer.read(20, true), [91, 32, 0, 1]);
+                mode(&mut peer, 0);
+            }
+            assert_eq!(request(io, poll, "hardware.keyscanInterval\n"), b"28 ");
+            for first in [LEFT, RIGHT] {
+                let other = if first == LEFT { RIGHT } else { LEFT };
+                for hand in [LEFT, RIGHT] {
+                    master(halves, hand, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
+                }
+                typing::reports(io, poll, &[(1, 0), (1, 8)]);
+                master(halves, first, poll).send(HAS_KEYS, UP);
+                master(halves, other, poll).send(HAS_KEYS, UP);
+                let held = if first == LEFT { (0, 8) } else { (1, 0) };
+                typing::reports(io, poll, &[held, (0, 0)]);
+            }
+        },
+    );
 }
 
 fn colour(layer: usize, position: usize) -> u8 {

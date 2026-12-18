@@ -227,8 +227,10 @@ fn layout_crc_does_not_authenticate_payload_or_set_boot_validity() {
     assert_eq!(send(&mut boot, "settings.valid?"), b"false \r\n.\r\n");
     assert_eq!(send(&mut boot, "settings.defaultLayer"), b"126 \r\n.\r\n");
     assert_eq!(boot.active, 1);
-    assert_eq!(boot.take_keyscan_interval(), Some(21));
+    assert_eq!(send(&mut boot, "hardware.keyscanInterval"), b"21 \r\n.\r\n");
     assert_eq!(boot.take_keyscan_interval(), None);
+    send(&mut boot, "hardware.keyscanInterval 21");
+    assert_eq!(boot.take_keyscan_interval(), Some(21));
     assert_eq!(send(&mut boot, "led.brightness"), b"23 \r\n.\r\n");
     assert_eq!(boot.settings.combos, f.settings.combos);
 }

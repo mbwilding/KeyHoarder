@@ -318,7 +318,6 @@ fn decode(data: &[u8], allow_legacy: bool) -> Result<Focus, Error> {
         layer,
         layer_edit: Some(LayerEdit::Move(layer)),
         keyscan: data[KEYSCAN],
-        keyscan_pending: true,
         keymap_dirty: true,
         combo_dirty: true,
         role_map_dirty: true,

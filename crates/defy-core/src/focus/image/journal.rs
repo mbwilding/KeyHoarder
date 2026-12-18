@@ -25,19 +25,30 @@ pub enum Outcome {
 }
 
 impl Journal {
-    #[inline(never)]
-    pub fn factory() -> Self {
-        #[inline(never)]
-        fn seed() -> [u8; SIZE] {
-            let mut primary = [0xff; SIZE];
-            super::save(&mut super::Focus::default(), &mut primary).unwrap();
-            primary
-        }
+    fn erased() -> Self {
         Self {
-            primary: seed(),
+            primary: [0xff; SIZE],
             staged: [0xff; SIZE],
             marker: PRIMARY,
         }
+    }
+
+    #[inline(never)]
+    fn seed(&mut self) {
+        super::save(&mut super::Focus::default(), &mut self.primary).unwrap();
+    }
+
+    #[inline(never)]
+    pub fn factory() -> Self {
+        let mut journal = Self::erased();
+        journal.seed();
+        journal
+    }
+
+    pub fn factory_in(slot: &mut core::mem::MaybeUninit<Self>) -> &mut Self {
+        let journal = slot.write(Self::erased());
+        journal.seed();
+        journal
     }
 
     pub fn new(primary: [u8; SIZE]) -> Result<Self, Error> {
@@ -170,6 +181,19 @@ mod tests {
         send(&mut focus, "macros.map 3 4 0");
         save(&mut focus, &mut new).unwrap();
         (old, new)
+    }
+
+    #[test]
+    fn reserved_journal_matches_factory_even_after_reuse() {
+        let mut slot = core::mem::MaybeUninit::new(Journal {
+            primary: [0; SIZE],
+            staged: [0; SIZE],
+            marker: STAGED,
+        });
+        let journal = Journal::factory_in(&mut slot);
+        assert!(journal.selected() == Journal::factory().selected());
+        assert!(!journal.recovering());
+        assert!(journal.staged == [0xff; SIZE]);
     }
 
     #[test]

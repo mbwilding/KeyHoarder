@@ -172,6 +172,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Validate [raw journal restart](docs/focus-storage.md#raw-journal-restart) with torn images and all single bit marker faults.
 * [x] Cold start the [complete backup transaction](docs/focus-storage.md#complete-backup-transaction-cuts) after each request and mutation in offline replay.
 * [x] Exercise [pending callbacks during later edits](docs/focus-storage.md#pending-callbacks-during-later-edits) with normal debounce and simulated reboot across both sockets.
+* [x] Measure [reserved journal startup](docs/memory.md#reserved-journal-with-the-compact-parser) and compact parser RAM with both ARM build options.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

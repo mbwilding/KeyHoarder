@@ -26,6 +26,13 @@ fn sizes<F: Fn() -> PowerStatus + 'static>(_: F) {
     ));
     #[cfg(feature = "settings-replay")]
     {
+        use defy_core::focus::image::journal::{Controller, Journal, Runtime};
+        print(format_args!(
+            "runtime={} journal={} controller={}",
+            size_of::<Runtime>(),
+            size_of::<Journal>(),
+            size_of::<Controller<'_>>()
+        ));
         use defy_core::focus::image::writer::{Save, Writer, WriterStorage};
         print(format_args!(
             "writer={} save={} storage={} shared_run={}",
@@ -40,7 +47,11 @@ fn sizes<F: Fn() -> PowerStatus + 'static>(_: F) {
 pub(super) fn run() {
     sizes(PowerStatus::default);
     #[cfg(feature = "settings-replay")]
-    startup();
+    if option_env!("DEFY_SETTINGS_JOURNAL").is_some() {
+        journal_startup();
+    } else {
+        startup();
+    }
 }
 
 #[cfg(feature = "settings-replay")]
@@ -52,4 +63,42 @@ fn startup() {
     super::settings::setup(pages);
     let writer = storage.open(pages).unwrap();
     core::hint::black_box(writer);
+}
+
+#[cfg(feature = "settings-replay")]
+#[inline(never)]
+fn journal_startup() {
+    use defy_core::focus::image::{
+        journal::{Journal, Progress, Runtime},
+        writer::{Completion, Input},
+    };
+    let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
+    use core::mem::MaybeUninit;
+    let slot = cortex_m::singleton!(: MaybeUninit<Journal> = MaybeUninit::uninit()).unwrap();
+    let journal = Journal::factory_in(slot);
+    let (focus, mut controller) = runtime.open(journal).unwrap();
+    for &byte in b"led.brightness 42\n" {
+        let _ = focus.push_stream(byte);
+    }
+    controller.request_reset();
+    let mut submitted = 0;
+    for now in 0..512 {
+        match controller.poll_transaction(&mut Input::Live(focus), now) {
+            Progress::More => (),
+            Progress::Submitted(ticket) => {
+                submitted += 1;
+                let mut request = controller.pending(ticket).unwrap();
+                assert!(request.apply(0..request.units()));
+                assert!(controller.complete(now, ticket, Completion::Success));
+            }
+            Progress::ResetReady => {
+                assert_eq!(submitted, 70);
+                assert!(!controller.journal().recovering());
+                assert_eq!(controller.journal().selected()[1896], 42);
+                return;
+            }
+            _ => panic!(),
+        }
+    }
+    panic!()
 }

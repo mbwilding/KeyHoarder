@@ -754,3 +754,19 @@ Both builds retain the [compact Focus RAM margins](#compact-focus-replies). The 
 ## Byte setters
 
 Static RAM and the default application end match the [Superkey build](#superkey-timing-guards). Default SHA256 is `61382dc1eefdf574d69db9b746ec3f50ff85e40c5d8dc07db5b3c378d8bcbe37`. Optional N2 ends at `0x45510` with SHA256 `13098bf70efc582cba0b44be0af3cdf50db9fdbf693535610477be4245731055`.
+
+## Reserved journal with the compact parser
+
+Repeat the [settings memory replay](#settings-startup-in-reserved-ram) with `DEFY_SETTINGS_MEMORY=1`. Add `DEFY_SETTINGS_JOURNAL=1` to the two settings builds to include factory initialisation and a full save through 70 separate requests. Use one instruction per translation block for stack tracing.
+
+| ARM component in bytes | Default | N2 |
+| --- | ---: | ---: |
+| USB object and normal run future | 432 + 15,480 | 436 + 15,504 |
+| Replay USB object and shared run future | 440 + 1,364 | 444 + 1,392 |
+| Compact parser inside the replay runtime | 14,288 | 14,288 |
+| Runtime including parser, writer and phase | 22,544 | 22,544 |
+| Controller and simulated journal | 12 + 16,388 | 12 + 16,388 |
+| Estimated additional RAM replacing normal USB | 24,836 | 24,840 |
+| Estimated remaining from 53,884 or 53,852 bytes | 29,048 | 29,012 |
+
+Building a whole journal before placing it in a singleton used 41,440 stack bytes in the standalone example. Writing the erased model to a reserved slot first and seeding the primary in its own frame reduced this to 16,896 bytes for both variants. The single buffer writer startup used 16,944 bytes. The journal example left 37,320 bytes above its own static floor. Against the component estimates that startup peak would leave 12,152 or 12,116 bytes before other costs. No peripheral drivers run in this example. The component estimates exclude task layout, closure captures and interrupts. These figures cannot establish device stack safety.

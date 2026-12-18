@@ -35,7 +35,7 @@ impl Rig {
     }
 
     fn erase_request(&mut self) -> u64 {
-        for _ in 0..40 {
+        for _ in 0..160 {
             match self.writer.poll(self.now, &self.pages) {
                 Step::Progress => (),
                 Step::Erase { ticket } => return ticket,
@@ -74,10 +74,52 @@ fn unchanged_image_skips_erase_even_after_timer_wrap() {
     rig.advance(1000);
     assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Wait(1));
     rig.advance(1);
-    for _ in 0..=SIZE / CHUNK {
-        assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Progress);
+    for _ in 0..160 {
+        match rig.writer.poll(rig.now, &rig.pages) {
+            Step::Progress => (),
+            Step::Idle => return,
+            step => panic!("{step:?}"),
+        }
     }
-    assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Idle);
+    panic!("unchanged image still pending");
+}
+
+#[test]
+fn edits_before_every_preparation_boundary_replace_the_unsubmitted_snapshot() {
+    let mut boundaries = 0;
+    let mut probe = Rig::new();
+    probe.edit();
+    while probe.writer.poll(probe.now, &probe.pages) == Step::Progress {
+        boundaries += 1;
+        assert!(boundaries < 160);
+    }
+    assert!(boundaries > SIZE / CHUNK);
+    for cut in 1..=boundaries {
+        let mut rig = Rig::new();
+        rig.edit();
+        for _ in 0..cut {
+            assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Progress);
+        }
+        for cmd in [
+            "led.brightness 30",
+            "keymap.custom 53980 5",
+            "superkeys.map 4 224 1 1 1 1",
+            "palette 1 2 3 4",
+            "colormap.map 1 2",
+            "macros.map 3 4 0",
+        ] {
+            send(&mut rig.writer.focus, cmd);
+            assert_eq!(rig.writer.poll(rig.now, &rig.pages), Step::Progress);
+        }
+        rig.erase_request();
+        let mut boot = restore(&rig.writer.snapshot).unwrap();
+        assert_eq!(send(&mut boot, "led.brightness"), b"30 \r\n.\r\n");
+        assert!(send(&mut boot, "keymap.custom").starts_with(b"53980 5 "));
+        assert!(send(&mut boot, "superkeys.map").starts_with(b"4 224 "));
+        assert!(send(&mut boot, "palette").starts_with(b"1 2 3 4 "));
+        assert!(send(&mut boot, "colormap.map").starts_with(b"1 2 "));
+        assert!(send(&mut boot, "macros.map").starts_with(b"3 4 0 "));
+    }
 }
 
 #[test]
@@ -85,7 +127,7 @@ fn every_programmed_word_before_the_header_is_unbootable() {
     let mut rig = Rig::new();
     rig.edit();
     let mut written = 0;
-    for _ in 0..200 {
+    for _ in 0..300 {
         match rig.writer.poll(rig.now, &rig.pages) {
             Step::Progress => (),
             Step::Erase { ticket } => {
@@ -174,7 +216,7 @@ fn failed_readback_blocks_program_or_reset_at_each_phase() {
         rig.edit();
         let mut erases = 0;
         let mut headers = 0;
-        for _ in 0..600 {
+        for _ in 0..800 {
             match rig.writer.poll(rig.now, &rig.pages) {
                 Step::Progress => (),
                 Step::Wait(RETRY_MS) => rig.advance(RETRY_MS),
@@ -246,7 +288,7 @@ fn edits_during_every_request_survive_retry_and_delay_reset_until_verified() {
             rig.advance(1001);
             let mut request = 0;
             let mut saved = 0;
-            for _ in 0..600 {
+            for _ in 0..800 {
                 let (ticket, offset, data) = match rig.writer.poll(rig.now, &rig.pages) {
                     Step::Progress => continue,
                     Step::Wait(RETRY_MS) => {

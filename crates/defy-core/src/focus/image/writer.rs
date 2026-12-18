@@ -1,5 +1,5 @@
 //! Cooperative host prototype. The caller supplies disposable pages and completion events.
-use super::{Error, Focus, SIZE, eeprom::SAVE_DELAY_MS, encode, restore, storage};
+use super::{Encoder, Error, Focus, SIZE, eeprom::SAVE_DELAY_MS, restore, storage};
 
 const HEADER: usize = storage::HEADER as usize;
 const CHUNK: usize = 256;
@@ -52,6 +52,7 @@ enum Check {
 #[derive(Clone, Copy)]
 enum Phase {
     Idle,
+    Encode(Encoder),
     Check(Check, usize),
     Erase,
     Program(usize),
@@ -172,6 +173,13 @@ impl Writer {
     pub fn poll(&mut self, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
         if core::mem::take(&mut self.focus.image_commit) {
             self.edited = Some(now);
+            if matches!(
+                self.phase,
+                Phase::Encode(_) | Phase::Check(Check::Unchanged, _)
+            ) || (matches!(self.phase, Phase::Erase) && self.attempts == 0)
+            {
+                self.phase = Phase::Idle;
+            }
         }
         if let Some(start) = self.started {
             let elapsed = now.wrapping_sub(start);
@@ -194,13 +202,17 @@ impl Writer {
                 if !self.reset && elapsed <= SAVE_DELAY_MS {
                     return Step::Wait(SAVE_DELAY_MS + 1 - elapsed);
                 }
-                if let Err(reason) = encode(&mut self.focus, &mut self.snapshot) {
-                    self.phase = Phase::Fault(Failure::Image(reason));
-                    return Step::Fault(Failure::Image(reason));
-                }
                 self.edited = None;
                 self.attempts = 0;
-                self.phase = Phase::Check(Check::Unchanged, 0);
+                self.phase = Phase::Encode(Encoder::Start);
+                Step::Progress
+            }
+            Phase::Encode(encoder) => {
+                self.phase = match encoder.advance(&mut self.focus, &mut self.snapshot) {
+                    Ok(Some(next)) => Phase::Encode(next),
+                    Ok(None) => Phase::Check(Check::Unchanged, 0),
+                    Err(error) => Phase::Fault(Failure::Image(error)),
+                };
                 Step::Progress
             }
             Phase::Retry(start) => {

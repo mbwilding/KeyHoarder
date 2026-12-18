@@ -154,62 +154,142 @@ pub fn save(focus: &mut Focus, data: &mut [u8]) -> Result<(), Error> {
 }
 
 fn encode(focus: &mut Focus, data: &mut [u8]) -> Result<(), Error> {
-    seal(data)?;
-    while focus.remap_step() {}
-    let settings = &focus.settings;
-    data[0] = focus.default_layer as u8 | if focus.only_custom { ONLY_CUSTOM } else { 0 };
-    data[KEYSCAN] = focus.keyscan;
-    data[BRIGHTNESS + 4] = 0;
-    for (name, at, encoding) in FIELDS {
-        let value = settings.value(name);
-        match encoding {
-            Byte => data[*at] = value as u8,
-            Word => data[*at..at + 2].copy_from_slice(&value.to_le_bytes()),
-            Milliseconds => {
-                data[*at..at + 4].copy_from_slice(&(u32::from(value) * 1000).to_le_bytes())
-            }
-        }
-    }
-    for (bytes, key) in data[KEYMAP..PALETTE]
-        .as_chunks_mut::<2>()
-        .0
-        .iter_mut()
-        .zip(&focus.custom)
-    {
-        bytes.copy_from_slice(&key.to_be_bytes());
-    }
-    for (bytes, action) in data[SUPERKEYS..FADE]
-        .as_chunks_mut::<2>()
-        .0
-        .iter_mut()
-        .zip(&settings.superkeys)
-    {
-        bytes.copy_from_slice(&action.to_le_bytes());
-    }
-    for (byte, component) in data[PALETTE..COLOURS].iter_mut().zip(&settings.palette) {
-        *byte = !component;
-    }
-    for (byte, pair) in data[COLOURS..QUKEYS]
-        .iter_mut()
-        .zip(settings.colors.as_chunks::<2>().0)
-    {
-        *byte = (pair[0] << 4) | pair[1];
-    }
-    data[MACROS..COMBOS].copy_from_slice(&settings.macros);
-    data[COMBOS + 2] = settings.combos[0] as u8;
-    data[COMBOS + 3] = COMBO_VERSION;
-    for (bytes, entry) in data[COMBOS + 6..AUTO_SHIFT]
-        .as_chunks_mut::<10>()
-        .0
-        .iter_mut()
-        .zip(settings.combos[1..].as_chunks::<9>().0)
-    {
-        for (byte, value) in bytes[..8].iter_mut().zip(entry) {
-            *byte = *value as u8;
-        }
-        bytes[8..].copy_from_slice(&entry[8].to_le_bytes());
+    let mut step = Encoder::Start;
+    while let Some(next) = step.advance(focus, data)? {
+        step = next;
     }
     Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum Encoder {
+    Start,
+    Scalars(usize),
+    Keymap(usize),
+    Superkeys(usize),
+    Palette,
+    Colours(usize),
+    Macros(usize),
+    Combos(usize),
+}
+
+impl Encoder {
+    fn advance(self, focus: &mut Focus, data: &mut [u8]) -> Result<Option<Self>, Error> {
+        let settings = &focus.settings;
+        let next = match self {
+            Self::Start => {
+                seal(data)?;
+                if focus.remap_step() {
+                    Self::Start
+                } else {
+                    data[0] =
+                        focus.default_layer as u8 | if focus.only_custom { ONLY_CUSTOM } else { 0 };
+                    data[KEYSCAN] = focus.keyscan;
+                    data[BRIGHTNESS + 4] = 0;
+                    Self::Scalars(0)
+                }
+            }
+            Self::Scalars(start) => {
+                let end = (start + 4).min(FIELDS.len());
+                for (name, at, encoding) in &FIELDS[start..end] {
+                    let value = settings.value(name);
+                    match encoding {
+                        Byte => data[*at] = value as u8,
+                        Word => data[*at..at + 2].copy_from_slice(&value.to_le_bytes()),
+                        Milliseconds => data[*at..at + 4]
+                            .copy_from_slice(&(u32::from(value) * 1000).to_le_bytes()),
+                    }
+                }
+                if end == FIELDS.len() {
+                    Self::Keymap(0)
+                } else {
+                    Self::Scalars(end)
+                }
+            }
+            Self::Keymap(start) => {
+                let end = (start + 64).min(focus.custom.len());
+                for (bytes, key) in data[KEYMAP + start * 2..KEYMAP + end * 2]
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(&focus.custom[start..end])
+                {
+                    bytes.copy_from_slice(&key.to_be_bytes());
+                }
+                if end == focus.custom.len() {
+                    Self::Superkeys(0)
+                } else {
+                    Self::Keymap(end)
+                }
+            }
+            Self::Superkeys(start) => {
+                let end = (start + 64).min(settings.superkeys.len());
+                for (bytes, action) in data[SUPERKEYS + start * 2..SUPERKEYS + end * 2]
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(&settings.superkeys[start..end])
+                {
+                    bytes.copy_from_slice(&action.to_le_bytes());
+                }
+                if end == settings.superkeys.len() {
+                    Self::Palette
+                } else {
+                    Self::Superkeys(end)
+                }
+            }
+            Self::Palette => {
+                for (byte, component) in data[PALETTE..COLOURS].iter_mut().zip(&settings.palette) {
+                    *byte = !component;
+                }
+                Self::Colours(0)
+            }
+            Self::Colours(start) => {
+                let end = (start + 64).min(QUKEYS - COLOURS);
+                for (byte, pair) in data[COLOURS + start..COLOURS + end]
+                    .iter_mut()
+                    .zip(settings.colors[start * 2..end * 2].as_chunks::<2>().0)
+                {
+                    *byte = (pair[0] << 4) | pair[1];
+                }
+                if end == QUKEYS - COLOURS {
+                    Self::Macros(0)
+                } else {
+                    Self::Colours(end)
+                }
+            }
+            Self::Macros(start) => {
+                let end = (start + 256).min(settings.macros.len());
+                data[MACROS + start..MACROS + end].copy_from_slice(&settings.macros[start..end]);
+                if end == settings.macros.len() {
+                    Self::Combos(0)
+                } else {
+                    Self::Macros(end)
+                }
+            }
+            Self::Combos(start) => {
+                data[COMBOS + 2] = settings.combos[0] as u8;
+                data[COMBOS + 3] = COMBO_VERSION;
+                let entries = settings.combos[1..].as_chunks::<9>().0;
+                let end = (start + 8).min(entries.len());
+                for (bytes, entry) in data[COMBOS + 6..AUTO_SHIFT].as_chunks_mut::<10>().0
+                    [start..end]
+                    .iter_mut()
+                    .zip(&entries[start..end])
+                {
+                    for (byte, value) in bytes[..8].iter_mut().zip(entry) {
+                        *byte = *value as u8;
+                    }
+                    bytes[8..].copy_from_slice(&entry[8].to_le_bytes());
+                }
+                if end == entries.len() {
+                    return Ok(None);
+                }
+                Self::Combos(end)
+            }
+        };
+        Ok(Some(next))
+    }
 }
 
 /// Decode into a fresh session. No partial state is returned on validation failure.

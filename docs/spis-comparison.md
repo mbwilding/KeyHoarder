@@ -1,5 +1,29 @@
 # SPI rearming on stock and Embassy
 
+## Prolonged HID stalls
+
+At `543cb0b` the [stall replay](../firmware/neuron-wireless/examples/rearm/stall.rs) blocks HID IN for ten simulated seconds while USB stays configured. Both SPI sockets stay active. The host first sees keypad usages 220 and 221 held together. During the block the halves release both, alternate Escape and Backspace taps, press both high usages again and continue tapping. Each tap creates two snapshots, 16 bytes each without the high usages and 30 each with them. Unchanged key frames every 200 ms during pauses keep both links alive. The final two releases occur at guest offsets 8,000 and 8,010 ms. Both release orders run separately.
+
+The mock accepts one HID write per millisecond after the stall. Arrival is the turn when a new Escape press reaches SPI before USB runs, starting at zero. Escape releases on the next turn. Wait measures from that press to the accepted keyboard report. Every keyboard bitmap and its delivery turn are checked, including the final all clear.
+
+| Short taps | Wide taps | Blocked edges | Arrival (ms) | Recovery triggered by | Keyboard snapshots before fresh press | Fresh wait (ms) |
+| ---: | ---: | ---: | ---: | --- | --- | ---: |
+| 50 | 100 | 306 | 0 | None | All 306 | 306 |
+| 51 | 100 | 308 | 0 | Fresh press | Neutral | 5 |
+| 51 | 100 | 308 | 1 | Fresh press | Pending release, neutral | 4 |
+| 51 | 100 | 308 | 2 | None | All 308 | 306 |
+| 52 | 100 | 310 | 2 | Second release | Neutral | 2 |
+| 51 | 101 | 310 | 2 | First release | Neutral, remaining key, neutral | 4 |
+| 52 | 101 | 312 | 2 | Last tap release under chord | Neutral, both keys, remaining key, neutral | 5 |
+
+The [pipe](../firmware/neuron-wireless/src/reports.rs) has no age limit. For 308 edges the first release is pending outside the pipe. The other 307 snapshots use 7,754 bytes, leaving 246. Accepting the pending report leaves that unchanged. On the next turn the writer takes a 16 byte neutral record, leaving 262 bytes. That clears the 260 byte scan threshold. The same input can therefore either discard the old taps or replay all 151 of them depending on one USB turn.
+
+At 52 short and 100 wide taps the pipe uses exactly 7,740 bytes before the first final release. That release fits. The next scan sees only 230 bytes free and [recovery](../firmware/neuron-wireless/src/lib.rs) discards the intermediate state. The host sees both keys released together. With 51 short and 101 wide taps recovery starts one release earlier and can reassert the remaining key after neutral. Neither outcome guarantees independent releases. Recovery also sends three nonkeyboard reports. Cancelling a pending write in the first unblocked turn costs another turn.
+
+This investigation leaves production behaviour unchanged. Preserving every tap can delay fresh input and replay actions long after release. Discarding stale taps needs a separate policy for the last state accepted by USB, pending writes and still held keys. The simulation cannot establish host key repeat behaviour or a safe expiry time.
+
+Run `TRACE_STACK=1 bash tools/rearm/run.sh` offline. The 14 stall cases use 4,308 bytes of painted traffic stack including expected states. The 13 drain cases use 3,724 with 3,752 sampled for the 240 report case at 2 ms. Setup uses 7,112. These are guest measurements only.
+
 ## Compact keyboard records
 
 At `abc3f44`, the [8,000 byte pipe](../firmware/neuron-wireless/src/reports.rs) uses the constant keyboard ID slot for a private length tag. Each snapshot takes 16 bytes when usages 112 and above in the bitmap are clear, otherwise 30. Both widths preserve the modifier byte. The reader restores the ID and any omitted zeros before USB sees the 30 byte report. No snapshot depends on a previous write. Other HID records retain their existing format.

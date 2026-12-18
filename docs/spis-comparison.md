@@ -1,5 +1,28 @@
 # SPI rearming on stock and Embassy
 
+## Servicing SPI before HID resumes
+
+At `3304d95`, the best experimental result for limiting stale input and peak SPI delay was **171 entries per scan with a release check on the second write**. It reduced the largest wait from 14,402 to 12,467 guest instructions and prevented the second stale press. The first stale group could still stay down for 12 simulated ms. Keep production retention unchanged.
+
+Cases 208 to 231 compare three policies on the same binary. All start with a pending write containing six stale letters on top of a 32 key chord. The next snapshot either releases those letters or adds six more from the other half. Both backlogs contain the same 511 release entries. Each comparison includes a fresh tap alone and a tap overlapping a left hold. The table gives the maximum SPI wait across these inputs, including the first USB turn after commit. Times are measured from USB resumption to the first release of the original chord.
+
+| Entries | Policy | Peak instructions | Release next | Press next | Stale groups sent when a press follows |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 256 | Immediate | 14,402 | 9 ms | 12 ms | 2 |
+| 256 | AfterService | 13,315 | 10 ms | 13 ms | 2 |
+| 256 | ReleaseOnly | 13,315 | 10 ms | 12 ms | 1 |
+| 171 | Immediate | 14,402 | 10 ms | 13 ms | 2 |
+| 171 | AfterService | 12,593 | 11 ms | 14 ms | 2 |
+| 171 | ReleaseOnly | 12,467 | 11 ms | 13 ms | 1 |
+
+The [replay](../firmware/neuron-wireless/examples/rearm/retry.rs) advances one simulated millisecond per turn. Each timed turn issues simultaneous foreground reads on both sockets, advances a Focus read by 64 bytes and services both sockets. With immediate resumption, commit and the next HID write share a turn. The other two policies keep the [capture guard](../firmware/neuron-wireless/src/tracked.rs) through SPI service and drop it before the next USB turn. That turn peaked at 7,375 instructions. The 256 entry scan then became the slowest part of the deferred cases at that budget.
+
+The [writer](../firmware/neuron-wireless/src/lib.rs) in ReleaseOnly accepts a second keyboard bitmap only if it removes at least one bit and adds none. Otherwise it waits with the report pending. Cancellation before commit leaves the original write available. Commit invalidates it and installs the reconstructed reports. Reset clears the queue and ends the pause. The guard has no independent timeout, so callers must drop it on every exit.
+
+With a release next, the host saw the first stale group for 1 ms in all cases. With a second press next, immediate resumption held the first group for 10 or 11 ms at 256 or 171 entries respectively. Both deferred policies added 1 ms. ReleaseOnly skipped the second press and its matching release, saving one turn before the first original release compared with AfterService. All fresh transitions and original releases arrived in order. Each Focus read finished with 3,565 bytes over 56 packets. Events occupied 22,780 bytes and painted traffic stack reached 8,428 bytes.
+
+Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. The last two pairs in `waits` cover commit and the next turn. The guest timestamps the first stale release at acceptance in `held` and reports original chord release latency in `after`. These are simulated measurements with no physical timing guarantee.
+
 ## Restarting after USB accepts a pending report
 
 At `1487602`, restarting from the keyboard state accepted by the mock USB writer shortened the wait for the first original chord release from **160 simulated ms to between 9 and 12 ms** after USB resumed. The host still received one stale group of six keys pressed and released together. The other 158 stale snapshots were discarded. Production and optional reboot images still retain the queue.

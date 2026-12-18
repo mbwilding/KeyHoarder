@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+The [Embassy executor replay](docs/spis-comparison.md#embassy-executor-wake-delivery) at `8c1f713` passed all 12 wake cases twice with identical timings. Immediate SPI service delayed USB and left one redundant poll. Keep production scheduling unchanged. All 441 tracked profiles, 29 earlier detailed traces, formatting, 476 standard tests, 294 tracking tests and host and ARM tracking Clippy passed. Next prioritise a host only settings image fixture, CRC sealing and restoration across simulated resets. See [replacement readiness](PLAN.md#replacement-readiness). Stage 3 still blocks flashing.
+
 Keep [post-parity improvements](IMPROVEMENTS.md) for a later session. The owner reports lighting lag on both press and release of a momentary layer key. Prefer nonblocking Embassy I/O and bounded work throughout the port.
 
 Port the **Defy Wireless Neuron** application to Rust with Embassy. Keep both stock keyboard halves working. The wired Neuron and half firmware ports come later.
@@ -52,7 +54,7 @@ The [service window replay](docs/spis-comparison.md#arrivals-during-spi-service)
 
 The [conditional poll replay](docs/spis-comparison.md#conditional-spi-polling-on-recovery-commit) at `3d6f9e4` caught all eight delayed reads with eight second polls in 20 matched cases. The eight later arrivals woke the bridge. All 349 tracked profiles and 68 detailed traces passed their guest checks. The 28 new cases reproduced commit waits and peaks. Case 349 varied by one instruction before commit. Formatting, 476 standard tests, 294 tracking tests and host and ARM tracking Clippy passed. Keep this experimental.
 
-The [completion scan replay](docs/spis-comparison.md#interrupts-during-the-completion-scan) at `6918a2a` caught all 36 reads with a final wake check. Scan alone caught 12 before USB. All 429 tracked profiles passed. The 80 new traces repeated with identical commit timings. Six earlier polls varied by one instruction. Formatting, 476 standard tests, 294 tracking tests and host and ARM tracking Clippy passed. Next compare the wake check with a real Embassy task waker during executor sleep and resume. Keep the fallback experimental.
+The [completion scan replay](docs/spis-comparison.md#interrupts-during-the-completion-scan) at `6918a2a` caught all 36 reads with a final wake check. Scan alone caught 12 before USB. All 429 tracked profiles passed. The 80 new traces repeated with identical commit timings. Six earlier polls varied by one instruction. Formatting, 476 standard tests, 294 tracking tests and host and ARM tracking Clippy passed. Keep the fallback experimental.
 
 All five paired, 76 staggered and 12 configuration [ARM scenarios](docs/spis-timing.md#focus-input-processing) passed twice with identical counts. QEMU uses IRQ 6 for the second socket. The largest staggered wait was 5,701 guest instructions while scanning at `770d7db`. These 93 scenarios exercise the standalone bridge. Treat counts as diagnostics. The traced 130.6 µs spacing is conditional. No measured hardware margin exists.
 

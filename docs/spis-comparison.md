@@ -1,5 +1,21 @@
 # SPI rearming on stock and Embassy
 
+## Embassy executor wake delivery
+
+The [executor replay](../firmware/neuron-wireless/examples/rearm/executor.rs) uses an Embassy task on its Cortex M thread executor. It drains the initial event with SEV and WFE. The first read either precedes the next WFE or comes from a one shot SysTick with reload 512. The other socket interrupts while that task is running, after the bridge sees no pending completion and before USB. Each group covers both socket orders and both initial wake timings.
+
+| Cases | Socket waker | Worst first wait | Worst second wait | Latest USB start | Longest span |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 442 to 445 | Direct task waker | 1,056 | 4,826 | 2,528 | 8,203 |
+| 446 to 449 | Record and forward | 1,101 | 4,871 | 2,603 | 8,293 |
+| 450 to 453 | Record, forward and poll again before USB | 1,101 | 1,029 | 4,437 | 8,943 |
+
+The [counter](../tools/rearm/count.rs) measures QEMU guest instructions from each interrupt entry to its release store. USB start and total span are relative to the first interrupt entry. They exclude time asleep. The [recording waker](../firmware/neuron-wireless/examples/rearm/profile.rs) forwards through Embassy's AtomicWaker. Each case advanced a mocked Focus colour table read by 64 bytes.
+
+All 12 cases repeated identically. Each scheduled the task once for setup and twice for incoming reads. No wait returned without a task poll. A final executor poll found no further queued task. Immediate service moved the second release ahead of USB, delaying USB by 1,834 instructions compared with forwarding alone. The second interrupt had already queued another task poll, which now found no socket completion. The longer overall span and redundant poll are reasons to keep this experimental.
+
+Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. This isolates socket scheduling with a manually polled USB mock and no housekeeping timer. It does not establish physical sleep, power use or live USB behaviour.
+
 ## Interrupts during the completion scan
 
 The [replay](../firmware/neuron-wireless/examples/rearm/retry.rs) injects the second read before each of the eight Embassy signal checks and immediately after the last check. Each boundary runs with both socket orders and both replacement write states. The first socket has already rearmed. The [probe](../firmware/neuron-wireless/examples/rearm.rs) checks four completion signals per socket, left first. These reads use the first signal of each socket. An arrival after its signal has been checked can therefore leave work pending even when the scan returns false.

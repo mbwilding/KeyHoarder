@@ -198,7 +198,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         focus.update_keyboard(&events.keyboard.borrow());
                     }
                     if let Some(reply) = focus.push_stream(byte) {
-                        if bulk {
+                        if bulk || reply.has_table_values() {
                             yield_now().await;
                         }
                         let result = self.reply(reply).await;

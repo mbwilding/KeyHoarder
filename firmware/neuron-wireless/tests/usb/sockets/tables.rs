@@ -56,7 +56,8 @@ fn sockets_rearm_every_32_bytes_in_ready_table_bursts() {
                 io.send(1, packet);
             }
             io.send(1, format!("{name}\n").as_bytes());
-            for _ in 1..write.len().div_ceil(32) {
+            let before_newline = (write.len() - 1).div_ceil(32);
+            for _ in 0..=before_newline {
                 assert!(turn());
                 assert_eq!(io.recv(0x82), None, "early {name} acknowledgement");
             }
@@ -72,21 +73,35 @@ fn sockets_rearm_every_32_bytes_in_ready_table_bursts() {
             };
             let response = [expected.as_slice(), END].concat();
             let zlp = response.len().is_multiple_of(64).then_some(&[][..]);
-            for expected in std::iter::once(END).chain(response.chunks(64)).chain(zlp) {
-                let packet = (0..256)
-                    .find_map(|_| {
-                        let ready = turn();
-                        let packet = io.recv(0x82);
-                        assert!(ready || packet.is_some(), "{name} stalled");
-                        packet
-                    })
-                    .expect("no CDC packet within 256 polls");
-                assert_eq!(packet, expected, "{name}");
+            assert!(turn());
+            assert_eq!(io.recv(0x82).as_deref(), Some(END), "{name}");
+            assert!(turn());
+            assert_eq!(io.recv(0x82), None, "early {name} readback");
+            for expected in response.chunks(64).chain(zlp) {
+                assert!(turn());
+                assert_eq!(io.recv(0x82).as_deref(), Some(expected), "{name}");
                 assert_eq!(io.recv(0x82), None, "multiple {name} packets in one poll");
             }
             assert!(!turn());
             assert_eq!(io.recv(0x82), None);
         }
+    });
+}
+
+#[test]
+fn reset_before_the_first_table_packet_drops_the_reply_and_trailing_command() {
+    with_turns(|io, _, turn| {
+        io.send(1, b"keymap.default\nmouse.speed 3\n");
+        assert!(turn());
+        assert_eq!(io.recv(0x82), None);
+        io.event(Event::Reset);
+        address_and_configure(io, &mut || assert!((0..32).any(|_| !turn())));
+        assert_eq!(io.recv(0x82), None);
+        io.send(1, b"mouse.speed\n");
+        assert!(turn());
+        assert_eq!(io.recv(0x82).unwrap(), b"1 \r\n.\r\n");
+        assert!(!turn());
+        assert_eq!(io.recv(0x82), None);
     });
 }
 

@@ -233,14 +233,22 @@ fn scenario(key_first: bool, arrival: Arrival) {
     static COLOURS: [u8; 13 + 1780 * 3] = line(b"colormap.map", b" 15");
     static MACROS: [u8; 11 + 2048 * 4] = line(b"macros.map", b" 255");
     request(&COLOURS, 5, 170);
-    request(b"colormap.map\n", 1780 * 3 + 5, 84);
+    request(b"colormap.map\n", 1780 * 3 + 5, 85);
     request(&MACROS, 5, 259);
-    request(b"macros.map\n", 2048 * 4 + 5, 129);
+    request(b"macros.map\n", 2048 * 4 + 5, 130);
     assert_eq!(seen, (1 << 20) - 1);
-    // Complete the remaining grant with a released matrix outside the measurement.
-    assert_eq!(turn % 5, 2);
-    for frame in [&[0xff; 2][..], &keys[0][..34], &[0xff; 2]] {
-        assert_eq!(key.reply.get()[..2], [2, 0x80]);
+    // Confirm the last press and send the release outside the measurement.
+    assert_eq!(turn % 5, 4);
+    for (i, k) in [4, 0, 1, 2, 3, 4].into_iter().enumerate() {
+        match k {
+            0 | 1 => assert!(matches!(key.reply.get()[..2], [2, 0x82 | 0x85])),
+            _ => assert_eq!(key.reply.get()[..2], [2, 0x80]),
+        }
+        let frame = match k {
+            1 => &[2, 1][..],
+            3 => &keys[0][..34],
+            _ => &[0xff; 2],
+        };
         key.frame.set(frame);
         if key_first {
             ONE.store(true, Relaxed);
@@ -248,9 +256,10 @@ fn scenario(key_first: bool, arrival: Arrival) {
             TWO.store(true, Relaxed);
         }
         assert!(sockets.as_mut().poll(&mut cx).is_pending());
+        assert!(transport.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(traffic.reports.get(), 4 + 129 + usize::from(i >= 4));
     }
-    assert!(transport.as_mut().poll(&mut cx).is_pending());
-    assert_eq!(traffic.reports.get(), 4 + 128);
+    assert_eq!(traffic.reports.get(), 4 + 130);
     assert!(!traffic.keys_down.get());
 }
 

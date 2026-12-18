@@ -220,9 +220,9 @@ fn scenario(reverse: bool, compact: bool, reload: u32) {
     static COLOURS: [u8; 13 + 1780 * 3] = line(b"colormap.map", b" 15");
     static MACROS: [u8; 11 + 2048 * 4] = line(b"macros.map", b" 255");
     request(&COLOURS, 5, 170);
-    request(b"colormap.map\n", 1780 * 3 + 5, 84);
+    request(b"colormap.map\n", 1780 * 3 + 5, 85);
     request(&MACROS, 5, 259);
-    request(b"macros.map\n", 2048 * 4 + 5, 129);
+    request(b"macros.map\n", 2048 * 4 + 5, 130);
 }
 
 fn expected_event(reverse: bool, compact: bool, index: usize) -> [u8; 2] {

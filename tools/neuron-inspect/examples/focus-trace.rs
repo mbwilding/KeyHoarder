@@ -25,7 +25,7 @@ enum Marker {
 
 use Marker::*;
 
-const BINDING_CYCLES: usize = (170 + 84 + 259 + 129) / 28;
+const BINDING_CYCLES: usize = (170 + 85 + 259 + 130) / 28;
 
 fn markers(
     mut input: impl BufRead,
@@ -372,7 +372,7 @@ fn main() -> io::Result<()> {
     assert!(trace.next().is_none());
     for (mode, points) in ["deferred", "serviced"].into_iter().zip(scans) {
         for (point, (pairs, one, two, usb)) in ["early", "middle", "last"].into_iter().zip(points) {
-            assert_eq!(pairs, if point == "last" { 157 } else { 158 });
+            assert_eq!(pairs, if point == "early" { 159 } else { 158 });
             eprintln!("scan {mode} {point} pairs={pairs} socket1={one} socket2={two} usb={usb}");
         }
     }

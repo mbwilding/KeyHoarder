@@ -149,9 +149,9 @@ fn analyse(
             let mut expect_data = false;
             for (request, turns) in [
                 ("colour.write", 170),
-                ("colour.read", 84),
+                ("colour.read", 85),
                 ("macro.write", 259),
-                ("macro.read", 129),
+                ("macro.read", 130),
             ] {
                 case += 1;
                 assert_eq!(trace.next().map(|e| e.0), Some(Begin), "case {case}");

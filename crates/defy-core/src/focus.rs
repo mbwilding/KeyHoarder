@@ -72,6 +72,10 @@ pub struct Response<'a> {
 }
 
 impl Response<'_> {
+    pub fn has_table_values(&self) -> bool {
+        !matches!(self.values, Values::Bytes([]) | Values::Done)
+    }
+
     fn fill(&mut self, end: usize) {
         while self.out.len < end {
             let next = match &mut self.values {

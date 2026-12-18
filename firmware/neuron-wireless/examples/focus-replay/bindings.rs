@@ -1,6 +1,6 @@
 use super::{Traffic, line};
 
-pub(super) const TURNS: usize = 170 + 84 + 259 + 129;
+pub(super) const TURNS: usize = 170 + 85 + 259 + 130;
 pub(super) const CYCLES: usize = TURNS / 28;
 
 #[derive(Clone, Copy)]

@@ -26,7 +26,7 @@ impl Socket for Half<'_> {
 }
 
 const MAP_LEN: usize = b"keymap.custom".len() + 6 * 2 + 74 * 3 + 720 * 2 + 1;
-const DENSE_TURNS: usize = 170 + 84 + 148 + 73;
+const DENSE_TURNS: usize = 170 + 85 + 148 + 74;
 const TAPS: usize = DENSE_TURNS.div_ceil(4);
 
 const fn mapping() -> [u8; MAP_LEN] {
@@ -291,8 +291,11 @@ fn scenario(
         traffic.reports.get(),
         4 + edges + if dense { 2 * ((turn + 2) / 4) } else { 0 }
     );
-    let end = now.get() + 1;
-    bridge.tick(end, [true; 2]);
+    let end = (TAPS * 2) as u32;
+    for time in now.get() + 1..=end {
+        bridge.tick(time, [true; 2]);
+        poll();
+    }
     for (port, frames) in [defy_core::wired::Port::One, defy_core::wired::Port::Two]
         .into_iter()
         .zip(&matrices)

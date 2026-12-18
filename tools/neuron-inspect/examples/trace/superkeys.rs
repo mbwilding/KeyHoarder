@@ -42,10 +42,41 @@ fn packet_bytes(poll: usize) -> usize {
     UPLOAD.saturating_sub((poll / 2) * 64).min(64)
 }
 
-pub(super) fn analyse(events: Vec<(Marker, usize)>, receive: bool) {
+pub(super) enum Mode {
+    Normal,
+    Receive,
+    Dma { polls: usize, reverse: bool },
+}
+
+fn dma_window(
+    trace: &mut impl Iterator<Item = (Marker, usize)>,
+    polls: usize,
+    reverse: bool,
+) -> [usize; 3] {
+    let mut irq = [0; 2];
+    assert_eq!(trace.next().unwrap().0, Usb);
+    for poll in 1..=polls {
+        assert_eq!(trace.next().unwrap().0, DmaPoll);
+        if matches!(poll, 1 | 5) {
+            let socket = usize::from((poll == 5) ^ reverse);
+            let (m, i) = trace.next().unwrap();
+            assert_eq!(m, [One, Two][socket]);
+            irq[socket] = i;
+        }
+    }
+    let (m, end) = trace.next().unwrap();
+    assert_eq!(m, DmaDone);
+    [irq[0], irq[1], end]
+}
+
+pub(super) fn analyse(events: Vec<(Marker, usize)>, mode: Mode) {
     let mut trace = events.into_iter().peekable();
     let mut read_delay = None;
-    let extra = if receive { " bytes copy" } else { "" };
+    let extra = match mode {
+        Mode::Normal => "",
+        Mode::Receive => " bytes copy",
+        Mode::Dma { .. } => " irq1_done irq2_done done_arm1 done_arm2",
+    };
     println!("case delay poll turn spi macro hid socket1 socket2{extra}");
     for (case, pattern) in [
         (69, ["release", "press", "none", "none"]),
@@ -69,9 +100,21 @@ pub(super) fn analyse(events: Vec<(Marker, usize)>, receive: bool) {
                 while trace.peek().unwrap().0 != Finish {
                     let (marker, start) = trace.next().unwrap();
                     assert_eq!(marker, Inject);
-                    for expected in [One, Two, Usb] {
-                        assert_eq!(trace.next().unwrap().0, expected);
-                    }
+                    let window = if let Mode::Dma {
+                        polls: wait,
+                        reverse,
+                    } = mode
+                        && index == 2
+                        && polls >= delay
+                        && packet_bytes(polls + 1 - delay) != 0
+                    {
+                        Some(dma_window(&mut trace, wait, reverse))
+                    } else {
+                        for expected in [One, Two, Usb] {
+                            assert_eq!(trace.next().unwrap().0, expected);
+                        }
+                        None
+                    };
                     let copy = if let Some(&(Receive(n), _)) = trace.peek() {
                         trace.next();
                         n
@@ -118,7 +161,17 @@ pub(super) fn analyse(events: Vec<(Marker, usize)>, receive: bool) {
                         assert_eq!(edge, pattern[turn % 4], "case {case} turn {turn}");
                         assert!(hid, "missing HID report in case {case} turn {turn}");
                         let spi = if turn % 2 == 1 { "data" } else { "grant" };
-                        let extra = if receive {
+                        let extra = if let Some([a, b, end]) = window {
+                            format!(
+                                " {} {} {} {}",
+                                end - a,
+                                end - b,
+                                start + one - end,
+                                start + two - end
+                            )
+                        } else if matches!(mode, Mode::Dma { .. }) {
+                            " 0 0 0 0".to_owned()
+                        } else if matches!(mode, Mode::Receive) {
                             let bytes = packet_bytes(poll);
                             assert_eq!(
                                 copy > 0,
@@ -151,6 +204,38 @@ pub(super) fn analyse(events: Vec<(Marker, usize)>, receive: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn delayed(first: Marker, second: Marker) -> impl Iterator<Item = (Marker, usize)> {
+        [
+            Usb, DmaPoll, first, DmaPoll, DmaPoll, DmaPoll, DmaPoll, second, DmaPoll, DmaPoll,
+            DmaPoll, DmaDone, Armed, Armed,
+        ]
+        .into_iter()
+        .zip(0..)
+    }
+
+    #[test]
+    fn staggered_irq_times_follow_socket_identity() {
+        for (reverse, first, second, expected) in
+            [(false, One, Two, [2, 7, 11]), (true, Two, One, [7, 2, 11])]
+        {
+            let mut trace = delayed(first, second);
+            assert_eq!(dma_window(&mut trace, 8, reverse), expected);
+            assert_eq!(trace.collect::<Vec<_>>(), [(Armed, 12), (Armed, 13)]);
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn early_dma_completion_is_rejected() {
+        dma_window(&mut delayed(One, Two), 64, false);
+    }
+
+    #[test]
+    #[should_panic]
+    fn premature_rearm_is_rejected() {
+        dma_window(&mut delayed(One, Armed), 8, false);
+    }
 
     #[test]
     fn superkey_receive_schedule() {

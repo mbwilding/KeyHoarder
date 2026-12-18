@@ -16,6 +16,8 @@ enum Marker {
     Housekeeping,
     Usb,
     Receive(usize),
+    DmaPoll,
+    DmaDone,
     One,
     Two,
     Armed,
@@ -72,6 +74,8 @@ fn markers(
             _ if name.ends_with(b"focus_replay17housekeeping_done") => Some(Housekeeping),
             _ if name.ends_with(b"focus_replay8usb_poll") => Some(Usb),
             _ if name.ends_with(b"focus_replay11scan_inject") => Some(ScanInject),
+            _ if name.ends_with(b"8dma_poll") => Some(DmaPoll),
+            _ if name.ends_with(b"8dma_done") => Some(DmaDone),
             b"TWISPI1" => Some(One),
             b"GPIOTE" => Some(Two),
             _ if name.ends_with(b"focus_replay5begin") => Some(Begin),
@@ -169,13 +173,32 @@ fn main() -> io::Result<()> {
     let profile = match args.as_slice() {
         [] => None,
         [flag] if flag == "--superkeys" => {
-            superkeys::analyse(markers(io::stdin().lock(), None, false, None)?, false);
+            superkeys::analyse(
+                markers(io::stdin().lock(), None, false, None)?,
+                superkeys::Mode::Normal,
+            );
+            return Ok(());
+        }
+        [flag, wait, first] if flag == "--dma" => {
+            let polls = wait.parse().unwrap();
+            assert!(matches!(polls, 8 | 64));
+            assert!(matches!(first.as_str(), "1" | "2"));
+            superkeys::analyse(
+                markers(io::stdin().lock(), None, false, None)?,
+                superkeys::Mode::Dma {
+                    polls,
+                    reverse: first == "2",
+                },
+            );
             return Ok(());
         }
         [flag, addr] if flag == "--receive" => {
             let pc = u64::from_str_radix(addr.trim_start_matches("0x"), 16)
                 .expect("expected a hex return address");
-            superkeys::analyse(markers(io::stdin().lock(), None, false, Some(pc))?, true);
+            superkeys::analyse(
+                markers(io::stdin().lock(), None, false, Some(pc))?,
+                superkeys::Mode::Receive,
+            );
             return Ok(());
         }
         [flag, case, poll] if flag == "--profile" || flag == "--timeline" => {
@@ -186,7 +209,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC]"
+                "usage: focus-trace [--profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

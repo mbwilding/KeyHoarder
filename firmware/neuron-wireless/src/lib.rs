@@ -121,9 +121,11 @@ impl Events {
         let report = match output {
             Output::Keyboard(data) => Report::Keyboard(data),
             Output::Consumer(data) => Report::Consumer(data),
-            Output::MacroLayer(layer) => {
-                self.display.borrow_mut().layer_changed();
-                Report::Lens(raw_report(&[0xaa, 2, layer]).unwrap())
+            Output::MacroLens(event) => {
+                if event[1] == 2 {
+                    self.display.borrow_mut().layer_changed();
+                }
+                Report::Lens(raw_report(&event).unwrap())
             }
             Output::Lens(event) => {
                 if let [0xaa, 2, _] = event {
@@ -164,9 +166,9 @@ impl Events {
             return;
         }
         let mut keyboard = self.keyboard.borrow_mut();
-        // A layer edge can also publish a full keyboard group after explicit downs.
+        // A macro Lens event can also publish a full keyboard group after explicit downs.
         if keyboard.tick_with_macro_ready(now, |hidden_keys| {
-            !self.lens.has_pending_layer()
+            self.lens.is_empty()
                 && self.reports.free_capacity()
                     >= MACRO_REPORTS + SCAN_RESERVE + usize::from(hidden_keys)
         }) {

@@ -3,6 +3,7 @@ mod injected;
 mod macro_keys;
 mod macro_layers;
 mod macro_mouse;
+mod macro_overlay;
 mod nested;
 mod oneshot;
 mod overlap;

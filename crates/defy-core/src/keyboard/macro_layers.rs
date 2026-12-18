@@ -37,7 +37,7 @@ impl Keymap {
             self.temporary.count = self.temporary.count.saturating_sub(1);
         }
         self.layer_edge(action, pressed, &mut |out| match out {
-            Output::Lens([0xaa, 2, layer]) => emit(Output::MacroLayer(layer)),
+            Output::Lens([0xaa, 2, layer]) => emit(Output::MacroLens([0xaa, 2, layer])),
             other => emit(other),
         });
         let removed = prior & !self.active;
@@ -67,10 +67,6 @@ impl Keymap {
 }
 
 impl Keyboard {
-    pub(crate) fn cancel_macro_layers(&mut self, emit: &mut impl FnMut(Output)) {
-        self.map.cancel_layers(emit);
-    }
-
     pub(super) fn restore_held_layers(
         &mut self,
         rows: &[u16; ROWS],
@@ -155,7 +151,10 @@ mod tests {
                             assert!(actual.replace(out).is_none())
                         });
                         let expected = order.last().copied().unwrap_or(0);
-                        assert_eq!(actual, notify.then_some(Output::MacroLayer(expected)));
+                        assert_eq!(
+                            actual,
+                            notify.then_some(Output::MacroLens([0xaa, 2, expected]))
+                        );
                         assert_eq!(&map.order[..map.count], order);
                         assert_eq!(
                             map.active,

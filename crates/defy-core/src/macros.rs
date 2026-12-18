@@ -334,6 +334,8 @@ impl Auxiliary {
 }
 
 pub(crate) enum Control {
+    Overlay(u16, bool),
+    End,
     Led(u16),
     Layer(crate::layout::LayerAction, bool),
 }
@@ -344,7 +346,6 @@ pub(crate) struct Playback {
     player: Player,
     working: Auxiliary,
     shown: Auxiliary,
-    overlay: u8,
     pub(crate) published: bool,
     pub(crate) activity: bool,
     pub(crate) control: Option<Control>,
@@ -369,8 +370,7 @@ impl Playback {
         self.published = false;
         self.activity = false;
         self.control = None;
-        self.release |= self.shown != Auxiliary::default() || self.overlay != 0;
-        self.overlay = 0;
+        self.release |= self.shown != Auxiliary::default();
         self.working = Auxiliary::default();
         self.shown = Auxiliary::default();
     }
@@ -380,8 +380,8 @@ impl Playback {
     pub fn pending(&self) -> bool {
         self.release || self.active()
     }
-    pub fn overlay(&self) -> u8 {
-        self.overlay
+    pub fn started(&self) -> u32 {
+        self.player.started
     }
     pub fn consumer(&self) -> &[u16; 4] {
         &self.shown.consumer
@@ -412,7 +412,7 @@ impl Playback {
         match self.player.poll(&self.map.as_ref().unwrap().0, now) {
             None => return self.activity,
             Some(Event::End) => {
-                self.overlay = 0;
+                self.control = Some(Control::End);
                 self.published = false;
                 if !restore_modifiers && !self.keyboard.dirty() && self.working == self.shown {
                     self.keyboard = MacroKeyboard::default();
@@ -427,12 +427,7 @@ impl Playback {
                 pressed,
                 report,
             }) => {
-                let bit = 1 << (code - 54112);
-                if pressed {
-                    self.overlay |= bit;
-                } else {
-                    self.overlay &= !bit;
-                }
+                self.control = Some(Control::Overlay(code, pressed));
                 if !report {
                     return true;
                 }

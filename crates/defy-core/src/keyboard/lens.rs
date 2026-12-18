@@ -13,7 +13,8 @@ enum Gesture {
 pub(super) struct Lens {
     gesture: Gesture,
     simple: [u8; 2],
-    playback: u8,
+    injected_simple: u8,
+    injected_gesture: bool,
 }
 
 impl Lens {
@@ -32,20 +33,54 @@ impl Lens {
                 2
             } else {
                 self.gesture = Gesture::Idle;
+                self.injected_gesture = false;
                 1
             };
             emit(Output::Lens([0xaa, 1, value]));
         }
     }
 
-    pub fn macro_edges(&mut self, held: u8, now: u32, emit: &mut impl FnMut(Output)) {
-        let mut changed = self.playback ^ held;
-        self.playback = held;
-        while changed != 0 {
-            let index = changed.trailing_zeros() as u16;
-            self.edge(54112 + index, held & (1 << index) != 0, now, emit);
-            changed &= changed - 1;
+    pub fn inject(
+        &mut self,
+        code: u16,
+        pressed: bool,
+        started: u32,
+        emit: &mut impl FnMut(Output),
+    ) {
+        if code == 54112 {
+            if let Some(value) = self.gesture_edge(pressed, started, true) {
+                emit(Output::MacroLens([0xaa, 1, value]));
+            }
+        } else {
+            let index = (code - 54113) as u8;
+            let bit = 1 << index;
+            if pressed {
+                self.injected_simple |= bit;
+            } else {
+                self.injected_simple &= !bit;
+            }
+            emit(Output::MacroLens(simple_event(index, pressed)));
         }
+    }
+
+    pub fn finish_macro(&mut self) {
+        self.injected_gesture = false;
+        self.injected_simple = 0;
+    }
+
+    pub fn cancel_macro(&mut self, emit: &mut impl FnMut(Output)) {
+        if self.injected_gesture {
+            if matches!(self.gesture, Gesture::Active) {
+                emit(Output::Lens([0xaa, 1, 0]));
+            }
+            self.gesture = Gesture::Idle;
+        }
+        for index in 0..2 {
+            if self.injected_simple & (1 << index) != 0 {
+                emit(Output::Lens(simple_event(index, false)));
+            }
+        }
+        self.finish_macro();
     }
 
     pub fn edge(&mut self, code: u16, pressed: bool, now: u32, emit: &mut impl FnMut(Output)) {
@@ -59,28 +94,31 @@ impl Lens {
             } else {
                 return;
             }
-            emit(Output::Lens([
-                0xaa,
-                3 + index,
-                if pressed { 1 + index } else { 0 },
-            ]));
-        } else if code == 54112 {
-            use Gesture::*;
-            match (&self.gesture, pressed) {
-                (Idle, true) => self.gesture = Down(now),
-                (Down(_), false) => self.gesture = Waiting(now),
-                (Waiting(_), true) => {
-                    self.gesture = Active;
-                    emit(Output::Lens([0xaa, 1, 3]));
-                }
-                (Active, false) => {
-                    self.gesture = Idle;
-                    emit(Output::Lens([0xaa, 1, 0]));
-                }
-                _ => {}
-            }
+            emit(Output::Lens(simple_event(index, pressed)));
+        } else if code == 54112
+            && let Some(value) = self.gesture_edge(pressed, now, false)
+        {
+            emit(Output::Lens([0xaa, 1, value]));
         }
     }
+
+    fn gesture_edge(&mut self, pressed: bool, now: u32, injected: bool) -> Option<u8> {
+        use Gesture::*;
+        let (next, event) = match (&self.gesture, pressed) {
+            (Idle, true) => (Down(now), None),
+            (Down(_), false) => (Waiting(now), None),
+            (Waiting(_), true) => (Active, Some(3)),
+            (Active, false) => (Idle, Some(0)),
+            _ => return None,
+        };
+        self.gesture = next;
+        self.injected_gesture = injected && !matches!(self.gesture, Idle);
+        event
+    }
+}
+
+fn simple_event(index: u8, pressed: bool) -> [u8; 3] {
+    [0xaa, 3 + index, if pressed { 1 + index } else { 0 }]
 }
 
 #[cfg(test)]
@@ -103,7 +141,10 @@ mod tests {
             || {},
             |output| {
                 let &[kind, value] = reports.next().expect("unexpected output");
-                assert_eq!(output, Output::Lens([0xaa, kind, value]));
+                let (Output::Lens(packet) | Output::MacroLens(packet)) = output else {
+                    panic!()
+                };
+                assert_eq!(packet, [0xaa, kind, value]);
             },
         );
         assert!(reports.next().is_none());
@@ -178,8 +219,9 @@ mod tests {
         k.playback.start(0, 0);
         scan(&mut k, 0, 0, &[[4, 2]]);
         scan(&mut k, 1, 0, &[]);
-        k.playback.replace(&[0; 2048]);
-        assert!(k.tick(2));
-        scan(&mut k, 2, 0, &[[4, 0]]);
+        let mut release = None;
+        k.replace_macros(&[0; 2048], &mut |out| release = Some(out));
+        assert_eq!(release, Some(Output::Lens([0xaa, 4, 0])));
+        scan(&mut k, 2, 0, &[]);
     }
 }

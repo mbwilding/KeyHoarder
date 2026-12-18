@@ -482,11 +482,10 @@ impl Focus {
             );
         }
         if core::mem::take(&mut self.macro_dirty) {
-            keyboard.cancel_macro_layers(&mut emit);
-            keyboard.playback.replace(&self.settings.macros);
+            keyboard.replace_macros(&self.settings.macros, &mut emit);
         }
         if let Some(id) = self.trigger.take() {
-            keyboard.trigger_macro(id);
+            keyboard.focus_macro(id, &mut emit);
         }
         let previous = keyboard.active_layers();
         if core::mem::take(&mut self.keymap_dirty) {

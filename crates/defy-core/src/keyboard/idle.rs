@@ -322,11 +322,11 @@ mod tests {
         play(&mut k, &[5, 0xd3, 0x61, 5, 0x43, 0, 5, 0x43, 2, 0]);
         assert!(matches!(
             cycle(&mut k, 1002, 0).as_slice(),
-            [Output::Lens(_)]
+            [Output::MacroLens(_)]
         ));
         assert!(matches!(
             cycle(&mut k, 1003, 0).as_slice(),
-            [Output::Lens(_)]
+            [Output::MacroLens(_)]
         ));
         assert!(cycle(&mut k, 1004, 0).is_empty());
         assert!(cycle(&mut k, 1005, 0).is_empty());

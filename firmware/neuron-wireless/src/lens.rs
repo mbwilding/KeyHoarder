@@ -23,8 +23,8 @@ impl Lens {
         }
     }
 
-    pub fn has_pending_layer(&self) -> bool {
-        self.queue.borrow().iter().any(|event| event[1] == 2)
+    pub fn is_empty(&self) -> bool {
+        self.queue.borrow().is_empty()
     }
 
     pub fn enqueue(&self, event: [u8; 3]) {

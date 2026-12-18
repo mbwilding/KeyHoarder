@@ -26,7 +26,7 @@ pub enum Output {
     LightingEnabled(bool),
     Sleep(bool),
     Lens([u8; 3]),
-    MacroLayer(u8),
+    MacroLens([u8; 3]),
 }
 
 #[derive(Default)]
@@ -357,6 +357,7 @@ impl Keyboard {
             );
             if playing && !self.playback.active() {
                 self.map.temporary.clear();
+                self.lens.finish_macro();
                 self.oneshot.macro_end();
             }
         }
@@ -367,7 +368,7 @@ impl Keyboard {
             || self.roles.pending()
             || self.oneshot.pending(now, self.playback.active())
             || (self.restore_layers && !self.playback.active())
-            || self.lens.due(now)
+            || (!self.playback.active() && self.lens.due(now))
     }
 
     pub fn configure_keymap(&mut self, custom: &[u16; 800], only_custom: bool) {
@@ -453,7 +454,13 @@ impl Keyboard {
         if core::mem::take(&mut self.playback.activity) {
             self.idle.input(self.now, &mut emit);
         }
+        let mut resolve_overlay = !self.playback.active();
         match self.playback.control.take() {
+            Some(Control::Overlay(code, pressed)) => {
+                self.lens
+                    .inject(code, pressed, self.playback.started(), &mut emit);
+            }
+            Some(Control::End) => resolve_overlay = false,
             Some(Control::Led(code)) => {
                 self.action(code, &mut emit);
             }
@@ -483,9 +490,9 @@ impl Keyboard {
         } else {
             self.process(effective, combo, Pass::Matrix, service, &mut emit);
         }
-        self.lens
-            .macro_edges(self.playback.overlay(), self.now, &mut emit);
-        self.lens.resolve(self.now, &mut emit);
+        if resolve_overlay {
+            self.lens.resolve(self.now, &mut emit);
+        }
     }
 
     fn tap(&mut self, code: u16, emit: &mut impl FnMut(Output)) {
@@ -547,7 +554,20 @@ impl Keyboard {
         false
     }
 
-    pub(crate) fn trigger_macro(&mut self, id: u8) {
+    pub(crate) fn replace_macros(&mut self, bytes: &[u8; 2048], emit: &mut impl FnMut(Output)) {
+        self.map.cancel_layers(emit);
+        self.lens.cancel_macro(emit);
+        self.playback.replace(bytes);
+    }
+
+    pub(crate) fn focus_macro(&mut self, id: u8, emit: &mut impl FnMut(Output)) {
+        if !self.playback.active() {
+            self.lens.resolve(self.now, emit);
+            self.trigger_macro(id);
+        }
+    }
+
+    fn trigger_macro(&mut self, id: u8) {
         if !self.playback.active() {
             self.oneshot.macro_start();
             self.playback.start(id, self.now);

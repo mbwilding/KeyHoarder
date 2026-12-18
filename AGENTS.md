@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-[Torn headers and staged recovery](docs/focus-storage.md#torn-headers-and-staged-recovery) through `298d213` passed 512 standard tests, 299 tracking tests, the private core backup, formatting, Clippy and both image checks. The RAM journal assumes three additional pages with no assigned addresses. Next compare stock startup repairs. Keep physical storage untouched.
+[Stock startup repairs](docs/focus-storage.md#stock-startup-repairs) through `0fc739a` passed 518 standard tests, 299 tracking tests, the private backup, formatting, Clippy and both image checks. Both write orders can look valid after losing macro data. The comparison never runs automatically. Next verify multi-byte timing setters and readback offline.
+
+[Torn headers and staged recovery](docs/focus-storage.md#torn-headers-and-staged-recovery) through `298d213` passed 512 standard tests, 299 tracking tests, the private core backup, formatting, Clippy and both image checks. The RAM journal assumes three additional pages with no assigned addresses. Keep physical storage untouched.
 
 [Concurrent USB and storage](docs/focus-storage.md#concurrent-usb-and-storage) at `a67605e` passed 507 standard tests, 299 tracking tests, private replays, formatting, host and ARM Clippy and both release image checks. Hashes remain unchanged.
 

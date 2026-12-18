@@ -92,6 +92,31 @@ impl Default for Settings {
 }
 
 impl Settings {
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    pub(super) const fn scalar_index(name: &str) -> usize {
+        let bytes = name.as_bytes();
+        let mut i = 0;
+        while i < FIELDS.len() {
+            let candidate = FIELDS[i].name.as_bytes();
+            if candidate.len() == bytes.len() {
+                let mut j = 0;
+                while j < bytes.len() && bytes[j] == candidate[j] {
+                    j += 1;
+                }
+                if j == bytes.len() {
+                    return i;
+                }
+            }
+            i += 1;
+        }
+        panic!("unknown image setting")
+    }
+
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    pub(super) fn scalar_at(&self, index: usize) -> u16 {
+        self.values[index]
+    }
+
     pub(super) fn value(&self, name: &str) -> u16 {
         self.values[FIELDS.iter().position(|f| f.name == name).unwrap()]
     }

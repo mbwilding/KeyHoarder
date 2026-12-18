@@ -145,6 +145,16 @@ const FIELDS: &[(&str, usize, Encoding)] = &[
     ("capsword.continuation", CAPS_WORD + 3, Byte),
 ];
 
+const SCALAR_INDICES: [usize; FIELDS.len()] = {
+    let mut indices = [0; FIELDS.len()];
+    let mut i = 0;
+    while i < FIELDS.len() {
+        indices[i] = super::Settings::scalar_index(FIELDS[i].0);
+        i += 1;
+    }
+    indices
+};
+
 /// Overlay committed settings, preserving unrelated slices and padding.
 pub fn save(focus: &mut Focus, data: &mut [u8]) -> Result<(), Error> {
     encode(focus, data)?;
@@ -191,8 +201,10 @@ impl Encoder {
             }
             Self::Scalars(start) => {
                 let end = (start + 4).min(FIELDS.len());
-                for (name, at, encoding) in &FIELDS[start..end] {
-                    let value = settings.value(name);
+                for ((_, at, encoding), &index) in
+                    FIELDS[start..end].iter().zip(&SCALAR_INDICES[start..end])
+                {
+                    let value = settings.scalar_at(index);
                     match encoding {
                         Byte => data[*at] = value as u8,
                         Word => data[*at..at + 2].copy_from_slice(&value.to_le_bytes()),

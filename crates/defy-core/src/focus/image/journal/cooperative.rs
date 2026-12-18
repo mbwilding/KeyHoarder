@@ -1,7 +1,7 @@
 use super::{Error, Journal, PRIMARY, STAGED, validation::Validation};
 use crate::focus::{
     Focus,
-    image::writer::{Completion, Failure, Input, Save, Step, Writer},
+    image::writer::{Completion, Failure, Input, Save, Step, Writer, WriterStorage},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,8 +13,9 @@ pub enum Progress {
     Fault(Failure),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Phase {
+    #[default]
     Prepare,
     Stage,
     Validate(Validation),
@@ -22,6 +23,42 @@ enum Phase {
     Copy,
     Retire,
     Fault(Failure),
+}
+
+impl Phase {
+    fn startup(journal: &Journal) -> Self {
+        if journal.marker == PRIMARY {
+            Self::Prepare
+        } else if journal.primary == journal.staged {
+            Self::Retire
+        } else {
+            Self::Restore
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Runtime {
+    storage: WriterStorage,
+    phase: Phase,
+}
+
+impl Runtime {
+    pub fn open<'a>(
+        &'a mut self,
+        journal: &'a mut Journal,
+    ) -> Result<(&'a mut Focus, Controller<'a>), Error> {
+        let (focus, save) = self.storage.open(journal.selected())?;
+        self.phase = Phase::startup(journal);
+        Ok((
+            focus,
+            Controller {
+                journal,
+                save,
+                phase: &mut self.phase,
+            },
+        ))
+    }
 }
 
 pub struct Session<'a> {
@@ -33,13 +70,7 @@ pub struct Session<'a> {
 impl<'a> Session<'a> {
     pub fn open(journal: &'a mut Journal) -> Result<Self, Error> {
         let writer = Writer::open(journal.selected())?;
-        let phase = if journal.marker == PRIMARY {
-            Phase::Prepare
-        } else if journal.primary == journal.staged {
-            Phase::Retire
-        } else {
-            Phase::Restore
-        };
+        let phase = Phase::startup(journal);
         Ok(Self {
             journal,
             writer,
@@ -84,6 +115,14 @@ pub struct Controller<'a> {
 }
 
 impl Controller<'_> {
+    pub fn request_reset(&mut self) {
+        self.save.request_reset();
+    }
+
+    pub fn staging(&self) -> bool {
+        matches!(self.phase, Phase::Stage)
+    }
+
     pub fn journal(&self) -> &Journal {
         self.journal
     }

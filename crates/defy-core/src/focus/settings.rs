@@ -92,7 +92,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub(super) fn accepts_scalar(index: usize, value: u16) -> bool {
         let field = &FIELDS[index];
         (field.min..=field.max).contains(&value)

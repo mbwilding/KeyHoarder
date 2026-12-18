@@ -163,12 +163,10 @@ impl Writer {
 }
 
 impl Save {
-    #[cfg(not(target_os = "none"))]
     pub(super) fn finished(&self) -> bool {
         matches!(self.transfer.phase, Phase::Idle)
     }
 
-    #[cfg(not(target_os = "none"))]
     pub(super) fn copy_snapshot(&mut self, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
         assert!(self.finished());
         self.transfer.attempts = 0;

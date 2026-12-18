@@ -129,6 +129,30 @@ pub(super) fn analyse(trace: Vec<(Marker, usize)>, usb: bool, stall: bool) {
     assert_eq!(trace.next(), None);
 }
 
+pub(super) fn journal(trace: Vec<(Marker, usize)>) {
+    let mut trace = trace.into_iter();
+    for names in [
+        &[
+            "prepare",
+            "staging erase",
+            "staging write and verify",
+            "validate",
+            "primary erase",
+            "interrupted copy",
+        ][..],
+        &["recovery erase", "recovery write and verify"][..],
+    ] {
+        for _ in 0..2 {
+            assert_eq!(trace.next().unwrap().0, Armed);
+        }
+        for name in names {
+            read(&mut trace).report("", name);
+        }
+    }
+    assert_eq!(trace.next().unwrap().0, Success);
+    assert_eq!(trace.next(), None);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

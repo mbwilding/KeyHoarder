@@ -3,7 +3,7 @@ use super::{Error, SIZE, restore};
 
 mod cooperative;
 mod validation;
-pub use cooperative::{Controller, Progress, Session};
+pub use cooperative::{Controller, Progress, Runtime, Session};
 
 const PRIMARY: u32 = u32::MAX;
 const STAGED: u32 = PRIMARY - 1;
@@ -23,6 +23,21 @@ pub enum Outcome {
 }
 
 impl Journal {
+    #[inline(never)]
+    pub fn factory() -> Self {
+        #[inline(never)]
+        fn seed() -> [u8; SIZE] {
+            let mut primary = [0xff; SIZE];
+            super::save(&mut super::Focus::default(), &mut primary).unwrap();
+            primary
+        }
+        Self {
+            primary: seed(),
+            staged: [0xff; SIZE],
+            marker: PRIMARY,
+        }
+    }
+
     pub fn new(primary: [u8; SIZE]) -> Result<Self, Error> {
         restore(&primary)?;
         Ok(Self {

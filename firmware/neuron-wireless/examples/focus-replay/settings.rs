@@ -1,3 +1,5 @@
+#[path = "settings_journal.rs"]
+mod journal;
 #[path = "settings_usb.rs"]
 mod live;
 use super::*;
@@ -21,6 +23,9 @@ fn edit(focus: &mut Focus, command: &[u8]) {
 }
 
 pub(super) fn run() {
+    if option_env!("DEFY_SETTINGS_JOURNAL").is_some() {
+        return journal::run();
+    }
     let storage = cortex_m::singleton!(: WriterStorage = WriterStorage::default()).unwrap();
     if option_env!("DEFY_SETTINGS_USB").is_some() {
         let mut audit = live::Audit::default();

@@ -213,6 +213,10 @@ fn main() -> io::Result<()> {
             );
             return Ok(());
         }
+        [flag] if flag == "--settings-journal" => {
+            settings::journal(markers(io::stdin().lock(), None, false, None)?);
+            return Ok(());
+        }
         [flag, floor] if flag == "--settings-stack" => {
             return settings_stack(io::stdin().lock(), u32::from_str_radix(floor, 16).unwrap());
         }
@@ -253,7 +257,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--settings | --settings-usb | --settings-stall | --settings-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--settings | --settings-usb | --settings-stall | --settings-journal | --settings-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

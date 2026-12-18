@@ -67,3 +67,15 @@ The [asynchronous model](../firmware/neuron-wireless/src/connection/channel.rs) 
 In the [row one handler](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/Ble_manager/Ble_manager.cpp#L561-L596) mirrored keys share a timestamp per channel. A second press restarts that timer for both hands. Releases bypass the clearing branch. The next held sample can therefore use an old timestamp even without a fresh press.
 
 At `0x42FCC..0x43040` the release widens a 32 bit clock to 64 bits before subtracting. In QEMU, a press at `u32::MAX - 1000` followed by a held sample at zero requested removal after only 1,001 ms. All 160 such probes on selectable columns reproduced it. The [comparison](../tools/connection/channels.rs) matched 9,216 events across all column pairs, checking all five timestamps and the handler return each time. A recorder replaces the entire removal routine at `0x42AFC`. Repeated requests under this stub cannot establish what happens after a real deletion. The stock timing model is for offline comparison only.
+
+## Channel switch interruption
+
+The [combined simulation](../firmware/neuron-wireless/tests/usb/sockets/journal/channel.rs) steps the switch, both sockets, USB and the [journal](focus-storage.md#ble-edits-during-focus-saves) once per synthetic millisecond. The clock wraps during the switch. A brightness edit shares the channel save. All 272 runs delivered the complete macro table through a single packet buffer. These elapsed counts depend on the simulated poll rate.
+
+| Result injected at each of 68 callback positions | Elapsed simulated ms | Switch outcome |
+| --- | ---: | --- |
+| Success after 499 ms | 1,846 | Advertised after both verified copies |
+| Failure or rejection after 499 ms | 1,898 to 1,995 | Retried the affected copy and advertised |
+| No callback | 773 to 1,014 | Timed out before address update and rejected late success |
+
+A timeout during staging leaves both settings at their previous values. A timeout during the primary copy leaves the new channel and brightness selected on the next simulated boot, even though the switch stopped before advertising. Cancelling the switch does not roll back a published image.

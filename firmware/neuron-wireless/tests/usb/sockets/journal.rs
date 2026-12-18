@@ -1,3 +1,4 @@
+mod channel;
 use super::bursts::with_replay_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
 use defy_core::focus::image::{
@@ -12,6 +13,7 @@ use std::{
 
 #[derive(Default)]
 struct Clock {
+    idle: Cell<bool>,
     edit: Cell<Option<Edit>>,
     flush: Cell<bool>,
     now: Cell<u32>,
@@ -51,6 +53,7 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
             controller.observe(input, now)
         } else {
             clock.delay.set(None);
+            clock.idle.set(false);
             match controller.poll_deferred(input, now) {
                 Progress::More => true,
                 Progress::Submitted(ticket) => {
@@ -71,7 +74,10 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
                     clock.fault.set(Some(reason));
                     false
                 }
-                Progress::Idle => false,
+                Progress::Idle => {
+                    clock.idle.set(true);
+                    false
+                }
                 Progress::ResetReady => {
                     assert!(reboot);
                     assert!(!controller.journal().recovering());

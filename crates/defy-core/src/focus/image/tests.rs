@@ -28,6 +28,41 @@ fn sealing_an_erased_or_legacy_header_only_changes_the_header() {
 }
 
 #[test]
+fn keymap_prefixes_preserve_flags_and_remaining_layers_across_cold_starts() {
+    extern crate std;
+    use core::fmt::Write;
+    use std::string::String;
+
+    let mut data = [0xff; SIZE];
+    save(&mut Focus::default(), &mut data).unwrap();
+    data[KEYMAP..PALETTE].fill(0xff);
+    let mut expected = data;
+    let mut focus = restore(&data).unwrap();
+    let mut command = String::from("keymap.custom");
+    let mut reply = String::new();
+    let codes = [0u16, 65535, 0x0104, 5, 0xe5, 0x48e9, 0x1b, 0x0404];
+    for index in 0..800 {
+        let key = codes[index % codes.len()];
+        write!(command, " {key}").unwrap();
+        assert_eq!(send(&mut focus, &command), END);
+        let offset = KEYMAP + index * 2;
+        expected[offset..offset + 2].copy_from_slice(&key.to_be_bytes());
+        save(&mut focus, &mut data).unwrap();
+        assert!(data == expected, "position {index}");
+        focus = restore(&data).unwrap();
+        reply.clear();
+        for key in expected[KEYMAP..PALETTE].as_chunks::<2>().0 {
+            write!(reply, "{} ", u16::from_be_bytes(*key)).unwrap();
+        }
+        reply.push_str("\r\n.\r\n");
+        assert!(
+            send(&mut focus, "keymap.custom") == reply.as_bytes(),
+            "position {index}"
+        );
+    }
+}
+
+#[test]
 fn macro_prefixes_preserve_saved_suffixes_across_the_stock_replay_cases() {
     extern crate std;
     use core::fmt::Write;

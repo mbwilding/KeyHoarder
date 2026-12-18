@@ -680,6 +680,12 @@ At all 560 restarts the full 8,192 byte image matched the original, the channel 
 
 ## Macro prefix uploads
 
-The [release guest](../tools/connection/macros.rs) calls reserve at `0x46048` and the Focus handler at `0x462EC`. It supplies parsed numeric arguments and records decimal output and separators. Stock updates the simulated EEPROM buffer, requests one commit and rebuilds the first entries of the index cache. The guest checks dirty state, adjacent bytes, the prefix and untouched suffix, cache positions and all 2,048 readback fields. No macro runs.
+The [release guest](../tools/connection/tables.rs) calls reserve at `0x46048` and the Focus handler at `0x462EC`. It supplies parsed numeric arguments and records decimal output and separators. Stock updates the simulated EEPROM buffer, requests one commit and rebuilds the first entries of the index cache. The guest checks dirty state, adjacent bytes, the prefix and untouched suffix, cache positions and all 2,048 readback fields. No macro runs.
 
 The [Rust replay](../crates/defy-core/src/focus/image/tests.rs) uses actual Focus lines and checks all 8,192 saved bytes plus the complete decimal reply after each cold start. Both passed 2,303 cases. The first 2,047 use every length from two through 2,048, ending with two zeroes after a run of report instructions. The final 256 replace only four bytes with a tap instruction, a byte value and two zeroes. The preserved suffix remains visible on readback. This does not establish stock behaviour for an interrupted serial line.
+
+## Custom keymap prefix uploads
+
+The [table guest](../tools/connection/tables.rs) reserves ten layers through `0x47EE0` and calls the stock Focus handler at `0x48024`. It starts with transparent keys and submits every prefix length from one through 800. Inputs include no key, transparent, flagged keys, a modifier and a consumer usage. It checks high byte first storage, guard bytes, dirty state, one commit and every decimal field and space on readback.
+
+The [Rust test](../crates/defy-core/src/focus/image/tests.rs) checks every saved byte and all 800 fields after cold restore. Both passed all 800 cases. These inputs avoid dynamic role conversion.

@@ -14,11 +14,11 @@ mod hands;
 mod hardware;
 mod interrupts;
 mod link;
-mod macros;
 mod peers;
 mod pipe;
 mod poll;
 mod radio;
+mod tables;
 mod timings;
 use connection::{Action, Ble, Phase, Selector, Signals};
 use core::arch::asm;
@@ -328,7 +328,7 @@ pub extern "C" fn start() -> ! {
     timings::exercise();
     brightness::exercise();
     poll::exercise();
-    macros::exercise();
+    tables::exercise();
     exit(0)
 }
 

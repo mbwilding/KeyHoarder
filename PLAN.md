@@ -102,7 +102,8 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [dense typing during ARM saves](docs/focus-storage.md#dense-typing-during-arm-saves) with macro playback, blocked HID and both sockets.
 * [x] Allow [saving during blocked reads](docs/focus-storage.md#saving-during-blocked-reads). Check reset, exact replies, timer wrap, callback loss and retry on both sockets.
 * [x] Measure [ARM startup and USB memory](docs/memory.md#settings-startup-in-reserved-ram) with shared parser and reserved writer storage.
-* [ ] Connect the cooperative writer to the disposable journal. Test reset, recovery and edits during primary replacement without assigning flash addresses.
+* [x] Connect the [cooperative journal](docs/focus-storage.md#cooperative-journal-recovery) to USB and test reset, interrupted recovery, queued edits and staged validation.
+* [ ] Run cooperative journal replacement and recovery on ARM with both SPI sockets. Measure stack and separate RAM erase emulation from verification.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

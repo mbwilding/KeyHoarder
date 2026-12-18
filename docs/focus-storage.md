@@ -283,3 +283,15 @@ At `d214612` the new borrowing path raised peak split delay on the second socket
 ## Reserved writer in the ARM replay
 
 At `de15c3a` both ARM replays use [reserved writer storage](memory.md#settings-startup-in-reserved-ram). The timed HID stall replay repeated the instruction counts and delivery checks at `bd8dd49`. It used 37,968 stack bytes with 26,112 spare. Reserving the writer shifted memory from stack to static RAM. Total headroom grew by only four bytes. The standalone replay completed 899 paired turns with 37,664 stack bytes and 26,416 spare. Its second socket peaks were 874, 1,668, 1,668, 2,918 and 2,735 instructions for idle, unchanged, brightness, remap and dense respectively.
+
+## Cooperative journal recovery
+
+The [journal session](../crates/defy-core/src/focus/image/journal/cooperative.rs) through `4791e03` uses the cooperative writer to program and verify the inactive copy. The marker selects staging only after verification and validation. The same frozen snapshot then replaces the primary copy. Recovery starts with the selected image and finishes any outstanding primary replacement before processing later edits or releasing a reset. A fully matching primary needs only marker retirement.
+
+The [validator](../crates/defy-core/src/focus/image/journal/validation.rs) checks at most four scalar values or eight combos per poll and ends with the header and flags. Fourteen polls replace a full decode into another Focus parser. Acceptance agreed with strict cold boot after complementing each of 8,192 byte positions separately, and with all 256 values at each of six header, combo and brightness positions. This checks representability. Arbitrary macro changes can still pass. The separate byte comparison and stable storage assumptions remain essential.
+
+* The synthetic and private Bazecor replays paused after each setting. At every poll the selected image matched the complete previous or next image. The final bytes agreed with the deferred EEPROM model.
+* Restarting at every cooperative poll retained the complete old or new snapshot. Damaging either destination once or twice triggered successful retries. A third failure preserved the selected copy and blocked reset. A damaged header immediately before the switch also blocked reset.
+* The [two socket USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) interrupted a save during a blocked macro read. It interrupted the next recovery at each of 132 boundaries with a pending brightness acknowledgement. Cold restart discarded the uncommitted change. A USB reset at turn 48 instead retained the accepted change, discarded the trailing command and allowed a later save and recovery.
+
+These simulations assume immediate successful RAM callbacks and one erase request per image. The [word interruption model](#torn-headers-and-staged-recovery) covers finer synthetic cuts separately. Three extra pages remain unassigned. Stock firmware cannot recover staging and there is no device journal.

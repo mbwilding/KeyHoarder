@@ -128,7 +128,8 @@ mod tests {
 
     fn restart(journal: &Journal, expected: &[u8; SIZE]) {
         assert!(journal.selected() == expected);
-        let mut copy = journal.clone();
+        let mut copy =
+            Journal::from_parts(journal.primary, journal.staged, journal.marker).unwrap();
         let mut session = Session::open(&mut copy).unwrap();
         assert!((0..256).any(|_| session.poll(0) == Progress::Idle));
         assert!(!copy.recovering());

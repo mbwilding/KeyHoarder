@@ -54,6 +54,7 @@ const _: () = assert!(CAPS_WORD + 4 == storage::layout().0 as usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     AlreadyOpen,
+    InvalidMarker,
     Length,
     Version(u8),
     Unsealed,

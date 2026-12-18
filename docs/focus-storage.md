@@ -514,3 +514,9 @@ Build the ARM journal replay with `DEFY_SETTINGS_WORDS=64` and compare with and 
 Run `MARKERS=1 TRACE_STACK=1 tools/connection/replay.sh`. The Cortex M4 guest keeps HID blocked through a complete save while both simulated pipes deliver telemetry. It checks the 2,048 byte macro table over CDC, then drains both queued keyboard reports in order. Each of eight uninterrupted runs used 70 callbacks. Submission, page erase, programming up to 64 words, marker mutation and completion run on separate turns.
 
 All 142 cuts after submission or mutation passed. Cuts 1 through 70 kept the old table. Cuts 71 through 141 selected staging and cut 142 selected the verified new primary. Each restart reopened the journal, serviced both key pipes through recovery and checked the entire encoded table. The stack trace sampled the eight uninterrupted runs and cuts 70, 71, 141 and 142. Peak stack was 58,528 bytes with 12,072 spare. This uses simulated pipes, USB and RAM storage.
+
+## Raw journal restart
+
+The host constructor `Journal::from_parts` validates the marker before decoding the selected image. It allows torn bytes in the inactive copy and refuses an invalid selected header even if the other header looks usable. All 8,336 restart checks now construct a fresh journal from the two buffers and marker.
+
+Flipping any of bits 1 through 31 of either legal marker rejected all 62 malformed words. Flipping bit zero turns each marker into the other legal value. Two structurally valid copies can therefore produce a silent rollback or premature publication under that fault. This scheme still assumes reliable marker reads and stable verified data. The stock layout CRC cannot authenticate settings contents.

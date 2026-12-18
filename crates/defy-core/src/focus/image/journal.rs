@@ -49,6 +49,25 @@ impl Journal {
         })
     }
 
+    #[cfg(not(target_os = "none"))]
+    pub fn from_parts(
+        primary: [u8; SIZE],
+        staged: [u8; SIZE],
+        marker: [u8; WORD],
+    ) -> Result<Self, Error> {
+        let selected = match marker {
+            PRIMARY => &primary,
+            STAGED => &staged,
+            _ => return Err(Error::InvalidMarker),
+        };
+        restore(selected)?;
+        Ok(Self {
+            primary,
+            staged,
+            marker,
+        })
+    }
+
     pub fn recovering(&self) -> bool {
         self.marker == STAGED
     }
@@ -151,6 +170,40 @@ mod tests {
         send(&mut focus, "macros.map 3 4 0");
         save(&mut focus, &mut new).unwrap();
         (old, new)
+    }
+
+    #[test]
+    fn raw_parts_validate_only_the_copy_selected_by_a_known_marker() {
+        let (old, new) = fixture();
+        let mut torn = old;
+        torn[..WORD].fill(0xff);
+        let error = restore(&torn).err().unwrap();
+        for marker in [PRIMARY, STAGED] {
+            for bit in 1..32 {
+                let damaged = (u32::from_le_bytes(marker) ^ (1 << bit)).to_le_bytes();
+                assert_eq!(
+                    Journal::from_parts(old, new, damaged).err(),
+                    Some(Error::InvalidMarker)
+                );
+            }
+            let (primary, staged) = if marker == PRIMARY {
+                (old, torn)
+            } else {
+                (torn, new)
+            };
+            let mut reopened = Journal::from_parts(primary, staged, marker).unwrap();
+            assert_eq!(reopened.recovering(), marker == STAGED);
+            assert_eq!(reopened.resume(|_| true), Complete);
+            assert!(reopened.primary == if marker == PRIMARY { old } else { new });
+            assert_eq!(
+                Journal::from_parts(staged, primary, marker).err(),
+                Some(error)
+            );
+
+            let flipped = (u32::from_le_bytes(marker) ^ 1).to_le_bytes();
+            let other = Journal::from_parts(old, new, flipped).unwrap();
+            assert!(other.selected() == if marker == PRIMARY { &new } else { &old });
+        }
     }
 
     #[test]

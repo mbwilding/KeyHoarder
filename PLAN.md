@@ -77,7 +77,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Benchmark [aligned colour and macro copies and yielding before readback](docs/focus-timing.md#aligned-tables-and-the-readback-yield) separately and together. Verify atomic edits, reset and both socket orders.
 * [x] Explain [Superkey cases 69 and 73](docs/focus-timing.md#matched-superkey-uploads) with both sockets active. Matched phase tests isolated the fresh CDC packet overlap. Keep the readback yield.
 * [x] Compare the [mock CDC receive copy and Embassy nRF USB path](docs/cdc-receive.md). Verify OUT readiness, direct buffer use, rearming and both sockets during Superkey uploads.
-* [ ] Exercise staggered SPI completions during a delayed USB OUT DMA event. Separate interrupt delivery from socket rearming and keep the active USB transfer intact.
+* [x] Verify [staggered SPI completions during delayed USB OUT DMA](docs/cdc-receive.md#staggered-spi-arrivals-during-usb-dma). Both IRQ orders passed without cancelling a transfer. Socket rearming waited for completion.
+* [x] Use [named HID keys](crates/defy-core/src/hid/key.rs) in the factory layouts. All 160 Focus values and the ARM application hash matched the previous build.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.

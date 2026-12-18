@@ -73,3 +73,31 @@ timeout 120s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -moni
   -accel tcg,one-insn-per-tb=off -d exec,nochain -D /dev/stdout | \
   target/release/examples/focus-trace --superkeys > "$dir/functional.txt"
 ```
+
+## Staggered SPI arrivals during USB DMA
+
+The [delayed fixture](../fixtures/defy-usb/nrf-delay.rs) extends the RAM replay above. It copies the payload once and holds ENDEPOUT clear on fresh Superkey upload packets. After failed reads 1 and 5 it pends the two simulated socket interrupts in the selected order. After failed read 8 or 64 it sets ENDEPOUT. The pinned driver then observes completion, clears the event and rearms the OUT endpoint. No active transfer is cancelled. All other turns retain the original paired injection before USB processing.
+
+Run from the repository root in the same environment as the functional replay. The [script](../fixtures/defy-usb/dma.sh) uses the committed replay from HEAD and the local fixtures. Each invocation prints its own directory under `target` and writes `dma.txt` there.
+
+```sh
+set -e
+for polls in 8 64; do
+  for first in 1 2; do
+    bash fixtures/defy-usb/dma.sh "$polls" "$first"
+  done
+done
+```
+
+The analyser checks each failed read, both IRQ entries in order, completion and both socket rearms. It also checks the ACK turn, macro edges, HID reports and final success. Columns 8 and 9 still start at the injection marker before USB. On delayed packets add `irq1_done` to `done_arm1` and `irq2_done` to `done_arm2` for the respective IRQ entry to rearm intervals. The four extra columns are zero on other turns.
+
+| Failed reads | First socket | Socket 1 IRQ to completion | Socket 2 IRQ to completion | Socket 1 peak IRQ to rearm | Socket 2 peak IRQ to rearm |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 1 | 197 | 85 | 4,363 | 4,908 |
+| 8 | 2 | 85 | 197 | 4,251 | 5,020 |
+| 64 | 1 | 1,598 | 1,485 | 5,764 | 6,308 |
+| 64 | 2 | 1,486 | 1,597 | 5,652 | 6,420 |
+
+These are QEMU guest instruction counts with the hooks enabled. Repeating all four runs at `a716ba8` produced identical tables. Each run covered 584 delayed packets over eight uploads across cases 69 and 73. All 1,184 upload turns per run matched the original phase, macro and HID columns. Both handlers ran inside the wait on every delayed packet. Foreground rearming followed completion in socket order even when socket 2 interrupted first. Completion to rearm counts matched turn for turn across all four runs, ranging from 3,612 to 4,166 for socket 1 and 4,029 to 4,823 for socket 2.
+
+The extra 56 failed reads added 1,400 or 1,401 instructions before completion in this instrumented loop. The hooks dominate that cost. The model tests scheduling with one completion pending per socket. It cannot measure EasyDMA duration, bus arbitration, chip select slack or missed stock transactions. Keep the existing CDC budget and verify timing on hardware once recovery is established.

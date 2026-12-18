@@ -17,7 +17,7 @@ const HOP: usize = 0x2000ff54;
 pub(super) extern "C" fn no() -> u32 {
     0
 }
-extern "C" fn number() -> u32 {
+pub(super) extern "C" fn number() -> u32 {
     unsafe { core::ptr::read_volatile(NUMBER as *const u32) }
 }
 extern "C" fn allocate(count: u32) -> u32 {

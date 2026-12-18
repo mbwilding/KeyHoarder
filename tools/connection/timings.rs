@@ -104,5 +104,76 @@ pub fn exercise() {
             }
         }
     }
-    print(b"timings matched 131072 paired mouse and Qukey starts\n\0")
+    print(b"timings matched 131072 paired mouse and Qukey starts\n\0");
+    setters()
+}
+
+const ARGUMENTS: usize = INSTANCE + 64;
+const COUNT: usize = ARGUMENTS + 12;
+const NEXT: usize = COUNT + 1;
+
+extern "C" fn eol() -> u32 {
+    u32::from(get(NEXT) == get(COUNT))
+}
+
+extern "C" fn parse() -> u32 {
+    let index = get(NEXT);
+    if index >= get(COUNT) {
+        fail(b"timing argument\0");
+    }
+    put(NEXT, index + 1);
+    unsafe { core::ptr::read_volatile((ARGUMENTS + 4 * index as usize) as *const u32) }
+}
+
+fn setters() {
+    type Focus = extern "C" fn(usize, *const u8) -> u32;
+    let mouse: Focus = unsafe { core::mem::transmute(0x499c1usize) };
+    let qukeys: Focus = unsafe { core::mem::transmute(0x4acadusize) };
+    redirect(0x496dc, eol as *const ());
+    redirect(0x4a6fc, eol as *const ());
+    redirect(0x3d6d4, parse as *const ());
+    unsafe { core::arch::asm!("dsb", "isb") };
+    for (call, name, offset, cache) in [
+        (mouse, c"mouse.speedDelay", MOUSE + 1, MOUSE_CACHE[1]),
+        (mouse, c"mouse.accelDelay", MOUSE + 4, MOUSE_CACHE[4]),
+        (mouse, c"mouse.wheelDelay", MOUSE + 7, MOUSE_CACHE[7]),
+        (qukeys, c"qukeys.holdTimeout", QUKEYS, QUKEY_CACHE[0]),
+    ] {
+        for value in 0..=u16::MAX {
+            let [lo, hi] = value.to_le_bytes();
+            for count in 1..=3 {
+                let expected = [lo, if count == 1 { 0 } else { hi }];
+                word(ARGUMENTS, if count == 2 { lo.into() } else { value.into() });
+                word(
+                    ARGUMENTS + 4,
+                    if count == 2 {
+                        u32::from(hi)
+                    } else {
+                        u32::from(!hi)
+                    },
+                );
+                word(ARGUMENTS + 8, 256 + u32::from(hi));
+                put(COUNT, count);
+                put(NEXT, 0);
+                put(COMMIT, 0);
+                put(EEPROM + 9, 0);
+                let previous = if value & 1 == 0 { expected } else { [!lo, !hi] };
+                let data = [IMAGE + offset, IMAGE + offset + 1];
+                set(data, previous);
+                set([cache, cache + 1], [!lo, !expected[1]]);
+                call(INSTANCE, name.as_ptr().cast());
+                check(data, expected, b"timing stored word\0");
+                check([cache, cache + 1], expected, b"timing live word\0");
+                if get(NEXT) != count
+                    || get(COMMIT) != 1
+                    || get(EEPROM + 9) != u8::from(previous != expected)
+                {
+                    fail(b"timing setter effects\0");
+                }
+            }
+        }
+    }
+    redirect(0x3d6d4, super::radio::number as *const ());
+    unsafe { core::arch::asm!("dsb", "isb") };
+    print(b"timings matched 786432 Focus writes\n\0")
 }

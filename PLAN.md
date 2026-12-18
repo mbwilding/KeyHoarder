@@ -160,6 +160,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Enable [compact Focus replies](docs/connection.md#compact-focus-replay) and check cancellation, RAM and recovery.
 * [x] Interrupt [ARM startup repairs](docs/focus-storage.md#arm-startup-repairs) while CDC is delayed and both RF halves reconnect.
 * [x] Verify [timing repairs over successive starts](docs/focus-storage.md#timing-repairs-over-successive-starts) and preserve high bytes until an accepted edit.
+* [x] Compare [stock timing writes](docs/focus-storage.md#stock-timing-writes-and-backup-replay) and warn on truncation during export replay.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

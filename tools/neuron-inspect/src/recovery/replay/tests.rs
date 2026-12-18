@@ -223,3 +223,43 @@ fn malformed_legacy_tables_never_reach_the_journal() {
         assert!(journal.selected() == &original);
     }
 }
+
+#[test]
+fn timing_replay_checks_combined_words_and_identifies_stock_truncation() {
+    let mut split = export();
+    let mut decimal = export();
+    for name in [
+        "mouse.speedDelay",
+        "mouse.accelDelay",
+        "mouse.wheelDelay",
+        "qukeys.holdTimeout",
+    ] {
+        replace(&mut split, name, "1 2");
+        replace(&mut decimal, name, "513");
+        for invalid in ["256 0", "0 256", "1 2 3"] {
+            assert_eq!(
+                Entry::new(name, invalid).err().unwrap().to_string(),
+                format!("invalid timing bytes for {name}")
+            );
+        }
+        assert!(!Entry::new(name, "255").unwrap().truncates_on_stock);
+        assert!(Entry::new(name, "256").unwrap().truncates_on_stock);
+    }
+    let mut previous = None;
+    for (profile, risks) in [(split, 0), (decimal, 4)] {
+        assert_eq!(
+            entries(&profile)
+                .unwrap()
+                .iter()
+                .filter(|entry| entry.truncates_on_stock)
+                .count(),
+            risks
+        );
+        let mut journal = Journal::factory();
+        apply(&mut journal, &serde_json::to_vec(&profile).unwrap()).unwrap();
+        if let Some(first) = previous {
+            assert!(journal.selected() == &first);
+        }
+        previous = Some(*journal.selected());
+    }
+}

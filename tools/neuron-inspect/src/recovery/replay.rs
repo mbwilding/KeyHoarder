@@ -14,6 +14,31 @@ const VOLATILE: &str = "wireless.rf.channelHop";
 struct Entry<'a> {
     name: &'static str,
     data: &'a str,
+    expected: Vec<u16>,
+    truncates_on_stock: bool,
+}
+
+impl<'a> Entry<'a> {
+    fn new(name: &'static str, data: &'a str) -> Result<Self> {
+        let mut expected = decimal(data).map_err(|_| format!("invalid decimal data for {name}"))?;
+        let mut truncates_on_stock = false;
+        if matches!(
+            name,
+            "mouse.speedDelay" | "mouse.accelDelay" | "mouse.wheelDelay" | "qukeys.holdTimeout"
+        ) {
+            match *expected.as_slice() {
+                [value] => truncates_on_stock = value > 255,
+                [low, high] if low <= 255 && high <= 255 => expected = vec![low | high << 8],
+                _ => return Err(format!("invalid timing bytes for {name}").into()),
+            }
+        }
+        Ok(Self {
+            name,
+            data,
+            expected,
+            truncates_on_stock,
+        })
+    }
 }
 
 fn decimal(data: &str) -> Result<Vec<u16>> {
@@ -81,11 +106,7 @@ fn entries(json: &Value) -> Result<Vec<Entry<'_>>> {
         let name = image::backup_commands()
             .find(|&name| name == command)
             .ok_or("unsupported backup command")?;
-        let data = value.trim();
-        if decimal(data).is_err() {
-            return Err(format!("invalid decimal data for {name}").into());
-        }
-        result.push(Entry { name, data });
+        result.push(Entry::new(name, value.trim())?);
     }
     let position = |name| {
         result
@@ -116,16 +137,16 @@ fn command<'a>(focus: &'a mut Focus, line: &str) -> Result<&'a str> {
 fn check(focus: &mut Focus, entries: &[Entry<'_>], stage: &str, cold: bool) -> Result<()> {
     for entry in entries {
         let expected = if cold && entry.name == VOLATILE {
-            "0"
+            &[0][..]
         } else {
-            entry.data
+            &entry.expected
         };
         let reply = command(focus, entry.name)?;
         let number = |value: &str| value.parse::<u16>().ok();
         if !reply
             .split_ascii_whitespace()
             .map(number)
-            .eq(expected.split(' ').map(number))
+            .eq(expected.iter().copied().map(Some))
         {
             return Err(format!("{stage} mismatch for {}", entry.name).into());
         }
@@ -212,6 +233,12 @@ fn apply(journal: &mut Journal, data: &[u8]) -> Result<()> {
     let mut json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
     adapt_tables(&mut json)?;
     let mut entries = entries(&json)?;
+    for entry in entries.iter().filter(|entry| entry.truncates_on_stock) {
+        eprintln!(
+            "Stock 2.6.0 truncates {} when sent as one decimal. This replay uses Rust setter behaviour.",
+            entry.name
+        );
+    }
     let initial = journal.clone();
     let mut session = Session::open(journal).map_err(|_| "cannot initialise replay")?;
     let supplied = entries.len();
@@ -226,7 +253,7 @@ fn apply(journal: &mut Journal, data: &[u8]) -> Result<()> {
     }
     command(session.focus(), "led.mode 0")?;
     for (name, data) in &retained {
-        entries.push(Entry { name, data });
+        entries.push(Entry::new(name, data)?);
     }
     check(session.focus(), &entries, "live readback", false)?;
     flush(&mut session)?;

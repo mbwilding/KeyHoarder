@@ -342,6 +342,7 @@ fn drive_transaction(
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Restarts {
     retries: usize,
+    repaired_resumes: usize,
     lost_before: usize,
     lost_after: usize,
     lost_partial: usize,
@@ -370,6 +371,11 @@ fn interrupted_restores(
         Ok(image::template::mixed_bindings(&before, &current, &after))
     };
     let record_resume = |result: &mut Restarts, journal: &Journal| -> Result<()> {
+        if journal.selected() == expected {
+            return Ok(());
+        }
+        retry(journal, entries, expected)?;
+        result.repaired_resumes += 1;
         let mixed = bindings(journal)?;
         result.resumed_actions += usize::from(mixed.actions > 0);
         result.mixed_resumes += usize::from(mixed.positions + mixed.combos > 0);
@@ -585,6 +591,12 @@ fn apply(
             "After resuming from the last acknowledgement, {} of {} completed restores left mixed macro bindings. Replay the entire profile before using the keyboard.",
             restarts.mixed_resumes,
             2 * supplied + restarts.partial
+        );
+    }
+    if restarts.repaired_resumes > 0 {
+        println!(
+            "A subsequent full replay repaired all {} saved image mismatches after resuming.",
+            restarts.repaired_resumes
         );
     }
     if restarts.volatile != 0 {

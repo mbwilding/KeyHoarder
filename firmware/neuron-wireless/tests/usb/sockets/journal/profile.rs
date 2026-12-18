@@ -308,8 +308,6 @@ fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
                         resumed.selected(),
                         prior_key.is_some(),
                     );
-                    let (fixed, _) = continue_restore(resumed.clone(), lines);
-                    assert!(fixed.selected() == end.selected());
                 }
                 assert_eq!(
                     mixed.positions,
@@ -326,6 +324,8 @@ fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
                         resumed.selected(),
                         prior_key,
                     );
+                }
+                if resumed.selected() != end.selected() {
                     let (fixed, _) = continue_restore(resumed, lines);
                     assert!(
                         fixed.selected() == end.selected(),

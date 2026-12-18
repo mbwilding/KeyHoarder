@@ -437,6 +437,7 @@ fn suffix_replay_separates_unsaved_edits_from_volatile_values() {
         result,
         Restarts {
             retries: 5,
+            repaired_resumes: 5,
             lost_before: 3,
             partial: 3,
             lost_partial: 2,

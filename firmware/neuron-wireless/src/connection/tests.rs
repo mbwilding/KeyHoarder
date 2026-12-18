@@ -452,3 +452,66 @@ fn a_reply_at_the_probe_deadline_waits_until_after_the_next_successful_send() {
         assert_eq!(side.state, State::Connected);
     }
 }
+
+#[test]
+fn losing_one_of_two_paths_preserves_the_chord_until_the_last_path_drops() {
+    extern crate std;
+    use defy_core::keyboard::{Keyboard, Output};
+    use defy_protocol::{HAS_KEYS, Packet};
+    for cable_first in [false, true] {
+        for relay in [false, true] {
+            for modifier_first in [false, true] {
+                let mut hands = hands::Hands::default();
+                let mut keyboard = Keyboard::default();
+                let cable = if relay { [9, 10] } else { [1, 2] };
+                let rf = [3, 4];
+                let mut reports = std::vec::Vec::new();
+                let mut scan = |h: &hands::Hands| {
+                    keyboard.scan(&h.matrix(), |out| {
+                        if let Output::Keyboard(bytes) = out {
+                            reports.push([bytes[1], bytes[4]]);
+                        }
+                    });
+                    core::mem::take(&mut reports)
+                };
+                for id in [3, 4, cable[0], cable[1]] {
+                    hands.connected(id, relay);
+                }
+                for (id, rows) in [(3, [0, 2, 0, 0, 0]), (4, [0, 0, 1, 0, 0])] {
+                    let packet = Packet {
+                        command: HAS_KEYS,
+                        device: id,
+                        more: false,
+                        payload: &rows,
+                    };
+                    assert_eq!(hands.keys(packet), Ok(true));
+                    assert_eq!(hands.keys(packet), Ok(false));
+                }
+                assert_eq!(scan(&hands), [[32, 0], [32, 16]]);
+                let (first, last) = if cable_first {
+                    (cable, rf)
+                } else {
+                    (rf, cable)
+                };
+                let order = if modifier_first { [1, 0] } else { [0, 1] };
+                for i in order {
+                    assert_eq!(hands.disconnected(first[i]), [false; 2]);
+                    assert!(scan(&hands).is_empty());
+                }
+                for i in order {
+                    assert_eq!(hands.disconnected(last[i]), [i == 0, i == 1]);
+                    let expected = if i == order[1] {
+                        [0, 0]
+                    } else if i == 1 {
+                        [0, 16]
+                    } else {
+                        [32, 0]
+                    };
+                    assert_eq!(scan(&hands), [expected]);
+                    assert_eq!(hands.disconnected(last[i]), [false; 2]);
+                    assert!(scan(&hands).is_empty());
+                }
+            }
+        }
+    }
+}

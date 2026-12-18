@@ -1,0 +1,85 @@
+//! Offline KeyboardHands callbacks, after the transport has accepted a packet.
+use defy_protocol::{Error, Packet, ROWS, Side};
+
+#[derive(Default)]
+pub struct Hands {
+    pub(crate) connections: [[u8; 3]; 2],
+    pub(crate) rows: [[u8; ROWS]; 2],
+}
+
+fn index(side: Side) -> usize {
+    match side {
+        Side::Left => 0,
+        Side::Right => 1,
+    }
+}
+
+const RELAY: usize = 0;
+const CABLE: usize = 1;
+const RF: usize = 2;
+
+fn route(device: u8) -> Option<(usize, usize)> {
+    match device {
+        1 | 2 => Some((usize::from(device - 1), CABLE)),
+        3 | 4 => Some((usize::from(device - 3), RF)),
+        9 | 10 => Some((usize::from(device - 9), RELAY)),
+        _ => None,
+    }
+}
+
+impl Hands {
+    #[cfg(not(target_os = "none"))]
+    pub fn matrix(&self) -> defy_core::Matrix {
+        let mut matrix = defy_core::Matrix::default();
+        for side in [Side::Left, Side::Right] {
+            matrix.update(side, self.rows(side));
+        }
+        matrix
+    }
+
+    pub fn connected(&mut self, device: u8, ble: bool) {
+        if let Some((hand, slot)) = route(device) {
+            self.connections[hand][slot] = if slot == CABLE && ble {
+                device + 8
+            } else {
+                device
+            };
+        }
+    }
+
+    pub fn preferred(&self, side: Side) -> Option<u8> {
+        self.connections[index(side)]
+            .iter()
+            .copied()
+            .find(|id| *id != 0)
+    }
+
+    pub fn disconnected(&mut self, device: u8) -> [bool; 2] {
+        if let Some((hand, slot)) = route(device) {
+            self.connections[hand][slot] = 0;
+            if slot == RELAY {
+                self.connections[hand][CABLE] = 0;
+            }
+        }
+        core::array::from_fn(|hand| {
+            if self.connections[hand] == [0; 3] && self.rows[hand] != [0; ROWS] {
+                self.rows[hand] = [0; ROWS];
+                true
+            } else {
+                false
+            }
+        })
+    }
+
+    pub fn keys(&mut self, packet: Packet<'_>) -> Result<bool, Error> {
+        let (side, rows) = packet.key_state()?;
+        let saved = &mut self.rows[index(side)];
+        let changed = *saved != rows;
+        *saved = rows;
+        Ok(changed)
+    }
+
+    pub fn rows(&self, side: Side) -> [u8; ROWS] {
+        self.rows[index(side)]
+    }
+}

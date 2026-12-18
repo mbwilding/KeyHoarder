@@ -2,6 +2,8 @@
 
 #[path = "connection/channel.rs"]
 pub mod channel;
+#[path = "connection/hands.rs"]
+pub mod hands;
 #[path = "connection/link.rs"]
 pub mod link;
 

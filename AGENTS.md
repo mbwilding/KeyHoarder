@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Matrix callbacks](docs/connection.md#matrix-releases-across-transports) matched 32,768 scenarios twice. Passed 600 standard tests, 340 tracking tests, private checks, trace tests, Clippy, formatting and both unchanged images. Next join RF frames, handshakes and release handling to emulated USB. Leave hardware untouched.
+
 [Side handshakes](docs/connection.md#side-handshake-and-cable-priority) matched 131,072 turns twice. Passed 599 standard tests, 339 tracking tests, private checks, trace tests, Clippy, formatting and both unchanged images. Next check matrix releases across overlapping RF, relay and wired callbacks. Stay offline.
 
 [Gateway rejection](docs/connection.md#confirmed-gateway-rejections) matched 4,640 rejections and 2,320 final submissions twice. Passed 597 standard tests, 337 tracking tests, private checks, trace tests, Clippy, formatting and both unchanged images. Next compare the outer ComN2Side state machine and cable priority. No device access.

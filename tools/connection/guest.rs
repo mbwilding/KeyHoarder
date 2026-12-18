@@ -5,6 +5,7 @@ mod channels;
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
 mod connection;
 mod gateway;
+mod hands;
 mod link;
 mod peers;
 mod pipe;
@@ -300,6 +301,7 @@ pub extern "C" fn start() -> ! {
     channels::exercise();
     pipe::exercise();
     gateway::exercise();
+    hands::exercise();
     exit(0)
 }
 

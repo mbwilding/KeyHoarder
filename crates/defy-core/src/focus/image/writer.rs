@@ -158,22 +158,24 @@ impl Save {
     }
 
     /// Record an accepted edit even when this turn already used its storage step.
-    pub fn observe(&mut self, input: &mut Input<'_>, now: u32) {
+    pub fn observe(&mut self, input: &mut Input<'_>, now: u32) -> bool {
         let transfer = &mut self.transfer;
         let commit = match input {
             Input::Live(focus) => &mut focus.image_commit,
             Input::Read(read) => &mut *read.commit,
         };
-        if core::mem::take(commit) {
-            self.edited = Some(now);
-            if matches!(
-                transfer.phase,
-                Phase::Encode(_) | Phase::Check(Check::Unchanged, _)
-            ) || (matches!(transfer.phase, Phase::Erase) && transfer.attempts == 0)
-            {
-                transfer.phase = Phase::Idle;
-            }
+        if !core::mem::take(commit) {
+            return false;
         }
+        self.edited = Some(now);
+        if matches!(
+            transfer.phase,
+            Phase::Encode(_) | Phase::Check(Check::Unchanged, _)
+        ) || (matches!(transfer.phase, Phase::Erase) && transfer.attempts == 0)
+        {
+            transfer.phase = Phase::Idle;
+        }
+        true
     }
 
     pub fn poll_input(&mut self, input: &mut Input<'_>, now: u32, pages: &[u8; SIZE]) -> Step<'_> {

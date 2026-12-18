@@ -1,11 +1,10 @@
 use super::bursts::with_focus_turns;
 use crate::{Event, address_and_configure, persistence, request, session_with};
-use defy_core::focus::image::writer::Input;
 use defy_core::focus::{
     Focus,
     image::{
         self,
-        writer::{Completion, Save, Step},
+        writer::{Completion, Failure, Input, Save, Step},
     },
 };
 use std::{
@@ -18,6 +17,12 @@ struct Clock {
     now: Cell<u32>,
     erases: Cell<usize>,
     programs: Cell<usize>,
+    deadline: Cell<Option<u32>>,
+    hold: Cell<Option<usize>>,
+    pending: Cell<Option<u64>>,
+    completion: Cell<Option<Completion>>,
+    accepted: Cell<Option<bool>>,
+    fault: Cell<Option<Failure>>,
 }
 
 struct Driver<'a> {
@@ -37,8 +42,17 @@ impl Driver<'_> {
                 None => return false,
             },
         };
+        self.clock.deadline.set(None);
         let ticket = match step {
-            Step::Wait(_) | Step::Idle => return false,
+            Step::Wait(delay) => {
+                self.clock.deadline.set(Some(now.wrapping_add(delay)));
+                return false;
+            }
+            Step::Idle => return false,
+            Step::Fault(reason) => {
+                self.clock.fault.set(Some(reason));
+                return false;
+            }
             Step::Progress => return true,
             Step::Erase { ticket } => {
                 self.clock.erases.update(|n| n + 1);
@@ -56,12 +70,25 @@ impl Driver<'_> {
             }
             step => panic!("unexpected writer step {step:?}"),
         };
-        assert!(self.save.complete(now, ticket, Completion::Success));
+        if self.clock.hold.get() == Some(self.clock.erases.get() + self.clock.programs.get()) {
+            assert!(self.clock.pending.replace(Some(ticket)).is_none());
+        } else {
+            assert!(self.save.complete(now, ticket, Completion::Success));
+        }
         true
     }
 }
 
 fn live(clock: &Clock, test: impl FnOnce(&crate::Io, &mut dyn FnMut() -> bool)) -> Focus {
+    let pages = live_pages(clock, test);
+    assert_eq!(clock.fault.get(), None);
+    image::restore(&pages).unwrap()
+}
+
+fn live_pages(
+    clock: &Clock,
+    test: impl FnOnce(&crate::Io, &mut dyn FnMut() -> bool),
+) -> [u8; image::SIZE] {
     let (mut writer, mut pages) = persistence::start();
     let (focus, save) = writer.parts();
     let driver = RefCell::new(Driver {
@@ -72,25 +99,35 @@ fn live(clock: &Clock, test: impl FnOnce(&crate::Io, &mut dyn FnMut() -> bool)) 
     });
     let mut saving = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
         let mut driver = driver.borrow_mut();
-        if driver.polled {
-            driver.save.observe(input, clock.now.get());
+        let again = if driver.polled {
+            driver.save.observe(input, clock.now.get())
         } else {
             driver.polled = true;
-            if driver.step(Some(input)) {
-                cx.waker().wake_by_ref();
-            }
+            driver.step(Some(input))
+        };
+        if again {
+            cx.waker().wake_by_ref();
         }
     });
     with_focus_turns(Some(&mut saving), |io, _, turn| {
         test(io, &mut || {
+            if let Some(result) = clock.completion.take() {
+                let ticket = clock.pending.take().unwrap();
+                let accepted = driver
+                    .borrow_mut()
+                    .save
+                    .complete(clock.now.get(), ticket, result);
+                clock.accepted.set(Some(accepted));
+            }
             driver.borrow_mut().polled = false;
             let again = turn();
             let mut driver = driver.borrow_mut();
             (!driver.polled && driver.step(None)) || again
         });
     });
-    image::restore(&pages).unwrap()
+    pages
 }
+
 fn settle(turn: &mut dyn FnMut() -> bool) {
     assert!((0..512).any(|_| !turn()));
 }
@@ -197,6 +234,7 @@ fn completed_edit_saves_without_a_host_after_reset_suspend_or_vbus_loss() {
                     io.send(1, b"led.brightness 45");
                 }
                 settle(turn);
+                assert_eq!(clock.deadline.get(), Some(1051));
                 clock.now.set(350);
                 if matches!(disruption, Event::PowerRemoved) {
                     io.set_vbus(false);
@@ -393,4 +431,92 @@ fn blocked_rejection_of_a_binary_half_write_preserves_the_prior_edit() {
     session_with(Some(&mut boot), |io, _, poll| {
         assert_eq!(request(io, poll, "led.brightness\n"), b"55 ");
     });
+}
+
+#[test]
+fn delayed_callbacks_and_retries_preserve_a_second_edit_with_blocked_ack() {
+    for ticket in 1..=34 {
+        for result in [Completion::Success, Completion::Failed] {
+            let clock = Clock::default();
+            clock.hold.set(Some(ticket));
+            let start = u32::MAX - 1200;
+            let at = |elapsed: u32| start.wrapping_add(elapsed);
+            let mut boot = live(&clock, |io, turn| {
+                clock.now.set(start);
+                request(io, &mut || settle(turn), "led.brightness 41\n");
+                assert_eq!(clock.deadline.get(), Some(at(1001)));
+                clock.now.set(at(1001));
+                settle(turn);
+                assert_eq!(clock.pending.get(), Some(ticket as u64));
+                assert_eq!(clock.deadline.get(), Some(at(1501)));
+                clock.now.set(at(1150));
+                io.limit_in(0x82, 0);
+                io.send(1, b"led.brightness 84\nled.brightness 99\n");
+                settle(turn);
+                assert_eq!(clock.deadline.get(), Some(at(1501)));
+                clock.now.set(at(1500));
+                clock.completion.set(Some(result));
+                settle(turn);
+                assert_eq!(clock.accepted.get(), Some(true));
+                if result == Completion::Failed {
+                    assert_eq!(clock.deadline.get(), Some(at(1550)));
+                    clock.now.set(at(1549));
+                    assert!(!turn());
+                    assert_eq!(clock.erases.get(), 1);
+                    clock.now.set(at(1550));
+                    settle(turn);
+                }
+                assert_eq!(clock.deadline.get(), Some(at(2151)));
+                clock.now.set(at(2151));
+                settle(turn);
+                assert_eq!(clock.deadline.get(), None);
+                assert_eq!(
+                    clock.erases.get(),
+                    if result == Completion::Failed { 3 } else { 2 }
+                );
+                assert_eq!(io.recv(0x82), None);
+            });
+            session_with(Some(&mut boot), |io, _, poll| {
+                assert_eq!(request(io, poll, "led.brightness\n"), b"84 ");
+            });
+        }
+    }
+}
+
+#[test]
+fn lost_callbacks_latch_a_fault_without_freezing_focus_or_reissuing_writes() {
+    for ticket in 1..=34 {
+        let clock = Clock::default();
+        clock.hold.set(Some(ticket));
+        let pages = live_pages(&clock, |io, turn| {
+            request(io, &mut || settle(turn), "led.brightness 41\n");
+            clock.now.set(1001);
+            settle(turn);
+            assert_eq!(clock.pending.get(), Some(ticket as u64));
+            io.limit_in(0x82, 0);
+            io.send(1, b"colormap.map\n");
+            settle(turn);
+            clock.now.set(1501);
+            settle(turn);
+            assert_eq!(clock.fault.get(), Some(Failure::Timeout));
+            assert_eq!(clock.deadline.get(), None);
+            clock.completion.set(Some(Completion::Success));
+            settle(turn);
+            assert_eq!(clock.accepted.get(), Some(false));
+            io.event(Event::Reset);
+            settle(turn);
+            io.limit_in(0x82, 4);
+            address_and_configure(io, &mut || settle(turn));
+            request(io, &mut || settle(turn), "led.brightness 84\n");
+            clock.now.set(5000);
+            assert!(!turn());
+            assert_eq!(
+                request(io, &mut || settle(turn), "led.brightness\n"),
+                b"84 "
+            );
+            assert_eq!(clock.erases.get(), 1);
+            assert_eq!(clock.programs.get(), ticket - 1);
+        });
+        assert_eq!(image::restore(&pages).is_ok(), ticket == 34);
+    }
 }

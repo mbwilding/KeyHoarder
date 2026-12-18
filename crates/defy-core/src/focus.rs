@@ -20,6 +20,12 @@ use settings::Settings;
 
 const STOCK_HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt");
 const END: &[u8] = b"\r\n.\r\n";
+const NUMBER_BYTES: usize = 6;
+const OVERRUN: usize = NUMBER_BYTES - 1;
+const WINDOW: usize = STOCK_HELP.len() + b"\r\n".len() + END.len();
+const COMPACT: bool = cfg!(all(target_os = "none", feature = "compact-focus"));
+const FULL_REPLY: usize = 2048 * 4 + END.len();
+const REPLY_BYTES: usize = if COMPACT { WINDOW } else { FULL_REPLY };
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
 
 #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
@@ -34,7 +40,7 @@ pub enum SideEvent {
 struct Reply {
     #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     side_event: Option<SideEvent>,
-    bytes: [u8; 2048 * 4 + 5],
+    bytes: [u8; REPLY_BYTES],
     len: usize,
 }
 
@@ -52,8 +58,8 @@ impl Write for Reply {
 
 impl Reply {
     fn number(&mut self, value: u16) {
-        let mut digits = [b' '; 6];
-        let mut i = 5;
+        let mut digits = [b' '; NUMBER_BYTES];
+        let mut i = NUMBER_BYTES - 1;
         let mut v = value;
         loop {
             i -= 1;
@@ -63,7 +69,7 @@ impl Reply {
                 break;
             }
         }
-        let end = self.len + 6 - i;
+        let end = self.len + NUMBER_BYTES - i;
         self.bytes[self.len..end].copy_from_slice(&digits[i..]);
         self.len = end;
     }
@@ -141,7 +147,24 @@ impl<'a> Response<'a> {
     }
 
     /// Stop after a short packet, including a zero length packet at an exact boundary.
+    /// Compact ARM builds require a packet size no larger than the reply window minus five bytes.
     pub fn next_packet(&mut self, size: usize) -> &[u8] {
+        self.packet_in(size, REPLY_BYTES)
+    }
+
+    fn packet_in(&mut self, size: usize, capacity: usize) -> &[u8] {
+        if capacity < FULL_REPLY
+            && self.sent != 0
+            && self.sent.saturating_add(size) > capacity - OVERRUN
+            && !matches!(self.values, Values::Done)
+        {
+            self.out.bytes.copy_within(self.sent..self.out.len, 0);
+            self.out.len -= self.sent;
+            self.sent = 0;
+        }
+        if COMPACT {
+            assert!(size <= WINDOW - OVERRUN);
+        }
         let end = self.sent.saturating_add(size);
         self.fill(end);
         let start = self.sent;
@@ -352,7 +375,7 @@ impl Default for Focus {
             reply: Reply {
                 #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                 side_event: None,
-                bytes: [0; 2048 * 4 + 5],
+                bytes: [0; REPLY_BYTES],
                 len: 0,
             },
             settings: Settings::default(),
@@ -574,6 +597,7 @@ impl Focus {
         self.line.count >= 32
     }
 
+    #[cfg(not(all(target_os = "none", feature = "compact-focus")))]
     pub fn push(&mut self, byte: u8) -> Option<&[u8]> {
         let mut response = self.push_stream(byte)?;
         response.fill(usize::MAX);

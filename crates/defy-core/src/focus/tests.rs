@@ -371,3 +371,86 @@ fn radio_power_checks_the_low_byte_and_channel_hop_retains_both_bytes() {
         b"65535 \r\n.\r\n"
     );
 }
+
+#[test]
+fn compact_packets_match_complete_responses_at_every_usb_packet_size() {
+    let mut focus = Focus::default();
+    focus.settings.macros.fill(255);
+    focus.settings.superkeys.fill(65535);
+    focus.settings.combos.fill(65535);
+    focus.custom.fill(65535);
+    focus.settings.colors.fill(255);
+    focus.set_device_id([1, 2]);
+    focus.chip_info = Some([3; 5]);
+    for name in [
+        "help",
+        "macros.map",
+        "superkeys.map",
+        "keymap.custom",
+        "keymap.default",
+        "combos.map",
+        "colormap.map",
+        "led.theme",
+        "palette",
+        "hardware.chip_info",
+    ] {
+        let expected = send(&mut focus, name.as_bytes()).to_vec();
+        for size in (1..=64).chain([WINDOW - OVERRUN]) {
+            for byte in name.bytes() {
+                assert!(focus.push_stream(byte).is_none());
+            }
+            let mut reply = focus.push_stream(b'\n').unwrap();
+            let mut sent = 0;
+            loop {
+                let part = reply.packet_in(size, WINDOW);
+                let end = (sent + size).min(expected.len());
+                assert_eq!(part, &expected[sent..end], "{name} size {size} at {sent}");
+                let short = part.len() < size;
+                assert!(reply.out.len <= WINDOW);
+                if short {
+                    break;
+                }
+                sent = end;
+            }
+        }
+    }
+}
+
+#[test]
+fn cancelled_compact_readback_does_not_leak_into_the_next_response() {
+    let mut focus = Focus::default();
+    for (index, byte) in focus.settings.macros.iter_mut().enumerate() {
+        *byte = index as u8;
+    }
+    let expected = send(&mut focus, b"macros.map").to_vec();
+    for cut in 0..=expected.len().div_ceil(64) {
+        for byte in b"macros.map" {
+            assert!(focus.push_stream(*byte).is_none());
+        }
+        {
+            let mut reply = focus.push_stream(b'\n').unwrap();
+            for packet in expected.chunks(64).take(cut) {
+                assert_eq!(reply.packet_in(64, WINDOW), packet);
+            }
+        }
+        for byte in b"macros.map 1 2 3" {
+            assert!(focus.push_stream(*byte).is_none());
+        }
+        focus.reset_line();
+        assert_eq!(send(&mut focus, b"macros.memory"), b"2048 \r\n.\r\n");
+        for byte in b"macros.map" {
+            assert!(focus.push_stream(*byte).is_none());
+        }
+        let mut reply = focus.push_stream(b'\n').unwrap();
+        let mut sent = 0;
+        for size in [1, 64, 3, 63, 32].into_iter().cycle() {
+            let end = (sent + size).min(expected.len());
+            let packet = reply.packet_in(size, WINDOW);
+            assert_eq!(packet, &expected[sent..end]);
+            if packet.len() < size {
+                break;
+            }
+            sent = end;
+        }
+    }
+}

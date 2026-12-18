@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Compact Focus replies](docs/connection.md#compact-focus-replay) save 6,544 static bytes in both device builds. All 68 cuts passed with 12,120 bytes spare in the ARM guest. The wired journal replay matched all 412 turns. Next exercise side defaults during interrupted ARM recovery. Stay offline.
+
 [Interrupted ARM RF saves](docs/connection.md#interrupted-arm-rf-saves) recovered all 68 cuts with 3,032 bytes spare after fixing a guest stack overlap. Next compare a smaller streaming Focus reply window. Stay offline.
 
 [Combined journal replay](docs/connection.md#arm-rf-with-a-ram-journal) passed all eight ARM cases with 2,072 sampled bytes spare. Both guest variants passed Clippy and the previous 178 Focus cases passed. Next interrupt the combined save before completion and measure memory again. Stay offline.

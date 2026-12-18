@@ -329,17 +329,28 @@ fn recover(events: &Events, (focus, mut controller): (&mut Focus, Controller<'_>
     }
     assert!(idle);
     for b in b"macros.map" {
-        assert!(focus.push(*b).is_none());
+        assert!(focus.push_stream(*b).is_none());
     }
-    let reply = focus.push(b'\n').unwrap();
+    let mut reply = focus.push_stream(b'\n').unwrap();
     let field: &[u8] = if new { b"255 " } else { b"0 " };
-    assert_eq!(reply.len(), field.len() * 2048 + 5);
-    assert!(
-        reply[..field.len() * 2048]
-            .chunks_exact(field.len())
-            .all(|v| v == field)
-    );
-    assert!(reply.ends_with(b"\r\n.\r\n"));
+    let body = field.len() * 2048;
+    let mut sent = 0;
+    loop {
+        let packet = reply.next_packet(64);
+        for &byte in packet {
+            let expected = if sent < body {
+                field[sent % field.len()]
+            } else {
+                b"\r\n.\r\n"[sent - body]
+            };
+            assert_eq!(byte, expected);
+            sent += 1;
+        }
+        if packet.len() < 64 {
+            break;
+        }
+    }
+    assert_eq!(sent, body + 5);
 }
 
 #[cfg(feature = "settings-replay")]

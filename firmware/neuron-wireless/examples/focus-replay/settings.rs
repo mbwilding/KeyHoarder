@@ -18,7 +18,7 @@ pub(super) fn setup(pages: &mut [u8; image::SIZE]) {
 
 fn edit(focus: &mut Focus, command: &[u8]) {
     for &byte in command {
-        let _ = focus.push(byte);
+        let _ = focus.push_stream(byte);
     }
 }
 

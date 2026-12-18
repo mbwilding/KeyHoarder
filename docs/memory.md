@@ -737,3 +737,12 @@ Extracting flag validation for decoded RF queues changed both hashes. The target
 ### Shared brightness encoder
 
 The default hash and both RAM margins match the [packet flags build](#shared-packet-flags). The optional N2 build ends at `0x453D8` with application SHA256 `d363481e4c1306814ccf53775b5cca07571938501b069ae705dddb248ea6f160`. The provisional page ceilings are unchanged. Neither image includes the [RF replay](connection.md#arm-rf-and-usb-replay).
+
+## Compact Focus replies
+
+The device feature enables a 1,655 byte window in [Focus](../crates/defy-core/src/focus.rs). The previous buffer held the complete 8,197 byte macro readback. Including alignment, both builds save 6,544 bytes of static RAM. Neither includes the simulated journal. The inspection checks the image extent and static allocation only.
+
+| Build | End | Bytes above static RAM | Application SHA256 |
+| --- | --- | ---: | --- |
+| Default | `0x44AC8` | 53,884 | `9594925aec3d4e44ffdd86e4e64217e33633b60259e2f4b7fbda6075b796b327` |
+| Optional N2 | `0x45448` | 53,852 | `bb6a4082e6ba68d438b07c2b502db96a64c444b2c51b1278f6b913c85de42917` |

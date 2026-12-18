@@ -11,7 +11,7 @@ bench = false
 required-features = ["device"]
 
 [features]
-device = []
+device = ["defy-core/compact-focus"]
 settings-replay = ["device", "defy-core/settings-replay"]
 rf-replay = ["device", "defy-core/rf-replay"]
 rearm-recovery = ["device"]

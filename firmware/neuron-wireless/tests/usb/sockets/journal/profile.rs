@@ -292,10 +292,19 @@ fn bundled_wireless_template_after_each_acknowledgement() {
     let mut prior = profile();
     prior.reverse();
     let previous = replay(&prior, u32::MAX - 20, 1001);
-    let mut factory = *Journal::factory().selected();
-    factory[0] = 128;
+    let factory = *Journal::factory().selected();
+    let mut custom_only = factory;
+    custom_only[0] = 128;
     check_thumb_resumes(factory, &lines);
-    for initial in [factory, *previous.selected()] {
+    let original = check_cached_retries(factory, &lines);
+    let custom = check_cached_retries(custom_only, &lines);
+    assert_eq!(original.len(), 17);
+    assert_eq!(custom.len(), 16);
+    assert_eq!(
+        original.difference(&custom).copied().collect::<Vec<_>>(),
+        ["keymap.onlyCustom"]
+    );
+    for initial in [factory, custom_only, *previous.selected()] {
         let expected = replay_over(initial, &lines, 0, 1001);
         super::super::lighting_wired::template::check(expected.selected(), &text);
         for end in 1..=lines.len() {
@@ -353,11 +362,14 @@ fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
             let mixed = image::template::mixed_bindings(&before, &focus, &after);
             let exposed = (2..20).contains(&stop);
             assert_eq!(mixed.positions, usize::from(exposed), "stop {stop}");
+            let built_in = stop == 2 && prior_key.is_none();
+            let thumb = if built_in {
+                Some(defy_core::hid::Key::End)
+            } else {
+                prior_key
+            };
             if exposed {
-                super::super::lighting_wired::template::partial_thumb(
-                    partial.selected(),
-                    prior_key,
-                );
+                super::super::lighting_wired::template::partial_thumb(partial.selected(), thumb);
             }
             for ack in stop.max(1)..=30 {
                 let (mut resumed, _) = continue_restore(partial.clone(), &lines[ack..]);
@@ -381,15 +393,21 @@ fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
                     usize::from(stale),
                     "saved {stop}, acknowledged {ack}"
                 );
-                if stale {
-                    hazards += 1;
+                if stale || (built_in && ack >= 3) {
+                    hazards += usize::from(stale);
                     let (layout, binding, programs) = binding_readback(&mut resumed);
                     assert_eq!(layout, crc);
                     assert!(binding == keys);
-                    assert!(programs != macros);
+                    assert_eq!(programs != macros, stale);
+                    live(&mut resumed, |io, _, turn| {
+                        assert_eq!(
+                            request(io, &mut || settle(turn), "keymap.onlyCustom\n"),
+                            if built_in { b"0 " } else { b"1 " }
+                        );
+                    });
                     super::super::lighting_wired::template::partial_thumb(
                         resumed.selected(),
-                        prior_key,
+                        thumb,
                     );
                 }
                 if resumed.selected() != end.selected() {
@@ -403,4 +421,56 @@ fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
         }
         assert_eq!(hazards, 198);
     }
+}
+
+fn check_cached_retries(
+    initial: [u8; image::SIZE],
+    lines: &[String],
+) -> std::collections::BTreeSet<&str> {
+    let (finish, commands) = lines.split_last().unwrap();
+    assert_eq!(finish, "led.mode 0\n");
+    let expected = replay_over(initial, lines, 0, 1001);
+    let mut mismatches = std::collections::BTreeSet::new();
+    for lost in 0..commands.len() {
+        let mut journal = Journal::new(initial).unwrap();
+        let mut response_changed = false;
+        live(&mut journal, |io, clock, turn| {
+            let mut cache = std::collections::HashMap::new();
+            for pass in 0..2 {
+                let mut sent = 0;
+                for (i, line) in commands.iter().enumerate() {
+                    let (name, value) = line.trim().split_once(' ').unwrap();
+                    if cache.insert(name, value) == Some(value) {
+                        continue;
+                    }
+                    if i != lost || pass == 1 {
+                        assert!(request(io, &mut || settle(turn), line).is_empty());
+                        sent += 1;
+                    }
+                }
+                assert_eq!(sent, if pass == 0 { commands.len() - 1 } else { 0 });
+                assert!(request(io, &mut || settle(turn), finish).is_empty());
+                clock.now.set(1001 * (pass + 1));
+                settle(turn);
+                assert!(clock.idle.get());
+            }
+            let name = commands[lost].split_once(' ').unwrap().0;
+            let query = format!("{name}\n");
+            let actual = request(io, &mut || settle(turn), &query);
+            let mut reference = image::restore(expected.selected()).unwrap();
+            let reply = query
+                .bytes()
+                .find_map(|b| reference.push(b).map(<[u8]>::to_vec))
+                .unwrap();
+            response_changed = actual != reply.strip_suffix(b"\r\n.\r\n").unwrap();
+        });
+        let changed = journal.selected() != expected.selected();
+        assert_eq!(response_changed, changed, "lost command {lost}");
+        if changed {
+            mismatches.insert(commands[lost].split_once(' ').unwrap().0);
+        }
+        let (fixed, _) = continue_restore(journal, lines);
+        assert!(fixed.selected() == expected.selected());
+    }
+    mismatches
 }

@@ -154,20 +154,22 @@ fn command<'a>(focus: &'a mut Focus, line: &str) -> Result<&'a str> {
         .ok_or_else(|| "incomplete reply".into())
 }
 
+fn matches_readback(focus: &mut Focus, entry: &Entry<'_>, cold: bool) -> Result<bool> {
+    let expected = if cold && entry.name == VOLATILE {
+        &[0][..]
+    } else {
+        &entry.expected
+    };
+    let reply = command(focus, entry.name)?;
+    Ok(reply
+        .split_ascii_whitespace()
+        .map(|value| value.parse::<u16>().ok())
+        .eq(expected.iter().copied().map(Some)))
+}
+
 fn check(focus: &mut Focus, entries: &[Entry<'_>], stage: &str, cold: bool) -> Result<()> {
     for entry in entries {
-        let expected = if cold && entry.name == VOLATILE {
-            &[0][..]
-        } else {
-            &entry.expected
-        };
-        let reply = command(focus, entry.name)?;
-        let number = |value: &str| value.parse::<u16>().ok();
-        if !reply
-            .split_ascii_whitespace()
-            .map(number)
-            .eq(expected.iter().copied().map(Some))
-        {
+        if !matches_readback(focus, entry, cold)? {
             return Err(format!("{stage} mismatch for {}", entry.name).into());
         }
     }
@@ -226,6 +228,50 @@ fn retry(journal: &Journal, entries: &[Entry<'_>], expected: &[u8; image::SIZE])
         return Err("retry changed the final saved image".into());
     }
     Ok(())
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CachedRetry {
+    live: usize,
+    saved: usize,
+}
+
+fn cached_retry(
+    initial: &Journal,
+    entries: &[Entry<'_>],
+    expected: &[u8; image::SIZE],
+) -> Result<CachedRetry> {
+    let mut counts = CachedRetry::default();
+    for lost in 0..entries.len() {
+        let mut journal = initial.clone();
+        let mut session = Session::open(&mut journal).map_err(|_| "cannot open cached restore")?;
+        let mut cache = std::collections::HashMap::new();
+        for pass in 0..2 {
+            for (index, entry) in entries.iter().enumerate() {
+                if cache.get(entry.name) == Some(&entry.data) {
+                    continue;
+                }
+                if pass == 1 {
+                    return Err("identical setter missed simulated cache".into());
+                }
+                if index != lost {
+                    write(session.focus(), entry)?;
+                }
+                cache.insert(entry.name, entry.data);
+            }
+            command(session.focus(), "led.mode 0")?;
+        }
+        for entry in entries {
+            if !matches_readback(session.focus(), entry, false)? {
+                counts.live += 1;
+                break;
+            }
+        }
+        flush(&mut session)?;
+        counts.saved += usize::from(journal.selected() != expected);
+        retry(&journal, entries, expected)?;
+    }
+    Ok(counts)
 }
 
 fn cold_boundary(journal: &Journal, selected: &[u8; image::SIZE]) -> Result<()> {
@@ -559,6 +605,11 @@ fn apply(
         println!("{repairs} repair boundaries checked after a second interruption.");
     }
     println!("{cuts} transaction boundaries checked across the complete restore.");
+    let cached = cached_retry(&initial, commands, pages)?;
+    println!(
+        "With one lost setter and an unchanged Bazecor cache, {} of {supplied} retries differed on direct live readback and {} in saved bytes. Full uncached replay passed.",
+        cached.live, cached.saved
+    );
     let restarts = interrupted_restores(initial, commands, pages)?;
     println!(
         "{} interrupted restores converged on the same saved image after a full retry.",

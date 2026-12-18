@@ -419,6 +419,25 @@ fn moving_a_superkey_can_change_either_hand_after_a_suffix_retry() {
 }
 
 #[test]
+fn cached_restore_can_hide_persistent_and_volatile_setter_loss() {
+    let initial = Journal::factory();
+    let entries = [
+        Entry::new("led.brightness", "17").unwrap(),
+        Entry::new(VOLATILE, "37").unwrap(),
+        Entry::new("qukeys.holdTimeout", "45 1").unwrap(),
+    ];
+    let end = restart(&initial, &entries, Replay::Full).unwrap();
+    assert_eq!(
+        cached_retry(&initial, &entries, end.selected()).unwrap(),
+        CachedRetry { live: 3, saved: 2 }
+    );
+    assert_eq!(
+        cached_retry(&end, &entries, end.selected()).unwrap(),
+        CachedRetry { live: 1, saved: 0 }
+    );
+}
+
+#[test]
 fn suffix_replay_separates_unsaved_edits_from_volatile_values() {
     let start = Journal::factory();
     let entries = [

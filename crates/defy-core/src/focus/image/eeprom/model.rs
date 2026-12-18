@@ -34,6 +34,34 @@ fn due(timer: &mut Option<u32>, triggered: bool, now: u32) -> bool {
     false
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct MetadataTimers {
+    connection: Option<u32>,
+    name: Option<u32>,
+}
+
+impl MetadataTimers {
+    pub(crate) fn cycle(
+        &mut self,
+        now_ms: u32,
+        triggers: Metadata,
+        deadline: &mut Option<u32>,
+    ) -> Metadata {
+        if deadline.is_some()
+            && (self.connection.is_some()
+                || self.name.is_some()
+                || triggers.connection
+                || triggers.name)
+        {
+            *deadline = Some(now_ms);
+        }
+        Metadata {
+            connection: due(&mut self.connection, triggers.connection, now_ms),
+            name: due(&mut self.name, triggers.name, now_ms),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Eeprom {
     pages: [u8; SIZE],
@@ -41,8 +69,7 @@ pub struct Eeprom {
     dirty: bool,
     pending: bool,
     timer: Option<u32>,
-    connection: Option<u32>,
-    name: Option<u32>,
+    metadata: MetadataTimers,
     operation: Operation,
 }
 
@@ -54,8 +81,7 @@ impl Eeprom {
             dirty: false,
             pending: false,
             timer: None,
-            connection: None,
-            name: None,
+            metadata: MetadataTimers::default(),
             operation: Operation::Idle,
         }
     }
@@ -97,18 +123,7 @@ impl Eeprom {
     /// Run before the periodic poll on cycles with the wireless BLE manager enabled.
     pub fn metadata_cycle(&mut self, now_ms: u32, triggers: Metadata) -> Metadata {
         assert_eq!(self.operation, Operation::Idle);
-        if self.timer.is_some()
-            && (self.connection.is_some()
-                || self.name.is_some()
-                || triggers.connection
-                || triggers.name)
-        {
-            self.timer = Some(now_ms);
-        }
-        Metadata {
-            connection: due(&mut self.connection, triggers.connection, now_ms),
-            name: due(&mut self.name, triggers.name, now_ms),
-        }
+        self.metadata.cycle(now_ms, triggers, &mut self.timer)
     }
 
     pub fn poll(&mut self, now_ms: u32) -> Operation {

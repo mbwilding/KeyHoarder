@@ -1,6 +1,6 @@
 use super::{Error, Journal, PRIMARY, SIZE, STAGED, WORD, validation::Validation};
 #[cfg(not(target_os = "none"))]
-use crate::focus::image::ble;
+use crate::focus::image::{ble, eeprom::Metadata};
 use crate::focus::{
     Focus,
     image::writer::{Completion, Failure, Input, Save, Step, TIMEOUT_MS, Writer, WriterStorage},
@@ -146,6 +146,11 @@ pub struct Controller<'a> {
 }
 
 impl Controller<'_> {
+    #[cfg(not(target_os = "none"))]
+    pub fn metadata_cycle(&mut self, now: u32, triggers: Metadata) -> Metadata {
+        self.save.metadata_cycle(now, triggers)
+    }
+
     #[cfg(not(target_os = "none"))]
     pub fn edit_ble(&mut self, edit: ble::Edit<'_>, now: u32) -> Result<(), ble::Error> {
         self.save.edit_ble(edit, now)
@@ -336,6 +341,84 @@ impl Journal {
 mod tests {
     use super::*;
     use crate::focus::image::{SIZE, journal::tests::fixture, restore, tests::send};
+
+    #[test]
+    fn metadata_delays_only_the_waiting_edit_and_explicit_flush_bypasses_it() {
+        use crate::focus::image::BRIGHTNESS;
+        let both = Metadata {
+            connection: true,
+            name: true,
+        };
+        let none = Metadata::default();
+        for mode in 0..3 {
+            let mut journal = Journal::factory();
+            let mut runtime = Runtime::default();
+            let (focus, mut controller) = runtime.open(&mut journal).unwrap();
+            let base = u32::MAX - 1100;
+            let t = |elapsed| base.wrapping_add(elapsed);
+            send(focus, "led.brightness 42");
+            assert_eq!(
+                controller.poll(&mut Input::Live(focus), base),
+                Progress::Wait(1001)
+            );
+            for _ in 0..512 {
+                assert_eq!(
+                    controller.poll(&mut Input::Live(focus), t(1001)),
+                    Progress::More
+                );
+                if controller.staging() {
+                    break;
+                }
+            }
+            assert!(controller.staging());
+            send(focus, "led.brightness 61");
+            assert_eq!(controller.metadata_cycle(t(1002), both), none);
+            for _ in 0..512 {
+                match controller.poll(&mut Input::Live(focus), t(1002)) {
+                    Progress::More => (),
+                    Progress::Wait(1001) => break,
+                    step => panic!("{step:?}"),
+                }
+            }
+            assert!(!controller.journal().recovering());
+            assert_eq!(controller.journal().selected()[BRIGHTNESS], 42);
+            assert_eq!(controller.metadata_cycle(t(2200), none), none);
+            assert_eq!(
+                controller.poll(&mut Input::Live(focus), t(2200)),
+                Progress::Wait(1001)
+            );
+            let save_at = match mode {
+                0 => {
+                    assert_eq!(controller.metadata_cycle(t(3002), none), none);
+                    assert_eq!(controller.metadata_cycle(t(3003), none), both);
+                    assert_eq!(controller.metadata_cycle(t(4003), none), none);
+                    assert_eq!(
+                        controller.poll(&mut Input::Live(focus), t(4003)),
+                        Progress::Wait(1)
+                    );
+                    t(4004)
+                }
+                1 => {
+                    controller.request_flush();
+                    t(2200)
+                }
+                _ => {
+                    controller.request_reset();
+                    t(2200)
+                }
+            };
+            assert!((0..512).any(
+                |_| match controller.poll(&mut Input::Live(focus), save_at) {
+                    Progress::More => false,
+                    Progress::Idle if mode != 2 => true,
+                    Progress::ResetReady if mode == 2 => true,
+                    step => panic!("{step:?}"),
+                }
+            ));
+            assert!(!controller.journal().recovering());
+            assert_eq!(controller.journal().selected()[BRIGHTNESS], 61);
+        }
+    }
 
     #[test]
     fn retries_never_switch_to_a_damaged_destination() {

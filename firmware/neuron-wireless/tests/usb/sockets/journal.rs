@@ -5,6 +5,7 @@ use super::bursts::with_replay_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
 use defy_core::focus::image::{
     ble::{self, Edit},
+    eeprom::Metadata,
     journal::{Journal, Progress, Runtime},
     writer::{Completion, Failure, Input},
 };
@@ -16,6 +17,8 @@ use std::{
 #[derive(Default)]
 struct Clock {
     idle: Cell<bool>,
+    metadata: Cell<Option<Metadata>>,
+    due: Cell<Metadata>,
     edit: Cell<Option<Edit<'static>>>,
     flush: Cell<bool>,
     now: Cell<u32>,
@@ -113,6 +116,13 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
     with_replay_turns(Some(&mut replay), Some(layer), |io, _, turn| {
         clock.active.set(true);
         test(io, &clock, &mut || {
+            if let Some(triggers) = clock.metadata.take() {
+                clock.due.set(
+                    controller
+                        .borrow_mut()
+                        .metadata_cycle(clock.now.get(), triggers),
+                );
+            }
             if let Some(edit) = clock.edit.take() {
                 controller
                     .borrow_mut()
@@ -255,6 +265,64 @@ fn block_second_edit(io: &Io, clock: &Clock, turn: &mut dyn FnMut() -> bool, tic
     assert_eq!(clock.delay.get(), Some(400));
     assert_eq!(clock.recovering.get(), ticket > REQUESTS_PER_COPY);
     assert_eq!(io.recv(0x82), None);
+}
+
+#[test]
+fn metadata_waits_survive_a_bus_reset_during_each_pending_write() {
+    let none = Metadata::default();
+    let name = Metadata {
+        name: true,
+        connection: false,
+    };
+    let connection = Metadata {
+        name: false,
+        connection: true,
+    };
+    for ticket in 1..=2 * REQUESTS_PER_COPY {
+        let mut journal = Journal::factory();
+        live(&mut journal, |io, clock, turn| {
+            block_second_edit(io, clock, turn, ticket);
+            clock.metadata.set(Some(Metadata {
+                connection: true,
+                name: true,
+            }));
+            io.event(Event::Reset);
+            settle(turn);
+            assert_eq!(clock.delay.get(), Some(400));
+            clock.now.set(1200);
+            clock.completed.set(Some(Completion::Success));
+            settle(turn);
+            assert_eq!(clock.accepted.get(), Some(true));
+            io.limit_in(0x82, usize::MAX);
+            address_and_configure(io, &mut || settle(turn));
+            assert_eq!(
+                request(io, &mut || settle(turn), "led.brightness\n"),
+                b"77 "
+            );
+            for (now, trigger, due) in [
+                (2101, name, none),
+                (3101, none, none),
+                (3102, none, connection),
+                (4101, none, none),
+                (4102, none, name),
+            ] {
+                clock.now.set(now);
+                clock.metadata.set(Some(trigger));
+                settle(turn);
+                assert_eq!(clock.due.get(), due);
+                assert_eq!(clock.submitted.get(), 2 * REQUESTS_PER_COPY);
+                assert_eq!(clock.delay.get(), Some(1001));
+            }
+            clock.now.set(5102);
+            settle(turn);
+            assert_eq!(clock.delay.get(), Some(1));
+            clock.now.set(5103);
+            settle(turn);
+            assert!(clock.idle.get());
+            assert_eq!(clock.submitted.get(), 4 * REQUESTS_PER_COPY);
+        });
+        verify_brightness(&mut journal, b"77 ");
+    }
 }
 
 #[test]

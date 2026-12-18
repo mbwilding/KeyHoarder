@@ -83,6 +83,8 @@ pub struct Save {
     #[cfg(not(target_os = "none"))]
     ble: super::ble::Pending,
     #[cfg(not(target_os = "none"))]
+    metadata: super::eeprom::MetadataTimers,
+    #[cfg(not(target_os = "none"))]
     flush: bool,
 }
 
@@ -208,6 +210,8 @@ impl Save {
             #[cfg(not(target_os = "none"))]
             ble: Default::default(),
             #[cfg(not(target_os = "none"))]
+            metadata: Default::default(),
+            #[cfg(not(target_os = "none"))]
             flush: false,
         }
     }
@@ -242,6 +246,15 @@ impl Save {
         }
         self.changed(now);
         true
+    }
+
+    #[cfg(not(target_os = "none"))]
+    pub fn metadata_cycle(
+        &mut self,
+        now: u32,
+        triggers: super::eeprom::Metadata,
+    ) -> super::eeprom::Metadata {
+        self.metadata.cycle(now, triggers, &mut self.edited)
     }
 
     #[cfg(not(target_os = "none"))]

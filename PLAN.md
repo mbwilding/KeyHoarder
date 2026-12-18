@@ -189,6 +189,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [released EEPROM timing](docs/focus-storage.md#released-eeprom-timing) with the shared Rust model in QEMU across 256 schedules.
 * [x] Trace [stock yield during EEPROM updates](docs/focus-storage.md#stock-yield-during-eeprom-updates) with simulated busy delays and callback waits.
 * [x] Compare [BLE metadata deadlines](docs/focus-storage.md#ble-metadata-deadlines) and pending Focus saves across 128 stock timer schedules.
+* [x] Check [cooperative metadata waits](docs/focus-storage.md#cooperative-metadata-waits) across 68 pending requests, USB reset and both explicit flush paths.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

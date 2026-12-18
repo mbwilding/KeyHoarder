@@ -645,3 +645,9 @@ The guest varies the storage busy delay from zero to three waits before each era
 The [stock timer guest](../tools/connection/eeprom/metadata.rs) runs the released connection timer at `0x42524` and name timer at `0x426C0` with the 2,000 ms interval from `0x42970`. It records calls to the two save routines without touching bonds or storing peer data. Each cycle runs both timers before the periodic EEPROM poll as in the pinned application.
 
 All 128 schedules matched the Rust EEPROM replay. They cover every combination of triggers at 0, 500 and 1,000 ms, both normally and across clock wrap. Retriggering restarts only the requested timer. Each active timer postpones periodic EEPROM updates, including the cycle that first exceeds 2,000 ms. With a pending brightness edit, a connection trigger at zero, a name trigger at 500 and a connection retrigger at 1,000, the saves become due at 2,501 and 3,001 ms. The periodic erase can start at 4,002 ms in that schedule. The metadata save hooks leave the pending brightness edit as the only changed byte.
+
+## Cooperative metadata waits
+
+The host journal and EEPROM model share the two timers. Run `Controller::metadata_cycle` before storage polling for each enabled BLE manager cycle. An active timer moves the deadline for a waiting edit, including on expiry. The caller receives the due flags. The timers alone never request a write, alter a frozen snapshot or postpone an explicit flush or planned reset.
+
+The [dual socket test](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 erase and program requests in turn, accepted a later brightness edit with CDC blocked, then reset USB. All cases retained 77 and discarded the unprocessed 99. After reconnection, restarting only the name timer postponed the second save until 5,103 ms. Core tests also cover clock wrap and both immediate flush paths. These tests use RAM and simulated triggers.

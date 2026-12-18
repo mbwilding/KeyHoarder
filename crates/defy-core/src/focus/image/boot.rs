@@ -197,3 +197,56 @@ mod tests {
         assert_eq!(word(&boot.buffer, QUKEYS), 0xeafa);
     }
 }
+
+#[cfg(test)]
+mod interruption {
+    use super::*;
+
+    #[test]
+    fn erased_header_can_be_resealed_over_partial_data() {
+        let mut source = Focus {
+            only_custom: true,
+            default_layer: 3,
+            ..Focus::default()
+        };
+        source.settings.macros[2047] = 7;
+        let mut complete = [0xff; SIZE];
+        encode(&mut source, &mut complete).unwrap();
+        for header_first in [false, true] {
+            let mut pages = [0xff; SIZE];
+            if header_first {
+                pages[..4].copy_from_slice(&complete[..4]);
+            }
+            let mut accepted = 0;
+            let mut missing_macro = 0;
+            let mut rejected = [
+                (1644, Error::Field("idleleds.time_limit")),
+                (1648, Error::Field("idleleds.wireless")),
+            ]
+            .into_iter();
+            for end in (4..=SIZE).step_by(4) {
+                if !header_first {
+                    assert!(restore(&pages).is_err());
+                }
+                let mut attempted = pages;
+                seal(&mut attempted).unwrap();
+                match replay(&attempted) {
+                    Err(error) => assert_eq!((end, error), rejected.next().unwrap()),
+                    Ok(boot) => {
+                        assert_eq!(boot.focus.only_custom, header_first);
+                        assert_eq!(boot.focus.default_layer, if header_first { 3 } else { 0 });
+                        accepted += 1;
+                        if boot.focus.settings.macros[2047] == 255 {
+                            missing_macro += 1;
+                        }
+                    }
+                }
+                if end < SIZE {
+                    pages[end..end + 4].copy_from_slice(&complete[end..end + 4]);
+                }
+            }
+            assert_eq!(rejected.next(), None);
+            assert_eq!((accepted, missing_macro), (2046, 1628));
+        }
+    }
+}

@@ -193,3 +193,36 @@ fn malformed_telemetry_does_not_overwrite_valid_reports() {
         }
     }
 }
+
+#[test]
+fn keyscan_follows_handshake_and_does_not_follow_reconnected_peers() {
+    let mut wired = Wired::default();
+    connect(&mut wired, One, 2, 0);
+    wired.receive(Two, 0, packet(1, 1, &[])).unwrap();
+    wired.set_keyscan_interval(15);
+    wired.set_keyscan_interval(255);
+    for id in [2, 51, 52] {
+        let reply = wired.pop(One).unwrap();
+        assert_eq!(reply.command, id);
+        assert!(reply.more);
+    }
+    assert_eq!(wired.peek(One), Some(packet(5, 11, &[255])));
+    assert_eq!(wired.pop(One), Some(packet(5, 11, &[255])));
+    assert_eq!(wired.pop(One), None);
+    wired.pop(Two).unwrap();
+    wired.receive(Two, 1, packet(1, 2, &[])).unwrap();
+    for id in [2, 51, 52] {
+        assert_eq!(wired.pop(Two).unwrap().command, id);
+    }
+    assert_eq!(wired.pop(Two), None);
+    wired.set_keyscan_interval(0);
+    wired.disconnect(Two);
+    connect(&mut wired, Two, 1, 2);
+    for id in [2, 51, 52] {
+        assert_eq!(wired.pop(Two).unwrap().command, id);
+    }
+    assert_eq!(wired.pop(Two), None);
+    assert_eq!(wired.pop(One).unwrap().command, 51);
+    assert_eq!(wired.pop(One).unwrap().command, 52);
+    assert_eq!(wired.pop(One), Some(packet(5, 11, &[0])));
+}

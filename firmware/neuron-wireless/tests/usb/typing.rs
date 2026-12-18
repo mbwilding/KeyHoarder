@@ -178,3 +178,45 @@ fn idle_ticks_preserve_queued_taps_and_resume_rescans_held_keys() {
         reports(io, poll, &[(0, 8)]);
     });
 }
+
+#[test]
+fn focus_interval_reaches_both_sockets_without_reset_pairing_or_upgrade() {
+    super::session(|io, events, poll| {
+        let bridge = Bridge::new(events);
+        bridge.tick(0, [true; 2]);
+        connect(&bridge, LEFT, 0);
+        connect(&bridge, RIGHT, 0);
+        let mut request = |line: &str| super::request(io, poll, line);
+        assert_eq!(request("hardware.keyscanInterval\n"), b"15 ");
+        assert_eq!(request("hardware.side_power\n"), b"0 ");
+        for line in [
+            "hardware.side_power 0\n",
+            "hardware.side_power 1\n",
+            "wireless.rf.syncPairing\n",
+            "upgrade.start\n",
+            "upgrade.neuron\n",
+            "upgrade.end\n",
+        ] {
+            assert!(request(line).is_empty());
+        }
+        assert_eq!(request("hardware.side_power\n"), b"0 ");
+        assert_eq!(request("upgrade.keyscanner.isConnected 0\n"), b"false ");
+        assert_eq!(request("upgrade.keyscanner.isConnected 1\n"), b"false ");
+        assert!(request("hardware.keyscanInterval 42\n").is_empty());
+        assert!(request("hardware.keyscanInterval 256\n").is_empty());
+        assert!(request("hardware.keyscanInterval 11 12\n").is_empty());
+        assert_eq!(request("hardware.keyscanInterval\n"), b"42 ");
+        bridge.tick(1, [true; 2]);
+        read(&bridge, LEFT, 1, 51);
+        read(&bridge, LEFT, 1, 52);
+        for port in [RIGHT, LEFT] {
+            assert_eq!(read(&bridge, port, 2, 11), [42]);
+            bridge.transfer(port, 2, &[0xff; 2]).unwrap();
+            assert_eq!(response(&bridge, port), [2, 0x82]);
+        }
+        send(&bridge, LEFT, 3, HAS_KEYS, &[CTRL]);
+        reports(io, poll, &[(1, 0)]);
+        send(&bridge, RIGHT, 4, HAS_KEYS, &[P]);
+        reports(io, poll, &[(1, 8)]);
+    });
+}

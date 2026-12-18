@@ -140,6 +140,8 @@ pub struct Focus {
     trigger: Option<u8>,
     keymap_dirty: bool,
     layers_dirty: bool,
+    keyscan: u8,
+    keyscan_pending: bool,
     telemetry: crate::wired::Telemetry,
     id: Option<[u32; 2]>,
     pub chip_info: Option<[u32; 5]>,
@@ -181,6 +183,8 @@ impl Default for Focus {
             trigger: None,
             keymap_dirty: false,
             layers_dirty: false,
+            keyscan: 15,
+            keyscan_pending: false,
             telemetry: Default::default(),
             id: None,
             chip_info: None,
@@ -196,6 +200,9 @@ impl Focus {
         self.line.reset();
         self.trigger = None;
         self.reboot = false;
+    }
+    pub fn take_keyscan_interval(&mut self) -> Option<u8> {
+        core::mem::take(&mut self.keyscan_pending).then_some(self.keyscan)
     }
     pub fn set_telemetry(&mut self, telemetry: crate::wired::Telemetry) {
         self.telemetry = telemetry;
@@ -322,6 +329,8 @@ impl Focus {
             | "macros.trigger"
             | "version"
             | "upgrade.keyscanner.isConnected"
+            | "hardware.side_power"
+            | "hardware.keyscanInterval"
             | "hardware.version"
             | "wireless.battery.left.level"
             | "wireless.battery.left.status"
@@ -373,6 +382,12 @@ impl Focus {
             }
             (name, _) if name.starts_with("upgrade.") => return upgrade::command(name, args, out),
             ("version", []) => out.write_str(VERSION).unwrap(),
+            ("hardware.side_power", []) => out.number(0),
+            ("hardware.keyscanInterval", []) => out.number(self.keyscan.into()),
+            ("hardware.keyscanInterval", &[value]) if value <= 255 => {
+                self.keyscan = value as u8;
+                self.keyscan_pending = true;
+            }
             ("hardware.version", []) => out.write_str("Defy-wireless ").unwrap(),
             ("hardware.firmware", []) => write!(out, "{VERSION} ").unwrap(),
             ("hardware.side_ver", []) => write!(

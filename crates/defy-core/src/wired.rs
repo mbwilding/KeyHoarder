@@ -8,6 +8,7 @@ const IS_ALIVE: u8 = 1;
 const CONNECTED: u8 = 2;
 const DISCONNECTED: u8 = 3;
 const VERSION: u8 = 6;
+const KEYSCAN_INTERVAL: u8 = 11;
 const BATTERY_LEVEL: u8 = 40;
 const BATTERY_STATUS: u8 = 41;
 const CONFIGURATION: u8 = 51;
@@ -57,6 +58,7 @@ struct Peer {
     side: Side,
     phase: Phase,
     info: Info,
+    interval_pending: bool,
     last_status: u8,
     status_count: u8,
 }
@@ -70,6 +72,7 @@ impl Peer {
                 connected: true,
                 ..Info::default()
             },
+            interval_pending: false,
             last_status: 4,
             status_count: 0,
         }
@@ -98,6 +101,7 @@ pub struct Wired {
     matrix: Matrix,
     host_connected: bool,
     both_wired: bool,
+    interval: [u8; 1],
 }
 
 impl Wired {
@@ -240,23 +244,37 @@ impl Wired {
         Ok(())
     }
 
-    pub fn peek(&self, port: Port) -> Option<Packet<'static>> {
+    pub fn set_keyscan_interval(&mut self, value: u8) {
+        self.interval = [value];
+        for peer in self.ports.iter_mut().flatten() {
+            peer.interval_pending = matches!(peer.phase, Phase::Connected(_));
+        }
+    }
+
+    fn host_status(&self) -> &'static [u8; 4] {
         const STATUS: [[[u8; 4]; 2]; 2] =
             [[[0, 0, 0, 0], [0, 0, 1, 0]], [[1, 0, 0, 0], [1, 0, 1, 0]]];
-        let peer = self.ports[port.index()].as_ref()?;
+        &STATUS[self.host_connected as usize][self.both_wired as usize]
+    }
+
+    fn next_packet<'a>(
+        peer: &Peer,
+        now_ms: u32,
+        status: &'static [u8; 4],
+        interval: &'a [u8; 1],
+    ) -> Option<Packet<'a>> {
         let (command, payload, more): (u8, &[u8], bool) = match peer.phase {
             Phase::Waiting { sent_ms }
-                if sent_ms.is_none_or(|t| self.now_ms.wrapping_sub(t) >= PROBE_MS) =>
+                if sent_ms.is_none_or(|t| now_ms.wrapping_sub(t) >= PROBE_MS) =>
             {
                 (IS_ALIVE, &[], false)
             }
             Phase::Connected(Some(Reply::Ack)) => (CONNECTED, &[], true),
             Phase::Connected(Some(Reply::Configuration)) => (CONFIGURATION, &[0], true),
-            Phase::Connected(Some(Reply::HostStatus)) => (
-                HOST_CONNECTION,
-                &STATUS[self.host_connected as usize][self.both_wired as usize],
-                false,
-            ),
+            Phase::Connected(Some(Reply::HostStatus)) => {
+                (HOST_CONNECTION, status, peer.interval_pending)
+            }
+            Phase::Connected(None) if peer.interval_pending => (KEYSCAN_INTERVAL, interval, false),
             _ => return None,
         };
         Some(Packet {
@@ -267,11 +285,22 @@ impl Wired {
         })
     }
 
-    pub fn pop(&mut self, port: Port) -> Option<Packet<'static>> {
-        let packet = self.peek(port)?;
+    pub fn peek(&self, port: Port) -> Option<Packet<'_>> {
+        Self::next_packet(
+            self.ports[port.index()].as_ref()?,
+            self.now_ms,
+            self.host_status(),
+            &self.interval,
+        )
+    }
+
+    pub fn pop(&mut self, port: Port) -> Option<Packet<'_>> {
+        let status = self.host_status();
         let peer = self.ports[port.index()].as_mut()?;
+        let packet = Self::next_packet(peer, self.now_ms, status, &self.interval)?;
         match &mut peer.phase {
             Phase::Waiting { sent_ms } => *sent_ms = Some(self.now_ms),
+            Phase::Connected(None) => peer.interval_pending = false,
             Phase::Connected(next) => {
                 *next = match next {
                     Some(Reply::Ack) => Some(Reply::Configuration),

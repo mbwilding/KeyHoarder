@@ -154,6 +154,9 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
     ) -> Result<(), EndpointError> {
         focus.reset_line();
         focus.apply_keyboard(&mut events.keyboard.borrow_mut());
+        if let Some(value) = focus.take_keyscan_interval() {
+            events.keyscan.set(Some(value));
+        }
         focus.set_bootloader_available(!matches!(reboot, Reboot::Disabled));
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
@@ -165,6 +168,9 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                 }
                 if let Some(reply) = focus.push(byte) {
                     let result = self.reply(reply).await;
+                    if let Some(value) = focus.take_keyscan_interval() {
+                        events.keyscan.set(Some(value));
+                    }
                     let requested = focus.take_bootloader_request();
                     result?;
                     focus.apply_keyboard(&mut events.keyboard.borrow_mut());

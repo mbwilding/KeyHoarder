@@ -19,6 +19,10 @@ impl Controller {
         self.wired.set_both_wired(both_wired);
     }
 
+    pub fn set_keyscan_interval(&mut self, value: u8) {
+        self.wired.set_keyscan_interval(value);
+    }
+
     pub fn matrix(&self) -> &Matrix {
         self.wired.matrix()
     }

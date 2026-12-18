@@ -51,6 +51,7 @@ impl Report {
 }
 
 pub struct Events {
+    keyscan: Cell<Option<u8>>,
     telemetry: Cell<defy_core::wired::Telemetry>,
     configured: Cell<bool>,
     suspended: Cell<bool>,
@@ -70,6 +71,7 @@ pub struct Events {
 impl Default for Events {
     fn default() -> Self {
         Self {
+            keyscan: Cell::default(),
             telemetry: Cell::default(),
             configured: Cell::new(false),
             suspended: Cell::new(false),

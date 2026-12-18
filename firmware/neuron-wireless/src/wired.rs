@@ -35,6 +35,9 @@ impl<'a> Bridge<'a> {
         controller.set_host_connected(self.events.online());
         controller.set_both_wired(reset_high == [true; 2]);
         controller.tick(now_ms);
+        if let Some(value) = self.events.keyscan.take() {
+            controller.set_keyscan_interval(value);
+        }
         self.events.telemetry.set(controller.telemetry());
         self.events.tick(now_ms);
         self.events.scan(controller.matrix());

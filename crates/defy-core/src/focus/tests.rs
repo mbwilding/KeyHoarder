@@ -112,14 +112,17 @@ fn help_tracks_stock_commands_and_excludes_unimplemented_operations() {
     let mut count = 0;
     for name in STOCK_HELP.split_whitespace() {
         let omitted = (name.starts_with("upgrade.") && name != "upgrade.keyscanner.isConnected")
-            || matches!(
-                name,
-                "hardware.side_power" | "hardware.keyscanInterval" | "wireless.rf.syncPairing"
-            );
+            || name == "wireless.rf.syncPairing";
         assert_eq!(help.lines().any(|line| line == name), !omitted, "{name}");
         count += 1;
     }
     assert_eq!(count, 89);
+    assert_eq!(
+        help.lines()
+            .filter(|line| STOCK_HELP.lines().any(|s| s == *line && !s.is_empty()))
+            .count(),
+        77
+    );
     assert!(
         help.split_whitespace()
             .all(|name| name == "." || STOCK_HELP.lines().any(|s| s == name))

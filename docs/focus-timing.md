@@ -264,7 +264,7 @@ Only the control and early cases use the same timer delay. Compared with the con
 ### Workload and checks
 
 * The left hand generates a simple hold and a simple tap. The right hand activates layer 1 momentarily. Eight paired key frames generate 17 events. In the compaction cases, one report is blocked in the writer and 16 are queued. The leading key frame on turn 18 triggers compaction. In the control, HID accepted six reports before blocking, leaving room to enqueue the same action.
-* Both sides have a send grant before the measured data frames. The leading completion uses TWISPI1 or GPIOTE. SysTick sets the other completion flag without adding instrumentation inside the firmware. Reloads 600, 800 and 1,000 place the delayed interrupt in successive thirds of the enqueue span under the QEMU settings below. At reload 600 the control has already finished its ordinary enqueue. The [trace analyser](../tools/neuron-inspect/examples/lens-trace.rs) rejects an unexpected interrupt phase, wrong arm order, USB before rearming or a missing final success marker.
+* Both sides have a send grant before the measured data frames. The leading completion uses TWISPI1 or GPIOTE. SysTick sets the other completion flag without adding instrumentation inside the firmware. In the original replay at `cb164a6`, reloads 600, 800 and 1,000 place the delayed interrupt in successive thirds of the enqueue span under the QEMU settings below. At reload 600 the control has already finished its ordinary enqueue. The [trace analyser](../tools/neuron-inspect/examples/lens-trace.rs) rejects an unexpected interrupt phase, wrong arm order, USB before rearming or a missing final success marker.
 * The example checks the next two byte response after each data frame, every delivered 64 byte Lens report and the final releases. Each control delivers all 22 events. Compaction delivers eight, including the outstanding write and the latest event per type. When socket two leads, its layer release also arrives first on the next paired dispatch. An extra idle key frame on socket two restores dispatch order between requests.
 * Colour write, colour read, macro write and macro read still finish in 86, 84, 131 and 129 turns. The example checks CDC lengths and completion. The separate [host tests](lighting-hid.md#bursts-during-colour-transfers) verify colour contents. The clock supplied to the bridge stays fixed. This replay covers incoming keys with CDC traffic. It omits outbound lighting reads, real IRQ latency, DMA and physical CS spacing. The mock timer handler contributes to the delayed wait. No conversion to hardware time is justified.
 
@@ -287,3 +287,20 @@ timeout 300s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -moni
 ```
 
 The output columns `usb`, `first`, `tick` and `last` are offsets from the begin marker to the USB marker, the first direct enqueue instruction, SysTick entry and the last direct enqueue instruction before the second arm. The span includes nested calls. The `before` and `after` columns count only instructions attributed directly to enqueue on either side of SysTick.
+
+## In place Lens compaction
+
+At `b3dda76` the [queue](lighting-hid.md#rust-usb-delivery) keeps only the newest event per group in one reverse scan when full. Both directions showed about **57% fewer guest instructions before rearming the delayed socket** at matched early arrivals. The leading socket still took 745 instructions on socket one and 792 on socket two.
+
+| Delayed socket | Previous control | Updated control | Previous early | Updated early | Updated middle | Updated late |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1,425 | 1,419 | 4,662 | 1,971 | 1,771 | 1,571 |
+| 2 | 1,464 | 1,458 | 4,729 | 2,013 | 1,813 | 1,613 |
+
+The extra wait over the same build's control fell from 3,237 to 552 instructions on socket one and from 3,265 to 555 on socket two. The timer still interrupts the queue work and the bridge still rearms after the scan. These are simulated counts for this workload. They do not establish a physical timing margin.
+
+The previous timer offsets would now miss the shorter compaction window. Use the [staggered commands](#repeat-the-staggered-lens-replay) with the revised example. With socket one leading, the new reloads are 500, 540 and 580. With socket two leading they are 540, 580 and 620. Each control uses the first reload. To reproduce the comparison use `21fd159` with the same control and early reloads as the revised example, retaining 800 and 1,000 for the previous middle and late cases. This explains the different early counts from the original 600 reload. Only compare control and early across builds.
+
+Each build matched twice across 32 cases. Colour and macro transfers retained their original lengths and turn counts. Each control delivered 22 events and each overflow delivered the same eight reports in order, including the pending write, final layer and releases.
+
+Across the 178 Focus cases in the revised build, both runs matched over 15,723 paired completions. CDC poll counts, first IN turns, packet counts and Lens delivery counts and turns matched `c4d32ba`. The longest overflow turn in the paired Lens cases fell from 14,357 to 11,699 instructions. The peak with ready HID was 11,979. The largest Lens wait on socket two fell from 7,154 to 7,146. The separate lighting read peak during macro uploads rose from 8,714 to 8,718. Both runs of the 93 standalone scenarios matched with a staggered peak of 5,522, up one instruction.

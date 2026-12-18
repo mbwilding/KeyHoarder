@@ -64,6 +64,10 @@ The [Focus path](../crates/defy-core/src/focus.rs) applies each accepted layer o
 
 The [USB queue](../firmware/neuron-wireless/src/lens.rs) has 16 entries separate from the ordinary HID reports. The writer prioritises ordinary reports when choosing the next transfer. It never interrupts a blocked transfer just to prioritise another report. A successful write records the last layer and outstanding holds. USB acceptance cannot establish whether Bazecor processed the event.
 
+The [in place compaction](focus-timing.md#in-place-lens-compaction) uses a fixed capacity `heapless::Deque` and a single Embassy `WakerRegistration`. The workspace already used this version of heapless through Embassy. The queue and reader run on the same executor. The reader checks for an event and registers its waker in one poll. Enqueue drops the queue borrow before waking the reader. The report already held by the writer stays outside the queue.
+
+A full queue takes one backwards pass over the original 16 entries. A bit mask starts with the incoming group. Each previously unseen group moves to the front, ahead of entries still to visit. This restores chronological order among the survivors. The incoming event goes last. Tests cover all 16 wrap positions, repeated overflow, both hold releases followed by a tap, the final layer and cancellation after wake.
+
 The following are Rust recovery choices.
 
 * On overflow, keep the latest event per type in relative order, retaining a separate type 1 release so a newer tap cannot displace it. Intermediate taps and layer changes can be lost under sustained pressure.

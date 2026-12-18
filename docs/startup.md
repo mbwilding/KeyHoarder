@@ -29,6 +29,7 @@ Each RF external vector is at `0x27000 + 4 × (16 + IRQ)`. The following words i
 | POWER_CLOCK | 0 | 0x27040 | 0x285E7 | [0x2E040] |
 | RADIO | 1 | 0x27044 | 0x28779 | RF |
 | SPIS1 | 4 | 0x27050 | 0x285FF | [0x2E050] |
+| WDT | 16 | 0x27080 | 0x2865F | [0x2E080] |
 | RTC1 | 17 | 0x27084 | 0x28669 | [0x2E084] |
 | SWI5 / EGU5 | 25 | 0x270A4 | 0x28781 | RF |
 | TIMER3 | 26 | 0x270A8 | 0x2877D | RF |
@@ -40,9 +41,17 @@ Keep `set-vtor` disabled. Pointing VTOR or the SoftDevice forwarding address dir
 ## Clock, power and pin configuration
 
 * Arduino `56f19f0:cores/nRF5/main.cpp` and `wiring.c` initialise clocks, power and timers before setup. The tagged configuration uses LF RC. TinyUSB `492de6f` requests the external HF oscillator in `src/portable/nordic/nrf5x/dcd_nrf5x.c`. Its Arduino nRF port selects USBD priority 2. The SDK configuration selects CLOCK_POWER priority 6.
-* [Rust startup](../firmware/neuron-wireless/src/main.rs) requests the external HF crystal and keeps LF RC. Embassy nRF 0.11.0 waits for the oscillator. Check crystal startup and any inherited watchdog timeout on both cold and warm entry. The stock `Watchdog_timer/Watchdog_timer.cpp` enables the SDK default watchdog when configured. The wired prototype has no watchdog service.
+* [Rust startup](../firmware/neuron-wireless/src/main.rs) requests the external HF crystal and keeps LF RC. Check both clocks and any inherited watchdog on cold and warm entry.
 * Tagged `build/Makefile` lines 138 to 139 enable GPIO use of NFC pins and leave pin reset configuration commented out. Nordic `modules/nrfx/mdk/system_nrf52.c` can program NFCPINS. Tagged `src/mainDefy.cpp` sets REGOUT0 to 3.3 V and resets if a change is required. Confirm P0.09 and P0.10 LED use, P0.18 button routing, P0.15 boot input and P0.28 and P0.29 side resets before driving pins.
 * In `embassy-nrf/src/lib.rs`, `uicr_write_masked` skips equal values and rejects changes requiring a zero bit to become one. With `reset-pin-as-gpio` enabled and `nfc-pins-as-gpio` absent, the requested PSELRESET words and NFCPINS bit are all ones. These paths cannot program a cleared bit. Debug is `NotConfigured` and REGOUT0 has no override. Existing routing and supply settings therefore matter. Recheck the resolved feature set after dependency changes. Do not erase or rewrite UICR to reconcile a mismatch.
+
+### Watchdog and clock handoff
+
+The tagged build disables the application watchdog by default. `Defy_v2.6.0:src/mainDefy.cpp` lines 400 to 401 call the wrapper. Both initialisation and feeding in `10edd2a:Watchdog_timer/Watchdog_timer.cpp` lines 42 to 68 require `NRFX_WDT_ENABLED`. The application `src/sdk_config.h` lines 2134 to 2153 set this to zero and define an inactive 2,000 ms reload value. The local SDK 17.1.0 `integration/nrfx/legacy/apply_old_config.h` overrides the flag only when `WDT_ENABLED` is defined. The tagged build files, pinned Arduino build definitions and application configuration supply no such override or `USE_APP_CONFIG`.
+
+In the released HEX, the WDT vector at `0x2E080` points to a loop at `0x4C96E`. The two literal references to WDT base `0x40010000` at `0x3B9A8` and `0x3BA50` lead to RUNSTATUS reads at `0x3B98C` and `0x3BA32`. This matches the LF clock checks in the local SDK `integration/nrfx/legacy/nrf_drv_clock.c` lines 129 and 197. A running watchdog can keep LFCLK active. A scan of the 178,008 decoded release bytes found no little endian reload literal `0x6E524635`. Code can construct a value without a literal. The release omits the installed bootloader.
+
+Embassy nRF 0.11.0 waits in `src/lib.rs` lines 1161 to 1258 for HFCLKSTARTED and LFCLKSTARTED without a timeout before housekeeping can run. The wired prototype leaves the watchdog untouched. Before a trial establish RUNSTATUS, enabled reload channels (RREN), their owners, timeout (CRV), sleep behaviour and LF clock state at handoff. If running, verify the remaining time through clock startup and the longest executor stall. The requested 1 ms housekeeping delay does not bound service latency. Feeding unknown channels could hide a failed owner.
 
 ## RF and BLE ownership
 

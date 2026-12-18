@@ -9,7 +9,7 @@ Use [the v1.1 map and pinned sources](spis.md#reset-and-startup-order). These ar
 | Stock path | Observation |
 | --- | --- |
 | `0x3E77A..0x3E79E` | Configure P0.28 then P0.29 as outputs. Clear the two output bits in that order. |
-| `0x3E7E4` → `0x4BE2C` | After watchdog setup, initialise communications. Calls at `0x4BE9C` and `0x4BEA2` initialise SPIS1 then SPIS2. Both request READY before RF initialisation. |
+| `0x3E7E4` → `0x4BE2C` | After the watchdog wrapper call, initialise communications. Calls at `0x4BE9C` and `0x4BEA2` initialise SPIS1 then SPIS2. Both request READY before RF initialisation. |
 | `0x3E7EC` → `0x4AFA8` | [Runtime setup](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/Runtime.cpp#L29-L35) runs the setup hooks before device setup. Their execution contributes to the low interval. |
 | `0x4AFB2` → `0x443C4` | Calls at `0x443C8` and `0x443CE` release P0.28 then P0.29 to inputs without pulls, before scanner setup and HID begin. |
 | `0x441FA..0x4422C` | The separate explicit reset helper uses 10 ms low and a 50 ms wait after release. These are not cold startup timings. |

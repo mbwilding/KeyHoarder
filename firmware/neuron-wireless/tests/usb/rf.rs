@@ -71,6 +71,10 @@ fn gateway(pair: &mut Pair, side: Side, data: &[u8], expected: Option<u8>) {
 }
 
 fn connect(pair: &mut Pair, events: &Events) {
+    connect_with_mode(pair, events, 0);
+}
+
+fn connect_with_mode(pair: &mut Pair, events: &Events, mode: u8) {
     assert_eq!(pair.notify_host(Default::default(), true), [Ok(false); 2]);
     for side in SIDES {
         pair.pipe(side).set_online(true);
@@ -96,7 +100,7 @@ fn connect(pair: &mut Pair, events: &Events) {
             gateway(pair, side, &[], Some(51));
             gateway(pair, side, &[], Some(52));
             if index == 0 {
-                gateway(pair, side, &[], Some(42));
+                setting(pair, side, 42, mode, false);
             }
         }
     }
@@ -490,4 +494,128 @@ fn edits_broadcast_in_order_and_only_the_reconnecting_hand_gets_its_mode() {
             }
         }
     });
+}
+
+#[test]
+fn blocked_ack_and_cuts_during_both_copies_restore_only_the_selected_side_settings() {
+    use super::sockets::journal::REQUESTS_PER_COPY as COPY;
+    use defy_core::focus::image::{
+        journal::{Journal, Progress, Runtime},
+        writer::Input,
+    };
+    use std::{
+        cell::{Cell, RefCell},
+        task::Context,
+    };
+    const SAVE: u64 = 2 * COPY;
+    for cut in 1..=2 * SAVE {
+        let mut journal = Journal::factory();
+        let mut expected = *journal.selected();
+        {
+            let mut runtime = Runtime::default();
+            let (focus, controller) = runtime.open(&mut journal).unwrap();
+            let controller = RefCell::new(controller);
+            let now = Cell::new(0);
+            let submitted = Cell::new(0);
+            let mut replay = (focus, |input: &mut Input<'_>, _: &mut Context<'_>| {
+                let mut controller = controller.borrow_mut();
+                if submitted.get() == cut {
+                    return;
+                }
+                match controller.poll_deferred(input, now.get()) {
+                    Progress::Submitted(ticket) => {
+                        assert_eq!(ticket, submitted.get() + 1);
+                        submitted.set(ticket);
+                        if ticket != cut {
+                            assert!(controller.complete(
+                                now.get(),
+                                ticket,
+                                defy_core::focus::image::writer::Completion::Success
+                            ));
+                        }
+                    }
+                    Progress::Idle | Progress::More | Progress::Wait(_) => (),
+                    other => panic!("unexpected journal step {other:?}"),
+                }
+            });
+            super::session_with(Some(&mut replay), |io, events, poll| {
+                let mut pair = Pair::default();
+                connect(&mut pair, events);
+                for (i, (interval, mode)) in [(42, 7), (51, 9)].into_iter().enumerate() {
+                    if i == 1 && cut <= SAVE {
+                        break;
+                    }
+                    io.limit_in(0x82, 4);
+                    assert!(
+                        super::request(io, poll, &format!("hardware.keyscanInterval {interval}\n"))
+                            .is_empty()
+                    );
+                    io.limit_in(0x82, 0);
+                    io.send(
+                        1,
+                        format!(
+                            "wireless.battery.savingMode {mode}\nwireless.battery.savingMode 99\n"
+                        )
+                        .as_bytes(),
+                    );
+                    poll();
+                    turn(&mut pair, events, now.get() as u64 * 1000 + 10);
+                    for side in SIDES {
+                        setting(&mut pair, side, 11, interval, false);
+                        setting(&mut pair, side, 42, mode, false);
+                        gateway(&mut pair, side, &[], None);
+                    }
+                    now.set(now.get() + 1001);
+                    let end = cut.min(SAVE * (i as u64 + 1));
+                    for _ in 0..512 {
+                        poll();
+                        if submitted.get() == end {
+                            break;
+                        }
+                    }
+                    assert_eq!(submitted.get(), end);
+                    assert_eq!(io.recv(0x82), None);
+                    if cut > end {
+                        io.event(super::Event::Reset);
+                        poll();
+                        io.limit_in(0x82, 4);
+                        super::address_and_configure(io, poll);
+                    }
+                }
+            });
+        }
+        let (mode, interval) = if cut <= COPY {
+            (0, 15)
+        } else if cut <= SAVE + COPY {
+            (7, 42)
+        } else {
+            (9, 51)
+        };
+        expected[1659] = mode;
+        expected[1895] = interval;
+        assert!(
+            journal.selected() == &expected,
+            "wrong image at submission {cut}"
+        );
+        let mut runtime = Runtime::default();
+        let (focus, mut controller) = runtime.open(&mut journal).unwrap();
+        assert!((0..160).any(|_| controller.poll(&mut Input::Live(focus), 0) == Progress::Idle));
+        assert!(controller.journal().selected() == &expected);
+        assert!(!controller.journal().recovering());
+        super::session_with(Some(focus), |io, events, poll| {
+            let mut pair = Pair::default();
+            connect_with_mode(&mut pair, events, mode);
+            for side in SIDES {
+                gateway(&mut pair, side, &[], None);
+            }
+            assert_eq!(
+                super::request(io, poll, "hardware.keyscanInterval\n"),
+                format!("{interval} ").as_bytes()
+            );
+            assert_eq!(
+                super::request(io, poll, "wireless.battery.savingMode\n"),
+                format!("{mode} ").as_bytes()
+            );
+        });
+    }
 }

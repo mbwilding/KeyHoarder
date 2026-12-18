@@ -45,7 +45,7 @@ fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
 }
 
 fn session_with(
-    focus: Option<&mut defy_core::focus::Focus>,
+    focus: Option<&mut dyn neuron_wireless::FocusReplay>,
     test: impl FnOnce(&Io, &Events, &mut dyn FnMut()),
 ) {
     let driver = MockDriver::default();

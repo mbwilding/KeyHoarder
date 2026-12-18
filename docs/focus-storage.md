@@ -402,3 +402,9 @@ The [journal test](../crates/defy-core/src/focus/image/journal/cooperative.rs) c
 The host writer queues up to five slot resets. Each new list uses the pending IDs when present, so successive passes before one save reproduce the stock order. Records for retained IDs keep their address and name. The journal requires a successful enumeration with the expected number of IDs. A missing list, a count mismatch, a duplicate or an invalid ID leaves existing edits alone. A confirmed empty list clears the synthetic references. This input validation is a Rust precaution.
 
 All 3,159 single passes matched stock in QEMU. Two queued passes matched two separate updates in all 1,053 occupancy cases. The [dual socket test](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) queued two passes and cleared force during each of the 68 callbacks in a channel save. Two of five IDs changed in the full table. The first pass freed their slots and the second filled them. After the delayed save all 8,192 bytes matched the expected image. The lists were synthetic and no Peer Manager records were read or modified.
+
+## Interrupted RF settings delivery
+
+The [RF and USB replay](../firmware/neuron-wireless/tests/usb/rf.rs) cuts the RAM journal at every one of 136 submissions across two saves. Both RF queues see the new interval and battery saving mode before the blocked acknowledgement drains. A trailing command stays unread and a simulated bus reset separates the two saves. A submission changes the RAM page before the callback is withheld.
+
+Every cut restored the expected 8,192 bytes before and after repair. Cuts 1 through 34 kept the defaults, 35 through 102 selected the first edit and 103 through 136 selected the second. After restart each hand received only its selected mode alongside the handshake traffic. Interval readback matched the selected image without a reconnect broadcast. This checks the disposable journal and mock gateway only.

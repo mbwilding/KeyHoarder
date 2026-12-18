@@ -210,7 +210,7 @@ fn blocked_edit_survives_bus_reset_during_journal_repair() {
     });
 }
 
-const REQUESTS_PER_COPY: u64 = 34;
+pub(crate) const REQUESTS_PER_COPY: u64 = 34;
 
 fn block_second_edit(io: &Io, clock: &Clock, turn: &mut dyn FnMut() -> bool, ticket: u64) {
     clock.hold.set(Some(ticket));

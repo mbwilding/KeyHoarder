@@ -35,6 +35,8 @@ impl<'a> Bridge<'a> {
         controller.set_host_connected(self.events.online());
         controller.set_both_wired(reset_high == [true; 2]);
         controller.tick(now_ms);
+        self.events.telemetry.set(controller.telemetry());
+        self.events.tick(now_ms);
         self.events.scan(controller.matrix());
     }
 
@@ -52,7 +54,9 @@ impl<'a> Bridge<'a> {
     pub fn transfer(&self, port: Port, now_ms: u32, rx: &[u8]) -> Result<(), Error> {
         let mut controller = self.controller.borrow_mut();
         controller.set_host_connected(self.events.online());
-        controller.transfer_each(port, now_ms, rx, |matrix| self.events.scan(matrix))
+        let result = controller.transfer_each(port, now_ms, rx, |matrix| self.events.scan(matrix));
+        self.events.telemetry.set(controller.telemetry());
+        result
     }
 
     pub async fn run(&self, one: impl Socket, two: impl Socket, now_ms: impl Fn() -> u32) -> ! {
@@ -72,6 +76,7 @@ impl<'a> Bridge<'a> {
                     self.events.scan(controller.matrix());
                 }
                 if round == 2 * SLOTS {
+                    cx.waker().wake_by_ref();
                     break;
                 }
                 let Some(port) = order
@@ -81,7 +86,7 @@ impl<'a> Bridge<'a> {
                     if progress {
                         continue;
                     }
-                    return Poll::Pending;
+                    break;
                 };
                 if port == order[0] {
                     order.swap(0, 1);
@@ -92,7 +97,9 @@ impl<'a> Bridge<'a> {
                     let _ = sockets.as_mut().poll(cx);
                 });
             }
-            cx.waker().wake_by_ref();
+            self.events
+                .telemetry
+                .set(self.controller.borrow().telemetry());
             Poll::Pending
         })
         .await

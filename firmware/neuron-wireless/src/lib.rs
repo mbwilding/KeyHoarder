@@ -51,6 +51,7 @@ impl Report {
 }
 
 pub struct Events {
+    telemetry: Cell<defy_core::wired::Telemetry>,
     configured: Cell<bool>,
     suspended: Cell<bool>,
     wake_enabled: Cell<bool>,
@@ -68,6 +69,7 @@ pub struct Events {
 impl Default for Events {
     fn default() -> Self {
         Self {
+            telemetry: Cell::default(),
             configured: Cell::new(false),
             suspended: Cell::new(false),
             wake_enabled: Cell::new(false),
@@ -116,6 +118,12 @@ impl Events {
         self.keyboard.borrow_mut().reconnect(|out| self.output(out));
         self.mouse(0, 0, 0, 0, 0);
         self.system(SystemControl::Released);
+    }
+
+    pub fn tick(&self, now: u32) {
+        if self.online() && self.keyboard.borrow_mut().tick(now) {
+            self.rescan.set(true);
+        }
     }
 
     pub fn scan(&self, matrix: &Matrix) {

@@ -14,6 +14,12 @@ pub enum Output {
 #[derive(Default)]
 pub struct Keyboard {
     map: Keymap,
+    pub(crate) combos: crate::combos::Combos,
+    combo: Option<u16>,
+    combo_shift: bool,
+    pub(crate) shift: crate::shift::Shift,
+    pub(crate) playback: crate::macros::Playback,
+    pub(crate) now: u32,
     previous: [u16; ROWS],
     held: [[u16; 16]; ROWS],
     momentary: [u16; ROWS],
@@ -143,7 +149,45 @@ impl Keymap {
     }
 }
 
+fn add_usage(raw: u16, keys: &mut [u8; 29], media: &mut core::slice::IterMut<'_, u16>) {
+    match raw {
+        raw @ 0..=0x1fff => {
+            if raw > 0xff {
+                let flags = (raw >> 8) as u8;
+                keys[0] |= (flags & 1)
+                    | ((flags & 2) << 1)
+                    | ((flags & 4) << 4)
+                    | ((flags & 8) >> 2)
+                    | ((flags & 16) >> 1);
+            }
+            match raw as u8 {
+                code @ 0xe0..=0xe7 => keys[0] |= 1 << (code - 0xe0),
+                code @ 4..=0xdd => keys[1 + usize::from(code / 8)] |= 1 << (code % 8),
+                _ => {}
+            }
+        }
+        code @ 0x4800..=0x4bff => {
+            if let Some(slot) = media.next() {
+                *slot = code & 0x03ff;
+            }
+        }
+        _ => {}
+    }
+}
+
 impl Keyboard {
+    pub fn tick(&mut self, now: u32) -> bool {
+        self.now = now;
+        let mut changed = self.playback.tick(now);
+        if self.shift.pending()
+            && let Some((position, code)) = self.shift.tick(now)
+        {
+            self.held[position / 16][position % 16] = code;
+            changed = true;
+        }
+        changed || self.combos.pending()
+    }
+
     pub fn configure_keymap(&mut self, custom: &[u16; 800], only_custom: bool) {
         self.map.custom = Some(*custom);
         self.map.only_custom = only_custom;
@@ -190,17 +234,56 @@ impl Keyboard {
         mut service: impl FnMut(),
         mut emit: impl FnMut(Output),
     ) {
+        let (effective, combo) = self
+            .combos
+            .update_mapped(rows, self.map.top(), self.now, |pos| self.map.lookup(pos));
+        while let Some((prior, action)) = self.combos.take_deferred() {
+            self.process(prior, action, &mut service, &mut emit);
+        }
+        self.process(effective, combo, service, emit);
+    }
+
+    fn tap(&mut self, code: u16, emit: &mut impl FnMut(Output)) {
+        let original = self.keys;
+        let original_media = self.consumer;
+        let mut keys = original;
+        let mut consumer = original_media;
+        add_usage(code, &mut keys, &mut consumer.iter_mut());
+        self.update_keys(keys, emit);
+        self.update_keys(original, emit);
+        if consumer != original_media {
+            self.consumer = consumer;
+            emit(self.consumer_report());
+            self.consumer = original_media;
+            emit(self.consumer_report());
+        }
+    }
+
+    fn process(
+        &mut self,
+        rows: [u16; ROWS],
+        combo: Option<u16>,
+        mut service: impl FnMut(),
+        mut emit: impl FnMut(Output),
+    ) {
         let mut keys = [0; 29];
         let mut consumer = [0; 4];
         let mut media = consumer.iter_mut();
         let mut processed = 0;
         for (row, &now) in rows.iter().enumerate() {
-            let mut released = self.momentary[row] & !now;
+            let mut released = self.previous[row] & !now;
+            let shifted = self.momentary[row];
             self.momentary[row] &= now;
             while released != 0 {
-                let code = self.held[row][released.trailing_zeros() as usize];
+                let col = released.trailing_zeros() as usize;
+                self.shift.release(row * 16 + col, self.now);
+                if let Some(tap) = self.shift.take_tap() {
+                    self.tap(tap, &mut emit);
+                }
+                if shifted & (1 << col) != 0 {
+                    self.map.release_shift(self.held[row][col]);
+                }
                 released &= released - 1;
-                self.map.release_shift(code);
                 processed += 1;
                 if processed == 16 {
                     service();
@@ -212,49 +295,61 @@ impl Keyboard {
             while bits != 0 {
                 let column = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
-                let action = &mut self.held[row][column];
+
                 let mask = 1 << column;
                 if self.previous[row] & mask == 0 {
-                    *action = self.map.lookup(row * 16 + column);
-                    match *action {
+                    let position = row * 16 + column;
+                    self.shift.set_role_pending(false);
+                    let action =
+                        self.shift
+                            .transform(self.map.lookup(position), position, self.now);
+                    if let Some(tap) = self.shift.take_tap() {
+                        self.tap(tap, &mut emit);
+                    }
+                    self.held[row][column] = action;
+                    match action {
                         0x4400..=0x44ff => {
-                            if self.map.press_layer(*action) {
+                            if self.map.press_layer(action) {
                                 self.momentary[row] |= mask;
                             }
                         }
                         0x4300 => emit(Output::NextEffect),
+                        raw if crate::macros::macro_id(raw).is_some() => self
+                            .playback
+                            .start(crate::macros::macro_id(raw).unwrap(), self.now),
                         _ => {}
                     }
                 }
-                match *action {
-                    raw @ 0..=0x1fff => {
-                        if raw > 0xff {
-                            let flags = (raw >> 8) as u8;
-                            keys[0] |= (flags & 1)
-                                | ((flags & 2) << 1)
-                                | ((flags & 4) << 4)
-                                | ((flags & 8) >> 2)
-                                | ((flags & 16) >> 1);
-                        }
-                        match raw as u8 {
-                            code @ 0xe0..=0xe7 => keys[0] |= 1 << (code - 0xe0),
-                            code @ 4..=0xdd => keys[1 + usize::from(code / 8)] |= 1 << (code % 8),
-                            _ => {}
-                        }
-                    }
-                    code @ 0x4800..=0x4bff => {
-                        if let Some(slot) = media.next() {
-                            *slot = code & 0x03ff;
-                        }
-                    }
-                    _ => {}
-                }
+                add_usage(self.held[row][column], &mut keys, &mut media);
                 processed += 1;
                 if processed == 16 {
                     service();
                     processed = 0;
                 }
             }
+        }
+        if self.combo != combo {
+            if let Some(old) = self.combo
+                && self.combo_shift
+            {
+                self.map.release_shift(old);
+            }
+            self.combo_shift = false;
+            self.combo = combo;
+            if let Some(code) = combo {
+                if (0x4400..=0x44ff).contains(&code) {
+                    self.combo_shift = self.map.press_layer(code);
+                }
+                if let Some(id) = crate::macros::macro_id(code) {
+                    self.playback.start(id, self.now);
+                }
+            }
+        }
+        if let Some(code) = combo {
+            add_usage(code, &mut keys, &mut media);
+        }
+        for &key in self.playback.visible() {
+            add_usage(key, &mut keys, &mut media);
         }
         self.previous = rows;
 
@@ -276,6 +371,9 @@ impl Keyboard {
     }
 
     pub fn reconnect(&mut self, mut emit: impl FnMut(Output)) {
+        self.playback.cancel();
+        self.shift.reset();
+        self.combos.reset();
         self.keys = [0; 29];
         self.consumer = [0; 4];
         emit(self.keyboard_report());

@@ -7,9 +7,25 @@ const NEURON: u8 = 5;
 const IS_ALIVE: u8 = 1;
 const CONNECTED: u8 = 2;
 const DISCONNECTED: u8 = 3;
+const VERSION: u8 = 6;
+const BATTERY_LEVEL: u8 = 40;
+const BATTERY_STATUS: u8 = 41;
 const CONFIGURATION: u8 = 51;
 const HOST_CONNECTION: u8 = 52;
 const HOST_CONNECTION_STATUS: u8 = 53;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Info {
+    pub level: Option<u8>,
+    pub status: Option<u8>,
+    pub version: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Telemetry {
+    pub left: Info,
+    pub right: Info,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Port {
@@ -39,6 +55,9 @@ enum Reply {
 struct Peer {
     side: Side,
     phase: Phase,
+    info: Info,
+    last_status: u8,
+    status_count: u8,
 }
 
 impl Peer {
@@ -46,6 +65,23 @@ impl Peer {
         Self {
             side,
             phase: Phase::Waiting { sent_ms: None },
+            info: Info::default(),
+            last_status: 4,
+            status_count: 0,
+        }
+    }
+
+    fn report_status(&mut self, status: u8) {
+        if status != self.last_status {
+            self.last_status = status;
+            // Battery.cpp counts the first changed sample only on the right.
+            self.status_count = u8::from(self.side == Side::Right);
+        } else {
+            self.status_count += 1;
+            if self.status_count == 4 {
+                self.info.status = Some(status);
+                self.status_count = 0;
+            }
         }
     }
 }
@@ -61,6 +97,17 @@ pub struct Wired {
 }
 
 impl Wired {
+    pub fn telemetry(&self) -> Telemetry {
+        let mut telemetry = Telemetry::default();
+        for peer in self.ports.iter().flatten() {
+            match peer.side {
+                Side::Left => telemetry.left = peer.info,
+                Side::Right => telemetry.right = peer.info,
+            }
+        }
+        telemetry
+    }
+
     pub fn matrix(&self) -> &Matrix {
         &self.matrix
     }
@@ -162,6 +209,23 @@ impl Wired {
                 *peer = Peer::new(side);
             }
             (Phase::Connected(_), HOST_CONNECTION_STATUS) => self.broadcast(Reply::HostStatus),
+            (Phase::Connected(_), BATTERY_LEVEL) => match packet.payload {
+                [level] | [level, _, _] => peer.info.level = Some(*level),
+                _ => return Err(Error::InvalidLength),
+            },
+            (Phase::Connected(_), BATTERY_STATUS) => {
+                let [status] = packet.payload else {
+                    return Err(Error::InvalidLength);
+                };
+                peer.report_status(*status);
+            }
+            (Phase::Connected(_), VERSION) => {
+                let bytes = packet
+                    .payload
+                    .try_into()
+                    .map_err(|_| Error::InvalidLength)?;
+                peer.info.version = Some(u32::from_le_bytes(bytes));
+            }
             (Phase::Connected(_), _) => {
                 if let Some(rows) = keys {
                     self.matrix.update(side, rows);

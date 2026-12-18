@@ -19,10 +19,10 @@ const fn scalar(name: &'static str, initial: u16, min: u16, max: u16) -> Scalar 
 const FIELDS: &[Scalar] = &[
     scalar("combos.window", 10, 5, 500),
     scalar("combos.idleTime", 100, 0, 1000),
-    scalar("capsword.enabled", 0, 0, 1),
+    scalar("capsword.enabled", 1, 0, 1),
     scalar("capsword.timeout", 5000, 0, 30000),
     scalar("capsword.continuation", 7, 0, 7),
-    scalar("autoshift.enabled", 0, 0, 1),
+    scalar("autoshift.enabled", 1, 0, 1),
     scalar("autoshift.timeout", 175, 50, 2000),
     scalar("qukeys.holdTimeout", 250, 0, 65535),
     scalar("qukeys.overlapThreshold", 80, 0, 100),
@@ -57,9 +57,9 @@ const FIELDS: &[Scalar] = &[
 
 pub(super) struct Settings {
     values: [u16; FIELDS.len()],
-    combos: [u16; 289],
+    pub(super) combos: [u16; 289],
     superkeys: [u16; 774],
-    macros: [u8; 2048],
+    pub(super) macros: [u8; 2048],
     palette: [u8; 64],
     colors: [u8; 1780],
     leds: [[u8; 3]; 178],
@@ -98,6 +98,10 @@ fn bytes(dst: &mut [u8], args: &[u16], max: u16, out: &mut Reply) -> bool {
 }
 
 impl Settings {
+    pub(super) fn value(&self, name: &str) -> u16 {
+        self.values[FIELDS.iter().position(|f| f.name == name).unwrap()]
+    }
+
     pub(super) fn handles(name: &str) -> bool {
         matches!(
             name,
@@ -115,7 +119,7 @@ impl Settings {
 
     pub(super) fn command(&mut self, name: &str, args: &[u16], out: &mut Reply) -> bool {
         match name {
-            "combos.map" if args.is_empty() => out.values(self.combos),
+            "combos.map" if args.is_empty() => out.values(self.combos.iter().copied()),
             "combos.map" if args.len() == 289 && args[0] <= 32 => {
                 for c in args[1..].as_chunks::<9>().0 {
                     if c[..6].iter().any(|&p| p >= 80 && p != 255) || c[6] > 255 || c[7] > 255 {

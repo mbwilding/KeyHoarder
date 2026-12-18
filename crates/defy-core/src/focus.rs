@@ -126,8 +126,16 @@ pub struct Focus {
     only_custom: bool,
     default_layer: u16,
     active: u32,
+    combo_dirty: bool,
+    combo_state: [u16; 6],
+    shift_dirty: bool,
+    auto_state: [u16; 8],
+    caps_state: [u16; 4],
+    macro_dirty: bool,
+    trigger: Option<u8>,
     keymap_dirty: bool,
     layers_dirty: bool,
+    telemetry: crate::wired::Telemetry,
     id: Option<[u32; 2]>,
     reboot_available: bool,
     reboot: bool,
@@ -155,8 +163,16 @@ impl Default for Focus {
             only_custom: false,
             default_layer: 0,
             active: 1,
+            combo_dirty: false,
+            combo_state: [0, 10, 0, 0, 0, 100],
+            shift_dirty: false,
+            auto_state: [1, 175, 0, 0, 0, 0, 0, 0],
+            caps_state: [1, 0, 5000, 7],
+            macro_dirty: false,
+            trigger: None,
             keymap_dirty: false,
             layers_dirty: false,
+            telemetry: Default::default(),
             id: None,
             reboot_available: false,
             reboot: false,
@@ -167,7 +183,11 @@ impl Default for Focus {
 impl Focus {
     pub fn reset_line(&mut self) {
         self.line.reset();
+        self.trigger = None;
         self.reboot = false;
+    }
+    pub fn set_telemetry(&mut self, telemetry: crate::wired::Telemetry) {
+        self.telemetry = telemetry;
     }
     pub fn set_device_id(&mut self, id: [u32; 2]) {
         self.id = Some(id);
@@ -180,11 +200,37 @@ impl Focus {
         core::mem::take(&mut self.reboot)
     }
     pub fn update_keyboard(&mut self, keyboard: &Keyboard) {
+        self.combo_state = keyboard.combos.status();
+        self.auto_state = keyboard.shift.auto_state();
+        self.caps_state = keyboard.shift.caps_state();
         if !self.layers_dirty {
             self.active = keyboard.active_layers();
         }
     }
     pub fn apply_keyboard(&mut self, keyboard: &mut Keyboard) {
+        let get = |name| self.settings.value(name);
+        if core::mem::take(&mut self.combo_dirty) {
+            keyboard.combos.configure(
+                &self.settings.combos,
+                get("combos.window"),
+                get("combos.idleTime"),
+            );
+        }
+        if core::mem::take(&mut self.shift_dirty) {
+            keyboard.shift.configure(
+                get("autoshift.enabled") != 0,
+                get("autoshift.timeout"),
+                get("capsword.enabled") != 0,
+                get("capsword.timeout"),
+                get("capsword.continuation") as u8,
+            );
+        }
+        if core::mem::take(&mut self.macro_dirty) {
+            keyboard.playback.replace(&self.settings.macros);
+        }
+        if let Some(id) = self.trigger.take() {
+            keyboard.playback.start(id, keyboard.now);
+        }
         if core::mem::take(&mut self.keymap_dirty) {
             keyboard.configure_keymap(&self.custom, self.only_custom);
         }
@@ -211,8 +257,17 @@ impl Focus {
     fn supports(has_id: bool, name: &str) -> bool {
         match name {
             "help"
+            | "combos.state"
+            | "capsword.state"
+            | "autoshift.state"
+            | "macros.trigger"
             | "version"
             | "hardware.version"
+            | "wireless.battery.left.level"
+            | "wireless.battery.left.status"
+            | "wireless.battery.right.level"
+            | "wireless.battery.right.status"
+            | "hardware.side_ver"
             | "hardware.firmware"
             | "keymap.custom"
             | "keymap.default"
@@ -259,6 +314,17 @@ impl Focus {
             ("version", []) => out.write_str(VERSION).unwrap(),
             ("hardware.version", []) => out.write_str("Defy-wireless ").unwrap(),
             ("hardware.firmware", []) => write!(out, "{VERSION} ").unwrap(),
+            ("hardware.side_ver", []) => write!(
+                out,
+                "{} {} ",
+                self.telemetry.left.version.unwrap_or(0),
+                self.telemetry.right.version.unwrap_or(0)
+            )
+            .unwrap(),
+            ("wireless.battery.left.level", []) => out.values(self.telemetry.left.level),
+            ("wireless.battery.right.level", []) => out.values(self.telemetry.right.level),
+            ("wireless.battery.left.status", []) => out.values(self.telemetry.left.status),
+            ("wireless.battery.right.status", []) => out.values(self.telemetry.right.status),
             ("hardware.chip_id", []) => {
                 if let Some([lo, hi]) = self.id {
                     write!(out, "{hi:08X}{lo:08X} ").unwrap();
@@ -273,6 +339,9 @@ impl Focus {
                     "unavailable "
                 })
                 .unwrap(),
+            ("combos.state", []) => out.values(self.combo_state),
+            ("capsword.state", []) => out.values(self.caps_state),
+            ("autoshift.state", []) => out.values(self.auto_state),
             ("settings.valid?", []) => out.write_str("false ").unwrap(),
             ("settings.version", []) => out.number(1),
             ("settings.defaultLayer", []) => out.number(self.default_layer),
@@ -329,7 +398,20 @@ impl Focus {
                 }
                 self.layers_dirty = true;
             }
-            _ => return self.settings.command(name, args, out),
+            ("macros.trigger", &[id]) if id < 128 => self.trigger = Some(id as u8),
+            _ => {
+                if !self.settings.command(name, args, out) {
+                    return false;
+                }
+                if !args.is_empty() {
+                    self.combo_dirty |= name.starts_with("combos.");
+                    self.shift_dirty |=
+                        name.starts_with("capsword.") || name.starts_with("autoshift.");
+                }
+                if name == "macros.map" && !args.is_empty() {
+                    self.macro_dirty = true;
+                }
+            }
         }
         true
     }

@@ -26,9 +26,12 @@ impl Matrix {
     }
 }
 
+pub mod combos;
 pub mod controller;
 pub mod focus;
 pub mod hid;
 pub mod keyboard;
 pub mod layout;
+pub mod macros;
+mod shift;
 pub mod wired;

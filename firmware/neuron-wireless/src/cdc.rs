@@ -160,6 +160,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
             let n = self.rx.read(&mut buf).await?;
             for (i, &byte) in buf[..n].iter().enumerate() {
                 if byte == b'\n' {
+                    focus.set_telemetry(events.telemetry.get());
                     focus.update_keyboard(&events.keyboard.borrow());
                 }
                 if let Some(reply) = focus.push(byte) {

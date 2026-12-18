@@ -304,3 +304,39 @@ fn reboot_between_request_and_grant_returns_the_half_to_status_processing() {
         assert_eq!(c.matrix().rows(), [0; 5]);
     }
 }
+
+#[test]
+fn battery_reports_survive_corrupt_slots_and_expire_with_their_own_socket() {
+    let mut c = setup();
+    let left = Port::Two;
+    let right = Port::One;
+    connect(&mut c, left, 0, Side::Left);
+    connect(&mut c, right, 1, Side::Right);
+    read(&mut c, left, 2, CONFIG);
+    read(&mut c, left, 2, STATUS);
+    send(&mut c, left, 3, &keys(1, 1));
+    let battery = |device, level| {
+        Packet {
+            command: 40,
+            device,
+            more: false,
+            payload: &[level],
+        }
+        .to_spi_slot()
+        .unwrap()
+    };
+    send(&mut c, left, 4, &battery(1, 22));
+    send(&mut c, right, 5, &battery(2, 89));
+    let mut corrupt = data(&battery(2, 1));
+    corrupt[5] ^= 1;
+    c.transfer(right, 6, SEND).unwrap();
+    assert_eq!(c.transfer(right, 6, &corrupt), Err(Error::InvalidCrc));
+    assert_eq!(c.telemetry().left.level, Some(22));
+    assert_eq!(c.telemetry().right.level, Some(89));
+    assert_eq!(c.matrix().rows()[0], 1);
+    c.tick(1004);
+    assert_eq!(c.telemetry().left.level, None);
+    assert_eq!(c.telemetry().right.level, Some(89));
+    c.tick(1006);
+    assert_eq!(c.telemetry(), Default::default());
+}

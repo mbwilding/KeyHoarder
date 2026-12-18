@@ -1,6 +1,6 @@
 use crate::{
     Matrix,
-    wired::{Port, Wired},
+    wired::{Port, Telemetry, Wired},
 };
 use defy_protocol::{Error, Packet, Side, spi::Link};
 
@@ -21,6 +21,10 @@ impl Controller {
 
     pub fn matrix(&self) -> &Matrix {
         self.wired.matrix()
+    }
+
+    pub fn telemetry(&self) -> Telemetry {
+        self.wired.telemetry()
     }
 
     pub fn connected(&self, port: Port) -> Option<Side> {

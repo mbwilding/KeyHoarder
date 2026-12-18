@@ -141,3 +141,51 @@ fn invalid_sources_and_short_reports_cannot_inject_keys() {
     assert_eq!(wired.bound(One), None);
     assert_eq!(wired.matrix().rows(), [0; 5]);
 }
+
+#[test]
+fn battery_confirmation_is_per_side_and_resets_on_a_changed_sample() {
+    let mut wired = Wired::default();
+    connect(&mut wired, Two, 1, 0);
+    connect(&mut wired, One, 2, 0);
+    for (port, device) in [(Two, 1), (One, 2)] {
+        for status in [1, 1, 1, 0, 2, 2, 2] {
+            wired
+                .receive(port, 1, packet(device, 41, &[status]))
+                .unwrap();
+        }
+    }
+    assert_eq!(wired.telemetry(), Default::default());
+    wired.receive(Two, 2, packet(1, 41, &[2])).unwrap();
+    wired.receive(One, 2, packet(2, 41, &[2])).unwrap();
+    assert_eq!(wired.telemetry().left.status, None);
+    assert_eq!(wired.telemetry().right.status, Some(2));
+    wired.receive(Two, 3, packet(1, 41, &[2])).unwrap();
+    wired.receive(Two, 4, packet(1, 41, &[1])).unwrap();
+    assert_eq!(wired.telemetry().left.status, Some(2));
+    wired.receive(One, 5, packet(2, 1, &[])).unwrap();
+    assert_eq!(wired.telemetry().right.status, None);
+    wired.receive(Two, 6, packet(1, 3, &[])).unwrap();
+    assert_eq!(wired.telemetry(), Default::default());
+}
+
+#[test]
+fn malformed_telemetry_does_not_overwrite_valid_reports() {
+    let mut wired = Wired::default();
+    connect(&mut wired, One, 1, 0);
+    wired.receive(One, 1, packet(1, 0, &[1; 4])).unwrap();
+    assert_eq!(wired.telemetry().left.version, None);
+    wired.receive(One, 1, packet(1, 6, &[4, 3, 2, 1])).unwrap();
+    wired.receive(One, 1, packet(1, 40, &[67, 0, 15])).unwrap();
+    assert_eq!(wired.telemetry().left.version, Some(0x01020304));
+    assert_eq!(wired.telemetry().left.level, Some(67));
+    let before = wired.telemetry();
+    for command in [6, 40, 41] {
+        for payload in [&[][..], &[7, 8]] {
+            assert_eq!(
+                wired.receive(One, 2, packet(1, command, payload)),
+                Err(Error::InvalidLength)
+            );
+            assert_eq!(wired.telemetry(), before);
+        }
+    }
+}

@@ -1,0 +1,225 @@
+use super::*;
+use serde_json::json;
+
+fn export() -> Value {
+    let mut focus = Focus::default();
+    command(&mut focus, "led.brightness 41").unwrap();
+    command(&mut focus, "wireless.rf.channelHop 1").unwrap();
+    let backup: Vec<_> = image::backup_commands()
+        .map(|name| json!({"command": name, "data":command(&mut focus, name).unwrap().trim()}))
+        .collect();
+    json!({"backup":backup})
+}
+
+fn replace(json: &mut Value, name: &str, data: &str) {
+    let item = json["backup"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|item| item["command"] == name)
+        .unwrap();
+    item["data"] = json!(data);
+}
+
+fn replay(value: &Value) -> Result<()> {
+    run(&serde_json::to_vec(value)?, None)
+}
+
+#[test]
+fn complete_and_partial_exports() {
+    let mut json = export();
+    assert_eq!(entries(&json).unwrap().len(), 43);
+    replay(&json).unwrap();
+    let backup = json["backup"].as_array_mut().unwrap();
+    backup.retain(|item| item["command"] != "combos.map");
+    backup.push(json!({"command":PAIRING,"data":"excluded"}));
+    assert_eq!(entries(&json).unwrap().len(), 42);
+    replay(&json).unwrap();
+}
+
+#[test]
+fn restore_preserves_omitted_fields_and_device_bytes() {
+    let mut previous = export();
+    replace(&mut previous, "combos.window", "42");
+    replace(&mut previous, "autoshift.timeout", "201");
+    replace(&mut previous, "capsword.continuation", "4");
+    let mut next = export();
+    replace(&mut next, "led.brightness", "78");
+    next["backup"].as_array_mut().unwrap().retain(|item| {
+        let name = item["command"].as_str().unwrap();
+        !["combos.", "autoshift.", "capsword."]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+    });
+    let previous = serde_json::to_vec(&previous).unwrap();
+    let next = serde_json::to_vec(&next).unwrap();
+    run(&next, Some(&previous)).unwrap();
+    assert!(run(&next, Some(b"{}")).is_err());
+    assert!(run(b"{}", Some(&previous)).is_err());
+
+    let mut initial = *Journal::factory().selected();
+    let opaque = [
+        4..84,
+        1634..1637,
+        1661..1895,
+        4460..4466,
+        6851..6852,
+        6856..8192,
+    ];
+    for range in opaque.clone() {
+        for index in range {
+            initial[index] = index.wrapping_mul(17) as u8;
+        }
+    }
+    let mut journal = Journal::new(initial).unwrap();
+    for profile in [&previous, &next] {
+        apply(&mut journal, profile).unwrap();
+        for range in opaque.clone() {
+            assert_eq!(journal.selected()[range.clone()], initial[range]);
+        }
+    }
+    let mut focus = image::restore(journal.selected()).unwrap();
+    for (name, expected) in [
+        ("combos.window", "42"),
+        ("autoshift.timeout", "201"),
+        ("capsword.continuation", "4"),
+        ("led.brightness", "78"),
+    ] {
+        assert_eq!(command(&mut focus, name).unwrap().trim(), expected);
+    }
+}
+
+#[test]
+fn retries_cover_publication_and_retirement_only_for_changed_images() {
+    let mut journal = Journal::factory();
+    let data = export();
+    let entries = entries(&data).unwrap();
+    let bytes = serde_json::to_vec(&data).unwrap();
+    let initial = journal.clone();
+    apply(&mut journal, &bytes).unwrap();
+    assert_eq!(
+        interrupted_restores(initial.clone(), &entries, journal.selected()).unwrap(),
+        entries.len() + 1
+    );
+    assert_eq!(
+        interrupted_restores(journal.clone(), &entries, journal.selected()).unwrap(),
+        entries.len()
+    );
+    assert!(retry(&journal, &entries, initial.selected()).is_err());
+}
+
+#[test]
+fn previous_profile_can_block_an_otherwise_valid_restore() {
+    let mut previous = export();
+    replace(&mut previous, "superkeys.waitfor", "2000");
+    let mut next = export();
+    replace(&mut next, "superkeys.waitfor", "100");
+    replay(&next).unwrap();
+    let previous = serde_json::to_vec(&previous).unwrap();
+    let next = serde_json::to_vec(&next).unwrap();
+    assert_eq!(
+        run(&next, Some(&previous)).unwrap_err().to_string(),
+        "live readback mismatch for superkeys.waitfor"
+    );
+}
+
+#[test]
+fn rejects_invalid_input_without_echoing_it() {
+    assert!(run(b"{", None).is_err());
+    let mut json = export();
+    for data in ["1\nbootloader.reboot confirm", "65536", "1  2", "private"] {
+        replace(&mut json, "led.fade", data);
+        assert_eq!(
+            replay(&json).unwrap_err().to_string(),
+            "invalid decimal data for led.fade"
+        );
+    }
+    let mut json = export();
+    json["backup"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"command":"private","data":"private"}));
+    assert_eq!(
+        replay(&json).unwrap_err().to_string(),
+        "unsupported backup command"
+    );
+    let duplicate = json["backup"][0].clone();
+    json["backup"].as_array_mut().unwrap().push(duplicate);
+    assert_eq!(
+        replay(&json).unwrap_err().to_string(),
+        "empty or duplicate backup command"
+    );
+}
+
+#[test]
+fn rejects_truncation_and_lossy_values() {
+    let mut json = export();
+    replace(&mut json, "keymap.custom", "0");
+    assert!(replay(&json).is_err());
+    let mut json = export();
+    replace(&mut json, "colormap.map", &"16 ".repeat(1780));
+    assert!(replay(&json).is_err());
+    let mut json = export();
+    replace(&mut json, "led.fade", "255");
+    assert_eq!(
+        replay(&json).unwrap_err().to_string(),
+        "first stock startup mismatch for led.fade"
+    );
+}
+
+#[test]
+fn bazecor_legacy_tables_survive_startup_in_defy_format() {
+    let mut json = export();
+    replace(&mut json, "palette", &"255 80 20 99 99 99 ".repeat(8));
+    let combos = format!(
+        "2 1 2 3 4 255 1 53980 5 6 255 255 9 1 65535 {}",
+        "255 255 255 255 255 0 0 ".repeat(30)
+    );
+    replace(&mut json, "combos.map", &combos);
+    let mut journal = Journal::factory();
+    apply(&mut journal, &serde_json::to_vec(&json).unwrap()).unwrap();
+    let mut focus = image::restore(journal.selected()).unwrap();
+    assert_eq!(
+        command(&mut focus, "palette").unwrap().trim(),
+        "235 60 0 20 0 0 0 99 ".repeat(8).trim()
+    );
+    let expected = format!(
+        "2 1 2 3 4 255 255 0 1 53980 5 6 255 255 255 255 9 1 65535 {}",
+        "255 255 255 255 255 255 0 0 0 ".repeat(30)
+    );
+    assert_eq!(
+        command(&mut focus, "combos.map").unwrap().trim(),
+        expected.trim()
+    );
+    replace(&mut json, "combos.map", &expected);
+    replace(&mut json, "palette", &"1 2 3 4 ".repeat(16));
+    let original = json.clone();
+    adapt_tables(&mut json).unwrap();
+    assert_eq!(json, original);
+}
+
+#[test]
+fn malformed_legacy_tables_never_reach_the_journal() {
+    for invalid in [
+        json!(true),
+        json!(null),
+        json!([]),
+        json!({"backup":[false]}),
+    ] {
+        assert!(replay(&invalid).is_err());
+    }
+    for (name, data) in [
+        ("palette", "256 1 1 ".repeat(16)),
+        ("palette", "1 ".repeat(47)),
+        ("combos.map", "0 ".repeat(224)),
+        ("combos.map", "0 ".repeat(226)),
+        ("combos.map", "0 ".repeat(288)),
+    ] {
+        let mut json = export();
+        replace(&mut json, name, &data);
+        let mut journal = Journal::factory();
+        let original = *journal.selected();
+        assert!(apply(&mut journal, &serde_json::to_vec(&json).unwrap()).is_err());
+        assert!(journal.selected() == &original);
+    }
+}

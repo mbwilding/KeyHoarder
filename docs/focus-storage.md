@@ -355,3 +355,9 @@ The offline export checker follows [Bazecor restore](https://github.com/Dygmalab
 * For a [225 field combo table](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/combos.ts#L55-L94), append two unused positions to each record and change layer 255 to layer zero. The old behaviour across all layers cannot be represented. Flags and 16 bit actions survive.
 
 The checker announces both assumptions. Length alone cannot distinguish a legacy table from a modern table truncated to that exact size. Inspect the original export if the conversion is unexpected. The replay targets Defy dimensions only.
+
+## Interrupted export replay
+
+The checker also spaces commands two seconds apart, lets each accepted edit save after 1,001 ms and simulates a cold restart at every command boundary. Whenever the journal publishes a changed snapshot, it also restarts with recovery still pending. Each restart discards the parser, resends the whole export, checks readback and compares all 8,192 saved bytes with the uninterrupted restore. The spaced restore itself must also match. This does not assume that a partially applied export is atomic.
+
+The private export passed 61 cases from factory settings and 35 when repeated over the same profile. The second run published no changed snapshots. Both use disposable RAM and assume the journal survives interruption.

@@ -16,7 +16,7 @@ rustc --edition 2024 --target thumbv7em-none-eabihf --cfg irq_replay -C panic=ab
 timeout 20s qemu-system-arm -machine mps2-an511 -nographic -monitor none -serial none -nic none -no-reboot \
     -kernel "$out/interrupts.elf" -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
     -semihosting-config enable=on,target=native 2>>"$out/result" || { cat "$out/result"; exit 1; }
-grep -q "^eeprom matched" "$out/result"
+grep -qx "eeprom matched 2048 schedules and 56320 stock yields" "$out/result"
 grep -q "^callbacks matched" "$out/result"
 grep -q "^interrupts matched 7296" "$out/result"
 grep -q "^interrupts matched 4096" "$out/result"

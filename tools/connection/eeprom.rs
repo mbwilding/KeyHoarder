@@ -1,3 +1,5 @@
+#[path = "eeprom/services.rs"]
+mod services;
 use super::{
     fail, get, print, put,
     radio::{EEPROM, IMAGE, no},
@@ -83,6 +85,7 @@ fn check(model: &Eeprom) {
 
 fn sample(model: &mut Eeprom, now: u32, immediate: bool, errors: u8) {
     put(STATE, 0);
+    services::prepare();
     put(STATE + 1, errors);
     put(STATE + 2, 0);
     put(STATE + 3, 0);
@@ -96,6 +99,7 @@ fn sample(model: &mut Eeprom, now: u32, immediate: bool, errors: u8) {
         poll(EEPROM, 1000);
         model.poll(now)
     };
+    services::check(op == Operation::Erase);
     if op == Operation::Erase {
         if get(STATE) != 2
             || get(STATE + 2) != (2 - errors.count_ones() as u8) * (1 + get(STATE + 4))
@@ -140,23 +144,20 @@ fn commit(model: &mut Eeprom, now: u32) {
 }
 
 pub fn exercise() {
-    for (at, target) in [
-        (0x3a6a0, no as *const ()),
-        (0x3d16c, no as *const ()),
-        (0x3f446, address as *const ()),
-        (0x3a594, erase as *const ()),
-        (0x3a414, write as *const ()),
-        (0x3ecf4, resume as *const ()),
-    ] {
-        redirect(at, target);
-    }
-    unsafe {
-        core::arch::asm!("dsb", "isb");
-    }
+    services::run(|| {
+        for flags in 0..8 {
+            schedules(flags);
+        }
+    });
+    print(b"eeprom matched 2048 schedules and 56320 stock yields\n\0");
+}
+
+fn schedules(flags: u8) {
     word(0x20009cc8, 0);
     word(EEPROM, IMAGE as u32);
     word(EEPROM + 4, SIZE as u32);
     for case in 0..=255u8 {
+        services::configure((case & !7) | flags);
         put(STATE + 4, if case & 128 == 0 { 0 } else { 8 });
         let base: u32 = if case & 4 == 0 { 0 } else { u32::MAX - 512 };
         let t = |elapsed| base.wrapping_add(elapsed);
@@ -199,5 +200,4 @@ pub fn exercise() {
         commit(&mut model, t(2102));
         sample(&mut model, t(2103), true, 0);
     }
-    print(b"eeprom matched 256 schedules\n\0");
 }

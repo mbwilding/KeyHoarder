@@ -626,10 +626,16 @@ Both ARM builds refused a damaged marker and an erased selected primary, then re
 
 ## Released EEPROM timing
 
-Run `tools/connection/run.sh` offline with the pinned HEX. The [QEMU guest](../tools/connection/eeprom.rs) calls stock commit at `0x3F640`, periodic polling at `0x3F7B8`, manual update at `0x3F700` and the event handler at `0x3F470`. It substitutes a cycle clock, storage address, busy check, logging, yield and storage requests. Two simulated pages erase together and programming only clears bits. No physical address or timing is inferred.
+Run `tools/connection/run.sh` offline with the pinned HEX. The [QEMU guest](../tools/connection/eeprom.rs) calls stock commit at `0x3F640`, periodic polling at `0x3F7B8`, manual update at `0x3F700` and the event handler at `0x3F470`. It substitutes a cycle clock, storage address, busy check, logging and storage requests. Two simulated pages erase together and programming only clears bits. No physical address or timing is inferred.
 
-All 256 schedules matched the [shared Rust model](../crates/defy-core/src/focus/image/eeprom/model.rs) on pending state, active timer, requests, wait counts and 8,192 stored bytes. The schedules vary clock wrap, first poll, repeated commit, an additional edit, periodic or manual flush, both request rejections and callback delays. The guest seeds the dirty flag alongside changed RAM bytes. Rejected erases still lead to a write attempt. Rejected writes leave the update pending.
+All 256 base schedules matched the [shared Rust model](../crates/defy-core/src/focus/image/eeprom/model.rs) on pending state, active timer, requests, wait counts and 8,192 stored bytes. The schedules vary clock wrap, first poll, repeated commit, an additional edit, periodic or manual flush, both request rejections and callback delays. The guest seeds the dirty flag alongside changed RAM bytes. Rejected erases still lead to a write attempt. Rejected writes leave the update pending.
 
 A manual success restarts an active timer using the completion cycle clock. The previous model retained the commit time. Use `finish_at` when execution continues after a manual update. A periodic expiry still leaves the next poll to restart the timer.
 
 An unsuccessful event left the stock completion flag clear through eight waits. The guest then supplied a synthetic success to leave the loop. There is no timeout in the observed loop. The model reports a blocked operation on the error alone. The cooperative Rust writer retains its bounded timeout.
+
+## Stock yield during EEPROM updates
+
+The [service probes](../tools/connection/eeprom/services.rs) execute the released yield routine at `0x3ECF4` and replace the callees for USB and Bluetooth. The watchdog call at `0x40D44` immediately returns in this image. Each yield calls CDC flush, optionally Raw HID flush when Bluetooth is connected, then HID access, last report service and USB task dispatch. Bluetooth service requires both initialisation and a wireless keyboard. The routine has no direct call to the main keyboard scan.
+
+The guest varies the storage busy delay from zero to three waits before each erase and write. It runs each base schedule with all eight combinations of the three Bluetooth conditions. All 2,048 schedules passed with 56,320 ordered yields, including 15,360 busy waits and 40,960 callback waits. This measures dispatch order and counts. Endpoint progress, radio activity and physical latency are outside this test.

@@ -220,6 +220,8 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `04743f9` the default build with typed layer actions occupies 64,584 bytes at `0x2E000..0x3DC48`. The extra 24 bytes leave page count, static RAM and vectors unchanged. Offline inspection and packaging passed. Application SHA256 is `94aedc57ac66c01d8ea0831e1b0cb2c119a480c436317948759d79fa66a6d82e`. The simulated combined SHA256 is `bd4e65fbc129f567be4a0b17ad2c625c94dda347e28c6052fc2719ceae6f1224`.
+
 At `0e9cfff` the default build with transparent factory keys occupies 64,560 bytes at `0x2E000..0x3DC30`. Page count, static RAM and vectors match the earlier default below. Offline inspection and packaging passed. Application SHA256 is `f2fa91bce5c81f27caa1c64bb47ea67261b6e550cdaa36ab1d8da8c706c51ab8`. The simulated combined SHA256 is `ecf354dd6a879fbd1607278b7c32434f95f45f0f0dac4bd69e7956574e9b79d5`.
 
 At `0896be6` the default image includes volatile Focus settings, wired telemetry, key roles, macro playback, relative pointer reports, wired lighting and Layer Lens. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`. Static RAM starts at `0x20009400`. Space above static RAM is a budget. Stack high water still requires measurement.

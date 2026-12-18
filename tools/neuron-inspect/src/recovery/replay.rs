@@ -648,3 +648,7 @@ pub(super) fn run(
 #[cfg(test)]
 #[path = "replay/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "replay/integrity.rs"]
+mod integrity;

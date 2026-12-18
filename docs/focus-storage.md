@@ -1054,3 +1054,13 @@ The [single bit sweep](../crates/defy-core/src/focus/image/journal/validation.rs
 The [socket test](../firmware/neuron-wireless/tests/usb/sockets/journal/macros.rs) placed P on the left directly and P on the right through macro 0. Clearing one low bit in either usage changed P to O on that hand. Both the selected primary and selected staging cases reported `7418/7418`. With staging selected, recovery copied the altered bytes into primary. With primary selected, clean staging was ignored. Two consecutive starts preserved the altered output in each case. The simulated change occurs after write verification. The writer still compares all bytes during a save.
 
 A payload integrity check needs a trusted reference independent of the selected bytes. The other copy can legitimately contain an older or incomplete image. Do not select it solely because it differs. The stock layout CRC and strict field checks cannot provide that reference.
+
+### Independent integrity records
+
+The [host experiment](../tools/neuron-inspect/src/recovery/replay/integrity.rs) uses the inspector's existing SHA256 implementation and two separate 32 byte references in disposable RAM. The first reference comes from a trusted initial profile. Subsequent references come from the intended image before interruption. The marker still selects a copy. The experiment requires a match for that copy and does not fall back to the inactive image. A digest can detect accidental damage against a trusted reference. It cannot establish authenticity or freshness.
+
+Three successive brightness saves exercised 426 transaction boundaries and 14,709 interruption points during repair. Erasing the inactive reference and programming its eight words left the selected reference intact. The test models independent erasure and checks the selected data at every step. It neither measures actual erase timing nor proves that storage is available.
+
+Erasing a marker and its staged reference together can leave an intact staged marker with a missing reference. The simulated check stops even when both images match. Keeping the references independent avoids that specific failure but costs storage and erase cycles. The experiment leaves both stock images unchanged. No addresses, new device dependencies or on-device integrity scheme were introduced.
+
+For the two test images every single bit change altered the digest across 131,072 trials. The selected record check rejected all 512 individual reference bit changes, 510 incomplete word patterns and both swapped references. The partial record test replaces arbitrary subsets of the eight digest words with erased bytes.

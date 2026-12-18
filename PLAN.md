@@ -257,6 +257,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Verify [full replay after a failed resume](docs/focus-storage.md#full-replay-after-a-failed-resume) repairs all 1,496 saved image differences across the three distinct starting profile and restore combinations.
 * [x] Compare all 43 settings [during stalled saves](docs/focus-storage.md#live-readback-during-a-stalled-save), at timeout and after cold start. Verify 280 interruptions across timer wrap and reversed command order.
 * [x] Measure [damage after verification](docs/focus-storage.md#damage-after-verification) across all 65,536 individual bit changes. Confirm a changed key can survive staging repair and both cold starts.
+* [x] Test [independent integrity records](docs/focus-storage.md#independent-integrity-records) in RAM across three successive saves, 14,709 repair cuts, single bit changes and incomplete records.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

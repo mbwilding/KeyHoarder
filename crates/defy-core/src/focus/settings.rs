@@ -60,9 +60,9 @@ pub(super) struct Settings {
     pub(super) combos: [u16; 289],
     pub(super) superkeys: [u16; 774],
     pub(super) macros: [u8; 2048],
-    palette: [u8; 64],
-    colors: [u8; 1780],
-    leds: [[u8; 3]; 178],
+    pub(super) palette: [u8; 64],
+    pub(super) colors: [u8; 1780],
+    pub(super) leds: [[u8; 3]; 178],
 }
 
 impl Default for Settings {
@@ -119,7 +119,6 @@ impl Settings {
 
     pub(super) fn command(&mut self, name: &str, args: &[u16], out: &mut Reply) -> bool {
         match name {
-            "combos.map" if args.is_empty() => out.values(self.combos.iter().copied()),
             "combos.map" if args.len() == 289 && args[0] <= 32 => {
                 for c in args[1..].as_chunks::<9>().0 {
                     if c[..6].iter().any(|&p| p >= 80 && p != 255) || c[6] > 255 || c[7] > 255 {
@@ -128,15 +127,13 @@ impl Settings {
                 }
                 self.combos.copy_from_slice(args);
             }
-            "superkeys.map" if args.is_empty() => out.values(self.superkeys.iter().copied()),
             "superkeys.map" if args.len() <= self.superkeys.len() => {
                 self.superkeys[..args.len()].copy_from_slice(args);
             }
             "macros.memory" if args.is_empty() => out.number(self.macros.len() as u16),
-            "macros.map" if !args.is_empty() => {
+            "macros.map" => {
                 return bytes(&mut self.macros[..args.len()], args, 255, out);
             }
-            "macros.map" => return bytes(&mut self.macros, args, 255, out),
             "palette" => return bytes(&mut self.palette, args, 255, out),
             "colormap.map" => return bytes(&mut self.colors, args, 15, out),
             "led.theme" => return bytes(self.leds.as_flattened_mut(), args, 255, out),

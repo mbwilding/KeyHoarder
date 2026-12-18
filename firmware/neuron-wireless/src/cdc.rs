@@ -137,13 +137,18 @@ pub fn build<'d, D: Driver<'d>>(
 }
 
 impl<'d, D: Driver<'d>> Cdc<'d, D> {
-    async fn reply(&mut self, mut data: &[u8]) -> Result<(), EndpointError> {
-        while let Some((packet, rest)) = data.split_at_checked(PACKET_SIZE as usize) {
+    async fn reply(
+        &mut self,
+        mut reply: defy_core::focus::Response<'_>,
+    ) -> Result<(), EndpointError> {
+        loop {
+            let packet = reply.next_packet(PACKET_SIZE as usize);
             self.tx.write(packet).await?;
+            if packet.len() < PACKET_SIZE as usize {
+                return Ok(());
+            }
             yield_now().await;
-            data = rest;
         }
-        self.tx.write(data).await
     }
 
     pub async fn run(
@@ -166,7 +171,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                     focus.set_telemetry(events.telemetry.get());
                     focus.update_keyboard(&events.keyboard.borrow());
                 }
-                if let Some(reply) = focus.push(byte) {
+                if let Some(reply) = focus.push_stream(byte) {
                     let result = self.reply(reply).await;
                     if let Some(value) = focus.take_keyscan_interval() {
                         events.keyscan.set(Some(value));

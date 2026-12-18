@@ -202,3 +202,21 @@ fn binary_half_data_is_never_a_focus_command() {
         assert_eq!(send(&mut f, b"mouse.speed"), b"1 \r\n.\r\n");
     }
 }
+
+#[test]
+fn macro_readback_formats_only_the_requested_packet() {
+    let mut f = Focus::default();
+    for &byte in b"macros.map" {
+        assert!(f.push_stream(byte).is_none());
+    }
+    {
+        let mut response = f.push_stream(b'\n').unwrap();
+        assert_eq!(response.out.len, 0);
+        for index in 1..=64 {
+            assert_eq!(response.next_packet(64), b"0 ".repeat(32));
+            assert_eq!(response.out.len, index * 64);
+        }
+        assert_eq!(response.next_packet(64), END);
+    }
+    assert_eq!(send(&mut f, b"mouse.speed"), b"1 \r\n.\r\n");
+}

@@ -50,10 +50,48 @@ impl Reply {
             self.number(n.into());
         }
     }
+}
 
-    fn finish(&mut self) -> &[u8] {
-        self.bytes[self.len..self.len + END.len()].copy_from_slice(END);
-        &self.bytes[..self.len + END.len()]
+enum Values<'a> {
+    Bytes(&'a [u8]),
+    Words(&'a [u16]),
+    Defaults(core::ops::Range<usize>),
+    Done,
+}
+
+pub struct Response<'a> {
+    out: &'a mut Reply,
+    values: Values<'a>,
+    sent: usize,
+}
+
+impl Response<'_> {
+    fn fill(&mut self, end: usize) {
+        while self.out.len < end {
+            let next = match &mut self.values {
+                Values::Words(values) => values.split_off_first().copied(),
+                Values::Bytes(values) => values.split_off_first().copied().map(u16::from),
+                Values::Defaults(range) => range.next().map(default_code),
+                Values::Done => break,
+            };
+            if let Some(value) = next {
+                self.out.number(value);
+            } else {
+                let end = self.out.len + END.len();
+                self.out.bytes[self.out.len..end].copy_from_slice(END);
+                self.out.len = end;
+                self.values = Values::Done;
+            }
+        }
+    }
+
+    /// Stop after a short packet, including a zero length packet at an exact boundary.
+    pub fn next_packet(&mut self, size: usize) -> &[u8] {
+        let end = self.sent.saturating_add(size);
+        self.fill(end);
+        let start = self.sent;
+        self.sent = end.min(self.out.len);
+        &self.out.bytes[start..self.sent]
     }
 }
 
@@ -292,8 +330,23 @@ impl Focus {
     }
 
     pub fn push(&mut self, byte: u8) -> Option<&[u8]> {
+        let mut response = self.push_stream(byte)?;
+        response.fill(usize::MAX);
+        Some(&response.out.bytes[..response.out.len])
+    }
+
+    pub fn push_stream(&mut self, byte: u8) -> Option<Response<'_>> {
         if !matches!(self.discard, upgrade::Discard::Idle) {
-            return self.discard.push(byte).then_some(b"false \r\n.\r\n");
+            if !self.discard.push(byte) {
+                return None;
+            }
+            self.reply.len = 0;
+            self.reply.write_str("false ").unwrap();
+            return Some(Response {
+                out: &mut self.reply,
+                values: Values::Bytes(&[]),
+                sent: 0,
+            });
         }
         if byte == b' '
             && !self.line.numeric
@@ -313,11 +366,33 @@ impl Focus {
         self.line.separate();
         self.reply.len = 0;
         self.reboot = false;
-        if !self.line.invalid && !self.command() {
-            self.reply.len = 0;
-        }
+        let query = if !self.line.invalid && self.line.count == 0 {
+            &self.line.head[..self.line.len]
+        } else {
+            &[]
+        };
+        let values = match query {
+            b"keymap.default" => Values::Defaults(0..160),
+            b"keymap.custom" => Values::Words(&self.custom),
+            b"combos.map" => Values::Words(&self.settings.combos),
+            b"superkeys.map" => Values::Words(&self.settings.superkeys),
+            b"macros.map" => Values::Bytes(&self.settings.macros),
+            b"palette" => Values::Bytes(&self.settings.palette),
+            b"colormap.map" => Values::Bytes(&self.settings.colors),
+            b"led.theme" => Values::Bytes(self.settings.leds.as_flattened()),
+            _ => {
+                if !self.line.invalid && !self.command() {
+                    self.reply.len = 0;
+                }
+                Values::Bytes(&[])
+            }
+        };
         self.line.reset();
-        Some(self.reply.finish())
+        Some(Response {
+            out: &mut self.reply,
+            values,
+            sent: 0,
+        })
     }
 
     fn supports(has_id: bool, has_info: bool, name: &str) -> bool {
@@ -450,8 +525,6 @@ impl Focus {
                     self.layers_dirty = true;
                 }
             }
-            ("keymap.default", []) => out.values((0..160).map(default_code)),
-            ("keymap.custom", []) => out.values(self.custom.iter().copied()),
             ("keymap.custom", a) if a.len() == 800 => {
                 self.custom.copy_from_slice(a);
                 self.keymap_dirty = true;

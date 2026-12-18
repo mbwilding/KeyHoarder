@@ -261,6 +261,50 @@ pub fn exercise() {
     print(b"peers passed 1055 startup checks and 3159 reconciliation passes\n\0");
 }
 
+pub(super) fn delayed(
+    current: u8,
+    next: u8,
+    flags: u8,
+    peer: u8,
+    address: u8,
+    label: u8,
+) -> ([u8; 200], u8) {
+    let mut image = [0xff; SIZE];
+    ble::replay(&mut image).unwrap();
+    image[1893] = current;
+    for (i, slot) in image[START..START + 200]
+        .as_chunks_mut::<40>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        slot[..2].copy_from_slice(&(i as u16).to_le_bytes());
+        slot[2..].fill(i as u8 + 1);
+    }
+    let mut pending = ble::Pending::default();
+    pending.queue(&image, ble::Edit::Channel(next)).unwrap();
+    pending.apply(&mut image);
+    let mut commits = 0;
+    if flags & 1 != 0 {
+        commits += pending
+            .queue(
+                &image,
+                ble::Edit::Connection {
+                    id: peer.into(),
+                    address: [address + 1; 6],
+                },
+            )
+            .unwrap() as u8;
+    }
+    if flags & 2 != 0 {
+        commits += pending
+            .queue(&image, ble::Edit::Name(&[label + 1; 32]))
+            .unwrap() as u8;
+    }
+    pending.apply(&mut image);
+    (image[START..START + 200].try_into().unwrap(), commits)
+}
+
 pub fn seed(force: bool) {
     put(COUNT, 5);
     for i in 0..5 {

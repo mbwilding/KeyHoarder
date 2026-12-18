@@ -167,8 +167,84 @@ pub fn exercise() {
     if switches != 160 {
         fail(b"channel count\0")
     }
+    delayed_metadata();
     holds();
     print(b"channels passed 1280 top row cases and 160 switches\n\0")
+}
+
+fn delayed_metadata() {
+    const CLOCK: usize = 0x20011eb0;
+    let connection: extern "C" fn(usize, u32) = unsafe { core::mem::transmute(0x42525usize) };
+    let name: extern "C" fn(usize, u32) = unsafe { core::mem::transmute(0x426c1usize) };
+    let tick = |now| {
+        super::word(CLOCK, now);
+        connection(MANAGER, 2000);
+        name(MANAGER, 2000);
+    };
+    let mut cases = 0;
+    let mut stale = 0;
+    let mut mixed = 0;
+    for current in 0..5u8 {
+        for next in 0..5u8 {
+            if current == next {
+                continue;
+            }
+            for flags in 1..=3u8 {
+                for refresh in 0..8u8 {
+                    for i in 0..5 {
+                        for byte in 0..40 {
+                            let value = match byte {
+                                0 => i as u8,
+                                1 => 0,
+                                _ => i as u8 + 1,
+                            };
+                            put(RECORDS + 40 * i + byte, value);
+                            put(IMAGE + 1661 + 40 * i + byte, value);
+                        }
+                    }
+                    put(CHANNEL, current);
+                    put(IMAGE + 1893, current);
+                    put(MANAGER + 338, flags & 1);
+                    put(MANAGER, flags >> 1);
+                    put(MANAGER + 339, 0);
+                    put(MANAGER + 344, 0);
+                    let inputs = |peer: u8, address: u8, label: u8| {
+                        put(0x2000adec, peer);
+                        put(0x2000aded, 0);
+                        for i in 0..6 {
+                            put(0x2000a935 + i, address + 1);
+                        }
+                        for i in 0..32 {
+                            put(0x2000a93b + i, label + 1);
+                        }
+                    };
+                    inputs(current, current, current);
+                    tick(0);
+                    assert!(compare(current, next + 1, 1, false, true));
+                    let peer = if refresh & 1 == 0 { current } else { next };
+                    let address = if refresh & 2 == 0 { current } else { next };
+                    let label = if refresh & 4 == 0 { current } else { next };
+                    inputs(peer, address, label);
+                    put(LENGTH, 0);
+                    tick(2000);
+                    assert_eq!(get(LENGTH), 0);
+                    tick(2001);
+                    let (expected, commits) =
+                        super::peers::delayed(current, next, flags, peer, address, label);
+                    assert_eq!(get(LENGTH), commits);
+                    for (at, value) in expected.into_iter().enumerate() {
+                        assert_eq!(get(RECORDS + at), value);
+                        assert_eq!(get(IMAGE + 1661 + at), value);
+                    }
+                    stale += usize::from(commits != 0);
+                    mixed += usize::from(flags & 1 != 0 && peer != address);
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert_eq!((cases, stale, mixed), (480, 340, 160));
+    print(b"channels matched 480 delayed metadata switches\n\0");
 }
 
 const REQUEST: usize = EXIT + 1;

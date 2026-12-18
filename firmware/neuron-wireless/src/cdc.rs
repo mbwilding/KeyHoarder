@@ -215,6 +215,12 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         focus.update_keyboard(&events.keyboard.borrow());
                     }
                     if let Some(reply) = focus.push_stream(byte) {
+                        #[cfg(not(target_os = "none"))]
+                        if let Some(side) = reply.battery_request {
+                            events.battery_requests
+                                [usize::from(side == defy_protocol::Side::Right)]
+                            .set(Some(events.rf_clock.get()));
+                        }
                         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                         let (mut reply, mut read) = reply.split_read();
                         if bulk || reply.has_table_values() {

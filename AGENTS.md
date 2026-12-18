@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[RF telemetry over CDC](docs/connection.md#rf-telemetry-over-cdc) passed 612 standard tests, 349 tracking tests, private checks, Clippy, both unchanged builds and QEMU twice. Next compare the battery saving packet on connection and settings changes. Remain offline.
+
 [Battery callbacks](docs/connection.md#battery-callbacks-and-focus-reads) matched 18,432 QEMU sequences. Passed 610 standard tests, 347 tracking tests, private checks, Clippy and both image checks. The shared filter changed hashes with unchanged sizes. Next join RF telemetry to emulated CDC. Stay offline.
 
 [RF broadcasts](docs/connection.md#rf-configuration-broadcasts) matched 4,096 QEMU cases twice. Passed 607 standard tests, 347 tracking tests, private checks, trace tests, Clippy, formatting and both unchanged images. Next trace RF side identity and battery reads through Focus. Stay offline.

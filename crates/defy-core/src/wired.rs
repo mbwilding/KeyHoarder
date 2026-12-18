@@ -14,18 +14,30 @@ const CONNECTED: u8 = 2;
 const DISCONNECTED: u8 = 3;
 const VERSION: u8 = 6;
 const KEYSCAN_INTERVAL: u8 = 11;
-const BATTERY_LEVEL: u8 = 40;
-const BATTERY_STATUS: u8 = 41;
+pub const BATTERY_LEVEL: u8 = 40;
+pub const BATTERY_STATUS: u8 = 41;
 const CONFIGURATION: u8 = 51;
 const HOST_CONNECTION: u8 = 52;
 const HOST_CONNECTION_STATUS: u8 = 53;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Info {
+    #[cfg(not(target_os = "none"))]
+    pub wireless_device: Option<u8>,
     pub connected: bool,
     pub level: Option<u8>,
     pub status: Option<u8>,
     pub version: Option<u32>,
+}
+
+impl Info {
+    pub(crate) fn device(&self, cable: u16) -> u16 {
+        #[cfg(not(target_os = "none"))]
+        if let Some(device) = self.wireless_device {
+            return device.into();
+        }
+        cable * u16::from(self.connected)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

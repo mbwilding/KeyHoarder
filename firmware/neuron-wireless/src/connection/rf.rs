@@ -3,7 +3,11 @@ use super::{
     hands::Hands,
     link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
 };
-use defy_core::Matrix;
+use defy_core::{
+    Matrix,
+    battery::Battery,
+    wired::{BATTERY_LEVEL, BATTERY_STATUS, Info, Telemetry},
+};
 use defy_protocol::{
     Error, HAS_KEYS, Packet, SLOT_SIZE, Side,
     rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},
@@ -23,6 +27,7 @@ pub struct Pipe {
     online: bool,
     lost: bool,
     link: Link,
+    battery: Battery,
     rx: Deque<[u8; SLOT_SIZE], QUEUE_CAPACITY>,
     tx: Transmitter,
 }
@@ -36,6 +41,7 @@ impl Pipe {
             online: false,
             lost: false,
             link,
+            battery: Battery::default(),
             rx: Deque::new(),
             tx: Transmitter::default(),
         }
@@ -107,7 +113,22 @@ impl Pipe {
             }
             Some(DISCONNECTED) => {
                 hands.disconnected(rf::side_device(self.side));
+                self.battery.disconnected((now_us / 1000) as u32);
                 Ok(())
+            }
+            Some(BATTERY_LEVEL | BATTERY_STATUS) => {
+                let packet = packet.expect("battery callback requires a received frame");
+                match (packet.command, packet.payload) {
+                    (BATTERY_LEVEL, [level] | [level, _, _]) => {
+                        self.battery.level_sample(*level);
+                        Ok(())
+                    }
+                    (BATTERY_STATUS, [status]) => {
+                        self.battery.status_sample(self.side, *status);
+                        Ok(())
+                    }
+                    _ => Err(Error::InvalidLength),
+                }
             }
             Some(HAS_KEYS) => hands
                 .keys(packet.expect("key callback requires a received frame"))
@@ -191,6 +212,10 @@ impl Pair {
     ) -> Turn {
         const MODE_LED: u8 = 21;
         const HOST_CONNECTION_STATUS: u8 = 53;
+        let signals = super::Signals {
+            battery_status: self.pipes.each_ref().map(|p| p.battery.status),
+            ..signals
+        };
         let effects = selector.step((now_us / 1000) as u32, signals);
         self.status = signals.host_status(selector.host);
         let notified = effects
@@ -207,7 +232,7 @@ impl Pair {
     }
 
     pub fn dispatch(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
-        core::array::from_fn(|i| {
+        let callbacks = core::array::from_fn(|i| {
             let result = self.pipes[i].dispatch(now_us, &mut self.hands, self.release);
             if result == Ok(Some(CONNECTED)) {
                 let status = self.status;
@@ -216,7 +241,51 @@ impl Pair {
                 }
             }
             result
-        })
+        });
+        let refresh = self
+            .pipes
+            .each_mut()
+            .map(|p| p.battery.tick(p.side, (now_us / 1000) as u32));
+        if refresh.contains(&true) {
+            let _ = self.send(Packet {
+                device: 0,
+                command: BATTERY_STATUS,
+                more: false,
+                payload: &[],
+            });
+        }
+        callbacks
+    }
+
+    pub fn telemetry(&self) -> Telemetry {
+        let [left, right] = self.pipes.each_ref().map(|p| {
+            let device = self.hands.preferred(p.side);
+            Info {
+                wireless_device: device,
+                connected: device.is_some(),
+                level: Some(p.battery.level),
+                status: Some(p.battery.status),
+                version: None,
+            }
+        });
+        Telemetry { left, right }
+    }
+
+    pub fn poll_usb(
+        &mut self,
+        events: &crate::Events,
+        now_us: u64,
+    ) -> [Result<Option<u8>, Error>; 2] {
+        for (pipe, request) in self.pipes.iter_mut().zip(&events.battery_requests) {
+            if let Some(time) = request.take() {
+                pipe.battery.request_status(time);
+            }
+        }
+        let callbacks = self.dispatch(now_us);
+        events.rf_clock.set((now_us / 1000) as u32);
+        events.telemetry.set(self.telemetry());
+        events.scan(&self.matrix());
+        callbacks
     }
 
     pub fn matrix(&self) -> Matrix {

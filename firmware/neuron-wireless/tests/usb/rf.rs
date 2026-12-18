@@ -27,9 +27,7 @@ fn frame(side: Side, command: u8, rows: &[u8]) -> Vec<u8> {
 }
 
 fn turn(pair: &mut Pair, events: &Events, now: u64) -> [Option<u8>; 2] {
-    let out = pair.dispatch(now).map(Result::unwrap);
-    events.scan(&pair.matrix());
-    out
+    pair.poll_usb(events, now).map(Result::unwrap)
 }
 
 fn gateway(pair: &mut Pair, side: Side, data: &[u8], expected: Option<u8>) {
@@ -334,6 +332,88 @@ fn requests_from_both_halves_are_seen_after_dispatch_and_share_one_status_broadc
         }
         for now in [500_002, 750_000, 750_001] {
             assert_eq!(pair.step(&mut selector, now, signals).notified, None);
+        }
+    });
+}
+
+#[test]
+fn focus_sees_rf_identity_samples_and_independent_disconnect_grace() {
+    session(|io, events, poll| {
+        let mut pair = Pair::default();
+        connect(&mut pair, events);
+        let mut query = |line| super::request(io, poll, line);
+        assert_eq!(query("hardware.sideLeft\n"), b"3 ");
+        assert_eq!(query("hardware.sideRight\n"), b"4 ");
+        gateway(&mut pair, Left, &frame(Left, 40, &[63, 1, 2]), None);
+        gateway(&mut pair, Right, &frame(Right, 40, &[76]), None);
+        assert_eq!(turn(&mut pair, events, 10), [Some(40); 2]);
+        assert_eq!(query("wireless.battery.left.level\n"), b"63 ");
+        assert_eq!(query("wireless.battery.right.level\n"), b"76 ");
+        for i in 0..5 {
+            for side in SIDES {
+                gateway(&mut pair, side, &frame(side, 41, &[1]), None);
+            }
+            assert_eq!(turn(&mut pair, events, 20 + i), [Some(41); 2]);
+            if i == 3 {
+                assert_eq!(query("wireless.battery.left.status\n"), b"4 ");
+                assert_eq!(query("wireless.battery.right.status\n"), b"1 ");
+            }
+        }
+        pair.pipe(Left).set_online(false);
+        turn(&mut pair, events, 900);
+        assert_eq!(turn(&mut pair, events, 1000), [Some(3), None]);
+        assert_eq!(query("hardware.sideLeft\n"), b"0 ");
+        assert_eq!(query("hardware.sideRight\n"), b"4 ");
+        assert_eq!(query("wireless.battery.left.level\n"), b"100 ");
+        turn(&mut pair, events, 3_000_999);
+        gateway(&mut pair, Right, &[], None);
+        assert_eq!(query("wireless.battery.left.status\n"), b"1 ");
+        turn(&mut pair, events, 3_001_000);
+        assert_eq!(query("wireless.battery.left.status\n"), b"4 ");
+        assert_eq!(query("wireless.battery.right.status\n"), b"1 ");
+        assert_eq!(query("wireless.battery.right.level\n"), b"76 ");
+    });
+}
+
+#[test]
+fn blocked_focus_reply_starts_refresh_and_keeps_the_original_sample() {
+    session(|io, events, poll| {
+        let mut pair = Pair::default();
+        connect(&mut pair, events);
+        assert_eq!(
+            super::request(io, poll, "wireless.battery.right.status\n"),
+            b"4 "
+        );
+        turn(&mut pair, events, 1_500_000);
+        for side in SIDES {
+            gateway(&mut pair, side, &[], None);
+        }
+        io.limit_in(0x82, 0);
+        io.send(1, b"wireless.battery.left.status\n");
+        poll();
+        turn(&mut pair, events, 2_999_999);
+        for side in SIDES {
+            gateway(&mut pair, side, &[], None);
+        }
+        turn(&mut pair, events, 3_000_000);
+        for side in SIDES {
+            gateway(&mut pair, side, &[], Some(41));
+        }
+        for i in 0..5 {
+            gateway(&mut pair, Left, &frame(Left, 41, &[2]), None);
+            turn(&mut pair, events, 3_001_000 + i);
+        }
+        io.limit_in(0x82, 10);
+        poll();
+        assert_eq!(io.recv(0x82).unwrap(), b"4 \r\n.\r\n");
+        assert_eq!(
+            super::request(io, poll, "wireless.battery.left.status\n"),
+            b"2 "
+        );
+        gateway(&mut pair, Left, &frame(Left, 41, &[1]), None);
+        turn(&mut pair, events, 4_501_000);
+        for side in SIDES {
+            gateway(&mut pair, side, &[], None);
         }
     });
 }

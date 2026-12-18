@@ -74,6 +74,8 @@ enum Values<'a> {
 }
 
 pub struct Response<'a> {
+    #[cfg(not(target_os = "none"))]
+    pub battery_request: Option<defy_protocol::Side>,
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     read: Option<image::Read<'a>>,
     out: &'a mut Reply,
@@ -570,6 +572,8 @@ impl Focus {
             self.reply.len = 0;
             self.reply.write_str("false ").unwrap();
             return Some(Response {
+                #[cfg(not(target_os = "none"))]
+                battery_request: None,
                 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                 read: None,
                 out: &mut self.reply,
@@ -647,6 +651,12 @@ impl Focus {
         } else {
             &[]
         };
+        #[cfg(not(target_os = "none"))]
+        let battery_request = match query {
+            b"wireless.battery.left.status" => Some(defy_protocol::Side::Left),
+            b"wireless.battery.right.status" => Some(defy_protocol::Side::Right),
+            _ => None,
+        };
         let values = match query {
             b"keymap.default" => Values::Defaults(0..160),
             b"keymap.custom" => Values::Keymap(&self.custom, &self.aliases),
@@ -672,6 +682,8 @@ impl Focus {
         };
         self.line.reset();
         Response {
+            #[cfg(not(target_os = "none"))]
+            battery_request,
             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             read: self.remap_remaining.is_none().then_some(image::Read {
                 fields: image::Fields {
@@ -796,8 +808,8 @@ impl Focus {
             ("wireless.battery.right.level", []) => out.values(self.telemetry.right.level),
             ("wireless.battery.left.status", []) => out.values(self.telemetry.left.status),
             ("wireless.battery.right.status", []) => out.values(self.telemetry.right.status),
-            ("hardware.sideLeft", []) => out.number(u16::from(self.telemetry.left.connected)),
-            ("hardware.sideRight", []) => out.number(2 * u16::from(self.telemetry.right.connected)),
+            ("hardware.sideLeft", []) => out.number(self.telemetry.left.device(1)),
+            ("hardware.sideRight", []) => out.number(self.telemetry.right.device(2)),
             ("hardware.chip_info", []) => {
                 if let (Some([lo, hi]), Some([part, variant, package, ram, flash])) =
                     (self.id, self.chip_info)

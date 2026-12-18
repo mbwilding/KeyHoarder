@@ -1,7 +1,9 @@
 use super::*;
 
 pub(super) fn exercise(pages: &[u8; image::SIZE]) {
-    let hooks = [0x44054, 0x44068, 0x4b9ac, 0x49098, 0x40d28, 0x40ca8];
+    let hooks = [
+        0x44054, 0x44068, 0x4b9ac, 0x49098, 0x40d28, 0x40ca8, 0x4b00c,
+    ];
     crate::with_hooks(hooks.map(|at| (at, no as *const ())), || {
         replay_profile(pages, false, None);
         let previous = replay_profile(pages, true, None);
@@ -99,6 +101,12 @@ fn replay_profile(
         }
         if writing {
             let last = last.unwrap();
+            eeprom::set_time(last.wrapping_add(20));
+            compare(&mut rust, c"led.mode", b"0");
+            compare(&mut rust, c"led.mode", b"");
+            assert_eq!(get(MODE), 0);
+            assert!(!store.capture(&mut rust, last.wrapping_add(20)).unwrap());
+            eeprom::check(&store);
             assert_eq!(store.timer_start(), Some(last));
             eeprom::poll_upload(&mut store, last.wrapping_add(1000));
             assert_eq!(store.pages(), pages);

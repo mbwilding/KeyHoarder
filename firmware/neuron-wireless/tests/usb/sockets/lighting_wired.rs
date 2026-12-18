@@ -346,6 +346,9 @@ fn focus_effect_steps_send_only_the_selected_mode_to_both_hands() {
             ("prev", 0, layer),
             ("10", 10, pairing),
             ("p", 9, battery),
+            ("257", 1, &RAINBOW_WAVE),
+            ("256", 0, layer),
+            ("266", 10, pairing),
             ("next", 0, layer),
         ] {
             assert!(request(io, poll, &format!("led.mode {argument}\n")).is_empty());
@@ -426,7 +429,13 @@ fn brightness_follows_focus_settings_and_the_reset_inputs() {
 fn live_map_edits_and_host_requests_refresh_both_stock_receivers() {
     with_halves(|io, _, halves, _, poll| {
         startup_both(halves, poll);
-        for line in ["led.mode 11\n", "palette 255\n", "colormap.map 1\n"] {
+        for line in [
+            "led.mode 11\n",
+            "led.mode 267\n",
+            "led.mode 65535\n",
+            "palette 255\n",
+            "colormap.map 1\n",
+        ] {
             assert!(request(io, poll, line).is_empty());
         }
         for hand in [LEFT, RIGHT] {

@@ -223,7 +223,7 @@ impl Settings {
             "macros.memory" if args.is_empty() => out.number(self.macros.len() as u16),
             "led.mode" => match args {
                 [] => out.number(self.mode.into()),
-                &[id @ 0..=10] => self.mode = id as u8,
+                &[id] if (id as u8) <= 10 => self.mode = id as u8,
                 _ => return false,
             },
             "led.at" => match args {

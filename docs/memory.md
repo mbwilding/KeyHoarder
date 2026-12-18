@@ -778,3 +778,7 @@ Both [formatter builds](focus-timing.md#direct-decimal-replies) added 16 applica
 ## Fixed setting lookups
 
 Resolving [fixed setting names](focus-timing.md#fixed-setting-lookups) at compile time saved 1,064 application bytes on both builds with no change to page ceilings or static RAM. Default ends at `0x44770` with SHA256 `15f82e96c7494cc303d30dcf4909d25cdd4ee3c77c7e27143cb045c3edc98d43`. Optional N2 ends at `0x450F8` with SHA256 `033d8fe80b826002be4528f1f158428a31d666984a804b5d1ee19876cf8f6147`.
+
+### Numeric lighting mode guard
+
+The [mode guard](lighting-stock.md#numeric-mode-narrowing) build ends at `0x449F0` by default and `0x45378` with N2. Static RAM leaves 53,884 and 53,852 bytes respectively below the initial stack pointer. Default application SHA256 is `b44eee0d3c109a120989c489bbe071108d925b560ba6fc475a64ef62de2ea1d8`. Optional N2 SHA256 is `ab261f3205bab7f55132db2d53652182f7dddabe72aab9d2f63da99b469a8d79`.

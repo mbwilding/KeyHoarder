@@ -343,6 +343,21 @@ fn mode_steps_follow_stock_from_every_numeric_mode() {
 }
 
 #[test]
+fn numeric_mode_checks_the_low_byte_before_scheduling_refresh() {
+    extern crate std;
+    let mut focus = Focus::default();
+    for raw in 0..=u16::MAX {
+        focus.settings.mode = 7;
+        focus.lighting.mode = false;
+        let id = raw as u8;
+        let line = std::format!("led.mode {raw}");
+        assert_eq!(send(&mut focus, line.as_bytes()), END);
+        assert_eq!(focus.settings.mode, if id < 11 { id } else { 7 });
+        assert_eq!(focus.lighting.mode, id < 11);
+    }
+}
+
+#[test]
 fn effect_peek_is_scoped_to_the_first_mode_argument_byte() {
     let mut f = Focus::default();
     for &byte in b"led.mode next" {

@@ -87,11 +87,11 @@ pub(super) fn restore(saved: (u32, u8)) {
     }
     print(b"seal covered 43 backup commands in both directions\n\0");
     if cfg!(bazecor_template) {
-        assert_eq!(read(PAIRS), 8194);
-        print(b"seal matched 8194 queued command pairs\n\0");
+        assert_eq!(read(PAIRS), 9296);
+        print(b"seal matched 9296 queued command pairs\n\0");
     } else {
-        assert_eq!(read(PAIRS), 7962);
-        print(b"seal matched 7962 queued command pairs\n\0");
+        assert_eq!(read(PAIRS), 9060);
+        print(b"seal matched 9060 queued command pairs\n\0");
     }
     word(STREAM, saved.0);
     put(super::super::IO + 4, saved.1);
@@ -239,6 +239,48 @@ pub(super) fn tables(pages: &mut [u8; image::SIZE]) {
     preferences::exercise(pages);
     stalls::exercise(pages);
     preferences::other(pages);
+    modes(pages);
+}
+
+const MODE: usize = 0x20009bc6;
+const MODES: usize = 0x20011e20;
+const RESERVED: usize = 0x20009bc9;
+
+fn modes(pages: &[u8; image::SIZE]) {
+    put(MODES, 11);
+    put(RESERVED, 3);
+    put(MODE, 0);
+    put(COMMIT, 0);
+    crate::with_hooks(
+        [(0x49098, no as *const ()), (0x4b00c, no as *const ())],
+        || {
+            let mut rust = image::restore(pages).unwrap();
+            let mut store = image::eeprom::Eeprom::begin(*pages);
+            let mut digits = [0; 5];
+            let mut expected = 0;
+            for value in (0..=512u16).chain([65535]) {
+                let n = decimal(&mut digits, value);
+                compare(&mut rust, c"led.mode", &digits[..n]);
+                if (value as u8) < 11 {
+                    expected = value as u8;
+                }
+                assert_eq!(get(MODE), expected);
+                assert!(!store.capture(&mut rust, value.into()).unwrap());
+                compare(&mut rust, c"led.mode", b"");
+            }
+            for initial in 0..11 {
+                for action in [b"next".as_slice(), b"previous"] {
+                    let n = decimal(&mut digits, initial);
+                    compare(&mut rust, c"led.mode", &digits[..n]);
+                    compare(&mut rust, c"led.mode", action);
+                    compare(&mut rust, c"led.mode", b"");
+                    assert!(!store.capture(&mut rust, 0).unwrap());
+                }
+            }
+        },
+    );
+    assert_eq!(get(COMMIT), 0);
+    print(b"seal matched 514 numeric modes and 22 direction changes\n\0");
 }
 
 fn uploads(pages: &[u8; image::SIZE]) {

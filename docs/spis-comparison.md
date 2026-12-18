@@ -1,5 +1,21 @@
 # SPI rearming on stock and Embassy
 
+## Restarting an interrupted recovery scan
+
+Keep the original input capture open while restarting the scan. Dropping it and starting a new capture moves the cutoff past any taps that arrived during the first attempt. The [host comparison](../firmware/neuron-wireless/src/tracked.rs) cancelled a partially scanned future, repeated the suppressed key and supplied a second tap across the restart. Recapture lost the first tap in both write states. Retaining the capture delivered both taps in order and cleared the suppression filter on commit.
+
+The [QEMU replay](../firmware/neuron-wireless/examples/rearm/retry.rs) compares a fresh tap, an overlapping hold and a repeated key with both sockets reading during Focus transfers. It interrupts the second attempt and either drains or retries once. When USB blocks the projected release, the replay gives the writer one turn to complete before starting the new scan. The scan processes up to 171 entries per turn and stages eight release groups at a time.
+
+| Policy | Cases | First chord release pending / accepted (ms) | Peak SPI wait pending / accepted (instructions) |
+| --- | --- | ---: | ---: |
+| Drain | 256 to 259, 266 to 267 | 161 / 160 | 10,979 / 11,224 |
+| Restart | 260 to 265 | 12 / 11 | 12,601 / 12,601 |
+| Restart and service SPI on commit before USB | 268 to 273 | 12 / 11 | 10,987 / 11,232 |
+
+Each pair starts with the pending write. Times start at simulated USB resumption. Peaks cover the measured turns through the second socket's release store. Servicing SPI on commit reduced that turn's wait from 12,601 to 8,968 guest instructions in the pending overlap case. It moves work after the store. The measurements do not establish total CPU savings or the wait for a socket arriving just after service.
+
+The stale hold lasted two simulated milliseconds pending and one when accepted. The replay verified 36 or 38 keyboard reports on restart and 194 or 196 on drain. Every timed turn advanced Focus by 64 bytes. Events occupied 22,816 bytes and painted traffic stack peaked at 8,508 bytes in these cases. Run the commands in the [cancellation replay](#cancelling-an-early-release). Production builds still retain the backlog.
+
 ## Cancelling an early release
 
 At `d7f374b`, the experimental writer remembers which presses it removed from a replacement report. If capture ends, the writer filters those same keys out of subsequent keyboard snapshots until each disappears. A later press then passes through. The final old snapshot restores any continuous hold before fresh input. A mixed report with no later old snapshot now defers. USB acceptance still advances the tracker only after a successful write. Reset and successful queue replacement clear the filter.

@@ -357,7 +357,25 @@ fn fail(message: &[u8]) -> ! {
     exit(1)
 }
 #[panic_handler]
-fn panic(_: &core::panic::PanicInfo) -> ! {
+fn panic(info: &core::panic::PanicInfo) -> ! {
+    if let Some(location) = info.location() {
+        for byte in location.file().bytes().chain([b' ']) {
+            print(&[byte, 0]);
+        }
+        let mut line = location.line();
+        let mut text = [0; 11];
+        let mut pos = 10;
+        loop {
+            pos -= 1;
+            text[pos] = b'0' + (line % 10) as u8;
+            line /= 10;
+            if line == 0 {
+                break;
+            }
+        }
+        print(&text[pos..]);
+        print(b" \0");
+    }
     fail(b"panic\0")
 }
 

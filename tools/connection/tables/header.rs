@@ -1,8 +1,8 @@
 use super::*;
 
-const HEADER: usize = 0x20011dc2;
+pub(super) const HEADER: usize = 0x20011dc2;
 const LAYERS: usize = 0x20009b06;
-const MOVED: usize = SPACE + 12;
+pub(super) const MOVED: usize = SPACE + 12;
 
 extern "C" fn move_to(layer: u32) {
     assert_eq!(get(MOVED), 255);
@@ -89,7 +89,7 @@ pub(super) fn exercise() {
 }
 
 const SEALED: usize = HEADER - 2;
-const VALID: usize = HEADER - 1;
+pub(super) const VALID: usize = HEADER - 1;
 const CRC: usize = HEADER + 4;
 const NEXT: usize = 0x20009bc4;
 
@@ -209,6 +209,7 @@ pub(super) fn seal() {
             }
         }
     }
+    serial::edits(&mut pages);
     serial::restore(saved);
     print(b"seal matched 624 serial replies\n\0");
     assert_eq!(regular(1), 0);

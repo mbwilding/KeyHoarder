@@ -773,3 +773,9 @@ Rust accepted 104 of 196,608 combinations and matched the resulting four bytes. 
 For each of the 104 accepted headers the [serial guest](../tools/connection/tables/serial.rs) gives the release USB stream a RAM write sink and a newline to peek at. Stock dispatch inside the settings and EEPROM plugins, decimal conversion, string printing and spaces all run from the pinned image. Rust receives each command through `Focus::push`. The guest removes the Rust frame terminator because the stock outer loop is outside this comparison.
 
 All 624 bodies matched for `settings.crc`, `settings.version`, `settings.valid?`, `settings.defaultLayer`, `eeprom.free` and `eeprom.contents`. No query requested a commit. Rust uses an explicit model save for a newly sealed CRC and a restored session for an existing CRC. This comparison covers the disposable persistence model. The volatile device still answers as described at the top of this page.
+
+### Decimal header writes
+
+The guest also provides the USB stream read and peek methods, holds the clock fixed and calls the unmodified release integer parser at `0x3d6d4`. Each pass sets up two factory and ten custom layers. It writes `keymap.onlyCustom` twice and then sends five digit `settings.defaultLayer` values from 2 through 511 plus 999, 1,000, 32,767, 32,768 and 65,535. The two passes end in different layer modes.
+
+All 1,034 edits consumed the decimal bytes, left the newline for the dispatcher and requested a commit. Rust captured each edit into the disposable EEPROM buffer. The four stored bytes and all 3,102 serial responses for validity, default layer and layer mode matched, including repeated values and out of range layer numbers. The first mode write sets validity even when it leaves the header unchanged.

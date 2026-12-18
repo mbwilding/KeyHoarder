@@ -671,3 +671,9 @@ The [pinned BLE implementation](https://github.com/Dygmalab/Ble_composite_dev/bl
 The [name replay](../tools/connection/peers/names.rs) passes synthetic name responses to the released event handler at `0x321C4`. The callback at `0x42130` starts the name timer. It simulates a disconnect, a second response at 1,500 ms and timer polls at 3,500 and 3,501 ms. Empty response lists trigger no update.
 
 All 1,089 pairs of lengths from zero through 32 matched the Rust cache, timer behaviour, final metadata and commit count. In all 528 pairs where the second response was shorter, bytes from the first response persisted in the saved suffix. This test supplies synthetic events directly. It makes no claim about which lengths a real peer sends. Rust refuses a response longer than the cache and leaves the previous bytes untouched.
+
+## Interrupted channel and record saves
+
+The [USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal/metadata.rs) forces a channel switch save before the connection timer expires, then accepts a blocked brightness setter, connection data and a shortened name. It interrupts both saves before and after each of the 70 simulated request effects, with the previous or refreshed peer reference. Both sockets remain active during each USB turn.
+
+At all 560 restarts the full 8,192 byte image matched the original, the channel switch alone or the complete later edit. The trailing blocked brightness command never ran. Cold recovery also checks that expired or interrupted metadata timers do not fire again. Atomic publication preserves the bytes supplied to the writer, including stale references if given stale input.

@@ -1,4 +1,5 @@
 mod channel;
+mod metadata;
 mod overlap;
 mod partial;
 use super::bursts::with_replay_turns;

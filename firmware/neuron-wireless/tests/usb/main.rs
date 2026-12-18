@@ -207,7 +207,7 @@ fn saturated_queue_releases_before_resending_held_volume() {
     session(|io, events, poll| {
         let mut matrix = defy_core::Matrix::default();
         matrix.update(defy_protocol::Side::Left, [0, 64, 0, 0, 0]);
-        for _ in 0..16 {
+        for _ in 0..8000 / 7 {
             assert!(events.mouse(1, 0, 0, 0, 0));
         }
         assert!(!events.mouse(0, 0, 0, 0, 0));
@@ -487,5 +487,36 @@ fn interrupted_layer_state_reply_only_resynchronises_the_final_layer() {
         assert_eq!(io.recv(0x83).unwrap(), expected);
         assert_eq!(io.recv(0x83), None);
         assert_eq!(request(io, poll, "layer.isActive 3\n"), b"true ");
+    });
+}
+
+#[test]
+fn full_hid_pipe_refuses_partial_records_and_wraps_in_order() {
+    session(|io, events, poll| {
+        io.limit_in(0x83, 0);
+        assert!(events.system(SystemControl::Sleep));
+        poll();
+        for id in 0..123 {
+            assert!(events.raw(&[id; 63]));
+        }
+        assert!(!events.mouse(1, 0, 0, 0, 0));
+        assert!(events.system(SystemControl::WakeUp));
+        assert!(!events.system(SystemControl::Released));
+        io.limit_in(0x83, 1);
+        poll();
+        assert_eq!(io.recv(0x83).unwrap(), SystemControl::Sleep.report());
+        assert!(events.raw(&[123; 63]));
+        for id in 0..=123 {
+            if id == 123 {
+                poll();
+                assert_eq!(io.recv(0x83).unwrap(), SystemControl::WakeUp.report());
+            }
+            poll();
+            let mut expected = [id; 64];
+            expected[0] = 5;
+            assert_eq!(io.recv(0x83).unwrap(), expected);
+        }
+        poll();
+        assert_eq!(io.recv(0x83), None);
     });
 }

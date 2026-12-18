@@ -374,8 +374,7 @@ fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
     }
     io.limit_in(0x83, 1);
     let mut keys = Vec::new();
-    // One pending write, sixteen queued reports and a final empty poll.
-    for _ in 0..18 {
+    for _ in 0..51 {
         poll();
         let Some(packet) = io.recv(0x83) else { break };
         assert_eq!(io.recv(0x83), None);
@@ -383,7 +382,12 @@ fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
             keys.push((packet[1], packet[4]));
         }
     }
-    assert_eq!(keys.first(), Some(&(0, 0)));
+    assert_eq!(keys.len(), 50);
+    let mut previous = (0, 0);
+    for &(modifier, bits) in &keys {
+        assert_ne!(modifier != previous.0, bits != previous.1);
+        previous = (modifier, bits);
+    }
     assert_eq!(keys.last(), Some(&(1, 8)));
 
     halves[0].request.set(Some(POLL.to_vec()));

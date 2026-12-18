@@ -98,31 +98,23 @@ fn resume(traffic: &Traffic, usb: &mut impl FnMut(), port: usize, held: bool) ->
     traffic.blocked.set(false);
     let mut edges = 0;
     let mut down = traffic.keys_down.get();
-    let mut first = true;
-    for _ in 0..24 {
+    for _ in 0..100 {
         let before = traffic.keyboard_reports.get();
         usb();
         traffic.lens.take();
         let now = traffic.keys_down.get();
-        if first && before != traffic.keyboard_reports.get() {
-            if held {
-                let mut neutral = [0; 30];
-                neutral[0] = 1;
-                assert_eq!(traffic.keyboard.get(), neutral);
+        if before != traffic.keyboard_reports.get() {
+            assert_ne!(now, down);
+            let mut expected = [0; 30];
+            expected[0] = 1;
+            if now {
+                let code = [Key::Esc, Key::Backspace][port] as usize;
+                expected[2 + code / 8] = 1 << (code % 8);
             }
-            first = false;
-        }
-        if now != down {
+            assert_eq!(traffic.keyboard.get(), expected);
             hid_edge();
             edges += 1;
             down = now;
-        }
-        if now {
-            let code = [Key::Esc, Key::Backspace][port] as usize;
-            let mut expected = [0; 30];
-            expected[0] = 1;
-            expected[2 + code / 8] = 1 << (code % 8);
-            assert_eq!(traffic.keyboard.get(), expected);
         }
     }
     drained();
@@ -200,7 +192,7 @@ pub(super) fn run(traffic: &Traffic, service: &mut impl FnMut(), usb: &mut impl 
         assert!(traffic.input.get().is_empty());
         assert_eq!(traffic.output_len.get(), 1780 * 2 + 5);
         let retained = resume(traffic, usb, keys, true);
-        assert!(retained >= 7);
+        assert_eq!(retained, 91);
         write(keys, HAS_KEYS, &[0; 5], service);
         assert_eq!(resume(traffic, usb, keys, false), 1);
     }

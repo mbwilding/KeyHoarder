@@ -6,6 +6,7 @@ mod bootloader;
 mod cdc;
 mod ep0;
 mod lens;
+mod reports;
 pub mod vbus;
 pub mod wired;
 
@@ -26,36 +27,16 @@ use embassy_futures::{
     select::{Either, select},
     yield_now,
 };
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::Signal};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_usb::{
     Builder, Config, Handler, UsbVersion, class::hid, control::OutResponse, driver::Driver,
 };
+use reports::{Report, Reports};
 use vbus::SessionPower;
 
 const SCAN_RESERVE: usize = 4;
 // A macro group can send four keyboard transitions, consumer and mouse.
 const MACRO_REPORTS: usize = 6;
-
-enum Report {
-    Keyboard([u8; 30]),
-    Consumer([u8; 9]),
-    Mouse([u8; 6]),
-    System([u8; 2]),
-    Raw([u8; 64]),
-    Lens([u8; 64]),
-}
-
-impl Report {
-    fn bytes(&self) -> &[u8] {
-        match self {
-            Self::Keyboard(data) => data,
-            Self::Consumer(data) => data,
-            Self::Mouse(data) => data,
-            Self::System(data) => data,
-            Self::Raw(data) | Self::Lens(data) => data,
-        }
-    }
-}
 
 pub struct Events {
     keyscan: Cell<Option<u8>>,
@@ -72,7 +53,7 @@ pub struct Events {
     scanned: [Cell<u16>; defy_protocol::ROWS],
     overflow: Cell<bool>,
     rescan: Cell<bool>,
-    reports: Channel<NoopRawMutex, Report, 16>,
+    reports: Reports,
     leds: Cell<u8>,
     raw: Cell<Option<[u8; 63]>>,
 }
@@ -94,7 +75,7 @@ impl Default for Events {
             scanned: Default::default(),
             overflow: Cell::new(false),
             rescan: Cell::new(true),
-            reports: Channel::new(),
+            reports: Reports::new(),
             leds: Cell::new(0),
             raw: Cell::new(None),
         }
@@ -124,13 +105,13 @@ impl Events {
 
     fn output(&self, output: Output) {
         let report = match output {
-            Output::Keyboard(data) => Report::Keyboard(data),
-            Output::Consumer(data) => Report::Consumer(data),
+            Output::Keyboard(data) => Report::new(&data),
+            Output::Consumer(data) => Report::new(&data),
             Output::MacroLens(event) => {
                 if event[1] == 2 {
                     self.change_display().layer_changed();
                 }
-                Report::Lens(raw_report(&event).unwrap())
+                Report::lens(raw_report(&event).unwrap())
             }
             Output::Lens(event) => {
                 if let [0xaa, 2, _] = event {
@@ -174,14 +155,14 @@ impl Events {
         // A macro Lens event can also publish a full keyboard group after explicit downs.
         if keyboard.tick_with_macro_ready(now, |hidden_keys| {
             self.lens.is_empty()
-                && self.reports.free_capacity()
+                && self.reports.playback_space()
                     >= MACRO_REPORTS + SCAN_RESERVE + usize::from(hidden_keys)
         }) {
             self.rescan.set(true);
-        } else if self.reports.free_capacity() > 0
+        } else if self.reports.playback_space() > 0
             && let Some(data) = keyboard.mouse_report(false)
         {
-            let _ = self.reports.try_send(Report::Mouse(data));
+            let _ = self.reports.try_send(Report::new(&data));
         }
     }
 
@@ -207,7 +188,7 @@ impl Events {
             return;
         }
         // Reserve three modifier transitions and one consumer report per scan.
-        if self.reports.free_capacity() < SCAN_RESERVE {
+        if !self.reports.scan_space(SCAN_RESERVE) {
             self.release();
         }
         self.keyboard
@@ -217,7 +198,7 @@ impl Events {
             .set_layer(self.keyboard.borrow().top_layer());
         self.rescan.set(false);
         if let Some(data) = self.keyboard.borrow_mut().mouse_report(true)
-            && self.reports.try_send(Report::Mouse(data)).is_err()
+            && self.reports.try_send(Report::new(&data)).is_err()
         {
             self.overflow.set(true);
         }
@@ -230,7 +211,7 @@ impl Events {
         self.online()
             && self
                 .reports
-                .try_send(Report::Mouse(mouse_report(buttons, x, y, wheel, pan)))
+                .try_send(Report::new(&mouse_report(buttons, x, y, wheel, pan)))
                 .is_ok()
     }
 
@@ -238,14 +219,14 @@ impl Events {
         self.online()
             && self
                 .reports
-                .try_send(Report::System(control.report()))
+                .try_send(Report::new(&control.report()))
                 .is_ok()
     }
 
     pub fn raw(&self, payload: &[u8]) -> bool {
         self.online()
             && raw_report(payload)
-                .is_some_and(|data| self.reports.try_send(Report::Raw(data)).is_ok())
+                .is_some_and(|data| self.reports.try_send(Report::new(&data)).is_ok())
     }
 
     fn transition(&self) {
@@ -430,17 +411,17 @@ impl<'a> Usb<'a> {
                         let report =
                             match select(events.reports.receive(), events.lens.receive()).await {
                                 Either::First(report) => report,
-                                Either::Second(event) => Report::Lens(raw_report(&event).unwrap()),
+                                Either::Second(event) => Report::lens(raw_report(&event).unwrap()),
                             };
                         events.invalidate_hid.reset();
                         let sent =
                             select(events.invalidate_hid.wait(), writer.write(report.bytes()))
                                 .await;
-                        match (sent, report) {
-                            (Either::Second(Err(_)), _) => break,
-                            (Either::Second(Ok(())), Report::Lens([_, a, b, c, ..])) => {
-                                events.lens.delivered([a, b, c])
-                            }
+                        match sent {
+                            Either::Second(Err(_)) => break,
+                            Either::Second(Ok(())) if report.is_lens() => events
+                                .lens
+                                .delivered(report.bytes()[1..4].try_into().unwrap()),
                             _ => {}
                         }
                         yield_now().await;

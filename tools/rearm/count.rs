@@ -20,7 +20,7 @@ fn sustained(log: &str) {
                     .zip(windows.as_chunks::<3>().0)
                 {
                     assert_eq!((group[0], group[2]), (8, 1));
-                    assert!((1..=91).contains(&group[1]));
+                    assert_eq!(group[1], 91);
                     eprintln!(
                         "{key} transitions after short stall {}/8, long stall {}/91, final release {}/1",
                         group[0], group[1], group[2]

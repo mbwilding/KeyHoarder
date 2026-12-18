@@ -221,3 +221,70 @@ fn focus_interval_reaches_both_sockets_without_reset_pairing_or_upgrade() {
         reports(io, poll, &[(1, 8)]);
     });
 }
+
+#[test]
+fn pending_ctrl_p_preserves_both_release_orders_through_stalls_and_overflow() {
+    let keyboard = |ctrl: bool, p: bool, esc: bool| {
+        let mut data = vec![0; 30];
+        data[0] = 1;
+        data[1] = u8::from(ctrl);
+        data[4] = u8::from(p) << 3;
+        data[7] = u8::from(esc) << 1;
+        data
+    };
+    for ctrl_first in [true, false] {
+        for taps in [119, 123, 125] {
+            super::session(|io, events, poll| {
+                let bridge = Bridge::new(events);
+                bridge.tick(0, [true; 2]);
+                connect(&bridge, LEFT, 0);
+                connect(&bridge, RIGHT, 0);
+                io.limit_in(HID_IN, 0);
+                send(&bridge, RIGHT, 1, HAS_KEYS, &[P]);
+                poll();
+                send(&bridge, LEFT, 2, HAS_KEYS, &[CTRL]);
+                let mut expected = vec![keyboard(false, true, false), keyboard(true, true, false)];
+                for i in 0..taps {
+                    send(&bridge, LEFT, 3 + i, HAS_KEYS, &[&[1, 0, 0, 0, 1], CTRL]);
+                    poll();
+                    expected.extend([keyboard(true, true, true), keyboard(true, true, false)]);
+                }
+                if taps == 125 {
+                    expected = vec![
+                        keyboard(false, false, false),
+                        vec![3, 0, 0, 0, 0, 0, 0, 0, 0],
+                        vec![2, 0, 0, 0, 0, 0],
+                        vec![4, 0],
+                        keyboard(true, false, false),
+                        keyboard(true, true, false),
+                    ];
+                }
+                let order = if ctrl_first {
+                    [LEFT, RIGHT]
+                } else {
+                    [RIGHT, LEFT]
+                };
+                send(&bridge, order[0], 130, HAS_KEYS, &[UP]);
+                poll();
+                send(&bridge, order[1], 131, HAS_KEYS, &[UP]);
+                poll();
+                expected.extend([
+                    keyboard(!ctrl_first, ctrl_first, false),
+                    keyboard(false, false, false),
+                ]);
+                assert_eq!(io.recv(HID_IN), None);
+                io.limit_in(HID_IN, 1);
+                for (index, report) in expected.into_iter().enumerate() {
+                    poll();
+                    assert_eq!(
+                        io.recv(HID_IN),
+                        Some(report),
+                        "ctrl_first={ctrl_first} taps={taps} index={index}"
+                    );
+                }
+                poll();
+                assert_eq!(io.recv(HID_IN), None);
+            });
+        }
+    }
+}

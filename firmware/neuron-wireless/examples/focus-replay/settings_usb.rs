@@ -4,7 +4,48 @@ use defy_core::focus::image::writer::Save;
 use neuron_wireless::FocusReplay;
 
 const TYPING: bool = option_env!("DEFY_SETTINGS_TYPING").is_some();
+const AUDIT: bool = option_env!("DEFY_SETTINGS_AUDIT").is_some();
 const TAPS: usize = 140;
+
+#[derive(Default)]
+pub(super) struct Audit {
+    keyboards: heapless::Vec<[u8; 30], 16>,
+    turns: heapless::Vec<[u8; 4], 2048>,
+}
+
+impl Audit {
+    fn check(&mut self, mode: Mode, index: usize, traffic: &Traffic, previous: [usize; 3]) {
+        let [hid, keyboard, cdc] = previous;
+        let hid = traffic.reports.get() - hid;
+        let keyboard = traffic.keyboard_reports.get() - keyboard;
+        let cdc = traffic.replies.get() - cdc;
+        assert!(hid <= 1 && keyboard <= hid && cdc <= 1);
+        let report = if keyboard == 0 {
+            hid as u8
+        } else {
+            let bytes = traffic.keyboard.get();
+            let id = self
+                .keyboards
+                .iter()
+                .position(|data| *data == bytes)
+                .unwrap_or_else(|| {
+                    assert!(mode == Mode::Combined);
+                    self.keyboards.push(bytes).unwrap();
+                    self.keyboards.len() - 1
+                });
+            2 + id as u8
+        };
+        let [lo, hi] = u16::try_from(traffic.output_len.get())
+            .unwrap()
+            .to_le_bytes();
+        let sample = [report, cdc as u8, lo, hi];
+        if mode == Mode::Combined {
+            self.turns.push(sample).unwrap();
+        } else {
+            assert_eq!(self.turns[index], sample);
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Mode {
@@ -68,7 +109,12 @@ impl FocusReplay for Session<'_, '_> {
 }
 
 #[inline(never)]
-pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE], mode: Mode) {
+pub(super) fn run(
+    writer: &mut Writer,
+    pages: &mut [u8; image::SIZE],
+    mode: Mode,
+    audit: &mut Audit,
+) {
     let (focus, save) = writer.parts();
     let storage = RefCell::new(Storage {
         pages,
@@ -121,7 +167,13 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE], mode: Mode
     });
     let mut cx = Context::from_waker(Waker::noop());
     assert!(sockets.as_mut().poll(&mut cx).is_pending());
+    let mut polls = 0;
     let mut usb_turn = || {
+        let previous = [
+            traffic.reports.get(),
+            traffic.keyboard_reports.get(),
+            traffic.replies.get(),
+        ];
         storage.borrow_mut().polled = false;
         assert!(
             transport
@@ -129,6 +181,10 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE], mode: Mode
                 .poll(&mut Context::from_waker(Waker::noop()))
                 .is_pending()
         );
+        if AUDIT {
+            audit.check(mode, polls, &traffic, previous);
+            polls += 1;
+        }
     };
     for _ in 0..6 {
         usb_turn();
@@ -256,6 +312,9 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE], mode: Mode
         }
         assert_eq!(traffic.tap_edges.get(), 2 * TAPS);
         assert!(!traffic.keys_down.get());
+    }
+    if AUDIT {
+        assert_eq!(polls, audit.turns.len());
     }
 }
 

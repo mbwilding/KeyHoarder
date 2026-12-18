@@ -9,6 +9,8 @@ mod frames;
 mod handoff;
 #[path = "../src/spis.rs"]
 mod spis;
+#[path = "rearm/stock_hid.rs"]
+mod stock_hid;
 
 use core::{
     mem::transmute,
@@ -178,6 +180,9 @@ fn main() -> ! {
     assert_eq!(embassy_nrf::pac::SPIS2.as_ptr() as usize, BASE[1]);
     put(0x20004504, 33);
     let config = get(CONFIG);
+    if config == 195 {
+        stock_hid::run();
+    }
     put(CONFIG, config & !DEFER_ACQUIRED);
     let mode = config & 3;
     let count = (config >> 8) as usize;

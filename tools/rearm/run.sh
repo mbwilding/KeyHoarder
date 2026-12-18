@@ -15,7 +15,7 @@ rustc --edition 2024 -O tools/rearm/count.rs -o "$out/count"
 elf="$out/$target/release/examples/rearm"
 run_case() {
     local trace=(-accel tcg,one-insn-per-tb=on -d in_asm,exec,nochain)
-    if (( $1 == 131 )); then trace=(-accel tcg -d exec,nochain); fi
+    if (( $1 == 131 || $1 == 195 )); then trace=(-accel tcg -d exec,nochain); fi
     timeout 5s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
         -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
         -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
@@ -24,7 +24,10 @@ run_case() {
         cat "$out/stderr" >&2
         exit 1
     }
-    if (( $1 == 3 )); then
+    if (( $1 == 195 )); then
+        grep -q "^Trace .* passed$" "$out/log"
+        echo "Stock HID retries, 242 reports in both release orders and partial overwrite passed" >&2
+    elif (( $1 == 3 )); then
         grep -q "^Trace .* passed$" "$out/log"
         echo "DMA handoff passed" >&2
     else
@@ -36,6 +39,7 @@ for features in device rearm-interrupt; do
     DEFY_MIXED_SUPERKEYS=1 RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
+    if [[ "$features" == device ]]; then run_case 195; fi
     run_case 131
     run_case 67
     run_case 3

@@ -220,3 +220,55 @@ fn decimal_pauses_do_not_join_an_earlier_save_or_extend_its_deadline() {
     }
     assert_eq!(cases, 576);
 }
+
+#[test]
+fn blocked_mode_changes_remain_volatile_during_every_pending_save_request() {
+    let initial = Journal::factory();
+    let mut expected = *initial.selected();
+    let mut reference = image::restore(&expected).unwrap();
+    for b in b"led.brightness 42\n" {
+        reference.push(*b);
+    }
+    image::save(&mut reference, &mut expected).unwrap();
+    let requests = 2 * (REQUESTS_PER_COPY + 1);
+    for event in [Event::Reset, Event::Suspend, Event::PowerRemoved] {
+        for ticket in 1..=requests {
+            let mut journal = initial.clone();
+            live(&mut journal, |io, clock, turn| {
+                clock.markers.set(true);
+                clock.manual.set(true);
+                clock.hold.set(Some(ticket));
+                request(io, &mut || settle(turn), "led.brightness 42\n");
+                clock.now.set(1001);
+                settle(turn);
+                assert_eq!(clock.pending.get(), Some(ticket));
+                io.limit_in(0x82, 0);
+                io.send(1, b"led.mode 257\nled.mode 0\n");
+                settle(turn);
+                assert_eq!(io.recv(0x82), None);
+                clock.now.set(1500);
+                interrupt(io, turn, event);
+                io.limit_in(0x82, usize::MAX);
+                assert_eq!(clock.delay.get(), Some(1));
+                assert_eq!(request(io, &mut || settle(turn), "led.mode\n"), b"1 ");
+                clock.apply.set(Some(0..clock.units.get()));
+                clock.completed.set(Some(Completion::Success));
+                settle(turn);
+                assert_eq!(clock.accepted.get(), Some(true));
+                clock.now.set(2501);
+                settle(turn);
+                assert_eq!(clock.submitted.get(), requests);
+                assert!(clock.idle.get());
+            });
+            assert!(journal.selected() == &expected);
+            live(&mut journal, |io, clock, turn| {
+                assert_eq!(request(io, &mut || settle(turn), "led.mode\n"), b"0 ");
+                assert_eq!(
+                    request(io, &mut || settle(turn), "led.brightness\n"),
+                    b"42 "
+                );
+                assert_eq!(clock.submitted.get(), 0);
+            });
+        }
+    }
+}

@@ -224,6 +224,91 @@ fn transfer_colours(io: &crate::Io, write: &str, response: &[u8], mut type_packe
     assert_eq!(io.recv(0x82), None);
 }
 
+fn lens_transfer(bursts_per_drain: usize) {
+    use crate::lighting::{lens, map_keys};
+
+    let [layer, base] = [(2, 1), (2, 0)];
+    let [hold, release] = [(4, 2), (4, 0)];
+    let [tap, up] = [(3, 1), (3, 0)];
+    let left_first = [layer, base, hold, layer, release, base, tap, up];
+    let right_first = [hold, release, layer, tap, base, up, layer, base];
+    staggered_session(|io, _, _, halves, poll| {
+        let mut keys = [u16::MAX; 160];
+        keys[0] = 17451;
+        keys[14] = 54113;
+        keys[15] = 54114;
+        map_keys(io, poll, &keys);
+        let values = table("colormap.map");
+        let write = format!("colormap.map {values}\n");
+        let response = [values.as_bytes(), END].concat();
+        let grant = |poll: &mut dyn FnMut()| {
+            for half in halves {
+                half.request.set(Some(vec![2, 1]));
+            }
+            poll();
+        };
+        grant(poll);
+        let mut count = 0;
+        let mut expected = Vec::new();
+        transfer_colours(io, &write, &response, || {
+            let late = count % 2;
+            let down = &[1, 0, 0, 0, 0];
+            let second = &[2, 0, 0, 0, 0];
+            if bursts_per_drain > 1 {
+                io.limit_in(0x83, 0);
+            }
+            super::send_granted_keys(
+                halves,
+                poll,
+                &[down, UP, second, UP],
+                &[down, UP, down, UP],
+                late,
+            );
+            let burst = [left_first, right_first][late];
+            if expected.len() == 16 {
+                // Keep the pending report and the last event per kind at overflow.
+                expected.truncate(1);
+                expected.extend([[release, up, base], [base, up, release]][late]);
+                expected.extend_from_slice(&burst[2..]);
+            } else {
+                expected.extend(burst);
+            }
+            count += 1;
+            if bursts_per_drain > 1 {
+                assert_eq!(io.recv(0x83), None);
+                if count.is_multiple_of(bursts_per_drain) {
+                    io.limit_in(0x83, 1);
+                }
+            }
+            if count.is_multiple_of(bursts_per_drain) {
+                for (kind, value) in expected.drain(..) {
+                    poll();
+                    lens(io, kind, value);
+                }
+                poll();
+            }
+            assert_eq!(io.recv(0x83), None);
+            if count < 168 {
+                grant(poll);
+            }
+        });
+        assert_eq!(count, 168);
+        assert!(expected.is_empty());
+        assert_eq!(io.recv(0x83), None);
+    });
+}
+
+#[test]
+fn lens_bursts_survive_staggered_keys_and_colour_table_traffic() {
+    lens_transfer(1);
+    lens_transfer(2);
+}
+
+#[test]
+fn lens_overflow_coalesces_queued_edges_without_stalling_colour_tables() {
+    lens_transfer(3);
+}
+
 #[test]
 fn dense_typing_and_macro_taps_survive_large_table_transfers() {
     staggered_session(|io, events, _, halves, poll| {

@@ -93,7 +93,7 @@ fn stock_palette_size_excludes_three_white_channels() {
     assert_eq!(missing, [5 * 4 + 3, 11 * 4 + 3, 15 * 4 + 3]);
 }
 
-fn map_keys(io: &Io, poll: &mut dyn FnMut(), keys: &[u16]) {
+pub(super) fn map_keys(io: &Io, poll: &mut dyn FnMut(), keys: &[u16]) {
     let map = keys.iter().map(|key| format!("{key} ")).collect::<String>()
         + &"0 ".repeat(800 - keys.len());
     request(io, poll, &format!("keymap.custom {map}\n"));
@@ -107,7 +107,7 @@ fn scan(events: &Events, now: u32, bits: u8) {
     events.scan(&matrix);
 }
 
-fn lens(io: &Io, kind: u8, event: u8) {
+pub(super) fn lens(io: &Io, kind: u8, event: u8) {
     let mut expected = [0; 64];
     expected[..4].copy_from_slice(&[5, 0xaa, kind, event]);
     assert_eq!(io.recv(0x83).unwrap(), expected);

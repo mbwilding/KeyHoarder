@@ -2,6 +2,10 @@
 
 This is an offline source trace of [Bazecor v1.13.0](https://github.com/Dygmalab/Bazecor/tree/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src). Paths below are relative to `src/`. The local checkout is sparse. Read omitted files with `git -C official/Bazecor show v1.13.0:src/lens/main/raw-hid-listener.ts`. No application or keyboard was opened.
 
+## Effect keys
+
+`api/keymap/db/ledeffects.tsx:21..48` assigns Next to 17152, Previous to 17153 and Toggle to 17154. `lens/renderer/keycodes.ts:163..164` also labels both directions. The [effect selection tests](lighting-stock.md#effect-selection) load the first two codes through a custom map. Toggle remains open. The backup restore path uses numeric mode 0 independently.
+
 ## Lighting over USB serial
 
 [Device.ts](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/comms/Device.ts#L218-L233) writes a Focus command, optional space separated arguments and LF. The serial parser splits on CRLF, resolves on a line ending in a full stop and trims the preceding result. The command cache can satisfy reads and suppress unchanged writes. An apparent success in the editor cannot establish that an LED changed.

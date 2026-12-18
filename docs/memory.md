@@ -220,14 +220,14 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
-At `997bf51` the default image includes volatile Focus settings, wired telemetry, key roles, macro playback, relative pointer reports, wired lighting and Layer Lens. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`. Static RAM starts at `0x20009400`. Space above static RAM is a budget. Stack high water still requires measurement.
+At `7ff05d5` the default image includes volatile Focus settings, wired telemetry, key roles, macro playback, relative pointer reports, wired lighting and Layer Lens. Both builds retain the initial SP at `0x20020000` and reset vector `0x2E101`. Static RAM starts at `0x20009400`. Space above static RAM is a budget. Stack high water still requires measurement.
 
 | Measurement | Default | Optional N2 reboot |
 | --- | --- | --- |
-| Load range | `0x2E000..0x3DB88` | `0x2E000..0x3EDC0` |
+| Load range | `0x2E000..0x3DE40` | `0x2E000..0x3EFE0` |
 | Page ceiling | `0x3E000`, 16 pages | `0x3F000`, 17 pages |
 | Static RAM end | `0x20011450` | `0x20011468` |
 | Bytes above static RAM | 60,336 | 60,312 |
-| Application SHA256 | `18b78a993647a4c59bd49290b842878e23ef9e820420d65d3114ded1e2b9b96e` | `00a3017a9af9334a7b6579a84c707301cb67b04eea816740bab523a462440a46` |
+| Application SHA256 | `7554b1a5ac6edb49de21824982d1d12bd44133ca84cc0492672871cf8e3166d5` | `11e04332199a6716e584b28788449bd198ffb67ce79996bddc2130de7e3080d6` |
 
-The default application is 64,392 bytes. [Partial lighting edits](lighting-stock.md#partial-edits-and-legacy-aliases) added 1,096 load bytes and saved 104 static RAM bytes compared with `bb347a6`. The simulated combined image starts at `0x27000`, spans 23 pages and hashes to `1de559b9771045d194eda0dea17b3c90500c25ec0e02720b0c7bb91b9144ec12`. All four dry runs passed with the stock and default Rust images. The optional build received layout inspection only. Its [bootloader request](n2-reboot.md) can modify the last page separately. Installed erase behaviour and [physical recovery](physical-recovery.md) remain unverified.
+The default application is 65,088 bytes. [Effect selection](lighting-stock.md#effect-selection) added 696 load bytes with unchanged static RAM compared with `997bf51`. The simulated combined image starts at `0x27000`, spans 23 pages and hashes to `1795fca118eb542edc51d7489cba653de49eef93034ed51116a2b48e88ecaf24`. All four dry runs passed with the stock and default Rust images. The optional build received layout inspection only. Its [bootloader request](n2-reboot.md) can modify the last page separately. Installed erase behaviour and [physical recovery](physical-recovery.md) remain unverified.

@@ -123,9 +123,23 @@ In layer mode, both activation and release reach `Colormap-Defy.cpp:44..55,82..8
 
 In `LedModeSerializable-Layer.h` the keyscanner deserialiser sets `delay_ms` to 10. The update routine copies the selected palette colours into key and underglow outputs, marks them updated and handles a brightness fade when enabled. With fade disabled it sets the delay to zero. With fade enabled, returning to layer zero resets the fade state and delay. The field alone does not establish when the first frame is rendered. Check the scheduler, link backlog and actual refresh as part of the [later latency investigation](../IMPROVEMENTS.md#immediate-layer-lighting).
 
+## Effect selection
+
+In Kaleidoscope `9b1fc45`, `plugin/LEDControlDefy.cpp:40..100,435..457` checks the first argument byte of `led.mode`. A lowercase `n` or `p` selects the direction. `plugin/FocusSerial.cpp:29..59` drains the suffix. Thus `n` and `next` work, as do `p`, `prev` and `previous`. Any other suffix after that first letter also works. The Rust parser waits for LF to commit the change, so a USB reset discards an unfinished command. A write returns only the terminator. Query `led.mode` for the actual index.
+
+| Starting index | Next | Previous |
+| --- | --- | --- |
+| 0 | 1 | 8 |
+| 1 to 6 | Add one | Subtract one |
+| 7 to 10 | 0 | Subtract one |
+
+`plugin/LEDControlDefy.h:23..27` and `key_defs.h:157,164,175` define the physical actions. The enabled path in `LEDControlDefy.cpp:205..249` keeps the last effect press until the modifier state is known. The [Rust keyboard](../crates/defy-core/src/keyboard.rs) resolves next (`0x4300`) and previous (`0x4301`) once per processed scan. Either Shift reverses the direction. Holding the action does not repeat it. Focus ignores Shift. The LED toggle (`0x4302`) and pending presses while disabled remain open.
+
+The [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs) check fragmented commands, physical actions, modifier reports and legacy colour refresh. The [wired tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check command 21 payloads on both socket assignments, including the active layer and fade on return to mode 0. Effect steps alone leave the palette and colour map queues untouched. These checks do not establish physical rendering or animation synchronisation.
+
 ## Effect identity
 
-`plugin/LEDControlDefy.cpp:40..100,435..457` accepts a numeric index or the first character `n` or `p` with `led.mode`. The eleven indices below follow plugin order and `src/kaleidoscope_internal/LEDModeManager.h`. Higher numeric indices are ignored. Next wraps to 0 when the increment reaches 8. Previous from 0 selects 8. Mode 0 is the startup default.
+The eleven indices below follow plugin order and `src/kaleidoscope_internal/LEDModeManager.h`. Higher numeric indices are ignored. Mode 0 is the startup default.
 
 `LedModeSerializable/src/LedModeCommunication.h` suppresses layer mode when the host is absent. Command 21 starts with a little endian 32 bit ID, little endian 16 bit step, brightness and delay in milliseconds. Each `LedModeSerializable-*.h` serialiser appends its fields. The effect class name determines the ID.
 

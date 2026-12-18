@@ -204,3 +204,17 @@ At `bb347a6` both ARM replays check the initial [Lens layer report](lighting-hid
 At `997bf51` the [legacy theme](lighting-stock.md#partial-edits-and-legacy-aliases) streams 178 RGB triples with the stock aliases. Index 175 reads black. The all 255 upload therefore produces a 2,135 byte response including the terminator, six bytes shorter than before. It still occupies 34 packets. The maximum wait on socket two for a ready theme read rose from 4,151 to 4,484 guest instructions and the write rose from 5,586 to 5,588.
 
 Both runs matched across 146 cases and 12,283 paired completions. Poll counts, first IN turns and IN packet counts matched `bb347a6`. Case 125 reached 7,058 guest instructions on socket two and cases 141 and 145 peaked at 8,785. The 93 standalone scenarios matched twice, with the largest staggered wait at 5,519. These are simulated counts for full transfers. The USB tests separately check partial writes, reset and both socket orders.
+
+## Effect selection build
+
+The first [effect selection](lighting-stock.md#effect-selection) build at `44591ff` increased the peak delay on socket two during concurrent lighting reads and macro uploads. At `7ff05d5` numeric bytes bypass the effect parser and the compiler inlines number accumulation and field separation. The table gives guest instruction counts for socket two.
+
+| Case | Before (`997bf51`) | First (`44591ff`) | Revised (`7ff05d5`) |
+| --- | ---: | ---: | ---: |
+| 4 keymap write | 5,646 | 6,186 | 5,623 |
+| 10 theme write | 5,588 | 6,110 | 5,517 |
+| 11 theme read | 4,484 | 4,588 | 4,588 |
+| 125 macro upload with incoming keys | 7,058 | 7,578 | 6,986 |
+| 141 and 145 macro upload with lighting reads | 8,785 | 9,307 | 8,714 |
+
+Both builds matched their respective repeats across 146 cases and 12,283 paired completions. Poll counts, first IN turns and packet counts matched the previous build. Some reads still cost more, with the largest increase of 147 instructions in case 16. The revised standalone bridge matched twice across 93 cases and peaked at 5,521 for staggered arrivals. These runs exercise existing table traffic. Host USB tests cover the new effect arguments separately. Hardware timing remains unknown.

@@ -36,7 +36,7 @@ The [macro](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351
 | Path | Rust today | Remaining work |
 | --- | --- | --- |
 | Focus settings | [Partial writes and legacy aliases](lighting-stock.md#partial-edits-and-legacy-aliases) support complete RGBW entries, index pairs and RGB triples. | Verify legacy colour readbacks on hardware after recovery approval. Preserve the extra editor slot. |
-| Brightness and effects | Wired defaults are 255 and wireless defaults are 125. Numeric modes 0 to 10, the physical next effect key and fade feed the bridge. | Check Focus next and previous text arguments, animation synchronisation, ownership and sleep. |
+| Brightness and effects | Wired defaults are 255 and wireless defaults are 125. Numeric modes 0 to 10, [next and previous](lighting-stock.md#effect-selection) through Focus or physical keys, and fade feed the bridge. | Check LED toggle, disabled state, animation synchronisation, ownership and sleep. |
 | Wired lighting | [Asynchronous delivery](lighting-stock.md#asynchronous-wired-delivery) handles both hands, command 28 retries, reconnect, mode requests and brightness. | Verify timing, physical rendering and the two receiver compatibility choices on stock halves after recovery approval. |
 | Lens | [Automatic USB reports](lighting-hid.md#rust-usb-delivery) cover initial state, layer changes and mapped gestures. Host output remains separate. | Verify actual rendering, synthetic releases, debounce and wake behaviour after recovery approval. Keep the prototype version truthful. |
 

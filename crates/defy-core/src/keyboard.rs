@@ -4,6 +4,7 @@ mod macro_reports;
 use burst::Pass;
 pub(crate) mod idle;
 mod lens;
+mod oneshot;
 
 use crate::{
     Matrix,
@@ -27,6 +28,7 @@ pub enum Output {
 pub struct Keyboard {
     burst: burst::Burst,
     map: Keymap,
+    oneshot: oneshot::OneShot,
     lens: lens::Lens,
     mouse_positions: [u16; ROWS],
     pub(crate) pointer: crate::pointer::Pointer,
@@ -326,18 +328,24 @@ impl Keyboard {
             changed = true;
         }
         if self.playback.pending() && ready() {
+            let playing = self.playback.active();
             changed |= self.playback.tick(
                 now,
                 self.allowed_flags,
                 self.requested_flags,
                 &mut self.shift,
+                self.oneshot.modifiers() != 0,
             );
+            if playing && !self.playback.active() {
+                self.oneshot.macro_end();
+            }
         }
         changed
             || self.burst.pending()
             || self.injected_modifiers != 0
             || self.combos.pending()
             || self.roles.pending()
+            || self.oneshot.pending(now)
             || self.lens.due(now)
     }
 
@@ -504,9 +512,16 @@ impl Keyboard {
         } else if code == Action::ToggleLeds.code() {
             self.idle.toggle(emit);
         } else if let Some(id) = crate::macros::macro_id(code) {
-            self.playback.start(id, self.now);
+            self.trigger_macro(id);
         }
         false
+    }
+
+    pub(crate) fn trigger_macro(&mut self, id: u8) {
+        if !self.playback.active() {
+            self.oneshot.macro_start();
+            self.playback.start(id, self.now);
+        }
     }
 
     fn hold(&mut self, position: usize, code: u16, emit: &mut impl FnMut(Output)) {
@@ -530,7 +545,9 @@ impl Keyboard {
         if code >> 8 == 0x50 {
             self.mouse_positions[row] |= 1 << column;
         }
-        if code > u8::MAX.into() && self.action(code, emit) {
+        if matches!(code, 0xc001..=0xc010) {
+            self.oneshot.press(code, self.now, &mut self.map, emit);
+        } else if code > u8::MAX.into() && self.action(code, emit) {
             self.momentary[row] |= 1 << column;
         }
     }
@@ -629,8 +646,12 @@ impl Keyboard {
                 self.shift.release(row * 16 + col, self.now);
                 if let Some(tap) = self.shift.take_tap() {
                     self.tap(tap, &mut emit);
+                    self.oneshot.consume_tap(tap, &mut self.map, &mut emit);
                 }
-                if self.momentary[row] & (1 << col) != 0 {
+                if matches!(self.held[row][col], 0xc001..=0xc010) {
+                    self.oneshot
+                        .release(self.held[row][col], self.now, &mut self.map, &mut emit);
+                } else if self.momentary[row] & (1 << col) != 0 {
                     self.momentary[row] &= !(1 << col);
                     self.map.release_shift(self.held[row][col], &mut emit);
                 } else if matches!(self.held[row][col], 54112..=54114) {
@@ -667,6 +688,7 @@ impl Keyboard {
                         let action = self.shift.transform(mapped, position, self.now);
                         if let Some(tap) = self.shift.take_tap() {
                             self.tap(tap, &mut emit);
+                            self.oneshot.consume_tap(tap, &mut self.map, &mut emit);
                         }
                         self.roles.press_at(action, position, self.now, original)
                     };
@@ -676,6 +698,7 @@ impl Keyboard {
                     self.hold(position, code, &mut emit);
                     rebuild |= self.role_events(&mut emit);
                 }
+                self.oneshot.ordinary(self.held[row][column]);
                 add_held(
                     self.held[row][column],
                     &mut keys,
@@ -725,6 +748,9 @@ impl Keyboard {
         if let Some(code) = combo {
             add_usage(code, &mut keys, &mut media);
         }
+        if self.playback.published {
+            keys[0] |= self.oneshot.macro_modifiers();
+        }
         let macro_usage = if self.playback.keyboard.active() {
             self.playback
                 .keyboard
@@ -736,6 +762,9 @@ impl Keyboard {
             for (slot, code) in media.zip(self.playback.consumer()) {
                 *slot = *code;
             }
+        }
+        if !self.playback.published {
+            keys[0] |= self.oneshot.modifiers();
         }
         self.direct_modifiers = keys[0];
         self.requested_flags = requested;
@@ -772,11 +801,16 @@ impl Keyboard {
             self.consumer = consumer;
             emit(self.consumer_report());
         }
+        if self.oneshot.needs_finish() {
+            self.oneshot
+                .finish(self.now, self.playback.active(), &mut self.map, &mut emit);
+        }
     }
 
     pub fn reconnect(&mut self, mut emit: impl FnMut(Output)) {
         self.burst = burst::Burst::default();
         self.pointer.update(self.now, core::iter::empty());
+        self.oneshot.reset(&mut self.map, &mut emit);
         self.playback.cancel();
         self.lens = lens::Lens::default();
         self.shift.reset();

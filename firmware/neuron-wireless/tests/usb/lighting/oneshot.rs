@@ -1,0 +1,255 @@
+use super::{Events, Io, Key, keyboard_reports, lens, map_keys, request, scan, session};
+
+const OSM_CTRL: u16 = 0xc001;
+const OSM_SHIFT: u16 = 0xc002;
+const OSL_ONE: u16 = 0xc00a;
+const MACRO: u16 = 53852;
+const SHIFT: u8 = 2;
+const A: u8 = 1 << Key::A as u8;
+const B: u8 = 1 << Key::B as u8;
+
+fn play(io: &Io, events: &Events, poll: &mut dyn FnMut(), focus: bool, held: u8) {
+    if focus {
+        request(io, poll, "macros.trigger 0\n");
+    }
+    for now in 120..=145 {
+        scan(events, now, if focus { held } else { held | 2 });
+    }
+    scan(events, 146, held);
+    scan(events, 147, held);
+}
+
+#[test]
+fn released_oneshot_modifiers_return_only_for_the_outer_cycle_report() {
+    for index in 0..8 {
+        for focus in [false, true] {
+            session(|io, events, poll| {
+                map_keys(io, poll, &[OSM_CTRL + index, MACRO, Key::A as u16]);
+                request(io, poll, "macros.map 8 5 0 0\n");
+                scan(events, 100, 1);
+                scan(events, 101, 0);
+                let modifier = 1 << index;
+                keyboard_reports(io, poll, &[(modifier, 0)]);
+                play(io, events, poll, focus, 0);
+                keyboard_reports(io, poll, &[(0, 0), (0, B), (0, 0), (modifier, 0), (0, 0)]);
+                scan(events, 160, 4);
+                scan(events, 161, 0);
+                scan(events, 162, 0);
+                keyboard_reports(io, poll, &[(0, A), (0, 0)]);
+            });
+        }
+    }
+}
+
+#[test]
+fn child_end_defers_oneshot_cancellation_until_parent_has_returned() {
+    for focus in [false, true] {
+        session(|io, events, poll| {
+            map_keys(io, poll, &[OSM_SHIFT, MACRO]);
+            request(io, poll, "macros.map 5 210 93 8 4 0 8 5 0 0\n");
+            scan(events, 100, 1);
+            scan(events, 101, 0);
+            keyboard_reports(io, poll, &[(SHIFT, 0)]);
+            play(io, events, poll, focus, 0);
+            keyboard_reports(
+                io,
+                poll,
+                &[(0, 0), (0, B), (0, 0), (0, A), (0, 0), (SHIFT, 0), (0, 0)],
+            );
+        });
+    }
+}
+
+#[test]
+fn injected_oneshot_operands_never_arm_a_modifier_or_layer() {
+    for focus in [false, true] {
+        session(|io, events, poll| {
+            map_keys(io, poll, &[Key::A as u16, MACRO]);
+            request(io, poll, "macros.map 3 192 2 5 192 10 8 5 4 192 2 0 0\n");
+            play(io, events, poll, focus, 0);
+            keyboard_reports(io, poll, &[(0, B), (0, 0)]);
+            assert_eq!(request(io, poll, "layer.isActive 1\n"), b"false ");
+            scan(events, 160, 1);
+            scan(events, 161, 0);
+            scan(events, 162, 0);
+            keyboard_reports(io, poll, &[(0, A), (0, 0)]);
+        });
+    }
+}
+
+#[test]
+fn held_and_double_tapped_modifiers_survive_macro_end() {
+    for sticky in [false, true] {
+        for focus in [false, true] {
+            session(|io, events, poll| {
+                map_keys(io, poll, &[OSM_SHIFT, MACRO, Key::A as u16]);
+                request(io, poll, "macros.map 8 5 0 0\n");
+                scan(events, 100, 1);
+                if sticky {
+                    scan(events, 101, 0);
+                    scan(events, 110, 1);
+                    scan(events, 111, 0);
+                }
+                keyboard_reports(io, poll, &[(SHIFT, 0)]);
+                play(io, events, poll, focus, u8::from(!sticky));
+                keyboard_reports(io, poll, &[(0, 0), (0, B), (0, 0), (SHIFT, 0)]);
+                scan(events, 150, 0);
+                scan(events, 160, 4);
+                scan(events, 161, 4);
+                scan(events, 162, 0);
+                scan(events, 163, 0);
+                if sticky {
+                    keyboard_reports(io, poll, &[(SHIFT, A), (SHIFT, 0)]);
+                    scan(events, 170, 1);
+                    scan(events, 171, 0);
+                    keyboard_reports(io, poll, &[(0, 0)]);
+                } else {
+                    keyboard_reports(io, poll, &[(SHIFT, A), (0, A), (0, 0)]);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn oneshot_layer_selects_the_trigger_and_releases_after_the_last_report() {
+    for focus in [false, true] {
+        session(|io, events, poll| {
+            let mut keys = [0; 82];
+            keys[0] = OSL_ONE;
+            keys[1] = Key::A as u16;
+            keys[81] = MACRO;
+            map_keys(io, poll, &keys);
+            request(io, poll, "macros.map 8 5 2 0 100 0 0\n");
+            scan(events, 100, 1);
+            scan(events, 101, 0);
+            poll();
+            lens(io, 2, 1);
+            play(io, events, poll, focus, 0);
+            keyboard_reports(io, poll, &[(0, B), (0, 0)]);
+            assert_eq!(request(io, poll, "layer.isActive 1\n"), b"true ");
+            scan(events, 250, 0);
+            scan(events, 251, 0);
+            assert_eq!(request(io, poll, "layer.isActive 1\n"), b"false ");
+            lens(io, 2, 0);
+            scan(events, 260, 2);
+            scan(events, 261, 0);
+            scan(events, 262, 0);
+            keyboard_reports(io, poll, &[(0, A), (0, 0)]);
+        });
+    }
+}
+
+#[test]
+fn released_modifier_expires_only_after_the_strict_wrapping_timeout() {
+    for start in [100, 65_500] {
+        session(|io, events, poll| {
+            map_keys(io, poll, &[OSM_SHIFT]);
+            scan(events, start, 1);
+            scan(events, start + 250, 0);
+            scan(events, start + 2500, 0);
+            keyboard_reports(io, poll, &[(SHIFT, 0)]);
+            scan(events, start + 2501, 0);
+            scan(events, start + 2502, 0);
+            keyboard_reports(io, poll, &[(0, 0)]);
+            scan(events, start + 2600, 1);
+            scan(events, start + 2851, 0);
+            scan(events, start + 2852, 0);
+            keyboard_reports(io, poll, &[(SHIFT, 0), (0, 0)]);
+        });
+    }
+}
+
+#[test]
+fn hidden_group_meets_oneshot_on_final_send_but_explicit_send_precedes_it() {
+    for explicit_send in [false, true] {
+        for focus in [false, true] {
+            session(|io, events, poll| {
+                map_keys(io, poll, &[OSM_SHIFT, MACRO]);
+                let send = if explicit_send { "11 " } else { "" };
+                request(io, poll, &format!("macros.map 9 6 5 {send}0 0\n"));
+                scan(events, 100, 1);
+                scan(events, 101, 0);
+                keyboard_reports(io, poll, &[(SHIFT, 0)]);
+                play(io, events, poll, focus, 0);
+                if explicit_send {
+                    keyboard_reports(io, poll, &[(0, 0), (0, B), (SHIFT, B), (SHIFT, 0), (0, 0)]);
+                } else {
+                    keyboard_reports(io, poll, &[(SHIFT, B), (SHIFT, 0), (0, 0)]);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn holding_one_modifier_protects_the_other_across_macro_end() {
+    for focus in [false, true] {
+        session(|io, events, poll| {
+            map_keys(io, poll, &[OSM_SHIFT, MACRO, OSM_CTRL, Key::A as u16]);
+            request(io, poll, "macros.map 8 5 0 0\n");
+            scan(events, 100, 1);
+            scan(events, 101, 0);
+            scan(events, 110, 4);
+            keyboard_reports(io, poll, &[(SHIFT, 0), (3, 0)]);
+            play(io, events, poll, focus, 4);
+            keyboard_reports(io, poll, &[(0, 0), (0, B), (0, 0), (3, 0)]);
+            scan(events, 150, 0);
+            scan(events, 160, 8);
+            scan(events, 161, 8);
+            scan(events, 162, 0);
+            scan(events, 163, 0);
+            keyboard_reports(io, poll, &[(3, A), (0, A), (0, 0)]);
+        });
+    }
+}
+
+#[test]
+fn autoshift_tap_consumes_the_modifier_before_an_interrupting_macro() {
+    for interrupt in [false, true] {
+        session(|io, events, poll| {
+            map_keys(io, poll, &[OSM_SHIFT, MACRO, 0xd367]);
+            request(io, poll, "macros.map 8 5 0 0\n");
+            scan(events, 100, 1);
+            scan(events, 101, 0);
+            scan(events, 110, 4);
+            keyboard_reports(io, poll, &[(SHIFT, 0)]);
+            if !interrupt {
+                scan(events, 115, 0);
+            }
+            play(io, events, poll, false, if interrupt { 4 } else { 0 });
+            scan(events, 150, 0);
+            scan(events, 151, 0);
+            keyboard_reports(io, poll, &[(SHIFT, A), (SHIFT, 0), (0, 0), (0, B), (0, 0)]);
+        });
+    }
+}
+
+#[test]
+fn empty_root_still_consumes_a_released_modifier_and_implicit_down_sends_before_end() {
+    for focus in [false, true] {
+        for empty in [false, true] {
+            session(|io, events, poll| {
+                map_keys(io, poll, &[OSM_SHIFT, MACRO]);
+                request(
+                    io,
+                    poll,
+                    if empty {
+                        "macros.map 0 0\n"
+                    } else {
+                        "macros.map 6 5 0 0\n"
+                    },
+                );
+                scan(events, 100, 1);
+                scan(events, 101, 0);
+                keyboard_reports(io, poll, &[(SHIFT, 0)]);
+                play(io, events, poll, focus, 0);
+                if empty {
+                    keyboard_reports(io, poll, &[(0, 0)]);
+                } else {
+                    keyboard_reports(io, poll, &[(0, 0), (0, B), (SHIFT, B), (SHIFT, 0), (0, 0)]);
+                }
+            });
+        }
+    }
+}

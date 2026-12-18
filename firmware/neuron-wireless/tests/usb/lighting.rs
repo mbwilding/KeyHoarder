@@ -2,6 +2,8 @@ mod explicit;
 mod injected;
 mod macro_keys;
 mod macro_mouse;
+mod nested;
+mod oneshot;
 mod overlap;
 mod qukeys;
 mod remap;

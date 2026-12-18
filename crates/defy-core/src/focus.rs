@@ -485,7 +485,7 @@ impl Focus {
             keyboard.playback.replace(&self.settings.macros);
         }
         if let Some(id) = self.trigger.take() {
-            keyboard.playback.start(id, keyboard.now);
+            keyboard.trigger_macro(id);
         }
         let previous = keyboard.active_layers();
         if core::mem::take(&mut self.keymap_dirty) {

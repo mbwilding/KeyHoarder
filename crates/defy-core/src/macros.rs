@@ -22,9 +22,13 @@ pub enum Event {
 }
 
 #[derive(Default, Clone, Copy)]
-struct Cursor {
-    pos: usize,
+struct Frame {
+    pos: u16,
+    interval: u16,
     sequence: u8,
+    id: u8,
+    explicit: bool,
+    tap: bool,
 }
 
 enum Step {
@@ -38,9 +42,9 @@ enum Step {
     End,
 }
 
-impl Cursor {
+impl Frame {
     fn byte(&mut self, map: &[u8]) -> Option<u8> {
-        let b = *map.get(self.pos)?;
+        let b = *map.get(self.pos as usize)?;
         self.pos += 1;
         Some(b)
     }
@@ -84,54 +88,127 @@ impl Cursor {
     }
 }
 
-#[derive(Default)]
+const PROGRAMS: usize = COUNT as usize;
+
 pub struct Player {
-    cursor: Cursor,
-    end: usize,
-    explicit: bool,
-    interval: u16,
+    frame: Frame,
+    callers: [Frame; PROGRAMS - 1],
+    depth: u8,
+    active: [u32; 4],
+    ends: [u16; PROGRAMS],
+    indexed: u8,
+    index: Frame,
+    exhausted: bool,
+    pending: Option<u8>,
     started: u32,
     due: u32,
     release: Option<u16>,
 }
 
+impl Default for Player {
+    fn default() -> Self {
+        Self {
+            frame: Frame::default(),
+            callers: [Frame::default(); PROGRAMS - 1],
+            depth: 0,
+            active: [0; 4],
+            ends: [0; PROGRAMS],
+            indexed: 0,
+            index: Frame::default(),
+            exhausted: false,
+            pending: None,
+            started: 0,
+            due: 0,
+            release: None,
+        }
+    }
+}
+
 impl Player {
     pub fn active(&self) -> bool {
-        self.end != 0
+        self.depth != 0
     }
 
     pub fn cancel(&mut self) {
-        *self = Self::default();
+        self.depth = 0;
+        self.active = [0; 4];
+        self.pending = None;
+        self.release = None;
+    }
+
+    fn offset(&self, id: u8) -> u16 {
+        if id == 0 {
+            0
+        } else {
+            self.ends[id as usize - 1]
+        }
+    }
+
+    fn index_step(&mut self, map: &[u8]) {
+        match self.index.step(map) {
+            None => self.exhausted = true,
+            Some(Step::End) => {
+                if self.indexed != 0 && self.index.pos == self.offset(self.indexed) + 1 {
+                    self.exhausted = true;
+                    return;
+                }
+                self.ends[self.indexed as usize] = self.index.pos;
+                self.indexed += 1;
+            }
+            _ => {}
+        }
+    }
+
+    fn enter(&mut self, id: u8) -> bool {
+        if id >= self.indexed {
+            return false;
+        }
+        let pos = self.offset(id);
+        let word = &mut self.active[id as usize / 32];
+        let bit = 1 << (id % 32);
+        if *word & bit != 0 {
+            return false;
+        }
+        *word |= bit;
+        if self.depth != 0 {
+            self.callers[self.depth as usize - 1] = self.frame;
+        }
+        self.depth += 1;
+        self.frame = Frame {
+            id,
+            pos,
+            ..Frame::default()
+        };
+        true
     }
 
     pub fn start(&mut self, map: &[u8], id: u8, now: u32) -> bool {
         if self.active() || map.len() > STORAGE || u16::from(id) >= COUNT {
             return false;
         }
-        let mut cursor = Cursor::default();
-        for index in 0..=id {
-            let start = cursor;
-            loop {
-                match cursor.step(map) {
-                    None => return false,
-                    Some(Step::End) => break,
-                    _ => {}
-                }
-            }
-            if cursor.pos == start.pos + 1 && (index != 0 || index == id) {
-                return false;
-            }
-            if index == id {
-                *self = Self {
-                    cursor: start,
-                    end: cursor.pos,
-                    started: now,
-                    due: now,
-                    ..Self::default()
-                };
-            }
+        self.indexed = 0;
+        self.index = Frame::default();
+        self.exhausted = false;
+        while self.indexed <= id && !self.exhausted {
+            self.index_step(map);
         }
-        true
+        self.started = now;
+        self.due = now;
+        self.enter(id)
+    }
+
+    fn finish_call(&mut self, id: u8, now: u32) -> Event {
+        let code = FIRST + u16::from(id);
+        if self.frame.tap {
+            self.release = Some(code);
+        } else {
+            self.due = now.wrapping_add(self.frame.interval.into());
+        }
+        Event::Key {
+            code,
+            pressed: true,
+            report: self.frame.tap || !self.frame.explicit,
+        }
     }
 
     pub fn poll(&mut self, map: &[u8], now: u32) -> Option<Event> {
@@ -139,30 +216,50 @@ impl Player {
             return None;
         }
         if let Some(code) = self.release.take() {
-            self.due = now.wrapping_add(self.interval.into());
+            self.due = now.wrapping_add(self.frame.interval.into());
             return Some(Event::Key {
                 code,
                 pressed: false,
                 report: true,
             });
         }
-        let program = map.get(..self.end).unwrap_or_default();
         for _ in 0..8 {
-            let mut delay = u32::from(self.interval);
+            if let Some(id) = self.pending {
+                if id >= self.indexed && !self.exhausted {
+                    self.index_step(&map[..map.len().min(STORAGE)]);
+                    continue;
+                }
+                self.pending = None;
+                if !self.enter(id) {
+                    return Some(self.finish_call(id, now));
+                }
+            }
+            let frame = &mut self.frame;
+            let program = map
+                .get(..self.ends[frame.id as usize] as usize)
+                .unwrap_or_default();
+            let mut delay = u32::from(frame.interval);
             let mut event = None;
-            match self.cursor.step(program) {
+            match frame.step(program) {
                 Some(Step::Interval(ms)) => {
-                    self.interval = ms;
+                    frame.interval = ms;
                     delay = ms.into();
                 }
                 Some(Step::Wait(ms)) => delay += u32::from(ms),
-                Some(Step::Explicit(value)) => self.explicit = value,
+                Some(Step::Explicit(value)) => frame.explicit = value,
                 Some(Step::Report) => event = Some(Event::Report),
+                Some(step @ (Step::Key(code, true) | Step::Tap(code)))
+                    if macro_id(code).is_some() =>
+                {
+                    frame.tap = matches!(step, Step::Tap(_));
+                    self.pending = macro_id(code);
+                    continue;
+                }
                 Some(Step::Key(code, pressed)) => {
                     event = Some(Event::Key {
                         code,
                         pressed,
-                        report: !self.explicit,
+                        report: !frame.explicit,
                     });
                 }
                 Some(Step::Tap(code)) => {
@@ -183,8 +280,14 @@ impl Player {
                     delay *= 2;
                 }
                 Some(Step::End) | None => {
-                    self.cancel();
-                    return Some(Event::End);
+                    let id = frame.id;
+                    self.active[id as usize / 32] &= !(1 << (id % 32));
+                    self.depth -= 1;
+                    if self.depth == 0 {
+                        return Some(Event::End);
+                    }
+                    self.frame = self.callers[self.depth as usize - 1];
+                    return Some(self.finish_call(id, now));
                 }
             }
             self.due = now.wrapping_add(delay);
@@ -237,6 +340,7 @@ pub(crate) struct Playback {
     working: Auxiliary,
     shown: Auxiliary,
     overlay: u8,
+    pub(crate) published: bool,
     pub(crate) activity: bool,
     pub(crate) led_press: Option<u16>,
     release: bool,
@@ -255,8 +359,9 @@ impl Playback {
     }
     pub fn cancel(&mut self) {
         self.player.cancel();
-        self.release |= self.keyboard.active();
+        self.release |= self.keyboard.active() || self.published;
         self.keyboard = MacroKeyboard::default();
+        self.published = false;
         self.activity = false;
         self.led_press = None;
         self.release |= self.shown != Auxiliary::default() || self.overlay != 0;
@@ -289,6 +394,7 @@ impl Playback {
         allowed: u8,
         physical: u8,
         shift: &mut crate::shift::Shift,
+        restore_modifiers: bool,
     ) -> bool {
         if core::mem::take(&mut self.release) {
             self.keyboard = MacroKeyboard::default();
@@ -302,7 +408,8 @@ impl Playback {
             None => return self.activity,
             Some(Event::End) => {
                 self.overlay = 0;
-                if !self.keyboard.dirty() && self.working == self.shown {
+                self.published = false;
+                if !restore_modifiers && !self.keyboard.dirty() && self.working == self.shown {
                     self.keyboard = MacroKeyboard::default();
                     self.working = Auxiliary::default();
                     self.shown = Auxiliary::default();
@@ -361,6 +468,7 @@ impl Playback {
             }
             Some(Event::Report) => {}
         }
+        self.published = self.active();
         self.keyboard.send(allowed, physical);
         self.shown = self.working;
         if self.release {
@@ -402,6 +510,9 @@ mod tests {
 
     #[test]
     fn final_macro_is_reachable_but_double_end_stops_lookup() {
+        let mut empty = Player::default();
+        assert!(empty.start(&[0, 0], 0, 0));
+        assert_eq!(empty.poll(&[0, 0], 0), Some(Event::End));
         let mut map = [11; 256];
         for pair in map.as_chunks_mut::<2>().0 {
             pair[1] = 0;
@@ -480,12 +591,95 @@ mod tests {
     }
 
     #[test]
+    fn nested_waits_intervals_and_report_modes_are_local() {
+        let [hi, lo] = (FIRST + 1).to_be_bytes();
+        let map = [
+            9, 1, 0, 5, 3, hi, lo, 4, hi, lo, 11, 0, 6, 4, 1, 0, 2, 2, 0, 9, 9, 7, 4, 0,
+        ];
+        let mut p = Player::default();
+        assert!(p.start(&map, 0, 0));
+        assert_eq!(p.poll(&map, 0), None);
+        assert_eq!(p.poll(&map, 5), key(4, true, true));
+        assert_eq!(p.poll(&map, 5), None);
+        assert_eq!(p.poll(&map, 7), None);
+        assert_eq!(p.poll(&map, 17), None);
+        assert_eq!(p.poll(&map, 18), None);
+        assert_eq!(p.poll(&map, 20), key(4, false, false));
+        assert_eq!(p.poll(&map, 22), key(FIRST + 1, true, false));
+        assert_eq!(p.poll(&map, 26), None);
+        assert_eq!(p.poll(&map, 27), key(FIRST + 1, false, false));
+        assert_eq!(p.poll(&map, 32), Some(Event::Report));
+        assert_eq!(p.poll(&map, 37), Some(Event::End));
+    }
+
+    #[test]
+    fn nested_sequence_taps_resume_and_can_call_the_same_child_again() {
+        let [hi, lo] = FIRST.to_be_bytes();
+        let map = [9, 6, 4, 0, 9, 12, hi, lo, hi, lo, 0, 5, 0, 0, 6, 6, 0];
+        let mut p = Player::default();
+        assert!(p.start(&map, 1, 0));
+        for _ in 0..2 {
+            assert_eq!(p.poll(&map, 0), key(4, true, false));
+            assert_eq!(p.poll(&map, 0), key(FIRST, true, true));
+            assert_eq!(p.poll(&map, 0), key(FIRST, false, true));
+        }
+        assert_eq!(p.poll(&map, 0), key(5, true, true));
+        assert_eq!(p.poll(&map, 0), key(5, false, true));
+        assert_eq!(p.poll(&map, 0), key(0, true, true));
+        assert_eq!(p.poll(&map, 0), key(6, true, false));
+        assert_eq!(p.poll(&map, 0), Some(Event::End));
+    }
+
+    #[test]
+    fn forward_lookup_yields_and_bad_children_do_not_inject_partial_programs() {
+        let [hi, lo] = (FIRST + 1).to_be_bytes();
+        let mut map = [9; STORAGE];
+        map[..6].copy_from_slice(&[3, hi, lo, 6, 5, 0]);
+        map[6..8].copy_from_slice(&[6, 4]);
+        let mut p = Player::default();
+        assert!(p.start(&map, 0, 0));
+        assert_eq!(p.poll(&map, 0), None);
+        assert_eq!(p.index.pos, 14);
+        p.cancel();
+        assert!(!p.active());
+        assert!(p.start(&map, 0, 0));
+        for _ in 0..255 {
+            assert_eq!(p.poll(&map, 0), None);
+        }
+        assert_eq!(p.poll(&map, 0), key(FIRST + 1, true, true));
+        assert_eq!(p.poll(&map, 0), key(5, true, true));
+        assert_eq!(p.poll(&map, 0), Some(Event::End));
+    }
+
+    #[test]
+    fn full_depth_cycle_skips_the_recursive_call_and_unwinds_in_order() {
+        let mut map = [0; PROGRAMS * 4];
+        for (i, program) in map.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let [hi, lo] = (FIRST + (i as u16 + 1) % COUNT).to_be_bytes();
+            program.copy_from_slice(&[3, hi, lo, 0]);
+        }
+        let mut p = Player::default();
+        assert!(p.start(&map, 0, 0));
+        for _ in 0..PROGRAMS {
+            if let Some(event) = p.poll(&map, 0) {
+                assert_eq!(Some(event), key(FIRST, true, true));
+                break;
+            }
+        }
+        assert_eq!(p.depth as usize, PROGRAMS);
+        for id in (1..COUNT).rev() {
+            assert_eq!(p.poll(&map, 0), key(FIRST + id, true, true));
+        }
+        assert_eq!(p.poll(&map, 0), Some(Event::End));
+        assert!(!p.active());
+    }
+
+    #[test]
     fn rejects_invalid_programs_before_any_injection() {
         let mut p = Player::default();
         for map in [
             &[][..],
             &[255],
-            &[0, 0],
             &[6, 4, 99, 0],
             &[5, 0],
             &[12, 1, 2, 0],

@@ -1,4 +1,5 @@
 mod configuration;
+pub(super) mod superkeys;
 #[path = "usb.rs"]
 mod usb;
 

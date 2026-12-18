@@ -141,6 +141,12 @@ impl Endpoint for Ep<'_> {
     async fn wait_enabled(&mut self) {}
 }
 
+#[inline(never)]
+#[unsafe(no_mangle)]
+fn mixed_hid() {
+    black_box(108);
+}
+
 impl EndpointIn for Ep<'_> {
     async fn write(&mut self, data: &[u8]) -> Result<(), EndpointError> {
         black_box(data);
@@ -186,6 +192,9 @@ impl EndpointIn for Ep<'_> {
                     return Ok(());
                 }
                 if data.len() == 30 && data[0] == 1 {
+                    if option_env!("DEFY_MIXED_SUPERKEYS").is_some() {
+                        mixed_hid();
+                    }
                     self.traffic.keyboard.set(data.try_into().unwrap());
                     self.traffic
                         .keys_down

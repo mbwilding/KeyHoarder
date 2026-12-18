@@ -23,8 +23,12 @@ pub(super) fn frame(device: u8, command: u8, payload: &[u8], count: usize) -> [u
 }
 
 pub(super) fn connect(bridge: &Bridge) {
+    connect_as(bridge, [1, 2]);
+}
+
+pub(super) fn connect_as(bridge: &Bridge, ids: [u8; 2]) {
     bridge.tick(0, [true; 2]);
-    for (port, id) in [(Port::One, 1), (Port::Two, 2)] {
+    for (port, id) in [Port::One, Port::Two].into_iter().zip(ids) {
         for cmd in [1, 2] {
             bridge.transfer(port, 0, &[2, 1]).unwrap();
             bridge

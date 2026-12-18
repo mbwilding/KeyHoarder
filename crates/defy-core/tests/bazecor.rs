@@ -1,4 +1,5 @@
 use defy_core::focus::image::eeprom::{Eeprom, Operation, Outcome};
+use defy_core::focus::image::journal::{Journal, Outcome as JournalOutcome};
 use defy_core::focus::{Focus, image};
 use std::collections::HashSet;
 
@@ -120,6 +121,7 @@ fn restore(focus: &mut Focus, mut backup: Vec<(&str, String)>) {
     let mut initial = [0xff; image::SIZE];
     image::save(focus, &mut initial).unwrap();
     let mut storage = Eeprom::begin(initial);
+    let mut journal = Journal::new(initial).unwrap();
     let mut last_commit = 0;
     assert_eq!(storage.poll(0), Operation::Idle);
     for (index, (name, data)) in backup.iter().enumerate() {
@@ -145,7 +147,16 @@ fn restore(focus: &mut Focus, mut backup: Vec<(&str, String)>) {
             }
         }
         assert!(reset.pages() == paused.pages());
-        let mut boot = image::restore(reset.pages()).unwrap();
+        let previous = *journal.selected();
+        assert_eq!(
+            journal.install(reset.pages(), |cut| {
+                assert!(cut.selected() == &previous || cut.selected() == reset.pages());
+                true
+            }),
+            Ok(JournalOutcome::Complete)
+        );
+        assert!(journal.selected() == reset.pages());
+        let mut boot = image::restore(journal.selected()).unwrap();
         if *name != "wireless.rf.channelHop" {
             assert!(fields(&request(&mut boot, name)) == fields(data), "{name}");
         }

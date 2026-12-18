@@ -2,6 +2,8 @@
 use super::{Focus, LayerEdit, LightingEdits, SUPER, conversion, storage};
 
 pub mod eeprom;
+#[cfg(not(target_os = "none"))]
+pub mod journal;
 pub mod writer;
 
 pub const SIZE: usize = 8192;

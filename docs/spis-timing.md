@@ -329,3 +329,66 @@ At `60ce574` the [Superkey interruption changes](lighting-stock.md#interrupted-s
 The [paired Superkey changes](lighting-stock.md#multiple-pending-superkeys-and-paired-input) at `8b362d0` raised the case 48 wait to 5,331 instructions. At `effc5fc` an empty timeline skips the pending entry search. This reduced 24 staggered waits without increasing any relative to `8b362d0`. Two runs matched across all 93 rows. Compared with `60ce574`, case 48 rose from 5,100 to 5,268 instructions and case 10 rose from 4,095 to 4,259. Of the 76 staggered cases, six improved, two stayed equal and 68 increased by up to 188 instructions. These measure general dispatch and scanning overhead. The paired Superkey USB tests verify ordering without measuring instruction counts during active interruptions. The fast Focus replay retained poll counts, first IN turns and packet counts across 178 cases relative to `60ce574`.
 
 At `69cf5ce` the [mixed burst changes](lighting-stock.md#mixed-bursts-duplicate-bindings-and-saturation) increased the case 48 peak from 5,268 to 5,438 guest instructions and case 10 from 4,259 to 4,433. Both runs matched across all 93 rows. Relative to `effc5fc`, eight staggered waits improved and 68 increased by up to 175 instructions in case 22. All 178 fast Focus cases retained poll counts, first IN turns and packet counts. This regression affects the existing general scan replay. Measuring active mixed interruptions and saturation needs a separate workload.
+
+## Mixed Superkey interruptions
+
+At `c2c8a08` two [ARM replays](../firmware/neuron-wireless/examples/spis-replay/superkeys.rs) matched across 30 cases. The map is loaded through simulated Focus before measuring. With a P Superkey and Shift held, both halves send a single slot together. The left half releases Shift and presses R while the right half presses Q. Changing the two left positions changes which event reaches the timeline first. Each socket then completes a two byte confirmation poll. The test repeats with the halves swapped.
+
+All values in the next two tables count **guest instructions**. Data rearm runs from the paired data marker to entry into each socket's next mock exchange. Socket one took 690 and socket two took 1,368 to 1,371. Confirmation rearm starts at the shared arrival marker just before the second mock returns pending. Each row gives the maximum wait for each socket across both assignments. The swap changed waits by at most three instructions.
+
+| Confirmation arrival | Letters first, sockets 1 / 2 | Shift release first, sockets 1 / 2 |
+| --- | ---: | ---: |
+| After arming both confirmations | 1,449 / 1,855 | 1,449 / 1,855 |
+| Between dispatching the two slots | 4,020 / 4,426 | 2,803 / 3,209 |
+| Between paired reporting passes | 2,872 / 3,278 | 2,230 / 2,636 |
+| After each of the first four rebuild rows | No rebuild | 417 / 823 |
+| After the last rebuild row | No rebuild | 2,995 / 3,401 |
+| After the second reporting pass | 679 / 1,085 | 679 / 1,085 |
+| Before yielding to USB | 1,456 / 1,862 | 1,684 / 2,090 |
+
+The largest wait was case 2. The first reporting pass runs before the next socket check. When Shift is released first, Q interrupts P and rebuilding the held usages adds five socket checks. The last rebuild check leaves the remainder of the pass to run before rearming. Only the final arrival in each order crosses the first HID write. The first two writes are then separated by another 1,129 guest instructions for both orders.
+
+| HID interval at the mock endpoint | Letters first | Shift release first |
+| --- | ---: | ---: |
+| Paired data to first write | 9,975 to 11,090 | 11,274 to 12,389 |
+| First to second write when both rearm before USB | 1,154 | 1,382 |
+| First to second write when USB goes first | 2,283 | 2,511 |
+| Second to third write | 8,494 | 4,640 |
+| Final triggering tick to third write | 4,917 | 4,317 |
+
+The [trace checker](../tools/neuron-inspect/examples/superkey-trace.rs) requires two rearm pairs, three keyboard writes, two tick markers, the expected ordering and final guest success. Each guest case checks the full keyboard reports after measurement. Letters first needs two ticks for the third report. Shift release first needs one. The guest calls ticks directly without sleeping. Counts include the synthetic transport, recording report snapshots and marker overhead. They exclude physical interrupt delivery, DMA, real executor scheduling and host polling. These scenarios use a different workload from staggered case 48 and cannot establish a hardware safety margin.
+
+### HID host polling
+
+The [host test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) at `cdb36c7` models the [advertised 1 ms interval](defy-2.6.0.md#embassy-usb-comparison) with one packet of capacity on IN 0x83. Each of 16 sessions runs 150 simulated frames, varying socket assignments, prior dispatch priority, event order and zero or three missed initial reads. Both halves remain active. All physical keys are released at frame 2.
+
+| Order | Reports on consecutive reads | First through last frame | With three missed reads |
+| --- | --- | --- | --- |
+| Letters first | Shift+R, Shift+R+Q, R+Q, R, empty | 0 to 4 | 3 to 7 |
+| Shift release first | Empty, P, P+Q+R, P+R, P, empty | 0 to 5 | 3 to 8 |
+
+Letters first leaves P pending. In both polling schedules its tap arrives at frame 147 and the empty report at 148, consistent with the strict 144 ms timeout after frame 2. Shift release first already interrupted P. No further tap follows. Every expected report arrived on its first available frame. The 1 ms spacing is imposed by the simulated host. No stock USB capture establishes physical parity.
+
+### Repeat the mixed interruption replay
+
+Run in the development shell. Keep the environment switch local to this example. The trace file can use about 1 GB.
+
+```bash
+set -eu
+DEFY_MIXED_SUPERKEYS=1 cargo build --locked --release --target thumbv7em-none-eabihf -p neuron-wireless --features device --example spis-replay
+cargo build --locked --release -p neuron-inspect --example superkey-trace
+elf=target/thumbv7em-none-eabihf/release/examples/spis-replay
+mkdir -p target/interrupt
+objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" target/interrupt/vectors.bin
+for run in 1 2; do
+  timeout 60s qemu-system-arm -machine mps2-an386 -kernel "$elf" \
+    -nographic -monitor none -serial none -nic none -no-reboot \
+    -device loader,file=target/interrupt/vectors.bin,addr=0,force-raw=on \
+    -accel tcg,one-insn-per-tb=on -d exec,nochain -D target/interrupt/arm.log
+  target/release/examples/superkey-trace <target/interrupt/arm.log >target/interrupt/run$run.txt
+done
+cmp target/interrupt/run{1,2}.txt
+cat target/interrupt/run1.txt
+cargo test --locked -p neuron-inspect --example superkey-trace
+cargo test --locked -p neuron-wireless --test usb mixed_interruptions
+```

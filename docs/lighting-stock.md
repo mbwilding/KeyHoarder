@@ -221,7 +221,7 @@ At `8b362d0` the [ten entry timeline](../crates/defy-core/src/roles/timeline.rs)
 
 ### Mixed bursts, duplicate bindings and saturation
 
-The comparison uses the pinned Kaleidoscope source at `9b1fc45`. Paths below are relative to `src/kaleidoscope/plugin`. The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) cover 56 simulated sessions across both socket assignments. Run `cargo test --locked -p defy-core --lib` and `cargo test --locked -p neuron-wireless --test usb lighting`.
+The comparison uses the pinned Kaleidoscope source at `9b1fc45`. Paths below are relative to `src/kaleidoscope/plugin`. The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) cover 72 simulated sessions across both socket assignments, including 16 [HID host polling sessions](spis-timing.md#hid-host-polling). Run `cargo test --locked -p defy-core --lib` and `cargo test --locked -p neuron-wireless --test usb lighting`.
 
 **Mixed bursts.** With a P Superkey pending and Shift held, scanning R, Q and then Shift up should leave Shift on both letters. Processing releases first lost that modifier. The [paired queue](../crates/defy-core/src/keyboard/burst.rs) now reports Shift with R, Shift with R and Q, then both letters without Shift. Moving Shift up ahead of the letters exposes P for interruption. Rust reports the modifier release, then P, then P with both letters. The tests vary the preceding socket to check that dispatch priority cannot reverse the result.
 
@@ -231,7 +231,7 @@ The comparison uses the pinned Kaleidoscope source at `9b1fc45`. Paths below are
 
 **Ten timeline entries.** `Superkeys/Timeline/Timeline.h:24` and `Timeline.cpp:38..81,92..196` limit insertion separately from Qukeys. Ordinary typing continues at capacity. An existing binding can still advance and releases free space. Stock can enable a new Superkey before insertion fails, potentially leaving a hold or fast release outside the timeline. Rust drops the excess binding. Exact behaviour for that untracked state remains unresolved.
 
-**Limits.** Stock can bypass the queue for an unrelated nonmodifier release with one event pending. Rust still drains resolved dual use entries together and models the paired backlog separately. The tests compare source predictions with simulated Rust output. They do not establish exact HID report spacing, live remapping behaviour or physical SPI timing during interruptions.
+**Limits.** Stock can bypass the queue for an unrelated nonmodifier release with one event pending. Rust still drains resolved dual use entries together and models the paired backlog separately. The tests compare source predictions with simulated Rust output. The [ARM replay](spis-timing.md#mixed-superkey-interruptions) measures mock HID spacing and SPI rearming. Live remapping and physical timing remain unverified.
 
 ## Effect identity
 

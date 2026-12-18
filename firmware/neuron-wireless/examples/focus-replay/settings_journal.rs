@@ -53,12 +53,18 @@ fn transfer((focus, mut controller): (&mut Focus, image::journal::Controller<'_>
                 assert_eq!(step, Progress::More);
                 continue;
             };
-            let step = controller.poll_request(&mut input, 0);
+            let step = if option_env!("DEFY_SETTINGS_MARKERS").is_some() {
+                controller.poll_transaction(&mut input, 0)
+            } else {
+                controller.poll_request(&mut input, 0)
+            };
             service();
             if let Progress::Submitted(ticket) = step {
                 let mut pending = controller.pending(ticket).unwrap();
                 let stride = match pending.operation() {
-                    image::journal::Operation::Erase => 1,
+                    image::journal::Operation::Erase
+                    | image::journal::Operation::Publish
+                    | image::journal::Operation::Retire => 1,
                     image::journal::Operation::Program { .. } => words,
                 };
                 for first in (0..pending.units()).step_by(stride) {

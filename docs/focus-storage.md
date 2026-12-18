@@ -500,3 +500,11 @@ To repeat the [ARM journal replay](#arm-journal-replay), set `DEFY_SETTINGS_WORD
 | 8 | 1,289 | 2,142,733 | 3,944 | 1,720 | 1,404 |
 
 The 64 word variant minimised turns among split cases. Applying bits one byte at a time had raised its write peak to 2,399. Four byte chunks brought it back below the preparation peak. All five traces used 45,856 sampled stack bytes with 24,744 spare. Rebuilding with the new harness changed the immediate erase cost substantially. Use the matched baseline in this table. The measured erase is a RAM fill and gives no bound on hardware latency.
+
+## Journal marker callbacks
+
+Use `poll_transaction` to submit publication and retirement separately. Each save issues 70 tickets. Ticket 35 clears one bit to publish verified staging. Ticket 70 restores the erased marker after verification of primary. The simulated erase only fills four bytes. Physical erase would require an isolated page. No extra pages are assigned on the device.
+
+Core and dual socket tests each cover 16 combinations of marker, effect present or absent, and rejection, failure, success or timeout. They check cold selection, delayed callbacks and stale completions across clock wrap. A missing effect cannot confirm a save. A lost callback after publication can leave a recoverable new image even when the running controller reports failure.
+
+Build the ARM journal replay with `DEFY_SETTINGS_WORDS=64` and compare with and without `DEFY_SETTINGS_MARKERS=1`. Two runs per variant gave 617 and 621 paired arrivals respectively, both peaking at 3,947 guest instructions on socket two. Outside erase the peak rose from 1,719 to 1,721. Both used 45,856 sampled stack bytes with 24,744 spare. These are matched RAM simulations. Firmware settings remain volatile.

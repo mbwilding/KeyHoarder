@@ -3,7 +3,7 @@ use super::{Error, Journal, PRIMARY, STAGED, validation::Validation};
 use crate::focus::image::ble;
 use crate::focus::{
     Focus,
-    image::writer::{Completion, Failure, Input, Save, Step, Writer, WriterStorage},
+    image::writer::{Completion, Failure, Input, Save, Step, TIMEOUT_MS, Writer, WriterStorage},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +25,10 @@ enum Phase {
     Restore,
     Copy,
     Retire,
+    Mark {
+        publish: bool,
+        since: u32,
+    },
     Fault(Failure),
 }
 
@@ -155,7 +159,29 @@ impl Controller<'_> {
     }
 
     pub fn complete(&mut self, now: u32, ticket: u64, result: Completion) -> bool {
-        self.save.complete(now, ticket, result)
+        let Phase::Mark { publish, since } = *self.phase else {
+            return self.save.complete(now, ticket, result);
+        };
+        if ticket != self.save.current_ticket() {
+            return false;
+        }
+        if now.wrapping_sub(since) >= TIMEOUT_MS {
+            *self.phase = Phase::Fault(Failure::Timeout);
+            return false;
+        }
+        let expected = if publish { STAGED } else { PRIMARY };
+        *self.phase = match result {
+            Completion::Rejected => Phase::Fault(Failure::Rejected),
+            Completion::Failed => Phase::Fault(Failure::Callback),
+            Completion::Success if self.journal.marker != expected => Phase::Fault(if publish {
+                Failure::WriteMismatch
+            } else {
+                Failure::EraseMismatch
+            }),
+            Completion::Success if publish => Phase::Restore,
+            Completion::Success => Phase::Prepare,
+        };
+        true
     }
 
     /// The RAM operation takes effect before its simulated callback.
@@ -169,6 +195,15 @@ impl Controller<'_> {
 
     /// Queue a simulated erase or program without changing either image.
     pub fn poll_request(&mut self, input: &mut Input<'_>, now: u32) -> Progress {
+        self.request(input, now, false)
+    }
+
+    /// Also submit the simulated marker program and erase for separate completion.
+    pub fn poll_transaction(&mut self, input: &mut Input<'_>, now: u32) -> Progress {
+        self.request(input, now, true)
+    }
+
+    fn request(&mut self, input: &mut Input<'_>, now: u32, markers: bool) -> Progress {
         let journal = &mut self.journal;
         let save = &mut self.save;
         let step = match *self.phase {
@@ -187,6 +222,13 @@ impl Controller<'_> {
                         return Progress::Fault(Failure::Image(error));
                     }
                 }
+                if markers {
+                    *self.phase = Phase::Mark {
+                        publish: true,
+                        since: now,
+                    };
+                    return Progress::Submitted(save.reserve_marker());
+                }
                 journal.marker = STAGED;
                 *self.phase = Phase::Restore;
                 return Progress::More;
@@ -198,9 +240,25 @@ impl Controller<'_> {
             }
             Phase::Retire => {
                 save.observe(input, now);
+                if markers {
+                    *self.phase = Phase::Mark {
+                        publish: false,
+                        since: now,
+                    };
+                    return Progress::Submitted(save.reserve_marker());
+                }
                 journal.marker = PRIMARY;
                 *self.phase = Phase::Prepare;
                 return Progress::More;
+            }
+            Phase::Mark { since, .. } => {
+                save.observe(input, now);
+                let elapsed = now.wrapping_sub(since);
+                if elapsed < TIMEOUT_MS {
+                    return Progress::Wait(TIMEOUT_MS - elapsed);
+                }
+                *self.phase = Phase::Fault(Failure::Timeout);
+                return Progress::Fault(Failure::Timeout);
             }
             Phase::Fault(error) => return Progress::Fault(error),
         };
@@ -231,6 +289,10 @@ impl Controller<'_> {
     }
 
     pub fn pending(&mut self, ticket: u64) -> Option<super::Pending<'_>> {
+        if let Phase::Mark { publish, .. } = *self.phase {
+            return (self.save.current_ticket() == ticket)
+                .then(|| super::Pending::marker(&mut self.journal.marker, publish));
+        }
         let step = self.save.active()?.pending(ticket)?;
         Some(super::Pending::new(self.journal.inactive(), step))
     }

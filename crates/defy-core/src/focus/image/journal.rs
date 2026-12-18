@@ -7,15 +7,15 @@ pub use pending::{Operation, Pending};
 mod validation;
 pub use cooperative::{Controller, Progress, Runtime, Session};
 
-const PRIMARY: u32 = u32::MAX;
-const STAGED: u32 = PRIMARY - 1;
+const PRIMARY: [u8; WORD] = u32::MAX.to_le_bytes();
+const STAGED: [u8; WORD] = (u32::MAX - 1).to_le_bytes();
 const WORD: usize = 4;
 
 #[derive(Clone)]
 pub struct Journal {
     primary: [u8; SIZE],
     staged: [u8; SIZE],
-    marker: u32,
+    marker: [u8; WORD],
 }
 
 #[derive(Debug, PartialEq, Eq)]

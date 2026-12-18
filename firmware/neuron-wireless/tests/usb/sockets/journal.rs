@@ -25,6 +25,7 @@ struct Clock {
     hold: Cell<Option<u64>>,
     pending: Cell<Option<u64>>,
     manual: Cell<bool>,
+    markers: Cell<bool>,
     apply: Cell<Option<std::ops::Range<usize>>>,
     completed: Cell<Option<Completion>>,
     accepted: Cell<Option<bool>>,
@@ -58,8 +59,9 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
         } else {
             clock.delay.set(None);
             clock.idle.set(false);
-            let next = if clock.manual.get() && clock.hold.get() == Some(clock.submitted.get() + 1)
-            {
+            let next = if clock.markers.get() {
+                controller.poll_transaction(input, now)
+            } else if clock.manual.get() && clock.hold.get() == Some(clock.submitted.get() + 1) {
                 controller.poll_request(input, now)
             } else {
                 controller.poll_deferred(input, now)
@@ -72,6 +74,10 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
                     if clock.hold.get() == Some(ticket) {
                         assert!(clock.pending.replace(Some(ticket)).is_none());
                     } else {
+                        if clock.markers.get() {
+                            let mut request = controller.pending(ticket).unwrap();
+                            assert!(request.apply(0..request.units()));
+                        }
                         assert!(controller.complete(now, ticket, Completion::Success));
                     }
                     true

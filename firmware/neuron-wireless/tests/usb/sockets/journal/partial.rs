@@ -118,3 +118,61 @@ fn timeout_between_pages_or_words_keeps_the_selected_copy_and_cancels_a_late_ack
         }
     }
 }
+
+#[test]
+fn emulated_reboot_requires_confirmed_marker_changes_even_if_both_copies_match() {
+    let publish = COPY + 1;
+    let retire = 2 * publish;
+    for ticket in [publish, retire] {
+        for applied in [false, true] {
+            for status in [
+                None,
+                Some(Completion::Failed),
+                Some(Completion::Rejected),
+                Some(Completion::Success),
+            ] {
+                let mut journal = Journal::factory();
+                live(&mut journal, |io, clock, turn| {
+                    clock.markers.set(true);
+                    clock.manual.set(true);
+                    clock.hold.set(Some(ticket));
+                    request(io, &mut || settle(turn), "led.brightness 77\n");
+                    acknowledged(io, clock, turn);
+                    assert_eq!(clock.pending.get(), Some(ticket));
+                    assert!(!clock.ready.get());
+                    if applied {
+                        clock.apply.set(Some(0..1));
+                    }
+                    clock.now.set(499);
+                    settle(turn);
+                    assert_eq!(clock.delay.get(), Some(1));
+                    assert!(!clock.ready.get());
+                    if let Some(result) = status {
+                        clock.completed.set(Some(result));
+                        settle(turn);
+                        assert_eq!(clock.accepted.get(), Some(true));
+                    } else {
+                        clock.now.set(500);
+                        settle(turn);
+                        clock.completed.set(Some(Completion::Success));
+                        settle(turn);
+                        assert_eq!(clock.accepted.get(), Some(false));
+                    }
+                    let success = applied && status == Some(Completion::Success);
+                    assert_eq!(clock.ready.get(), success);
+                    assert_eq!(clock.submitted.get(), if success { retire } else { ticket });
+                    assert_eq!(clock.fault.get().is_none(), success);
+                });
+                verify_brightness(
+                    &mut journal,
+                    if ticket == publish && !applied {
+                        b"255 "
+                    } else {
+                        b"77 "
+                    },
+                );
+                assert!(!journal.recovering());
+            }
+        }
+    }
+}

@@ -3,7 +3,7 @@ use super::{Encoder, Error, Focus, SIZE, eeprom::SAVE_DELAY_MS, load_fresh, stor
 
 const HEADER: usize = storage::HEADER as usize;
 const CHUNK: usize = 256;
-const TIMEOUT_MS: u32 = 500;
+pub(super) const TIMEOUT_MS: u32 = 500;
 const RETRY_MS: u32 = 50;
 const ATTEMPTS: u8 = 3;
 
@@ -169,6 +169,16 @@ impl Writer {
 }
 
 impl Save {
+    pub(super) fn reserve_marker(&mut self) -> u64 {
+        assert!(self.finished());
+        self.transfer.ticket += 1;
+        self.transfer.ticket
+    }
+
+    pub(super) fn current_ticket(&self) -> u64 {
+        self.transfer.ticket
+    }
+
     pub(super) fn finished(&self) -> bool {
         matches!(self.transfer.phase, Phase::Idle)
     }

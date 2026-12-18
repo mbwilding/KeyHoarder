@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Marker callbacks](docs/focus-storage.md#journal-marker-callbacks) passed 656 standard and 377 tracking tests, private checks, Clippy, both builds and repeated ARM traces. Next interrupt each marker and data operation with both simulated RF pipes active. Stay offline.
+
 [Partial operations](docs/focus-storage.md#partial-operations-with-two-sockets) passed 24 USB pressure cases, journal tests, Clippy and five repeated ARM traces. Use 64 words per batch for split replay. Next cover marker publication and retirement as separate simulated requests. Stay offline.
 
 [Staged RAM operations](docs/focus-storage.md#staged-ram-operations) passed 8,336 restart checks, 652 standard and 374 tracking tests, private checks, Clippy, both builds and the 412 turn trace. Next split ARM erase and program batches and test partial writes under USB pressure. Stay offline.

@@ -7,6 +7,8 @@ const PAGE: usize = 4096;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
     Erase,
+    Publish,
+    Retire,
     Program { offset: usize },
 }
 
@@ -34,6 +36,22 @@ impl<'a> Pending<'a> {
         }
     }
 
+    pub(super) fn marker(destination: &'a mut [u8; WORD], publish: bool) -> Self {
+        Self {
+            operation: if publish {
+                Operation::Publish
+            } else {
+                Operation::Retire
+            },
+            destination,
+            source: if publish {
+                &super::STAGED
+            } else {
+                &super::PRIMARY
+            },
+        }
+    }
+
     pub fn operation(&self) -> Operation {
         self.operation
     }
@@ -41,7 +59,7 @@ impl<'a> Pending<'a> {
     fn stride(&self) -> usize {
         match self.operation {
             Operation::Erase => PAGE,
-            Operation::Program { .. } => WORD,
+            Operation::Program { .. } | Operation::Publish | Operation::Retire => WORD,
         }
     }
 
@@ -60,7 +78,12 @@ impl<'a> Pending<'a> {
                     page.fill(0xff);
                 }
             }
-            Operation::Program { .. } => {
+            Operation::Retire => {
+                if !units.is_empty() {
+                    self.destination.fill(0xff);
+                }
+            }
+            Operation::Program { .. } | Operation::Publish => {
                 let dst = &mut self.destination.as_chunks_mut::<WORD>().0[units.clone()];
                 let src = &self.source.as_chunks::<WORD>().0[units];
                 for (to, &from) in dst.iter_mut().zip(src) {
@@ -75,6 +98,7 @@ impl<'a> Pending<'a> {
         match self.operation {
             Operation::Erase => self.destination[..SIZE].fill(0xff),
             Operation::Program { .. } => self.destination.copy_from_slice(self.source),
+            Operation::Publish | Operation::Retire => unreachable!(),
         }
     }
 }
@@ -231,5 +255,118 @@ mod tests {
         assert!(!controller.complete(450, 2, Completion::Success));
         assert!(controller.journal().staged.iter().all(|&b| b == 0x5a));
         restart(controller.journal(), &old);
+    }
+
+    #[test]
+    fn marker_outcomes_gate_primary_mutation_and_reset_across_wrap() {
+        let (old, new) = fixture();
+        for target in [Operation::Publish, Operation::Retire] {
+            for outcome in [
+                Some(Completion::Rejected),
+                Some(Completion::Failed),
+                Some(Completion::Success),
+                None,
+            ] {
+                for applied in [false, true] {
+                    let mut journal = Journal::new(old).unwrap();
+                    let mut session = start(&mut journal);
+                    let (focus, mut controller) = session.split();
+                    let mut input = Input::Live(focus);
+                    let mut now = u32::MAX - 100;
+                    let mut requests = 0;
+                    let mut result = None;
+                    for _ in 0..520 {
+                        match controller.poll_transaction(&mut input, now) {
+                            Progress::More => (),
+                            Progress::Submitted(ticket) => {
+                                requests += 1;
+                                assert_eq!(ticket, requests);
+                                let operation = controller.pending(ticket).unwrap().operation();
+                                match ticket {
+                                    35 => assert_eq!(operation, Operation::Publish),
+                                    70 => assert_eq!(operation, Operation::Retire),
+                                    _ => assert!(matches!(
+                                        operation,
+                                        Operation::Erase | Operation::Program { .. }
+                                    )),
+                                }
+                                if operation == target {
+                                    let publishing = target == Operation::Publish;
+                                    restart(
+                                        controller.journal(),
+                                        if publishing { &old } else { &new },
+                                    );
+                                    assert!(controller.pending(ticket - 1).is_none());
+                                    assert!(!controller.complete(
+                                        now,
+                                        ticket - 1,
+                                        Completion::Success
+                                    ));
+                                    if applied {
+                                        let mut active = controller.pending(ticket).unwrap();
+                                        assert_eq!(active.units(), 1);
+                                        assert!(!active.apply(0..2));
+                                        assert!(active.apply(0..1));
+                                    }
+                                    assert_eq!(
+                                        controller.journal().recovering(),
+                                        publishing == applied
+                                    );
+                                    restart(
+                                        controller.journal(),
+                                        if publishing && !applied { &old } else { &new },
+                                    );
+                                    now = now.wrapping_add(499);
+                                    assert_eq!(
+                                        controller.poll_transaction(&mut input, now),
+                                        Progress::Wait(1)
+                                    );
+                                    if let Some(status) = outcome {
+                                        assert!(controller.complete(now, ticket, status));
+                                    } else {
+                                        now = now.wrapping_add(1);
+                                        assert!(!controller.complete(
+                                            now,
+                                            ticket,
+                                            Completion::Success
+                                        ));
+                                    }
+                                    assert!(controller.pending(ticket).is_none());
+                                    assert!(!controller.complete(now, ticket, Completion::Success));
+                                } else {
+                                    let mut request = controller.pending(ticket).unwrap();
+                                    assert!(request.apply(0..request.units()));
+                                    assert!(controller.complete(now, ticket, Completion::Success));
+                                }
+                            }
+                            other => {
+                                result = Some(other);
+                                break;
+                            }
+                        }
+                    }
+                    let expected = match outcome {
+                        None => Progress::Fault(Failure::Timeout),
+                        Some(Completion::Rejected) => Progress::Fault(Failure::Rejected),
+                        Some(Completion::Failed) => Progress::Fault(Failure::Callback),
+                        Some(Completion::Success) if applied => Progress::ResetReady,
+                        _ => Progress::Fault(if target == Operation::Publish {
+                            Failure::WriteMismatch
+                        } else {
+                            Failure::EraseMismatch
+                        }),
+                    };
+                    assert_eq!(result, Some(expected));
+                    assert_eq!(controller.poll_transaction(&mut input, now), expected);
+                    if expected != Progress::ResetReady && target == Operation::Publish {
+                        assert_eq!(requests, 35);
+                        assert!(controller.journal().primary == old);
+                    } else {
+                        assert_eq!(requests, 70);
+                        assert!(controller.journal().primary == new);
+                    }
+                }
+            }
+        }
     }
 }

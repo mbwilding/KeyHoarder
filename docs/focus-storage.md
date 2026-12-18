@@ -823,3 +823,9 @@ All 140 synthetic and 140 private runs dropped the stale acknowledgement, matche
 The successful callbacks above now arrive at 499 ms. A further 560 runs deliver success at 500 ms with the held operation partly applied or fully applied. The bus reset cases deliver the callback before the poll at that timestamp. The VBUS cases poll first. All past deadline callbacks were rejected, no subsequent storage request ran and even an acknowledged simulated reboot remained blocked. Live Focus still exposed the uploaded profile.
 
 The selected image stayed at factory defaults before publication and matched the complete profile once the marker took effect, including timeout at publication itself. Each test discarded the simulated session, reopened the retained bytes and completed the full restore. All cold readbacks matched. The test assumes no further changes to RAM after dropping the session. It cannot predict the state of a physical operation after a timeout.
+
+### Superseding a pending profile
+
+Two synthetic profiles differ in brightness, default layer and all six large tables. The USB replay sends them in both orders, delaying each of the first transaction's 70 operations while uploading and reading back the replacement. The first callback succeeds at 499 ms. The second save waits for the rest of its own quiet period.
+
+All 280 runs cut the second transaction at publication. Before applying its marker, a restart selected the first complete profile. After applying the marker but before completing the callback, a restart selected the second. Both SPI sockets remained armed. Both orders matched independent uninterrupted saves and all eight cold responses after any required repair.

@@ -132,3 +132,98 @@ fn retry(
         crate::check_backup(io, &mut || settle(turn), backup, true);
     });
 }
+
+fn profile(alternate: bool) -> [(&'static str, String); 8] {
+    let (key, brightness, layer, colours, palette) = if alternate {
+        (7, "82", "2", "4 3 2 1 ", "40 30 20 10 ")
+    } else {
+        (4, "41", "3", "1 2 3 4 ", "10 20 30 40 ")
+    };
+    [
+        ("led.brightness", brightness.into()),
+        ("macros.map", format!("6 {key} {}", "0 ".repeat(2046))),
+        (
+            "superkeys.map",
+            format!("{key} 224 1 1 1 1 {}", "65535 ".repeat(768)),
+        ),
+        (
+            "keymap.custom",
+            format!("53980 {key} {}", "65535 ".repeat(798)),
+        ),
+        (
+            "combos.map",
+            format!("32 {}", format!("1 2 0 0 0 0 0 0 {key} ").repeat(32)),
+        ),
+        ("palette", palette.repeat(16)),
+        ("settings.defaultLayer", layer.into()),
+        ("colormap.map", colours.repeat(445)),
+    ]
+}
+
+#[test]
+fn full_retry_after_a_truncated_setter_or_blocked_acknowledgement() {
+    let values = profile(false);
+    interrupted_restores(&values.each_ref().map(|(name, data)| (*name, data.trim())));
+}
+
+#[test]
+fn replacement_profile_waits_for_its_own_publication() {
+    let values = [profile(false), profile(true)];
+    let profiles = values
+        .each_ref()
+        .map(|items| items.each_ref().map(|(name, data)| (*name, data.trim())));
+    let expected = profiles.each_ref().map(|backup| {
+        let mut journal = Journal::factory();
+        restore(&mut journal, backup);
+        *journal.selected()
+    });
+    assert!(expected[0] != expected[1]);
+    let publish = REQUESTS + REQUESTS_PER_COPY + 1;
+    for first in 0..2 {
+        for ticket in 1..=REQUESTS {
+            for applied in [false, true] {
+                let mut journal = Journal::factory();
+                live(&mut journal, |io, clock, turn| {
+                    clock.manual.set(true);
+                    clock.markers.set(true);
+                    clock.hold.set(Some(ticket));
+                    upload(io, turn, &profiles[first]);
+                    clock.now.set(1001);
+                    settle(turn);
+                    assert_eq!(clock.pending.get(), Some(ticket));
+                    let units = clock.units.get();
+                    clock.apply.set(Some(0..units / 2));
+                    clock.now.set(1100);
+                    upload(io, turn, &profiles[1 - first]);
+                    crate::check_backup(io, &mut || settle(turn), &profiles[1 - first], false);
+                    assert_eq!(clock.pending.get(), Some(ticket));
+                    clock.hold.set(Some(publish));
+                    clock.now.set(1500);
+                    clock.apply.set(Some(units / 2..units));
+                    clock.completed.set(Some(Completion::Success));
+                    settle(turn);
+                    assert_eq!(clock.submitted.get(), REQUESTS);
+                    assert_eq!(clock.delay.get(), Some(601));
+                    clock.now.set(2101);
+                    settle(turn);
+                    assert_eq!(clock.pending.get(), Some(publish));
+                    if applied {
+                        clock.apply.set(Some(0..1));
+                        settle(turn);
+                    }
+                    assert_eq!(clock.fault.get(), None);
+                });
+                let choice = if applied { 1 - first } else { first };
+                assert!(
+                    journal.selected() == &expected[choice],
+                    "ticket {ticket}, applied {applied}"
+                );
+                live(&mut journal, |io, _, turn| {
+                    crate::check_backup(io, &mut || settle(turn), &profiles[choice], true);
+                });
+                assert!(!journal.recovering());
+                assert!(journal.selected() == &expected[choice]);
+            }
+        }
+    }
+}

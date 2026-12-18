@@ -623,26 +623,6 @@ pub(crate) fn interrupted_restores(backup: &[(&str, &str)]) {
 }
 
 #[test]
-fn full_retry_after_a_truncated_setter_or_blocked_acknowledgement() {
-    let macros = format!("6 4 {}", "0 ".repeat(2046));
-    let keys = format!("53980 5 {}", "65535 ".repeat(798));
-    let colours = "1 2 3 4 ".repeat(445);
-    let palette = "10 20 30 40 ".repeat(16);
-    let combos = format!("32 {}", "1 2 0 0 0 0 0 0 4 ".repeat(32));
-    let roles = format!("4 224 1 1 1 1 {}", "65535 ".repeat(768));
-    interrupted_restores(&[
-        ("led.brightness", "41"),
-        ("macros.map", macros.trim()),
-        ("superkeys.map", roles.trim()),
-        ("keymap.custom", keys.trim()),
-        ("combos.map", combos.trim()),
-        ("palette", palette.trim()),
-        ("settings.defaultLayer", "3"),
-        ("colormap.map", colours.trim()),
-    ]);
-}
-
-#[test]
 fn channel_flush_during_either_copy_preserves_blocked_focus_and_bond_references() {
     let mut initial = *Journal::factory().selected();
     ble::replay(&mut initial).unwrap();

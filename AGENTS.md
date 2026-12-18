@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[RF release policies](docs/connection.md#comparing-rf-release-policies) passed all eight cuts and 12 brief outage sequences. Passed 605 standard tests, 345 tracking tests, private checks, trace tests, Clippy, formatting, both unchanged images and QEMU twice. Next check configuration and host status broadcasts through both RF queues. Keep everything offline.
+
 [RF keyboard replay](docs/connection.md#rf-frames-through-emulated-usb) passed three USB tests, host Clippy and QEMU. Four of eight deliberately interrupted stock handshakes left stale keys. Next compare a targeted fallback on detach. Keep the live radio disabled.
 
 [Matrix callbacks](docs/connection.md#matrix-releases-across-transports) matched 32,768 scenarios twice. Passed 600 standard tests, 340 tracking tests, private checks, trace tests, Clippy, formatting and both unchanged images. Next join RF frames, handshakes and release handling to emulated USB. Leave hardware untouched.

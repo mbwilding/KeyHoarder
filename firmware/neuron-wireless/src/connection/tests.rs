@@ -515,3 +515,39 @@ fn losing_one_of_two_paths_preserves_the_chord_until_the_last_path_drops() {
         }
     }
 }
+
+#[test]
+fn rf_detach_preserves_an_alternate_path_and_never_touches_the_other_hand() {
+    use defy_protocol::{HAS_KEYS, Packet, Side};
+    for side in [Side::Left, Side::Right] {
+        let right = side == Side::Right;
+        let other = if right { Side::Left } else { Side::Right };
+        for path in [None, Some(1), Some(9)] {
+            let mut hands = hands::Hands::default();
+            let id = defy_protocol::rf::side_device(side);
+            hands.connected(id, false);
+            let alternate = path.map(|device| device + u8::from(right));
+            if let Some(device) = alternate {
+                hands.connected(device, false);
+            }
+            for device in [3, 4] {
+                hands
+                    .keys(Packet {
+                        command: HAS_KEYS,
+                        device,
+                        more: false,
+                        payload: &[1; 5],
+                    })
+                    .unwrap();
+            }
+            assert_eq!(hands.detach_rf(side), alternate.is_none());
+            assert!(!hands.detach_rf(side));
+            assert_eq!(hands.preferred(side), alternate);
+            assert_eq!(
+                hands.rows(side),
+                if alternate.is_none() { [0; 5] } else { [1; 5] }
+            );
+            assert_eq!(hands.rows(other), [1; 5]);
+        }
+    }
+}

@@ -10,9 +10,18 @@ use defy_protocol::{
 };
 use heapless::Deque;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Release {
+    #[default]
+    Stock,
+    OnDetach,
+    LatchedLoss,
+}
+
 pub struct Pipe {
     side: Side,
     online: bool,
+    lost: bool,
     link: Link,
     rx: Deque<[u8; SLOT_SIZE], QUEUE_CAPACITY>,
     tx: Transmitter,
@@ -25,6 +34,7 @@ impl Pipe {
         Self {
             side,
             online: false,
+            lost: false,
             link,
             rx: Deque::new(),
             tx: Transmitter::default(),
@@ -32,6 +42,7 @@ impl Pipe {
     }
 
     pub fn set_online(&mut self, online: bool) {
+        self.lost |= self.online && !online;
         self.online = online;
         self.tx.set_connected(online);
         if !online {
@@ -61,12 +72,18 @@ impl Pipe {
         Some((received, self.tx.transmit(free, send)))
     }
 
-    fn dispatch(&mut self, now_us: u64, hands: &mut Hands) -> Result<Option<u8>, Error> {
+    fn dispatch(
+        &mut self,
+        now_us: u64,
+        hands: &mut Hands,
+        release: Release,
+    ) -> Result<Option<u8>, Error> {
+        let lost = core::mem::take(&mut self.lost) && release == Release::LatchedLoss;
         let packet = self.rx.front().map(Packet::from_spi_slot).transpose()?;
         let effects = self.link.step(
             now_us,
             Signals {
-                rf: self.online,
+                rf: self.online && !lost,
                 spi: false,
                 can_send: self.tx.queued() < QUEUE_CAPACITY,
                 command: packet.map(|p| p.command),
@@ -101,6 +118,9 @@ impl Pipe {
             self.rx.pop_front();
         }
         if effects.detach {
+            if release != Release::Stock && effects.callback != Some(DISCONNECTED) {
+                hands.detach_rf(self.side);
+            }
             self.rx.clear();
             self.tx.clear();
         }
@@ -111,18 +131,23 @@ impl Pipe {
 pub struct Pair {
     pipes: [Pipe; 2],
     hands: Hands,
+    release: Release,
 }
 
 impl Default for Pair {
     fn default() -> Self {
-        Self {
-            pipes: [Pipe::new(Side::Left), Pipe::new(Side::Right)],
-            hands: Hands::default(),
-        }
+        Self::new(Release::Stock)
     }
 }
 
 impl Pair {
+    pub fn new(release: Release) -> Self {
+        Self {
+            pipes: [Pipe::new(Side::Left), Pipe::new(Side::Right)],
+            hands: Hands::default(),
+            release,
+        }
+    }
     pub fn pipe(&mut self, side: Side) -> &mut Pipe {
         &mut self.pipes[usize::from(side == Side::Right)]
     }
@@ -130,7 +155,7 @@ impl Pair {
     pub fn dispatch(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
         self.pipes
             .each_mut()
-            .map(|pipe| pipe.dispatch(now_us, &mut self.hands))
+            .map(|pipe| pipe.dispatch(now_us, &mut self.hands, self.release))
     }
 
     pub fn matrix(&self) -> Matrix {

@@ -61,14 +61,25 @@ impl Hands {
                 self.connections[hand][CABLE] = 0;
             }
         }
-        core::array::from_fn(|hand| {
-            if self.connections[hand] == [0; 3] && self.rows[hand] != [0; ROWS] {
-                self.rows[hand] = [0; ROWS];
-                true
-            } else {
-                false
-            }
-        })
+        core::array::from_fn(|hand| self.release_unconnected(hand))
+    }
+
+    fn release_unconnected(&mut self, hand: usize) -> bool {
+        if self.connections[hand] != [0; 3] || self.rows[hand] == [0; ROWS] {
+            return false;
+        }
+        self.rows[hand] = [0; ROWS];
+        true
+    }
+
+    #[cfg(not(target_os = "none"))]
+    pub fn detach_rf(&mut self, side: Side) -> bool {
+        let hand = index(side);
+        if self.connections[hand][RF] == 0 {
+            return false;
+        }
+        self.connections[hand][RF] = 0;
+        self.release_unconnected(hand)
     }
 
     pub fn keys(&mut self, packet: Packet<'_>) -> Result<bool, Error> {

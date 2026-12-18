@@ -4,7 +4,10 @@ use defy_protocol::{
     Side::{self, Left, Right},
     rf::{self, Receive, Transmit},
 };
-use neuron_wireless::connection::{link::State, rf::Pair};
+use neuron_wireless::connection::{
+    link::State,
+    rf::{Pair, Release},
+};
 
 const SIDES: [Side; 2] = [Left, Right];
 const CTRL: &[u8] = &[0, 0, 0, 0, 1];
@@ -145,46 +148,99 @@ fn malformed_and_misdirected_rf_packets_do_not_hide_the_other_hands_release() {
 }
 
 #[test]
-fn stock_reprobe_loses_the_disconnect_callback_only_before_the_new_ack() {
-    for lost in SIDES {
-        for cut in 7..=10 {
-            session(|io, events, poll| {
-                let mut pair = Pair::default();
-                connect(&mut pair, events);
-                gateway(&mut pair, Left, &frame(Left, HAS_KEYS, CTRL), None);
-                gateway(&mut pair, Right, &frame(Right, HAS_KEYS, P), None);
-                turn(&mut pair, events, 6);
-                reports(io, poll, &[(1, 0), (1, 8)]);
-                for now in 7..=12 {
-                    if now == cut {
-                        pair.pipe(lost).set_online(false);
-                    }
-                    if now < cut {
-                        match now {
-                            7 => gateway(&mut pair, lost, &frame(lost, 1, &[]), None),
-                            9 => gateway(&mut pair, lost, &frame(lost, 2, &[]), Some(1)),
-                            _ => (),
+fn fallback_releases_only_the_missing_hand_when_the_new_probe_loses_its_ack() {
+    for release in [Release::Stock, Release::OnDetach, Release::LatchedLoss] {
+        for lost in SIDES {
+            for cut in 7..=10 {
+                session(|io, events, poll| {
+                    let mut pair = Pair::new(release);
+                    connect(&mut pair, events);
+                    gateway(&mut pair, Left, &frame(Left, HAS_KEYS, CTRL), None);
+                    gateway(&mut pair, Right, &frame(Right, HAS_KEYS, P), None);
+                    turn(&mut pair, events, 6);
+                    reports(io, poll, &[(1, 0), (1, 8)]);
+                    for now in 7..=12 {
+                        if now == cut {
+                            pair.pipe(lost).set_online(false);
                         }
+                        if now < cut {
+                            match now {
+                                7 => gateway(&mut pair, lost, &frame(lost, 1, &[]), None),
+                                9 => gateway(&mut pair, lost, &frame(lost, 2, &[]), Some(1)),
+                                _ => (),
+                            }
+                        }
+                        turn(&mut pair, events, now);
                     }
-                    turn(&mut pair, events, now);
-                }
-                assert_eq!(pair.pipe(lost).state(), State::Detached);
-                let remaining = if lost == Left { (0, 8) } else { (1, 0) };
-                if matches!(cut, 8 | 9) {
-                    reports(io, poll, &[]);
-                } else {
-                    reports(io, poll, &[remaining]);
-                }
-                let other = if lost == Left { Right } else { Left };
-                gateway(&mut pair, other, &frame(other, HAS_KEYS, UP), None);
-                turn(&mut pair, events, 13);
-                let held = if lost == Left { (1, 0) } else { (0, 8) };
-                reports(
-                    io,
-                    poll,
-                    &[if matches!(cut, 8 | 9) { held } else { (0, 0) }],
-                );
-            });
+                    assert_eq!(pair.pipe(lost).state(), State::Detached);
+                    let remaining = if lost == Left { (0, 8) } else { (1, 0) };
+                    if release == Release::Stock && matches!(cut, 8 | 9) {
+                        reports(io, poll, &[]);
+                    } else {
+                        reports(io, poll, &[remaining]);
+                    }
+                    let other = if lost == Left { Right } else { Left };
+                    gateway(&mut pair, other, &frame(other, HAS_KEYS, UP), None);
+                    turn(&mut pair, events, 13);
+                    let held = if lost == Left { (1, 0) } else { (0, 8) };
+                    reports(
+                        io,
+                        poll,
+                        &[if release == Release::Stock && matches!(cut, 8 | 9) {
+                            held
+                        } else {
+                            (0, 0)
+                        }],
+                    );
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn a_brief_loss_between_dispatches_requires_a_fresh_handshake_only_when_latched() {
+    for release in [Release::Stock, Release::OnDetach, Release::LatchedLoss] {
+        for lost in SIDES {
+            for outages in [1, 3] {
+                session(|io, events, poll| {
+                    let mut pair = Pair::new(release);
+                    connect(&mut pair, events);
+                    gateway(&mut pair, Left, &frame(Left, HAS_KEYS, CTRL), None);
+                    gateway(&mut pair, Right, &frame(Right, HAS_KEYS, P), None);
+                    turn(&mut pair, events, 6);
+                    reports(io, poll, &[(1, 0), (1, 8)]);
+                    io.limit_in(0x83, 0);
+                    for _ in 0..outages {
+                        pair.pipe(lost).set_online(false);
+                        pair.pipe(lost).set_online(true);
+                    }
+                    let held = if lost == Left { CTRL } else { P };
+                    gateway(&mut pair, lost, &frame(lost, HAS_KEYS, held), None);
+                    for now in 7..=9 {
+                        turn(&mut pair, events, now);
+                        poll();
+                    }
+                    if release == Release::LatchedLoss {
+                        assert_eq!(pair.pipe(lost).state(), State::Detached);
+                        turn(&mut pair, events, 10);
+                        turn(&mut pair, events, 11);
+                        gateway(&mut pair, lost, &frame(lost, 2, &[]), Some(1));
+                        turn(&mut pair, events, 12);
+                        gateway(&mut pair, lost, &frame(lost, HAS_KEYS, held), Some(2));
+                        turn(&mut pair, events, 13);
+                    }
+                    assert_eq!(pair.pipe(lost).state(), State::Connected);
+                    assert_eq!(io.recv(0x83), None);
+                    io.limit_in(0x83, 4);
+                    if release == Release::LatchedLoss {
+                        let remaining = if lost == Left { (0, 8) } else { (1, 0) };
+                        reports(io, poll, &[remaining, (1, 8)]);
+                    } else {
+                        reports(io, poll, &[]);
+                    }
+                });
+            }
         }
     }
 }

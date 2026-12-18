@@ -132,3 +132,9 @@ The [two pipe replay](../firmware/neuron-wireless/src/connection/rf.rs) joins fr
 ### Missing release during a new handshake
 
 A connected side receiving IS_ALIVE switches to probing without delivering a disconnect. If RF drops during the probe or wait, the common state machine detaches immediately. Only its normal connected disconnect path delivers DISCONNECTED. The [directed QEMU test](../tools/connection/link.rs) forwards observed callback commands with synthetic rows to the original hand routines. It found stale connection slots and held keys on both hands when dropping the link in either of those two phases. A loss before the probe or after the new acknowledgement released normally. These are four affected cases out of eight deliberately chosen interruptions. The USB replay still reported the lost hand's key after releasing the surviving hand. This is an offline reproduction with synthetic transport events.
+
+### Comparing RF release policies
+
+The host replay keeps stock as its default. The optional detach policy drops only the affected RF connection if teardown supplied no disconnect callback. It clears keys only when no other path remains for that hand. It released correctly at all eight interruption points, including the four that stayed held on stock. A separate test checked duplicate teardown and cable or relay overlap with each hand.
+
+If an offline notification is followed by an online notification before dispatch, neither stock nor the detach policy notices the lost connection in the simulated handshake. The optional latched policy records the falling edge and lets the side execute teardown before accepting another handshake. Across both hands and one or three outages between turns, blocked USB delivered one release followed by a fresh press from the new session. The unaffected half stayed held. This policy can split a continuous hold if the gateway signals a transient loss. No hardware policy has been chosen.

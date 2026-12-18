@@ -841,3 +841,9 @@ For the three mouse delays and Qukey hold timeout the guest also sends each valu
 The guest records coverage only after comparing serial bytes successfully. It requires a read and a write for every name returned by `image::backup_commands`. All 43 names passed. This includes the six large tables, both layer controls, 16 timing preferences and 19 other settings. The guest also tests the scan interval outside the backup list.
 
 The final group passed 400 edits with 20 values per command, covering clamping, byte narrowing, rejected RF power levels and volatile channel hopping. Each edit compares the complete EEPROM buffer and checks commit requests. The radio stays disabled, with all device output confined to the simulator. Coverage of a name does not establish physical behaviour or equality for every input.
+
+### Queued and interrupted command names
+
+Each serial comparison now queues a second query before the first command runs. It checks consumption through each newline, both framed replies in a shared output stream and a third idle cycle with no further output. All 7,512 pairs matched. The second query rotates among version, layout CRC and free space.
+
+The [pinned TinyUSB stream](https://github.com/Dygmalab/Adafruit_TinyUSB_Arduino/blob/492de6fd902d850b9440ccbd56836c9c8b78c276/src/arduino/Adafruit_USBD_CDC.cpp) returns a negative value when reading or peeking an empty FIFO. The guest supplies that condition after every possible nonempty prefix of `settings.crc`, `settings.valid?` and `eeprom.free`, including a delay just before the newline. The remaining bytes arrive on the following cycle. Across 38 cuts the release produced two empty replies. Its command loop reads up to 32 bytes without waiting for more input. Rust retained the prefix and returned one complete reply. Neither requested a commit. This models an empty stream between cycles, not a measurement of physical USB packet timing.

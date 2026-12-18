@@ -49,7 +49,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
                 assert_eq!(&store.buffer()[at..at + 2], &v.to_le_bytes());
                 assert_eq!([get(IMAGE + at), get(IMAGE + at + 1)], [v as u8, 0]);
                 let n = decimal(&mut digits, v & 255);
-                let mut low = Focus::default();
+                let mut low = image::restore(pages).unwrap();
                 feed(&mut low, name.to_bytes());
                 feed(&mut low, b" ");
                 feed(&mut low, &digits[..n]);

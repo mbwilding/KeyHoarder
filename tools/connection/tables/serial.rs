@@ -7,6 +7,7 @@ mod preferences;
 const STREAM: usize = 0x2000ca70;
 const METHODS: usize = 0x2003f200;
 const COVERAGE: usize = METHODS + 32;
+const PAIRS: usize = METHODS + 80;
 const RX: usize = INPUT - 64;
 const TX: usize = 0x2003d100;
 const CAPACITY: usize = SIZE * 4;
@@ -29,14 +30,16 @@ extern "C" fn peek(at: usize) -> u32 {
 
 extern "C" fn take(at: usize) -> u32 {
     let value = peek(at);
-    word(INDEX, read(INDEX) as u32 + 1);
+    if value != u32::MAX {
+        word(INDEX, read(INDEX) as u32 + 1);
+    }
     value
 }
 
 extern "C" fn byte(at: usize, value: u8) -> usize {
     assert_eq!(at, STREAM);
     let i = read(OUTPUT);
-    assert!(i < CAPACITY + 5);
+    assert!(i < METHODS - TX);
     put(TX + i, value);
     word(OUTPUT, (i + 1) as u32);
     1
@@ -56,6 +59,7 @@ pub(super) fn install() -> (u32, u8) {
     for i in 0..43 {
         put(COVERAGE + i, 0);
     }
+    word(PAIRS, 0);
     word(STREAM, METHODS as u32);
     word(METHODS, byte as *const () as u32);
     word(METHODS + 4, bytes as *const () as u32);
@@ -77,6 +81,8 @@ pub(super) fn restore(saved: (u32, u8)) {
         }
     }
     print(b"seal covered 43 backup commands in both directions\n\0");
+    assert_eq!(read(PAIRS), 7512);
+    print(b"seal matched 7512 queued command pairs\n\0");
     word(STREAM, saved.0);
     put(super::super::IO + 4, saved.1);
 }
@@ -100,8 +106,7 @@ pub(super) fn queries(pages: &mut [u8], fresh: bool) {
     }
 }
 
-fn compare(rust: &mut Focus, name: &core::ffi::CStr, args: &[u8]) {
-    let cycle: extern "C" fn() -> u32 = unsafe { core::mem::transmute(0x48615usize) };
+fn compare(rust: &mut Focus, name: &core::ffi::CStr, args: &[u8]) -> usize {
     let mut len = 0;
     let space: &[u8] = if args.is_empty() { b"" } else { b" " };
     for field in [name.to_bytes(), space, args] {
@@ -114,14 +119,43 @@ fn compare(rust: &mut Focus, name: &core::ffi::CStr, args: &[u8]) {
     }
     put(RX + len, b'\n');
     len += 1;
+    let next = [c"settings.version", c"settings.crc", c"eeprom.free"][len % 3];
+    let end = len + next.to_bytes().len() + 1;
+    assert!(end <= LENGTH - RX);
+    for (i, &b) in next.to_bytes().iter().enumerate() {
+        put(RX + len + i, b);
+    }
+    put(RX + end - 1, b'\n');
     word(OUTPUT, 0);
     word(INDEX, 0);
-    word(LENGTH, len as u32);
-    assert_eq!(cycle(), 0);
-    assert_eq!(read(INDEX), len);
+    word(LENGTH, end as u32);
+    frame(rust, name, len);
+    let first = read(OUTPUT);
+    feed(rust, next.to_bytes());
+    frame(rust, next, end);
+    let output = read(OUTPUT);
+    cycle();
+    assert_eq!(read(INDEX), end);
+    assert_eq!(read(OUTPUT), output);
+    word(PAIRS, read(PAIRS) as u32 + 1);
+    if let Some(i) = image::backup_commands().position(|cmd| cmd.as_bytes() == name.to_bytes()) {
+        let flag = if args.is_empty() { 1 } else { 2 };
+        put(COVERAGE + i, get(COVERAGE + i) | flag);
+    }
+    first
+}
+
+fn cycle() {
+    let run: extern "C" fn() -> u32 = unsafe { core::mem::transmute(0x48615usize) };
+    assert_eq!(run(), 0);
+}
+
+fn frame(rust: &mut Focus, name: &core::ffi::CStr, end: usize) {
+    let mut pos = read(OUTPUT);
+    cycle();
+    assert_eq!(read(INDEX), end);
     let mut reply = rust.push_stream(b'\n').unwrap();
     let frame = read(OUTPUT);
-    let mut pos = 0;
     loop {
         let packet = reply.next_packet(64);
         for &b in packet {
@@ -136,10 +170,6 @@ fn compare(rust: &mut Focus, name: &core::ffi::CStr, args: &[u8]) {
         }
     }
     assert_eq!(pos, frame);
-    if let Some(i) = image::backup_commands().position(|cmd| cmd.as_bytes() == name.to_bytes()) {
-        let flag = if args.is_empty() { 1 } else { 2 };
-        put(COVERAGE + i, get(COVERAGE + i) | flag);
-    }
 }
 
 pub(super) fn edits(pages: &mut [u8; image::SIZE]) {
@@ -277,9 +307,9 @@ fn uploads(pages: &[u8; image::SIZE]) {
             for i in offset..offset + size {
                 assert_eq!(get(IMAGE + i), store.buffer()[i]);
             }
-            compare(&mut rust, name, b"");
+            let frame = compare(&mut rust, name, b"");
             if let Some(n) = prefix {
-                assert_eq!(read(OUTPUT), count * 2 + n + 5);
+                assert_eq!(frame, count * 2 + n + 5);
             }
             let mut cold = image::restore(store.buffer()).unwrap();
             compare(&mut cold, name, b"");
@@ -293,4 +323,46 @@ fn uploads(pages: &[u8; image::SIZE]) {
 
 pub(super) fn timed(pages: &[u8; image::SIZE]) {
     batch::exercise(pages, true);
+    fragments(pages);
+}
+
+fn fragments(pages: &[u8; image::SIZE]) {
+    let mut rust = image::restore(pages).unwrap();
+    let mut cuts = 0;
+    let commits = get(COMMIT);
+    let end = b"\r\n.\r\n";
+    for (name, expected) in [
+        (b"settings.crc".as_slice(), b"7418/7418".as_slice()),
+        (b"settings.valid?", b"false "),
+        (b"eeprom.free", b"-6856 "),
+    ] {
+        for (i, &b) in name.iter().enumerate() {
+            put(RX + i, b);
+        }
+        put(RX + name.len(), b'\n');
+        for split in 1..=name.len() {
+            word(OUTPUT, 0);
+            word(INDEX, 0);
+            word(LENGTH, split as u32);
+            feed(&mut rust, &name[..split]);
+            cycle();
+            assert_eq!(read(INDEX), split);
+            assert_eq!(read(OUTPUT), end.len());
+            word(LENGTH, (name.len() + 1) as u32);
+            feed(&mut rust, &name[split..]);
+            cycle();
+            assert_eq!(read(INDEX), name.len() + 1);
+            assert_eq!(read(OUTPUT), end.len() * 2);
+            for (i, &b) in end.iter().cycle().take(end.len() * 2).enumerate() {
+                assert_eq!(get(TX + i), b);
+            }
+            let mut reply = rust.push_stream(b'\n').unwrap();
+            let packet = reply.next_packet(64);
+            assert_eq!(packet.strip_suffix(end), Some(expected));
+            assert_eq!(get(COMMIT), commits);
+            cuts += 1;
+        }
+    }
+    assert_eq!(cuts, 38);
+    print(b"seal confirmed 38 interrupted command names\n\0");
 }

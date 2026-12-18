@@ -767,3 +767,9 @@ The [ARM guest](../tools/connection/tables/header.rs) calls the release allocato
 For each version byte and packed layer byte the guest tries an erased CRC, 7,418 and 7,419. It runs initialisation at `0x48244`, sealing at `0x48394` and the next cycle at `0x483f0`. It checks both header copies, the first payload byte, stored CRC, validity flag, commit requests and requested layer. Version 255 triggers a version write and only clears a packed layer byte of 255. An erased CRC on version 1 triggers another commit and sets validity. An existing matching CRC leaves validity clear on cold start.
 
 Rust accepted 104 of 196,608 combinations and matched the resulting four bytes. In 920 other cases stock requested a layer below 126 but outside the available 10 or 12 layers. The release move routine clamps unavailable layers to zero. Rust rejects those imports and leaves the supplied bytes untouched. The remaining cases failed version or CRC checks. These checks cover header handling only. No commit reaches flash.
+
+### Serial storage replies
+
+For each of the 104 accepted headers the [serial guest](../tools/connection/tables/serial.rs) gives the release USB stream a RAM write sink and a newline to peek at. Stock dispatch inside the settings and EEPROM plugins, decimal conversion, string printing and spaces all run from the pinned image. Rust receives each command through `Focus::push`. The guest removes the Rust frame terminator because the stock outer loop is outside this comparison.
+
+All 624 bodies matched for `settings.crc`, `settings.version`, `settings.valid?`, `settings.defaultLayer`, `eeprom.free` and `eeprom.contents`. No query requested a commit. Rust uses an explicit model save for a newly sealed CRC and a restored session for an existing CRC. This comparison covers the disposable persistence model. The volatile device still answers as described at the top of this page.

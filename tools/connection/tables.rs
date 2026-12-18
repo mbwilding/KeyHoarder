@@ -6,6 +6,8 @@ mod combos;
 mod header;
 #[path = "tables/layout.rs"]
 mod layout;
+#[path = "tables/serial.rs"]
+mod serial;
 #[path = "tables/shift.rs"]
 mod shift;
 use defy_core::focus::{Focus, image};

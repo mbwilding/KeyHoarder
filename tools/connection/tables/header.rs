@@ -142,6 +142,8 @@ pub(super) fn seal() {
     assert_eq!(used, 6856);
     assert_eq!(half(NEXT), 6856);
     let mut pages = [0xff; image::SIZE];
+    image::save(&mut Focus::default(), &mut pages).unwrap();
+    let saved = serial::install();
     let mut accepted = 0;
     let mut blocked_moves = 0;
     for version in 0..=255u8 {
@@ -194,6 +196,7 @@ pub(super) fn seal() {
                 );
                 if result.is_ok() {
                     accepted += 1;
+                    serial::queries(&mut pages, replace);
                     for i in 0..4 {
                         assert_eq!(get(IMAGE + i), pages[i]);
                     }
@@ -206,6 +209,8 @@ pub(super) fn seal() {
             }
         }
     }
+    serial::restore(saved);
+    print(b"seal matched 624 serial replies\n\0");
     assert_eq!(regular(1), 0);
     assert_eq!(append(1), 0);
     assert_eq!(half(NEXT), 6856);

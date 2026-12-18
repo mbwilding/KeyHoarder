@@ -168,6 +168,32 @@ impl LensTurns {
     }
 }
 
+fn settings_stack(mut input: impl BufRead, floor: u32) -> io::Result<()> {
+    let top = 0x20020000;
+    assert!((0x20009400..top).contains(&floor));
+    let mut low = top;
+    let mut line = String::new();
+    let mut success = false;
+    while input.read_line(&mut line)? != 0 {
+        if line.starts_with("R12=") {
+            let field = line.split_ascii_whitespace().nth(1).unwrap();
+            let sp = u32::from_str_radix(field.strip_prefix("R13=").unwrap(), 16).unwrap();
+            assert!((floor..=top).contains(&sp), "invalid SP {sp:#x}");
+            low = low.min(sp);
+        } else if line.starts_with("Trace ") && line.trim_end().ends_with("focus_replay7success") {
+            success = true;
+        }
+        line.clear();
+    }
+    assert!(success && low < top, "incomplete CPU trace");
+    println!(
+        "lowest SP {low:#x}, stack {} bytes, spare {} bytes",
+        top - low,
+        low - floor
+    );
+    Ok(())
+}
+
 fn settings(trace: Vec<(Marker, usize)>) {
     let mut trace = trace
         .into_iter()
@@ -209,6 +235,9 @@ fn main() -> io::Result<()> {
             settings(markers(io::stdin().lock(), None, false, None)?);
             return Ok(());
         }
+        [flag, floor] if flag == "--settings-stack" => {
+            return settings_stack(io::stdin().lock(), u32::from_str_radix(floor, 16).unwrap());
+        }
         [flag] if flag == "--superkeys" => {
             superkeys::analyse(
                 markers(io::stdin().lock(), None, false, None)?,
@@ -246,7 +275,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--settings | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--settings | --settings-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

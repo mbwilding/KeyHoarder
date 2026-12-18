@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Gateway polling](docs/connection.md#gateway-poll-and-shutdown) passed 1,056 delayed stops and 7,168 pipe opens twice. Next exercise accumulated receive work across polling gaps. Keep everything offline.
+
 [Nested IRQs](docs/startup.md#repeated-interrupts-inside-a-handler) matched 7,296 pairs twice. Repeated pending bits merged in 5,728 cases. Next check how the gateway retains work across missed polls. Stay offline.
 
 [RF vectors](docs/startup.md#rf-vector-replay) matched 32,768 routes twice. AN511 provides all eight IRQs. Actual priority programming remains unknown. Next test nested and repeated IRQ arrivals. Stay offline.

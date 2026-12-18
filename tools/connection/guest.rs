@@ -15,6 +15,7 @@ mod interrupts;
 mod link;
 mod peers;
 mod pipe;
+mod poll;
 mod radio;
 use connection::{Action, Ble, Phase, Selector, Signals};
 use core::arch::asm;
@@ -321,6 +322,7 @@ pub extern "C" fn start() -> ! {
     battery::exercise();
     hardware::exercise();
     brightness::exercise();
+    poll::exercise();
     exit(0)
 }
 

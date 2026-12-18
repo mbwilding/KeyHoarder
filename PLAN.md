@@ -150,6 +150,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Check [RF resource preflight](docs/connection.md#rf-resource-preflight) with Embassy tokens and exhaustive host channel assignments.
 * [x] Exercise [RF vector forwarding](docs/startup.md#rf-vector-replay) under PRIMASK and BASEPRI with eight pending interrupts.
 * [x] Verify [repeated interrupts inside a handler](docs/startup.md#repeated-interrupts-inside-a-handler) across all eight routes and priority orderings.
+* [x] Check [gateway poll and shutdown](docs/connection.md#gateway-poll-and-shutdown) across delayed stops and all pipe IDs.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

@@ -340,3 +340,52 @@ fn edits_during_every_request_survive_retry_and_delay_reset_until_verified() {
         }
     }
 }
+
+#[test]
+fn torn_header_can_select_another_valid_layer_or_custom_mode() {
+    let mut pages = Rig::new().pages;
+    assert_eq!(pages[0], 0);
+    let mut alternatives = 0;
+    for flags in 1..=u8::MAX {
+        pages[0] = flags;
+        let layer = flags & 127;
+        let custom = flags >= 128;
+        let accepted = layer >= 126 || layer < if custom { 10 } else { 12 };
+        let result = Writer::open(&pages);
+        assert_eq!(result.is_ok(), accepted);
+        if let Ok(writer) = result {
+            assert_eq!(writer.focus.only_custom, custom);
+            assert_eq!(writer.focus.default_layer, u16::from(layer));
+            alternatives += 1;
+        }
+    }
+    assert_eq!(alternatives, 25);
+    pages[0] = 0;
+    for byte in 1..HEADER {
+        let original = pages[byte];
+        for value in 0..=u8::MAX {
+            pages[byte] = value;
+            assert_eq!(Writer::open(&pages).is_ok(), value == original);
+        }
+        pages[byte] = original;
+    }
+}
+
+#[test]
+fn interrupted_erase_can_silently_change_the_macro_table() {
+    use crate::focus::image::{COMBOS, MACROS};
+    let mut pages = Rig::new().pages;
+    pages[MACROS..COMBOS].fill(7);
+    let before = pages;
+    for cut in (MACROS.next_multiple_of(4)..=COMBOS - 4).step_by(4) {
+        pages[cut..cut + 4].fill(0xff);
+        let writer = Writer::open(&pages).unwrap();
+        assert_eq!(writer.focus.settings.macros, pages[MACROS..COMBOS]);
+        assert_ne!(writer.focus.settings.macros, before[MACROS..COMBOS]);
+    }
+    for page in 0..2 {
+        pages = before;
+        pages[page * 4096..(page + 1) * 4096].fill(0xff);
+        assert!(Writer::open(&pages).is_err());
+    }
+}

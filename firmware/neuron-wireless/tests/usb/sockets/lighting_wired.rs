@@ -534,6 +534,55 @@ fn malformed_prefixes_leave_focus_and_both_sockets_unchanged() {
 }
 
 #[test]
+fn blocked_colour_ack_applies_the_map_after_acceptance_or_usb_reset() {
+    fn edited(layer: usize, position: usize) -> u8 {
+        15 - colour(layer, position)
+    }
+
+    for reset in [false, true] {
+        with_halves(|io, _, halves, _, poll| {
+            startup_both(halves, poll);
+            let values = (0..1780)
+                .map(|i| format!("{} ", edited(i / 178, i % 178)))
+                .collect::<String>();
+            io.limit_in(0x82, 0);
+            for chunk in format!("colormap.map {values}\n").as_bytes().chunks(64) {
+                io.send(1, chunk);
+                poll();
+            }
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                peer.send(28, &[]);
+                layers(&mut peer, 24);
+                palette(&mut peer, 1);
+                finish(&mut peer);
+            }
+            assert_eq!(io.recv(0x82), None);
+            if reset {
+                io.event(crate::Event::Reset);
+                poll();
+                crate::address_and_configure(io, poll);
+            } else {
+                io.limit_in(0x82, 128);
+                poll();
+                assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+            }
+            for hand in [LEFT, RIGHT] {
+                master(halves, hand, poll).clock(&POLL);
+            }
+            for command in [24, 25] {
+                paired_layers(halves, command, &mut *poll, edited);
+            }
+            for hand in [LEFT, RIGHT] {
+                mode(&mut master(halves, hand, poll), 0);
+            }
+            assert_eq!(io.recv(0x82), None);
+            assert_eq!(request(io, poll, "colormap.map\n"), values.as_bytes());
+        });
+    }
+}
+
+#[test]
 fn paired_layer_reads_progress_during_focus_upload_blocked_readback_and_retry() {
     fn edited(layer: usize, position: usize) -> u8 {
         10 + ((layer + position) % 6) as u8

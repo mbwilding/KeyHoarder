@@ -33,6 +33,20 @@ impl Records {
         expected != ERASED && record(journal.selected()) == expected
     }
 
+    fn verified(&self, primary: &Image, staged: &Image, marker: [u8; 4]) -> Option<Journal> {
+        let journal = Journal::from_parts(*primary, *staged, marker).ok()?;
+        if self.matches(&journal)
+            || (journal.recovering()
+                && primary == staged
+                && self.primary != ERASED
+                && self.primary == record(primary))
+        {
+            Some(journal)
+        } else {
+            None
+        }
+    }
+
     fn prepare(&mut self, journal: &Journal, intended: &Image) {
         assert!(self.matches(journal));
         let digest = record(intended);
@@ -124,11 +138,7 @@ fn detects_payload_flips_partial_records_and_swapped_references() {
             } else {
                 &mut partial.primary
             };
-            for (i, word) in selected.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                if mask & (1 << i) == 0 {
-                    word.fill(0xff);
-                }
-            }
+            retain_words(selected, mask);
             assert!(!partial.matches(&clean));
         }
         let mut data = *clean.selected();
@@ -159,4 +169,52 @@ fn retiring_a_shared_page_can_erase_the_selected_record_first() {
     shared.staged = ERASED;
     assert!(!shared.matches(&still_staged));
     assert!(shared.matches(&updated));
+}
+
+fn retain_words(reference: &mut Record, mask: u16) {
+    for (i, word) in reference.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        if mask & (1 << i) == 0 {
+            word.fill(0xff);
+        }
+    }
+}
+
+#[test]
+fn interrupted_retirement_requires_identical_verified_bytes_for_a_missing_reference() {
+    let start = Journal::factory();
+    let updated = restart(
+        &start,
+        &[Entry::new("led.brightness", "17").unwrap()],
+        Replay::Remaining,
+    )
+    .unwrap();
+    let old = start.selected();
+    let new = updated.selected();
+    assert!(old != new);
+    let staged = [0xa5; 4];
+    let primary = [0xff; 4];
+    for mask in 0..255 {
+        let mut records = Records {
+            primary: record(new),
+            staged: record(new),
+        };
+        retain_words(&mut records.staged, mask);
+        let mut selected = records.verified(new, new, staged).unwrap();
+        assert!(selected.recovering());
+        let mut cold = Session::open(&mut selected).unwrap();
+        flush(&mut cold).unwrap();
+        assert!(!selected.recovering());
+        assert!(selected.selected() == new);
+        assert!(records.verified(new, new, primary).is_some());
+        assert!(records.verified(old, new, staged).is_none());
+        assert!(records.verified(new, old, staged).is_none());
+        assert!(records.verified(old, old, staged).is_none());
+        assert!(
+            records
+                .verified(new, new, [0xa5, 0xa5, 0xff, 0xff])
+                .is_none()
+        );
+        records.primary = ERASED;
+        assert!(records.verified(new, new, staged).is_none());
+    }
 }

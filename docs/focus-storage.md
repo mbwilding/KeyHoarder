@@ -1064,3 +1064,9 @@ Three successive brightness saves exercised 426 transaction boundaries and 14,70
 Erasing a marker and its staged reference together can leave an intact staged marker with a missing reference. The simulated check stops even when both images match. Keeping the references independent avoids that specific failure but costs storage and erase cycles. The experiment leaves both stock images unchanged. No addresses, new device dependencies or on-device integrity scheme were introduced.
 
 For the two test images every single bit change altered the digest across 131,072 trials. The selected record check rejected all 512 individual reference bit changes, 510 incomplete word patterns and both swapped references. The partial record test replaces arbitrary subsets of the eight digest words with erased bytes.
+
+### Retirement with a missing staged reference
+
+The host experiment can still verify a selected staged image during marker retirement when the two complete images are identical and the primary reference independently matches their digest. It leaves marker selection unchanged. The test retires the marker through the normal RAM session and checks the resulting primary bytes.
+
+All 255 incomplete staged word patterns recovered under those conditions. For each pattern the test refused either direction of mismatched copies, identical stale copies, a partial marker and a missing primary reference. A damaged marker remains an error even if the images match. The stock firmware has no such records. This experiment does not establish physical erase order, freshness or a deployable layout.

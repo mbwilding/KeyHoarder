@@ -1,0 +1,244 @@
+use super::{Events, Output};
+use defy_core::hid::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID};
+use heapless::Deque;
+
+type Snapshot = [u8; KEYBOARD_REPORT_BYTES];
+const UP: Snapshot = {
+    let mut keys = [0; KEYBOARD_REPORT_BYTES];
+    keys[0] = KEYBOARD_REPORT_ID;
+    keys
+};
+
+pub(super) struct Tracker {
+    accepted: Snapshot,
+    tail: Snapshot,
+    sent: u16,
+    queued: u16,
+    releases: Deque<(u16, u8), 512>,
+    incomplete: Option<u16>,
+    deferred: Option<Snapshot>,
+}
+
+impl Default for Tracker {
+    fn default() -> Self {
+        Self {
+            accepted: UP,
+            tail: UP,
+            sent: 0,
+            queued: 0,
+            releases: Deque::new(),
+            incomplete: None,
+            deferred: None,
+        }
+    }
+}
+
+impl Tracker {
+    pub(super) fn reset(&mut self) {
+        self.accepted = UP;
+        self.discard();
+    }
+
+    pub(super) fn discard(&mut self) {
+        self.tail = self.accepted;
+        self.queued = self.sent;
+        self.releases.clear();
+        self.deferred = None;
+        self.incomplete = None;
+    }
+
+    pub(super) fn observe(&mut self, mut keys: Snapshot) -> Option<Snapshot> {
+        if let Some(latest) = &mut self.deferred {
+            *latest = keys;
+            keys = intersection(self.tail, keys);
+            if keys == self.tail {
+                return None;
+            }
+        }
+        self.queued = self.queued.wrapping_add(1);
+        for (byte, (&prior, &next)) in self.tail.iter().zip(&keys).enumerate().skip(1) {
+            let mut bits = prior & !next;
+            while bits != 0 {
+                let bit = byte as u8 * 8 + bits.trailing_zeros() as u8;
+                if self.releases.push_back((self.queued, bit)).is_err() {
+                    self.incomplete = Some(self.queued);
+                    break;
+                }
+                bits &= bits - 1;
+            }
+        }
+        self.tail = keys;
+        Some(keys)
+    }
+
+    fn accepted(&mut self, bytes: &[u8]) -> Option<Snapshot> {
+        if bytes.len() == KEYBOARD_REPORT_BYTES && bytes[0] == KEYBOARD_REPORT_ID {
+            self.accepted.copy_from_slice(bytes);
+            self.sent = self.sent.wrapping_add(1);
+            if self.incomplete == Some(self.sent) {
+                self.incomplete = None;
+            }
+            while self
+                .releases
+                .front()
+                .is_some_and(|&(seq, _)| seq == self.sent)
+            {
+                self.releases.pop_front();
+            }
+        }
+        self.deferred.take().filter(|latest| *latest != self.tail)
+    }
+
+    fn replay(&mut self, live: Snapshot, mut emit: impl FnMut(Snapshot)) {
+        self.tail = self.accepted;
+        self.queued = self.sent;
+        self.deferred = None;
+        let mut keys = self.accepted;
+        let mut previous = keys;
+        // Reuse the space freed by each original release for its replacement.
+        let count = self.releases.len();
+        for i in 0..count {
+            let (seq, bit) = self.releases.pop_front().unwrap();
+            keys[usize::from(bit / 8)] &= !(1 << (bit % 8));
+            if keys != previous && (i + 1 == count || self.releases.front().unwrap().0 != seq) {
+                self.observe(keys);
+                emit(keys);
+                previous = keys;
+            }
+        }
+        let remaining = intersection(keys, live);
+        if remaining != previous || self.accepted == UP {
+            self.observe(remaining);
+            emit(remaining);
+        }
+        self.deferred = Some(live);
+    }
+}
+
+fn intersection(left: Snapshot, right: Snapshot) -> Snapshot {
+    core::array::from_fn(|i| left[i] & right[i])
+}
+
+impl Events {
+    pub(super) fn accepted(&self, bytes: &[u8]) {
+        let latest = self.tracked.borrow_mut().accepted(bytes);
+        if let Some(keys) = latest {
+            self.output(Output::Keyboard(keys));
+        }
+    }
+
+    pub fn replay_tracked_expiry(&self) {
+        if !self.online() || self.invalidate_hid.signaled() {
+            return;
+        }
+        if self.tracked.borrow().incomplete.is_some() {
+            return;
+        }
+        self.cancel_hid();
+        let mut keyboard = self.keyboard.borrow_mut();
+        let mut live = UP;
+        let mut consumer = [0; 9];
+        let mut capture = |out| match out {
+            Output::Keyboard(keys) => live = keys,
+            Output::Consumer(data) => consumer = data,
+            _ => self.output(out),
+        };
+        keyboard.reconnect(&mut capture);
+        keyboard.scan_rows(self.scanned.each_ref().map(|row| row.get()), || {}, capture);
+        self.rescan.set(false);
+        self.tracked
+            .borrow_mut()
+            .replay(live, |keys| self.reports.try_keyboard(keys).unwrap());
+        self.output(Output::Consumer(consumer));
+        self.mouse(0, 0, 0, 0, 0);
+        self.system(super::SystemControl::Released);
+        self.lens.resync(keyboard.top_layer());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use heapless::Vec;
+
+    fn chord(modifiers: u8, low: u8, high: u8) -> Snapshot {
+        let mut data = UP;
+        data[1] = modifiers;
+        data[2] = low;
+        data[29] = high;
+        data
+    }
+
+    fn recover(state: &mut Tracker, live: Snapshot) -> Vec<Snapshot, 8> {
+        let mut reports = Vec::new();
+        state.replay(live, |keys| reports.push(keys).unwrap());
+        reports
+    }
+
+    #[test]
+    fn queued_release_survives_earlier_ack_and_sequence_wrap() {
+        let mut state = Tracker {
+            sent: u16::MAX - 1,
+            queued: u16::MAX - 1,
+            ..Tracker::default()
+        };
+        let both = chord(1, 16, 32);
+        let high = chord(0, 0, 32);
+        for data in [both, high, both, UP] {
+            state.observe(data);
+        }
+        state.accepted(&both);
+        assert_eq!(recover(&mut state, UP).as_slice(), [high, UP]);
+        assert_eq!(recover(&mut state, UP).as_slice(), [high, UP]);
+        assert_eq!(state.accepted(&high), None);
+        assert_eq!(recover(&mut state, UP).as_slice(), [UP]);
+        state.accepted(&UP);
+        assert!(state.releases.is_empty());
+    }
+
+    #[test]
+    fn new_presses_wait_for_progress_and_a_continuous_hold_survives() {
+        let mut state = Tracker::default();
+        let high = chord(0, 0, 32);
+        let both = chord(0, 16, 32);
+        state.observe(high);
+        state.accepted(&high);
+        state.observe(both);
+        assert!(recover(&mut state, both).is_empty());
+        assert_eq!(state.observe(high), None);
+        assert_eq!(state.accepted(&[4, 0]), None);
+        state.observe(UP);
+        state.observe(high);
+        assert_eq!(recover(&mut state, high).as_slice(), [UP]);
+        assert_eq!(state.accepted(&UP), Some(high));
+    }
+
+    #[test]
+    fn incomplete_history_prevents_expiry_until_the_missing_release_is_accepted() {
+        let events = Events::new();
+        events.set_configured(true);
+        let mut full = UP;
+        full[1..].fill(255);
+        {
+            let mut state = events.tracked.borrow_mut();
+            state.reset();
+            for _ in 0..3 {
+                state.observe(full);
+                state.observe(UP);
+            }
+            assert_eq!(state.incomplete, Some(6));
+        }
+        events.invalidate_hid.reset();
+        events.replay_tracked_expiry();
+        assert!(!events.invalidate_hid.signaled());
+        for _ in 0..3 {
+            events.accepted(&full);
+            events.accepted(&UP);
+        }
+        assert!(events.tracked.borrow().incomplete.is_none());
+        events.replay_tracked_expiry();
+        assert!(events.invalidate_hid.signaled());
+        events.set_configured(false);
+        assert!(events.tracked.borrow().deferred.is_none());
+    }
+}

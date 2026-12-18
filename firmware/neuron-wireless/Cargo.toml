@@ -13,6 +13,8 @@ required-features = ["device"]
 [features]
 device = []
 rearm-recovery = ["device"]
+hid-tracking = []
+rearm-tracked = ["rearm-recovery", "hid-tracking"]
 rearm-interrupt = ["device", "embassy-executor/executor-interrupt"]
 n2-reboot = ["dep:embedded-storage", "dep:sha2"]
 

@@ -74,7 +74,10 @@ pub(crate) fn run(thread: &'static Executor, case: u32) -> ! {
     paint();
     unsafe { thread.poll() };
     let active = peak();
-    print(format_args!("stack setup={setup} traffic={active}"));
+    print(format_args!(
+        "stack setup={setup} traffic={active} events={}",
+        core::mem::size_of::<Events>()
+    ));
     assert!(setup > 0 && active > 0);
     unsafe { thread.poll() };
     panic!()
@@ -151,6 +154,9 @@ async fn profile(case: u32) {
         let before = traffic.blocked_polls.get();
         #[cfg(feature = "rearm-recovery")]
         if blocked_since.is_some_and(|start| now().wrapping_sub(start) >= 1000) {
+            #[cfg(feature = "rearm-tracked")]
+            events.replay_tracked_expiry();
+            #[cfg(not(feature = "rearm-tracked"))]
             events.replay_hid_expiry(traffic.keyboard.get(), traffic.pending_keyboard.get());
         }
         assert!(

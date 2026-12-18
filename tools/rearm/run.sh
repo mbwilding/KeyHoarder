@@ -49,16 +49,16 @@ run_case() {
     fi
 }
 echo "driver slots sockets load first second resume"
-for features in device rearm-interrupt rearm-recovery; do
+for features in device rearm-interrupt rearm-recovery rearm-tracked; do
     DEFY_MIXED_SUPERKEYS=1 RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
-    if [[ "$features" == rearm-recovery ]]; then
-        for case_id in {13..39}; do run_case "$((259 + (case_id << 12)))"; done
+    if [[ "$features" == rearm-recovery || "$features" == rearm-tracked ]]; then
+        for case_id in {13..43}; do run_case "$((259 + (case_id << 12)))"; done
         continue
     fi
     if [[ "$features" == device ]]; then
-        for case_id in {0..39}; do run_case "$((259 + (case_id << 12)))"; done
+        for case_id in {0..43}; do run_case "$((259 + (case_id << 12)))"; done
         run_case 195
     fi
     run_case 131

@@ -7,6 +7,8 @@ mod cdc;
 mod ep0;
 mod lens;
 mod reports;
+#[cfg(feature = "hid-tracking")]
+mod tracked;
 pub mod vbus;
 pub mod wired;
 
@@ -54,6 +56,8 @@ pub struct Events {
     overflow: Cell<bool>,
     rescan: Cell<bool>,
     reports: Reports,
+    #[cfg(feature = "hid-tracking")]
+    tracked: RefCell<tracked::Tracker>,
     leds: Cell<u8>,
     raw: Cell<Option<[u8; 63]>>,
 }
@@ -76,6 +80,8 @@ impl Default for Events {
             overflow: Cell::new(false),
             rescan: Cell::new(true),
             reports: Reports::new(),
+            #[cfg(feature = "hid-tracking")]
+            tracked: RefCell::default(),
             leds: Cell::new(0),
             raw: Cell::new(None),
         }
@@ -105,7 +111,13 @@ impl Events {
 
     fn output(&self, output: Output) {
         let sent = match output {
-            Output::Keyboard(data) => self.reports.try_keyboard(data),
+            Output::Keyboard(data) => {
+                #[cfg(feature = "hid-tracking")]
+                let Some(data) = self.tracked.borrow_mut().observe(data) else {
+                    return;
+                };
+                self.reports.try_keyboard(data)
+            }
             Output::Consumer(data) => self.reports.try_send(Report::new(&data)),
             Output::MacroLens(event) => {
                 if event[1] == 2 {
@@ -139,6 +151,8 @@ impl Events {
     }
 
     fn release(&self) {
+        #[cfg(feature = "hid-tracking")]
+        self.tracked.borrow_mut().discard();
         self.cancel_hid();
         self.restore_hid();
     }
@@ -276,6 +290,8 @@ impl Events {
 
     fn transition(&self) {
         wired::invalidate_polls();
+        #[cfg(feature = "hid-tracking")]
+        self.tracked.borrow_mut().reset();
         if self.online() {
             self.release();
         } else {
@@ -465,6 +481,10 @@ impl<'a> Usb<'a> {
                         let sent =
                             select(events.invalidate_hid.wait(), writer.write(report.bytes()))
                                 .await;
+                        #[cfg(feature = "hid-tracking")]
+                        if matches!(sent, Either::Second(Ok(()))) {
+                            events.accepted(report.bytes());
+                        }
                         match sent {
                             Either::Second(Err(_)) => break,
                             Either::First(()) => {}

@@ -11,4 +11,4 @@ timeout 20s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial
     -kernel "$out/guest.elf" -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
     -semihosting-config enable=on,target=native 2>"$out/result" || { cat "$out/result"; exit 1; }
 grep -q '^selector passed' "$out/result"
-grep -E '^(selector|radio) ' "$out/result"
+grep -E '^(selector|radio|peers) ' "$out/result"

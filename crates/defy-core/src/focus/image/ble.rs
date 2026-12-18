@@ -32,6 +32,11 @@ pub struct Startup {
     pub referenced: [bool; CHANNELS],
 }
 
+/// Model the force flag edit after metadata startup. Stock requests a commit even if unchanged.
+pub fn set_force(buffer: &mut [u8; SIZE], enabled: bool) {
+    buffer[FORCE] = enabled.into();
+}
+
 /// Model startup without a specification name override on a disposable buffer.
 pub fn replay(buffer: &mut [u8; SIZE]) -> Result<Startup, Error> {
     let initialised = buffer[CHANNEL] == 0xff;

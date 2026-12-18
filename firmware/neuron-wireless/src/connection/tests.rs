@@ -13,7 +13,7 @@ fn board() -> Signals {
 fn start(force: bool) -> Selector {
     let mut image = [0xff; SIZE];
     ble::replay(&mut image).unwrap();
-    image[1894] = u8::from(force);
+    ble::set_force(&mut image, force);
     Selector::new(ble::replay(&mut image).unwrap().force_ble)
 }
 
@@ -195,4 +195,46 @@ fn restored_rf_power_matches_the_stock_startup_decision_for_every_byte() {
             .unwrap();
         assert_eq!(value, active);
     }
+}
+
+#[test]
+fn power_loss_before_the_force_clear_is_saved_repeats_ble_startup() {
+    use defy_core::focus::image::{
+        eeprom::{Eeprom, Operation, Outcome},
+        journal::Journal,
+    };
+    let mut image = *Journal::factory().selected();
+    ble::replay(&mut image).unwrap();
+    ble::reconcile(&mut image, &[1, 2, 3]);
+    let mut storage = Eeprom::begin(image);
+    ble::set_force(&mut image, true);
+    storage.put(&image);
+    storage.commit(0);
+    assert_eq!(storage.flush(), Operation::Erase);
+    assert_eq!(storage.finish(Outcome::Completed), Operation::Write);
+    assert_eq!(storage.finish(Outcome::Completed), Operation::Idle);
+    let usb = Signals {
+        usb_ready: true,
+        ..board()
+    };
+    let boot = |pages: &[u8; SIZE]| {
+        let mut scratch = *pages;
+        let state = ble::replay(&mut scratch).unwrap();
+        assert_eq!(state.referenced, [true, true, true, false, false]);
+        let mut model = Selector::new(state.force_ble);
+        advance(&mut model, 0, usb, 2);
+        model.step(0, usb).action
+    };
+    assert_eq!(boot(storage.pages()), Some(Action::StartBleAndClearForce));
+    storage = Eeprom::begin(*storage.pages());
+    storage.poll(0);
+    ble::set_force(&mut image, false);
+    storage.put(&image);
+    storage.commit(57);
+    assert_eq!(storage.poll(1057), Operation::Idle);
+    assert_eq!(boot(storage.pages()), Some(Action::StartBleAndClearForce));
+    assert_eq!(storage.poll(1058), Operation::Erase);
+    assert_eq!(storage.finish(Outcome::Completed), Operation::Write);
+    assert_eq!(storage.finish(Outcome::Completed), Operation::Idle);
+    assert_eq!(boot(storage.pages()), None);
 }

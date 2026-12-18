@@ -1,20 +1,20 @@
 use super::{ACTION, IO, connection::radio_power_dbm, fail, get, print, put, word};
 
 const TABLE: usize = IO + 128;
-const EEPROM: usize = 0x20009b08;
-const IMAGE: usize = 0x20032000;
+pub(super) const EEPROM: usize = 0x20009b08;
+pub(super) const IMAGE: usize = 0x20032000;
 const POWER: usize = 0x2000ff59;
 const INITIALISED: usize = POWER - 1;
 const OFFSET: usize = 1660;
 const STORED: usize = IO + 52;
 const RESPONSE: usize = IO + 53;
 const CALLS: usize = IO + 54;
-const COMMIT: usize = IO + 55;
+pub(super) const COMMIT: usize = IO + 55;
 const ADDRESS: u32 = 0x12345678;
 const NUMBER: usize = IO + 56;
 const HOP: usize = 0x2000ff54;
 
-extern "C" fn no() -> u32 {
+pub(super) extern "C" fn no() -> u32 {
     0
 }
 extern "C" fn number() -> u32 {
@@ -26,7 +26,7 @@ extern "C" fn allocate(count: u32) -> u32 {
     }
     OFFSET as u32
 }
-extern "C" fn commit() {
+pub(super) extern "C" fn commit() {
     put(COMMIT, get(COMMIT) + 1)
 }
 
@@ -96,8 +96,7 @@ pub fn install() {
         (0x482b0, allocate as *const ()),
         (0x3f640, commit as *const ()),
     ] {
-        word(at, 0xf000f8df);
-        word(at + 4, entry as u32);
+        super::redirect(at, entry);
     }
     word(EEPROM, IMAGE as u32);
     word(EEPROM + 4, 8192);

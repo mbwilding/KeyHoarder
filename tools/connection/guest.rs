@@ -3,6 +3,7 @@
 
 #[path = "../../firmware/neuron-wireless/src/connection.rs"]
 mod connection;
+mod peers;
 mod radio;
 use connection::{Action, Ble, Phase, Selector, Signals};
 use core::arch::asm;
@@ -34,7 +35,6 @@ const NOW: usize = IO + 32;
 const ACTION: usize = IO + 36;
 const MODE: usize = IO + 37;
 const REPORT: usize = IO + 38;
-const CLEAR: usize = IO + 39;
 const PAYLOAD: usize = IO + 40;
 
 extern "C" fn millis() -> u32 {
@@ -49,10 +49,6 @@ extern "C" fn release() {
 extern "C" fn ignore() {}
 extern "C" fn ble() {
     put(ACTION, 2)
-}
-extern "C" fn clear(_: usize, value: u32) {
-    put(FORCE, value as u8);
-    put(CLEAR, 1)
 }
 extern "C" fn reset() {
     put(ACTION, 3)
@@ -90,8 +86,7 @@ fn install() {
         (0x2e718, millis as *const ()),
         (0x4c982, acquire as *const ()),
         (0x4c99a, release as *const ()),
-        (0x421d4, ble as *const ()),
-        (0x43090, clear as *const ()),
+        (0x31f74, ble as *const ()),
         (0x4bfa4, ignore as *const ()),
         (0x490e8, mode as *const ()),
         (0x4b9ac, report as *const ()),
@@ -99,13 +94,7 @@ fn install() {
         (0x3ed38, reset as *const ()),
         (0x3d464, ignore as *const ()),
     ] {
-        if address % 4 == 2 {
-            unsafe { write_volatile(address as *mut u16, 0xbf00) };
-        }
-        let address = (address + 3) & !3;
-        // Branch through a literal without disturbing the packet arguments in r0..r3.
-        word(address, 0xf000f8df);
-        word(address + 4, target as u32);
+        redirect(address, target);
     }
     unsafe { asm!("dsb", "isb") };
 }
@@ -137,6 +126,7 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
     }
     word(NOW, now);
     word(ACTION, 0);
+    put(radio::COMMIT, 0);
     let stock: extern "C" fn() = unsafe { core::mem::transmute(0x4baa1usize) };
     stock();
     let effects = model.step(now, s);
@@ -180,7 +170,7 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
     if get(ACTION) != action {
         fail(b"action\0")
     }
-    if get(CLEAR) != (action == 2) as u8 {
+    if get(radio::COMMIT) != (action == 2) as u8 || get(FORCE) != get(radio::IMAGE + 1894) {
         fail(b"force\0")
     }
     if get(REPORT) != effects.notify_host.is_some() as u8 {
@@ -199,8 +189,10 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
+    peers::exercise();
     install();
     radio::exercise();
+    peers::pairing_key();
     let mut stalled = 0;
     let mut packets = 0;
     let mut turns = 0;
@@ -211,7 +203,7 @@ pub extern "C" fn start() -> ! {
         }
         word(LAST, 0);
         word(PHASE, 1);
-        put(FORCE, bit(0) as u8);
+        peers::seed(bit(0));
         let mut model = Selector::new(bit(0));
         let mut s = Signals {
             connectors: [bit(1), bit(2)],
@@ -329,4 +321,14 @@ fn fail(message: &[u8]) -> ! {
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     fail(b"panic\0")
+}
+
+fn redirect(address: usize, target: *const ()) {
+    if address % 4 == 2 {
+        unsafe { write_volatile(address as *mut u16, 0xbf00) };
+    }
+    let address = (address + 3) & !3;
+    // Branch through a literal without disturbing the packet arguments in r0..r3.
+    word(address, 0xf000f8df);
+    word(address + 4, target as u32);
 }

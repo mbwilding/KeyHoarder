@@ -92,6 +92,12 @@ impl Default for Settings {
 }
 
 impl Settings {
+    #[cfg(not(target_os = "none"))]
+    pub(super) fn accepts_scalar(index: usize, value: u16) -> bool {
+        let field = &FIELDS[index];
+        (field.min..=field.max).contains(&value)
+    }
+
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub(super) const fn scalar_index(name: &str) -> usize {
         let bytes = name.as_bytes();

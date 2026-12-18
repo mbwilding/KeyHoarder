@@ -2,6 +2,7 @@
 use super::{Error, SIZE, restore};
 
 mod cooperative;
+mod validation;
 pub use cooperative::{Controller, Progress, Session};
 
 const PRIMARY: u32 = u32::MAX;

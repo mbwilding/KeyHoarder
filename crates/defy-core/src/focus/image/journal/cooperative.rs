@@ -1,4 +1,4 @@
-use super::{Error, Journal, PRIMARY, STAGED, restore};
+use super::{Error, Journal, PRIMARY, STAGED, validation::Validation};
 use crate::focus::{
     Focus,
     image::writer::{Completion, Failure, Input, Save, Step, Writer},
@@ -17,7 +17,7 @@ pub enum Progress {
 enum Phase {
     Prepare,
     Stage,
-    Publish,
+    Validate(Validation),
     Restore,
     Copy,
     Retire,
@@ -98,11 +98,18 @@ impl Controller<'_> {
         let step = match *self.phase {
             Phase::Prepare | Phase::Copy => save.poll_input(input, now, &journal.primary),
             Phase::Stage => save.poll_input(input, now, &journal.staged),
-            Phase::Publish => {
+            Phase::Validate(check) => {
                 save.observe(input, now);
-                if let Err(error) = restore(&journal.staged) {
-                    *self.phase = Phase::Fault(Failure::Image(error));
-                    return Progress::Fault(Failure::Image(error));
+                match check.advance(&journal.staged) {
+                    Ok(Some(next)) => {
+                        *self.phase = Phase::Validate(next);
+                        return Progress::More;
+                    }
+                    Ok(None) => (),
+                    Err(error) => {
+                        *self.phase = Phase::Fault(Failure::Image(error));
+                        return Progress::Fault(Failure::Image(error));
+                    }
                 }
                 journal.marker = STAGED;
                 *self.phase = Phase::Restore;
@@ -129,7 +136,7 @@ impl Controller<'_> {
             Step::Progress => {
                 if save.finished() {
                     *self.phase = match *self.phase {
-                        Phase::Stage => Phase::Publish,
+                        Phase::Stage => Phase::Validate(Validation::Scalars(0)),
                         Phase::Copy => Phase::Retire,
                         phase => phase,
                     };
@@ -170,7 +177,7 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::focus::image::{SIZE, journal::tests::fixture, tests::send};
+    use crate::focus::image::{SIZE, journal::tests::fixture, restore, tests::send};
 
     #[test]
     fn retries_never_switch_to_a_damaged_destination() {
@@ -251,7 +258,7 @@ mod tests {
         session.request_reset();
         assert!((0..256).any(|_| {
             assert_eq!(session.poll(0), Progress::More);
-            session.phase == Phase::Publish
+            session.phase == Phase::Validate(Validation::Header)
         }));
         session.journal.staged[1] = 9;
         for now in [0, 5000] {

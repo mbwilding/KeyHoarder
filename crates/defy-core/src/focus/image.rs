@@ -351,6 +351,21 @@ fn decode(data: &[u8], allow_legacy: bool) -> Result<Focus, Error> {
     Ok(focus)
 }
 
+fn decode_scalar(data: &[u8], index: usize) -> Result<u16, Error> {
+    let (name, at, encoding) = &FIELDS[index];
+    match encoding {
+        Byte => Ok(data[*at].into()),
+        Word => Ok(word(data, *at)),
+        Milliseconds => {
+            let ms = u32::from_le_bytes(data[*at..at + 4].try_into().unwrap());
+            if !ms.is_multiple_of(1000) {
+                return Err(Error::Field(name));
+            }
+            u16::try_from(ms / 1000).map_err(|_| Error::Field(name))
+        }
+    }
+}
+
 fn load_fresh(focus: &mut Focus, data: &[u8], allow_legacy: bool) -> Result<(), Error> {
     let flags = header(data, false)?;
     let default_layer = flags & !ONLY_CUSTOM;
@@ -388,21 +403,11 @@ fn load_fresh(focus: &mut Focus, data: &[u8], allow_legacy: bool) -> Result<(), 
     if !appended && !allow_legacy {
         return Err(Error::MissingExtensions);
     }
-    for (name, at, encoding) in FIELDS {
+    for (index, (name, at, _)) in FIELDS.iter().enumerate() {
         if !appended && *at >= COMBOS {
             continue;
         }
-        let value = match encoding {
-            Byte => data[*at].into(),
-            Word => word(data, *at),
-            Milliseconds => {
-                let ms = u32::from_le_bytes(data[*at..at + 4].try_into().unwrap());
-                if !ms.is_multiple_of(1000) {
-                    return Err(Error::Field(name));
-                }
-                u16::try_from(ms / 1000).map_err(|_| Error::Field(name))?
-            }
-        };
+        let value = decode_scalar(data, index)?;
         if !settings.command(name, &[value], &mut focus.reply) {
             return Err(Error::Field(name));
         }

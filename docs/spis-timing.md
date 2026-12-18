@@ -58,10 +58,10 @@ Each socket leads in turn. Sweep all five checks for one bit pressed or all nine
 
 | Leading socket | Matrix | Largest wait during scanning | HID only | CDC and HID | CDC with HID blocked | CDC and HID plus one read | CDC and HID plus eight reads |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | One bit | 2,835 | 1,656 | 1,854 | 1,835 | 2,315 | 5,542 |
-| 1 | Full half | 4,680 | 1,656 | 1,854 | 1,835 | 2,315 | 5,542 |
-| 2 | One bit | 3,798 | 1,655 | 1,853 | 1,834 | 2,314 | 5,541 |
-| 2 | Full half | 4,015 | 1,655 | 1,853 | 1,834 | 2,314 | 5,541 |
+| 1 | One bit | 2,835 | 1,658 | 1,856 | 1,837 | 2,324 | 5,600 |
+| 1 | Full half | 4,680 | 1,658 | 1,856 | 1,837 | 2,324 | 5,600 |
+| 2 | One bit | 3,798 | 1,657 | 1,855 | 1,836 | 2,323 | 5,599 |
+| 2 | Full half | 4,015 | 1,657 | 1,855 | 1,836 | 2,323 | 5,599 |
 
 At `faeeaef` the largest wait across the USB turn was 13,572 instructions. CDC could drain a complete command burst and HID could drain the pending queue before returning. [CDC](../firmware/neuron-wireless/src/cdc.rs) now yields after each reply and at packet boundaries. [HID](../firmware/neuron-wireless/src/lib.rs) yields after each write. This limits immediately ready work in the application. It does not bound control traffic or a synchronous DMA wait. In the locked [nRF USB driver](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/usb/mod.rs.html) lines 500 to 596, waiting for endpoint readiness is asynchronous. Once DMA starts, the driver spins on ENDEPOUT or ENDEPIN. USB priority 2 also precedes SPIS priority 6.
 
@@ -75,7 +75,7 @@ The [host tests](../firmware/neuron-wireless/tests/usb/sockets.rs) pause the 236
 
 In `embassy-nrf` 0.11.0, USB driver lines 644 to 713, EP0 IN calls `write_dma` before waiting asynchronously for DATADONE. EP0 OUT waits for DATADONE before `read_dma`. One successful descriptor read needs four IN transfers of 64, 64, 64 and 44 bytes. Each synchronous wait holds the executor until its DMA event, with no software timeout. Pending DATADONE allows socket polling, even though the IN path wakes itself. Keep the active control future intact. A yield between requests cannot shorten an individual spin.
 
-**Budget interpretation.** At a hypothetical two cycles per instruction, 5,542 instructions would cost 11,084 cycles, more than the conditional 8,358 cycle window. At one cycle per instruction the same case would leave 2,816 cycles for other costs. Neither assumption establishes actual latency. The maximum across these cases is not a worst case bound.
+**Budget interpretation.** At a hypothetical two cycles per instruction, 5,600 instructions would cost 11,200 cycles, more than the conditional 8,358 cycle window. At one cycle per instruction the same case would leave 2,758 cycles for other costs. Neither assumption establishes actual latency. The maximum across these cases is not a worst case bound.
 
 The emulator omits real SPI registers, IRQ delivery, the USB driver, RTC reads, DMA contention, flash stalls and peripheral acceptance time. A hardware result needs, per socket, the next falling CS timestamp minus the time the new buffers become available. Record minimum slack over both sockets with staggered and coincident traffic under USB load. Account for setup time and measurement uncertainty. Check external CS counts against successful transfers because an ignored CS can return DEF without an END notification. No such observations exist yet.
 
@@ -192,7 +192,34 @@ At `bc4592e` the [USB task](../firmware/neuron-wireless/src/lib.rs) checks pendi
 
 In the release ELF, CLOCK_POWER and configuration both call `0x2F3D4`. Stores at `0x2F3F2` and `0x2F3FC` precede the removal clear at `0x2F400`. The task reads USBREMOVED at `0x32134` before exchanging the latch. Configuration masks interrupts at `0x32158`, samples USBREGSTATUS and USBREMOVED at `0x32172` and `0x32176`, then restores PRIMASK at `0x32178`.
 
-The QEMU table uses a simulated pending flag. The largest wait increased by 48 guest instructions. It excludes interrupt service and the configuration critical section, which can delay SPIS interrupts. The firmware treats any removal already pending at the configuration callback as old. A single flag cannot distinguish coalesced outages. A new outage after the final check can overlap a write. DMA already submitted remains outside the replay.
+At `bc4592e` the simulated pending flag increased the largest staggered wait by 48 guest instructions. The staggered table excludes interrupt service and the configuration critical section, which can delay SPIS interrupts. The firmware treats any removal already pending at the configuration callback as old. A single flag cannot distinguish coalesced outages. A new outage after the final check can overlap a write. DMA already submitted remains outside the replay.
+
+### Repeated configuration and interrupt masking
+
+Embassy USB 0.6.0 calls `configured(true)` for each accepted SET_CONFIGURATION(1), even when already configured. The [host replay](../firmware/neuron-wireless/tests/usb/sockets/removal.rs) ran 32 bursts of eight requests per condition. One session had no pending power events. The other had removal, detection and regulator readiness before every request with live power restored. All 512 requests succeeded. Both sockets rearmed with alternating arrival order. Each burst produced one set of release reports followed by successful Focus and Ctrl+P checks. Each session enabled USB and connected the pullup once.
+
+The [ARM replay](../firmware/neuron-wireless/examples/spis-replay/configuration.rs) compares the previous global mask with the [new CLOCK_POWER mask](../firmware/neuron-wireless/src/power/mask.rs). It pends two completion interrupts in sequence inside the first configuration callback. Both handlers set flags consumed by the real bridge on its next poll. The pending case also pends CLOCK_POWER on every callback and publishes synthetic power through SoftwareVbusDetect. The trace checks one POWER delivery per pending request and none otherwise. The model uses priority 6 for all three lines. QEMU did not deliver SPI2 vector 35 on this machine, so IRQ 6 (GPIOTE) represents the second socket alongside IRQ 4 (TWISPI1). Production bindings are unchanged.
+
+Each pair gives socket 1 then socket 2 in guest instructions from the injection marker. Entry is the first handler instruction. Rearm is entry into the next mock exchange after a two byte status response. The total includes injection and mock overhead. The numbers exclude physical USB spacing, DMA, real SPIS handlers, executor wake scheduling and peripheral access latency.
+
+| Mask | Pending power | Requests | Handler entry | Rearm |
+| --- | --- | ---: | ---: | ---: |
+| Global | No | 1 | 37 / 44 | 3412 / 3779 |
+| Global | No | 8 | 39 / 46 | 22195 / 22562 |
+| Global | No | 32 | 39 / 46 | 86587 / 86954 |
+| Global | Yes | 1 | 125 / 132 | 3500 / 3867 |
+| Global | Yes | 8 | 126 / 133 | 22891 / 23258 |
+| Global | Yes | 32 | 126 / 133 | 89371 / 89738 |
+| CLOCK_POWER | No | 1 | 10 / 19 | 3411 / 3778 |
+| CLOCK_POWER | No | 8 | 11 / 21 | 22236 / 22603 |
+| CLOCK_POWER | No | 32 | 11 / 21 | 86772 / 87139 |
+| CLOCK_POWER | Yes | 1 | 11 / 21 | 3498 / 3865 |
+| CLOCK_POWER | Yes | 8 | 11 / 21 | 22916 / 23283 |
+| CLOCK_POWER | Yes | 32 | 11 / 21 | 89492 / 89859 |
+
+At `e669135` the release ELF reads NVIC enable state at `0x32162`, disables IRQ 0 at `0x32164`, executes DSB and ISB, then calls the shared service at `0x32170`. It samples live status and pending removal before conditionally restoring IRQ 0 at `0x32192`. The wrapper preserves a disabled line and never clears NVIC pending state. This assumes the existing single owner and S140 disabled. Embassy wakers can still enter short critical sections.
+
+The narrower mask permits earlier handler entry. Both rearm waits grew slightly for eight and 32 requests. The joined USB future consumed the entire immediately ready burst before returning to the bridge. At eight requests even one cycle per guest instruction would exceed the conditional 8,358 cycle interval. Physical hosts must complete control stages between requests. This synthetic stress case establishes neither a missed transaction nor a safe hardware bound. Investigate a cooperative yield between completed control requests.
 
 ## Repeat the instruction count
 
@@ -256,4 +283,4 @@ awk '
 END {if (!ok || rows!=5 || cases!=12 || cfg || late!=44 || arrival) exit 1}' target/half/arm.log
 ```
 
-The first five rows follow the coincident table. The 44 late rows use the staggered table order. Each group lists the scan checks, then the last five USB columns. The one bit groups have nine rows each and the full half groups have thirteen. The parser relies on unstripped marker symbols and one guest instruction per trace block. Recheck markers after compiler or QEMU changes.
+The first five rows follow the coincident table. The next 12 rows follow the configuration table with a final POWER interrupt count. The 44 late rows use the staggered table order. Each group lists the scan checks, then the last five USB columns. The one bit groups have nine rows each and the full half groups have thirteen. The parser relies on unstripped marker symbols and one guest instruction per trace block. Recheck markers after compiler or QEMU changes.

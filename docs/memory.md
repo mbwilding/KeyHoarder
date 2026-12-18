@@ -191,3 +191,15 @@ At `bc4592e` the [delayed removal fix](spis-timing.md#delayed-removal-across-bus
 | Static RAM | `0x20009400..0x2000A790`, 88,176 bytes remaining below initial SP |
 | Application byte SHA256 | `12bd08a243454b331fdea477d72087008c89816b53742edda2253eb471b9c6e5` |
 | Simulated combined byte SHA256 | `e6a0213c3b2f3cf0c8638d8c308ad99865470efb17b6729f512c840102a2e5af` |
+
+## Stage 4 configuration interrupt mask
+
+At `e669135` the [selective interrupt mask](spis-timing.md#repeated-configuration-and-interrupt-masking) adds 24 load bytes compared with `bc4592e`. Static RAM is unchanged. All four simulated uploads passed. The Rust plans still request seven application pages or fourteen combined pages. Actual erase behaviour remains unknown.
+
+| Measurement | Result |
+| --- | --- |
+| Rust load bytes | `0x2E000..0x34270`, 25,200 bytes |
+| Smallest application page span | `0x2E000..0x35000`, seven pages |
+| Static RAM | `0x20009400..0x2000A790`, 88,176 bytes remaining below initial SP |
+| Application byte SHA256 | `c960a5d3e52195281b523a24d13963342a7c85d09cec5a19437f95f2e1da55ea` |
+| Simulated combined byte SHA256 | `95e3146eee138245032c576e0070ce40a7cbeb8acaa95a91eeffd46d9a055aa3` |

@@ -152,7 +152,15 @@ The stock loop sends keyboard and consumer reports before the mouse report. A mo
 * `key_events.cpp:26..47` adds consumer usages on press. The release does not remove them. `driver/hid/base/Keyboard.h:192..219` publishes consumer slots after keyboard usages and clears them at cycle end. Libraries `10edd2a` in `KeyboardioHID/src/MultiReport/ConsumerControl.cpp` fill the first free slot, including duplicates, and discard further presses once all four are occupied. `MultiReport/Mouse.cpp:111..140` clears released button bits and suppresses unchanged reports with zero movement.
 * The warp code in `plugin/MouseKeys/MouseWrapper.cpp:38..42,62..97` computes a destination. However, `driver/hid/Keyboardio.h:33..39` uses `keyboardio/AbsoluteMouse.h:65..70` which inherits `base/AbsoluteMouse.h:27..42` with an empty `moveTo`. The [captured descriptor](defy-2.6.0.md#device-observations) also has no absolute pointer report. Keep warp and warp end silent on this target.
 
-The [mixed USB tests](../firmware/neuron-wireless/tests/usb/lighting/macro_mouse.rs) check 18 simulated sessions including both triggers, explicit and implicit reports, held physical buttons, consumer capacity, warp, motion and scrolling. Run `cargo test --locked -p neuron-wireless --test usb lighting::macro_mouse`. These tests exercise the ordinary online path. Delivery under a blocked host and hardware timing are separate questions.
+The [mixed USB tests](../firmware/neuron-wireless/tests/usb/lighting/macro_mouse.rs) check 21 simulated sessions including both triggers, explicit and implicit reports, held physical buttons, consumer capacity, warp, motion and scrolling. Run `cargo test --locked -p neuron-wireless --test usb lighting::macro_mouse`.
+
+## Macro backpressure
+
+In libraries `10edd2a`, `KeyboardioHID/src/hidDefy.cpp:55..73,101..145,154..173` configures an 8,000 byte TinyUSB FIFO with overwrite enabled. While mounted or connected over BLE, `SendReport_` writes the report header and payload separately without checking the counts. At `2fa34ea`, `src/mainDefy.cpp:539..554` calls `SendLastReport` from `yield`. Connected BLE takes priority over USB. Successful submission advances the FIFO. Initialised but disconnected BLE or suspended USB without initialised BLE can also discard queued data. A prolonged stall can overwrite part of a report.
+
+Rust keeps the existing 16 report queue. [Housekeeping](../firmware/neuron-wireless/src/lib.rs) pauses playback until ten slots are free. Six cover four keyboard transitions, consumer and mouse. Four remain available for a physical scan. Key deadlines, SPI and Focus continue. Independent physical traffic can still trigger the existing release recovery if the queue fills. This deliberately avoids reproducing stock byte overwrite.
+
+With polling blocked, twenty explicit groups previously produced only five recovery reports. The mixed tests now receive all 81 expected reports in order after polling resumes and read `macros.memory` during the stall. A separate test counts 30 B presses across a physical Shift+A release and checks that A stays released. Reset discards paused playback. These are simulated endpoints. Physical USB timing remains unverified.
 
 ## Lighting and Layer Lens
 

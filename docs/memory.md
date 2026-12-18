@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `8e55683` playback throttling saves 160 load bytes in the default build and adds 32 to the optional build relative to `8aae6cc`. Static RAM usage is unchanged. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x42818` | `0x2E000..0x433B8` |
+| Load bytes | 83,992 | 86,968 |
+| Page ceiling | `0x43000`, 21 pages | `0x44000`, 22 pages |
+| Static RAM end | `0x20012318` | `0x20012338` |
+| Bytes above static RAM | 56,552 | 56,520 |
+| Application SHA256 | `e77c6d2163d814ea7e91779105836fb03c99d7c5f69c5389a86ac6d79bf8c23f` | `6d6aea8e8615c0e3da4baf233380f5f1b5c3abcda6ed617df762663160aaaec8` |
+
+The default combined simulation spans 28 pages from `0x27000` with SHA256 `ce6a7eadf79dd1a9a52bfa184e8f5ae1515377a34407869279265f75554d176c`. Four offline dry runs passed. Installed erase behaviour and stack usage remain unverified.
+
+### Mixed macro reports
+
 At `8aae6cc` mixed macro reports add 224 load bytes to the default build and 56 to the optional build relative to `b579418`. Replacing both temporary key lists with button bits and consumer slots saves 120 static RAM bytes in each build. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

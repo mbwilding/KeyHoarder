@@ -434,3 +434,7 @@ All 178 Focus cases retained poll counts, first IN turns and packet counts. The 
 ### Mixed macro replay
 
 At `8aae6cc` both general runs matched across 93 cases and both mixed runs matched across 30. All 76 staggered waits increased relative to `b579418`, by at most 13 guest instructions in case 21. Case 10 rose from 4,569 to 4,577 and case 48 from 5,574 to 5,585. Mixed confirmation peaks rose from 4,283 and 4,689 to 4,286 and 4,695 on sockets one and two. All 178 Focus cases retained poll counts, first IN turns and packet counts. The [mixed macro tests](bazecor-focus.md#mixed-macro-reports) check report order separately.
+
+### Macro backpressure replay
+
+At `8e55683` both 93 case runs matched `8aae6cc`. Both mixed runs agreed across 30 cases. Neither socket's confirmation counts changed. The second to third HID report gap shortened by six guest instructions in 20 cases and 13 in ten. The 178 Focus scenarios retained poll counts, first IN turns and packet counts. These runs measure ordinary playback overhead. The [blocked endpoint tests](bazecor-focus.md#macro-backpressure) exercise pausing and resuming separately.

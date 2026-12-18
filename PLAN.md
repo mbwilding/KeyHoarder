@@ -99,7 +99,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Compare [injected Superkey and macro taps](docs/bazecor-focus.md#injected-taps) during held flagged Qukeys against the stock HID mask and release handling.
 * [x] Compare [macro down and up instructions](docs/bazecor-focus.md#macro-keyboard-reports), explicit reports and overlapping physical usages during held flagged Qukeys. Include Caps Word, waits, cancelled flags and the final runtime send.
 * [x] Trace [absolute pointer actions and mixed macro reports](docs/bazecor-focus.md#mixed-macro-reports). Check the silent warp driver, mouse button overlap, consumer capacity and report order.
-* [ ] Compare stock HID backpressure with mixed macro groups when the host stops polling. Verify release and recovery behaviour after saturation.
+* [x] Compare [stock HID buffering](docs/bazecor-focus.md#macro-backpressure) and test mixed macro groups, physical release and reset while polling stalls.
+* [ ] Trace nested macro triggers and OneShot interactions against the pinned plugins.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.

@@ -2,6 +2,8 @@ use super::{Events, Output};
 use defy_core::hid::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID};
 use heapless::Deque;
 
+const BITS: usize = (KEYBOARD_REPORT_BYTES - 1) * 8;
+
 type Snapshot = [u8; KEYBOARD_REPORT_BYTES];
 const UP: Snapshot = {
     let mut keys = [0; KEYBOARD_REPORT_BYTES];
@@ -110,8 +112,12 @@ impl Tracker {
                 previous = keys;
             }
         }
+        self.finish(keys, live, emit);
+    }
+
+    fn finish(&mut self, keys: Snapshot, live: Snapshot, mut emit: impl FnMut(Snapshot)) {
         let remaining = intersection(keys, live);
-        if remaining != previous || self.accepted == UP {
+        if remaining != keys || self.accepted == UP {
             self.observe(remaining);
             emit(remaining);
         }
@@ -136,14 +142,24 @@ impl Events {
         (tracker.releases.len(), tracker.incomplete.is_some())
     }
 
-    pub async fn replay_batched_expiry(&self, budget: usize, separate_commit: bool) -> bool {
+    pub async fn replay_batched_expiry(
+        &self,
+        budget: usize,
+        separate_commit: bool,
+        reports_per_poll: usize,
+    ) -> bool {
         assert!(budget > 0);
-        let (mut remaining, epoch) = {
+        let (mut remaining, epoch, mut keys, mut queued) = {
             let tracker = self.tracked.borrow();
-            (tracker.accepted, tracker.epoch)
+            (
+                tracker.accepted,
+                tracker.epoch,
+                tracker.accepted,
+                tracker.sent,
+            )
         };
         // Only the first release of each accepted bit can change the host state.
-        let mut keep = heapless::Vec::<(u16, u8), { (KEYBOARD_REPORT_BYTES - 1) * 8 }>::new();
+        let mut keep = heapless::Vec::<(u16, u8), BITS>::new();
         let mut cursor = 0usize;
         let mut commit = !separate_commit;
         loop {
@@ -169,6 +185,9 @@ impl Events {
                 cursor = end;
                 if cursor == tracker.releases.len() {
                     if commit {
+                        if reports_per_poll != 0 {
+                            break;
+                        }
                         tracker.releases.clear();
                         tracker.releases.extend(keep.iter().copied());
                         break;
@@ -178,7 +197,50 @@ impl Events {
             }
             embassy_futures::yield_now().await;
         }
-        self.replay_tracked_expiry();
+        if reports_per_poll == 0 {
+            self.replay_tracked_expiry();
+            return true;
+        }
+
+        // Stage whole groups privately so a cancelled future leaves the old FIFO intact.
+        let mut bytes = heapless::Vec::<u8, { BITS * KEYBOARD_REPORT_BYTES }>::new();
+        let mut count: usize = 0;
+        let mut i = 0;
+        while i < keep.len() {
+            let seq = keep[i].0;
+            queued = queued.wrapping_add(1);
+            while i < keep.len() && keep[i].0 == seq {
+                let bit = keep[i].1;
+                keys[usize::from(bit / 8)] &= !(1 << (bit % 8));
+                keep[i].0 = queued;
+                i += 1;
+            }
+            bytes
+                .extend_from_slice(super::reports::Reports::encode_keyboard(&mut { keys }))
+                .unwrap();
+            count += 1;
+            if count.is_multiple_of(reports_per_poll) || i == keep.len() {
+                embassy_futures::yield_now().await;
+                let tracker = self.tracked.borrow();
+                if !self.online()
+                    || self.invalidate_hid.signaled()
+                    || tracker.incomplete.is_some()
+                    || tracker.epoch != epoch
+                    || tracker.releases.len() != cursor
+                {
+                    return false;
+                }
+            }
+        }
+        self.finish_expiry(|tracker, live| {
+            tracker.releases.clear();
+            tracker.releases.extend(keep.iter().copied());
+            tracker.tail = keys;
+            tracker.queued = queued;
+            tracker.deferred = None;
+            self.reports.append_keyboards(&bytes, count);
+            tracker.finish(keys, live, |data| self.reports.try_keyboard(data).unwrap());
+        });
         true
     }
 
@@ -189,6 +251,12 @@ impl Events {
         if self.tracked.borrow().incomplete.is_some() {
             return;
         }
+        self.finish_expiry(|tracker, live| {
+            tracker.replay(live, |keys| self.reports.try_keyboard(keys).unwrap())
+        });
+    }
+
+    fn finish_expiry(&self, replay: impl FnOnce(&mut Tracker, Snapshot)) {
         self.cancel_hid();
         {
             let mut tracker = self.tracked.borrow_mut();
@@ -205,9 +273,7 @@ impl Events {
         keyboard.reconnect(&mut capture);
         keyboard.scan_rows(self.scanned.each_ref().map(|row| row.get()), || {}, capture);
         self.rescan.set(false);
-        self.tracked
-            .borrow_mut()
-            .replay(live, |keys| self.reports.try_keyboard(keys).unwrap());
+        replay(&mut self.tracked.borrow_mut(), live);
         self.output(Output::Consumer(consumer));
         self.mouse(0, 0, 0, 0, 0);
         self.system(super::SystemControl::Released);
@@ -289,7 +355,7 @@ mod tests {
             tracker.accepted(&first);
             tracker.observe(last);
         }
-        let mut recovery = pin!(events.replay_batched_expiry(1, true));
+        let mut recovery = pin!(events.replay_batched_expiry(1, true, 0));
         assert!(poll_once(recovery.as_mut()).is_pending());
         assert!(poll_once(recovery.as_mut()).is_pending());
         events.output(Output::Keyboard(UP));
@@ -311,7 +377,7 @@ mod tests {
             let events = Events::new();
             events.set_configured(true);
             events.invalidate_hid.reset();
-            let mut recovery = pin!(events.replay_batched_expiry(8, true));
+            let mut recovery = pin!(events.replay_batched_expiry(8, true, 0));
             assert!(poll_once(recovery.as_mut()).is_pending());
             if reset {
                 events.set_configured(false);
@@ -325,6 +391,169 @@ mod tests {
             assert_eq!(poll_once(recovery.as_mut()), Poll::Ready(false));
             assert!(!events.invalidate_hid.signaled());
             assert_eq!(events.release_log(), (2, false));
+        }
+    }
+
+    fn staged_events() -> Events {
+        let events = Events::new();
+        events.set_configured(true);
+        events.invalidate_hid.reset();
+        events.reports.clear();
+        let first = chord(1, 16, 32);
+        {
+            let mut tracker = events.tracked.borrow_mut();
+            tracker.reset();
+            tracker.sent = u16::MAX - 1;
+            tracker.queued = tracker.sent;
+            tracker.observe(first);
+            tracker.accepted(&first);
+        }
+        events.output(Output::Keyboard(chord(0, 0, 32)));
+        events.output(Output::Keyboard(UP));
+        events
+    }
+
+    fn next_keyboard(events: &Events) -> Snapshot {
+        while let core::task::Poll::Ready(report) =
+            embassy_futures::poll_once(events.reports.receive())
+        {
+            if report.bytes()[0] == KEYBOARD_REPORT_ID {
+                return report.bytes().try_into().unwrap();
+            }
+        }
+        panic!("missing keyboard report")
+    }
+
+    #[test]
+    fn staged_groups_wrap_and_fresh_presses_wait_for_usb_progress() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+        let events = staged_events();
+        let mut recovery = pin!(events.replay_batched_expiry(256, true, 1));
+        for _ in 0..2 {
+            assert!(poll_once(recovery.as_mut()).is_pending());
+        }
+        events.scan_rows([1, 0, 0, 0, 0], &mut || {});
+        assert!(poll_once(recovery.as_mut()).is_pending());
+        assert_eq!(poll_once(recovery.as_mut()), Poll::Ready(true));
+        assert!(events.invalidate_hid.signaled());
+        assert_eq!(events.release_log(), (3, false));
+        for (expected, remaining) in [(chord(0, 0, 32), 1), (UP, 0)] {
+            assert_eq!(next_keyboard(&events), expected);
+            events.accepted(&expected);
+            assert_eq!(events.release_log(), (remaining, false));
+        }
+        let mut escape = UP;
+        escape[7] = 2;
+        assert_eq!(next_keyboard(&events), escape);
+    }
+
+    #[test]
+    fn staged_batches_abandon_on_reset_progress_or_new_releases() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+        #[derive(Clone, Copy, PartialEq)]
+        enum Interrupt {
+            Reset,
+            Accepted,
+            Release,
+            Cancel,
+        }
+        use Interrupt::*;
+        for polls in 1..=3 {
+            for (scenario, entries) in [(Reset, 0), (Accepted, 1), (Release, 4), (Cancel, 3)] {
+                let events = staged_events();
+                let pending = next_keyboard(&events);
+                {
+                    let mut recovery = pin!(events.replay_batched_expiry(256, true, 1));
+                    for _ in 0..polls {
+                        assert!(poll_once(recovery.as_mut()).is_pending());
+                    }
+                    match scenario {
+                        Reset => {
+                            events.set_configured(false);
+                            events.set_configured(true);
+                            events.invalidate_hid.reset();
+                        }
+                        Accepted => events.accepted(&pending),
+                        Release => {
+                            events.output(Output::Keyboard(chord(1, 0, 0)));
+                            events.output(Output::Keyboard(UP));
+                        }
+                        Cancel => {}
+                    }
+                    if matches!(scenario, Reset | Accepted) || (scenario == Release && polls > 1) {
+                        assert_eq!(poll_once(recovery.as_mut()), Poll::Ready(false));
+                    }
+                }
+                assert!(!events.invalidate_hid.signaled());
+                assert_eq!(events.release_log(), (entries, false));
+                if scenario != Reset {
+                    assert_eq!(next_keyboard(&events), UP);
+                }
+                if scenario == Release {
+                    assert_eq!(next_keyboard(&events), chord(1, 0, 0));
+                    assert_eq!(next_keyboard(&events), UP);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn saturation_during_reconstruction_preserves_pending_and_queued_reports() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+        let events = staged_events();
+        let pending = next_keyboard(&events);
+        let mut recovery = pin!(events.replay_batched_expiry(256, true, 1));
+        for _ in 0..2 {
+            assert!(poll_once(recovery.as_mut()).is_pending());
+        }
+        let mut full = UP;
+        full[1..].fill(u8::MAX);
+        for _ in 0..3 {
+            events.output(Output::Keyboard(full));
+            events.output(Output::Keyboard(UP));
+        }
+        assert_eq!(events.release_log(), (512, true));
+        assert_eq!(poll_once(recovery), Poll::Ready(false));
+        assert!(!events.invalidate_hid.signaled());
+        events.accepted(&pending);
+        for expected in [UP, full, UP, full, UP, full, UP] {
+            assert_eq!(next_keyboard(&events), expected);
+            events.accepted(&expected);
+        }
+        assert_eq!(events.release_log(), (0, false));
+    }
+
+    #[test]
+    fn staged_expiry_can_restore_every_keyboard_bit_individually() {
+        use core::pin::pin;
+        use embassy_futures::poll_once;
+        let events = staged_events();
+        let mut keys = [u8::MAX; KEYBOARD_REPORT_BYTES];
+        keys[0] = KEYBOARD_REPORT_ID;
+        {
+            let mut tracker = events.tracked.borrow_mut();
+            tracker.reset();
+            tracker.observe(keys);
+            tracker.accepted(&keys);
+            for bit in (8..KEYBOARD_REPORT_BYTES * 8).rev() {
+                keys[bit / 8] &= !(1 << (bit % 8));
+                tracker.observe(keys);
+            }
+        }
+        let mut recovery = pin!(events.replay_batched_expiry(256, true, 8));
+        for _ in 0..1 + BITS.div_ceil(8) {
+            assert!(poll_once(recovery.as_mut()).is_pending());
+        }
+        assert_eq!(poll_once(recovery), core::task::Poll::Ready(true));
+        keys[1..].fill(u8::MAX);
+        for bit in (8..KEYBOARD_REPORT_BYTES * 8).rev() {
+            keys[bit / 8] &= !(1 << (bit % 8));
+            assert_eq!(next_keyboard(&events), keys);
+            events.accepted(&keys);
+            assert_eq!(events.release_log(), (bit - 8, false));
         }
     }
 

@@ -133,7 +133,9 @@ pub(super) fn measure(
     service();
     expiry_end();
 
-    let mut batches = pin!(events.replay_batched_expiry(budget, separate));
+    let extra = chord.map_or(0, chord::Case::extra_turns);
+    let mut batches =
+        pin!(events.replay_batched_expiry(budget, separate, chord.map_or(0, |case| case.batch)));
     let mut turns = 0;
     loop {
         time(1009 + turns);
@@ -146,7 +148,7 @@ pub(super) fn measure(
         }
         let bytes = traffic.output_len.get();
         expiry_begin();
-        let final_poll = chord.is_some() && turns == 3;
+        let final_poll = chord.is_some() && turns == 3 + extra;
         if let Some(case) = chord.filter(|_| final_poll) {
             case.schedule();
             chord::commit_begin();
@@ -188,7 +190,7 @@ pub(super) fn measure(
         } else if budget == 0 || entries > 512 {
             1
         } else {
-            entries.div_ceil(budget) + usize::from(separate)
+            entries.div_ceil(budget) + usize::from(separate) + extra
         }
     );
     assert_eq!(traffic.reports.get(), before);

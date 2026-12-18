@@ -77,13 +77,25 @@ impl Reports {
     }
 
     pub fn try_keyboard(&self, mut data: [u8; KEYBOARD_REPORT_BYTES]) -> Result<(), ()> {
+        self.write(Self::encode_keyboard(&mut data))
+    }
+
+    pub(super) fn encode_keyboard(data: &mut [u8; KEYBOARD_REPORT_BYTES]) -> &[u8] {
         let len = if data[SHORT_KEYBOARD..] == [0; KEYBOARD_REPORT_BYTES - SHORT_KEYBOARD] {
             SHORT_KEYBOARD
         } else {
             KEYBOARD_REPORT_BYTES
         };
         data[0] = KEYBOARD_TAG + (len - 1) as u8;
-        self.write(&data[..len])
+        &data[..len]
+    }
+
+    #[cfg(feature = "hid-tracking")]
+    pub(super) fn append_keyboards(&self, bytes: &[u8], count: usize) {
+        if count != 0 {
+            self.write(bytes).unwrap();
+            self.count.set(self.count.get() + count - 1);
+        }
     }
 
     pub fn try_send(&self, report: Report) -> Result<(), ()> {

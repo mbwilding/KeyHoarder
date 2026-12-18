@@ -184,11 +184,17 @@ fn expiry(case: usize) {
     let work = &samples[2..];
     let peak = work.iter().max_by_key(|s| s[1]).unwrap();
     let total: usize = work.iter().map(|s| s[1]).sum();
-    let scan = work[..work.len() - 1]
-        .iter()
-        .map(|s| s[1])
-        .max()
-        .unwrap_or(0);
+    let before_commit = work.len() - 1;
+    let scans = if case >= 91 { 2 } else { before_commit };
+    if case >= 91 {
+        let reconstruction = &work[scans..before_commit];
+        let peak = reconstruction.iter().max_by_key(|s| s[1]).unwrap();
+        println!(
+            "rebuild case={case} polls={} peak={peak:?}",
+            reconstruction.len()
+        );
+    }
+    let scan = work[..scans].iter().map(|s| s[1]).max().unwrap_or(0);
     println!(
         "expiry case={case} polls={} status={:?} control={:?} scan={scan} peak={peak:?} final={:?} sum={total}",
         work.len(),

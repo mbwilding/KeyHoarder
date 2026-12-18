@@ -7,6 +7,7 @@ static LATE: AtomicUsize = AtomicUsize::new(0);
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Case {
     pub keys: usize,
+    pub batch: usize,
     grouped: bool,
     first: usize,
     reload: u32,
@@ -22,14 +23,28 @@ impl Case {
             (16, false, 32266),
             (32, false, 59193),
             (32, true, 13380),
+            (2, false, 5729),
+            (8, false, 5957),
+            (16, false, 6261),
+            (32, false, 6869),
+            (32, true, 6359),
         ][index / 7];
         let tenth = [0, 1, 5, 9][variant.div_ceil(2)];
         let reload = span * tenth / 50;
         Self {
+            batch: if index >= 35 { 8 } else { 0 },
             keys,
             grouped,
             first: usize::from(variant != 0 && variant.is_multiple_of(2)),
             reload,
+        }
+    }
+
+    pub(super) fn extra_turns(self) -> usize {
+        if self.batch == 0 {
+            0
+        } else {
+            (if self.grouped { 2 } else { self.keys }).div_ceil(self.batch)
         }
     }
 

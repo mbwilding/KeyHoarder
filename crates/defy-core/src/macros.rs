@@ -184,9 +184,12 @@ impl Player {
     }
 }
 
+#[repr(align(4))]
+struct MacroMap([u8; STORAGE]);
+
 #[derive(Default)]
 pub(crate) struct Playback {
-    map: Option<[u8; STORAGE]>,
+    map: Option<MacroMap>,
     player: Player,
     keys: [u16; 32],
     visible: [u16; 32],
@@ -199,11 +202,11 @@ pub(crate) struct Playback {
 impl Playback {
     pub fn replace(&mut self, bytes: &[u8; STORAGE]) {
         self.cancel();
-        self.map = Some(*bytes);
+        self.map = Some(MacroMap(*bytes));
     }
     pub fn start(&mut self, id: u8, now: u32) {
         if let Some(map) = &self.map {
-            self.player.start(map, id, now);
+            self.player.start(&map.0, id, now);
         }
     }
     pub fn cancel(&mut self) {
@@ -227,7 +230,7 @@ impl Playback {
         if !self.player.active() {
             return false;
         }
-        match self.player.poll(self.map.as_ref().unwrap(), now) {
+        match self.player.poll(&self.map.as_ref().unwrap().0, now) {
             None => return false,
             Some(Event::End) => {
                 self.count = 0;

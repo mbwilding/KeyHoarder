@@ -29,6 +29,7 @@ impl Direction {
     }
 }
 
+#[repr(C, align(4))]
 pub struct Lighting {
     pub palette: [u8; 64],
     pub colors: [u8; 1780],

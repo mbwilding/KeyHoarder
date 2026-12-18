@@ -865,3 +865,162 @@ fn new_half_connection_enables_lighting_after_manual_toggle() {
         mode(&mut left, 0);
     });
 }
+
+#[test]
+fn focus_idle_defaults_and_wired_wake_preserve_the_first_key() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        for (field, default) in [
+            ("time_limit", 600),
+            ("wireless", 300),
+            ("true_sleep", 0),
+            ("true_sleep_time", 60),
+        ] {
+            assert_eq!(
+                request(io, poll, &format!("idleleds.{field}\n")),
+                format!("{default} ").as_bytes()
+            );
+        }
+        for line in [
+            "idleleds.time_limit 1\n",
+            "idleleds.wireless 0\n",
+            "idleleds.true_sleep 1\n",
+            "idleleds.true_sleep_time 0\n",
+        ] {
+            request(io, poll, line);
+        }
+        for time in [500, 1000, 1001, 1500] {
+            ms.set(time);
+            bridge.tick(time, [true; 2]);
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                peer.clock(&POLL);
+                if time == 1001 {
+                    assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
+                } else {
+                    assert_eq!(peer.clock(&POLL), [2, 0x82]);
+                }
+            }
+        }
+        master(halves, LEFT, poll).send(HAS_KEYS, &[0, 0, 0, 0, 1]);
+        typing::reports(io, poll, &[(1, 0)]);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
+            mode(&mut peer, 0);
+        }
+        master(halves, LEFT, poll).send(HAS_KEYS, UP);
+        typing::reports(io, poll, &[(0, 0)]);
+    });
+}
+
+#[test]
+fn mixed_reset_inputs_blank_then_send_one_sleep_packet_to_each_peer() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        for line in [
+            "idleleds.time_limit 0\n",
+            "idleleds.wireless 1\n",
+            "idleleds.true_sleep 1\n",
+            "idleleds.true_sleep_time 1\n",
+        ] {
+            request(io, poll, line);
+        }
+        for time in [1, 500, 1000, 1001, 1500, 2001, 2002, 2500] {
+            ms.set(time);
+            bridge.tick(time, [false, true]);
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                peer.clock(&POLL);
+                match time {
+                    1 => {
+                        assert_eq!(peer.read(52, true), [1, 0, 0, 0]);
+                        assert_eq!(peer.read(20, false), [125, 125, 0, 1]);
+                    }
+                    1001 => assert_eq!(peer.read(20, false), [0, 0, 0, 1]),
+                    2002 => assert!(peer.read(4, false).is_empty()),
+                    _ => assert_eq!(peer.clock(&POLL), [2, 0x82]),
+                }
+            }
+        }
+        master(halves, RIGHT, poll).send(HAS_KEYS, &[0, 4, 0, 0, 0]);
+        typing::reports(io, poll, &[(0, 8)]);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(20, true), [125, 125, 0, 1]);
+            mode(&mut peer, 0);
+            assert_eq!(peer.clock(&POLL), [2, 0x82]);
+        }
+    });
+}
+
+#[test]
+fn wake_cancels_sleep_before_the_second_hand_reads_it() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        crate::lighting::map_keys(io, poll, &[0x4302, 0xe0]);
+        request(io, poll, "idleleds.true_sleep 1\n");
+        request(io, poll, "idleleds.true_sleep_time 0\n");
+        bridge.tick(0, [true, false]);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(52, true), [1, 0, 0, 0]);
+            assert_eq!(peer.read(20, false), [125, 125, 0, 1]);
+        }
+        master(halves, LEFT, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
+        master(halves, LEFT, poll).send(HAS_KEYS, UP);
+        for hand in [LEFT, RIGHT] {
+            let mut peer = master(halves, hand, poll);
+            peer.clock(&POLL);
+            assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
+        }
+        ms.set(1);
+        bridge.tick(1, [true, false]);
+        let mut right = master(halves, RIGHT, poll);
+        right.clock(&POLL);
+        assert!(right.read(4, false).is_empty());
+        let mut left = master(halves, LEFT, poll);
+        left.send(HAS_KEYS, &[2, 0, 0, 0, 0]);
+        typing::reports(io, left.poll, &[(1, 0)]);
+        assert_eq!(left.clock(&POLL), [2, 0x82]);
+        assert_eq!(left.clock(&POLL), [2, 0x82]);
+    });
+}
+
+#[test]
+fn fresh_registration_resets_idle_but_repeating_the_handshake_does_not() {
+    for fresh in [false, true] {
+        with_halves(|io, bridge, halves, ms, poll| {
+            startup_both(halves, poll);
+            request(io, poll, "idleleds.time_limit 1\n");
+            ms.set(700);
+            bridge.tick(700, [true; 2]);
+            let mut right = master(halves, RIGHT, poll);
+            if fresh {
+                right.send(3, &[]);
+            }
+            assert_eq!(right.handshake(), [1, 0, 1, 0]);
+            startup(&mut right);
+            let mut left = master(halves, LEFT, poll);
+            left.clock(&POLL);
+            assert_eq!(left.read(51, true), [0]);
+            assert_eq!(left.read(52, false), [1, 0, 1, 0]);
+            for time in [1001, 1701] {
+                ms.set(time);
+                bridge.tick(time, [true; 2]);
+                for hand in [LEFT, RIGHT] {
+                    let mut peer = master(halves, hand, poll);
+                    peer.clock(&POLL);
+                    if (time == 1701) == fresh {
+                        assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
+                    } else {
+                        assert_eq!(peer.clock(&POLL), [2, 0x82]);
+                    }
+                }
+            }
+        });
+    }
+}

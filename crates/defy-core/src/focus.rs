@@ -238,6 +238,7 @@ pub struct Focus {
     role_map_dirty: bool,
     role_dirty: bool,
     pointer_dirty: bool,
+    idle_dirty: bool,
     shift_dirty: bool,
     auto_state: [u16; 8],
     caps_state: [u16; 4],
@@ -286,6 +287,7 @@ impl Default for Focus {
             role_map_dirty: false,
             role_dirty: false,
             pointer_dirty: false,
+            idle_dirty: false,
             shift_dirty: false,
             auto_state: [1, 175, 0, 0, 0, 0, 0, 0],
             caps_state: [1, 0, 5000, 7],
@@ -424,6 +426,13 @@ impl Focus {
                     "mouse.speedLimit",
                 ]
                 .map(get),
+            );
+        }
+        if core::mem::take(&mut self.idle_dirty) {
+            keyboard.idle.configure(
+                get("idleleds.time_limit"),
+                get("idleleds.wireless"),
+                (get("idleleds.true_sleep") != 0).then(|| get("idleleds.true_sleep_time")),
             );
         }
         if core::mem::take(&mut self.shift_dirty) {
@@ -748,6 +757,7 @@ impl Focus {
                     return false;
                 }
                 if !args.is_empty() {
+                    self.idle_dirty |= name.starts_with("idleleds.");
                     self.lighting.brightness |= name.starts_with("led.brightness");
                     if name == "led.mode" {
                         self.settings.refresh_theme(self.layer);

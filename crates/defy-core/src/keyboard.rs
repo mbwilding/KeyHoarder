@@ -1,3 +1,4 @@
+pub(crate) mod idle;
 mod lens;
 
 use crate::{
@@ -14,6 +15,7 @@ pub enum Output {
     Consumer([u8; 9]),
     Effect(Direction),
     LightingEnabled(bool),
+    Sleep(bool),
     Lens([u8; 3]),
 }
 
@@ -26,7 +28,7 @@ pub struct Keyboard {
     pub(crate) combos: crate::combos::Combos,
     combo: Option<u16>,
     combo_shift: bool,
-    leds_disabled: bool,
+    pub(crate) idle: idle::Idle,
     pending_effect: Option<Direction>,
     pub(crate) shift: crate::shift::Shift,
     pub(crate) roles: Roles,
@@ -40,6 +42,10 @@ pub struct Keyboard {
 }
 
 const LAYERS: usize = 12;
+
+fn led_control(code: u16) -> bool {
+    code >> 8 == Action::NextEffect.code() >> 8
+}
 
 struct Keymap {
     custom: Option<[u16; 800]>,
@@ -330,14 +336,24 @@ impl Keyboard {
     }
 
     pub fn enable_lighting(&mut self, mut emit: impl FnMut(Output)) {
-        if core::mem::take(&mut self.leds_disabled) {
-            emit(Output::LightingEnabled(true));
-        }
+        self.idle.enable(&mut emit);
+    }
+
+    pub fn half_connected(&mut self, now: u32, mut emit: impl FnMut(Output)) {
+        self.idle.reset(now, &mut emit);
+        self.idle.enable(&mut emit);
+    }
+
+    pub fn tick_idle(&mut self, now: u32, both_wired: bool, mut emit: impl FnMut(Output)) {
+        self.idle.tick(now, both_wired, &mut emit);
     }
 
     fn action(&mut self, code: u16, emit: &mut impl FnMut(Output)) -> bool {
         if (TOGGLE..=0x44ff).contains(&code) {
             return self.map.press_layer(code, emit);
+        }
+        if led_control(code) {
+            self.idle.reset(self.now, emit);
         }
         if matches!(code, 54112..=54114) {
             self.lens.edge(code, true, self.now, emit);
@@ -346,8 +362,7 @@ impl Keyboard {
         } else if code == Action::PreviousEffect.code() {
             self.pending_effect = Some(Direction::Previous);
         } else if code == Action::ToggleLeds.code() {
-            self.leds_disabled = !self.leds_disabled;
-            emit(Output::LightingEnabled(!self.leds_disabled));
+            self.idle.toggle(emit);
         } else if let Some(id) = crate::macros::macro_id(code) {
             self.playback.start(id, self.now);
         }
@@ -419,6 +434,7 @@ impl Keyboard {
         let mut consumer = [0; 4];
         let mut media = consumer.iter_mut();
         let mut processed = 0;
+        let mut held = false;
         self.roles.tick(self.now);
         self.role_events(&mut emit);
         for (row, &now) in rows.iter().enumerate() {
@@ -470,6 +486,7 @@ impl Keyboard {
                     self.hold(position, code, &mut emit);
                     rebuild |= self.role_events(&mut emit);
                 }
+                held |= !led_control(self.held[row][column]);
                 add_usage(self.held[row][column], &mut keys, &mut media);
                 processed += 1;
                 if processed == 8 {
@@ -510,7 +527,8 @@ impl Keyboard {
         }
         self.previous = rows;
 
-        if !self.leds_disabled
+        self.idle.scan(self.now, held, &mut emit);
+        if self.idle.enabled()
             && let Some(direction) = self.pending_effect.take()
         {
             let shifted = keys[0] & 0x22 != 0;

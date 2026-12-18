@@ -11,6 +11,7 @@ pub enum Update {
     Underglow(u8),
     Brightness,
     Mode,
+    Sleep,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +85,7 @@ impl Lighting {
                 (20, 4)
             }
             Update::Mode => (21, self.mode_bytes(buf)?),
+            Update::Sleep => (4, 0),
             Update::Palette(chunk @ 0..=2) => {
                 let start = usize::from(chunk) * 24;
                 let end = (start + 24).min(self.palette.len());

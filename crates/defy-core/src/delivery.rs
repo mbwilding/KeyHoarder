@@ -5,12 +5,14 @@ const KEYS: u32 = 0x3ff << 3;
 const GLOW: u32 = 0x3ff << 13;
 const BRIGHTNESS: u32 = 1 << 23;
 const MODE: u32 = 1 << 24;
+const SLEEP: u32 = 1 << 25;
 const ALL: u32 = PALETTE | KEYS | GLOW | BRIGHTNESS | MODE;
 
 #[derive(Default)]
 pub struct Display {
     pub(crate) state: Lighting,
     pub(crate) dirty: u32,
+    pub(crate) sleep: Option<bool>,
     pub(crate) effect_refresh: bool,
     pub(crate) layer_refresh: bool,
 }
@@ -31,6 +33,10 @@ impl Display {
         if enabled {
             self.dirty |= MODE;
         }
+    }
+
+    pub fn set_sleep(&mut self, requested: bool) {
+        self.sleep = Some(requested);
     }
 
     pub fn step_effect(&mut self, direction: Direction) {
@@ -90,13 +96,21 @@ impl Delivery {
 
     pub fn retry(&mut self) {
         if !self.retry {
-            self.pending = ALL;
+            self.pending |= ALL;
             self.retry = true;
         }
     }
 
     pub fn mark(&mut self, dirty: u32) {
         self.pending |= dirty;
+    }
+
+    pub fn set_sleep(&mut self, requested: bool) {
+        if requested {
+            self.pending |= SLEEP;
+        } else {
+            self.pending &= !SLEEP;
+        }
     }
 
     pub fn brightness(&mut self) {
@@ -128,6 +142,7 @@ impl Delivery {
             i @ 13..=22 => Update::Underglow(i - 13),
             23 => Update::Brightness,
             24 => Update::Mode,
+            25 => Update::Sleep,
             _ => return None,
         };
         Some((update, pending & (pending - 1) != 0))
@@ -140,9 +155,10 @@ impl Delivery {
             Update::Underglow(i) => 13 + i,
             Update::Brightness => 23,
             Update::Mode => 24,
+            Update::Sleep => 25,
         };
         self.pending &= !(1 << bit);
-        if self.pending & !MODE == 0 {
+        if self.pending & !(MODE | SLEEP) == 0 {
             self.retry = false;
         }
     }

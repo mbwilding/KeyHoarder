@@ -122,6 +122,7 @@ impl Events {
                 }
                 return self.lens.enqueue(event);
             }
+            Output::Sleep(requested) => return self.display.borrow_mut().set_sleep(requested),
             Output::LightingEnabled(enabled) => {
                 return self.display.borrow_mut().set_enabled(enabled);
             }

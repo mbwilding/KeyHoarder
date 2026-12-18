@@ -1,6 +1,7 @@
 mod legacy;
 
 use super::Reply;
+use crate::keyboard::idle::{SLEEP_SECONDS, WIRED_SECONDS, WIRELESS_SECONDS};
 pub(super) use legacy::Theme;
 
 struct Scalar {
@@ -42,9 +43,9 @@ const FIELDS: &[Scalar] = &[
     scalar("led.brightnessUG.wireless", 125, 0, 255),
     scalar("led.fade", 0, 0, 255),
     scalar("idleleds.true_sleep", 0, 0, 1),
-    scalar("idleleds.true_sleep_time", 600, 0, 65535),
-    scalar("idleleds.time_limit", 300, 0, 65535),
-    scalar("idleleds.wireless", 60, 0, 65535),
+    scalar("idleleds.true_sleep_time", SLEEP_SECONDS, 0, 65535),
+    scalar("idleleds.time_limit", WIRED_SECONDS, 0, 65535),
+    scalar("idleleds.wireless", WIRELESS_SECONDS, 0, 65535),
     scalar("mouse.speed", 1, 0, 255),
     scalar("mouse.speedDelay", 1, 0, 65535),
     scalar("mouse.accelSpeed", 1, 0, 255),

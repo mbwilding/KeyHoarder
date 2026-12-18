@@ -89,7 +89,7 @@ impl Controller {
         display: &mut Display,
     ) -> Result<(), Error> {
         self.wired
-            .mark_lighting(core::mem::take(&mut display.dirty));
+            .mark_lighting(core::mem::take(&mut display.dirty), display.sleep.take());
         self.finish(port, now_ms, rx, Some(display))
     }
 
@@ -123,7 +123,18 @@ impl Controller {
     }
 
     pub fn dispatch_next(&mut self, port: Port) -> Option<Result<(), Error>> {
+        self.dispatch_next_with(port, |_, _| {})
+    }
+
+    pub fn dispatch_next_with(
+        &mut self,
+        port: Port,
+        connected: impl FnOnce(bool, u32),
+    ) -> Option<Result<(), Error>> {
         let slot = self.links[port.index()].pop()?;
-        Some(Packet::from_spi_slot(&slot).and_then(|packet| self.wired.receive_slot(port, packet)))
+        Some(
+            Packet::from_spi_slot(&slot)
+                .and_then(|packet| self.wired.receive_slot(port, packet, connected)),
+        )
     }
 }

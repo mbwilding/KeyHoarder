@@ -37,7 +37,8 @@ impl<'a> Bridge<'a> {
     pub fn tick_with_service(&self, now_ms: u32, reset_high: [bool; 2], service: &mut dyn FnMut()) {
         let mut controller = self.controller.borrow_mut();
         controller.set_host_connected(self.events.online());
-        controller.set_both_wired(reset_high == [true; 2]);
+        let both_wired = reset_high == [true; 2];
+        controller.set_both_wired(both_wired);
         controller.tick(now_ms);
         if let Some(value) = self.events.keyscan.take() {
             controller.set_keyscan_interval(value);
@@ -45,6 +46,12 @@ impl<'a> Bridge<'a> {
         self.events.telemetry.set(controller.telemetry());
         let rows = controller.matrix().rows();
         drop(controller);
+        if self.events.online() {
+            self.events
+                .keyboard
+                .borrow_mut()
+                .tick_idle(now_ms, both_wired, |out| self.events.output(out));
+        }
         self.events.tick(now_ms);
         self.events.scan_rows(rows, service);
     }
@@ -61,13 +68,17 @@ impl<'a> Bridge<'a> {
     }
 
     fn dispatch(&self, controller: &mut Controller, port: Port) -> Option<Result<(), Error>> {
-        let waiting =
-            self.events.display.borrow().disabled() && controller.connected(port).is_none();
-        let received = controller.dispatch_next(port)?;
-        if waiting && controller.connected(port).is_some() {
-            self.events.enable_lighting();
-        }
-        Some(received)
+        controller.dispatch_next_with(port, |fresh, now| {
+            if fresh {
+                self.events
+                    .keyboard
+                    .borrow_mut()
+                    .half_connected(now, |out| self.events.output(out));
+                self.events.rescan.set(true);
+            } else {
+                self.events.enable_lighting();
+            }
+        })
     }
 
     pub fn transfer(&self, port: Port, now_ms: u32, rx: &[u8]) -> Result<(), Error> {

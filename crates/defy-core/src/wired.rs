@@ -46,7 +46,7 @@ impl Port {
 }
 
 enum Phase {
-    Waiting { sent_ms: Option<u32> },
+    Waiting { sent_ms: Option<u32>, fresh: bool },
     Connected(Option<Reply>),
 }
 
@@ -69,10 +69,13 @@ struct Peer {
 }
 
 impl Peer {
-    fn new(side: Side) -> Self {
+    fn new(side: Side, fresh: bool) -> Self {
         Self {
             side,
-            phase: Phase::Waiting { sent_ms: None },
+            phase: Phase::Waiting {
+                sent_ms: None,
+                fresh,
+            },
             info: Info {
                 connected: true,
                 ..Info::default()
@@ -152,6 +155,9 @@ impl Wired {
             self.both_wired = wired;
             for peer in self.ports.iter_mut().flatten() {
                 peer.lighting.brightness();
+                if wired {
+                    peer.lighting.set_sleep(false);
+                }
             }
             self.broadcast(Reply::HostStatus);
         }
@@ -192,10 +198,15 @@ impl Wired {
 
     pub fn receive(&mut self, port: Port, now_ms: u32, packet: Packet<'_>) -> Result<(), Error> {
         self.activity(port, now_ms);
-        self.receive_slot(port, packet)
+        self.receive_slot(port, packet, |_, _| {})
     }
 
-    pub(crate) fn receive_slot(&mut self, port: Port, packet: Packet<'_>) -> Result<(), Error> {
+    pub(crate) fn receive_slot(
+        &mut self,
+        port: Port,
+        packet: Packet<'_>,
+        connected: impl FnOnce(bool, u32),
+    ) -> Result<(), Error> {
         let side = match packet.device {
             1 => Side::Left,
             2 => Side::Right,
@@ -211,7 +222,7 @@ impl Wired {
                 return Err(Error::UnexpectedDevice);
             }
             if packet.command != DISCONNECTED {
-                self.ports[port.index()] = Some(Peer::new(side));
+                self.ports[port.index()] = Some(Peer::new(side, true));
             }
             return Ok(());
         };
@@ -221,14 +232,22 @@ impl Wired {
         }
         match (&peer.phase, packet.command) {
             (_, DISCONNECTED) => self.disconnect(port),
-            (Phase::Waiting { sent_ms: Some(_) }, CONNECTED) => {
+            (
+                Phase::Waiting {
+                    sent_ms: Some(_),
+                    fresh,
+                },
+                CONNECTED,
+            ) => {
+                connected(*fresh, self.now_ms);
                 peer.phase = Phase::Connected(Some(Reply::Ack));
                 peer.lighting.start();
                 self.broadcast(Reply::Configuration);
             }
+            (Phase::Connected(_), CONNECTED) => connected(false, self.now_ms),
             (Phase::Connected(_), IS_ALIVE) => {
                 self.matrix.release(side);
-                *peer = Peer::new(side);
+                *peer = Peer::new(side, false);
             }
             (Phase::Connected(_), RETRY_LAYERS) => {
                 if !packet.payload.is_empty() {
@@ -275,10 +294,15 @@ impl Wired {
         Ok(())
     }
 
-    pub(crate) fn mark_lighting(&mut self, dirty: u32) {
-        if dirty != 0 {
+    pub(crate) fn mark_lighting(&mut self, dirty: u32, sleep: Option<bool>) {
+        if dirty != 0 || sleep.is_some() {
             for peer in self.ports.iter_mut().flatten() {
                 peer.lighting.mark(dirty);
+                if let Some(requested) = sleep
+                    && matches!(peer.phase, Phase::Connected(_))
+                {
+                    peer.lighting.set_sleep(requested && !self.both_wired);
+                }
             }
         }
     }
@@ -337,7 +361,7 @@ impl Wired {
         interval: &'a [u8; 1],
     ) -> Option<Packet<'a>> {
         let (command, payload, more): (u8, &[u8], bool) = match peer.phase {
-            Phase::Waiting { sent_ms }
+            Phase::Waiting { sent_ms, .. }
                 if sent_ms.is_none_or(|t| now_ms.wrapping_sub(t) >= PROBE_MS) =>
             {
                 (IS_ALIVE, &[], false)
@@ -372,7 +396,7 @@ impl Wired {
         let peer = self.ports[port.index()].as_mut()?;
         let packet = Self::next_packet(peer, self.now_ms, status, &self.interval)?;
         match &mut peer.phase {
-            Phase::Waiting { sent_ms } => *sent_ms = Some(self.now_ms),
+            Phase::Waiting { sent_ms, .. } => *sent_ms = Some(self.now_ms),
             Phase::Connected(None) => peer.interval_pending = false,
             Phase::Connected(next) => {
                 *next = match next {

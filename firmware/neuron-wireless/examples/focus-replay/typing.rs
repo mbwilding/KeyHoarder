@@ -59,13 +59,13 @@ pub(super) fn run() {
     for dense in [false, true] {
         for playback in [false, true] {
             for tick_on_data in [false, true] {
-                scenario(dense, playback, tick_on_data, Arrival::Entry, None);
+                scenario(dense, playback, tick_on_data, Arrival::Entry, None, 0);
             }
         }
     }
     for arrival in [Arrival::Late, Arrival::Deferred, Arrival::Serviced] {
         for tick_on_data in [false, true] {
-            scenario(true, true, tick_on_data, arrival, None);
+            scenario(true, true, tick_on_data, arrival, None, 0);
         }
     }
     for (superkey, combo, mode) in [
@@ -82,9 +82,31 @@ pub(super) fn run() {
                 tick_on_data,
                 mode,
                 Some(Bindings { superkey, combo }),
+                0,
             );
         }
     }
+}
+
+pub(super) fn superkey_phases() {
+    for tick_on_data in [false, true] {
+        for delay in 0..4 {
+            scenario(true, true, tick_on_data, Arrival::Late, None, delay);
+        }
+    }
+}
+
+#[inline(never)]
+fn tap_press() {
+    black_box(32);
+}
+#[inline(never)]
+fn tap_release() {
+    black_box(33);
+}
+#[inline(never)]
+fn hid_sent() {
+    black_box(34);
 }
 
 fn complete_pair() {
@@ -100,6 +122,7 @@ fn scenario(
     tick_on_data: bool,
     mode: Arrival,
     bindings: Option<Bindings>,
+    delay: usize,
 ) {
     let late = mode == Arrival::Late;
     let events = Events::new();
@@ -220,12 +243,19 @@ fn scenario(
     }
     let mut observed = bindings.map(|keys| keys.observe(&traffic, tick_on_data != late));
     let mut turn = 0;
-    let mut request = |input: &'static [u8], expected: usize| {
-        traffic.input.set(input);
+    let mut request = |input: &'static [u8], expected: usize, skip: usize| {
+        if !SUPERKEY_PHASES {
+            traffic.input.set(input);
+        }
         traffic.output_len.set(0);
         traffic.replies.set(0);
         begin();
-        for _ in 0..300 {
+        for step in 0..300 {
+            if SUPERKEY_PHASES && step == skip {
+                traffic.input.set(input);
+            }
+            let edges = traffic.tap_edges.get();
+            let reports = traffic.reports.get();
             let data = turn % 2 == 1;
             let mask = if bindings.is_some() {
                 bindings::matrix(turn / 2)
@@ -241,6 +271,20 @@ fn scenario(
             arrival.set(Some(data == tick_on_data));
             poll();
             assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
+            if SUPERKEY_PHASES {
+                if traffic.tap_edges.get() != edges {
+                    assert_eq!(traffic.tap_edges.get(), edges + 1);
+                    if edges % 2 == 0 {
+                        tap_press();
+                    } else {
+                        tap_release();
+                    }
+                }
+                if traffic.reports.get() != reports {
+                    assert_eq!(traffic.reports.get(), reports + 1);
+                    hid_sent();
+                }
+            }
             if let Some(check) = &mut observed {
                 check(turn);
             }
@@ -260,12 +304,12 @@ fn scenario(
     };
     static COLOURS: [u8; 13 + 1780 * 3] = line(b"colormap.map", b" 15");
     static SUPER: [u8; 14 + 774 * 6] = line(b"superkeys.map", b" 65534");
-    request(&COLOURS, 5);
-    request(b"colormap.map\n", 1780 * 3 + 5);
+    request(&COLOURS, 5, 0);
+    request(b"colormap.map\n", 1780 * 3 + 5, 0);
     if bindings.is_some() {
         static MACROS: [u8; 11 + 2048 * 4] = line(b"macros.map", b" 255");
-        request(&MACROS, 5);
-        request(b"macros.map\n", 2048 * 4 + 5);
+        request(&MACROS, 5, 0);
+        request(b"macros.map\n", 2048 * 4 + 5, 0);
         let mut check = observed.unwrap();
         for _ in 0..4 {
             poll();
@@ -278,12 +322,16 @@ fn scenario(
         assert!(!traffic.keys_down.get());
         return;
     }
-    request(&SUPER, 5);
-    request(b"superkeys.map\n", 774 * 6 + 5);
+    request(&SUPER, 5, delay);
+    request(b"superkeys.map\n", 774 * 6 + 5, 0);
     for _ in 0..4 {
         poll();
     }
-    assert_eq!(turn, DENSE_TURNS);
+    if SUPERKEY_PHASES {
+        assert!(matches!(turn - delay, 475 | DENSE_TURNS));
+    } else {
+        assert_eq!(turn, DENSE_TURNS);
+    }
     assert_eq!(now.get() as usize, (turn + usize::from(!tick_on_data)) / 2);
     let edges = if playback { now.get() as usize } else { 0 };
     assert_eq!(traffic.tap_edges.get(), edges);

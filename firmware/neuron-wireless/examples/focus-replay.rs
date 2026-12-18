@@ -111,6 +111,8 @@ impl Socket for Completion {
 mod traffic;
 use traffic::{Power, line};
 
+const SUPERKEY_PHASES: bool = option_env!("DEFY_SUPERKEY_PHASES").is_some();
+
 #[cortex_m_rt::entry]
 fn main() -> ! {
     for irq in [interrupt::TWISPI1, interrupt::GPIOTE] {
@@ -118,10 +120,14 @@ fn main() -> ! {
         // Both replay vectors only set their completion flag.
         unsafe { irq.enable() };
     }
-    idle();
-    typing::run();
-    lighting::run();
-    lens::run();
+    if SUPERKEY_PHASES {
+        typing::superkey_phases();
+    } else {
+        idle();
+        typing::run();
+        lighting::run();
+        lens::run();
+    }
     success();
     cortex_m::peripheral::SCB::sys_reset()
 }

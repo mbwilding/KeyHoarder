@@ -1,3 +1,5 @@
+#[path = "trace/superkeys.rs"]
+mod superkeys;
 #[path = "trace/timeline.rs"]
 mod timeline;
 use std::collections::BTreeMap;
@@ -17,6 +19,9 @@ enum Marker {
     Two,
     Armed,
     TurnDone,
+    TapPress,
+    TapRelease,
+    HidSent,
     LensSent,
     Packet,
     Finish,
@@ -63,6 +68,9 @@ fn markers(
             _ if name.ends_with(b"focus_replay6inject") => Some(Inject),
             _ if name.ends_with(b"focus_replay5armed") => Some(Armed),
             _ if name.ends_with(b"9turn_done") => Some(TurnDone),
+            _ if name.ends_with(b"6typing9tap_press") => Some(TapPress),
+            _ if name.ends_with(b"6typing11tap_release") => Some(TapRelease),
+            _ if name.ends_with(b"6typing8hid_sent") => Some(HidSent),
             _ if name.ends_with(b"9lens_sent") => Some(LensSent),
             _ if name.ends_with(b"focus_replay6packet") => Some(Packet),
             _ if name.ends_with(b"focus_replay6finish") => Some(Finish),
@@ -150,13 +158,19 @@ fn main() -> io::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let profile = match args.as_slice() {
         [] => None,
+        [flag] if flag == "--superkeys" => {
+            superkeys::analyse(markers(io::stdin().lock(), None, false)?);
+            return Ok(());
+        }
         [flag, case, poll] if flag == "--profile" || flag == "--timeline" => {
             let case = case.parse().expect("expected a case number");
             let poll = poll.parse().expect("expected a poll number");
             assert!(case > 0 && poll > 0);
             Some((case, poll))
         }
-        _ => panic!("usage: focus-trace [--profile CASE POLL | --timeline CASE POLL]"),
+        _ => {
+            panic!("usage: focus-trace [--profile CASE POLL | --timeline CASE POLL | --superkeys]")
+        }
     };
     let trace = markers(
         io::stdin().lock(),

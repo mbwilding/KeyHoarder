@@ -11,6 +11,12 @@ const FORCE: usize = CHANNEL + 1;
 const DEFAULT_NAME: &[u8] = b"Defy-BLE\0";
 const _: () = assert!(FORCE + 1 == KEYSCAN);
 
+fn reset(peer: &mut [u8; PEER], id: u16) {
+    peer[..2].copy_from_slice(&id.to_le_bytes());
+    peer[2..8].fill(0xff);
+    peer[8..].fill(0);
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Channel,
@@ -31,8 +37,7 @@ pub fn replay(buffer: &mut [u8; SIZE]) -> Result<Startup, Error> {
     let initialised = buffer[CHANNEL] == 0xff;
     if initialised {
         for peer in buffer[START..NAME].as_chunks_mut::<PEER>().0 {
-            peer[..8].fill(0xff);
-            peer[8..].fill(0);
+            reset(peer, u16::MAX);
         }
         buffer[NAME..NAME + DEFAULT_NAME.len()].copy_from_slice(DEFAULT_NAME);
         buffer[CHANNEL] = 0;
@@ -56,9 +61,148 @@ pub fn replay(buffer: &mut [u8; SIZE]) -> Result<Startup, Error> {
     })
 }
 
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Reconciliation {
+    pub commit_requests: usize,
+    pub added: usize,
+    pub removed: usize,
+    pub skipped: usize,
+}
+
+/// Simulate BLE initialisation after startup with a complete synthetic Peer Manager list.
+pub fn reconcile(buffer: &mut [u8; SIZE], peers: &[u16]) -> Reconciliation {
+    let slots = buffer[START..NAME].as_chunks_mut::<PEER>().0;
+    let mut result = Reconciliation::default();
+    for &id in peers {
+        if id != u16::MAX && slots.iter().any(|slot| word(slot, 0) == id) {
+            continue;
+        }
+        if let Some(slot) = slots.iter_mut().find(|slot| word(&slot[..], 0) == u16::MAX) {
+            reset(slot, id);
+            result.commit_requests += 1;
+            result.added += usize::from(id != u16::MAX);
+        } else {
+            result.skipped += 1;
+        }
+    }
+    for slot in slots {
+        let id = word(slot, 0);
+        if id == u16::MAX || !peers.contains(&id) {
+            reset(slot, u16::MAX);
+            result.commit_requests += 1;
+            result.removed += usize::from(id != u16::MAX);
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::focus::image::eeprom::{Eeprom, Operation};
+
+    #[test]
+    fn every_occupancy_and_replacement_count_converges_in_two_passes() {
+        let mut cases = 0;
+        let mut skipped = 0;
+        for occupied in 0u8..32 {
+            for retained in 0u8..32 {
+                if retained & !occupied != 0 {
+                    continue;
+                }
+                let keep = retained.count_ones() as usize;
+                for added in 0..=CHANNELS - keep {
+                    let mut image = [0xff; SIZE];
+                    replay(&mut image).unwrap();
+                    let mut ids = [0u16; CHANNELS];
+                    let mut next = 0;
+                    for index in 0..CHANNELS {
+                        let id = index as u16;
+                        if occupied & (1 << index) != 0 {
+                            let at = START + PEER * index;
+                            image[at..at + 2].copy_from_slice(&id.to_le_bytes());
+                        }
+                        if retained & (1 << index) != 0 {
+                            ids[next] = id;
+                            next += 1;
+                        }
+                    }
+                    for i in 0..added {
+                        ids[next + i] = 10 + i as u16;
+                    }
+                    let peers = &ids[..next + added];
+                    let first = reconcile(&mut image, peers);
+                    let free = CHANNELS - occupied.count_ones() as usize;
+                    assert_eq!(first.skipped, added.saturating_sub(free));
+                    cases += 1;
+                    skipped += usize::from(first.skipped > 0);
+                    let second = reconcile(&mut image, peers);
+                    assert_eq!(second.added, first.skipped);
+                    assert_eq!(second.skipped, 0);
+                    assert!(
+                        peers
+                            .iter()
+                            .all(|id| (0..CHANNELS).any(|i| word(&image, START + PEER * i) == *id))
+                    );
+                    let stable = image;
+                    let third = reconcile(&mut image, peers);
+                    assert_eq!(third.commit_requests, CHANNELS - peers.len());
+                    assert!(image == stable);
+                }
+            }
+        }
+        assert_eq!((cases, skipped), (1053, 405));
+    }
+
+    #[test]
+    fn full_table_skips_new_peer_until_the_next_initialisation() {
+        let mut image = [0xff; SIZE];
+        replay(&mut image).unwrap();
+        let original = [1, 2, 3, 4, 5];
+        assert_eq!(reconcile(&mut image, &original).added, 5);
+        image[CHANNEL] = 2;
+        image[START + 8] = 17;
+        let previous = image;
+        let replacement = [1, 2, 6, 4, 5];
+        assert_eq!(
+            reconcile(&mut image, &replacement),
+            Reconciliation {
+                commit_requests: 1,
+                added: 0,
+                removed: 1,
+                skipped: 1
+            }
+        );
+        assert!(!replay(&mut image).unwrap().referenced[2]);
+        assert_eq!(reconcile(&mut image, &replacement).added, 1);
+        assert_eq!(word(&image, START + 2 * PEER), 6);
+        assert_eq!(
+            reconcile(&mut image, &replacement),
+            Reconciliation::default()
+        );
+        assert!(image[..START + 2 * PEER] == previous[..START + 2 * PEER]);
+        assert!(image[START + 3 * PEER..] == previous[START + 3 * PEER..]);
+    }
+
+    #[test]
+    fn empty_slots_request_commits_even_when_the_buffer_is_unchanged() {
+        let mut image = [0xff; SIZE];
+        replay(&mut image).unwrap();
+        let before = image;
+        let result = reconcile(&mut image, &[]);
+        assert_eq!((result.commit_requests, result.removed), (5, 0));
+        assert!(image == before);
+        let mut storage = Eeprom::begin(before);
+        for _ in 0..result.commit_requests {
+            storage.put(&image);
+            storage.commit(0);
+        }
+        assert_eq!(storage.flush(), Operation::Idle);
+        assert_eq!(reconcile(&mut image, &[8, 8, 9]).added, 2);
+        assert_eq!(reconcile(&mut image, &[8, 9]).commit_requests, 3);
+        assert_eq!(reconcile(&mut image, &[]).removed, 2);
+        assert!(image == before);
+    }
 
     #[test]
     fn erased_channel_resets_all_records_only_once_and_preserves_name_tail() {

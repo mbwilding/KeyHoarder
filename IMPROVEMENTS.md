@@ -26,3 +26,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## Superkey edits
 
 - [ ] After parity, evaluate clearing stale [numeric Qukey aliases](docs/bazecor-focus.md#numeric-qukey-collisions) when the list shrinks. Check existing backups and both editor save orders before changing readback or modifier flags.
+
+## BLE peer reconciliation
+
+- [ ] After parity, compare [stock insertion order](docs/focus-storage.md#ble-peer-reconciliation) with removing stale references before assigning new ones. Preserve retained channel positions and require successful Peer Manager enumeration before considering removals. Test a full table with a single replacement and a restart during the save.

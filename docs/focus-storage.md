@@ -216,3 +216,13 @@ Kaleidoscope `9b1fc45` reads the low and high bytes separately in `Qukeys.cpp:53
 Rust at `2a93973` accepts both forms for these four fields. It preserves a single 16 bit decimal value and rejects oversized byte pairs and extra arguments. Stock can truncate a single value over 255 or use the last extra byte. The [CDC test](../firmware/neuron-wireless/tests/usb/lighting/qukeys.rs) restores both `1 2` and `513` as 513 ms. A key pressed at 1 ms emits no Ctrl at 514 ms, emits Ctrl at 515 ms and releases cleanly.
 
 The [dual socket test](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) at `68e6901` resets USB with the acknowledgement blocked or after each of nine alias batches. Each case either flushes immediately or reconnects first. All 20 runs checked all 800 big endian key words, cold readback and a subsequent replacement. Both sockets service status polls during the interrupted session. The flush uses simulated pages after ending that session.
+
+## Live preparation and blocked replies
+
+The [CDC replay](../firmware/neuron-wireless/tests/usb/sockets/saves.rs) through `d17fc2e` polls the writer on USB reads, while sending an empty acknowledgement and while waiting for a configured bus. The host drives the clock. A second poller can advance an already submitted transfer when the parser is borrowed for a table reply. The harness permits one storage step per turn and requires both sockets to rearm.
+
+* A brightness change after 35 preparation steps restarts the quiet interval. At exactly 1,000 ms nothing is erased. One millisecond later the accepted edit saves without a partial macro upload. Terminating the upload causes a second save. A bus reset discards the incomplete line.
+* A blocked acknowledgement allows the frozen snapshot and then a second edit to finish before reset. The trailing command remains unprocessed. A blocked keymap read still allows the frozen transfer to finish. Preparation of a fresh image needs access to Focus and can wait for a long table reply.
+* Reset, suspend and VBUS loss each allow an accepted edit to save before reconnect, with a blocked acknowledgement or an incomplete following command. The model assumes continued processor power. Loss of processor power is covered separately by the interruption tests.
+
+The standalone ARM trace at `dd96eac` kept the same 899 paired polls, 66,704 stack bytes and 26,452 bytes spare. Brightness maxima fell by one instruction to 2,319 / 2,713. Other maxima were unchanged. The live USB tests use host mocks and immediate successful storage callbacks. No simulated success authorises a physical write.

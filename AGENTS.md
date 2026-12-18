@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-[Saved Superkey overlays](docs/lighting-hid.md#saved-superkey-overlays) at `eea0ea9` passed 526 standard tests, 305 tracking tests, formatting, Clippy and both image checks. Preserve the intentional release for delayed taps. Next test settings preparation during a live emulated CDC session. Keep the device untouched.
+[Live settings replay](docs/focus-storage.md#live-preparation-and-blocked-replies) through `d17fc2e` passed 530 standard tests, 309 tracking tests, both private replays, formatting, Clippy and both release image checks. The standalone ARM writer passed 899 paired polls. Next measure concurrent CDC and storage polls on ARM with stack checks. Keep saves in disposable RAM.
+
+[Saved Superkey overlays](docs/lighting-hid.md#saved-superkey-overlays) at `eea0ea9` passed 526 standard tests, 305 tracking tests, formatting, Clippy and both image checks. Preserve the intentional release for delayed taps. Keep the device untouched.
 
 [Timing setters and alias resets](docs/focus-storage.md#split-timing-setters-and-reset-during-remapping) through `68e6901` passed 521 standard tests, 301 tracking tests, both private replays, formatting, Clippy, both [release checks](docs/memory.md#qukey-timeout-byte-pairs) and 178 QEMU ordering cases. Remain offline.
 

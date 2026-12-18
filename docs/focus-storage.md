@@ -366,7 +366,7 @@ The private export originally passed 61 cases from factory settings and 35 when 
 
 The [journal replay](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) sends each prefix of a backup through mocked Embassy CDC in packets up to 64 bytes. Both sockets poll on every turn. The final setter lacks its newline in one run. The other run delivers the newline but blocks the acknowledgement. At 1,001 ms the simulation runs until publication or idle, then drops the whole session.
 
-The selected bytes matched an independent synchronous save of exactly the terminated commands at all ten synthetic cuts and 70 private cuts. Each fresh session retried the full export while pending repairs ran, checked every supplied value, requested a simulated reboot and checked cold readback. All final images matched uninterrupted USB restores. Initial Layer Lens reports now check the selected layer in the simulated header, including synthetic layer three. The private case is part of `private_backup_over_emulated_cdc`. Use only a local trusted export.
+The selected bytes matched an independent synchronous save of exactly the terminated commands at all 16 synthetic cuts and 70 private cuts. Each fresh session retried the full export while pending repairs ran, checked every supplied value, requested a simulated reboot and checked cold readback. All final images matched uninterrupted USB restores. Initial Layer Lens reports now check the selected layer in the simulated header, including synthetic layer three. The private case is part of `private_backup_over_emulated_cdc`. Use only a local trusted export.
 
 ## BLE metadata at startup
 
@@ -811,3 +811,9 @@ The [EEPROM replay](../crates/defy-core/src/focus/image/eeprom.rs) records the t
 The ARM guest feeds the same six decimal commands in each of the 12 orders to the cooperative Rust journal. It checks the selected 8,192 bytes before each request and after every simulated page erase and word program. The old image stays selected through the first copy. The publish word selects the complete release result before its callback. Selection remains unchanged during the second copy and retirement.
 
 All 49,224 boundaries matched across 840 requests, including clock wrap. Each complete retry of the six commands issued zero storage requests and retained the same readbacks. The comparison assumes whole word marker updates and checks selection in RAM. Physical erase and partial marker behaviour remain unverified.
+
+### Complete USB retry during publication
+
+The [dual socket retry test](../firmware/neuron-wireless/tests/usb/sockets/journal/retry.rs) blocks the final setter acknowledgement and delays each of 70 journal operations in turn. It applies half of the whole units in the pending request, resets USB, configures again and resends the complete restore before completing the request. The second pass removes and restores VBUS before reset while the processor remains powered. The SPI sockets both poll and rearm on every turn.
+
+All 140 synthetic and 140 private runs dropped the stale acknowledgement, matched live and cold readbacks and selected exactly the uninterrupted restore. The second quiet interval expired without issuing a second transaction. The synthetic restore includes all six large tables, brightness and a default layer. No private profile bytes are tracked.

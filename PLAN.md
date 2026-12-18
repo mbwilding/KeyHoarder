@@ -220,6 +220,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Drive [stock commit and polling](docs/focus-storage.md#combined-serial-save) from 72 serial uploads including late polling, clock wrap and 12 delayed saves.
 * [x] Match [144 repeated uploads](docs/focus-storage.md#identical-uploads-and-temporary-writes) including temporary alias writes. Keep unchanged snapshots free of Rust erase requests.
 * [x] Verify [49,224 journal boundaries](docs/focus-storage.md#publication-against-release-pages) against complete release buffers and no submissions on 12 unchanged retries.
+* [x] Replay [280 complete USB retries](docs/focus-storage.md#complete-usb-retry-during-publication) while a prior save is pending across bus reset or simulated VBUS loss.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

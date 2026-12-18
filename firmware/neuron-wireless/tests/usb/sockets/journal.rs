@@ -4,6 +4,7 @@ mod header;
 mod metadata;
 mod overlap;
 mod partial;
+mod retry;
 mod roles;
 use super::bursts::with_replay_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
@@ -578,6 +579,7 @@ fn restore(journal: &mut Journal, backup: &[(&str, &str)]) {
 pub(crate) fn interrupted_restores(backup: &[(&str, &str)]) {
     let mut expected = Journal::factory();
     restore(&mut expected, backup);
+    retry::during_save(backup, &expected);
     let (mut reference, mut prefix) = persistence::start();
     for (index, (name, data)) in backup.iter().enumerate() {
         for terminated in [false, true] {
@@ -625,12 +627,18 @@ fn full_retry_after_a_truncated_setter_or_blocked_acknowledgement() {
     let macros = format!("6 4 {}", "0 ".repeat(2046));
     let keys = format!("53980 5 {}", "65535 ".repeat(798));
     let colours = "1 2 3 4 ".repeat(445);
+    let palette = "10 20 30 40 ".repeat(16);
+    let combos = format!("32 {}", "1 2 0 0 0 0 0 0 4 ".repeat(32));
+    let roles = format!("4 224 1 1 1 1 {}", "65535 ".repeat(768));
     interrupted_restores(&[
         ("led.brightness", "41"),
         ("macros.map", macros.trim()),
+        ("superkeys.map", roles.trim()),
         ("keymap.custom", keys.trim()),
-        ("colormap.map", colours.trim()),
+        ("combos.map", combos.trim()),
+        ("palette", palette.trim()),
         ("settings.defaultLayer", "3"),
+        ("colormap.map", colours.trim()),
     ]);
 }
 

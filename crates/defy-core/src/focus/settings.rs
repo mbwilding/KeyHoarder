@@ -175,12 +175,16 @@ impl Settings {
                     [] => out.number(self.values[i]),
                     &[v] if (f.min..=f.max).contains(&v) => self.values[i] = v,
                     &[lo, hi]
-                        if name.starts_with("mouse.")
-                            && name.ends_with("Delay")
-                            && lo <= 255
+                        if matches!(
+                            name,
+                            "qukeys.holdTimeout"
+                                | "mouse.speedDelay"
+                                | "mouse.accelDelay"
+                                | "mouse.wheelDelay"
+                        ) && lo <= 255
                             && hi <= 255 =>
                     {
-                        self.values[i] = lo | (hi << 8)
+                        self.values[i] = u16::from_le_bytes([lo as u8, hi as u8])
                     }
                     _ => return false,
                 }

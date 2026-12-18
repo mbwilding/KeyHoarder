@@ -166,3 +166,32 @@ fn shrinking_the_conversion_table_leaves_the_old_tail_visible_until_overwritten(
         keyboard_reports(io, poll, &[(0, A), (0, 0)]);
     });
 }
+
+#[test]
+fn paired_timeout_bytes_survive_a_cold_boot_and_set_the_ctrl_deadline() {
+    use super::super::{persistence, session_with};
+
+    for value in ["1 2", "513"] {
+        let (mut writer, pages) = persistence::start();
+        session_with(Some(&mut writer.focus), |io, _, poll| {
+            map_keys(io, poll, &[0xc015]);
+            request(io, poll, &format!("qukeys.holdTimeout {value}\n"));
+            for bad in ["256 0", "0 256", "1 2 3", "65536"] {
+                request(io, poll, &format!("qukeys.holdTimeout {bad}\n"));
+                assert_eq!(request(io, poll, "qukeys.holdTimeout\n"), b"513 ");
+            }
+        });
+        let mut boot = persistence::reboot(writer, pages);
+        session_with(Some(&mut boot), |io, events, poll| {
+            assert_eq!(request(io, poll, "qukeys.holdTimeout\n"), b"513 ");
+            scan(events, 1, 1);
+            scan(events, 514, 1);
+            keyboard_reports(io, poll, &[]);
+            scan(events, 515, 1);
+            keyboard_reports(io, poll, &[(1, 0)]);
+            scan(events, 516, 0);
+            scan(events, 517, 0);
+            keyboard_reports(io, poll, &[(0, 0)]);
+        });
+    }
+}

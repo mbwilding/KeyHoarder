@@ -490,3 +490,44 @@ mod deferred {
         }
     }
 }
+
+#[test]
+fn timing_setters_accept_byte_pairs_only_for_stock_split_fields() {
+    for (name, offset) in [
+        ("qukeys.holdTimeout", QUKEYS),
+        ("mouse.speedDelay", MOUSE + 1),
+        ("mouse.accelDelay", MOUSE + 4),
+        ("mouse.wheelDelay", MOUSE + 7),
+    ] {
+        let mut pages = [0xff; SIZE];
+        save(&mut Focus::default(), &mut pages).unwrap();
+        let mut focus = restore(&pages).unwrap();
+        let mut storage = eeprom::Eeprom::begin(pages);
+        for (at, input) in ["1 2", "513", "256 0", "0 256", "1 2 3"].iter().enumerate() {
+            for byte in name
+                .bytes()
+                .chain(core::iter::once(b' '))
+                .chain(input.bytes())
+            {
+                assert!(focus.push(byte).is_none());
+            }
+            assert_eq!(focus.push(b'\n').unwrap(), END);
+            assert_eq!(storage.capture(&mut focus, at as u32), Ok(at < 2));
+            assert_eq!(&storage.buffer()[offset..offset + 2], &[1, 2]);
+            let mut boot = boot::replay(storage.buffer()).unwrap();
+            assert_eq!(send(&mut boot.focus, name), b"513 \r\n.\r\n");
+        }
+    }
+    let mut data = [0xff; SIZE];
+    save(&mut Focus::default(), &mut data).unwrap();
+    let mut focus = restore(&data).unwrap();
+    for line in [
+        "superkeys.holdstart 1 2",
+        "superkeys.timeout 1 2",
+        "superkeys.waitfor 1 2",
+        "idleleds.time_limit 1 2",
+    ] {
+        send(&mut focus, line);
+        assert!(!focus.image_commit);
+    }
+}

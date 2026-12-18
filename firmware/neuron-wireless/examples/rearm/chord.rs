@@ -10,6 +10,7 @@ pub(super) struct Case {
     pub batch: usize,
     pub wide: bool,
     pub consecutive: bool,
+    pub mixed: bool,
     grouped: bool,
     first: usize,
     reload: u32,
@@ -39,6 +40,7 @@ impl Case {
         let reload = span * tenth / 50;
         Self {
             consecutive: false,
+            mixed: false,
             batch,
             wide,
             keys,
@@ -84,7 +86,12 @@ impl Case {
         for i in 0..left.div_ceil(6) {
             let side = i % 2;
             let n = left.min(6);
-            edge(side, counts[side], ((1 << n) - 1) << 1);
+            if self.mixed && i == 0 {
+                edge(side, counts[side], 0b000_1110);
+                edge(side, counts[side], 0b111_0000);
+            } else {
+                edge(side, counts[side], ((1 << n) - 1) << 1);
+            }
             if self.consecutive && i == 0 {
                 left -= n;
                 continue;

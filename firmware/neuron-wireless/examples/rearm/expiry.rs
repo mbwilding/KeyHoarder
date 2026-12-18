@@ -85,6 +85,7 @@ pub(super) fn measure(
         if retry.is_some() {
             let mut case = chord::Case::new(140 - 56);
             case.consecutive = retry.is_some_and(retry::consecutive);
+            case.mixed = retry.is_some_and(retry::mixed);
             case
         } else {
             chord::Case::new(i)

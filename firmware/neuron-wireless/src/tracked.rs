@@ -12,12 +12,14 @@ const UP: Snapshot = {
 };
 
 const FRESH_REPORTS: usize = 4;
+const EARLY_RELEASE_BITS: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HidResume {
     Immediate,
     AfterService,
     ReleaseOnly,
+    EarlyRelease,
 }
 
 struct Progress {
@@ -216,6 +218,40 @@ impl Events {
         })
     }
 
+    pub(super) fn early_release(&self, report: &[u8]) -> Option<super::Report> {
+        let tracker = self.tracked.borrow();
+        let fresh = tracker.fresh.as_ref()?;
+        let progress = fresh.progress.as_ref()?;
+        if progress.policy != HidResume::EarlyRelease
+            || progress.allowance != 1
+            || tracker.epoch != fresh.epoch
+            || tracker.incomplete.is_some()
+            || fresh.overflow
+            || report.len() != KEYBOARD_REPORT_BYTES
+            || report[0] != KEYBOARD_REPORT_ID
+        {
+            return None;
+        }
+        let mut keys = intersection(tracker.accepted, report.try_into().unwrap());
+        if keys == tracker.accepted {
+            // Only look one snapshot ahead. A fallback must not reassert a released bit.
+            let next = tracker.sent.wrapping_add(2);
+            if progress.pending < 2 || report == tracker.accepted {
+                return None;
+            }
+            for (i, &(seq, bit)) in tracker.releases.iter().take(fresh.cutoff).enumerate() {
+                if seq != next {
+                    break;
+                }
+                if i >= EARLY_RELEASE_BITS {
+                    return None;
+                }
+                keys[usize::from(bit / 8)] &= !(1 << (bit % 8));
+            }
+        }
+        (keys != tracker.accepted && keys != report).then(|| super::Report::new(&keys))
+    }
+
     pub(super) fn defer_press(&self, report: &[u8]) -> bool {
         let mut tracker = self.tracked.borrow_mut();
         let epoch = tracker.epoch;
@@ -223,7 +259,10 @@ impl Events {
         if let Some(fresh) = &mut tracker.fresh
             && fresh.epoch == epoch
             && let Some(progress) = &mut fresh.progress
-            && progress.policy == HidResume::ReleaseOnly
+            && matches!(
+                progress.policy,
+                HidResume::ReleaseOnly | HidResume::EarlyRelease
+            )
             && progress.allowance == 1
         {
             let release = report.len() == KEYBOARD_REPORT_BYTES
@@ -250,7 +289,7 @@ impl Events {
     }
 
     pub fn capture_until_resume(&self, writes: u16, policy: HidResume) -> impl Drop + '_ {
-        assert!(policy != HidResume::ReleaseOnly || writes == 2);
+        assert!(!matches!(policy, HidResume::ReleaseOnly | HidResume::EarlyRelease) || writes == 2);
         let mut tracker = self.tracked.borrow_mut();
         assert!(tracker.fresh.is_none());
         tracker.epoch = tracker.epoch.wrapping_add(1);
@@ -640,6 +679,170 @@ mod tests {
             }
         }
         panic!("recovery did not terminate")
+    }
+
+    fn backlog(reports: &[Snapshot]) -> Events {
+        let events = Events::new();
+        events.set_configured(true);
+        events.invalidate_hid.reset();
+        events.reports.clear();
+        {
+            let mut tracker = events.tracked.borrow_mut();
+            tracker.reset();
+            tracker.sent = u16::MAX - 2;
+            tracker.queued = tracker.sent;
+        }
+        for keys in reports {
+            events.output(Output::Keyboard(*keys));
+        }
+        events
+    }
+
+    #[test]
+    fn early_release_keeps_continuous_modifiers_and_a_fresh_repress_across_wrap() {
+        let held = chord(1, 0, 0);
+        let first = chord(3, 16, 0);
+        let both = chord(3, 16, 32);
+        let second = chord(1, 0, 32);
+        for mixed in [false, true] {
+            let candidate = if mixed { second } else { both };
+            let events = backlog(&[first, candidate, second, held, UP]);
+            let capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+            for keys in [first, UP] {
+                events.output(Output::Keyboard(keys));
+            }
+            events.accepted(&next_keyboard(&events));
+            let pending = next_keyboard(&events);
+            let replacement = events.early_release(&pending).unwrap();
+            assert_eq!(replacement.bytes(), held);
+            assert!(!events.defer_press(replacement.bytes()));
+            events.accepted(replacement.bytes());
+            assert!(events.recovery_paused());
+            assert!(recover_fresh(&events));
+            drop(capture);
+            for keys in [UP, first, UP] {
+                assert_eq!(next_keyboard(&events), keys);
+                events.accepted(&keys);
+            }
+            assert_eq!(events.release_log(), (0, false));
+        }
+    }
+
+    #[test]
+    fn early_release_never_crosses_a_group_or_the_capture_boundary() {
+        let first = chord(1, 16, 0);
+        let both = chord(1, 16, 32);
+        let more = chord(1, 24, 32);
+        for old in [
+            &[first, both][..],
+            &[first, both, more, UP],
+            &[first, both, first, UP],
+        ] {
+            let events = backlog(old);
+            let _capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+            events.output(Output::Keyboard(UP));
+            events.accepted(&next_keyboard(&events));
+            let candidate = next_keyboard(&events);
+            assert!(events.early_release(&candidate).is_none());
+            assert!(events.defer_press(&candidate));
+        }
+        let events = backlog(&[first, both, chord(1, 0, 32), UP]);
+        let _capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+        events.accepted(&next_keyboard(&events));
+        let replacement = events.early_release(&next_keyboard(&events)).unwrap();
+        assert_eq!(replacement.bytes(), chord(1, 0, 0));
+    }
+
+    #[test]
+    fn lookahead_takes_whole_groups_or_defers() {
+        for bits in [EARLY_RELEASE_BITS, EARLY_RELEASE_BITS + 1] {
+            let mut first = UP;
+            for bit in 0..bits {
+                first[1 + bit / 8] |= 1 << (bit % 8);
+            }
+            let mut second = first;
+            second[29] = 32;
+            let events = backlog(&[first, second, chord(0, 0, 32), UP]);
+            let _capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+            events.accepted(&next_keyboard(&events));
+            let candidate = next_keyboard(&events);
+            let release = events.early_release(&candidate);
+            if bits == EARLY_RELEASE_BITS {
+                assert_eq!(release.unwrap().bytes(), UP);
+            } else {
+                assert!(release.is_none());
+                assert!(events.defer_press(&candidate));
+            }
+        }
+    }
+
+    #[test]
+    fn overflow_blocks_early_release_even_with_a_known_release_at_the_front() {
+        for saturate_log in [false, true] {
+            let first = chord(1, 16, 0);
+            let both = chord(1, 16, 32);
+            let second = chord(1, 0, 32);
+            let events = backlog(&[first, both, second, UP]);
+            let mut full = [u8::MAX; KEYBOARD_REPORT_BYTES];
+            full[0] = KEYBOARD_REPORT_ID;
+            if saturate_log {
+                events.output(Output::Keyboard(full));
+                events.output(Output::Keyboard(UP));
+            }
+            let _capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+            events.accepted(&next_keyboard(&events));
+            let pending = next_keyboard(&events);
+            assert!(events.early_release(&pending).is_some());
+            if saturate_log {
+                for _ in 0..2 {
+                    events.output(Output::Keyboard(full));
+                    events.output(Output::Keyboard(UP));
+                }
+                assert_eq!(events.release_log(), (512, true));
+            } else {
+                for _ in 0..3 {
+                    events.output(Output::Keyboard(first));
+                    events.output(Output::Keyboard(UP));
+                }
+                assert!(!events.release_log().1);
+            }
+            assert!(events.early_release(&pending).is_none());
+            assert!(events.defer_press(&pending));
+            assert!(!recover_fresh(&events));
+            assert!(!events.invalidate_hid.signaled());
+        }
+    }
+
+    #[test]
+    fn pending_projection_does_not_advance_usb_state_on_reset_or_cancellation() {
+        for reset in [true, false] {
+            let first = chord(1, 16, 0);
+            let both = chord(1, 16, 32);
+            let second = chord(1, 0, 32);
+            let events = backlog(&[first, both, second, UP]);
+            let capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+            events.accepted(&next_keyboard(&events));
+            let pending = events.early_release(&next_keyboard(&events)).unwrap();
+            assert_eq!(events.tracked.borrow().accepted, first);
+            if reset {
+                events.set_configured(false);
+                events.set_configured(true);
+                assert!(events.invalidate_hid.signaled());
+                assert!(events.early_release(&both).is_none());
+                assert_eq!(events.tracked.borrow().accepted, UP);
+                assert_eq!(events.release_log(), (0, false));
+            } else {
+                drop(capture);
+                assert_eq!(events.tracked.borrow().accepted, first);
+                events.accepted(pending.bytes());
+                assert_eq!(events.tracked.borrow().accepted, chord(1, 0, 0));
+                for keys in [second, UP] {
+                    assert_eq!(next_keyboard(&events), keys);
+                    events.accepted(&keys);
+                }
+                assert_eq!(events.release_log(), (0, false));
+            }
+        }
     }
 
     #[test]

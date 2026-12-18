@@ -2,8 +2,16 @@ use super::*;
 use neuron_wireless::HidResume;
 
 const RESUME_CASES: usize = 208 - 154;
+const EARLY_CASES: usize = 232 - 154;
+
+pub(super) fn mixed(case: usize) -> bool {
+    case >= EARLY_CASES && (case - EARLY_CASES) % 6 >= 4
+}
 
 pub(super) fn consecutive(case: usize) -> bool {
+    if case >= EARLY_CASES {
+        return matches!((case - EARLY_CASES) % 6, 2 | 3);
+    }
     case >= RESUME_CASES && (case - RESUME_CASES) % 6 >= 3
 }
 
@@ -49,13 +57,19 @@ pub(super) fn measure(
     use Scenario::*;
     let preserve = case >= 30;
     let variant = case.checked_sub(RESUME_CASES);
-    let policy = variant.map_or(HidResume::Immediate, |v| {
-        [
-            HidResume::Immediate,
-            HidResume::AfterService,
-            HidResume::ReleaseOnly,
-        ][v % 3]
-    });
+    let early = case.checked_sub(EARLY_CASES);
+    let mixed = mixed(case);
+    let policy = if let Some(v) = early {
+        [HidResume::ReleaseOnly, HidResume::EarlyRelease][v % 2]
+    } else {
+        variant.map_or(HidResume::Immediate, |v| {
+            [
+                HidResume::Immediate,
+                HidResume::AfterService,
+                HidResume::ReleaseOnly,
+            ][v % 3]
+        })
+    };
     let consecutive = consecutive(case);
     let writes = if variant.is_some() {
         2
@@ -64,10 +78,10 @@ pub(super) fn measure(
     } else {
         0
     };
-    let allowed = writes - usize::from(consecutive && policy == HidResume::ReleaseOnly);
-    let extended = consecutive && allowed == 2;
+    let allowed = writes - usize::from((mixed || consecutive) && policy == HidResume::ReleaseOnly);
+    let extended = consecutive && allowed == 2 && policy != HidResume::EarlyRelease;
     let deferred = policy != HidResume::Immediate;
-    let (budget, scenario) = if let Some(v) = variant {
+    let (budget, scenario) = if let Some(v) = early.or(variant) {
         ([256, 171][v / 12], [Progress, Overlap][v / 6 % 2])
     } else if writes > 0 {
         (
@@ -159,7 +173,12 @@ pub(super) fn measure(
                     );
                 } else {
                     assert_eq!(traffic.keyboard_reports.get(), baseline + accepted);
-                    assert_eq!(traffic.keyboard.get(), stale(accepted - 1, consecutive));
+                    let mut snapshot = stale(accepted - 1, extended);
+                    if mixed && accepted == 1 {
+                        snapshot[2] &= 0x70;
+                        snapshot[3] = 0;
+                    }
+                    assert_eq!(traffic.keyboard.get(), snapshot);
                 }
             } else if let Some(start) = resume.filter(|_| result != Poll::Ready(true)) {
                 assert_eq!(traffic.keyboard_reports.get() - baseline, turns - start);
@@ -279,7 +298,7 @@ pub(super) fn measure(
         assert_eq!(held, 1);
     }
     print(format_args!(
-        "retry {scenario:?} budget={budget} preserve={preserve} writes={writes} policy={policy:?} consecutive={consecutive} held={held} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
+        "retry {scenario:?} budget={budget} preserve={preserve} writes={writes} policy={policy:?} consecutive={consecutive} mixed={mixed} held={held} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
         first - resume,
         tables + 1
     ));

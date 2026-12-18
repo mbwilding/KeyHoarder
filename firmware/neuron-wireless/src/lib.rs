@@ -491,6 +491,8 @@ impl<'a> Usb<'a> {
                         };
                         events.invalidate_hid.reset();
                         #[cfg(feature = "hid-tracking")]
+                        let report = events.early_release(report.bytes()).unwrap_or(report);
+                        #[cfg(feature = "hid-tracking")]
                         if events.defer_press(report.bytes()) {
                             events.wait_for_recovery().await;
                             if events.invalidate_hid.signaled() {

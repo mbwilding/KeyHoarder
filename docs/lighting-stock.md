@@ -192,6 +192,27 @@ The [role queue](../crates/defy-core/src/roles.rs) checks the current matrix bef
 
 The [USB replay](../firmware/neuron-wireless/tests/usb/lighting.rs) sets a 10 ms hold threshold and 20 ms tap timeout over Focus. With press at 100 ms, held scan at 106 ms and release at 111 ms, there is no report through 126 ms. At 127 ms USB sends the tap and release. The [idle test](../crates/defy-core/src/keyboard/idle.rs) checks lighting at the default timeout of 144 ms. Exact physical scan cadence, remapping during a gesture and overlapping interruptions remain unverified.
 
+### Interrupted Superkeys and overlapping modifiers
+
+These are source comparisons with Kaleidoscope `9b1fc45` and offline Rust replays. The paths below start in `src/kaleidoscope/plugin/`. See [Roles](../crates/defy-core/src/roles.rs), [keyboard reports](../crates/defy-core/src/keyboard.rs) and [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs).
+
+`KeyRoleManager.cpp:604..610,680..686` gives Qukeys the first opportunity to queue a physical event. `SuperkeysHandler.cpp:145..213,225..287,322..401` records modifier edges, skips injected events and captures modifiers when enabling a Superkey. Repeated taps keep that initial snapshot.
+
+| Sequence | Expected behaviour from the pinned source |
+| --- | --- |
+| Shift down, Superkey down, Shift up, Superkey up | A delayed A tap sends Shift, Shift with A, Shift, then an empty keyboard report. |
+| Superkey down, Shift down, Shift up, Superkey up | Shift was absent at activation. The delayed A tap is unshifted. |
+| Cached Shift and live Right Alt | The tap combines both modifiers, then leaves Right Alt down. On a hold the cached modifier accompanies the initial action only. |
+| Superkey down, Shift down, B down | Shift is the adjacent timeline entry. B reports with Shift and leaves the Superkey pending. |
+| Superkey down, B down | The first action is selected and remains mapped while its position is held. A still held B follows on the next scan. If the Superkey had already been released it produces a tap and release first. |
+| Interruption during a second or third press | Select the tap hold or double tap hold action respectively. A completed double tap uses the double action or two copies of the single tap when unset. |
+
+`Superkeys/Superkey/Superkey.cpp:43..49,168..246,339..349` and `Superkeys/Actions/ActionsDriver.cpp:32..130,225..239` explain the press count, snapshot and injection. Right Ctrl, Shift and GUI replay as their left equivalents. Right Alt retains its side. Physical HID state keeps both sides distinct. The cache has one bit per Ctrl, Shift and GUI family. Releasing either side clears that bit even if the other is still held. A stock TODO near `hold()` reports a lost Shift despite the cache code. Verify actual release firmware behaviour before changing this quirk.
+
+`Superkeys/Timeline/Timeline.cpp:38..125,133..196` checks adjacent pairs on insertion and stops after a finalisation. Releasing an intervening key exposes its successor for the next insertion. LED buttons and dynamic macros bypass insertion. Modifiers, modified keys from 256 through 7935 and layer shifts from 17450 through 17459 do not interrupt. The binary search in `ActionsDriver.cpp:141..188` misses layer locks in the unsorted table in `Superkeys/includes.h:92..114`, so they can interrupt. The stock live keymap mechanism in Kaleidoscope `key_events.cpp:87..96` maps an injected press at a valid address to subsequent held scans.
+
+**Limits.** The Rust model tracks up to nine ordinary followers of the leading Superkey and one deferred ordinary press. A key released by the next scan is absent from the replay. The eight position role queue still differs from the stock Qukey queue and ten entry timeline. Simultaneous changes across halves, multiple pending Superkeys, very short interruptions, active remapping and queue saturation need further comparison. Run `cargo test --locked -p defy-core --lib roles::tests` and `cargo test --locked -p neuron-wireless --test usb superkey`.
+
 ## Effect identity
 
 The eleven indices below follow plugin order and `src/kaleidoscope_internal/LEDModeManager.h`. Higher numeric indices are ignored. Mode 0 is the startup default.

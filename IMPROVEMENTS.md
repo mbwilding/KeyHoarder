@@ -14,3 +14,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 - [ ] Review USB control, CDC, HID, both SPI sockets, lighting, storage, timers and wireless work for blocking waits or long executor turns. Prefer Embassy futures, hardware events, DMA and timers wherever practical. Keep short deterministic calculations synchronous.
 - [ ] Bound work per poll and queue sizes. Preserve key transitions and protocol ordering. Coalesce superseded lighting updates only when the receiver can still reconstruct the final state. Keep DMA buffers owned until completion.
 - [ ] Repeat the [contention replays](docs/focus-timing.md) with lighting updates, blocked USB endpoints, power changes and both sockets active. Compare rearming delays, input and release ordering, USB progress, queue pressure and idle power before and after. Keep simulated counts separate from physical time.
+
+## Superkey modifier handling
+
+- [ ] Verify [stock modifier caching](docs/lighting-stock.md#interrupted-superkeys-and-overlapping-modifiers) with both Shift keys held. Releasing one side clears the shared cache bit in the source. Compare Ctrl and GUI too. Recheck the stock comment about losing Shift on a delayed tap before deciding whether to track each side independently.

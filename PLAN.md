@@ -87,7 +87,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Centralise Embassy dependencies and update the host tools and optional SHA-2 guard. Compare [image sizes](docs/memory.md#focus-candidate) and rerun the 93 socket and 178 Focus cases.
 * [x] Compare [idle activity](docs/lighting-stock.md#idle-activity-during-key-processing) during combo handling, delayed key roles and injected macros against the stock plugin order. Check both socket assignments.
 * [x] Verify [Superkey release timing](docs/lighting-stock.md#superkey-release-timing) and reduce [case 48](docs/spis-timing.md#staggered-case-48) from 6,117 to 5,363 guest instructions.
-* [ ] Compare interrupted Superkeys and overlapping modifiers against the stock timeline.
+* [x] Compare [interrupted Superkeys and overlapping modifiers](docs/lighting-stock.md#interrupted-superkeys-and-overlapping-modifiers) against the stock timeline and verify the USB reports offline.
+* [ ] Compare multiple pending Superkeys, rapid interrupter releases and same scan changes across both halves against stock Qukey and timeline ordering.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.

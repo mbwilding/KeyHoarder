@@ -107,6 +107,7 @@ fn expiry(case: usize) {
     let mut finish = None;
     let mut arrivals = [0; 2];
     let mut committed = false;
+    let mut staggered = false;
     let mut drain = Vec::new();
     while input.read_line(&mut line).unwrap() != 0 {
         let row = line.trim_end();
@@ -122,7 +123,31 @@ fn expiry(case: usize) {
             } else if inside && row.ends_with(" expiry_end") {
                 assert_eq!(stops.len(), 2);
                 let draining = committed;
-                if let Some(start) = commit.take() {
+                if case >= 274 && commit.is_some() {
+                    assert!(!staggered);
+                    staggered = true;
+                    let start = commit.take().unwrap();
+                    let end = finish.unwrap();
+                    let first = (case - 274) % 2;
+                    let late = 1 - first;
+                    let phase = (case - 274) / 4;
+                    assert_eq!(handlers, [first + 1, late + 1]);
+                    assert_eq!(arrivals[first], 0);
+                    assert!(arrivals[late] > start);
+                    assert_eq!(arrivals[late] < end, phase < 2);
+                    assert_eq!(stops[0] < end, matches!(phase, 1 | 2 | 4));
+                    assert_eq!(stops[1] < end, phase == 1);
+                    // A lone request serviced before USB always releases first.
+                    if matches!(phase, 2 | 4) && first == 1 {
+                        stops.swap(0, 1);
+                    }
+                    for i in 0..2 {
+                        stops[i] -= arrivals[i];
+                    }
+                    println!(
+                        "split case={case} first={first} arrivals={arrivals:?} service={start}..{end} wait={stops:?}"
+                    );
+                } else if let Some(start) = commit.take() {
                     assert!(!committed);
                     let end = finish.unwrap();
                     let variant = (case - 56) % 7;
@@ -189,10 +214,11 @@ fn expiry(case: usize) {
     }
     assert!(!inside && samples.len() >= 3);
     if case >= 154 {
+        assert_eq!(staggered, case >= 274);
         assert!(!committed);
         let work = &samples[1..];
-        let peak = work.iter().max_by_key(|s| s[1]).unwrap();
-        let total: usize = work.iter().map(|s| s[1]).sum();
+        let peak = work.iter().max_by_key(|s| s[0].max(s[1])).unwrap();
+        let total: usize = work.iter().map(|s| s[0].max(s[1])).sum();
         println!(
             "retry case={case} polls={} peak={peak:?} sum={total} waits={work:?}",
             work.len()

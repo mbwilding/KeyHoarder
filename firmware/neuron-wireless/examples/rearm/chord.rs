@@ -21,20 +21,20 @@ impl Case {
         let variant = index % 7;
         // Calibrated from simultaneous arrivals. Five guest instructions per SysTick tick.
         let (keys, grouped, wide, batch, span) = [
-            (2, false, false, 0, 8904u32),
-            (8, false, false, 0, 19149),
-            (16, false, false, 0, 32817),
-            (32, false, false, 0, 60257),
-            (32, true, false, 0, 13454),
-            (2, false, false, 8, 5717),
-            (8, false, false, 8, 5857),
-            (16, false, false, 8, 6048),
-            (32, false, false, 8, 6435),
-            (32, true, false, 8, 6350),
-            (32, false, true, 0, 62718),
-            (32, true, true, 0, 14044),
-            (32, false, true, 8, 6442),
-            (32, true, true, 8, 6357),
+            (2, false, false, 0, 9058u32),
+            (8, false, false, 0, 18847),
+            (16, false, false, 0, 31908),
+            (32, false, false, 0, 58130),
+            (32, true, false, 0, 13668),
+            (2, false, false, 8, 5937),
+            (8, false, false, 8, 6077),
+            (16, false, false, 8, 6268),
+            (32, false, false, 8, 6655),
+            (32, true, false, 8, 6570),
+            (32, false, true, 0, 60592),
+            (32, true, true, 0, 14258),
+            (32, false, true, 8, 6662),
+            (32, true, true, 8, 6577),
         ][index / 7];
         let tenth = [0, 1, 5, 9][variant.div_ceil(2)];
         let reload = span * tenth / 50;
@@ -116,16 +116,21 @@ impl Case {
             pair([&[2, 2]; 2]);
             return;
         }
-        let mut timer = cortex_m::Peripherals::take().unwrap().SYST;
-        timer.set_clock_source(SystClkSource::Core);
-        timer.set_reload(self.reload);
-        timer.clear_current();
-        timer.enable_interrupt();
-        LATE.store(1 - self.first, Ordering::Relaxed);
+        let mut timer = late_socket(1 - self.first, self.reload);
         handoff::receive(self.first, &[2, 2], false);
         put(PEND, MASK[self.first]);
         timer.enable_counter();
     }
+}
+
+pub(super) fn late_socket(side: usize, reload: u32) -> SYST {
+    let mut timer = cortex_m::Peripherals::take().unwrap().SYST;
+    timer.set_clock_source(SystClkSource::Core);
+    timer.set_reload(reload);
+    timer.clear_current();
+    timer.enable_interrupt();
+    LATE.store(side, Ordering::Relaxed);
+    timer
 }
 
 fn send(side: usize, count: u8, taps: u8, service: &mut impl FnMut()) {

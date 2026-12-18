@@ -5,6 +5,23 @@ const RESUME_CASES: usize = 208 - 154;
 const EARLY_CASES: usize = 232 - 154;
 const CANCEL_CASES: usize = 256 - 154;
 const SERVICE_CASES: usize = 268 - 154;
+const STAGGER_CASES: usize = 274 - 154;
+const USB_RELOAD: u32 = 320;
+const REPORTS_PER_POLL: usize = 8;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Arrival {
+    BeforeUsb,
+    BeforeService,
+    AfterService,
+    DuringUsb,
+    DuringUsbAfterService,
+}
+
+fn arrive(side: usize) {
+    handoff::receive(side, &[2, 2], false);
+    put(PEND, MASK[side]);
+}
 
 pub(super) fn mixed(case: usize) -> bool {
     (EARLY_CASES..CANCEL_CASES).contains(&case) && (case - EARLY_CASES) % 6 >= 4
@@ -59,9 +76,24 @@ pub(super) fn measure(
     usb: &mut impl FnMut(),
     expected: &[[u8; 2]],
 ) {
+    use Arrival::*;
     use Scenario::*;
-    let service_commit = case >= SERVICE_CASES;
-    let case = if service_commit {
+    let stagger = case.checked_sub(STAGGER_CASES).map(|v| {
+        let phase = [
+            BeforeUsb,
+            BeforeService,
+            AfterService,
+            DuringUsb,
+            DuringUsbAfterService,
+        ][v / 4];
+        (phase, v % 2)
+    });
+    let service_commit = stagger.map_or(case >= SERVICE_CASES, |(phase, _)| {
+        !matches!(phase, BeforeUsb | DuringUsb)
+    });
+    let case = if stagger.is_some() {
+        CANCEL_CASES + 6 + (case - STAGGER_CASES) / 2 % 2
+    } else if service_commit {
         CANCEL_CASES + 4 + (case - SERVICE_CASES)
     } else {
         case
@@ -133,7 +165,9 @@ pub(super) fn measure(
     let committed = 'attempt: loop {
         attempts += 1;
         assert!(attempts <= 3);
-        let mut recovery = pin!(events.replay_batched_expiry(budget, true, 8));
+        let mut recovery = pin!(events.replay_batched_expiry(budget, true, REPORTS_PER_POLL));
+        let commit_step =
+            scans + expected.len().div_ceil(REPORTS_PER_POLL) + 1 + usize::from(pending);
         for step in 0..=scans + 6 + usize::from(restart && pending) {
             time(1010 + turns);
             service();
@@ -167,7 +201,12 @@ pub(super) fn measure(
             }
             let bytes = traffic.output_len.get();
             expiry_begin();
-            pair([&[2, 2]; 2]);
+            let split = stagger.filter(|_| attempts == 3 && step == commit_step);
+            if let Some((_, first)) = split {
+                arrive(first);
+            } else {
+                pair([&[2, 2]; 2]);
+            }
             let result = if restart && prior == 1 && attempts == 3 {
                 // Let the pending write settle before taking the next scan's epoch.
                 Poll::Pending
@@ -176,13 +215,44 @@ pub(super) fn measure(
                     .as_mut()
                     .poll(&mut Context::from_waker(Waker::noop()))
             };
+            if stagger.is_some() {
+                assert_eq!(split.is_some(), result == Poll::Ready(true));
+            }
+            if let Some((phase, first)) = split {
+                chord::commit_begin();
+                if matches!(phase, BeforeUsb | BeforeService) {
+                    arrive(1 - first);
+                }
+            }
             if service_commit && result == Poll::Ready(true) {
                 service();
-                for base in BASE {
-                    assert_eq!(get(base + RELEASE), 1);
+                if let Some((_, first)) = split {
+                    assert_eq!(get(BASE[first] + RELEASE), 1);
+                } else {
+                    for base in BASE {
+                        assert_eq!(get(base + RELEASE), 1);
+                    }
+                }
+            }
+            if let Some((phase, first)) = split {
+                chord::commit_end();
+                match phase {
+                    AfterService => arrive(1 - first),
+                    DuringUsb | DuringUsbAfterService => {
+                        chord::late_socket(1 - first, USB_RELOAD).enable_counter();
+                        assert_eq!(get(BASE[1 - first] + RELEASE), 1);
+                    }
+                    _ => {}
                 }
             }
             usb();
+            if let Some((phase, first)) = split {
+                assert_eq!(
+                    get(BASE[1 - first] + RELEASE),
+                    u32::from(phase == BeforeService)
+                );
+                assert_eq!(get(BASE[1 - first] + END), 0);
+            }
             service();
             expiry_end();
             for base in BASE {

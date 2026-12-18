@@ -1,4 +1,5 @@
 use crate::hid::{ConsumerKey, Key as KeyCode, Key::*};
+use defy_protocol::ROWS;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Layer {
@@ -20,12 +21,14 @@ pub enum Action {
 
 use Action::{Consumer, Key as K, NextEffect, None as No, Qwerty, Trans};
 
+type Layout = [[Action; 16]; ROWS];
+
 const VOL_UP: Action = Consumer(ConsumerKey::VolumeUp);
 const VOL_DOWN: Action = Consumer(ConsumerKey::VolumeDown);
 
 // HID usages in matrix order after expanding PER_KEY_DATA_STACKED for Defy 2.6.0.
 #[rustfmt::skip]
-const QWERTY: [[Action; 16]; 5] = [
+const QWERTY: Layout = [
     [K(Esc),       K(N1),   K(N2),        K(N3),     K(N4),    K(N5),    K(N6),    No,        No,       K(N7),   K(N8),   K(N9),         K(N0),      K(Minus),     K(Equal),    K(Backspace)],
     [K(Tab),       K(Q),    K(W),         K(E),      K(R),     K(T),     VOL_UP,   No,        No,       K(Y),    K(U),    K(I),          K(O),       K(P),         K(LBracket), K(RBracket)],
     [K(CapsLock),  K(A),    K(S),         K(D),      K(F),     K(G),     VOL_DOWN, No,        No,       K(H),    K(J),    K(KeyCode::K), K(L),       K(Semicolon), K(Quote),    K(RShift)],
@@ -34,7 +37,7 @@ const QWERTY: [[Action; 16]; 5] = [
 ];
 
 #[rustfmt::skip]
-const NUMPAD: [[Action; 16]; 5] = [
+const NUMPAD: Layout = [
     [K(Esc),      K(F1),        K(F2),   K(F3),    K(F4),     K(F5),    K(F6),        No,       No,       K(F7),      K(F8),     K(F9),  K(F10), K(F11),        K(F12),  K(Backspace)],
     [K(Tab),      No,           K(Up),   No,       No,        No,       No,           No,       No,       K(KpMinus), K(N7),     K(N8),  K(N9),  K(KpDivide),   No,      K(Enter)],
     [K(CapsLock), K(Left),      K(Down), K(Right), No,        No,       No,           No,       No,       K(KpPlus),  K(N4),     K(N5),  K(N6),  K(KpMultiply), No,      K(Backslash)],

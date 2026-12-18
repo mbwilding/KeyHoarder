@@ -78,7 +78,7 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 * [x] Explain [Superkey cases 69 and 73](docs/focus-timing.md#matched-superkey-uploads) with both sockets active. Matched phase tests isolated the fresh CDC packet overlap. Keep the readback yield.
 * [x] Compare the [mock CDC receive copy and Embassy nRF USB path](docs/cdc-receive.md). Verify OUT readiness, direct buffer use, rearming and both sockets during Superkey uploads.
 * [x] Verify [staggered SPI completions during delayed USB OUT DMA](docs/cdc-receive.md#staggered-spi-arrivals-during-usb-dma). Both IRQ orders passed without cancelling a transfer. Socket rearming waited for completion.
-* [x] Use [named HID keys](crates/defy-core/src/hid/key.rs) in the factory layouts with the compact `K` alias. All 160 Focus values and the ARM application hash matched the previous build.
+* [x] Use [named HID keys](crates/defy-core/src/hid/key.rs) in the factory layouts with the shared `Layout` type and compact `K` alias. All 160 Focus values and the ARM application hash matched the previous build.
 * [x] Support `Trans` in factory layouts. Kaleidoscope `9b1fc45:src/kaleidoscope/layers.cpp` checks layers in reverse activation order and defaults to layer zero. Stock Defy 2.6.0 NUMPAD uses `Key_NoKey` for its blocked positions. All 160 factory codes remain unchanged.
 * [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.

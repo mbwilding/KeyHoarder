@@ -733,3 +733,7 @@ Extracting flag validation for decoded RF queues changed both hashes. The target
 | --- | --- | --- |
 | Default | `0x44AC0` | `201c26f2a1b6a990772a581b1aee574b8afe3eabfa46ab9abbba8d6754116c01` |
 | Optional N2 | `0x453B0` | `7291a56053cbc049e22980315863555801184f22ef2f63017a49503a3575fb94` |
+
+### Shared brightness encoder
+
+The default hash and both RAM margins match the [packet flags build](#shared-packet-flags). The optional N2 build ends at `0x453D8` with application SHA256 `d363481e4c1306814ccf53775b5cca07571938501b069ae705dddb248ea6f160`. The provisional page ceilings are unchanged. Neither image includes the [RF replay](connection.md#arm-rf-and-usb-replay).

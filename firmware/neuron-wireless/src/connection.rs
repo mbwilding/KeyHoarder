@@ -4,12 +4,12 @@
 pub mod channel;
 #[path = "connection/hands.rs"]
 pub mod hands;
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 #[path = "connection/inputs.rs"]
 pub(crate) mod inputs;
 #[path = "connection/link.rs"]
 pub mod link;
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 pub mod rf;
 
 const CHECK_MS: u32 = 250;

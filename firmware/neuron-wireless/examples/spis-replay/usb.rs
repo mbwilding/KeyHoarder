@@ -6,6 +6,10 @@ use embassy_usb::driver::{
 
 #[derive(Default)]
 pub struct Traffic {
+    #[cfg(feature = "rf-replay")]
+    pub verify_cdc: Option<fn(usize, &[u8])>,
+    #[cfg(feature = "rf-replay")]
+    pub previous: Cell<[u8; 30]>,
     pub configurations: Cell<usize>,
     pub accepted: Cell<usize>,
     pub descriptors: Cell<usize>,
@@ -164,6 +168,10 @@ impl EndpointIn for Ep<'_> {
                     }
                 })
                 .await;
+                #[cfg(feature = "rf-replay")]
+                if let Some(verify) = self.traffic.verify_cdc {
+                    verify(self.traffic.output_len.get(), data);
+                }
                 self.traffic
                     .output_len
                     .set(self.traffic.output_len.get() + data.len());
@@ -216,6 +224,8 @@ impl EndpointIn for Ep<'_> {
                     self.traffic
                         .keyboard_reports
                         .set(self.traffic.keyboard_reports.get() + 1);
+                    #[cfg(feature = "rf-replay")]
+                    self.traffic.previous.set(self.traffic.keyboard.get());
                     self.traffic.keyboard.set(data.try_into().unwrap());
                     self.traffic
                         .keys_down

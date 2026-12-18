@@ -266,3 +266,11 @@ Repeating the [same benchmark](#bounded-telemetry-drain) twice gave identical re
 | 15 | 260 | 292 | 877 |
 
 Seven extra samples is a candidate for mixed traffic. Increasing to fifteen saved eight more polls at the cost of another 150 peak guest ticks. Keep batching optional until simultaneous SPI and USB timing is measured.
+
+## ARM RF and USB replay
+
+The opt in rf-replay feature builds the simulated pair, mixed input and side edits for Thumb. It never calls the gateway or registers a radio interrupt. The pair now uses four brightness values and the shared display enable state. Removing its duplicate lighting object shrank the host pair from 18,008 to 16,152 bytes. The Thumb pair is 16,136 bytes.
+
+Run `TRACE_STACK=1 tools/connection/replay.sh` in the development shell. The [ARM guest](../firmware/neuron-wireless/examples/rf-replay.rs) connects both pipes, holds Ctrl and P, blocks HID and uploads 2,048 macro bytes over emulated CDC. It verifies the five byte acknowledgement, every byte of the 8,197 byte readback and both full keyboard reports after unblocking. In each of eight cases a single release follows 127 battery samples on one hand and the other hand releases immediately. Extra budgets of zero, three, seven and fifteen delivered the delayed release on turns 128, 33, 17 and 9 respectively. The other release stayed on turn one.
+
+The lowest sampled SP was 0x2000F920 with 67,296 bytes of stack and 25,864 bytes spare above static data. This guest places events and USB futures on the stack. It uses simulated RF and USB, a wired bridge with no connected halves and no live interrupt traffic. This margin cannot be transferred directly to the deployed executor.

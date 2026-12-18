@@ -13,6 +13,7 @@ required-features = ["device"]
 [features]
 device = []
 settings-replay = ["device", "defy-core/settings-replay"]
+rf-replay = ["device", "defy-core/rf-replay"]
 rearm-recovery = ["device"]
 hid-tracking = []
 rearm-tracked = ["rearm-recovery", "hid-tracking"]
@@ -66,3 +67,7 @@ required-features = ["device"]
 [[example]]
 name = "rf-samples"
 required-features = ["device"]
+
+[[example]]
+name = "rf-replay"
+required-features = ["rf-replay"]

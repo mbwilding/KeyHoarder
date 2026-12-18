@@ -46,11 +46,11 @@ pub struct Bridge<'a> {
 impl<'a> Bridge<'a> {
     #[inline(always)]
     fn rows(&self, controller: &mut Controller) -> [u16; defy_protocol::ROWS] {
-        #[cfg(target_os = "none")]
+        #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
         {
             controller.matrix().rows()
         }
-        #[cfg(not(target_os = "none"))]
+        #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
         {
             let mut inputs = self.events.inputs.borrow_mut();
             let rows = inputs.wired(controller);
@@ -83,7 +83,7 @@ impl<'a> Bridge<'a> {
             invalidate_polls();
             controller.set_keyscan_interval(value);
         }
-        #[cfg(target_os = "none")]
+        #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
         self.events.telemetry.set(controller.telemetry());
         let rows = self.rows(&mut controller);
         drop(controller);
@@ -139,7 +139,7 @@ impl<'a> Bridge<'a> {
             self.events
                 .scan_rows(self.rows(&mut controller), &mut || {});
         }
-        #[cfg(target_os = "none")]
+        #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
         self.events.telemetry.set(controller.telemetry());
         result
     }
@@ -226,7 +226,7 @@ impl<'a> Bridge<'a> {
                     let _ = sockets.as_mut().poll(cx);
                 });
             }
-            #[cfg(target_os = "none")]
+            #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
             self.events
                 .telemetry
                 .set(self.controller.borrow().telemetry());

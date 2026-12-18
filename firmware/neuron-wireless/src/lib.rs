@@ -4,7 +4,7 @@
 #[cfg(any(test, all(feature = "n2-reboot", target_arch = "arm")))]
 mod bootloader;
 mod cdc;
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 pub mod connection;
 mod ep0;
 mod lens;
@@ -46,9 +46,9 @@ const SCAN_RESERVE: usize = 4;
 const MACRO_REPORTS: usize = 6;
 
 pub struct Events {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     inputs: RefCell<connection::inputs::Inputs>,
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     rf: connection::rf::FocusEvents,
     keyscan: Cell<Option<u8>>,
     telemetry: Cell<defy_core::wired::Telemetry>,
@@ -77,9 +77,9 @@ impl Default for Events {
     fn default() -> Self {
         Self {
             keyscan: Cell::default(),
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
             rf: Default::default(),
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
             inputs: Default::default(),
             telemetry: Cell::default(),
             configured: Cell::new(false),

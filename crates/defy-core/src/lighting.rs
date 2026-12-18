@@ -4,6 +4,8 @@ const NEURON: u8 = 5;
 pub(crate) const EFFECT_BOUNDARY: u8 = 11 - 3;
 pub const RETRY_LAYERS: u8 = 28;
 pub const SLEEP: u8 = 4;
+pub const BRIGHTNESS: u8 = 20;
+pub const DEFAULT_LEVELS: [[u8; 2]; 2] = [[255; 2], [125; 2]];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Update {
@@ -49,8 +51,8 @@ impl Default for Lighting {
         Self {
             palette: [0; 64],
             colors: [0; 1780],
-            brightness: [255; 2],
-            wireless: [125; 2],
+            brightness: DEFAULT_LEVELS[0],
+            wireless: DEFAULT_LEVELS[1],
             mode: 0,
             layer: 0,
             fade: false,
@@ -60,6 +62,21 @@ impl Default for Lighting {
 }
 
 impl Lighting {
+    pub fn brightness_payload(
+        [wired, wireless]: [[u8; 2]; 2],
+        both_wired: bool,
+        enabled: bool,
+    ) -> [u8; 4] {
+        let [keys, glow] = if !enabled {
+            [0, 0]
+        } else if both_wired {
+            wired
+        } else {
+            wireless
+        };
+        [keys, glow, 0, 1]
+    }
+
     pub(crate) fn mode_available(&self) -> bool {
         !self.disabled || self.mode >= EFFECT_BOUNDARY
     }
@@ -75,15 +92,12 @@ impl Lighting {
     ) -> Option<Packet<'a>> {
         let (command, len) = match update {
             Update::Brightness => {
-                let [keys, glow] = if !online || self.disabled {
-                    [0, 0]
-                } else if both_wired {
-                    self.brightness
-                } else {
-                    self.wireless
-                };
-                buf[..4].copy_from_slice(&[keys, glow, 0, 1]);
-                (20, 4)
+                buf[..4].copy_from_slice(&Self::brightness_payload(
+                    [self.brightness, self.wireless],
+                    both_wired,
+                    online && !self.disabled,
+                ));
+                (BRIGHTNESS, 4)
             }
             Update::Mode => (21, self.mode_bytes(buf)?),
             Update::Sleep => (SLEEP, 0),

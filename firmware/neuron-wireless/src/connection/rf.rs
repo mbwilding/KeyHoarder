@@ -9,7 +9,7 @@ use defy_core::focus::SideEvent;
 use defy_core::{
     battery::Battery,
     delivery::radio::RadioLighting,
-    lighting::{Lighting, RETRY_LAYERS, SLEEP, Update},
+    lighting::{BRIGHTNESS, DEFAULT_LEVELS, Lighting, RETRY_LAYERS, SLEEP, Update},
     wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
 };
 use defy_protocol::{
@@ -213,7 +213,6 @@ pub struct Pair {
     release: Release,
     status: [u8; 4],
     saving_mode: u8,
-    lighting: Lighting,
     delivery: RadioLighting,
 }
 
@@ -237,7 +236,6 @@ impl Pair {
             release,
             status: [0; 4],
             saving_mode: 0,
-            lighting: Lighting::default(),
             delivery: RadioLighting::default(),
         }
     }
@@ -310,23 +308,18 @@ impl Pair {
         });
     }
 
-    fn brightness(&mut self, events: &crate::Events) {
-        let mut buf = [0; defy_protocol::MAX_PAYLOAD];
+    fn brightness(&mut self, events: &crate::Events, levels: Option<[[u8; 2]; 2]>) {
         let both_wired = self.status[2] != 0 && self.status[1] == 0;
-        let packet = self
-            .lighting
-            .packet(
-                Side::Left,
-                Update::Brightness,
-                both_wired,
-                true,
-                false,
-                &mut buf,
-            )
-            .unwrap();
+        let levels = levels
+            .or_else(|| events.rf.levels.get())
+            .unwrap_or(DEFAULT_LEVELS);
+        let enabled = !events.display.borrow().disabled();
+        let payload = Lighting::brightness_payload(levels, both_wired, enabled);
         let accepted = self.send(Packet {
             device: 0,
-            ..packet
+            command: BRIGHTNESS,
+            more: false,
+            payload: &payload,
         });
         self.delivery.broadcast_brightness(
             &mut events.display.borrow_mut(),
@@ -395,8 +388,7 @@ impl Pair {
                 for packet in super::connection_frames(&status) {
                     let _ = self.send(packet);
                 }
-                self.lighting.disabled = false;
-                self.brightness(events);
+                self.brightness(events, None);
                 self.send_setting(
                     rf::side_device(self.pipes[i].side),
                     more,
@@ -405,7 +397,7 @@ impl Pair {
                 );
             } else if result == Some(DISCONNECTED) {
                 self.delivery.disconnected(side);
-                self.brightness(events);
+                self.brightness(events, None);
             } else if result == Some(RETRY_LAYERS) {
                 self.delivery.retry(side);
             }
@@ -423,22 +415,15 @@ impl Pair {
 
     fn before_reporting(&mut self, events: &crate::Events, now_us: u64) {
         self.saving_mode = events.rf.mode.get();
-        self.lighting.disabled = events.display.borrow().disabled();
         while let Some(edit) = events.rf.edits.borrow_mut().pop_front() {
             match edit {
                 SideEvent::BatterySaving(mode) => self.send_setting(0, false, BATTERY_SAVING, mode),
                 SideEvent::Keyscan(interval) => {
                     self.send_setting(0, false, KEYSCAN_INTERVAL, interval)
                 }
-                SideEvent::Brightness(levels) => {
-                    [self.lighting.brightness, self.lighting.wireless] = levels;
-                    self.brightness(events);
-                }
+                SideEvent::Brightness(levels) => self.brightness(events, Some(levels)),
                 SideEvent::BatteryStatus(_) => unreachable!(),
             }
-        }
-        if let Some(levels) = events.rf.levels.get() {
-            [self.lighting.brightness, self.lighting.wireless] = levels;
         }
         if events
             .inputs

@@ -142,7 +142,7 @@ pub fn build<'d, D: Driver<'d>>(
 pub(crate) fn apply_settings(focus: &mut Focus, events: &Events, starting: bool) {
     let mut keyboard = events.keyboard.borrow_mut();
     if starting {
-        #[cfg(not(target_os = "none"))]
+        #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
         events.rf.load(focus);
         let previous = keyboard.top_layer();
         focus.apply_keyboard(&mut keyboard);
@@ -217,7 +217,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         focus.update_keyboard(&events.keyboard.borrow());
                     }
                     if let Some(reply) = focus.push_stream(byte) {
-                        #[cfg(not(target_os = "none"))]
+                        #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                         if let Some(event) = &reply.side_event {
                             events.rf.record(event, &mut events.inputs.borrow_mut());
                         }

@@ -22,7 +22,7 @@ const STOCK_HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt
 const END: &[u8] = b"\r\n.\r\n";
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
 
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 #[derive(Clone, Copy)]
 pub enum SideEvent {
     Brightness([[u8; 2]; 2]),
@@ -32,7 +32,7 @@ pub enum SideEvent {
 }
 
 struct Reply {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     side_event: Option<SideEvent>,
     bytes: [u8; 2048 * 4 + 5],
     len: usize,
@@ -85,7 +85,7 @@ enum Values<'a> {
 }
 
 pub struct Response<'a> {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub side_event: Option<SideEvent>,
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     read: Option<image::Read<'a>>,
@@ -350,7 +350,7 @@ impl Default for Focus {
                 cr: false,
             },
             reply: Reply {
-                #[cfg(not(target_os = "none"))]
+                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                 side_event: None,
                 bytes: [0; 2048 * 4 + 5],
                 len: 0,
@@ -400,12 +400,12 @@ impl Focus {
     pub fn take_keyscan_interval(&mut self) -> Option<u8> {
         core::mem::take(&mut self.keyscan_pending).then_some(self.keyscan)
     }
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub fn saving_mode(&self) -> u8 {
         self.settings.value("wireless.battery.savingMode") as u8
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub fn brightness(&self) -> [[u8; 2]; 2] {
         self.settings.brightness()
     }
@@ -589,7 +589,7 @@ impl Focus {
             self.reply.len = 0;
             self.reply.write_str("false ").unwrap();
             return Some(Response {
-                #[cfg(not(target_os = "none"))]
+                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                 side_event: None,
                 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                 read: None,
@@ -693,7 +693,7 @@ impl Focus {
         };
         self.line.reset();
         Response {
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
             side_event: self.reply.side_event.take(),
             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             read: self.remap_remaining.is_none().then_some(image::Read {
@@ -804,7 +804,7 @@ impl Focus {
             ("hardware.keyscanInterval", []) => out.number(self.keyscan.into()),
             ("hardware.keyscanInterval", &[value]) => {
                 self.keyscan = value as u8;
-                #[cfg(not(target_os = "none"))]
+                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                 {
                     out.side_event = Some(SideEvent::Keyscan(self.keyscan));
                 }
@@ -816,14 +816,14 @@ impl Focus {
             ("wireless.battery.left.level", []) => out.values(self.telemetry.left.level),
             ("wireless.battery.right.level", []) => out.values(self.telemetry.right.level),
             ("wireless.battery.left.status", []) => {
-                #[cfg(not(target_os = "none"))]
+                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                 {
                     out.side_event = Some(SideEvent::BatteryStatus(defy_protocol::Side::Left));
                 }
                 out.values(self.telemetry.left.status)
             }
             ("wireless.battery.right.status", []) => {
-                #[cfg(not(target_os = "none"))]
+                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                 {
                     out.side_event = Some(SideEvent::BatteryStatus(defy_protocol::Side::Right));
                 }
@@ -831,7 +831,7 @@ impl Focus {
             }
             ("wireless.battery.savingMode", &[mode]) => {
                 let mode = mode as u8;
-                #[cfg(not(target_os = "none"))]
+                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                 {
                     out.side_event = Some(SideEvent::BatterySaving(mode));
                 }
@@ -950,7 +950,7 @@ impl Focus {
                 if !args.is_empty() {
                     self.idle_dirty |= name.starts_with("idleleds.");
                     self.lighting.brightness |= name.starts_with("led.brightness");
-                    #[cfg(not(target_os = "none"))]
+                    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                     if name.starts_with("led.brightness") {
                         out.side_event = Some(SideEvent::Brightness(self.settings.brightness()));
                     }

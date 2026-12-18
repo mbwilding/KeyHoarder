@@ -22,7 +22,7 @@ const HOST_CONNECTION_STATUS: u8 = 53;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Info {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub wireless_device: Option<u8>,
     pub connected: bool,
     pub level: Option<u8>,
@@ -32,7 +32,7 @@ pub struct Info {
 
 impl Info {
     pub(crate) fn device(&self, cable: u16) -> u16 {
-        #[cfg(not(target_os = "none"))]
+        #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
         if let Some(device) = self.wireless_device {
             return device.into();
         }
@@ -105,7 +105,7 @@ impl Peer {
     }
 }
 
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 #[derive(Clone, Copy)]
 pub enum Sample {
     Keys,
@@ -116,7 +116,7 @@ pub enum Sample {
 
 #[derive(Default)]
 pub struct Wired {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub(crate) samples: [Option<Sample>; 2],
     now_ms: u32,
     ports: [Option<Peer>; 2],
@@ -128,7 +128,7 @@ pub struct Wired {
 }
 
 impl Wired {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub(crate) fn take_samples(&mut self) -> (u32, [Option<Sample>; 2]) {
         (self.now_ms, core::mem::take(&mut self.samples))
     }
@@ -191,7 +191,7 @@ impl Wired {
 
     pub fn disconnect(&mut self, port: Port) {
         if let Some(peer) = self.ports[port.index()].take() {
-            #[cfg(not(target_os = "none"))]
+            #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
             if matches!(peer.phase, Phase::Connected(_)) {
                 self.samples[usize::from(peer.side == Side::Right)] = Some(Sample::Disconnect);
             }
@@ -295,7 +295,7 @@ impl Wired {
             }
             (Phase::Connected(_), BATTERY_LEVEL) => match packet.payload {
                 [level] | [level, _, _] => {
-                    #[cfg(not(target_os = "none"))]
+                    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                     {
                         self.samples[usize::from(side == Side::Right)] =
                             Some(Sample::Level(*level));
@@ -309,7 +309,7 @@ impl Wired {
                     return Err(Error::InvalidLength);
                 };
                 peer.report_status(*status);
-                #[cfg(not(target_os = "none"))]
+                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                 {
                     self.samples[usize::from(side == Side::Right)] = Some(Sample::Status(*status));
                 }
@@ -323,7 +323,7 @@ impl Wired {
             }
             (Phase::Connected(_), _) => {
                 if let Some(rows) = keys {
-                    #[cfg(not(target_os = "none"))]
+                    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                     {
                         self.samples[usize::from(side == Side::Right)] = Some(Sample::Keys);
                     }

@@ -170,7 +170,7 @@ impl LensTurns {
     }
 }
 
-fn settings_stack(mut input: impl BufRead, floor: u32) -> io::Result<()> {
+fn settings_stack(mut input: impl BufRead, floor: u32, marker: &str) -> io::Result<()> {
     let top = 0x20020000;
     assert!((0x20009400..top).contains(&floor));
     let mut low = top;
@@ -182,7 +182,7 @@ fn settings_stack(mut input: impl BufRead, floor: u32) -> io::Result<()> {
             let sp = u32::from_str_radix(field.strip_prefix("R13=").unwrap(), 16).unwrap();
             assert!((floor..=top).contains(&sp), "invalid SP {sp:#x}");
             low = low.min(sp);
-        } else if line.starts_with("Trace ") && line.trim_end().ends_with("focus_replay7success") {
+        } else if line.starts_with("Trace ") && line.trim_end().ends_with(marker) {
             success = true;
         }
         line.clear();
@@ -217,8 +217,17 @@ fn main() -> io::Result<()> {
             settings::journal(markers(io::stdin().lock(), None, false, None)?);
             return Ok(());
         }
-        [flag, floor] if flag == "--settings-stack" => {
-            return settings_stack(io::stdin().lock(), u32::from_str_radix(floor, 16).unwrap());
+        [flag, floor] if flag == "--settings-stack" || flag == "--rf-stack" => {
+            let marker = if flag == "--rf-stack" {
+                "rf_replay7success"
+            } else {
+                "focus_replay7success"
+            };
+            return settings_stack(
+                io::stdin().lock(),
+                u32::from_str_radix(floor, 16).unwrap(),
+                marker,
+            );
         }
         [flag] if flag == "--superkeys" => {
             superkeys::analyse(
@@ -257,7 +266,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--settings | --settings-usb | --settings-stall | --settings-journal | --settings-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--settings | --settings-usb | --settings-stall | --settings-journal | --settings-stack HEX_FLOOR | --rf-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

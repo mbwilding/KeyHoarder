@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ulimit -c 0
+out=target/connection
+mkdir -p "$out"
+target=thumbv7em-none-eabihf
+elf="target/$target/release/examples/rf-replay"
+cargo build --locked --offline --release --target "$target" -p neuron-wireless --example rf-replay --features rf-replay
+objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/replay.bin"
+timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+    -kernel "$elf" -device loader,file="$out/replay.bin",addr=0,force-raw=on \
+    -icount shift=3,align=off,sleep=off -semihosting-config enable=on,target=native 2>"$out/replay.log"
+cat "$out/replay.log"
+grep -qx 'replay passed' "$out/replay.log"
+if [[ ${TRACE_STACK:-0} == 1 ]]; then
+    cargo build --offline --locked --release -p neuron-inspect --example focus-trace
+    floor=$(nm "$elf" | sed -n 's/ .* _stack_end$//p')
+    timeout 120s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+        -kernel "$elf" -device loader,file="$out/replay.bin",addr=0,force-raw=on \
+        -semihosting-config enable=on,target=native -d cpu,exec,nochain -D /dev/stdout 2>"$out/replay-stack.log" | \
+        target/release/examples/focus-trace --rf-stack "$floor"
+    grep -qx 'replay passed' "$out/replay-stack.log"
+fi

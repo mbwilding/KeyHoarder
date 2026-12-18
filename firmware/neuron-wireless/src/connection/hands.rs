@@ -28,7 +28,7 @@ fn route(device: u8) -> Option<(usize, usize)> {
 }
 
 impl Hands {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub fn matrix(&self) -> defy_core::Matrix {
         let mut matrix = defy_core::Matrix::default();
         for side in [Side::Left, Side::Right] {
@@ -72,7 +72,7 @@ impl Hands {
         true
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub fn detach_rf(&mut self, side: Side) -> bool {
         let hand = index(side);
         if self.connections[hand][RF] == 0 {

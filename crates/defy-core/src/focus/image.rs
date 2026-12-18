@@ -187,21 +187,47 @@ enum Encoder {
     Combos(usize),
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Fields<'a> {
+    pub(super) settings: &'a super::Settings,
+    pub(super) custom: &'a [u16; 800],
+    pub(super) default_layer: u16,
+    pub(super) only_custom: bool,
+    pub(super) keyscan: u8,
+}
+
+pub struct Read<'a> {
+    pub(super) fields: Fields<'a>,
+    pub(super) commit: &'a mut bool,
+}
+
 impl Encoder {
     fn advance(self, focus: &mut Focus, data: &mut [u8]) -> Result<Option<Self>, Error> {
-        let settings = &focus.settings;
+        if matches!(self, Self::Start) && focus.remap_step() {
+            return Ok(Some(Self::Start));
+        }
+        self.encode(
+            Fields {
+                settings: &focus.settings,
+                custom: &focus.custom,
+                default_layer: focus.default_layer,
+                only_custom: focus.only_custom,
+                keyscan: focus.keyscan,
+            },
+            data,
+        )
+    }
+
+    fn encode(self, focus: Fields<'_>, data: &mut [u8]) -> Result<Option<Self>, Error> {
+        let settings = focus.settings;
         let next = match self {
             Self::Start => {
                 seal(data)?;
-                if focus.remap_step() {
-                    Self::Start
-                } else {
-                    data[0] =
-                        focus.default_layer as u8 | if focus.only_custom { ONLY_CUSTOM } else { 0 };
-                    data[KEYSCAN] = focus.keyscan;
-                    data[BRIGHTNESS + 4] = 0;
-                    Self::Scalars(0)
-                }
+                data[0] =
+                    focus.default_layer as u8 | if focus.only_custom { ONLY_CUSTOM } else { 0 };
+                data[KEYSCAN] = focus.keyscan;
+                data[BRIGHTNESS + 4] = 0;
+                Self::Scalars(0)
             }
             Self::Scalars(start) => {
                 let end = (start + 4).min(FIELDS.len());

@@ -390,23 +390,48 @@ fn serial(id: [u32; 2]) -> [u8; 16] {
 }
 
 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+use defy_core::focus::image::writer::Input;
+
+#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+type StoragePoll<'a> = dyn Fn(&mut Input<'_>, &mut core::task::Context<'_>) + 'a;
+
+#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 pub trait FocusReplay {
-    fn focus(&mut self) -> &mut Focus;
-    fn poll_storage(&mut self, _cx: &mut core::task::Context<'_>) {}
+    fn split(&mut self) -> (&mut Focus, &StoragePoll<'_>);
+    fn focus(&mut self) -> &mut Focus {
+        self.split().0
+    }
+}
+
+#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+impl<F: Fn(&mut Input<'_>, &mut core::task::Context<'_>)> FocusReplay for (&mut Focus, F) {
+    fn split(&mut self) -> (&mut Focus, &StoragePoll<'_>) {
+        (self.0, &self.1)
+    }
 }
 
 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 impl FocusReplay for Focus {
-    fn focus(&mut self) -> &mut Focus {
-        self
+    fn split(&mut self) -> (&mut Focus, &StoragePoll<'_>) {
+        (self, &|_, _| {})
     }
 }
 
 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 async fn with_storage<F: Future>(replay: &mut dyn FocusReplay, wait: F) -> F::Output {
+    let (focus, poll) = replay.split();
+    poll_during(poll, Input::Live(focus), wait).await
+}
+
+#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+async fn poll_during<F: Future>(
+    poll: &StoragePoll<'_>,
+    mut input: Input<'_>,
+    wait: F,
+) -> F::Output {
     let mut wait = pin!(wait);
     poll_fn(|cx| {
-        replay.poll_storage(cx);
+        poll(&mut input, cx);
         wait.as_mut().poll(cx)
     })
     .await

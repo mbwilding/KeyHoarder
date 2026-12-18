@@ -199,7 +199,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                 }
                 for (i, &byte) in chunk.iter().enumerate() {
                     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-                    let focus = replay.focus();
+                    let (focus, poll) = replay.split();
                     let bulk = byte == b'\n' && focus.has_bulk_arguments();
                     if byte == b'\n' {
                         if i != 0 && bulk {
@@ -215,12 +215,22 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         }
                         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                         let result = if let Some(ack) = reply.acknowledgement() {
-                            crate::with_storage(replay, self.tx.write(ack)).await
+                            crate::poll_during(poll, crate::Input::Live(focus), self.tx.write(ack))
+                                .await
                         } else {
-                            self.reply(reply).await
+                            let mut reply = reply;
+                            match reply.take_read() {
+                                Some(read) => {
+                                    crate::poll_during(
+                                        poll,
+                                        crate::Input::Read(read),
+                                        self.reply(reply),
+                                    )
+                                    .await
+                                }
+                                None => self.reply(reply).await,
+                            }
                         };
-                        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-                        let focus = replay.focus();
                         #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
                         let result = self.reply(reply).await;
                         if let Some(value) = focus.take_keyscan_interval() {

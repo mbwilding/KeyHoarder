@@ -82,6 +82,11 @@ pub struct Save {
     reset: bool,
 }
 
+pub enum Input<'a> {
+    Live(&'a mut Focus),
+    Read(super::Read<'a>),
+}
+
 pub struct Transfer {
     snapshot: [u8; SIZE],
     phase: Phase,
@@ -149,8 +154,17 @@ impl Save {
 
     /// Use the paired parser from Writer::parts whenever CDC releases its borrow.
     pub fn poll(&mut self, focus: &mut Focus, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
+        self.poll_input(&mut Input::Live(focus), now, pages)
+    }
+
+    /// Record an accepted edit even when this turn already used its storage step.
+    pub fn observe(&mut self, input: &mut Input<'_>, now: u32) {
         let transfer = &mut self.transfer;
-        if core::mem::take(&mut focus.image_commit) {
+        let commit = match input {
+            Input::Live(focus) => &mut focus.image_commit,
+            Input::Read(read) => &mut *read.commit,
+        };
+        if core::mem::take(commit) {
             self.edited = Some(now);
             if matches!(
                 transfer.phase,
@@ -160,6 +174,11 @@ impl Save {
                 transfer.phase = Phase::Idle;
             }
         }
+    }
+
+    pub fn poll_input(&mut self, input: &mut Input<'_>, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
+        self.observe(input, now);
+        let transfer = &mut self.transfer;
         match transfer.phase {
             Phase::Idle => {
                 let Some(last) = self.edited else {
@@ -179,7 +198,11 @@ impl Save {
                 Step::Progress
             }
             Phase::Encode(encoder) => {
-                transfer.phase = match encoder.advance(focus, &mut transfer.snapshot) {
+                let result = match input {
+                    Input::Live(focus) => encoder.advance(focus, &mut transfer.snapshot),
+                    Input::Read(read) => encoder.encode(read.fields, &mut transfer.snapshot),
+                };
+                transfer.phase = match result {
                     Ok(Some(next)) => Phase::Encode(next),
                     Ok(None) => Phase::Check(Check::Unchanged, 0),
                     Err(error) => Phase::Fault(Failure::Image(error)),

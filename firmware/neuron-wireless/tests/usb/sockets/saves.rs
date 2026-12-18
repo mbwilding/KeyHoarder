@@ -1,5 +1,6 @@
 use super::bursts::with_focus_turns;
 use crate::{Event, address_and_configure, persistence, request, session_with};
+use defy_core::focus::image::writer::Input;
 use defy_core::focus::{
     Focus,
     image::{
@@ -7,7 +8,6 @@ use defy_core::focus::{
         writer::{Completion, Save, Step},
     },
 };
-use neuron_wireless::FocusReplay;
 use std::{
     cell::{Cell, RefCell},
     task::Context,
@@ -28,10 +28,10 @@ struct Driver<'a> {
 }
 
 impl Driver<'_> {
-    fn step(&mut self, focus: Option<&mut Focus>) -> bool {
+    fn step(&mut self, focus: Option<&mut Input<'_>>) -> bool {
         let now = self.clock.now.get();
         let step = match focus {
-            Some(focus) => self.save.poll(focus, now, self.pages),
+            Some(focus) => self.save.poll_input(focus, now, self.pages),
             None => match self.save.active() {
                 Some(active) => active.poll(now, self.pages),
                 None => return false,
@@ -61,25 +61,6 @@ impl Driver<'_> {
     }
 }
 
-struct Saving<'a, 'b> {
-    focus: &'a mut Focus,
-    driver: &'a RefCell<Driver<'b>>,
-}
-
-impl FocusReplay for Saving<'_, '_> {
-    fn focus(&mut self) -> &mut Focus {
-        self.focus
-    }
-
-    fn poll_storage(&mut self, cx: &mut Context<'_>) {
-        let mut driver = self.driver.borrow_mut();
-        driver.polled = true;
-        if driver.step(Some(self.focus)) {
-            cx.waker().wake_by_ref();
-        }
-    }
-}
-
 fn live(clock: &Clock, test: impl FnOnce(&crate::Io, &mut dyn FnMut() -> bool)) -> Focus {
     let (mut writer, mut pages) = persistence::start();
     let (focus, save) = writer.parts();
@@ -89,10 +70,17 @@ fn live(clock: &Clock, test: impl FnOnce(&crate::Io, &mut dyn FnMut() -> bool)) 
         pages: &mut pages,
         polled: false,
     });
-    let mut saving = Saving {
-        focus,
-        driver: &driver,
-    };
+    let mut saving = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
+        let mut driver = driver.borrow_mut();
+        if driver.polled {
+            driver.save.observe(input, clock.now.get());
+        } else {
+            driver.polled = true;
+            if driver.step(Some(input)) {
+                cx.waker().wake_by_ref();
+            }
+        }
+    });
     with_focus_turns(Some(&mut saving), |io, _, turn| {
         test(io, &mut || {
             driver.borrow_mut().polled = false;
@@ -280,4 +268,95 @@ fn a_blocked_table_reply_borrows_the_parser_but_not_the_submitted_transfer() {
     session_with(Some(&mut boot), |io, _, poll| {
         assert_eq!(request(io, poll, "led.brightness\n"), b"62 ");
     });
+}
+
+#[test]
+fn blocked_reads_allow_a_save_to_start_before_reset_or_resume() {
+    for command in ["keymap.custom", "macros.map", "led.theme", "led.brightness"] {
+        for reset in [false, true] {
+            let clock = Clock::default();
+            let mut boot = live(&clock, |io, turn| {
+                request(io, &mut || settle(turn), "led.brightness 64\n");
+                let query = format!("{command}\n");
+                let mut expected = request(io, &mut || settle(turn), &query);
+                expected.extend_from_slice(b"\r\n.\r\n");
+                io.limit_in(0x82, 0);
+                io.send(1, format!("{query}led.brightness 17\n").as_bytes());
+                settle(turn);
+                clock.now.set(1000);
+                assert!(!turn());
+                assert_eq!(clock.erases.get(), 0);
+                clock.now.set(1001);
+                settle(turn);
+                assert_eq!(clock.erases.get(), 1);
+                assert_eq!(clock.programs.get(), 33);
+                assert_eq!(io.recv(0x82), None);
+                if reset {
+                    io.event(Event::Reset);
+                    settle(turn);
+                }
+                io.limit_in(0x82, 256);
+                if reset {
+                    address_and_configure(io, &mut || settle(turn));
+                    assert_eq!(io.recv(0x82), None);
+                } else {
+                    settle(turn);
+                    expected.extend_from_slice(b"\r\n.\r\n");
+                    let mut data = Vec::new();
+                    while let Some(packet) = io.recv(0x82) {
+                        data.extend_from_slice(&packet);
+                    }
+                    assert_eq!(data, expected);
+                }
+                let current = request(io, &mut || settle(turn), "led.brightness\n");
+                assert_eq!(current, if reset { b"64 " } else { b"17 " });
+            });
+            session_with(Some(&mut boot), |io, _, poll| {
+                assert_eq!(request(io, poll, "led.brightness\n"), b"64 ");
+            });
+        }
+    }
+}
+
+#[test]
+fn partial_table_reads_keep_the_original_reply_and_persist_the_edited_tables() {
+    let keys = format!("keymap.custom {}\n", "4 5 6 7 ".repeat(200));
+    let macros = format!("macros.map {}\n", "255 ".repeat(2048));
+    let colours = format!("colormap.map {}\n", "15 ".repeat(1780));
+    for query in ["keymap.custom\n", "macros.map\n", "colormap.map\n"] {
+        let clock = Clock::default();
+        let mut boot = live(&clock, |io, turn| {
+            for command in [&keys, &macros, &colours] {
+                assert!(request(io, &mut || settle(turn), command).is_empty());
+            }
+            let mut expected = request(io, &mut || settle(turn), query);
+            expected.extend_from_slice(b"\r\n.\r\n");
+            clock.now.set(1001);
+            for _ in 0..35 {
+                assert!(turn());
+            }
+            io.limit_in(0x82, 3);
+            io.send(1, query.as_bytes());
+            settle(turn);
+            assert_eq!(clock.erases.get(), 1);
+            assert_eq!(clock.programs.get(), 33);
+            let mut data = Vec::new();
+            while let Some(packet) = io.recv(0x82) {
+                data.extend_from_slice(&packet);
+            }
+            assert_eq!(data, expected[..3 * 64]);
+            io.limit_in(0x82, 256);
+            settle(turn);
+            while let Some(packet) = io.recv(0x82) {
+                data.extend_from_slice(&packet);
+            }
+            assert_eq!(data, expected);
+        });
+        session_with(Some(&mut boot), |io, _, poll| {
+            for command in [&keys, &macros, &colours] {
+                let (name, values) = command.trim_end_matches('\n').split_once(' ').unwrap();
+                assert_eq!(request(io, poll, &format!("{name}\n")), values.as_bytes());
+            }
+        });
+    }
 }

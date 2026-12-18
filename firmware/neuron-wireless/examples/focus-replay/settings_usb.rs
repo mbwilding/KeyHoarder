@@ -1,7 +1,6 @@
 use super::*;
 use core::cell::{Cell, RefCell};
-use defy_core::focus::image::writer::Save;
-use neuron_wireless::FocusReplay;
+use defy_core::focus::image::writer::{Input, Save};
 
 const TYPING: bool = option_env!("DEFY_SETTINGS_TYPING").is_some();
 const AUDIT: bool = option_env!("DEFY_SETTINGS_AUDIT").is_some();
@@ -93,13 +92,16 @@ struct Storage<'a> {
 }
 
 impl Storage<'_> {
-    fn step(&mut self, focus: Option<&mut Focus>) {
+    fn step(&mut self, focus: Option<&mut Input<'_>>) {
         if self.polled || (self.separate && focus.is_some() && self.save.active().is_some()) {
+            if let Some(input) = focus {
+                self.save.observe(input, self.now);
+            }
             return;
         }
         self.polled = true;
         let step = match focus {
-            Some(focus) => self.save.poll(focus, self.now, self.pages),
+            Some(focus) => self.save.poll_input(focus, self.now, self.pages),
             None => match self.save.active() {
                 Some(active) => active.poll(self.now, self.pages),
                 None => return,
@@ -119,20 +121,6 @@ impl Storage<'_> {
             }
             _ => panic!(),
         }
-    }
-}
-
-struct Session<'a, 'b> {
-    focus: &'a mut Focus,
-    storage: &'a RefCell<Storage<'b>>,
-}
-
-impl FocusReplay for Session<'_, '_> {
-    fn focus(&mut self) -> &mut Focus {
-        self.focus
-    }
-    fn poll_storage(&mut self, _: &mut Context<'_>) {
-        self.storage.borrow_mut().step(Some(self.focus));
     }
 }
 
@@ -158,10 +146,9 @@ pub(super) fn run(
         programs: 0,
         erase: None,
     });
-    let mut session = Session {
-        focus,
-        storage: &storage,
-    };
+    let mut session = (focus, |input: &mut Input<'_>, _: &mut Context<'_>| {
+        storage.borrow_mut().step(Some(input));
+    });
     let events = Events::new();
     events.set_configured(true);
     let bridge = Bridge::new(&events);

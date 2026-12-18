@@ -74,12 +74,19 @@ enum Values<'a> {
 }
 
 pub struct Response<'a> {
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    read: Option<image::Read<'a>>,
     out: &'a mut Reply,
     values: Values<'a>,
     sent: usize,
 }
 
-impl Response<'_> {
+impl<'a> Response<'a> {
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    pub fn take_read(&mut self) -> Option<image::Read<'a>> {
+        self.read.take()
+    }
+
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub fn acknowledgement(&self) -> Option<&'static [u8]> {
         (self.out.len == 0 && matches!(self.values, Values::Bytes([]))).then_some(END)
@@ -555,6 +562,8 @@ impl Focus {
             self.reply.len = 0;
             self.reply.write_str("false ").unwrap();
             return Some(Response {
+                #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+                read: None,
                 out: &mut self.reply,
                 values: Values::Bytes(&[]),
                 sent: 0,
@@ -655,6 +664,17 @@ impl Focus {
         };
         self.line.reset();
         Response {
+            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            read: self.remap_remaining.is_none().then_some(image::Read {
+                fields: image::Fields {
+                    settings: &self.settings,
+                    custom: &self.custom,
+                    default_layer: self.default_layer,
+                    only_custom: self.only_custom,
+                    keyscan: self.keyscan,
+                },
+                commit: &mut self.image_commit,
+            }),
             out: &mut self.reply,
             values,
             sent: 0,

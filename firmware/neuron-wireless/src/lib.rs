@@ -464,11 +464,33 @@ impl<'a> Usb<'a> {
         self.replay_focus = Some(replay);
     }
 
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
-        let Session { events, power } = self.bus;
         let mut session = Focus::default();
-        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
         let replay = self.replay_focus.take().unwrap_or(&mut session);
+        self.run_session(driver, replay).await;
+    }
+
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    pub async fn run_replay<D: Driver<'a>>(&'a mut self, driver: D) {
+        let replay = self.replay_focus.take().expect("missing replay session");
+        self.run_session(driver, replay).await;
+    }
+
+    #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
+    pub fn run<D: Driver<'a>>(&'a mut self, driver: D) -> impl Future<Output = ()> {
+        self.run_session(driver)
+    }
+
+    async fn run_session<D: Driver<'a>>(
+        &'a mut self,
+        driver: D,
+        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+        replay: &mut dyn FocusReplay,
+    ) {
+        let Session { events, power } = self.bus;
+        #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
+        let mut session = Focus::default();
         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
         let focus = replay.focus();
         #[cfg(all(target_os = "none", not(feature = "settings-replay")))]

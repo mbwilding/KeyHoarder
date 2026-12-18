@@ -78,7 +78,7 @@ pub(super) fn run(writer: &mut Writer, pages: &mut [u8; image::SIZE]) {
     let traffic = Traffic::default();
     let mut usb = Usb::new([0; 2], &events, &Power);
     usb.set_replay_focus(&mut session);
-    let mut transport = pin!(usb.run(DriverMock {
+    let mut transport = pin!(usb.run_replay(DriverMock {
         traffic: &traffic,
         next_in: 0
     }));

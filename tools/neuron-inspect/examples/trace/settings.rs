@@ -129,6 +129,21 @@ pub(super) fn analyse(trace: Vec<(Marker, usize)>, usb: bool, stall: bool) {
     assert_eq!(trace.next(), None);
 }
 
+pub(super) fn wired(trace: Vec<(Marker, usize)>) {
+    let mut trace = trace.into_iter();
+    for _ in 0..2 {
+        assert_eq!(trace.next().unwrap().0, Armed);
+    }
+    let case = read(&mut trace);
+    assert_eq!(case.turns.len(), 490);
+    case.report("", "wired journal");
+    for _ in 0..4 {
+        assert_eq!(trace.next().unwrap().0, Armed);
+    }
+    assert_eq!(trace.next().unwrap().0, Success);
+    assert_eq!(trace.next(), None);
+}
+
 pub(super) fn journal(trace: Vec<(Marker, usize)>) {
     let mut trace = trace.into_iter();
     for names in [

@@ -8,7 +8,7 @@ use neuron_wireless::{
     Events, Usb,
     vbus::{PowerStatus, StartupVbus},
 };
-use semihost::print;
+pub(super) use semihost::print;
 
 type Nrf<F> = Driver<'static, StartupVbus<'static, F>>;
 
@@ -77,6 +77,9 @@ fn journal_startup() {
     let slot = cortex_m::singleton!(: MaybeUninit<Journal> = MaybeUninit::uninit()).unwrap();
     let journal = Journal::factory_in(slot);
     let (focus, mut controller) = runtime.open(journal).unwrap();
+    if option_env!("DEFY_SETTINGS_USB").is_some() {
+        return super::settings::journal::wired(focus, controller);
+    }
     for &byte in b"led.brightness 42\n" {
         let _ = focus.push_stream(byte);
     }

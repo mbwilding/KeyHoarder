@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+target=thumbv7em-none-eabihf
+elf="target/$target/release/examples/focus-replay"
+out=target/rearm/journal
+mkdir -p "$out"
+features=settings-replay
+if [[ ${N2:-0} == 1 ]]; then features+=,n2-reboot; fi
+export DEFY_SETTINGS_MEMORY=1 DEFY_SETTINGS_JOURNAL=1 DEFY_SETTINGS_USB=1
+guest=(qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot
+    -kernel "$elf" -device loader,file="$out/vectors",addr=0,force-raw=on
+    -semihosting-config enable=on,target=native)
+
+build_guest() {
+    cargo build --offline --locked --release -p neuron-wireless --features "$features" \
+        --target "$target" --example focus-replay
+    objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors"
+}
+
+export DEFY_SETTINGS_AUDIT=1
+for mode in open blocked; do
+    unset DEFY_SETTINGS_UNBLOCKED
+    if [[ $mode == open ]]; then export DEFY_SETTINGS_UNBLOCKED=1; fi
+    build_guest
+    timeout 10s "${guest[@]}" 2>"$out/$mode.log"
+    if grep -q '^failed' "$out/$mode.log"; then tail "$out/$mode.log" >&2; exit 1; fi
+    grep '^keyboard ' "$out/$mode.log" >"$out/$mode.keys"
+    [[ $(wc -l <"$out/$mode.keys") == 452 ]]
+    grep '^drain=.* held=false$' "$out/$mode.log"
+done
+cmp "$out/open.keys" "$out/blocked.keys"
+
+if [[ ${TRACE:-0} == 1 || ${TRACE_STACK:-0} == 1 ]]; then
+    unset DEFY_SETTINGS_AUDIT
+    build_guest
+    cargo build --offline --locked --release -p neuron-inspect --example focus-trace
+    guest+=(-accel tcg,one-insn-per-tb=on -D /dev/stdout)
+    if [[ ${TRACE:-0} == 1 ]]; then
+        timeout 90s "${guest[@]}" -d exec,nochain | target/release/examples/focus-trace --settings-wired
+    fi
+    if [[ ${TRACE_STACK:-0} == 1 ]]; then
+        floor=$(nm "$elf" | sed -n 's/ .* _stack_end$//p')
+        timeout 180s "${guest[@]}" -d cpu,exec,nochain | target/release/examples/focus-trace --settings-stack "$floor"
+    fi
+fi

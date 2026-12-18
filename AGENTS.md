@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Wired journal](docs/focus-storage.md#wired-journal-under-usb-traffic) passed both ARM stack and instruction traces, all 452 keyboard comparisons per build, four RF suites and Clippy. Next reduce the turn 60 copy peak without changing save timing. Stay offline.
+
 [Reserved journal](docs/memory.md#reserved-journal-with-the-compact-parser) passed six ARM stack traces, 18 core and 18 USB journal tests, Clippy and earlier RF suites. Next combine the reserved slot with USB and both sockets in the guest. Stay offline.
 
 [Later edits](docs/focus-storage.md#pending-callbacks-during-later-edits) passed 280 schedules, 17 core and 18 USB journal tests and Clippy. Next check the resource cost of retaining settings on the application build. Stay offline.

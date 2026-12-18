@@ -530,3 +530,16 @@ The private fixture passed 142 boundaries and 60 paused restore retries from fac
 ## Pending callbacks during later edits
 
 The dual socket replay holds each of 70 requests for 499 milliseconds. It accepts a minimum hold edit and a later independent Superkey overlap edit both before and after the held mutation, with normal debounce or an acknowledged simulated reboot. All 280 runs waited for a second save, including a separate hold at its publication. Normal debounce followed the last edit. Simulated reboot skipped that delay and required the final callback. Both paths issued 140 requests, retained the first brightness change and matched all 8,192 expected bytes.
+
+## Wired journal under USB traffic
+
+Run `tools/rearm/journal.sh` in the development shell. Repeat with `N2=1`. Set `TRACE=1` for the 490 paired arrivals and `TRACE_STACK=1` for the stack sample. The [wired guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal.rs) and RF guest share the same split request scheduler. The mock USB driver reads the macro table during a brightness save. Both sockets alternate status requests with dense matrix frames. The final release also needs a status request before each half sends its empty matrix. A bare data frame outside the grant left held keys in this replay.
+
+Both ARM builds matched all 452 keyboard reports byte for byte with and without 48 blocked HID polls. The last release moved from drain poll 49 to 97. The guest also checked 4,106 CDC bytes by length including the setter acknowledgement, 142 journal boundaries and verified primary brightness. The guest keeps events on the stack and the settings runtime and journal in static RAM.
+
+| Build | Peak guest instructions to rearm sockets one and two | Total in measured turns | Stack bytes | Spare bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 6,273 / 7,028 | 6,435,385 | 29,792 | 24,416 |
+| N2 | 6,279 / 7,034 | 6,436,124 | 29,800 | 24,408 |
+
+Both peaks occurred on turn 60. With N2, `focus-trace --profile 1 60` attributed 2,934 instructions to memcpy and 1,472 to decimal formatting. These instruction counts cover the guest workload. Hardware USB timing, flash latency and nested interrupts remain unmeasured.

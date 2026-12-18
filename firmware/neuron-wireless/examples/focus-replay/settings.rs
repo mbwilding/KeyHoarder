@@ -1,5 +1,5 @@
 #[path = "settings_journal.rs"]
-mod journal;
+pub(super) mod journal;
 #[path = "settings_usb.rs"]
 mod live;
 use super::*;

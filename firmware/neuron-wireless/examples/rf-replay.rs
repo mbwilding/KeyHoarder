@@ -22,13 +22,14 @@ use traffic::{Power, line};
 use usb::{DriverMock, Traffic};
 
 #[cfg(feature = "settings-replay")]
-use core::cell::{Cell, RefCell};
+#[path = "common/storage.rs"]
+mod storage;
 #[cfg(feature = "settings-replay")]
 use defy_core::focus::{
     Focus,
     image::{
-        journal::{Controller, Journal, Progress, Runtime},
-        writer::{Completion, Input},
+        journal::{Controller, Journal, Runtime},
+        writer::Input,
     },
 };
 
@@ -40,97 +41,7 @@ mod startup;
 const MARKERS: bool = option_env!("DEFY_RF_MARKERS").is_some();
 
 #[cfg(feature = "settings-replay")]
-struct Storage<'a> {
-    controller: RefCell<Controller<'a>>,
-    clock: Cell<u32>,
-    polled: Cell<bool>,
-    idle: Cell<bool>,
-    tickets: Cell<u64>,
-    boundary: Cell<u64>,
-    pending: Cell<Option<(u64, usize)>>,
-    cut: u64,
-}
-
-#[cfg(feature = "settings-replay")]
-impl<'a> Storage<'a> {
-    fn new(controller: Controller<'a>, cut: u64) -> Self {
-        Self {
-            controller: RefCell::new(controller),
-            clock: Cell::new(0),
-            polled: Cell::new(false),
-            idle: Cell::new(false),
-            tickets: Cell::new(0),
-            boundary: Cell::new(0),
-            pending: Cell::new(None),
-            cut,
-        }
-    }
-    fn interrupted(&self) -> bool {
-        self.cut != 0 && self.boundary.get() == self.cut
-    }
-
-    fn transaction(&self, save: &mut Controller<'_>, input: &mut Input<'_>, now: u32) -> Progress {
-        use defy_core::focus::image::journal::Operation;
-        let Some((ticket, first)) = self.pending.get() else {
-            return save.poll_transaction(input, now);
-        };
-        save.observe(input, now);
-        let mut request = save.pending(ticket).unwrap();
-        if first == request.units() {
-            assert!(save.complete(now, ticket, Completion::Success));
-            self.tickets.set(ticket);
-            self.pending.set(None);
-        } else {
-            let stride = match request.operation() {
-                Operation::Program { .. } => 64,
-                _ => 1,
-            };
-            let end = (first + stride).min(request.units());
-            assert!(request.apply(first..end));
-            self.pending.set(Some((ticket, end)));
-            self.boundary.set(self.boundary.get() + 1);
-        }
-        Progress::More
-    }
-
-    fn service(&self, input: &mut Input<'_>, cx: &mut Context<'_>) {
-        let mut save = self.controller.borrow_mut();
-        let now = self.clock.get();
-        if self.polled.replace(true) {
-            save.observe(input, now);
-            return;
-        }
-        self.idle.set(false);
-        let progress = if MARKERS {
-            self.transaction(&mut save, input, now)
-        } else {
-            save.poll_deferred(input, now)
-        };
-        match progress {
-            Progress::Idle => {
-                self.idle.set(true);
-                return;
-            }
-            Progress::Wait(_) => return,
-            Progress::More => (),
-            Progress::Submitted(ticket) => {
-                assert_eq!(ticket, self.tickets.get() + 1);
-                self.boundary.set(self.boundary.get() + 1);
-                if MARKERS {
-                    self.pending.set(Some((ticket, 0)));
-                } else {
-                    self.tickets.set(ticket);
-                    if self.interrupted() {
-                        return;
-                    }
-                    assert!(save.complete(now, ticket, Completion::Success));
-                }
-            }
-            p => panic!("journal {p:?}"),
-        }
-        cx.waker().wake_by_ref();
-    }
-}
+type Storage<'a> = storage::Storage<'a, MARKERS>;
 
 const SIDES: [Side; 2] = [Side::Left, Side::Right];
 static INPUT: [u8; 10 + 4 * 2048 + 1] = line(b"macros.map", b" 255");

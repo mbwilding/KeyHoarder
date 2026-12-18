@@ -8,6 +8,9 @@ mod frames;
 #[cfg(feature = "settings-replay")]
 #[path = "focus-replay/settings.rs"]
 mod settings;
+#[cfg(feature = "settings-replay")]
+#[path = "common/storage.rs"]
+mod storage;
 #[path = "spis-replay/usb.rs"]
 mod usb;
 
@@ -25,6 +28,8 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
     task::{Context, Poll, Waker},
 };
+#[cfg(feature = "n2-reboot")]
+use embassy_executor as _;
 use embassy_nrf::interrupt::{self, InterruptExt, Priority};
 use neuron_wireless::{
     Events, Usb,
@@ -222,6 +227,9 @@ fn idle() {
 }
 
 #[panic_handler]
-fn panic(_: &PanicInfo<'_>) -> ! {
+fn panic(info: &PanicInfo<'_>) -> ! {
+    if option_env!("DEFY_SETTINGS_MEMORY").is_some() {
+        memory::print(format_args!("failed {info}"));
+    }
     cortex_m::peripheral::SCB::sys_reset()
 }

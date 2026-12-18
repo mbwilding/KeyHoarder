@@ -1,0 +1,99 @@
+use core::{
+    cell::{Cell, RefCell},
+    task::Context,
+};
+use defy_core::focus::image::{
+    journal::{Controller, Progress},
+    writer::{Completion, Input},
+};
+
+pub(crate) struct Storage<'a, const MARKERS: bool> {
+    pub(crate) controller: RefCell<Controller<'a>>,
+    pub(crate) clock: Cell<u32>,
+    pub(crate) polled: Cell<bool>,
+    pub(crate) idle: Cell<bool>,
+    pub(crate) tickets: Cell<u64>,
+    pub(crate) boundary: Cell<u64>,
+    pending: Cell<Option<(u64, usize)>>,
+    cut: u64,
+}
+
+impl<'a, const MARKERS: bool> Storage<'a, MARKERS> {
+    pub(crate) fn new(controller: Controller<'a>, cut: u64) -> Self {
+        Self {
+            controller: RefCell::new(controller),
+            clock: Cell::new(0),
+            polled: Cell::new(false),
+            idle: Cell::new(false),
+            tickets: Cell::new(0),
+            boundary: Cell::new(0),
+            pending: Cell::new(None),
+            cut,
+        }
+    }
+    pub(crate) fn interrupted(&self) -> bool {
+        self.cut != 0 && self.boundary.get() == self.cut
+    }
+
+    fn transaction(&self, save: &mut Controller<'_>, input: &mut Input<'_>, now: u32) -> Progress {
+        use defy_core::focus::image::journal::Operation;
+        let Some((ticket, first)) = self.pending.get() else {
+            return save.poll_transaction(input, now);
+        };
+        save.observe(input, now);
+        let mut request = save.pending(ticket).unwrap();
+        if first == request.units() {
+            assert!(save.complete(now, ticket, Completion::Success));
+            self.tickets.set(ticket);
+            self.pending.set(None);
+        } else {
+            let stride = match request.operation() {
+                Operation::Program { .. } => 64,
+                _ => 1,
+            };
+            let end = (first + stride).min(request.units());
+            assert!(request.apply(first..end));
+            self.pending.set(Some((ticket, end)));
+            self.boundary.set(self.boundary.get() + 1);
+        }
+        Progress::More
+    }
+
+    pub(crate) fn service(&self, input: &mut Input<'_>, cx: &mut Context<'_>) {
+        let mut save = self.controller.borrow_mut();
+        let now = self.clock.get();
+        if self.polled.replace(true) {
+            save.observe(input, now);
+            return;
+        }
+        self.idle.set(false);
+        let progress = if MARKERS {
+            self.transaction(&mut save, input, now)
+        } else {
+            save.poll_deferred(input, now)
+        };
+        match progress {
+            Progress::Idle => {
+                self.idle.set(true);
+                return;
+            }
+            Progress::Wait(_) => return,
+            Progress::More => (),
+            Progress::Submitted(ticket) => {
+                assert_eq!(ticket, self.tickets.get() + 1);
+                self.boundary.set(self.boundary.get() + 1);
+                if MARKERS {
+                    self.pending.set(Some((ticket, 0)));
+                } else {
+                    self.tickets.set(ticket);
+                    if self.interrupted() {
+                        return;
+                    }
+                    assert!(save.complete(now, ticket, Completion::Success));
+                }
+            }
+            p => panic!("journal {p:?}"),
+        }
+        cx.waker().wake_by_ref();
+    }
+}

@@ -31,6 +31,7 @@ pub mod controller;
 pub mod focus;
 pub mod hid;
 pub mod keyboard;
+pub mod lighting;
 pub mod layout;
 pub mod macros;
 mod pointer;

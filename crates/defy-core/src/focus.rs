@@ -1,95 +1,339 @@
-const VERSION: &[u8] =
-    concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes();
-const FIRMWARE: &[u8] =
-    concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype \r\n.\r\n").as_bytes();
-const HELP: &[u8] = b"version\r\nhardware.version\nhardware.firmware\r\nhelp\r\n\r\n.\r\n";
-const EMPTY: &[u8] = b"\r\n.\r\n";
+mod settings;
 
-#[derive(Default)]
-pub struct Focus {
-    line: [u8; 32],
+use crate::{keyboard::Keyboard, layout::default_code};
+use core::fmt::{self, Write};
+use settings::Settings;
+
+const STOCK_HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt");
+const END: &[u8] = b"\r\n.\r\n";
+const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
+
+struct Reply {
+    bytes: [u8; 2048 * 4 + 5],
     len: usize,
 }
 
-impl Focus {
-    /// Feed CDC bytes in order. Discard partial lines on disconnect by resetting to default.
-    pub fn push(&mut self, byte: u8) -> Option<&'static [u8]> {
-        if byte != b'\n' {
-            if let Some(dst) = self.line.get_mut(self.len) {
-                *dst = byte;
+impl Write for Reply {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.len + text.len();
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(text.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
+impl Reply {
+    fn number(&mut self, value: u16) {
+        let mut digits = [b' '; 6];
+        let mut i = 5;
+        let mut v = value;
+        loop {
+            i -= 1;
+            digits[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
             }
-            self.len = self.len.saturating_add(1);
+        }
+        let end = self.len + 6 - i;
+        self.bytes[self.len..end].copy_from_slice(&digits[i..]);
+        self.len = end;
+    }
+
+    fn values(&mut self, values: impl IntoIterator<Item = impl Into<u16>>) {
+        for n in values {
+            self.number(n.into());
+        }
+    }
+
+    fn finish(&mut self) -> &[u8] {
+        self.bytes[self.len..self.len + END.len()].copy_from_slice(END);
+        &self.bytes[..self.len + END.len()]
+    }
+}
+
+struct Line {
+    head: [u8; 48],
+    len: usize,
+    args: [u16; 2048],
+    count: usize,
+    number: Option<u16>,
+    numeric: bool,
+    invalid: bool,
+    cr: bool,
+}
+
+impl Line {
+    fn reset(&mut self) {
+        self.len = 0;
+        self.count = 0;
+        self.number = None;
+        self.numeric = false;
+        self.invalid = false;
+        self.cr = false;
+    }
+    fn separate(&mut self) {
+        if let Some(n) = self.number.take() {
+            if self.count == self.args.len() {
+                self.invalid = true;
+                return;
+            }
+            self.args[self.count] = n;
+            self.count += 1;
+        }
+    }
+    fn feed(&mut self, byte: u8) {
+        if self.cr || self.invalid {
+            self.invalid = true;
+            return;
+        }
+        if byte == b'\r' {
+            self.cr = true;
+            return;
+        }
+        if self.numeric {
+            match byte {
+                b' ' => self.separate(),
+                b'0'..=b'9' => {
+                    self.number = self
+                        .number
+                        .unwrap_or(0)
+                        .checked_mul(10)
+                        .and_then(|v| v.checked_add((byte - b'0') as u16));
+                    self.invalid = self.number.is_none();
+                }
+                _ => self.invalid = true,
+            }
+        } else if byte == b' ' && !self.head[..self.len].starts_with(b"bootloader.reboot") {
+            self.numeric = true;
+        } else if self.len < self.head.len() && (32..127).contains(&byte) {
+            self.head[self.len] = byte;
+            self.len += 1;
+        } else {
+            self.invalid = true;
+        }
+    }
+}
+
+pub struct Focus {
+    line: Line,
+    reply: Reply,
+    settings: Settings,
+    custom: [u16; 800],
+    only_custom: bool,
+    default_layer: u16,
+    active: u32,
+    keymap_dirty: bool,
+    layers_dirty: bool,
+    id: Option<[u32; 2]>,
+    reboot_available: bool,
+    reboot: bool,
+}
+
+impl Default for Focus {
+    fn default() -> Self {
+        Self {
+            line: Line {
+                head: [0; 48],
+                len: 0,
+                args: [0; 2048],
+                count: 0,
+                number: None,
+                numeric: false,
+                invalid: false,
+                cr: false,
+            },
+            reply: Reply {
+                bytes: [0; 2048 * 4 + 5],
+                len: 0,
+            },
+            settings: Settings::default(),
+            custom: core::array::from_fn(|i| if i < 160 { default_code(i) } else { 0 }),
+            only_custom: false,
+            default_layer: 0,
+            active: 1,
+            keymap_dirty: false,
+            layers_dirty: false,
+            id: None,
+            reboot_available: false,
+            reboot: false,
+        }
+    }
+}
+
+impl Focus {
+    pub fn reset_line(&mut self) {
+        self.line.reset();
+        self.reboot = false;
+    }
+    pub fn set_device_id(&mut self, id: [u32; 2]) {
+        self.id = Some(id);
+    }
+    pub fn set_bootloader_available(&mut self, available: bool) {
+        self.reboot_available = available;
+        self.reboot = false;
+    }
+    pub fn take_bootloader_request(&mut self) -> bool {
+        core::mem::take(&mut self.reboot)
+    }
+    pub fn update_keyboard(&mut self, keyboard: &Keyboard) {
+        if !self.layers_dirty {
+            self.active = keyboard.active_layers();
+        }
+    }
+    pub fn apply_keyboard(&mut self, keyboard: &mut Keyboard) {
+        if core::mem::take(&mut self.keymap_dirty) {
+            keyboard.configure_keymap(&self.custom, self.only_custom);
+        }
+        if core::mem::take(&mut self.layers_dirty) {
+            keyboard.set_active_layers(self.active);
+        }
+    }
+
+    pub fn push(&mut self, byte: u8) -> Option<&[u8]> {
+        if byte != b'\n' {
+            self.line.feed(byte);
             return None;
         }
+        self.line.separate();
+        self.reply.len = 0;
+        self.reboot = false;
+        if !self.line.invalid && !self.command() {
+            self.reply.len = 0;
+        }
+        self.line.reset();
+        Some(self.reply.finish())
+    }
 
-        let len = core::mem::take(&mut self.len);
-        let line = self.line.get(..len).unwrap_or_default();
-        Some(match line.strip_suffix(b"\r").unwrap_or(line) {
-            b"version" => VERSION,
-            b"hardware.version" => b"Defy-wireless \r\n.\r\n",
-            b"hardware.firmware" => FIRMWARE,
-            b"help" => HELP,
-            _ => EMPTY,
-        })
+    fn supports(has_id: bool, name: &str) -> bool {
+        match name {
+            "help"
+            | "version"
+            | "hardware.version"
+            | "hardware.firmware"
+            | "keymap.custom"
+            | "keymap.default"
+            | "keymap.onlyCustom"
+            | "settings.defaultLayer"
+            | "settings.valid?"
+            | "settings.version"
+            | "layer.activate"
+            | "layer.deactivate"
+            | "layer.isActive"
+            | "layer.moveTo"
+            | "layer.state" => true,
+            "hardware.chip_id" => has_id,
+            _ => Settings::handles(name),
+        }
+    }
+
+    fn command(&mut self) -> bool {
+        let Ok(name) = core::str::from_utf8(&self.line.head[..self.line.len]) else {
+            return false;
+        };
+        let args = &self.line.args[..self.line.count];
+        let out = &mut self.reply;
+        let layers = if self.only_custom { 10 } else { 12 };
+        match (name, args) {
+            ("help", []) => {
+                for group in STOCK_HELP.trim_end().split("\n\n") {
+                    let mut any = false;
+                    for key in group
+                        .lines()
+                        .filter(|key| Self::supports(self.id.is_some(), key))
+                    {
+                        if any {
+                            self.reply.write_char('\n').unwrap();
+                        }
+                        self.reply.write_str(key).unwrap();
+                        any = true;
+                    }
+                    if any {
+                        self.reply.write_str("\r\n").unwrap();
+                    }
+                }
+            }
+            ("version", []) => out.write_str(VERSION).unwrap(),
+            ("hardware.version", []) => out.write_str("Defy-wireless ").unwrap(),
+            ("hardware.firmware", []) => write!(out, "{VERSION} ").unwrap(),
+            ("hardware.chip_id", []) => {
+                if let Some([lo, hi]) = self.id {
+                    write!(out, "{hi:08X}{lo:08X} ").unwrap();
+                }
+            }
+            ("bootloader.reboot confirm", []) if self.reboot_available => self.reboot = true,
+            ("bootloader.reboot confirm", []) => out.write_str("unavailable ").unwrap(),
+            ("bootloader.reboot", []) => out
+                .write_str(if self.reboot_available {
+                    "ready "
+                } else {
+                    "unavailable "
+                })
+                .unwrap(),
+            ("settings.valid?", []) => out.write_str("false ").unwrap(),
+            ("settings.version", []) => out.number(1),
+            ("settings.defaultLayer", []) => out.number(self.default_layer),
+            ("settings.defaultLayer", &[n]) if n < layers => {
+                self.default_layer = n;
+                self.active = 1 << n;
+                self.layers_dirty = true;
+            }
+            ("keymap.onlyCustom", []) => out.number(self.only_custom as u16),
+            ("keymap.onlyCustom", &[n]) if n <= 1 => {
+                self.only_custom = n == 1;
+                self.keymap_dirty = true;
+                if self.only_custom {
+                    self.active &= 0x3ff;
+                    if self.active == 0 {
+                        self.active = 1;
+                    }
+                    if self.default_layer >= 10 {
+                        self.default_layer = 0;
+                    }
+                    self.layers_dirty = true;
+                }
+            }
+            ("keymap.default", []) => out.values((0..160).map(default_code)),
+            ("keymap.custom", []) => out.values(self.custom.iter().copied()),
+            ("keymap.custom", a) if a.len() == 800 => {
+                self.custom.copy_from_slice(a);
+                self.keymap_dirty = true;
+            }
+            ("layer.state", []) => out.values((0..32).map(|i| ((self.active >> i) & 1) as u16)),
+            ("layer.state", a) if a.len() <= 32 && a.iter().all(|&v| v <= 1) => {
+                let mask = a
+                    .iter()
+                    .enumerate()
+                    .fold(0u32, |acc, (i, &v)| acc | ((v as u32) << i));
+                if mask >> layers != 0 {
+                    return false;
+                }
+                self.active = mask;
+                self.layers_dirty = true;
+            }
+            ("layer.isActive", &[n]) if n < 32 => out
+                .write_str(if self.active & (1 << n) != 0 {
+                    "true "
+                } else {
+                    "false "
+                })
+                .unwrap(),
+            ("layer.activate" | "layer.deactivate" | "layer.moveTo", &[n]) if n < layers => {
+                match name {
+                    "layer.activate" => self.active |= 1 << n,
+                    "layer.deactivate" => self.active &= !(1 << n),
+                    _ => self.active = 1 << n,
+                }
+                self.layers_dirty = true;
+            }
+            _ => return self.settings.command(name, args, out),
+        }
+        true
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fragmented_queries_and_multiple_lines_preserve_framing() {
-        let mut focus = Focus::default();
-        for &byte in b"hardware.ver" {
-            assert_eq!(focus.push(byte), None);
-        }
-        let mut replies = b"sion\r\nversion\nhardware.firmware\n"
-            .iter()
-            .filter_map(|&byte| focus.push(byte));
-        assert_eq!(replies.next().unwrap(), b"Defy-wireless \r\n.\r\n");
-        assert_eq!(
-            replies.next().unwrap(),
-            concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
-        );
-        assert_eq!(
-            replies.next().unwrap(),
-            concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype \r\n.\r\n").as_bytes()
-        );
-        assert_eq!(replies.next(), None);
-    }
-
-    #[test]
-    fn rejects_unsupported_commands_arguments_and_embedded_nulls() {
-        let mut focus = Focus::default();
-        for line in [
-            "upgrade.neuron",
-            "hardware.side_power 0",
-            "version 1",
-            "help\0",
-            "",
-        ] {
-            for byte in line.bytes() {
-                assert_eq!(focus.push(byte), None);
-            }
-            assert_eq!(focus.push(b'\n').unwrap(), b"\r\n.\r\n");
-        }
-    }
-
-    #[test]
-    fn overflow_discards_the_entire_line_then_help_lists_only_supported_queries() {
-        let mut focus = Focus::default();
-        for _ in 0..256 {
-            assert_eq!(focus.push(b'x'), None);
-        }
-        let mut replies = b"version\nhelp\n"
-            .iter()
-            .filter_map(|&byte| focus.push(byte));
-        assert_eq!(replies.next(), Some(EMPTY));
-        assert_eq!(
-            replies.next().unwrap(),
-            b"version\r\nhardware.version\nhardware.firmware\r\nhelp\r\n\r\n.\r\n"
-        );
-        assert_eq!(replies.next(), None);
-    }
-}
+mod tests;

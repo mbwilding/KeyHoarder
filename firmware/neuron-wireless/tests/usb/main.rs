@@ -28,7 +28,7 @@ fn drain(mut task: Pin<&mut impl Future>) {
     let ready = Arc::new(Ready::default());
     let waker = Waker::from(ready.clone());
     let mut cx = Context::from_waker(&waker);
-    for _ in 0..128 {
+    for _ in 0..256 {
         assert!(task.as_mut().poll(&mut cx).is_pending());
         if !ready.0.swap(false, Ordering::Relaxed) {
             return;
@@ -233,4 +233,48 @@ fn cdc_flood_and_hid_make_progress_one_reply_per_turn() {
         }
         assert_eq!(io.recv(0x83), None);
     }
+}
+
+#[test]
+fn focus_transfers_full_tables_and_drives_the_keyboard_across_resets() {
+    session(|io, events, poll| {
+        fn request(io: &Io, poll: &mut dyn FnMut(), line: &str) -> Vec<u8> {
+            for chunk in line.as_bytes().chunks(64) {
+                io.send(1, chunk);
+                poll();
+            }
+            let mut data = Vec::new();
+            while let Some(packet) = io.recv(0x82) {
+                data.extend_from_slice(&packet);
+            }
+            assert!(data.ends_with(b"\r\n.\r\n"));
+            data.truncate(data.len() - 5);
+            data
+        }
+        assert_eq!(
+            request(io, poll, "hardware.chip_id\n"),
+            b"0123456789ABCDEF "
+        );
+        let bytes = "255 ".repeat(2048);
+        request(io, poll, &format!("macros.map {bytes}\n"));
+        assert_eq!(request(io, poll, "macros.map\n"), bytes.as_bytes());
+        let keys = format!("4 {}", "0 ".repeat(799));
+        request(io, poll, &format!("keymap.custom {keys}\n"));
+        request(io, poll, "keymap.onlyCustom 1\n");
+        io.send(1, b"keymap.onlyCustom 0");
+        poll();
+        io.set_vbus(false);
+        poll();
+        configure(io, poll);
+        assert_eq!(request(io, poll, "keymap.onlyCustom\n"), b"1 ");
+        assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
+        let mut matrix = defy_core::Matrix::default();
+        matrix.update(defy_protocol::Side::Left, [1, 0, 0, 0, 0]);
+        events.scan(&matrix);
+        poll();
+        let mut expected = [0; 30];
+        expected[0] = 1;
+        expected[2] = 1 << 4;
+        assert_eq!(io.recv(0x83).unwrap(), expected);
+    });
 }

@@ -1,0 +1,41 @@
+# Defy Focus compatibility with Bazecor 1.13.0
+
+The [host tests](../crates/defy-core/tests/bazecor.rs) model Bazecor's serial requests using the Rust Focus parser in memory. They cover discovery, data dimensions and configuration round trips. They do not open a device or launch Bazecor. Passing the tests cannot establish USB timing, settings persistence, physical key actions, lighting, radio behaviour or a successful firmware update.
+
+## Connection
+
+* The [Defy Wireless device record](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/hardware-dygma-defy-wireless/index.ts#L24-L56) selects USB `35ef:0012`, 5 rows, 16 columns and 178 colour positions per layer.
+* [Serial discovery](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/comms/serial/SerialAPI.ts#L53-L155) sends `hardware.wireless`, `hardware.layout` and `hardware.chip_id` with a two second timeout per request. The first two can return empty frames for Defy. Its device record supplies the model. The chip ID should match the application USB serial after case normalisation.
+* [Device.addPort](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/comms/Device.ts#L126-L177) requests `help`. Each [serial request](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/comms/Device.ts#L200-L232) uses spaces between arguments and one LF at the end. The client splits responses on CRLF and consumes the callback when a line ends in a full stop. End even empty responses with `\r\n.\r\n`. Keep each command name on its own line. An unanswered command can leave a stale callback in front of the next response.
+* [Capability detection](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/renderer/App.tsx#L63-L84) checks `version` independently of `help`. [Defy thresholds](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/versionRules.json#L23-L65) are 2.2.0 for Superkeys 2.0, 2.3.0 for Layer Lens and 2.4.0 for Combos, Autoshift and CapsWord. The prototype version remains below these thresholds. These UI features stay hidden even if a parser can store their data. Lens also requires raw HID overlay packets.
+
+## Configuration
+
+The [layout editor](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/renderer/views/LayoutEditor.tsx#L398-L505) reads decimal fields separated by spaces. If every custom value is 65535 the editor can write the defaults automatically. Opening the editor is therefore unsuitable for passive device inspection.
+
+| Command | Fields in the 2.6.0 response | Interpretation |
+| --- | ---: | --- |
+| `keymap.default` | 160 | Two layers of 80 keys |
+| `keymap.custom` | 800 | Ten layers of 80 keys |
+| `keymap.onlyCustom` | 1 | Numeric flag |
+| `palette` | 64 | Sixteen RGBW colours |
+| `colormap.map` | 1780 | Ten layers of palette indices |
+| `macros.map` | 2048 | Byte values |
+| `superkeys.map` | 774 | 129 records of six words |
+| `combos.map` | 289 | A count and 32 records of nine fields |
+
+The [macro](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/macros.ts#L91-L136) and [superkey](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/superkeys.ts#L50-L79) editors also send short lists terminated by two zeroes. Each [combo](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/CombosDygma.cpp#L767-L844) has six position bytes, layer, flags and action. Unused positions are 255. Bazecor can translate an older 225 field backup on restore. The tests use the current format.
+
+## Backup and restore
+
+[Backup.Commands](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L173-L264) filters the [89 captured names](../fixtures/defy-usb/focus-help.txt) by substring, adding `led.brightnessUG` if absent. This selects 44 names, including `wireless.rf.syncPairing`. That [stock command](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/RF_manager/Radio_manager.cpp#L122-L133) sends an RF address even without arguments. The tests deliberately exclude it and exercise the 43 remaining settings. Do not replay the help list against a physical keyboard.
+
+[Bazecor restore](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L378-L444) checks supported commands again, moves superkeys ahead of the custom map, trims values and finishes with `led.mode 0`. [Device.command](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/comms/Device.ts#L281-L311) can return cached arguments after writes. The tests read back every field directly from the receiving Rust parser to avoid treating a cached value as validation.
+
+Run the synthetic tests with `cargo test --locked -p defy-core --test bazecor`. To check the existing private export, set `DYGMA_BACKUP` to its local path and run the following from the repository root.
+
+```sh
+cargo test --locked -p defy-core --test bazecor private_backup_in_memory -- --ignored
+```
+
+On 18 December 2026 the optional test passed against the private export in memory. It expects the existing 36 entry format, skips the pairing action and compares the other 35 settings numerically in memory. It does not print values, restore the keyboard or certify wireless bonds. Keep the export out of Git.

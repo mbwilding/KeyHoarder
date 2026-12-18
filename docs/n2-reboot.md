@@ -1,0 +1,37 @@
+# Defy Wireless reboot request
+
+**Experimental. Disabled in the default build.** This is a software entry path for a running Rust application. A failed application may have no working USB stack. Verify [physical recovery](physical-recovery.md) separately. The installed loader remains unidentified. No command was sent to the keyboard during development.
+
+## Focus extension
+
+`bootloader.reboot` queries availability. It returns `unavailable` in the default build and on an unrecognised device. The opt-in build can return `ready` after the startup checks below. This status cannot prove successful recovery.
+
+Only the exact line `bootloader.reboot confirm` with LF or CRLF requests a reset. **Confirmation can erase and rewrite the final flash page.** It is a separate Rust extension. Neither a CDC baud change nor the Bazecor update sequence substitutes for confirmation. Any host able to send Focus commands can send this line. The confirmation text prevents accidental activation and provides no authentication.
+
+After a complete command, the [CDC task](../firmware/neuron-wireless/src/cdc.rs) submits the Focus reply and waits 100 ms. A failed reply stops the request. Reset, suspend, deconfiguration and detected USB power loss cancel the session, including a queued delay. A new session clears the partial line and request. The response confirms parsing only. USB delivery, entry into update mode and rollback still require hardware verification.
+
+## Opt-in checks
+
+The [board integration](../firmware/neuron-wireless/src/lib.rs) passes Embassy NVMC to the [N2 guard](../firmware/neuron-wireless/src/bootloader.rs) only in an ARM build with `n2-reboot`. The ordinary `cargo neuron` build excludes this code. Keep S140 disabled.
+
+* Require the watchdog to be stopped and 512 KiB flash with 4096 byte erase pages and four byte writes.
+* Require a bootloader at `0x77000` and MBR parameter page at `0x7E000`. Check both MBR words at `0xFF8` and `0xFFC`, falling back to the corresponding UICR words at `0x10001014` and `0x10001018` when erased. Reject conflicts and missing values.
+* Match SHA256 of all 28,500 bytes at `0x77000..0x7DF54` against the [reviewed historical N2 image](n2-bootloader.md#provenance). The lower candidate at `0x75000` remains unsupported.
+* Require the page at `0x7F000` to be blank or contain exactly the idle 16 byte record with an erased remainder. Check the page again before writing. Reject existing requests, corrupt records and foreign data.
+* Before committing, check USB power and regulator readiness, pending removal, power warning and USB reset flags, and watchdog state again. If the page is blank skip the erase. Otherwise erase only `0x7F000..0x80000`. Write the request, verify its contents and the erased tail, and request a Cortex M system reset only after successful verification. Failure at this step disables the command until restart.
+
+The pinned [record implementation](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/universalModules/bootloader_util.cpp#L38-L239) uses four little endian words containing version 1, size 16, CRC32 and the request flag. The [CRC routine](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/NRf_platform/middleware/utils/dl_crc32.c) uses the reflected IEEE polynomial, starts with all bits set and complements the result. Zero the CRC word for calculation. The idle CRC is `0x4ECB3738` and the requested CRC is `0xF677505D`.
+
+The Rust code omits the [stock EEPROM erase](recovery.md#software-entry-can-erase-settings). The bootloader itself may still write flash. A power interruption during erase or programming may leave a damaged record. The power checks cannot guarantee continuity. The checks identify the reviewed code bytes only and cannot establish board wiring, flash protection or recovery behaviour.
+
+## Offline validation
+
+```sh
+cargo test --locked -p neuron-wireless --lib bootloader
+cargo clippy --locked -p neuron-wireless --features device,n2-reboot --target thumbv7em-none-eabihf -- -D warnings
+cargo neuron --features neuron-wireless/n2-reboot
+cargo inspect-neuron --elf target/thumbv7em-none-eabihf/release/neuron-wireless
+cargo neuron
+```
+
+The last command restores the default build artifact. All commands above run without a keyboard. Synthetic flash tests cover conflicting pointers, unknown code, CRC values, stale requests, unexpected page contents, erase bounds and readback failure. On 18 December 2026 an additional in-memory check with the extracted historical release accepted the exact code for both populated MBR and erased MBR with matching UICR. This exercised Rust record generation in simulated storage only.

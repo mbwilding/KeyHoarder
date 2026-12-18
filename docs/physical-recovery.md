@@ -1,0 +1,29 @@
+# Defy Wireless Neuron physical recovery
+
+**Status on 18 December 2026.** Dygma documents physical entry. A different Defy owner reports two returns to the application without uploading. Neither entry nor return has been observed on this Neuron. A successful round trip with stock firmware intact would still leave restoration after a failed flash untested.
+
+## What the evidence supports
+
+* [Dygma's reset guide](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) and [firmware recovery guide](https://support.dygma.com/hc/en-us/articles/15268333842333-I-can-t-flash-the-firmware-of-my-Dygma-Defy-or-Dygma-Raise-2) describe the standard Neuron's side button and warn of a factory reset. Both proceed to a firmware update. They give no point at which settings are guaranteed safe and no documented exit without an upload. The Y shaped wired model uses a different procedure. The [unplug instruction for the original Raise](https://support.dygma.com/hc/en-us/articles/360007165617-How-do-I-force-an-OG-Dygma-Raise-into-bootloader-mode) applies to that model only.
+* A [Defy Wireless owner](https://github.com/butchokoy25/dygma-defy-ps5/blob/337bf69abbfe49d8014c8eb405236e157855082a/research/00-local-evidence.md#L172-L180) reported two button rehearsals on 13 September 2026. On each attempt macOS saw USB product `0013`, then `0012` after disconnecting and reconnecting with the button released. The LED did not turn blue. Seven groups of settings matched afterwards. The [reported baseline](https://github.com/butchokoy25/dygma-defy-ps5/blob/337bf69abbfe49d8014c8eb405236e157855082a/research/00-local-evidence.md#L6-L17) was version 2.2.1. Our package is 2.6.0 with Neuron 2.2.1. Neither the bootloader revision nor the PCB has been matched. Selected settings cannot prove flash or bond preservation.
+* In the [published N2 binary](n2-bootloader.md#startup-and-recovery), button selection happens before the S140 handoff. At `0x7C190` the debounced button can select update mode even with a zero request. At `0x7C19E` the loader clears the request in RAM and compares 16 bytes against flash. A valid record with a clear request takes the equal branch at `0x7C1AC` and skips the final page erase. A difference can trigger a rewrite of `0x7F000`. Startup can also program erased MBR words. With the button released and the request clear, a fresh startup can take the timer path at `0x7C1D2` to the handoff at `0x7C1EA`. No automatic timeout out of the update loop has been established.
+
+## Rehearsal without a host upload
+
+**Treat this as a disruptive hardware trial.** Establish the [entry and exit conditions](recovery.md#evidence-still-needed-from-dygma) for the unit before starting. The owner must be present to operate the button and aware that factory settings may be restored or the keyboard may remain unusable. A requirement for no flash changes at all rules out attempting this while entry writes remain unknown.
+
+1. Confirm the standard wireless enclosure against the vendor photos. Have another input method available. Close Bazecor, serial clients and all flashers. [Bazecor recovery](bazecor-recovery.md) can bypass backups and advance automatically. Switch off and detach both halves, remove other Dygma devices and use the direct computer cable. Check that the backup is current. A JSON export does not cover all radio state.
+2. With the stock application still connected, set the four private or local paths as in [passive USB checks](recovery.md#passive-usb-checks). Start the following Linux observer. It reads sysfs and local files. Its 120 second window is a host observation limit only.
+
+   ```sh
+   cargo check-recovery "$release" "$radio" "$export_json" "$private_copy" --watch 120
+   ```
+
+3. Wait for the stock descriptor, CDC binding and backup confirmations. Stop on any error. Disconnect power before opening the enclosure. The vendor's standard Neuron photos show the PCB button aligned with the small side opening. If the hardware differs or the button is unclear, stop. For an approved trial, follow the vendor's physical entry steps only, holding that button while attaching the same computer cable. Leave all update software closed.
+4. Look for `35ef:0013` and a confirmed CDC ACM binding at the original port. A colour change, disconnect alone or ordinary `0012` reconnect cannot establish entry. A missing serial or the historical placeholder of twelve zeroes only correlates the port. Never use a serial command to test the loader.
+5. Use only the agreed exit procedure. The community example removes power and reconnects with the button released. Avoid interrupting a possible flash operation. If there is no established safe exit, do not begin this rehearsal. If the device remains in the loader, disappears or changes identity, stop and seek Dygma support. Do not start an upload or repeat resets on a guess.
+6. Require the same `35ef:0012` application serial, stock descriptors and CDC binding on return. Recheck the stock versions, connected halves and user settings separately. A match between two saved backups says nothing about current settings. Do not replay backup commands as probes. Some [Focus commands](recovery.md#why-settings-cannot-distinguish-the-layouts) have side effects even without arguments.
+
+## Evidence to record
+
+Record entry and return separately, with elapsed times, USB product IDs, CDC binding, descriptor comparison and any changes to settings or pairing. Keep serials and personal settings private. If the observer times out, [USB history](recovery.md#passive-usb-checks) may show a missed enumeration. A timeout cannot prove that the button failed. A software reboot command cannot establish recovery independently of the application. Keep the [rollback checklist](recovery.md#approval-and-rollback-checklist) open until a separate authorised restore has been verified.

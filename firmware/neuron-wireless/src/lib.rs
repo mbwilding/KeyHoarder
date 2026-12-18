@@ -1,6 +1,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(any(test, all(feature = "n2-reboot", target_arch = "arm")))]
+mod bootloader;
 mod cdc;
 mod ep0;
 pub mod vbus;
@@ -13,6 +15,7 @@ use core::{
 };
 use defy_core::{
     Matrix,
+    focus::Focus,
     hid::{OutputReport, SystemControl, mouse_report, raw_report},
     keyboard::{Keyboard, Output},
 };
@@ -251,6 +254,8 @@ fn serial(id: [u32; 2]) -> [u8; 16] {
 }
 
 pub struct Usb<'a> {
+    device_id: [u32; 2],
+    reboot: cdc::Reboot,
     serial: [u8; 16],
     descriptors: [u8; 128],
     bos: [u8; 64],
@@ -264,6 +269,8 @@ pub struct Usb<'a> {
 impl<'a> Usb<'a> {
     pub fn new(id: [u32; 2], events: &'a Events, power: &'a dyn SessionPower) -> Self {
         Self {
+            device_id: id,
+            reboot: cdc::Reboot::Disabled,
             serial: serial(id),
             descriptors: [0; 128],
             bos: [0; 64],
@@ -275,8 +282,21 @@ impl<'a> Usb<'a> {
         }
     }
 
+    #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
+    pub fn enable_n2_reboot(&mut self, flash: embassy_nrf::nvmc::Nvmc<'static>) {
+        use embassy_nrf::pac;
+        if !pac::WDT.runstatus().read().runstatus() {
+            let uicr = core::array::from_fn(|i| pac::UICR.nrffw(i).read());
+            if let Some(loader) = bootloader::N2::probe(flash, uicr) {
+                self.reboot = cdc::Reboot::N2(loader);
+            }
+        }
+    }
+
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
         let Session { events, power } = self.bus;
+        let mut focus = Focus::default();
+        focus.set_device_id(self.device_id);
         let mut config = Config::new(0x35ef, 0x0012);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = 0x0100;
@@ -331,7 +351,8 @@ impl<'a> Usb<'a> {
                         yield_now().await;
                     }
                 };
-                select(events.changed.wait(), join(cdc.run(), send)).await;
+                let receive = cdc.run(&mut focus, events, &mut self.reboot);
+                select(events.changed.wait(), join(receive, send)).await;
             }
         };
         let check_power = || {

@@ -5,7 +5,13 @@ MEMORY
   RAM   : ORIGIN = 0x20009400, LENGTH = 0x16C00
 }
 
-/* Include padding before the eight byte aligned .data load in the flash image. */
+/* Keep eight byte aligned .rodata and .data loads contiguous. */
+SECTIONS
+{
+  .text_align : { FILL(0x00); . = ALIGN(8); } > FLASH
+}
+INSERT AFTER .text;
+
 SECTIONS
 {
   .flash_align : { . = ALIGN(8); } > FLASH

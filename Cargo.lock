@@ -220,6 +220,7 @@ name = "defy-core"
 version = "0.1.0"
 dependencies = [
  "defy-protocol",
+ "serde_json",
 ]
 
 [[package]]
@@ -725,6 +726,8 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embassy-usb",
+ "embedded-storage",
+ "sha2",
 ]
 
 [[package]]

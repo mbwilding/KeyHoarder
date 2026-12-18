@@ -36,6 +36,8 @@ async fn main(_spawner: Spawner) {
     let device_id = [pac::FICR.deviceid(0).read(), pac::FICR.deviceid(1).read()];
     let events = Events::new();
     let mut usb = Usb::new(device_id, &events, &power::Session);
+    #[cfg(feature = "n2-reboot")]
+    usb.enable_n2_reboot(embassy_nrf::nvmc::Nvmc::new(p.NVMC));
     let bridge = Bridge::new(&events);
     let reset_one = Input::new(p.P0_28, Pull::None);
     let reset_two = Input::new(p.P0_29, Pull::None);

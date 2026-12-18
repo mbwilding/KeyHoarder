@@ -1,3 +1,4 @@
+use crate::Events;
 use defy_core::focus::Focus;
 use embassy_futures::yield_now;
 use embassy_usb::{
@@ -12,6 +13,34 @@ const GET_LINE_CODING: u8 = 0x21;
 const SET_CONTROL_LINE_STATE: u8 = 0x22;
 const DEFAULT_CODING: [u8; 7] = [0x00, 0xc2, 0x01, 0, 0, 0, 8];
 const PACKET_SIZE: u16 = 64;
+
+pub(crate) enum Reboot {
+    Disabled,
+    #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
+    N2(crate::bootloader::N2<embassy_nrf::nvmc::Nvmc<'static>>),
+}
+
+impl Reboot {
+    async fn request(&mut self) {
+        #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
+        if let Self::N2(loader) = self {
+            use embassy_nrf::pac;
+            embassy_time::Timer::after_millis(100).await;
+            let status = pac::POWER.usbregstatus().read();
+            if status.vbusdetect()
+                && status.outputrdy()
+                && pac::POWER.events_usbremoved().read() == 0
+                && pac::POWER.events_pofwarn().read() == 0
+                && pac::USBD.events_usbreset().read() == 0
+                && !pac::WDT.runstatus().read().runstatus()
+                && loader.request()
+            {
+                cortex_m::peripheral::SCB::sys_reset();
+            }
+            *self = Self::Disabled;
+        }
+    }
+}
 
 pub struct Control {
     interface: u8,
@@ -108,14 +137,40 @@ pub fn build<'d, D: Driver<'d>>(
 }
 
 impl<'d, D: Driver<'d>> Cdc<'d, D> {
-    pub async fn run(&mut self) -> Result<(), EndpointError> {
-        let mut focus = Focus::default();
+    async fn reply(&mut self, mut data: &[u8]) -> Result<(), EndpointError> {
+        while let Some((packet, rest)) = data.split_at_checked(PACKET_SIZE as usize) {
+            self.tx.write(packet).await?;
+            yield_now().await;
+            data = rest;
+        }
+        self.tx.write(data).await
+    }
+
+    pub async fn run(
+        &mut self,
+        focus: &mut Focus,
+        events: &Events,
+        reboot: &mut Reboot,
+    ) -> Result<(), EndpointError> {
+        focus.reset_line();
+        focus.apply_keyboard(&mut events.keyboard.borrow_mut());
+        focus.set_bootloader_available(!matches!(reboot, Reboot::Disabled));
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
             let n = self.rx.read(&mut buf).await?;
             for (i, &byte) in buf[..n].iter().enumerate() {
+                if byte == b'\n' {
+                    focus.update_keyboard(&events.keyboard.borrow());
+                }
                 if let Some(reply) = focus.push(byte) {
-                    self.tx.write_transfer(reply, true).await?;
+                    let result = self.reply(reply).await;
+                    let requested = focus.take_bootloader_request();
+                    result?;
+                    focus.apply_keyboard(&mut events.keyboard.borrow_mut());
+                    if requested {
+                        reboot.request().await;
+                        focus.set_bootloader_available(false);
+                    }
                     if i + 1 < n {
                         yield_now().await;
                     }

@@ -71,5 +71,50 @@ pub(super) fn exercise() {
             compare(&mut rust, &mut pages, name, core::iter::once(v));
         }
     }
+    startup(&mut pages);
     print(b"combos matched 289 uploads and 22 timing edits\n\0");
+}
+
+extern "C" fn reserve(bytes: u32) -> u32 {
+    assert_eq!(bytes, 326);
+    BASE as u32
+}
+
+#[inline(never)]
+fn startup(pages: &mut [u8; image::SIZE]) {
+    let setup: extern "C" fn(usize) = unsafe { core::mem::transmute(0x45da5usize) };
+    redirect(0x482e8, reserve as *const ());
+    unsafe {
+        core::arch::asm!("dsb", "isb");
+    }
+    for version in 0..=255u8 {
+        for count in [0, 32, 33, 255] {
+            for (window, idle) in [(4u16, 1001u16), (5, 1000), (500, 0), (501, 65535)] {
+                pages[BASE..BASE + 2].copy_from_slice(&window.to_le_bytes());
+                pages[BASE + 2] = count;
+                pages[BASE + 3] = version;
+                pages[BASE + 4..BASE + 6].copy_from_slice(&idle.to_le_bytes());
+                for i in BASE..BASE + 326 {
+                    put(IMAGE + i, pages[i]);
+                }
+                put(COMMIT, 0);
+                setup(MANAGER);
+                let expected = image::boot::replay(pages).unwrap();
+                for i in 0..326 {
+                    assert_eq!(get(IMAGE + BASE + i), expected.buffer[BASE + i]);
+                    assert_eq!(get(CONFIG + i), expected.buffer[BASE + i]);
+                }
+                let repairs = if version != 2 {
+                    35
+                } else {
+                    u8::from(count > 32) + u8::from(idle > 1000)
+                };
+                assert_eq!(
+                    get(COMMIT),
+                    repairs + u8::from(!(5..=500).contains(&window))
+                );
+            }
+        }
+    }
+    print(b"combos matched 4096 stock starts\n\0");
 }

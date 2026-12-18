@@ -717,3 +717,7 @@ The [combo guest](../tools/connection/tables/combos.rs) calls the released handl
 The [Rust setter](../crates/defy-core/src/combos.rs) takes the low byte of count, position, layer and flags before limiting count to 32 and replacing positions outside the matrix with 255. Missing positions become 255. Missing layer, flags and action become zero. Zero and Auto Shift actions clear only the enabled bit. The window clamps to 5 through 500 ms and idle time to at most 1,000 ms.
 
 [Cold restore](../crates/defy-core/src/focus/image/tests.rs) independently validates stored timer bounds, counts and positions. It keeps original flags even for disabled actions. The runtime still excludes those actions. The offline backup checker continues to require the complete modern table or an explicit legacy conversion.
+
+## Combo startup
+
+The [startup replay](../tools/connection/tables/combos.rs) invokes `0x45DA4` with the same 326 bytes passed to the explicit Rust stock boot model. All 4,096 combinations of 256 version bytes, four counts and four window and idle pairs agreed in both the live configuration and the EEPROM buffer. A version other than two triggers 35 commit requests to reset the entries, count, idle time and version. A valid window survives the migration. Invalid windows request a separate repair to 10 ms. With version two, an excessive count resets only the count, preserving the rows. This differs from clamping a live setter to 32.

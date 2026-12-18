@@ -1,3 +1,5 @@
+mod remap;
+
 use super::{Event, Events, Io, address_and_configure, request, session};
 use defy_core::{Matrix, hid::Key};
 use defy_protocol::{Packet, SLOT_SIZE};

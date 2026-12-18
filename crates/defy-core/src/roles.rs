@@ -109,7 +109,7 @@ impl Roles {
     }
 
     pub(crate) fn set_map(&mut self, map: &[u16; 774]) {
-        self.timeline.reset_overflow();
+        self.timeline.cancel_gestures();
         for (index, &[tap, hold, a, b, c, extra]) in
             map.as_chunks::<6>().0[..ACTIVE].iter().enumerate()
         {

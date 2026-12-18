@@ -111,7 +111,15 @@ pub(super) struct Timeline {
 }
 
 impl Timeline {
-    pub(super) fn reset_overflow(&mut self) {
+    pub(super) fn cancel_gestures(&mut self) {
+        let mut kept = 0;
+        for i in 0..self.len {
+            if self.entries[i].gesture.is_none() {
+                self.entries[kept] = self.entries[i];
+                kept += 1;
+            }
+        }
+        self.len = kept;
         self.overflow = Overflow::default();
     }
 
@@ -449,6 +457,53 @@ mod tests {
     }
 
     #[test]
+    fn map_reload_cancels_pending_taps_and_undecided_holds_even_for_unchanged_rows() {
+        let mut r = bindings();
+        let mut map = [u16::MAX; 774];
+        map[..6].copy_from_slice(&[4, 5, 9, 10, 11, 1]);
+        r.press(SUPER, 0, 1);
+        r.release(0, 2);
+        r.press(SUPER, 79, 3);
+        r.set_map(&map);
+        assert!(!r.pending());
+        let down = [0, 0, 0, 0, 1 << 15];
+        r.scan(300, &down, &down);
+        r.release(79, 301);
+        r.scan(500, &[0; ROWS], &[0; ROWS]);
+        assert_eq!(r.pop(), None);
+
+        r.press(SUPER, 79, 501);
+        r.release(79, 502);
+        r.scan(646, &[0; ROWS], &[0; ROWS]);
+        assert_eq!(r.pop(), Some(Tap(4)));
+        assert_eq!(r.pop(), None);
+    }
+
+    #[test]
+    fn map_reload_keeps_deferred_typing_and_physical_modifier_cache() {
+        let mut r = bindings();
+        r.press(Key::LShift as u16, 2, 1);
+        r.press(SUPER, 0, 2);
+        assert_eq!(r.press(Key::B as u16, 1, 3), 0);
+        assert_eq!(r.pop(), Some(RoleEvent::Modifiers(2)));
+        assert_eq!(r.pop(), Some(Hold(0, 4)));
+        let mut map = [u16::MAX; 774];
+        map[..6].copy_from_slice(&[10, 11, 12, 13, 14, 1]);
+        r.set_map(&map);
+        let down = [7, 0, 0, 0, 0];
+        r.scan(4, &down, &down);
+        assert_eq!(r.pop(), Some(Hold(1, Key::B as u16)));
+        assert_eq!(r.pop(), None);
+        r.release(0, 5);
+        r.press(SUPER, 0, 6);
+        r.release(0, 7);
+        r.scan(151, &[6, 0, 0, 0, 0], &[6, 0, 0, 0, 0]);
+        assert_eq!(r.pop(), Some(RoleEvent::Modifiers(2)));
+        assert_eq!(r.pop(), Some(Tap(10)));
+        assert_eq!(r.pop(), None);
+    }
+
+    #[test]
     fn aliases_share_the_edge_counter_and_wait_for_the_last_release() {
         for (first, second) in [(0, 79), (79, 0)] {
             for [up, last] in [[first, second], [second, first]] {
@@ -629,6 +684,20 @@ mod tests {
             r.press(Key::LShift as u16, pos, 2);
         }
         r
+    }
+
+    #[test]
+    fn map_reload_discards_overflow_even_if_the_gesture_has_been_released() {
+        let mut r = full_timeline();
+        r.press(SUPER + 1, 10, 3);
+        r.release(10, 4);
+        r.press(SUPER + 2, 11, 5);
+        r.set_map(&[u16::MAX; 774]);
+        assert!(!r.pending());
+        assert!(r.timeline.overflow.bindings.iter().all(Option::is_none));
+        r.release(11, 6);
+        r.scan(300, &[0; ROWS], &[0; ROWS]);
+        assert_eq!(r.pop(), None);
     }
 
     #[test]

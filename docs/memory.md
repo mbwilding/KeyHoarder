@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `b1d16eb` prior interval handling adds 208 load bytes to each build with no change in static RAM or page count relative to `01bf48d`. Initial SP remains `0x20020000` and reset remains `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x40FC8` | `0x2E000..0x41AB0` |
+| Load bytes | 77,768 | 80,560 |
+| Page ceiling | `0x41000`, 19 pages | `0x42000`, 20 pages |
+| Static RAM end | `0x20011DF8` | `0x20011E10` |
+| Bytes above static RAM | 57,864 | 57,840 |
+| Application SHA256 | `7015d507a39914a57259462a9a5a325737c07e7f2853a8dbe9956401255dd52b` | `a73847ee1897a9a654cc94c9c217db983cfc93bee5d183aa099cdce0d9d5ba01` |
+
+The combined simulation spans 26 pages from `0x27000` with SHA256 `71465c50242a2700139e6a97df245133f410510941d270d0c5447fc87fb2f082`. All four dry runs passed offline. The default image has 56 bytes left in its last page.
+
+### Initial shared Qukey queue
+
 At `01bf48d` the shared Qukey queue, bounded overflow state and larger role event buffer added 1,224 load bytes and 2,032 static RAM bytes to the default image relative to `69cf5ce`. Initial SP remains `0x20020000` and reset remains `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

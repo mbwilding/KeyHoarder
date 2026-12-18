@@ -18,3 +18,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## Superkey modifier handling
 
 - [ ] Verify [stock modifier caching](docs/lighting-stock.md#interrupted-superkeys-and-overlapping-modifiers) with both Shift keys held. Releasing one side clears the shared cache bit in the source. Compare Ctrl and GUI too. Recheck the stock comment about losing Shift on a delayed tap before deciding whether to track each side independently.
+
+## Qukey rollover and backlog
+
+- [ ] Compare the [stock prior interval fallthrough and timestamp wrap](docs/lighting-stock.md#qukey-backlog-and-superkey-overflow) with an immediate return after flushing the primary key and a wrapping 16 bit overlap calculation. Check for unintended substitutions when typing quickly. Keep the stock cases as regression fixtures.

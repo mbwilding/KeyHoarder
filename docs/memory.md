@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `5be4ffb` the HID mask and rollover changes add 800 load bytes to each build relative to `eb10a5c`. Static RAM and page counts are unchanged. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x41C98` | `0x2E000..0x42698` |
+| Load bytes | 81,048 | 83,608 |
+| Page ceiling | `0x42000`, 20 pages | `0x43000`, 21 pages |
+| Static RAM end | `0x20012300` | `0x20012320` |
+| Bytes above static RAM | 56,576 | 56,544 |
+| Application SHA256 | `b3f36f21398b8026deca7099eb250b3b6a660e0f1a93040afd2d516bccee7288` | `dbb0b987fcd724b7f4565519b2a7a9d0888e9a20c35a17f1bbcbb2d280ed8a23` |
+
+The default combined simulation spans 27 pages from `0x27000` with SHA256 `015e6af9d31120db2dba1750278a5075ea2401d51e7f0efe45782315dea9f075`. Four offline dry runs passed. Installed erase behaviour and stack usage remain unverified.
+
+### Numeric Qukey conversion
+
 At `eb10a5c` numeric Qukey conversion adds 1,536 load bytes and 880 static RAM bytes to the default build relative to `49b57cc`. The optional build crosses one more page. Both initial stack pointers remain at `0x20020000` and reset vectors at `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

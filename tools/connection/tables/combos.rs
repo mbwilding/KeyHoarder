@@ -1,6 +1,6 @@
 use super::*;
 const BASE: usize = 6522;
-const MANAGER: usize = 0x2003a000;
+pub(super) const MANAGER: usize = 0x2003a000;
 const CONFIG: usize = MANAGER + 75;
 fn compare(
     rust: &mut Focus,
@@ -45,14 +45,7 @@ pub(super) fn exercise() {
     let mut pages = [0xff; image::SIZE];
     let mut rust = Focus::default();
     image::save(&mut rust, &mut pages).unwrap();
-    for i in 0..326 {
-        put(CONFIG + i, pages[BASE + i]);
-        put(IMAGE + BASE + i, pages[BASE + i]);
-    }
-    word(MANAGER + 404, CONFIG as u32);
-    for (i, b) in (BASE as u16).to_le_bytes().into_iter().enumerate() {
-        put(MANAGER + 402 + i, b);
-    }
+    initialise(&pages);
     for len in 1..=289 {
         compare(
             &mut rust,
@@ -117,4 +110,15 @@ fn startup(pages: &mut [u8; image::SIZE]) {
         }
     }
     print(b"combos matched 4096 stock starts\n\0");
+}
+
+pub(super) fn initialise(pages: &[u8; image::SIZE]) {
+    for i in 0..326 {
+        put(CONFIG + i, pages[BASE + i]);
+        put(IMAGE + BASE + i, pages[BASE + i]);
+    }
+    word(MANAGER + 404, CONFIG as u32);
+    for (i, b) in (BASE as u16).to_le_bytes().into_iter().enumerate() {
+        put(MANAGER + 402 + i, b);
+    }
 }

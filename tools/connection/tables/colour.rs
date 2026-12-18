@@ -128,7 +128,6 @@ fn compare(focus: &mut Focus, pages: &mut [u8; image::SIZE], palette: bool) {
 }
 
 pub(super) fn exercise() {
-    word(CPACR, FPU_ACCESS);
     redirect(0x44054, left as *const ());
     redirect(0x44068, right as *const ());
     redirect(0x4b9ac, capture as *const ());
@@ -138,12 +137,7 @@ pub(super) fn exercise() {
     unsafe {
         core::arch::asm!("dsb", "isb");
     }
-    put(0x2000ce0e, 10);
-    for (at, base) in [(0x2000ce56, PALETTE), (0x2000ce10, COLOURS)] {
-        for (i, b) in (base as u16).to_le_bytes().into_iter().enumerate() {
-            put(at + i, b);
-        }
-    }
+    initialise();
     let mut pages = [0xff; image::SIZE];
     let mut rust = Focus::default();
     image::save(&mut rust, &mut pages).unwrap();
@@ -154,4 +148,17 @@ pub(super) fn exercise() {
     print(b"colour matched 16 palette prefixes\n\0");
     compare(&mut rust, &mut pages, false);
     print(b"colour matched 890 packed prefixes\n\0");
+}
+
+pub(super) fn initialise() {
+    word(CPACR, FPU_ACCESS);
+    unsafe {
+        core::arch::asm!("dsb", "isb");
+    }
+    put(0x2000ce0e, 10);
+    for (at, base) in [(0x2000ce56, PALETTE), (0x2000ce10, COLOURS)] {
+        for (i, b) in (base as u16).to_le_bytes().into_iter().enumerate() {
+            put(at + i, b);
+        }
+    }
 }

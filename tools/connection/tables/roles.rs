@@ -1,6 +1,6 @@
 use super::*;
 
-const MANAGER: usize = 0x200113ba;
+pub(super) const MANAGER: usize = 0x200113ba;
 const FIRST: u16 = 53980;
 
 fn configure(pages: &mut [u8; image::SIZE], seed: usize) {
@@ -164,10 +164,14 @@ fn cold(pages: &[u8; image::SIZE]) {
     }
 }
 
-pub(super) fn exercise() {
+pub(super) fn initialise() {
     put(0x200113b6, 10);
     put(MANAGER - 2, 84);
     put(MANAGER - 1, 0);
+}
+
+pub(super) fn exercise() {
+    initialise();
     redirect(0x46c98, eol as *const ());
     unsafe {
         core::arch::asm!("dsb", "isb");

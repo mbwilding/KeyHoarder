@@ -787,3 +787,9 @@ The same stream runs the release macro and custom keymap handlers with decimal t
 Rust drains responses in 64 byte packets, including a final empty packet when the framed length is divisible by 64. The last three uploads per table use 58, 59 and 60 two digit values followed by zeros. Framed macro lengths are 4,159, 4,160 and 4,161 bytes. Keymap lengths are 1,663, 1,664 and 1,665 bytes. The guest checks stock body bytes and the Rust terminator separately. It does not simulate USB scheduling or measure packet timing here.
 
 The regular [release comparison](../tools/connection/run.sh) enables the compact device reply window. All numeric table checks drain 64 byte packets, retaining at most five decimal digits across a packet boundary before writing each expected word. The full and compact builds produced identical guest summaries with the same assertions enabled.
+
+### Combined serial save
+
+The [batch guest](../tools/connection/tables/batch.rs) uploads macros, custom keys, Superkeys, combos, palette and colour map in 12 orders. Each table starts a forward and a reverse sequence. The guest initialises the stock managers and uses the same release parser and formatter as the single table cases. It suppresses lighting delivery and counts release commit requests. The counts per upload are 1, 1, 2, 33, 1 and 1 respectively.
+
+All 72 complete 8,192 byte buffers matched after capture. The Rust model polls at zero, receives the six edits at milliseconds zero through five, retains the original pages through 1,005 ms and begins saving at 1,006 ms. The guest completes the two simulated operations, restores a fresh Rust session and compares all six live and cold replies with the release. This first pass checks release buffer edits and models the delayed save in Rust.

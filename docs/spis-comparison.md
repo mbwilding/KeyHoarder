@@ -1,5 +1,29 @@
 # SPI rearming on stock and Embassy
 
+## Three consecutive transfers per socket
+
+At `95c4155` both sockets can accept the stock [send request, grant poll and DATA](stock-half.md) before the async task runs. The previous implementation received the poll but left both sockets unarmed for the payload in this replay. The production build still uses the Embassy thread executor.
+
+| Transfer | Stock single | Rust single, either port | Stock paired | Rust paired |
+| --- | ---: | ---: | ---: | ---: |
+| Steady READY poll | 310 | 182 | 310 / 663 | 182 / 427 |
+| One key slot | 413 | 171 | 413 / 869 | 171 / 401 |
+| Four key slots | 413 | 171 | 413 / 869 | 171 / 401 |
+
+The 39 timing cases matched across two runs. Counts include the release store and start at the first handler entry. Adding 512 foreground NOPs left the paired counts unchanged. The interrupt executor build reached 433 for paired polls and 407 for paired data. For full transfers it delayed foreground resumption to 31,012 instructions versus 442 with the thread executor.
+
+### Bounded handoff
+
+The [SPIS handler](../firmware/neuron-wireless/src/spis.rs) keeps up to two predictable two byte headers in separate Embassy signals. It reuses the current RX bank after saving each header. A third signal passes the completed bank to the async task. The consumer waits for each signal in order. Only bank completion advances the bank index. The ISR obtains the bank pointers and pending state in one critical section. An earlier channel experiment took 512 instructions for paired polls and 468 for paired data.
+
+[Protocol tests](../crates/defy-protocol/tests/spi.rs) check that a pending batch still allows a grant and wait poll while deferring the DATA acknowledgement to the controller. Idle polls recheck the outbound state each time. Reads, uncertain replies, overflow, startup polls and stale activity still take the deferred path. The [handoff replay](../firmware/neuron-wireless/examples/rearm/handoff.rs) verifies that an overflow latched after a bank completion survives a stale interrupt and delayed semaphore acquisition. This remains a bounded queue. Further traffic can still outrun the foreground task.
+
+### USB and lighting replay
+
+The [burst replay](../firmware/neuron-wireless/examples/rearm/burst.rs) invalidates an armed READY poll through USB session changes. Both ports wait for controller service and return DATA_READY. It then polls a Focus colour table read between paired write requests, wait polls and four slot key payloads, withholding socket task service until all three transfers finish. It checks four Escape edges, four Backspace edges, an empty final report and a valid lighting slot on each socket.
+
+With manual polling and a no-op waker the two bank releases occurred at 169 and 367 guest instructions. The eight keyboard IN writes occurred at 30,689, 41,884, 46,622, 51,233, 56,148, 60,880, 65,618 and 70,229 from the first DATA interrupt. These counts include the test loop and USB work. This replay uses a mock USB endpoint and does not measure physical host delivery or include an executor wake. Both builds repeated the same trace twice. Next test sustained staggered traffic beyond this burst with HID backpressure and lighting retries.
+
 ## Immediate rearming with async dispatch
 
 At `9c7c5c2` the [board adapter](../firmware/neuron-wireless/src/spis.rs) releases each predictable reply in the SPIS interrupt. The default Embassy thread executor handles decoding, keyboard processing, lighting and USB. QEMU measured from the first interrupt instruction through TASKS_RELEASE with both sockets armed. Paired counts are cumulative from simultaneous arrival.
@@ -14,7 +38,7 @@ For paired full transfers the second release took 51% fewer guest instructions t
 
 ### Ownership and limits
 
-* Embassy configures the peripherals and pins. Its handler masks END before the board handler runs. The board handler uses the nRF registers directly for DMA and waits for CPU semaphore ownership. It accepts at most one completion before the async task takes it via an Embassy signal.
+* Embassy configures the peripherals and pins. Its handler masks END before the board handler runs. The board handler uses the nRF registers directly for DMA and waits for CPU semaphore ownership. At that revision it accepted at most one completion before the async task takes it via an Embassy signal.
 * Each port has two static RX banks and one TX buffer. The ISR can publish a two byte reply and release the spare bank immediately. The task copies the previous bank, completes the ordinary controller transaction and enables END again. A second transfer may finish meanwhile. Its END stays latched until the task can handle it. A third arrival can still miss a rearm under sustained load.
 * [Reply selection](../crates/defy-protocol/src/spi.rs) allows write grants, valid DATA with a grant and an empty input batch, polls preserving a grant and unchanged connected READY polls. The async path handles reads, invalid frames, overflow, startup polls, saturation and uncertain state. Changes to display, USB session, reset state, keyscan settings and slot dispatch invalidate cached idle polls. After 500 ms of inactivity the ISR defers to the task to leave half the disconnect interval for handoff. This margin is an assumption. A prolonged stall across a disconnect could still lose acknowledged input.
 * Two repetitions matched across all 39 timing cases. Both builds passed the [handoff replay](../firmware/neuron-wireless/examples/rearm/handoff.rs) on both ports, including delayed acquisition, a second END before consumption, a stale interrupt, all four slots, overflow, readback and the inactivity guard. The model explicitly pends an interrupt for a latched event. Confirm this behaviour on Nordic hardware. [Host tests](../crates/defy-protocol/tests/spi.rs) compare immediate replies with ordinary link processing over 76,800 combinations of link state, command, length and clock count.

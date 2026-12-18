@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `95c4155` the bounded SPI handoff adds 400 load bytes and 88 static RAM bytes to the default build relative to `9c7c5c2`. Both builds still use 23 application pages.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x44490` | `0x2E000..0x44F40` |
+| Load bytes | 91,280 | 94,016 |
+| Page ceiling | `0x45000` | `0x45000` |
+| Static RAM end | `0x20012B74` | `0x20012B8C` |
+| Bytes above static RAM | 54,412 | 54,388 |
+| Application SHA256 | `dbd39fe4b48d757f28db6dc739c5adbc623a2e18b445f7d1720081d0f6d3559b` | `b5fdc2ebccad8015fb17bacf3fb5e8109f9d3cd5df61c0998e943515276e51f5` |
+
+The default combined simulation spans 30 pages from `0x27000` with SHA256 `0dfa6811777046dbc1e37e6d327fffc687dd2416bd22685d9b7c883cab3972d9`. All four offline simulations passed.
+
+### Immediate SPI rearming
+
 At `9c7c5c2` the SPI handoff adds 1,960 load bytes and 724 static RAM bytes to the default build relative to `770d7db`. The default build crosses one page boundary. The optional build remains at 23 application pages.
 
 | Measurement | Default | Optional N2 reboot |

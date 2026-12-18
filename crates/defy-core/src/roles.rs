@@ -16,6 +16,7 @@ const EVENT_CAPACITY: usize = 3 * ACTIVE + 1;
 pub(crate) enum RoleEvent {
     Modifiers(u8),
     Tap(u16),
+    TapTwice(u16),
     Hold(usize, u16),
 }
 
@@ -607,8 +608,7 @@ mod tests {
         r.release_modifier(0xe1);
         r.release(3, 107);
         assert_eq!(r.press(9, 4, 108), 0);
-        assert_eq!(r.pop(), Some(Tap(4)));
-        assert_eq!(r.pop(), Some(Tap(4)));
+        assert_eq!(r.pop(), Some(RoleEvent::TapTwice(4)));
         r.scan(109, &[16, 0, 0, 0, 0], &[0; 5]);
         assert_eq!(r.pop(), Some(Hold(4, 9)));
         r.press(SUPER, 2, 150);

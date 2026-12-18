@@ -43,6 +43,8 @@ pub struct Keyboard {
     keys: [u8; 29],
     injected_modifiers: u8,
     allowed_flags: u8,
+    requested_flags: u8,
+    direct_modifiers: u8,
     last_usage: u8,
     consumer: [u16; 4],
 }
@@ -233,6 +235,14 @@ fn hid_modifiers(flags: u8) -> u8 {
     (flags & 1) | ((flags & 2) << 1) | ((flags & 4) << 4) | ((flags & 8) >> 2) | ((flags & 16) >> 1)
 }
 
+fn press_usage(usage: u8, keys: &mut [u8; 29]) {
+    match usage {
+        code @ 0xe0..=0xe7 => keys[0] |= 1 << (code - 0xe0),
+        code @ 4..=0xdd => keys[1 + usize::from(code / 8)] |= 1 << (code % 8),
+        _ => {}
+    }
+}
+
 fn add_usage(raw: u16, keys: &mut [u8; 29], media: &mut core::slice::IterMut<'_, u16>) {
     let mut flags = 0;
     add_held(raw, keys, media, &mut flags);
@@ -255,11 +265,7 @@ fn add_held(
                     *requested |= flags;
                 }
             }
-            match raw as u8 {
-                code @ 0xe0..=0xe7 => keys[0] |= 1 << (code - 0xe0),
-                code @ 4..=0xdd => keys[1 + usize::from(code / 8)] |= 1 << (code % 8),
-                _ => {}
-            }
+            press_usage(raw as u8, keys);
         }
         code @ 0x4800..=0x4bff => {
             if let Some(slot) = media.next() {
@@ -516,6 +522,60 @@ impl Keyboard {
         }
     }
 
+    fn apply_macro_tap(&mut self, keys: &mut [u8; 29]) {
+        if let Some((code, pressed)) = self.playback.tap_edge.take() {
+            let usage = code as u8;
+            if pressed {
+                self.allowed_flags = (code >> 8) as u8;
+                self.last_usage = usage;
+            } else {
+                self.allowed_flags &= !((code >> 8) as u8);
+                if (4..=0xdd).contains(&usage) {
+                    let byte = usize::from(usage / 8);
+                    let bit = 1 << (usage % 8);
+                    if keys[1 + byte] & bit != 0 {
+                        self.playback.suppressed.get_or_insert([0; 28])[byte] |= bit;
+                    }
+                }
+            }
+        }
+        if let Some(suppressed) = &mut self.playback.suppressed {
+            for (byte, mask) in keys[1..].iter_mut().zip(suppressed) {
+                *mask &= *byte;
+                *byte &= !*mask;
+            }
+        }
+    }
+
+    fn super_tap(&mut self, code: u16, cached: u8, twice: bool, emit: &mut impl FnMut(Output)) {
+        for _ in 0..=usize::from(twice) {
+            if !(1..=0x1fff).contains(&code) {
+                self.tap(code, emit);
+                continue;
+            }
+            self.idle.input(self.now, emit);
+            self.allowed_flags = (code >> 8) as u8;
+            let mut base = self.keys;
+            base[0] = self.direct_modifiers | cached;
+            let mut pressed = base;
+            pressed[0] |= hid_modifiers(self.allowed_flags);
+            press_usage(code as u8, &mut pressed);
+            self.send_keys(pressed, code as u8, emit);
+
+            // Only the double tap fallback injects an explicit release.
+            if twice {
+                self.allowed_flags = 0;
+                let usage = code as u8;
+                if (4..=0xdd).contains(&usage) {
+                    base[1 + usize::from(usage / 8)] &= !(1 << (usage % 8));
+                }
+            } else {
+                base[0] |= hid_modifiers(self.requested_flags & self.allowed_flags);
+            }
+            self.send_keys(base, 0, emit);
+        }
+    }
+
     fn role_events(&mut self, emit: &mut impl FnMut(Output)) -> bool {
         let mut changed = false;
         let mut cached = 0;
@@ -524,11 +584,12 @@ impl Keyboard {
                 RoleEvent::Modifiers(modifiers) => {
                     cached = modifiers;
                     let mut keys = self.keys;
-                    keys[0] |= modifiers;
+                    self.allowed_flags = 0;
+                    keys[0] = self.direct_modifiers | modifiers;
                     self.update_keys(keys, emit);
                 }
-                RoleEvent::Tap(code) => {
-                    self.tap(code, emit);
+                RoleEvent::Tap(code) | RoleEvent::TapTwice(code) => {
+                    self.super_tap(code, cached, matches!(event, RoleEvent::TapTwice(_)), emit);
                     cached = 0;
                 }
                 RoleEvent::Hold(position, code) => {
@@ -662,9 +723,6 @@ impl Keyboard {
         if self.burst.restored != 0 {
             add_held(self.burst.restored, &mut keys, &mut media, &mut requested);
         }
-        if requested != 0 {
-            keys[0] |= hid_modifiers(requested & self.allowed_flags);
-        }
         if self.combo != combo {
             if let Some(old) = self.combo {
                 if self.combo_shift {
@@ -679,8 +737,16 @@ impl Keyboard {
         if let Some(code) = combo {
             add_usage(code, &mut keys, &mut media);
         }
+        if self.playback.tap_edge.is_some() || self.playback.suppressed.is_some() {
+            self.apply_macro_tap(&mut keys);
+        }
         for &key in self.playback.visible() {
             add_usage(key, &mut keys, &mut media);
+        }
+        self.direct_modifiers = keys[0];
+        self.requested_flags = requested;
+        if requested != 0 {
+            keys[0] |= hid_modifiers(requested & self.allowed_flags);
         }
         self.previous = rows;
 
@@ -699,25 +765,7 @@ impl Keyboard {
 
         keys[0] |= self.injected_modifiers;
         let usage = core::mem::take(&mut self.last_usage);
-        if (4..=0xdd).contains(&usage) {
-            let byte = 1 + usize::from(usage / 8);
-            let bit = 1 << (usage % 8);
-            if self.keys[byte] & keys[byte] & bit != 0 {
-                self.keys[byte] &= !bit;
-                emit(self.keyboard_report());
-            }
-        }
-        if self.keys[0] != keys[0] {
-            // Release old usages before changing modifiers, then add new usages.
-            let mut retained = self.keys;
-            for (old, new) in retained[1..].iter_mut().zip(&keys[1..]) {
-                *old &= new;
-            }
-            self.update_keys(retained, &mut emit);
-            retained[0] = keys[0];
-            self.update_keys(retained, &mut emit);
-        }
-        self.update_keys(keys, &mut emit);
+        self.send_keys(keys, usage, &mut emit);
         if self.consumer != consumer {
             self.consumer = consumer;
             emit(self.consumer_report());
@@ -733,12 +781,36 @@ impl Keyboard {
         self.roles.reset();
         self.injected_modifiers = 0;
         self.allowed_flags = 0;
+        self.direct_modifiers = 0;
+        self.requested_flags = 0;
         self.last_usage = 0;
         self.combos.reset();
         self.keys = [0; 29];
         self.consumer = [0; 4];
         emit(self.keyboard_report());
         emit(self.consumer_report());
+    }
+
+    fn send_keys(&mut self, keys: [u8; 29], usage: u8, emit: &mut impl FnMut(Output)) {
+        if (4..=0xdd).contains(&usage) {
+            let byte = 1 + usize::from(usage / 8);
+            let bit = 1 << (usage % 8);
+            if self.keys[byte] & keys[byte] & bit != 0 {
+                self.keys[byte] &= !bit;
+                emit(self.keyboard_report());
+            }
+        }
+        if self.keys[0] != keys[0] {
+            // Release old usages before changing modifiers, then add new usages.
+            let mut retained = self.keys;
+            for (old, new) in retained[1..].iter_mut().zip(&keys[1..]) {
+                *old &= new;
+            }
+            self.update_keys(retained, emit);
+            retained[0] = keys[0];
+            self.update_keys(retained, emit);
+        }
+        self.update_keys(keys, emit);
     }
 
     fn update_keys(&mut self, keys: [u8; 29], emit: &mut impl FnMut(Output)) {

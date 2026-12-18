@@ -206,6 +206,8 @@ pub(crate) struct Playback {
     pub(crate) activity: bool,
     pub(crate) led_press: Option<u16>,
     release: bool,
+    pub(crate) tap_edge: Option<(u16, bool)>,
+    pub(crate) suppressed: Option<[u8; 28]>,
 }
 
 impl Playback {
@@ -220,6 +222,8 @@ impl Playback {
     }
     pub fn cancel(&mut self) {
         self.player.cancel();
+        self.tap_edge = None;
+        self.release |= self.suppressed.take().is_some();
         self.activity = false;
         self.led_press = None;
         self.release |= self.shown != 0 || self.overlay != 0;
@@ -241,12 +245,14 @@ impl Playback {
         if !self.player.active() {
             return false;
         }
+        let releasing_tap = self.player.release.is_some();
         match self
             .player
             .poll_with_activity(&self.map.as_ref().unwrap().0, now, &mut self.activity)
         {
             None => return self.activity,
             Some(Event::End) => {
+                self.suppressed = None;
                 self.count = 0;
                 self.overlay = 0;
             }
@@ -275,6 +281,10 @@ impl Playback {
                 report,
             }) => {
                 self.activity = true;
+                if (releasing_tap || self.player.release.is_some()) && (1..=0x1fff).contains(&code)
+                {
+                    self.tap_edge = Some((code, pressed));
+                }
                 if pressed {
                     if self.count == self.keys.len() {
                         self.cancel();

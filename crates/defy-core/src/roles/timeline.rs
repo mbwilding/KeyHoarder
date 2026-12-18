@@ -429,10 +429,11 @@ impl Roles {
             self.emit(RoleEvent::Modifiers(sk.cached));
         }
         if pulse {
-            self.emit(RoleEvent::Tap(code));
-            if twice {
-                self.emit(RoleEvent::Tap(code));
-            }
+            self.emit(if twice {
+                RoleEvent::TapTwice(code)
+            } else {
+                RoleEvent::Tap(code)
+            });
         } else {
             self.emit(RoleEvent::Hold(usize::from(sk.anchor), code));
         }

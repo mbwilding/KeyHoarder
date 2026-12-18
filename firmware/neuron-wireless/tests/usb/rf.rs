@@ -1,3 +1,4 @@
+mod lighting;
 use super::{Events, session, typing::reports};
 use defy_protocol::{
     Error, HAS_KEYS, MAX_RF_SIZE, Packet,

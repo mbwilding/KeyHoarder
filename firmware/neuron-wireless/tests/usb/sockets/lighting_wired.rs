@@ -21,7 +21,7 @@ fn master<'a>(halves: &'a [Half; 2], hand: Port, poll: &'a mut dyn FnMut()) -> M
     }
 }
 
-fn upload_colours(io: &Io, poll: &mut dyn FnMut()) {
+pub(crate) fn upload_colours(io: &Io, poll: &mut dyn FnMut()) {
     let palette = (1..=64)
         .map(|i| i.to_string())
         .collect::<Vec<_>>()
@@ -124,7 +124,7 @@ fn persistence_restores_both_lighting_streams_and_custom_chord_before_first_scan
     );
 }
 
-fn colour(layer: usize, position: usize) -> u8 {
+pub(crate) fn colour(layer: usize, position: usize) -> u8 {
     ((layer + position * 7) % 16) as u8
 }
 
@@ -151,7 +151,7 @@ fn layers(peer: &mut Master<'_>, command: u8) {
     }
 }
 
-fn check_layer(
+pub(crate) fn check_layer(
     packet: &[u8],
     hand: Port,
     command: u8,

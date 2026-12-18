@@ -39,7 +39,7 @@ fn send(bridge: &Bridge, port: Port, ms: u32, command: u8, payloads: &[&[u8]]) {
     assert_eq!(response(bridge, port), [2, 0x80]);
 }
 
-fn read(bridge: &Bridge, port: Port, ms: u32, command: u8) -> Vec<u8> {
+pub(super) fn read(bridge: &Bridge, port: Port, ms: u32, command: u8) -> Vec<u8> {
     bridge.transfer(port, ms, &[2, 2]).unwrap();
     let reply = response(bridge, port);
     assert_eq!(&reply[..2], &[34, 3]);

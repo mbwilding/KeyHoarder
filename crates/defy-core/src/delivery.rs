@@ -1,3 +1,5 @@
+#[cfg(not(target_os = "none"))]
+pub mod radio;
 use crate::lighting::{Direction, Lighting, Update};
 
 const PALETTE: u32 = 0b111;
@@ -10,6 +12,8 @@ const ALL: u32 = PALETTE | KEYS | GLOW | BRIGHTNESS | MODE;
 
 #[derive(Default)]
 pub struct Display {
+    #[cfg(not(target_os = "none"))]
+    radio_dirty: u32,
     pub(crate) state: Lighting,
     pub(crate) dirty: u32,
     pub(crate) sleep: Option<bool>,
@@ -18,6 +22,13 @@ pub struct Display {
 }
 
 impl Display {
+    fn mark(&mut self, bits: u32) {
+        self.dirty |= bits;
+        #[cfg(not(target_os = "none"))]
+        {
+            self.radio_dirty |= bits;
+        }
+    }
     pub fn mode(&self) -> u8 {
         self.state.mode
     }
@@ -29,9 +40,9 @@ impl Display {
     pub fn set_enabled(&mut self, enabled: bool) {
         self.state.disabled = !enabled;
         self.effect_refresh = true;
-        self.dirty |= BRIGHTNESS;
+        self.mark(BRIGHTNESS);
         if enabled {
-            self.dirty |= MODE;
+            self.mark(MODE);
         }
     }
 
@@ -42,13 +53,13 @@ impl Display {
     pub fn step_effect(&mut self, direction: Direction) {
         self.effect_refresh = true;
         self.state.mode = direction.select(self.state.mode);
-        self.dirty |= MODE;
+        self.mark(MODE);
     }
 
     pub fn layer_changed(&mut self) {
         self.layer_refresh = true;
         if self.state.mode == 0 {
-            self.dirty |= MODE;
+            self.mark(MODE);
         }
     }
 
@@ -61,12 +72,12 @@ impl Display {
 
     pub(crate) fn set_palette(&mut self, palette: &[u8; 64]) {
         self.state.palette.copy_from_slice(palette);
-        self.dirty |= PALETTE | MODE;
+        self.mark(PALETTE | MODE);
     }
 
     pub(crate) fn set_colors(&mut self, colors: &[u8; 1780]) {
         self.state.colors.copy_from_slice(colors);
-        self.dirty |= KEYS | GLOW | MODE;
+        self.mark(KEYS | GLOW | MODE);
     }
 
     pub(crate) fn set_brightness(&mut self, wired: [u8; 2], wireless: [u8; 2]) {
@@ -78,7 +89,7 @@ impl Display {
     pub(crate) fn set_mode(&mut self, mode: u8, fade: bool) {
         self.state.mode = mode;
         self.state.fade = fade;
-        self.dirty |= MODE;
+        self.mark(MODE);
     }
 }
 

@@ -2,7 +2,7 @@ mod bursts;
 mod channel;
 pub(super) mod journal;
 mod lifecycle;
-mod lighting_wired;
+pub(super) mod lighting_wired;
 mod removal;
 mod saves;
 mod startup;

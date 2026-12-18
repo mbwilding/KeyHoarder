@@ -8,7 +8,8 @@ use defy_core::focus::SideEvent;
 use defy_core::{
     Matrix,
     battery::Battery,
-    lighting::{Lighting, Update},
+    delivery::radio::RadioLighting,
+    lighting::{Lighting, RETRY_LAYERS, Update},
     wired::{BATTERY_LEVEL, BATTERY_STATUS, Info, KEYSCAN_INTERVAL, Telemetry},
 };
 use defy_protocol::{
@@ -191,6 +192,7 @@ pub struct Pair {
     status: [u8; 4],
     saving_mode: u8,
     lighting: Lighting,
+    delivery: RadioLighting,
 }
 
 pub struct Turn {
@@ -214,6 +216,7 @@ impl Pair {
             status: [0; 4],
             saving_mode: 0,
             lighting: Lighting::default(),
+            delivery: RadioLighting::default(),
         }
     }
     pub fn pipe(&mut self, side: Side) -> &mut Pipe {
@@ -257,6 +260,9 @@ impl Pair {
             ..signals
         };
         let effects = selector.step((now_us / 1000) as u32, signals);
+        if effects.refresh_mode != 0 {
+            self.delivery.refresh_mode();
+        }
         self.status = signals.host_status(selector.host);
         let notified = effects
             .notify_host
@@ -305,10 +311,29 @@ impl Pair {
         });
     }
 
+    pub fn poll_lighting(&mut self, events: &crate::Events) -> [Option<Update>; 2] {
+        let both_wired = self.status[2] != 0 && self.status[1] == 0;
+        self.delivery.service(
+            &mut events.display.borrow_mut(),
+            self.status[0] != 0,
+            both_wired,
+            |side, packet| {
+                let pipe = &mut self.pipes[usize::from(side == Side::Right)];
+                if pipe.link.handshake != Handshake::Ready || pipe.tx.queued() != 0 {
+                    return false;
+                }
+                let frame = rf::outgoing(side, packet).expect("lighting target matches pipe");
+                pipe.tx.enqueue(frame).expect("lighting fits one slot")
+            },
+        )
+    }
+
     fn dispatch_sides(&mut self, now_us: u64) -> [Result<Option<u8>, Error>; 2] {
         core::array::from_fn(|i| {
             let (result, more) = self.pipes[i].dispatch(now_us, &mut self.hands, self.release)?;
+            let side = self.pipes[i].side;
             if result == Some(CONNECTED) {
+                self.delivery.connected(side);
                 let status = self.status;
                 for packet in super::connection_frames(&status) {
                     let _ = self.send(packet);
@@ -322,7 +347,10 @@ impl Pair {
                     self.saving_mode,
                 );
             } else if result == Some(DISCONNECTED) {
+                self.delivery.disconnected(side);
                 self.brightness();
+            } else if result == Some(RETRY_LAYERS) {
+                self.delivery.retry(side);
             }
             Ok(result)
         })

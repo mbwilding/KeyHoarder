@@ -220,6 +220,21 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## Focus candidate
 
+At `69cf5ce` the paired queue and shared Superkey gestures added 5,648 load bytes and 112 static RAM bytes to the default build relative to `effc5fc`. Initial SP remains `0x20020000` and reset remains `0x2E101`.
+
+| Measurement | Default | Optional N2 reboot |
+| --- | ---: | ---: |
+| Load range | `0x2E000..0x40A30` | `0x2E000..0x414C0` |
+| Load bytes | 76,336 | 79,040 |
+| Page ceiling | `0x41000`, 19 pages | `0x42000`, 20 pages |
+| Static RAM end | `0x20011608` | `0x20011620` |
+| Bytes above static RAM | 59,896 | 59,872 |
+| Application SHA256 | `d03bf08aa4c458f6a4de35423a3a1b7f212d8033437c01dd5628cf7c0f1f2b78` | `59c094f60ea73cff7177106cfbe9c76cb1da571b44c220bed61c6727b0a1b908` |
+
+The default combined simulation spans 26 pages from `0x27000` with SHA256 `bff293d469b97a5f8ea79cba4df86dc6218ac8a1218a392f78ab72d251a8694b`. All four offline dry runs passed. Hardware recovery remains unverified.
+
+### Initial paired input
+
 At `effc5fc` the timeline and paired scan changes added 1,624 load bytes and 240 static RAM bytes to the default build. Both builds now span 18 application pages. The initial SP remains `0x20020000` and the reset vector remains `0x2E101`.
 
 | Measurement | Default | Optional N2 reboot |

@@ -265,6 +265,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [serial callbacks after a timeout](docs/bazecor-focus.md#serial-callbacks-after-a-timeout) across all 43 setters with a late acknowledgement or USB reset and a fresh client.
 * [x] Exercise [overlapping replies](docs/bazecor-focus.md#overlapping-replies) across 172 simulated backup and battery query pairs. Test the verifier with a plausible scalar and six truncated tables.
 * [x] Add [offline export comparison](docs/focus-storage.md#comparing-independent-exports) with private diagnostics. Cover changed, missing and reordered settings plus stock timing truncation.
+* [x] Verify [export comparison](docs/focus-storage.md#comparing-independent-exports) checks both modelled stock starts and distinguishes the last stable timing and fade values from repaired values.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

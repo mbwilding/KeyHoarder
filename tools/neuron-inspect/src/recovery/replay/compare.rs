@@ -9,6 +9,7 @@ fn validated(data: &[u8]) -> Result<Values> {
     let saved = restart(&Journal::factory(), &commands, Replay::Full)?;
     let mut cold = image::restore(saved.selected()).map_err(|_| "cannot reopen compared export")?;
     check(&mut cold, &commands, "compared export", true)?;
+    check_stock_starts(saved.selected(), &commands)?;
     Ok(commands
         .into_iter()
         .map(|entry| (entry.name, (entry.expected, entry.truncates_on_stock)))
@@ -21,6 +22,14 @@ fn differences(first: &[u8], second: &[u8]) -> Result<(usize, Vec<&'static str>)
     let mut compared = 0;
     let mut changed = Vec::new();
     for name in image::backup_commands() {
+        if [&left, &right]
+            .iter()
+            .any(|values| values.get(name).is_some_and(|(_, truncates)| *truncates))
+        {
+            eprintln!(
+                "Stock 2.6.0 would truncate a single decimal for {name}. Check its low and high bytes."
+            );
+        }
         if left.contains_key(name) || right.contains_key(name) {
             compared += 1;
             if left.get(name) != right.get(name) {
@@ -92,6 +101,26 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(!message.contains("63") && !message.contains("private"));
+    }
+
+    #[test]
+    fn matching_profiles_can_still_be_repaired_by_stock_on_boot() {
+        for (name, stable, reset) in [
+            ("mouse.speedDelay", "254 255", "255 255"),
+            ("mouse.accelDelay", "254 255", "255 255"),
+            ("mouse.wheelDelay", "254 255", "255 255"),
+            ("qukeys.holdTimeout", "96 234", "97 234"),
+            ("led.fade", "254", "255"),
+        ] {
+            let mut profile = export();
+            replace(&mut profile, name, stable);
+            let bytes = encode(&profile);
+            assert!(compare(&bytes, &bytes).is_ok(), "{name}");
+            replace(&mut profile, name, reset);
+            let bytes = encode(&profile);
+            let error = compare(&bytes, &bytes).unwrap_err().to_string();
+            assert_eq!(error, format!("first stock startup mismatch for {name}"));
+        }
     }
 
     #[test]

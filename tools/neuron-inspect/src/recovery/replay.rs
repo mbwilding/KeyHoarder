@@ -515,6 +515,18 @@ fn prepare_tables(
     Ok(supplied)
 }
 
+fn check_stock_starts(pages: &[u8; image::SIZE], entries: &[Entry<'_>]) -> Result<()> {
+    let mut first = image::boot::replay(pages).map_err(|_| "first stock startup model failed")?;
+    check(&mut first.focus, entries, "first stock startup", true)?;
+    let mut second =
+        image::boot::replay(&first.buffer).map_err(|_| "second stock startup model failed")?;
+    check(&mut second.focus, entries, "second stock startup", true)?;
+    if first.buffer != *pages || second.buffer != first.buffer {
+        return Err("stock startup changed the saved image".into());
+    }
+    Ok(())
+}
+
 fn apply(
     journal: &mut Journal,
     data: &[u8],
@@ -582,14 +594,7 @@ fn apply(
             refs.missing_macros, refs.missing_combo_macros
         );
     }
-    let mut first = image::boot::replay(pages).map_err(|_| "first stock startup model failed")?;
-    check(&mut first.focus, &entries, "first stock startup", true)?;
-    let mut second =
-        image::boot::replay(&first.buffer).map_err(|_| "second stock startup model failed")?;
-    check(&mut second.focus, &entries, "second stock startup", true)?;
-    if first.buffer != *pages || second.buffer != first.buffer {
-        return Err("stock startup changed the saved image".into());
-    }
+    check_stock_starts(pages, &entries)?;
     let commands = &entries[..supplied];
     if commands.iter().any(|entry| entry.truncates_on_stock) {
         let split = restart(&initial, commands, Replay::SplitTimings)?;

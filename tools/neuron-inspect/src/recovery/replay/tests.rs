@@ -279,7 +279,10 @@ fn bazecor_legacy_tables_survive_startup_in_defy_format() {
         command(&mut focus, "combos.map").unwrap().trim(),
         expected.trim()
     );
+    let legacy = serde_json::to_vec(&json).unwrap();
     replace(&mut json, "combos.map", &expected);
+    replace(&mut json, "palette", &"235 60 0 20 0 0 0 99 ".repeat(8));
+    compare(&legacy, &serde_json::to_vec(&json).unwrap()).unwrap();
     replace(&mut json, "palette", &"1 2 3 4 ".repeat(16));
     let original = json.clone();
     adapt_tables(&mut json).unwrap();

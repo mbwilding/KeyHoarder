@@ -12,6 +12,12 @@ use serde_json::Value;
 const PAIRING: &str = "wireless.rf.syncPairing";
 const VOLATILE: &str = "wireless.rf.channelHop";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Format {
+    Export,
+    Template,
+}
+
 struct Entry<'a> {
     name: &'static str,
     data: &'a str,
@@ -98,9 +104,22 @@ fn adapt_tables(json: &mut Value) -> Result<()> {
     Ok(())
 }
 
-fn entries(json: &Value) -> Result<Vec<Entry<'_>>> {
+fn entries(json: &Value, format: Format) -> Result<Vec<Entry<'_>>> {
     let mut result = Vec::new();
-    for (command, value) in checked_entries(json)? {
+    for (command, value) in checked_entries(json, format)? {
+        if format == Format::Template
+            && value.trim().is_empty()
+            && matches!(
+                command,
+                "wireless.bluetooth.macs"
+                    | "wireless.bluetooth.peer_ids"
+                    | "wireless.bluetooth.remove"
+                    | "wireless.bluetooth.deviceName"
+                    | "wireless.bluetooth.list"
+            )
+        {
+            continue;
+        }
         if command == PAIRING {
             continue;
         }
@@ -386,10 +405,32 @@ fn interrupted_restores(
     Ok(result)
 }
 
-fn apply(journal: &mut Journal, data: &[u8], repeat: bool) -> Result<()> {
+fn preserve_tails(focus: &mut Focus, entries: &mut [Entry<'_>]) -> Result<()> {
+    for entry in entries {
+        if !matches!(entry.name, "macros.map" | "superkeys.map") {
+            continue;
+        }
+        let previous = decimal(command(focus, entry.name)?.trim())?;
+        let count = entry.expected.len();
+        let tail = previous
+            .get(count..)
+            .ok_or("template table exceeds device capacity")?;
+        if !tail.is_empty() {
+            entry.expected.extend_from_slice(tail);
+            println!(
+                "Template supplies {count} fields of {}. Checking {} retained fields.",
+                entry.name,
+                tail.len()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Result<()> {
     let mut json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
     adapt_tables(&mut json)?;
-    let mut entries = entries(&json)?;
+    let mut entries = entries(&json, format)?;
     for entry in entries.iter().filter(|entry| entry.truncates_on_stock) {
         eprintln!(
             "Stock 2.6.0 truncates {} when sent as one decimal. Use the low byte followed by the high byte.",
@@ -398,6 +439,9 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool) -> Result<()> {
     }
     let initial = journal.clone();
     let mut session = Session::open(journal).map_err(|_| "cannot initialise replay")?;
+    if format == Format::Template {
+        preserve_tails(session.focus(), &mut entries)?;
+    }
     let supplied = entries.len();
     let mut retained = Vec::new();
     for name in image::backup_commands() {
@@ -484,14 +528,19 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn run(data: &[u8], previous: Option<&[u8]>, repeat: bool) -> Result<()> {
+pub(super) fn run(
+    data: &[u8],
+    previous: Option<&[u8]>,
+    repeat: bool,
+    format: Format,
+) -> Result<()> {
     let mut journal = Journal::factory();
     if let Some(previous) = previous {
         println!("Checking previous profile.");
-        apply(&mut journal, previous, repeat)?;
+        apply(&mut journal, previous, repeat, Format::Export)?;
         println!("Checking restore over previous profile.");
     }
-    apply(&mut journal, data, repeat)?;
+    apply(&mut journal, data, repeat, format)?;
     println!("Pairing excluded. No device access, identity check or hardware restoration.");
     Ok(())
 }

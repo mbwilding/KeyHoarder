@@ -18,6 +18,7 @@ use std::{
 
 const USAGE: &str = "cargo check-recovery --identify
 cargo check-recovery --replay <export.json> [--over <previous.json>] [--repeat-cuts]
+cargo check-recovery --replay-template <template.json> [--over <previous.json>] [--repeat-cuts]
 cargo check-recovery --history <export.json> < journal.jsonl
 cargo check-recovery <release.hex> <radio.hex> <export.json> <private-copy.json> [--watch <seconds>]";
 const DEVICE: &[u8] = include_bytes!("../../../fixtures/defy-usb/descriptors.bin");
@@ -58,7 +59,7 @@ fn backup(data: &[u8], serial: &str) -> Result<()> {
     {
         return Err("backup identity differs from connected application".into());
     }
-    let entries = checked_entries(&json)?;
+    let entries = checked_entries(&json, replay::Format::Export)?;
     println!(
         "Backup matches the USB identity. Checked {} distinct entries and key data dimensions.",
         entries.len()
@@ -66,7 +67,7 @@ fn backup(data: &[u8], serial: &str) -> Result<()> {
     Ok(())
 }
 
-fn checked_entries(json: &Value) -> Result<Vec<(&str, &str)>> {
+fn checked_entries(json: &Value, format: replay::Format) -> Result<Vec<(&str, &str)>> {
     let mut entries = HashMap::new();
     let mut ordered = Vec::new();
     for item in json["backup"].as_array().ok_or("missing command list")? {
@@ -88,7 +89,10 @@ fn checked_entries(json: &Value) -> Result<Vec<(&str, &str)>> {
             .get(name)
             .ok_or_else(|| format!("missing {name}"))?
             .split_whitespace();
-        if fields.clone().count() != count || !fields.all(|v| v.parse::<u16>().is_ok()) {
+        let n = fields.clone().count();
+        let partial =
+            format == replay::Format::Template && name == "macros.map" && (1..count).contains(&n);
+        if (n != count && !partial) || !fields.all(|v| v.parse::<u16>().is_ok()) {
             return Err(format!("unexpected {name} format for the captured Defy export").into());
         }
     }
@@ -253,7 +257,11 @@ fn main() -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    if args.first().is_some_and(|arg| arg == "--replay") {
+    if let Some(format) = args.first().and_then(|arg| match arg.to_str()? {
+        "--replay" => Some(replay::Format::Export),
+        "--replay-template" => Some(replay::Format::Template),
+        _ => None,
+    }) {
         let (args, repeat) = match args.as_slice() {
             [args @ .., flag] if flag == "--repeat-cuts" => (args, true),
             args => (args, false),
@@ -263,7 +271,7 @@ fn main() -> Result<()> {
             [_, _, flag, path] if flag == "--over" => Some(fs::read(path)?),
             _ => return Err(USAGE.into()),
         };
-        return replay::run(&fs::read(&args[1])?, previous.as_deref(), repeat);
+        return replay::run(&fs::read(&args[1])?, previous.as_deref(), repeat, format);
     }
     let root = Path::new("/sys/bus/usb/devices");
     if args.len() == 1 && args[0] == "--identify" {

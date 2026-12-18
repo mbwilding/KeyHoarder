@@ -176,6 +176,7 @@ fn tables(pages: &[u8; image::SIZE]) {
     let mut changed = 0;
     let mut seeded = *pages;
     seeded[START..START + 5].fill(11);
+    seeded[KEYMAP + 8..KEYMAP + 10].copy_from_slice(&7u16.to_be_bytes());
     let pages = &seeded;
     for (name, digits, at) in [
         ("macros.map", "8 123 0 0", START),
@@ -206,7 +207,10 @@ fn tables(pages: &[u8; image::SIZE]) {
                     for (i, &b) in expected.iter().enumerate() {
                         assert_eq!(get(IMAGE + i), b);
                     }
-                    changed += usize::from(expected != full);
+                    if expected != full {
+                        retry(at, digits, &expected, &full);
+                        changed += 1;
+                    }
                     count += 1;
                 }
             }
@@ -214,6 +218,7 @@ fn tables(pages: &[u8; image::SIZE]) {
     }
     assert_eq!(count, 160);
     assert_eq!(changed, 48);
+    print(b"seal matched 48 incomplete short retries and 48 full repairs\n\0");
     print(b"seal matched 160 table stalls with 48 stock shifts\n\0");
 }
 
@@ -224,5 +229,45 @@ fn append(image: &mut [u8], pos: &mut usize, at: usize, value: u16) {
     } else {
         image[*pos..*pos + 2].copy_from_slice(&value.to_be_bytes());
         *pos += 2;
+    }
+}
+
+#[inline(never)]
+fn retry(at: usize, digits: &str, shifted: &[u8; image::SIZE], full: &[u8; image::SIZE]) {
+    let (name, len, width) = if at == START {
+        (c"macros.map", SIZE, 1)
+    } else {
+        (c"keymap.custom", KEYS, 2)
+    };
+    let mut rust = image::restore(shifted).unwrap();
+    let mut store = image::eeprom::Eeprom::begin(*shifted);
+    let mut short = *full;
+    let fifth = at + 4 * width..at + 5 * width;
+    short[fifth.clone()].copy_from_slice(&shifted[fifth]);
+    assert_ne!(short, *full);
+    let mut args = [0; CAPACITY];
+    let mut used = 0;
+    for bytes in full[at..at + len * width].chunks_exact(width) {
+        if used != 0 {
+            args[used] = b' ';
+            used += 1;
+        }
+        let value = if width == 1 {
+            u16::from(bytes[0])
+        } else {
+            u16::from_be_bytes([bytes[0], bytes[1]])
+        };
+        used += decimal(&mut args[used..], value);
+    }
+    for (input, expected) in [(digits.as_bytes(), &short), (&args[..used], full)] {
+        put(COMMIT, 0);
+        compare(&mut rust, name, input);
+        assert!(store.capture(&mut rust, millis()).unwrap());
+        assert_eq!(store.buffer(), expected);
+        for (i, &b) in expected.iter().enumerate() {
+            assert_eq!(get(IMAGE + i), b);
+        }
+        compare(&mut rust, name, b"");
+        assert_eq!(get(COMMIT), 1);
     }
 }

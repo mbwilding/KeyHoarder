@@ -3,12 +3,16 @@ use neuron_wireless::HidResume;
 
 const RESUME_CASES: usize = 208 - 154;
 const EARLY_CASES: usize = 232 - 154;
+const CANCEL_CASES: usize = 256 - 154;
 
 pub(super) fn mixed(case: usize) -> bool {
     case >= EARLY_CASES && (case - EARLY_CASES) % 6 >= 4
 }
 
 pub(super) fn consecutive(case: usize) -> bool {
+    if case >= CANCEL_CASES {
+        return true;
+    }
     if case >= EARLY_CASES {
         return matches!((case - EARLY_CASES) % 6, 2 | 3);
     }
@@ -55,11 +59,15 @@ pub(super) fn measure(
     expected: &[[u8; 2]],
 ) {
     use Scenario::*;
+    let cancel = case.checked_sub(CANCEL_CASES);
+    let pending = cancel.is_some_and(|v| v.is_multiple_of(2));
     let preserve = case >= 30;
     let variant = case.checked_sub(RESUME_CASES);
     let early = case.checked_sub(EARLY_CASES);
     let mixed = mixed(case);
-    let policy = if let Some(v) = early {
+    let policy = if cancel.is_some() {
+        HidResume::EarlyRelease
+    } else if let Some(v) = early {
         [HidResume::ReleaseOnly, HidResume::EarlyRelease][v % 2]
     } else {
         variant.map_or(HidResume::Immediate, |v| {
@@ -81,7 +89,9 @@ pub(super) fn measure(
     let allowed = writes - usize::from((mixed || consecutive) && policy == HidResume::ReleaseOnly);
     let extended = consecutive && allowed == 2 && policy != HidResume::EarlyRelease;
     let deferred = policy != HidResume::Immediate;
-    let (budget, scenario) = if let Some(v) = early.or(variant) {
+    let (budget, scenario) = if let Some(v) = cancel {
+        (171, [Progress, Overlap][v / 2])
+    } else if let Some(v) = early.or(variant) {
         ([256, 171][v / 12], [Progress, Overlap][v / 6 % 2])
     } else if writes > 0 {
         (
@@ -140,6 +150,9 @@ pub(super) fn measure(
                 traffic.blocked.set(false);
             }
             let prior = traffic.keyboard_reports.get() - baseline;
+            if pending && prior == 1 {
+                traffic.blocked.set(true);
+            }
             let bytes = traffic.output_len.get();
             expiry_begin();
             pair([&[2, 2]; 2]);
@@ -157,6 +170,14 @@ pub(super) fn measure(
                 released = Some(turns);
             }
             turns += 1;
+            if cancel.is_some() && prior == 1 {
+                assert_eq!(
+                    traffic.keyboard_reports.get() - baseline,
+                    2 - usize::from(pending)
+                );
+                assert_eq!(traffic.keyboard.get(), stale(usize::from(!pending), false));
+                break 'attempt false;
+            }
             if writes > 0
                 && let Some(start) = resume
             {
@@ -198,11 +219,15 @@ pub(super) fn measure(
     drop(capture);
     assert_eq!(
         committed,
-        writes > 0
-            || matches!(scenario, Quiet | Hold | Retry | Overlap | Repeat)
-            || (scenario == Deadline && scans <= 3)
+        cancel.is_none()
+            && (writes > 0
+                || matches!(scenario, Quiet | Hold | Retry | Overlap | Repeat)
+                || (scenario == Deadline && scans <= 3))
     );
-    assert_eq!(attempts, 1 + usize::from(retry) + usize::from(writes > 0));
+    assert_eq!(
+        attempts,
+        1 + usize::from(retry) + usize::from(writes > 0 && cancel.is_none())
+    );
     let resume = resume.unwrap_or(turns);
     traffic.blocked.set(false);
     let stale_count = if !committed {
@@ -237,7 +262,7 @@ pub(super) fn measure(
             traffic.input.set(b"colormap.map\n");
         }
         let index = traffic.keyboard_reports.get() - baseline;
-        let timed = variant.is_some() && ms == turns;
+        let timed = variant.is_some() && (ms == turns || (cancel.is_some() && index < 5));
         let bytes = traffic.output_len.get();
         if timed {
             expiry_begin();
@@ -259,7 +284,11 @@ pub(super) fn measure(
                 if index == release_index {
                     released = Some(ms);
                 }
-                stale(index, extended)
+                if cancel.is_some() && index == 2 {
+                    stale(1, false)
+                } else {
+                    stale(index, extended)
+                }
             } else if index < stale_count + expected.len() {
                 first.get_or_insert(ms);
                 chord::report(expected[index - stale_count], true)
@@ -286,7 +315,9 @@ pub(super) fn measure(
     let first = first.unwrap();
     assert_eq!(
         first,
-        if writes > 0 {
+        if cancel.is_some() {
+            resume + stale_count + usize::from(pending)
+        } else if writes > 0 {
             turns + usize::from(deferred) + 2 * usize::from(extended) - usize::from(allowed == 2)
         } else {
             turns.max(resume + stale_count)
@@ -295,7 +326,7 @@ pub(super) fn measure(
     assert_eq!(released.is_some(), stale_count != 0);
     let held = released.map_or(0, |ms| ms - resume);
     if stale_count != 0 && !extended && allowed != 1 {
-        assert_eq!(held, 1);
+        assert_eq!(held, 1 + usize::from(pending));
     }
     print(format_args!(
         "retry {scenario:?} budget={budget} preserve={preserve} writes={writes} policy={policy:?} consecutive={consecutive} mixed={mixed} held={held} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",

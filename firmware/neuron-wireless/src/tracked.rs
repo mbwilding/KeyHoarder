@@ -925,6 +925,28 @@ mod tests {
     }
 
     #[test]
+    fn release_log_saturation_after_projection_does_not_unmask_stale_input() {
+        let first = chord(1, 16, 0);
+        let both = chord(1, 16, 32);
+        let second = chord(1, 0, 32);
+        let mut full = [u8::MAX; KEYBOARD_REPORT_BYTES];
+        full[0] = KEYBOARD_REPORT_ID;
+        let events = backlog(&[first, both, second, UP, full, UP]);
+        let capture = events.capture_until_resume(2, HidResume::EarlyRelease);
+        events.accepted(&next_keyboard(&events));
+        let pending = events.early_release(&next_keyboard(&events)).unwrap();
+        for keys in [full, UP, full, UP] {
+            events.output(Output::Keyboard(keys));
+        }
+        assert_eq!(events.release_log(), (512, true));
+        assert!(!recover_fresh(&events));
+        drop(capture);
+        events.accepted(pending.bytes());
+        drain(&events, &[chord(1, 0, 0), UP, full, UP, full, UP, full, UP]);
+        assert_eq!(events.release_log(), (0, false));
+    }
+
+    #[test]
     fn cancelled_projection_restores_a_continuous_hold_before_fresh_input() {
         let first = chord(1, 16, 0);
         let both = chord(1, 16, 32);

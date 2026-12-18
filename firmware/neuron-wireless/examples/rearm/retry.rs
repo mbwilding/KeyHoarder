@@ -8,6 +8,9 @@ enum Scenario {
     Progress,
     Retain,
     Deadline,
+    Overlap,
+    Saturated,
+    Repeat,
 }
 
 fn stale(index: usize) -> [u8; 30] {
@@ -33,8 +36,20 @@ pub(super) fn measure(
     expected: &[[u8; 2]],
 ) {
     use Scenario::*;
-    let budget = [256, 192, 171, 128, 64][case / 6];
-    let scenario = [Quiet, Hold, Retry, Progress, Retain, Deadline][case % 6];
+    let preserve = case >= 30;
+    let (budget, scenario) = if preserve {
+        (
+            [256, 171][(case - 30) / 6],
+            [Retry, Hold, Progress, Overlap, Saturated, Repeat][case % 6],
+        )
+    } else {
+        (
+            [256, 192, 171, 128, 64][case / 6],
+            [Quiet, Hold, Retry, Progress, Retain, Deadline][case % 6],
+        )
+    };
+    let retry = matches!(scenario, Retry | Progress | Overlap | Repeat);
+    let capture = preserve.then(|| events.capture_recovery_input());
     let scans = 511usize.div_ceil(budget);
     let baseline = traffic.keyboard_reports.get();
     let mut turns = 0;
@@ -44,14 +59,25 @@ pub(super) fn measure(
         attempts += 1;
         assert!(attempts <= 2);
         let mut recovery = pin!(events.replay_batched_expiry(budget, true, 8));
-        for step in 0..=scans + 4 {
+        for step in 0..=scans + 5 {
             time(1010 + turns);
             service();
             if attempts == 1 && step == scans + 1 && !matches!(scenario, Quiet | Deadline) {
-                input(1, 2, service);
+                if scenario == Overlap {
+                    input(0, 2, service);
+                }
+                input(
+                    1,
+                    match scenario {
+                        Repeat => 1,
+                        Saturated => 6,
+                        _ => 2,
+                    },
+                    service,
+                );
                 if scenario != Hold {
                     input(1, 0, service);
-                    assert_eq!(events.release_log(), (512, false));
+                    assert_eq!(events.release_log(), (512, scenario == Saturated));
                 }
             }
             if (scenario == Progress && attempts == 2 && step == 0)
@@ -81,7 +107,7 @@ pub(super) fn measure(
                 assert_eq!(traffic.keyboard_reports.get(), baseline);
             }
             if let Poll::Ready(ok) = result {
-                if !ok && attempts == 1 && matches!(scenario, Retry | Progress) {
+                if !ok && attempts == 1 && retry {
                     continue 'attempt;
                 }
                 break 'attempt ok;
@@ -89,19 +115,25 @@ pub(super) fn measure(
         }
         panic!("expiry did not finish");
     };
+    drop(capture);
     assert_eq!(
         committed,
-        matches!(scenario, Quiet | Hold | Retry) || (scenario == Deadline && scans <= 3)
+        matches!(scenario, Quiet | Hold | Retry | Overlap | Repeat)
+            || (scenario == Deadline && scans <= 3)
     );
-    assert_eq!(
-        attempts,
-        1 + usize::from(matches!(scenario, Retry | Progress))
-    );
+    assert_eq!(attempts, 1 + usize::from(retry));
     let resume = resume.unwrap_or(turns);
     traffic.blocked.set(false);
     let stale_count = if committed { 0 } else { 160 };
-    let fresh = matches!(scenario, Hold | Progress | Retain);
-    let reports = stale_count + expected.len() + 2 * usize::from(fresh);
+    let fresh: &[[u8; 2]] = match scenario {
+        Hold | Progress | Retain => &[[0, 2], [0, 0]],
+        Retry if preserve => &[[0, 2], [0, 0]],
+        Repeat => &[[0, 1], [0, 0]],
+        Overlap => &[[2, 0], [2, 2], [2, 0], [0, 0]],
+        Saturated => &[[0, 6], [0, 0]],
+        _ => &[],
+    };
+    let reports = stale_count + expected.len() + fresh.len();
     let mut first = None;
     let mut tables = 0;
     for ms in turns..turns + 270 {
@@ -125,13 +157,16 @@ pub(super) fn measure(
             } else if index < stale_count + expected.len() {
                 first.get_or_insert(ms);
                 chord::report(expected[index - stale_count], true)
-            } else if index == reports - 2 {
-                if scenario == Hold {
-                    input(1, 0, service);
-                }
-                packet([0, 2])
             } else {
-                packet([0, 0])
+                if index == reports - 2 && matches!(scenario, Hold | Overlap) {
+                    input(usize::from(scenario == Hold), 0, service);
+                }
+                let state = fresh[index - stale_count - expected.len()];
+                if scenario == Repeat {
+                    chord::report(state, true)
+                } else {
+                    packet(state)
+                }
             };
             assert_eq!(traffic.keyboard.get(), keys);
         }
@@ -145,7 +180,7 @@ pub(super) fn measure(
     let first = first.unwrap();
     assert_eq!(first, turns.max(resume + stale_count));
     print(format_args!(
-        "retry {scenario:?} budget={budget} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
+        "retry {scenario:?} budget={budget} preserve={preserve} attempts={attempts} turns={turns} resume={resume} first={first} after={} reports={reports} tables={}",
         first - resume,
         tables + 1
     ));

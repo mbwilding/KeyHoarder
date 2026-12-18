@@ -11,7 +11,28 @@ const UP: Snapshot = {
     keys
 };
 
+const FRESH_REPORTS: usize = 4;
+
+struct Fresh {
+    epoch: u32,
+    cutoff: usize,
+    initial: Snapshot,
+    reports: heapless::Vec<Snapshot, FRESH_REPORTS>,
+    overflow: bool,
+}
+
+struct Capture<'a>(&'a Events);
+
+impl Drop for Capture<'_> {
+    fn drop(&mut self) {
+        let mut tracker = self.0.tracked.borrow_mut();
+        tracker.fresh = None;
+        tracker.epoch = tracker.epoch.wrapping_add(1);
+    }
+}
+
 pub(super) struct Tracker {
+    fresh: Option<Fresh>,
     accepted: Snapshot,
     tail: Snapshot,
     sent: u16,
@@ -25,6 +46,7 @@ pub(super) struct Tracker {
 impl Default for Tracker {
     fn default() -> Self {
         Self {
+            fresh: None,
             accepted: UP,
             tail: UP,
             sent: 0,
@@ -59,6 +81,12 @@ impl Tracker {
             if keys == self.tail {
                 return None;
             }
+        }
+        if let Some(fresh) = &mut self.fresh
+            && fresh.epoch == self.epoch
+            && keys != self.tail
+        {
+            fresh.overflow |= fresh.reports.push(keys).is_err();
         }
         self.queued = self.queued.wrapping_add(1);
         for (byte, (&prior, &next)) in self.tail.iter().zip(&keys).enumerate().skip(1) {
@@ -117,7 +145,7 @@ impl Tracker {
 
     fn finish(&mut self, keys: Snapshot, live: Snapshot, mut emit: impl FnMut(Snapshot)) {
         let remaining = intersection(keys, live);
-        if remaining != keys || self.accepted == UP {
+        if remaining != keys || (self.accepted == UP && self.queued == self.sent) {
             self.observe(remaining);
             emit(remaining);
         }
@@ -142,6 +170,20 @@ impl Events {
         (tracker.releases.len(), tracker.incomplete.is_some())
     }
 
+    pub fn capture_recovery_input(&self) -> impl Drop + '_ {
+        let mut tracker = self.tracked.borrow_mut();
+        assert!(tracker.fresh.is_none());
+        tracker.epoch = tracker.epoch.wrapping_add(1);
+        tracker.fresh = Some(Fresh {
+            epoch: tracker.epoch,
+            cutoff: tracker.releases.len(),
+            initial: tracker.tail,
+            reports: heapless::Vec::new(),
+            overflow: tracker.deferred.is_some(),
+        });
+        Capture(self)
+    }
+
     pub async fn replay_batched_expiry(
         &self,
         budget: usize,
@@ -149,14 +191,28 @@ impl Events {
         reports_per_poll: usize,
     ) -> bool {
         assert!(budget > 0);
-        let (mut remaining, epoch, mut keys, mut queued) = {
+        let (mut remaining, epoch, mut keys, mut queued, cutoff) = {
             let tracker = self.tracked.borrow();
             (
                 tracker.accepted,
                 tracker.epoch,
                 tracker.accepted,
                 tracker.sent,
+                tracker.fresh.as_ref().map(|f| f.cutoff),
             )
+        };
+        if cutoff.is_some() && reports_per_poll == 0 {
+            return false;
+        }
+        let valid = |tracker: &Tracker| {
+            self.online()
+                && !self.invalidate_hid.signaled()
+                && tracker.incomplete.is_none()
+                && tracker.epoch == epoch
+                && tracker
+                    .fresh
+                    .as_ref()
+                    .is_none_or(|f| !f.overflow && f.epoch == epoch)
         };
         // Only the first release of each accepted bit can change the host state.
         let mut keep = heapless::Vec::<(u16, u8), BITS>::new();
@@ -165,15 +221,11 @@ impl Events {
         loop {
             {
                 let mut tracker = self.tracked.borrow_mut();
-                if !self.online()
-                    || self.invalidate_hid.signaled()
-                    || tracker.incomplete.is_some()
-                    || tracker.epoch != epoch
-                {
+                if !valid(&tracker) {
                     return false;
                 }
                 let end = tracker.releases.len().min(cursor.saturating_add(budget));
-                for i in cursor..end {
+                for i in cursor..end.min(cutoff.unwrap_or(end)) {
                     let (seq, bit) = *tracker.releases.get(i).unwrap();
                     let byte = &mut remaining[usize::from(bit / 8)];
                     let mask = 1 << (bit % 8);
@@ -203,7 +255,10 @@ impl Events {
         }
 
         // Stage whole groups privately so a cancelled future leaves the old FIFO intact.
-        let mut bytes = heapless::Vec::<u8, { BITS * 3 }>::new();
+        let mut bytes = heapless::Vec::<
+            u8,
+            { BITS * 3 + FRESH_REPORTS * (2 * KEYBOARD_REPORT_BYTES - 1) },
+        >::new();
         let mut count: usize = 0;
         let mut i = 0;
         while i < keep.len() {
@@ -234,11 +289,58 @@ impl Events {
             if count.is_multiple_of(reports_per_poll) || i == keep.len() {
                 embassy_futures::yield_now().await;
                 let tracker = self.tracked.borrow();
-                if !self.online()
-                    || self.invalidate_hid.signaled()
-                    || tracker.incomplete.is_some()
-                    || tracker.epoch != epoch
-                    || tracker.releases.len() != cursor
+                if !valid(&tracker) || tracker.releases.len() != cursor {
+                    return false;
+                }
+            }
+        }
+        if cutoff.is_some() {
+            let length = {
+                let tracker = self.tracked.borrow();
+                let fresh = tracker.fresh.as_ref().unwrap();
+                let mut prior = fresh.initial;
+                for snapshot in &fresh.reports {
+                    let tag = bytes.len();
+                    bytes.push(super::reports::RELEASE_TAG).unwrap();
+                    for index in 1..KEYBOARD_REPORT_BYTES {
+                        // Only apply edges after the cutoff, never an old unaccepted press.
+                        let next =
+                            (keys[index] & snapshot[index]) | (snapshot[index] & !prior[index]);
+                        if next == keys[index] {
+                            continue;
+                        }
+                        if bytes.len() > tag + 1 {
+                            bytes[tag] += 1;
+                        }
+                        bytes.extend_from_slice(&[index as u8, next]).unwrap();
+                        let mut released = keys[index] & !next;
+                        while released != 0 {
+                            let bit = (index * 8) as u8 + released.trailing_zeros() as u8;
+                            if keep.push((queued.wrapping_add(1), bit)).is_err() {
+                                return false;
+                            }
+                            released &= released - 1;
+                        }
+                        keys[index] = next;
+                    }
+                    prior = *snapshot;
+                    if bytes.len() == tag + 1 {
+                        bytes.pop();
+                    } else {
+                        queued = queued.wrapping_add(1);
+                        count += 1;
+                    }
+                }
+                fresh.reports.len()
+            };
+            if length > 0 {
+                embassy_futures::yield_now().await;
+                let tracker = self.tracked.borrow();
+                if !valid(&tracker)
+                    || tracker
+                        .fresh
+                        .as_ref()
+                        .is_none_or(|f| f.reports.len() != length)
                 {
                     return false;
                 }
@@ -261,7 +363,7 @@ impl Events {
         if !self.online() || self.invalidate_hid.signaled() {
             return;
         }
-        if self.tracked.borrow().incomplete.is_some() {
+        if self.tracked.borrow().incomplete.is_some() || self.tracked.borrow().fresh.is_some() {
             return;
         }
         self.finish_expiry(|tracker, live| {
@@ -435,6 +537,187 @@ mod tests {
             }
         }
         panic!("missing keyboard report")
+    }
+
+    fn recover_fresh(events: &Events) -> bool {
+        use core::{pin::pin, task::Poll};
+        let mut recovery = pin!(events.replay_batched_expiry(171, true, 8));
+        for _ in 0..40 {
+            if let Poll::Ready(committed) = embassy_futures::poll_once(recovery.as_mut()) {
+                return committed;
+            }
+        }
+        panic!("recovery did not terminate")
+    }
+
+    #[test]
+    fn retry_keeps_two_fresh_taps_without_reviving_a_stale_hold() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+        let events = staged_events();
+        let stale = chord(0, 4, 0);
+        events.output(Output::Keyboard(stale));
+        let capture = events.capture_recovery_input();
+        let mut recovery = pin!(events.replay_batched_expiry(171, true, 1));
+        for _ in 0..2 {
+            assert!(poll_once(recovery.as_mut()).is_pending());
+        }
+        for keys in [chord(1, 4, 32), stale, chord(0, 20, 0), stale] {
+            events.output(Output::Keyboard(keys));
+        }
+        assert_eq!(poll_once(recovery), Poll::Ready(false));
+        assert!(recover_fresh(&events));
+        drop(capture);
+        for keys in [
+            chord(0, 0, 32),
+            UP,
+            chord(1, 0, 32),
+            UP,
+            chord(0, 16, 0),
+            UP,
+        ] {
+            assert_eq!(next_keyboard(&events), keys);
+            events.accepted(&keys);
+        }
+        assert_eq!(events.release_log(), (0, false));
+    }
+
+    #[test]
+    fn fresh_tap_from_all_up_emits_no_extra_release() {
+        let events = Events::new();
+        events.set_configured(true);
+        events.invalidate_hid.reset();
+        events.reports.clear();
+        let _capture = events.capture_recovery_input();
+        let down = chord(1, 8, 32);
+        events.output(Output::Keyboard(down));
+        events.output(Output::Keyboard(UP));
+        assert!(recover_fresh(&events));
+        for keys in [down, UP] {
+            assert_eq!(next_keyboard(&events), keys);
+            events.accepted(&keys);
+        }
+        while let core::task::Poll::Ready(report) =
+            embassy_futures::poll_once(events.reports.receive())
+        {
+            assert_ne!(report.bytes()[0], KEYBOARD_REPORT_ID);
+        }
+        assert_eq!(events.release_log(), (0, false));
+    }
+
+    #[test]
+    fn too_many_retained_release_bits_fall_back_without_cancelling() {
+        let events = staged_events();
+        let pending = next_keyboard(&events);
+        let _capture = events.capture_recovery_input();
+        let mut full = [u8::MAX; KEYBOARD_REPORT_BYTES];
+        full[0] = KEYBOARD_REPORT_ID;
+        events.output(Output::Keyboard(full));
+        events.output(Output::Keyboard(UP));
+        assert_eq!(events.release_log(), (BITS + 3, false));
+        assert!(!recover_fresh(&events));
+        assert!(!events.invalidate_hid.signaled());
+        events.accepted(&pending);
+        for keys in [UP, full, UP] {
+            assert_eq!(next_keyboard(&events), keys);
+            events.accepted(&keys);
+        }
+        assert_eq!(events.release_log(), (0, false));
+    }
+
+    #[test]
+    fn capture_overflow_leaves_the_pending_write_and_fifo_intact() {
+        let events = staged_events();
+        let pending = next_keyboard(&events);
+        let _capture = events.capture_recovery_input();
+        let down = chord(0, 8, 0);
+        let fresh = [down, UP, down, UP, down, UP];
+        for keys in fresh {
+            events.output(Output::Keyboard(keys));
+        }
+        assert!(!recover_fresh(&events));
+        assert!(!events.invalidate_hid.signaled());
+        events.accepted(&pending);
+        for keys in core::iter::once(UP).chain(fresh) {
+            assert_eq!(next_keyboard(&events), keys);
+            events.accepted(&keys);
+        }
+        assert_eq!(events.release_log(), (0, false));
+    }
+
+    #[test]
+    fn fresh_commit_checks_reset_progress_and_capture_cancellation() {
+        use core::{pin::pin, task::Poll};
+        use embassy_futures::poll_once;
+        enum Change {
+            Reset,
+            Accepted,
+            Cancel,
+            Input,
+        }
+        for change in [
+            Change::Reset,
+            Change::Accepted,
+            Change::Cancel,
+            Change::Input,
+        ] {
+            let events = staged_events();
+            let pending = next_keyboard(&events);
+            let capture = events.capture_recovery_input();
+            events.output(Output::Keyboard(chord(0, 8, 0)));
+            events.output(Output::Keyboard(UP));
+            let mut recovery = pin!(events.replay_batched_expiry(256, true, 8));
+            for _ in 0..3 {
+                assert!(poll_once(recovery.as_mut()).is_pending());
+            }
+            match change {
+                Change::Reset => {
+                    events.set_configured(false);
+                    events.set_configured(true);
+                    events.invalidate_hid.reset();
+                }
+                Change::Accepted => events.accepted(&pending),
+                Change::Cancel => drop(capture),
+                Change::Input => events.output(Output::Keyboard(chord(0, 16, 0))),
+            }
+            assert_eq!(poll_once(recovery), Poll::Ready(false));
+            assert!(!events.invalidate_hid.signaled());
+            if matches!(change, Change::Reset | Change::Accepted) {
+                assert!(!recover_fresh(&events));
+            }
+            if matches!(change, Change::Reset) {
+                assert_eq!(events.release_log(), (0, false));
+            } else {
+                for keys in [UP, chord(0, 8, 0), UP] {
+                    assert_eq!(next_keyboard(&events), keys);
+                }
+                if matches!(change, Change::Input) {
+                    assert_eq!(next_keyboard(&events), chord(0, 16, 0));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fresh_release_of_a_continuously_held_modifier_follows_the_tap() {
+        let events = staged_events();
+        let held = chord(1, 0, 0);
+        {
+            let mut tracker = events.tracked.borrow_mut();
+            tracker.reset();
+            tracker.observe(held);
+            tracker.accepted(&held);
+        }
+        let _capture = events.capture_recovery_input();
+        for keys in [chord(1, 0, 32), held, UP] {
+            events.output(Output::Keyboard(keys));
+        }
+        assert!(recover_fresh(&events));
+        for keys in [chord(1, 0, 32), held, UP] {
+            assert_eq!(next_keyboard(&events), keys);
+            events.accepted(&keys);
+        }
+        assert_eq!(events.release_log(), (0, false));
     }
 
     #[test]

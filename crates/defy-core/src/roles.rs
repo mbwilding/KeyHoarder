@@ -277,7 +277,18 @@ impl Roles {
     }
 
     fn tick(&mut self, now: u32) {
-        while self.length > 0 && self.resolve(now, self.length == CAPACITY) {}
+        while self.length > 0 {
+            let full = self.length >= CAPACITY / 2
+                && self.length
+                    + self.queue[..self.length]
+                        .iter()
+                        .filter(|key| key.released)
+                        .count()
+                    >= CAPACITY;
+            if !self.resolve(now, full) {
+                break;
+            }
+        }
     }
 
     fn resolve(&mut self, now: u32, force: bool) -> bool {
@@ -310,12 +321,14 @@ impl Roles {
                 };
                 let chord =
                     elapsed > u32::from(self.qu[2]) && rest.iter().any(|other| other.released);
-                if force || self.recent(key.start) || (tap && !delayed) {
+                if self.recent(key.start) || (tap && !delayed) {
                     primary
-                } else if chord || elapsed > u32::from(self.qu[0]) {
+                } else if chord || (!force && elapsed > u32::from(self.qu[0])) {
                     relook = !tap && layer(hold);
                     modifier = hold;
                     hold
+                } else if force {
+                    primary
                 } else {
                     return false;
                 }
@@ -439,6 +452,38 @@ mod tests {
             assert_eq!(r.pop(), Some(Hold(i, 5)));
         }
         assert!(!r.pending());
+    }
+
+    #[test]
+    fn queued_releases_count_towards_the_eight_edge_limit() {
+        let mut r = Roles::default();
+        r.press(MODIFIER + 4, 0, 0);
+        for pos in 1..=3 {
+            r.press(4 + pos as u16, pos, 10);
+            r.release(pos, 20);
+        }
+        assert_eq!(r.pop(), None);
+        r.press(8, 4, 30);
+        assert_eq!(r.pop(), Some(Hold(0, 4)));
+        for code in 5..=7 {
+            assert_eq!(r.pop(), Some(Tap(code)));
+        }
+        assert_eq!(r.pop(), Some(Hold(4, 8)));
+        assert!(!r.pending());
+    }
+
+    #[test]
+    fn eighth_edge_checks_chord_before_forcing_primary() {
+        for (now, expected) in [(50, 4), (51, 0xe0)] {
+            let mut r = Roles::default();
+            r.press(MODIFIER + 4, 0, 0);
+            for pos in 1..=6 {
+                r.press(4 + pos as u16, pos, 10);
+            }
+            assert_eq!(r.pop(), None);
+            r.release(1, now);
+            assert_eq!(r.pop(), Some(Hold(0, expected)));
+        }
     }
 
     #[test]

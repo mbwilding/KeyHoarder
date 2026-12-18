@@ -388,3 +388,22 @@ fn redirect(address: usize, target: *const ()) {
     word(address, 0xf000f8df);
     word(address + 4, target as u32);
 }
+
+fn with_hooks<const N: usize>(hooks: [(usize, *const ()); N], test: impl FnOnce()) {
+    let saved = hooks.map(|(at, _)| core::array::from_fn::<_, 10, _>(|i| get(at + i)));
+    for (at, target) in hooks {
+        redirect(at, target);
+    }
+    unsafe {
+        asm!("dsb", "isb");
+    }
+    test();
+    for ((at, _), bytes) in hooks.into_iter().zip(saved) {
+        for (i, b) in bytes.into_iter().enumerate() {
+            put(at + i, b);
+        }
+    }
+    unsafe {
+        asm!("dsb", "isb");
+    }
+}

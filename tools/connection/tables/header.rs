@@ -103,7 +103,7 @@ extern "C" fn begin(at: usize, bytes: u32) {
 fn half(at: usize) -> u16 {
     u16::from_le_bytes([get(at), get(at + 1)])
 }
-fn set_half(at: usize, n: u16) {
+pub(super) fn set_half(at: usize, n: u16) {
     let [a, b] = n.to_le_bytes();
     put(at, a);
     put(at + 1, b);

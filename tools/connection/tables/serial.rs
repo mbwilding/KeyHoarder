@@ -6,6 +6,7 @@ mod preferences;
 
 const STREAM: usize = 0x2000ca70;
 const METHODS: usize = 0x2003f200;
+const COVERAGE: usize = METHODS + 32;
 const TX: usize = 0x2003d100;
 const CAPACITY: usize = SIZE * 4;
 
@@ -45,6 +46,10 @@ extern "C" fn bytes(at: usize, src: usize, len: usize) -> usize {
 pub(super) fn install() -> (u32, u8) {
     let saved = (read(STREAM) as u32, get(super::super::IO + 4));
     put(super::super::IO + 4, 0);
+    assert_eq!(image::backup_commands().count(), 43);
+    for i in 0..43 {
+        put(COVERAGE + i, 0);
+    }
     word(STREAM, METHODS as u32);
     word(METHODS, byte as *const () as u32);
     word(METHODS + 4, bytes as *const () as u32);
@@ -56,6 +61,15 @@ pub(super) fn install() -> (u32, u8) {
 }
 
 pub(super) fn restore(saved: (u32, u8)) {
+    for (i, name) in image::backup_commands().enumerate() {
+        if get(COVERAGE + i) != 3 {
+            for b in name.bytes() {
+                print(&[b, 0]);
+            }
+            fail(b" missing serial comparison\0");
+        }
+    }
+    print(b"seal covered 43 backup commands in both directions\n\0");
     word(STREAM, saved.0);
     put(super::super::IO + 4, saved.1);
 }
@@ -90,7 +104,8 @@ fn compare(rust: &mut Focus, entry: usize, name: &core::ffi::CStr, args: &[u8]) 
     }
     let manager = match name.to_bytes() {
         b"superkeys.map" => roles::MANAGER,
-        b"combos.map" => combos::MANAGER,
+        _ if entry == 0x45b31 => combos::MANAGER,
+        _ if matches!(entry, 0x44ab1 | 0x44fe5) => shift::OBJECT,
         _ if matches!(entry, 0x499c1 | 0x4acad | 0x46a99) => crate::timings::INSTANCE,
         _ => 0,
     };
@@ -123,6 +138,10 @@ fn compare(rust: &mut Focus, entry: usize, name: &core::ffi::CStr, args: &[u8]) 
         }
     }
     assert_eq!(pos, body + end.len());
+    if let Some(i) = image::backup_commands().position(|cmd| cmd.as_bytes() == name.to_bytes()) {
+        let flag = if args.is_empty() { 1 } else { 2 };
+        put(COVERAGE + i, get(COVERAGE + i) | flag);
+    }
 }
 
 pub(super) fn edits(pages: &mut [u8; image::SIZE]) {
@@ -190,11 +209,12 @@ fn decimal(out: &mut [u8], value: u16) -> usize {
 
 #[inline(never)]
 pub(super) fn tables(pages: &mut [u8; image::SIZE]) {
-    let saved = [read(0x482b0), read(0x482b4)];
-    redirect(0x482b0, allocate as *const ());
-    unsafe {
-        core::arch::asm!("dsb", "isb");
-    }
+    crate::with_hooks([(0x482b0, allocate as *const ())], || uploads(pages));
+    preferences::exercise(pages);
+    preferences::other(pages);
+}
+
+fn uploads(pages: &[u8; image::SIZE]) {
     let mut rust = image::restore(pages).unwrap();
     let mut store = image::eeprom::Eeprom::begin(*pages);
     let mut args = [0; CAPACITY];
@@ -280,12 +300,6 @@ pub(super) fn tables(pages: &mut [u8; image::SIZE]) {
         }
     }
     batch::exercise(pages, false);
-    preferences::exercise(pages);
-    word(0x482b0, saved[0] as u32);
-    word(0x482b4, saved[1] as u32);
-    unsafe {
-        core::arch::asm!("dsb", "isb");
-    }
     print(b"seal matched 40 serial table transfers and 80 readbacks\n\0");
 }
 

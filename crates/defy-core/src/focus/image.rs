@@ -160,7 +160,6 @@ const SCALAR_INDICES: [usize; FIELDS.len()] = {
     indices
 };
 
-#[cfg(not(target_os = "none"))]
 pub fn backup_commands() -> impl Iterator<Item = &'static str> {
     FIELDS.iter().map(|field| field.0).chain([
         "keymap.custom",

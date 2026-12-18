@@ -1,7 +1,7 @@
 use super::*;
 const AUTO: usize = 6848;
 const CAPS: usize = AUTO + 4;
-const OBJECT: usize = 0x2003a400;
+pub(super) const OBJECT: usize = 0x2003a400;
 const OFFSET: usize = OBJECT + 128;
 
 extern "C" fn reserve(size: u32) -> u32 {
@@ -88,4 +88,10 @@ fn startup(pages: &mut [u8; image::SIZE]) {
         }
     }
     print(b"shift matched 1024 paired starts\n\0");
+}
+
+pub(super) fn initialise(caps: bool) {
+    crate::with_hooks([(0x482e8, reserve as *const ())], || {
+        setup(if caps { CAPS } else { AUTO })
+    });
 }

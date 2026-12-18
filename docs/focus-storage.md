@@ -835,3 +835,9 @@ All 280 runs cut the second transaction at publication. Before applying its mark
 The [preference guest](../tools/connection/tables/preferences.rs) runs 20 boundary values through each of 16 mouse, Qukey and Superkey commands. It checks serial bodies, commit counts and the entire EEPROM working buffer after each edit. All 320 edits matched, including the minimum hold side effect on overlap, the hold start reset and the wait guard after reaching 2,000.
 
 For the three mouse delays and Qukey hold timeout the guest also sends each value above 255 as a single decimal before sending low and high bytes separately. In all 44 cases the release consumed the full decimal text, stored only the low byte and returned that byte. The split form restored the intended value. Rust deliberately preserves both forms as described in [split timing setters](#split-timing-setters-and-reset-during-remapping).
+
+### Serial backup coverage
+
+The guest records coverage only after comparing serial bytes successfully. It requires a read and a write for every name returned by `image::backup_commands`. All 43 names passed. This includes the six large tables, both layer controls, 16 timing preferences and 19 other settings. The guest also tests the scan interval outside the backup list.
+
+The final group passed 400 edits with 20 values per command, covering clamping, byte narrowing, rejected RF power levels and volatile channel hopping. Each edit compares the complete EEPROM buffer and checks commit requests. The radio stays disabled, with all device output confined to the simulator. Coverage of a name does not establish physical behaviour or equality for every input.

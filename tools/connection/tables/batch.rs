@@ -151,25 +151,13 @@ fn replay(pages: &[u8; image::SIZE], start: usize, reverse: bool, timed: bool) {
 
 pub(super) fn exercise(pages: &[u8; image::SIZE], timed: bool) {
     let hooks = [0x44054, 0x44068, 0x4b9ac, 0x49098];
-    let saved = hooks.map(|at| [read(at), read(at + 4)]);
-    for at in hooks {
-        redirect(at, no as *const ());
-    }
-    unsafe {
-        core::arch::asm!("dsb", "isb");
-    }
-    for start in 0..6 {
-        for reverse in [false, true] {
-            replay(pages, start, reverse, timed);
+    crate::with_hooks(hooks.map(|at| (at, no as *const ())), || {
+        for start in 0..6 {
+            for reverse in [false, true] {
+                replay(pages, start, reverse, timed);
+            }
         }
-    }
-    for (at, [a, b]) in hooks.into_iter().zip(saved) {
-        word(at, a as u32);
-        word(at + 4, b as u32);
-    }
-    unsafe {
-        core::arch::asm!("dsb", "isb");
-    }
+    });
     if timed {
         print(b"seal matched 49224 journal boundaries and 12 unchanged retries\n\0");
         print(b"seal matched 72 warm and 72 cold repeated uploads\n\0");

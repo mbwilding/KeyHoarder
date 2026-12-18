@@ -224,6 +224,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Check [280 callbacks at 499 ms and 560 timeouts](docs/focus-storage.md#retry-at-the-callback-deadline) with partial and complete effects. Keep simulated reboot blocked after timeout.
 * [x] Check [280 superseding restores](docs/focus-storage.md#superseding-a-pending-profile) across all first save requests and both sides of the later publication marker.
 * [x] Check [320 serial timing edits and 44 single decimal truncations](docs/focus-storage.md#timing-preferences-through-the-serial-parser) against the pinned release.
+* [x] Require [serial read and write coverage](docs/focus-storage.md#serial-backup-coverage) for all 43 backup settings and check 400 further preference edits.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

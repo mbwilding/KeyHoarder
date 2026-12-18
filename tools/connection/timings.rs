@@ -319,25 +319,12 @@ pub(super) fn initialise_serial(pages: &[u8; 8192]) {
         (0x482b0, allocate as *const ()),
         (0x4c49c, ignore as *const ()),
     ];
-    let saved = hooks.map(|(at, _)| core::array::from_fn::<_, 8, _>(|i| get(at + i)));
-    for (at, hook) in hooks {
-        redirect(at, hook);
-    }
-    unsafe {
-        core::arch::asm!("dsb", "isb");
-    }
-    for entry in [0x49cb5usize, 0x4ae79] {
-        let setup: extern "C" fn(usize) -> u32 = unsafe { core::mem::transmute(entry) };
-        assert_eq!(setup(INSTANCE), 0);
-    }
-    for ((at, _), bytes) in hooks.into_iter().zip(saved) {
-        for (i, b) in bytes.into_iter().enumerate() {
-            put(at + i, b);
+    super::with_hooks(hooks, || {
+        for entry in [0x49cb5usize, 0x4ae79] {
+            let setup: extern "C" fn(usize) -> u32 = unsafe { core::mem::transmute(entry) };
+            assert_eq!(setup(INSTANCE), 0);
         }
-    }
-    unsafe {
-        core::arch::asm!("dsb", "isb");
-    }
+    });
     word(0x200109cc, BASE as u32);
     for i in 0..14 {
         put(CONFIG + i, pages[BASE + i]);

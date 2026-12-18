@@ -90,3 +90,95 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     print(b"seal confirmed 44 single decimal truncations\n\0");
     print(b"seal matched 320 serial timing edits\n\0");
 }
+
+pub(super) fn other(pages: &[u8; image::SIZE]) {
+    for (i, &b) in pages.iter().enumerate() {
+        put(IMAGE + i, b);
+    }
+    combos::initialise(pages);
+    for (at, offset) in [
+        (0x20011e0e, 1633),
+        (0x2000ff76, 1896),
+        (0x20011e22, 1632),
+        (0x2000ff78, 1895),
+        (0x2000fde8, 1659),
+        (0x2000ff56, 1660),
+    ] {
+        header::set_half(at, offset);
+    }
+    for (at, offset, len) in [
+        (0x20011dec, 1633, 16),
+        (0x2000ff7a, 1896, 5),
+        (0x20011e1b, 1632, 1),
+        (0x20009bbd, 1895, 1),
+        (0x2000fde6, 1659, 1),
+        (0x2000ff59, 1660, 1),
+    ] {
+        for i in 0..len {
+            put(at + i, pages[offset + i]);
+        }
+    }
+    put(0x2000ff58, 0);
+    header::set_half(0x2000ff54, 0);
+    word(0x20009b1c, 0);
+    crate::with_hooks(
+        [0x40d28, 0x40ca8, 0x4b9ac, 0x3fab0].map(|at| (at, no as *const ())),
+        || edits(pages),
+    );
+}
+
+fn edits(pages: &[u8; image::SIZE]) {
+    let mut rust = image::restore(pages).unwrap();
+    let mut store = image::eeprom::Eeprom::begin(*pages);
+    let mut count = 0;
+    for (entry, name) in [
+        (0x45b31, c"combos.window"),
+        (0x45b31, c"combos.idleTime"),
+        (0x44ab1, c"autoshift.enabled"),
+        (0x44ab1, c"autoshift.timeout"),
+        (0x44fe5, c"capsword.enabled"),
+        (0x44fe5, c"capsword.timeout"),
+        (0x44fe5, c"capsword.continuation"),
+        (0x48975, c"idleleds.true_sleep"),
+        (0x48975, c"idleleds.true_sleep_time"),
+        (0x48975, c"idleleds.time_limit"),
+        (0x48975, c"idleleds.wireless"),
+        (0x49315, c"led.brightness"),
+        (0x49315, c"led.brightnessUG"),
+        (0x49315, c"led.brightness.wireless"),
+        (0x49315, c"led.brightnessUG.wireless"),
+        (0x49315, c"led.fade"),
+        (0x4374d, c"hardware.keyscanInterval"),
+        (0x41d25, c"wireless.battery.savingMode"),
+        (0x432b1, c"wireless.rf.power"),
+        (0x432b1, c"wireless.rf.channelHop"),
+    ] {
+        if name == c"autoshift.enabled" {
+            shift::initialise(false);
+        }
+        if name == c"capsword.enabled" {
+            shift::initialise(true);
+        }
+        compare(&mut rust, entry, name, b"");
+        for v in [
+            0, 1, 2, 3, 4, 5, 7, 8, 49, 50, 255, 256, 257, 500, 501, 1000, 2001, 30000, 30001,
+            65535,
+        ] {
+            let mut digits = [0; 5];
+            let len = decimal(&mut digits, v);
+            put(COMMIT, 0);
+            compare(&mut rust, entry, name, &digits[..len]);
+            let commit =
+                name != c"wireless.rf.channelHop" && (name != c"wireless.rf.power" || v as u8 <= 2);
+            assert_eq!(store.capture(&mut rust, count).unwrap(), commit);
+            assert_eq!(get(COMMIT), u8::from(commit));
+            for (i, &b) in store.buffer().iter().enumerate() {
+                assert_eq!(get(IMAGE + i), b);
+            }
+            compare(&mut rust, entry, name, b"");
+            count += 1;
+        }
+    }
+    assert_eq!(count, 400);
+    print(b"seal matched 400 other serial preference edits\n\0");
+}

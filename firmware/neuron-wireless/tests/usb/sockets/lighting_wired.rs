@@ -395,6 +395,22 @@ fn live_map_edits_and_host_requests_refresh_both_stock_receivers() {
     });
 }
 
+fn check_update(
+    data: &[u8],
+    hand: Port,
+    command: u8,
+    layer: usize,
+    index_at: fn(usize, usize) -> u8,
+) {
+    assert_eq!(&data[..2], [34, 3]);
+    let packet = Packet::from_spi_slot(data[2..].try_into().unwrap()).unwrap();
+    assert_eq!(
+        (packet.device, packet.command, packet.more),
+        (5, command, true)
+    );
+    check_layer(packet.payload, hand, command, layer, index_at);
+}
+
 fn paired_layers(
     halves: &[Half; 2],
     command: u8,
@@ -407,13 +423,7 @@ fn paired_layers(
                 let half = &halves[hand.index()];
                 let data = half.armed.borrow();
                 if mosi.len() == 34 {
-                    assert_eq!(&data[..2], [34, 3]);
-                    let packet = Packet::from_spi_slot(data[2..].try_into().unwrap()).unwrap();
-                    assert_eq!(
-                        (packet.device, packet.command, packet.more),
-                        (5, command, true)
-                    );
-                    check_layer(packet.payload, hand, command, layer, index_at);
+                    check_update(&data, hand, command, layer, index_at);
                 } else {
                     assert_eq!(data.as_slice(), [2, 0x85]);
                 }
@@ -603,4 +613,146 @@ fn paired_layer_reads_progress_during_focus_upload_blocked_readback_and_retry() 
         poll();
         assert_eq!(io.recv(0x82), None);
     });
+}
+
+fn mixed_layers(
+    io: &Io,
+    halves: &[Half; 2],
+    reader: Port,
+    poll: &mut dyn FnMut(),
+    index_at: fn(usize, usize) -> u8,
+    mut cdc: impl FnMut(usize, &mut dyn FnMut()),
+) {
+    let (writer, down, pressed) = if reader == LEFT {
+        (RIGHT, [0, 4, 0, 0, 0], (0, 8))
+    } else {
+        (LEFT, [0, 0, 0, 0, 1], (1, 0))
+    };
+    let taps = typing::frame(writer, HAS_KEYS, &[&down, UP, &down, UP]);
+    let keys = &halves[writer.index()];
+    let leds = &halves[reader.index()];
+    master(halves, reader, poll).clock(&POLL);
+    for turn in 0..60 {
+        let phase = turn % 5;
+        let mosi = match phase {
+            1 => vec![2, 1],
+            3 => taps.clone(),
+            _ => POLL.to_vec(),
+        };
+        if phase >= 2 {
+            assert_eq!(*keys.armed.borrow(), [2, 0x80]);
+        }
+        let read = [&POLL[..], &[2, 2], &[0xff; 34]][turn % 3];
+        if read.len() == 34 {
+            let command = if turn < 30 { 24 } else { 25 };
+            check_update(
+                &leds.armed.borrow(),
+                reader,
+                command,
+                turn / 3 % 10,
+                index_at,
+            );
+        } else {
+            assert_eq!(*leds.armed.borrow(), [2, 0x85]);
+        }
+        assert!(keys.request.replace(Some(mosi)).is_none());
+        assert!(leds.request.replace(Some(read.to_vec())).is_none());
+        halves[turn % 2].delay.set(1 + (turn / 2 % 3) as u8);
+        cdc(turn, poll);
+        for half in halves {
+            assert!(half.request.take().is_none());
+            assert!(!half.armed.borrow().is_empty());
+        }
+        if phase == 3 {
+            for (modifier, bits) in [pressed, (0, 0), pressed, (0, 0)] {
+                let mut report = [0; 30];
+                report[0] = 1;
+                report[1] = modifier;
+                report[4] = bits;
+                assert_eq!(io.recv(0x83).unwrap(), report);
+            }
+        }
+        assert_eq!(io.recv(0x83), None);
+    }
+}
+
+#[test]
+fn staggered_key_slots_and_lighting_reads_share_focus_table_transfers() {
+    fn edited(layer: usize, position: usize) -> u8 {
+        10 + ((layer + position) % 6) as u8
+    }
+
+    for reader in [LEFT, RIGHT] {
+        with_halves(|io, _, halves, _, poll| {
+            startup_both(halves, poll);
+            let colours = (0..1780)
+                .map(|i| format!("{} ", edited(i / 178, i % 178)))
+                .collect::<String>();
+            let updated = "colormap.map 10 11\n";
+            let macros = (0..2048)
+                .map(|i| format!("{} ", 100 + i % 156))
+                .collect::<String>();
+            for (name, values) in [("colormap.map", &colours), ("macros.map", &macros)] {
+                let uploading_colours = name == "colormap.map";
+                let refresh = if uploading_colours {
+                    "colormap.map 0 7\n"
+                } else {
+                    updated
+                };
+                assert!(request(io, poll, refresh).is_empty());
+                let write = format!("{name} {values}\n");
+                let mut upload = write.as_bytes().chunks(64);
+                mixed_layers(
+                    io,
+                    halves,
+                    reader,
+                    poll,
+                    if uploading_colours { colour } else { edited },
+                    |_, poll| {
+                        io.send(1, upload.next().unwrap());
+                        poll();
+                        assert_eq!(io.recv(0x82), None);
+                    },
+                );
+                mode(&mut master(halves, reader, poll), 0);
+                for chunk in upload {
+                    io.send(1, chunk);
+                    poll();
+                }
+                assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+                if !uploading_colours {
+                    assert!(request(io, poll, updated).is_empty());
+                }
+                io.limit_in(0x82, 0);
+                io.send(1, format!("{name}\n").as_bytes());
+                let response = format!("{values}\r\n.\r\n");
+                let mut readback = response.as_bytes().chunks(64);
+                mixed_layers(io, halves, reader, poll, edited, |turn, poll| {
+                    if turn == 15 {
+                        io.limit_in(0x82, 1);
+                    }
+                    poll();
+                    if turn < 15 {
+                        assert_eq!(io.recv(0x82), None);
+                    } else {
+                        assert_eq!(io.recv(0x82).unwrap(), readback.next().unwrap());
+                    }
+                });
+                for chunk in readback {
+                    poll();
+                    assert_eq!(io.recv(0x82).unwrap(), chunk);
+                }
+                mode(&mut master(halves, reader, poll), 0);
+                assert_eq!(io.recv(0x82), None);
+            }
+            let writer = if reader == LEFT { RIGHT } else { LEFT };
+            let mut peer = master(halves, writer, poll);
+            for command in [24, 25] {
+                for layer in 0..10 {
+                    check_layer(&peer.read(command, true), writer, command, layer, edited);
+                }
+            }
+            mode(&mut peer, 0);
+        });
+    }
 }

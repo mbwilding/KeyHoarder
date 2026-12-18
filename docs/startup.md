@@ -76,3 +76,9 @@ The [interrupt guest](../tools/connection/interrupts.rs) uses QEMU MPS2 AN511 be
 The test pends all eight lines with PRIMASK set. CLOCK_POWER, SPIS1, RTC1 and SPIS2 use P6, USBD uses P2 and the three RF lines sweep P0 through P7 independently. All 512 assignments crossed with eight BASEPRI thresholds delivered 32,768 interrupts in 4,096 bursts. Each burst stayed quiet while masked, delivered exactly the eligible subset when PRIMASK cleared and drained the remainder when BASEPRI cleared. Priority ties resolved by IRQ number.
 
 This demonstrates vector routing under the chosen VTOR and priorities. Actual gateway priorities, the installed boot chain, the behaviour of the final handlers and timing on nRF hardware remain unverified. Run the two guests with [run.sh](../tools/connection/run.sh).
+
+## Repeated interrupts inside a handler
+
+The [vector guest](../tools/connection/interrupts.rs) also exercises each ordered pair of the eight lines, with all eight priorities on each distinct line and a single shared priority for the same line. The first handler sets the second line pending twice with barriers between requests. Each case runs with interrupts open and with PRIMASK held across both requests.
+
+Of 7,296 cases, only the 1,568 unmasked cases with a higher priority incoming IRQ delivered both requests. The other 5,728 coalesced to one delivery. The test also verified which calls nested before the first handler returned, including the same line being pended again. Any gateway integration needs to drain retained events or buffers and cannot infer packet counts from NVIC entries. These software requests do not model peripheral event retention.

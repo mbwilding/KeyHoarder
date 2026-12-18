@@ -102,7 +102,7 @@ fn caller() {
                 || get(0x20007a24) != u8::from(success)
                 || get(CALLS + 3) != (fail_at + 1).min(3)
             {
-                fail(b"PPI caller result\\0");
+                fail(b"PPI caller result\0");
             }
         }
     }

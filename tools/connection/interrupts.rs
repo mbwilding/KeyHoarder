@@ -6,6 +6,9 @@ const DISABLE: usize = 0xe000e180;
 const PEND: usize = 0xe000e200;
 const PRIORITY: usize = 0xe000e400;
 const COUNT: usize = 0x20001000;
+const ARRIVAL: usize = COUNT + 9;
+const MASKED: usize = COUNT + 10;
+const DURING: usize = COUNT + 11;
 const IRQ: [usize; 8] = [0, 1, 4, 17, 25, 26, 35, 39];
 
 extern "C" fn record<const LINE: u8>() {
@@ -17,10 +20,64 @@ extern "C" fn record<const LINE: u8>() {
     }
     put(COUNT + 1 + usize::from(n), LINE);
     put(COUNT, n + 1);
+    if n == 0 && get(ARRIVAL) != 0 {
+        let line = usize::from(get(ARRIVAL) - 1);
+        if get(MASKED) != 0 {
+            unsafe { asm!("cpsid i") };
+        }
+        for _ in 0..2 {
+            mask(line, PEND);
+            unsafe { asm!("dsb", "isb") };
+        }
+        unsafe { asm!("cpsie i", "dsb", "isb") };
+        put(DURING, get(COUNT) - 1);
+    }
 }
 
 fn mask(line: usize, register: usize) {
     word(register + 4 * (line / 32), 1 << (line % 32));
+}
+
+fn nested() {
+    let mut runs = 0;
+    let mut repeated = 0;
+    for first in IRQ {
+        for second in IRQ {
+            for active in 0..8 {
+                for incoming in 0..8 {
+                    if first == second && active != incoming {
+                        continue;
+                    }
+                    put(PRIORITY + first, active << 5);
+                    put(PRIORITY + second, incoming << 5);
+                    for masked in [false, true] {
+                        put(COUNT, 0);
+                        put(ARRIVAL, second as u8 + 1);
+                        put(MASKED, masked.into());
+                        put(DURING, 255);
+                        mask(first, PEND);
+                        unsafe { asm!("dsb", "isb") };
+                        let preempt = incoming < active;
+                        let deliveries = if preempt && !masked { 2 } else { 1 };
+                        if get(DURING) != if preempt { deliveries } else { 0 }
+                            || get(COUNT) != deliveries + 1
+                            || get(COUNT + 1) != first as u8
+                            || (0..deliveries)
+                                .any(|i| get(COUNT + 2 + usize::from(i)) != second as u8)
+                        {
+                            fail(b"nested IRQ delivery\0");
+                        }
+                        runs += 1;
+                        repeated += u32::from(deliveries == 2);
+                    }
+                }
+            }
+        }
+    }
+    if runs != 7296 || repeated != 1568 {
+        fail(b"IRQ coverage\0");
+    }
+    print(b"interrupts matched 7296 nested pairs with 1568 double deliveries\n\0");
 }
 
 pub(super) fn exercise() {
@@ -41,6 +98,7 @@ pub(super) fn exercise() {
     for line in IRQ {
         mask(line, ENABLE);
     }
+    put(ARRIVAL, 0);
     for threshold in 0u8..8 {
         for assignment in 0u16..512 {
             let priority = [
@@ -89,6 +147,7 @@ pub(super) fn exercise() {
             }
         }
     }
+    nested();
     for line in IRQ {
         mask(line, DISABLE);
     }

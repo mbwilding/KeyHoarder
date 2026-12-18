@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Nested IRQs](docs/startup.md#repeated-interrupts-inside-a-handler) matched 7,296 pairs twice. Repeated pending bits merged in 5,728 cases. Next check how the gateway retains work across missed polls. Stay offline.
+
 [RF vectors](docs/startup.md#rf-vector-replay) matched 32,768 routes twice. AN511 provides all eight IRQs. Actual priority programming remains unknown. Next test nested and repeated IRQ arrivals. Stay offline.
 
 [Resource preflight](docs/connection.md#rf-resource-preflight) passed 633 standard and 367 tracking tests, private checks, Clippy, both unchanged builds and QEMU twice. Next trace the IRQ priority writes in the pinned RF component. Stay offline.

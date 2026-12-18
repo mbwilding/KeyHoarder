@@ -17,7 +17,8 @@ timeout 20s qemu-system-arm -machine mps2-an511 -nographic -monitor none -serial
     -kernel "$out/interrupts.elf" -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
     -semihosting-config enable=on,target=native 2>>"$out/result" || { cat "$out/result"; exit 1; }
 grep -q "^callbacks matched" "$out/result"
-grep -q "^interrupts matched" "$out/result"
+grep -q "^interrupts matched 7296" "$out/result"
+grep -q "^interrupts matched 4096" "$out/result"
 grep -q '^selector passed' "$out/result"
 grep -q '^channels passed' "$out/result"
 grep -q '^pipe passed' "$out/result"

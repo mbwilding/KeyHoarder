@@ -94,11 +94,12 @@ fn connect(pair: &mut Pair, events: &Events) {
 
 #[inline(never)]
 fn replay(
+    events: &Events,
     blocked: Side,
     extra: usize,
+    #[cfg(feature = "settings-replay")] cut: u64,
     #[cfg(feature = "settings-replay")] (focus, controller): (&mut Focus, Controller<'_>),
 ) {
-    let events = Events::new();
     events.set_configured(true);
     let traffic = Traffic {
         verify_cdc: Some(|offset, bytes| {
@@ -113,7 +114,7 @@ fn replay(
         }),
         ..Default::default()
     };
-    let mut usb = Usb::new([0; 2], &events, &Power);
+    let mut usb = Usb::new([0; 2], events, &Power);
     let driver = DriverMock {
         traffic: &traffic,
         next_in: 0,
@@ -140,6 +141,9 @@ fn replay(
             Progress::Submitted(ticket) => {
                 assert_eq!(ticket, tickets.get() + 1);
                 tickets.set(ticket);
+                if cut == ticket {
+                    return;
+                }
                 assert!(save.complete(now, ticket, Completion::Success));
             }
             p => panic!("journal {p:?}"),
@@ -165,8 +169,8 @@ fn replay(
         poll();
     }
     let mut pair = Pair::default();
-    connect(&mut pair, &events);
-    let bridge = Bridge::new(&events);
+    connect(&mut pair, events);
+    let bridge = Bridge::new(events);
     bridge.tick(0, [false; 2]);
     for (side, rows) in SIDES.into_iter().zip([[0, 0, 0, 0, 1], [0, 4, 0, 0, 0]]) {
         assert_eq!(
@@ -174,7 +178,7 @@ fn replay(
             Receive::Accepted(11)
         );
     }
-    assert_eq!(pair.poll_usb(&events, 6), [Ok(Some(HAS_KEYS)); 2]);
+    assert_eq!(pair.poll_usb(events, 6), [Ok(Some(HAS_KEYS)); 2]);
     for _ in 0..4 {
         poll();
     }
@@ -198,7 +202,7 @@ fn replay(
             }
         }
         for (i, callback) in pair
-            .poll_usb(&events, turn as u64 * 1000)
+            .poll_usb(events, turn as u64 * 1000)
             .into_iter()
             .enumerate()
         {
@@ -206,7 +210,7 @@ fn replay(
                 releases[i] = turn;
             }
         }
-        pair.drain_telemetry(&events, extra);
+        pair.drain_telemetry(events, extra);
         bridge.tick(turn as u32, [false; 2]);
         poll();
     }
@@ -229,9 +233,27 @@ fn replay(
     assert_eq!(traffic.output_len.get(), 5);
     #[cfg(feature = "settings-replay")]
     clock.set(clock.get() + 5000);
+    #[cfg(feature = "settings-replay")]
+    let mut now = 6_000_000;
+    #[cfg(feature = "settings-replay")]
+    let mut service = {
+        || {
+            for side in SIDES {
+                assert_eq!(input(&mut pair, side, 40, &[75]), Receive::Accepted(7));
+            }
+            assert_eq!(pair.poll_usb(events, now), [Ok(Some(40)); 2]);
+            now += 1000;
+        }
+    };
     traffic.input.set(b"macros.map\n");
     for _ in 0..512 {
+        #[cfg(feature = "settings-replay")]
+        service();
         poll();
+        #[cfg(feature = "settings-replay")]
+        if cut > 0 && tickets.get() == cut {
+            return;
+        }
         if traffic.output_len.get() >= 8202 {
             break;
         }
@@ -239,24 +261,23 @@ fn replay(
     assert_eq!(traffic.output_len.get(), 8202);
     assert_eq!(traffic.keyboard_reports.get(), baseline);
     traffic.blocked.set(false);
+    #[cfg(not(feature = "settings-replay"))]
     for _ in 0..128 {
         poll();
     }
     #[cfg(feature = "settings-replay")]
     {
-        for t in 0..512 {
-            for side in SIDES {
-                assert_eq!(input(&mut pair, side, 40, &[75]), Receive::Accepted(7));
-            }
-            assert_eq!(
-                pair.poll_usb(&events, 6_000_000 + t * 1000),
-                [Ok(Some(40)); 2]
-            );
+        for _ in 0..512 {
+            service();
             poll();
+            if cut > 0 && tickets.get() == cut {
+                return;
+            }
             if tickets.get() == 68 && !controller.borrow().journal().recovering() {
                 break;
             }
         }
+        assert_eq!(cut, 0);
         assert_eq!(tickets.get(), 68);
         assert!(!controller.borrow().journal().recovering());
     }
@@ -279,6 +300,79 @@ fn replay(
     ));
 }
 
+#[cfg(feature = "settings-replay")]
+#[inline(never)]
+fn recover(events: &Events, (focus, mut controller): (&mut Focus, Controller<'_>), new: bool) {
+    events.set_configured(true);
+    let mut pair = Pair::default();
+    connect(&mut pair, events);
+    let mut idle = false;
+    for t in 0..256 {
+        for side in SIDES {
+            assert_eq!(
+                input(&mut pair, side, HAS_KEYS, &[0; 5]),
+                Receive::Accepted(11)
+            );
+        }
+        assert_eq!(
+            pair.poll_usb(events, 1000 + t * 1000),
+            [Ok(Some(HAS_KEYS)); 2]
+        );
+        match controller.poll(&mut Input::Live(focus), t as u32) {
+            Progress::More => (),
+            Progress::Idle => {
+                idle = true;
+                break;
+            }
+            p => panic!("repair {p:?}"),
+        }
+    }
+    assert!(idle);
+    for b in b"macros.map" {
+        assert!(focus.push(*b).is_none());
+    }
+    let reply = focus.push(b'\n').unwrap();
+    let field: &[u8] = if new { b"255 " } else { b"0 " };
+    assert_eq!(reply.len(), field.len() * 2048 + 5);
+    assert!(
+        reply[..field.len() * 2048]
+            .chunks_exact(field.len())
+            .all(|v| v == field)
+    );
+    assert!(reply.ends_with(b"\r\n.\r\n"));
+}
+
+#[cfg(feature = "settings-replay")]
+#[inline(never)]
+fn run_journal(runtime: &mut Runtime, side: Side, extra: usize, cut: u64) {
+    *runtime = Runtime::default();
+    with_journal(runtime, &mut Journal::factory(), side, extra, cut);
+}
+
+#[cfg(feature = "settings-replay")]
+#[inline(never)]
+fn with_journal(runtime: &mut Runtime, journal: &mut Journal, side: Side, extra: usize, cut: u64) {
+    replay(
+        &Events::new(),
+        side,
+        extra,
+        cut,
+        runtime.open(journal).unwrap(),
+    );
+    if cut == 0 {
+        assert!(
+            journal.selected()[4474..4474 + 2048]
+                .iter()
+                .all(|&v| v == 255)
+        );
+    } else {
+        assert_eq!(journal.recovering(), cut > 34);
+        *runtime = Runtime::default();
+        recover(&Events::new(), runtime.open(journal).unwrap(), cut > 34);
+    }
+    assert!(!journal.recovering());
+}
+
 #[cortex_m_rt::entry]
 fn main() -> ! {
     print(format_args!(
@@ -293,15 +387,25 @@ fn main() -> ! {
     for side in SIDES {
         for extra in [0, 3, 7, 15] {
             #[cfg(not(feature = "settings-replay"))]
-            replay(side, extra);
+            replay(&Events::new(), side, extra);
             #[cfg(feature = "settings-replay")]
-            {
-                *runtime = Runtime::default();
-                let mut journal = Journal::factory();
-                replay(side, extra, runtime.open(&mut journal).unwrap());
-                assert_eq!(&journal.selected()[4474..4474 + 2048], &[255; 2048]);
-            }
+            run_journal(runtime, side, extra, 0);
         }
+    }
+    #[cfg(feature = "settings-replay")]
+    {
+        let exhaustive = unsafe { core::ptr::read_volatile(0x20001000 as *const u32) } == 1;
+        let mut checked = 0;
+        for cut in 1..=68 {
+            if !exhaustive && !matches!(cut, 34 | 35) {
+                continue;
+            }
+            run_journal(runtime, SIDES[cut as usize % 2], 7, cut);
+            checked += 1;
+        }
+        print(format_args!(
+            "journal recovered {checked} interrupted uploads"
+        ));
     }
     success();
     cortex_m::peripheral::SCB::sys_reset()

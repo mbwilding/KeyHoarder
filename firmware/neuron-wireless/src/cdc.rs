@@ -226,24 +226,32 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         if bulk || reply.has_table_values() {
                             yield_now().await;
                         }
-                        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
                         let result = if let Some(ack) = reply.acknowledgement() {
-                            crate::poll_during(
+                            focus.apply_macro_map(&mut events.keyboard.borrow_mut(), |out| {
+                                events.output(out)
+                            });
+                            #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
+                            let result = self.tx.write(ack).await;
+                            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+                            let result = crate::poll_during(
                                 poll,
                                 &mut crate::Input::Live(focus),
                                 self.tx.write(ack),
                             )
-                            .await
+                            .await;
+                            result
                         } else {
-                            match read.as_mut() {
+                            #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
+                            let result = self.reply(reply).await;
+                            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+                            let result = match read.as_mut() {
                                 Some(read) => {
                                     crate::poll_during(poll, read, self.reply(&mut reply)).await
                                 }
                                 None => self.reply(&mut reply).await,
-                            }
+                            };
+                            result
                         };
-                        #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
-                        let result = self.reply(reply).await;
                         if let Some(value) = focus.take_keyscan_interval() {
                             events.keyscan.set(Some(value));
                         }

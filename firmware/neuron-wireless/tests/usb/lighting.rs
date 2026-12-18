@@ -642,7 +642,7 @@ fn resume_enables_lighting_and_processes_a_pending_effect_once() {
     });
 }
 
-fn keyboard_reports(io: &Io, poll: &mut dyn FnMut(), reports: &[(u8, u8)]) {
+pub(super) fn keyboard_reports(io: &Io, poll: &mut dyn FnMut(), reports: &[(u8, u8)]) {
     poll();
     for &(modifiers, usages) in reports {
         let mut expected = [0; 30];

@@ -113,7 +113,6 @@ impl<'a> Response<'a> {
         (self, read)
     }
 
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub fn acknowledgement(&self) -> Option<&'static [u8]> {
         if !matches!(self.values, Values::Bytes([])) || self.sent != 0 {
             return None;
@@ -505,6 +504,12 @@ impl Focus {
         self.apply_keyboard_with(keyboard, |_| {});
     }
 
+    pub fn apply_macro_map(&mut self, keyboard: &mut Keyboard, mut emit: impl FnMut(Output)) {
+        if core::mem::take(&mut self.macro_dirty) {
+            keyboard.replace_macros(&self.settings.macros, &mut emit);
+        }
+    }
+
     /// Apply each completed Focus command before parsing the next one.
     pub fn apply_keyboard_with(&mut self, keyboard: &mut Keyboard, mut emit: impl FnMut(Output)) {
         while self.remap_step() {}
@@ -570,9 +575,7 @@ impl Focus {
                 get!("capsword.continuation") as u8,
             );
         }
-        if core::mem::take(&mut self.macro_dirty) {
-            keyboard.replace_macros(&self.settings.macros, &mut emit);
-        }
+        self.apply_macro_map(keyboard, &mut emit);
         if let Some(id) = self.trigger.take() {
             keyboard.focus_macro(id, &mut emit);
         }

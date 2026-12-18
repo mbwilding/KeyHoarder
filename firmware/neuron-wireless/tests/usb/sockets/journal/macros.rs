@@ -29,7 +29,7 @@ fn replacement_releases_a_waiting_macro_and_restarts_only_published_programs() {
         for ticket in 1..=2 * PUBLISH {
             for applied in [false, true] {
                 let mut journal = original.clone();
-                live_input(&mut journal, |io, events, clock, turn| {
+                live_input(&mut journal, |io, events, _, clock, turn| {
                     clock.markers.set(true);
                     clock.manual.set(true);
                     clock.hold.set(Some(ticket));
@@ -48,15 +48,15 @@ fn replacement_releases_a_waiting_macro_and_restarts_only_published_programs() {
                         settle(turn);
                     }
                     io.limit_in(0x83, 1);
-                    macro_scan(io, events, &mut || settle(turn), 20, Some(0));
-                    macro_scan(io, events, &mut || settle(turn), 21, None);
+                    macro_scan(io, events, &mut || settle(turn), 3, Some(0));
+                    macro_scan(io, events, &mut || settle(turn), 4, None);
                     assert_eq!(io.recv(0x82), None);
                     assert!(clock.fault.get().is_none());
                 });
                 let published = ticket - 1 + u64::from(applied) >= PUBLISH;
                 let expected = if published { &updated } else { &original };
                 assert!(journal.selected() == expected.selected());
-                live_input(&mut journal, |io, events, _, turn| {
+                live_input(&mut journal, |io, events, _, _, turn| {
                     let mut poll = || settle(turn);
                     request(io, &mut poll, "macros.trigger 1\n");
                     let key = if published { replacement } else { Some(1 << 5) };
@@ -74,6 +74,162 @@ fn replacement_releases_a_waiting_macro_and_restarts_only_published_programs() {
                 assert!(!journal.recovering());
                 assert!(journal.selected() == expected.selected());
             }
+        }
+    }
+}
+
+#[test]
+fn cancelling_during_publication_preserves_both_physical_release_orders() {
+    use crate::lighting::{keyboard_reports, map_keys};
+    use defy_core::{hid::Key, wired::Port};
+    use defy_protocol::HAS_KEYS;
+    let mut original = saved(OLD);
+    live(&mut original, |io, clock, turn| {
+        let mut keys = [0; 16];
+        keys[0] = Key::B as u16;
+        keys[15] = Key::A as u16;
+        map_keys(io, &mut || settle(turn), &keys);
+        clock.now.set(1001);
+        settle(turn);
+        assert!(clock.idle.get());
+    });
+    const A: u8 = 1 << (Key::A as u8);
+    const B: u8 = 1 << (Key::B as u8);
+    let mut updated = original.clone();
+    live(&mut updated, |io, clock, turn| {
+        request(io, &mut || settle(turn), "macros.map 8 6 0 0\n");
+        clock.now.set(1001);
+        settle(turn);
+        assert!(clock.idle.get());
+    });
+    assert!(updated.selected() != original.selected());
+    for ticket in 1..=2 * PUBLISH {
+        for left_first in [false, true] {
+            for applied in [false, true] {
+                let mut journal = original.clone();
+                live_input(&mut journal, |io, events, halves, clock, turn| {
+                    clock.markers.set(true);
+                    clock.manual.set(true);
+                    clock.hold.set(Some(ticket));
+                    let send = |port: Port, down: u8, turn: &mut dyn FnMut() -> bool| {
+                        let half = &halves[port.index()];
+                        half.request.set(Some(vec![2, 1]));
+                        turn();
+                        assert_eq!(*half.armed.borrow(), [2, 0x80]);
+                        half.request.set(Some(crate::typing::frame(
+                            port,
+                            HAS_KEYS,
+                            &[&[down, 0, 0, 0, 0]],
+                        )));
+                        settle(turn);
+                    };
+                    events.tick(1);
+                    send(Port::Two, 1, turn);
+                    keyboard_reports(io, &mut || settle(turn), &[(0, B)]);
+                    send(Port::One, 1, turn);
+                    keyboard_reports(io, &mut || settle(turn), &[(0, A | B)]);
+                    request(io, &mut || settle(turn), "macros.trigger 1\n");
+                    events.tick(2);
+                    keyboard_reports(io, &mut || settle(turn), &[(0, A), (0, A | B)]);
+                    io.limit_in(0x83, 0);
+                    io.limit_in(0x82, 0);
+                    io.send(1, b"macros.map 8 6 0 0\n");
+                    settle(turn);
+                    events.tick(3);
+                    clock.now.set(1001);
+                    settle(turn);
+                    assert_eq!(clock.pending.get(), Some(ticket));
+                    if applied {
+                        clock.apply.set(Some(0..clock.units.get()));
+                        settle(turn);
+                    }
+                    let order = if left_first {
+                        [Port::Two, Port::One]
+                    } else {
+                        [Port::One, Port::Two]
+                    };
+                    for (index, port) in order.into_iter().enumerate() {
+                        events.tick(4 + index as u32);
+                        send(port, 0, turn);
+                    }
+                    settle(turn);
+                    io.limit_in(0x83, 1);
+                    settle(turn);
+                    events.tick(6);
+                    keyboard_reports(
+                        io,
+                        &mut || settle(turn),
+                        &[(0, if left_first { A } else { B }), (0, 0)],
+                    );
+                    events.tick(20);
+                    keyboard_reports(io, &mut || settle(turn), &[]);
+                    assert_eq!(io.recv(0x82), None);
+                });
+                let published = ticket - 1 + u64::from(applied) >= PUBLISH;
+                let expected = if published { &updated } else { &original };
+                assert!(journal.selected() == expected.selected());
+            }
+        }
+    }
+}
+
+#[test]
+fn only_complete_valid_tables_cancel_before_the_acknowledgement() {
+    let original = saved(OLD);
+    for length in [7, 31, 32, 2048] {
+        let line = format!("macros.map 8 6 0 8 7 0 {}", "0 ".repeat(length - 7));
+        for (end, accepted) in [("0", false), ("256\n", false), ("0\n", true)] {
+            let mut journal = original.clone();
+            live_input(&mut journal, |io, events, _, clock, turn| {
+                request(io, &mut || settle(turn), "macros.trigger 1\n");
+                macro_scan(io, events, &mut || settle(turn), 1, Some(1 << 5));
+                io.limit_in(0x82, 0);
+                for packet in line.as_bytes().chunks(64) {
+                    io.send(1, packet);
+                }
+                settle(turn);
+                macro_scan(io, events, &mut || settle(turn), 2, None);
+                io.send(1, end.as_bytes());
+                settle(turn);
+                macro_scan(io, events, &mut || settle(turn), 3, accepted.then_some(0));
+                macro_scan(
+                    io,
+                    events,
+                    &mut || settle(turn),
+                    12,
+                    (!accepted).then_some(0),
+                );
+                clock.now.set(1001);
+                settle(turn);
+                assert_eq!(io.recv(0x82), None);
+                assert_eq!(
+                    clock.submitted.get(),
+                    if accepted { 2 * REQUESTS_PER_COPY } else { 0 }
+                );
+                io.event(Event::Reset);
+                settle(turn);
+                io.limit_in(0x82, 1);
+                address_and_configure(io, &mut || settle(turn));
+                assert_eq!(io.recv(0x82), None);
+                macro_scan(io, events, &mut || settle(turn), 19, None);
+                request(io, &mut || settle(turn), "macros.trigger 1\n");
+                macro_scan(
+                    io,
+                    events,
+                    &mut || settle(turn),
+                    20,
+                    Some(if accepted { 1 << 7 } else { 1 << 5 }),
+                );
+                macro_scan(io, events, &mut || settle(turn), 21, accepted.then_some(0));
+                macro_scan(
+                    io,
+                    events,
+                    &mut || settle(turn),
+                    31,
+                    (!accepted).then_some(0),
+                );
+            });
+            assert_eq!(journal.selected() != original.selected(), accepted);
         }
     }
 }

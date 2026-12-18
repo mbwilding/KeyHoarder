@@ -21,13 +21,13 @@ pub(super) fn with_focus_turns(
     focus: Option<&mut dyn neuron_wireless::FocusReplay>,
     test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool),
 ) {
-    with_replay_turns(focus, None, test);
+    with_replay_turns(focus, None, |io, events, _, turn| test(io, events, turn));
 }
 
 pub(super) fn with_replay_turns(
     focus: Option<&mut dyn neuron_wireless::FocusReplay>,
     reboot_layer: Option<u8>,
-    test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool),
+    test: impl FnOnce(&Io, &Events, &[Half; 2], &mut dyn FnMut() -> bool),
 ) {
     let driver = MockDriver::default();
     let io = driver.io();
@@ -54,7 +54,8 @@ pub(super) fn with_replay_turns(
     let waker = Waker::from(ready.clone());
     let mut turn = || {
         for half in &halves {
-            half.request.set(Some(POLL.to_vec()));
+            let data = half.request.take().unwrap_or_else(|| POLL.to_vec());
+            half.request.set(Some(data));
         }
         assert!(
             task.as_mut()
@@ -67,7 +68,7 @@ pub(super) fn with_replay_turns(
         }
         ready.0.swap(false, Ordering::Relaxed)
     };
-    test(&io, &events, &mut turn);
+    test(&io, &events, &halves, &mut turn);
 }
 
 #[test]

@@ -976,3 +976,13 @@ The host checker also scans instruction boundaries for two consecutive ends. The
 The [journal USB test](../firmware/neuron-wireless/tests/usb/sockets/journal/macros.rs) holds B through a wait, blocks CDC and keyboard writes, then shortens the macro table or replaces that binding with D. Each replay interrupts one of 70 save requests before or after applying its RAM effect. Both SPI sockets poll on every turn. The B release drained exactly once while the CDC reply and storage completion were still blocked.
 
 All 280 cases restored the complete selected image. Triggering the same ID during restart produced the original B before publication, then silence or D according to the published edit. Repair did not change the selected bytes. This tests volatile journal recovery only.
+
+### Macro installation before acknowledgement
+
+The original 280 interruption checks at `260907c` inspected the release at keyboard time 20 ms. The previous B could finish its 10 ms wait by then. Moving the assertion to 3 ms reproduced a problem. The journal could save a new table while the running keyboard still held the old B because CDC IN was blocked. The simulator controls storage and keyboard time separately to distinguish cancellation from ordinary expiry.
+
+[CDC](../firmware/neuron-wireless/src/cdc.rs) now installs an accepted macro table before waiting on its acknowledgement. Only the dirty macro map is consumed early. Triggers, reboot requests and other settings keep their previous ordering. This is a Rust scheduling decision. The stock player runs synchronously.
+
+All 280 cases now require the release at 3 ms. A further 280 cover A and B held across both simulated SPI sockets while the old macro injects another B. Both release orders kept the remaining physical key and ended at neutral, with blocked CDC and one HID packet at a time. Another 12 cases cover 7, 31, 32 and 2,048 byte replacements across a USB reset. Missing newlines and an invalid last byte preserved the original wait and scheduled no save. Complete commands cancelled the wait and survived reset.
+
+The queued mode workload still delivered 452 keyboard reports for each trace. The default combined socket two peak moved from 7,378 to 7,380 guest instructions. N2 stayed at 7,386. Servicing SPI before storage measured 5,734 and 5,741 respectively, previously 5,746 and 5,720. These are simulated counts for the mixed workload.

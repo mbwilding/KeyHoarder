@@ -782,3 +782,7 @@ Resolving [fixed setting names](focus-timing.md#fixed-setting-lookups) at compil
 ### Numeric lighting mode guard
 
 The [mode guard](lighting-stock.md#numeric-mode-narrowing) build ends at `0x449F0` by default and `0x45378` with N2. Static RAM leaves 53,884 and 53,852 bytes respectively below the initial stack pointer. Default application SHA256 is `b44eee0d3c109a120989c489bbe071108d925b560ba6fc475a64ef62de2ea1d8`. Optional N2 SHA256 is `ab261f3205bab7f55132db2d53652182f7dddabe72aab9d2f63da99b469a8d79`.
+
+### Macro installation before acknowledgement
+
+The [CDC change](focus-storage.md#macro-installation-before-acknowledgement) leaves the page ceilings and static RAM unchanged. Default ends at `0x44BF0` with 53,884 bytes above static RAM and SHA256 `40cf1ca2cce65ee82871263cc83d3c1df374e97a3488d4db58e62886f6e6b056`. Optional N2 ends at `0x454E0` with 53,852 bytes and SHA256 `d52a539d601256a1cd6f106f2d4ac94877962e0f652c944955a32bd15e2147a8`.

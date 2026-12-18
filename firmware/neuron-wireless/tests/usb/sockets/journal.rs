@@ -49,12 +49,12 @@ struct Clock {
 }
 
 fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -> bool)) {
-    live_input(journal, |io, _, clock, turn| test(io, clock, turn));
+    live_input(journal, |io, _, _, clock, turn| test(io, clock, turn));
 }
 
 fn live_input(
     journal: &mut Journal,
-    test: impl FnOnce(&Io, &crate::Events, &Clock, &mut dyn FnMut() -> bool),
+    test: impl FnOnce(&Io, &crate::Events, &[super::Half; 2], &Clock, &mut dyn FnMut() -> bool),
 ) {
     let clock = Clock::default();
     clock.recovering.set(journal.recovering());
@@ -128,47 +128,52 @@ fn live_input(
             cx.waker().wake_by_ref();
         }
     });
-    with_replay_turns(Some(&mut replay), Some(layer), |io, events, turn| {
-        clock.active.set(true);
-        test(io, events, &clock, &mut || {
-            if let Some(triggers) = clock.metadata.take() {
-                clock.due.set(
+    with_replay_turns(
+        Some(&mut replay),
+        Some(layer),
+        |io, events, halves, turn| {
+            clock.active.set(true);
+            test(io, events, halves, &clock, &mut || {
+                if let Some(triggers) = clock.metadata.take() {
+                    clock.due.set(
+                        controller
+                            .borrow_mut()
+                            .metadata_cycle(clock.now.get(), triggers),
+                    );
+                }
+                if let Some(edit) = clock.edit.take() {
                     controller
                         .borrow_mut()
-                        .metadata_cycle(clock.now.get(), triggers),
-                );
-            }
-            if let Some(edit) = clock.edit.take() {
-                controller
-                    .borrow_mut()
-                    .edit_ble(edit, clock.now.get())
-                    .unwrap();
-            }
-            if clock.flush.take() {
-                controller.borrow_mut().request_flush();
-            }
-            if let Some(units) = clock.apply.take() {
-                let ticket = clock.pending.get().unwrap();
-                assert!(clock.manual.get());
-                assert!(
-                    controller
-                        .borrow_mut()
-                        .pending(ticket)
-                        .unwrap()
-                        .apply(units)
-                );
-            }
-            if let Some(result) = clock.completed.take() {
-                let ticket = clock.pending.take().unwrap();
-                let accepted = controller
-                    .borrow_mut()
-                    .complete(clock.now.get(), ticket, result);
-                clock.accepted.set(Some(accepted));
-            }
-            clock.polled.set(false);
-            turn()
-        });
-    });
+                        .edit_ble(edit, clock.now.get())
+                        .unwrap();
+                }
+                if clock.flush.take() {
+                    controller.borrow_mut().request_flush();
+                }
+                if let Some(units) = clock.apply.take() {
+                    let ticket = clock.pending.get().unwrap();
+                    assert!(clock.manual.get());
+                    assert!(
+                        controller
+                            .borrow_mut()
+                            .pending(ticket)
+                            .unwrap()
+                            .apply(units)
+                    );
+                }
+                if let Some(result) = clock.completed.take() {
+                    let ticket = clock.pending.take().unwrap();
+                    let accepted =
+                        controller
+                            .borrow_mut()
+                            .complete(clock.now.get(), ticket, result);
+                    clock.accepted.set(Some(accepted));
+                }
+                clock.polled.set(false);
+                turn()
+            });
+        },
+    );
 }
 
 fn settle(turn: &mut dyn FnMut() -> bool) {

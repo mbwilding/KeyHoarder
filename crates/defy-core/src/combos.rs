@@ -46,25 +46,35 @@ impl Default for Combos {
     }
 }
 
-fn action_allowed(action: u16) -> bool {
-    !matches!(action, 0 | 54115..=54370)
+fn invalid_action(action: u16) -> bool {
+    matches!(action, 0 | 54115..=54370)
 }
 
 pub(crate) fn upload(map: &mut [u16; 289], count: u16, fields: &[u16]) {
     map[0] = u16::from((count as u8).min(32));
-    let mut fields = fields.iter().copied();
-    for row in map[1..].as_chunks_mut::<9>().0 {
-        for position in &mut row[..6] {
-            let byte = fields.next().unwrap_or(255) as u8;
-            *position = if byte < 80 { byte.into() } else { 255 };
-        }
-        row[6] = u16::from(fields.next().unwrap_or(0) as u8);
-        row[7] = u16::from(fields.next().unwrap_or(0) as u8);
-        row[8] = fields.next().unwrap_or(0);
-        if !action_allowed(row[8]) {
-            row[7] &= !1;
-        }
+    let rows = map[1..].as_chunks_mut::<9>().0;
+    let (full, partial) = fields.as_chunks::<9>();
+    for (row, src) in rows.iter_mut().zip(full) {
+        write_row(row, src);
     }
+    let remaining = &mut rows[full.len()..];
+    remaining.fill([255, 255, 255, 255, 255, 255, 0, 0, 0]);
+    if !partial.is_empty() {
+        let mut last = remaining[0];
+        last[..partial.len()].copy_from_slice(partial);
+        write_row(&mut remaining[0], &last);
+    }
+}
+
+#[inline(always)]
+fn write_row(row: &mut [u16; 9], src: &[u16; 9]) {
+    for i in 0..6 {
+        let byte = src[i] as u8;
+        row[i] = if byte < 80 { byte.into() } else { 255 };
+    }
+    row[6] = src[6] & 255;
+    row[7] = src[7] & if invalid_action(src[8]) { 254 } else { 255 };
+    row[8] = src[8];
 }
 
 fn counts_as_typing(code: u16) -> bool {
@@ -127,10 +137,7 @@ impl Combos {
             .take(self.count.into())
             .enumerate()
         {
-            if record[7] & 1 == 0
-                || record[7] > 255
-                || record[6] > 255
-                || !action_allowed(record[8])
+            if record[7] & 1 == 0 || record[7] > 255 || record[6] > 255 || invalid_action(record[8])
             {
                 continue;
             }

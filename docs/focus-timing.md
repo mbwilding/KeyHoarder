@@ -559,3 +559,7 @@ The second socket peak for split service fell from 7,035 to 5,735 instructions o
 ## Combo upload normalisation
 
 The [offline replay](#reproduce-offline) compared `6623555` with `d2b58a4`. The 178 cases matched on poll counts, first reply and packet counts. The second socket peak remained 7,360 guest instructions in case 79. Cases 12 and 27 with empty combo rows increased from 4,282 to 5,021. Cases 31 and 33 with populated rows increased from 5,833 to 5,865 and 5,746 to 5,778 respectively. The other 174 socket two peaks matched.
+
+Writing each complete row directly to its destination removed most of that cost. Returning an entire normalised array by value was discarded after the second socket reached 13,361 instructions. In the direct version an inverted range check compiled to an extra shift per populated record. Testing for invalid actions directly restored the original comparison in `Combos::configure`.
+
+With the idle byte fix at `617458f` and the direct row change, cases 31 and 33 matched the prechange 5,433 / 5,833 and 5,346 / 5,746 respectively. Cases 12 and 27 measured 3,903 / 4,303, down 718 on both sockets from `d2b58a4`, still 21 above `6623555`. The remaining 176 socket two peaks matched `6623555`, as did all poll counts, first replies and packet counts. The maximum remained 7,360 in case 79. This is QEMU instruction counting, not elapsed hardware time.

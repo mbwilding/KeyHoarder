@@ -206,6 +206,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [colour prefixes and half payloads](docs/focus-storage.md#colour-prefixes-and-half-payloads) across 906 uploads and 35,648 captured packets.
 * [x] Check [interrupted lighting publication](docs/focus-storage.md#interrupted-lighting-publication) at 840 cuts and both socket assignments.
 * [x] Match [idle timer uploads](docs/focus-storage.md#idle-timer-uploads) across 2,052 edits and preserve padding through cold starts.
+* [x] Profile [combo normalisation](docs/focus-timing.md#combo-upload-normalisation) and restore the populated upload peaks across 178 ARM cases.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

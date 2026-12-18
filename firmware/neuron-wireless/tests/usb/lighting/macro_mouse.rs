@@ -270,3 +270,123 @@ fn physical_release_and_usb_reset_during_a_paused_macro() {
         });
     }
 }
+
+#[test]
+fn blocked_replacement_releases_published_keys_consumers_and_mouse_buttons() {
+    for published in [false, true] {
+        for blocked in [false, true] {
+            session(|io, events, poll| {
+                let send = if published { "11 " } else { "" };
+                setup(
+                    io,
+                    events,
+                    poll,
+                    &format!("9 6 5 3 72 233 3 80 65 {send}2 3 232"),
+                );
+                request(io, poll, "macros.trigger 0\n");
+                if blocked {
+                    io.limit_in(0x83, 0);
+                }
+                for now in 120..=128 {
+                    scan(events, now, QUKEY);
+                    poll();
+                }
+                io.limit_in(0x82, 0);
+                io.send(1, b"macros.map 8 6 0 0\n");
+                poll();
+                for now in 130..=138 {
+                    scan(events, now, QUKEY);
+                    poll();
+                }
+                if blocked {
+                    assert_eq!(io.recv(0x83), None);
+                    io.limit_in(0x83, 1);
+                }
+                if published {
+                    reports(
+                        io,
+                        poll,
+                        &[
+                            Keys(0, A),
+                            Keys(0, A | B),
+                            Media([233, 0, 0, 0]),
+                            Mouse(1),
+                            Keys(0, A),
+                            Media([0; 4]),
+                            Mouse(0),
+                        ],
+                    );
+                } else {
+                    reports(io, poll, &[]);
+                }
+                scan(events, 150, 0);
+                scan(events, 151, 0);
+                if published {
+                    reports(io, poll, &[Keys(0, 0)]);
+                } else {
+                    reports(io, poll, &[Keys(SHIFT, 0), Keys(0, 0)]);
+                }
+                assert_eq!(io.recv(0x82), None);
+            });
+        }
+    }
+}
+
+#[test]
+fn blocked_replacement_preserves_overlapping_physical_media_and_mouse_holds() {
+    const MEDIA: u8 = Key::VolumeUp as u16 as u8;
+    for physical_first in [true, false] {
+        for mouse_first in [true, false] {
+            session(|io, events, poll| {
+                map_keys(io, poll, &[Key::VolumeUp as u16, 0x5041]);
+                request(io, poll, "macros.map 9 3 72 233 3 80 67 11 2 3 232 0 0\n");
+                scan(events, 100, 3);
+                reports(io, poll, &[Media([MEDIA, 0, 0, 0]), Mouse(1)]);
+                request(io, poll, "macros.trigger 0\n");
+                io.limit_in(0x83, 0);
+                for now in 101..=110 {
+                    scan(events, now, 3);
+                    poll();
+                }
+                io.limit_in(0x82, 0);
+                let release = || {
+                    scan(events, 120, if mouse_first { 1 } else { 2 });
+                    scan(events, 121, 0);
+                };
+                if physical_first {
+                    release();
+                    poll();
+                }
+                io.send(1, b"macros.map 8 4 0 0\n");
+                poll();
+                if physical_first {
+                    scan(events, 122, 0);
+                } else {
+                    scan(events, 111, 3);
+                    poll();
+                    release();
+                }
+                poll();
+                assert_eq!(io.recv(0x82), None);
+                assert_eq!(io.recv(0x83), None);
+                io.limit_in(0x83, 1);
+                let mut expected = vec![
+                    Media([MEDIA, MEDIA, 0, 0]),
+                    Mouse(3),
+                    Media([MEDIA, 0, 0, 0]),
+                ];
+                if !physical_first {
+                    expected.push(Mouse(1));
+                }
+                if !physical_first && mouse_first {
+                    expected.extend([Mouse(0), Media([0; 4])]);
+                } else {
+                    expected.extend([Media([0; 4]), Mouse(0)]);
+                }
+                reports(io, poll, &expected);
+                scan(events, 1200, 0);
+                reports(io, poll, &[]);
+            });
+        }
+    }
+}

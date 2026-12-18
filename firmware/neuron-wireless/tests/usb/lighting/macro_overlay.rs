@@ -406,3 +406,37 @@ fn cancelling_a_macro_cannot_send_a_lens_release_before_its_queued_hold() {
         gestures(io, poll, &[(4, 2), (4, 0)]);
     });
 }
+
+#[test]
+fn blocked_replacement_closes_nested_overlay_edges_in_order() {
+    for delivered in 0..=3 {
+        run(
+            "5 210 93 0 5 211 96 3 211 96 3 211 97 3 211 98 2 3 232",
+            |io, events, poll, focus| {
+                let bits = start(io, events, poll, focus, START, 0);
+                io.limit_in(0x83, delivered);
+                advance(events, START, bits);
+                poll();
+                let opened = [(1, 3), (3, 1), (4, 2)];
+                for &(kind, value) in &opened[..delivered] {
+                    lens(io, kind, value);
+                }
+                assert_eq!(io.recv(0x83), None);
+                io.limit_in(0x83, 0);
+                io.limit_in(0x82, 0);
+                io.send(1, b"macros.map 8 4 0 0\n");
+                poll();
+                advance(events, START + 1, 0);
+                poll();
+                assert_eq!(io.recv(0x82), None);
+                io.limit_in(0x83, 1);
+                let mut expected = opened[delivered..].to_vec();
+                expected.extend([(1, 0), (3, 0), (4, 0)]);
+                gestures(io, poll, &expected);
+                advance(events, START + 1500, 0);
+                gestures(io, poll, &[]);
+                assert_eq!(io.recv(0x82), None);
+            },
+        );
+    }
+}

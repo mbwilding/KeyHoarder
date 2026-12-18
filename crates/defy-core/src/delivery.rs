@@ -47,15 +47,15 @@ impl Display {
 
     pub fn layer_changed(&mut self) {
         self.layer_refresh = true;
+        if self.state.mode == 0 {
+            self.dirty |= MODE;
+        }
     }
 
     pub fn set_layer(&mut self, layer: u8) {
         if self.state.layer != layer {
             self.state.layer = layer;
             self.layer_changed();
-            if self.state.mode == 0 {
-                self.dirty |= MODE;
-            }
         }
     }
 
@@ -161,5 +161,21 @@ impl Delivery {
         if self.pending & !(MODE | SLEEP) == 0 {
             self.retry = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_layer_notification_refreshes_only_the_layer_effect() {
+        let mut display = Display::default();
+        display.layer_changed();
+        assert_eq!(display.dirty, MODE);
+        display.set_mode(1, false);
+        display.dirty = 0;
+        display.layer_changed();
+        assert_eq!(display.dirty, 0);
     }
 }

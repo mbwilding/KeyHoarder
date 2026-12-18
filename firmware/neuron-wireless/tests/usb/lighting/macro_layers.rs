@@ -269,3 +269,100 @@ fn replacing_waiting_steps_unwinds_relative_actions_without_reversing_moves() {
         );
     }
 }
+
+#[test]
+fn layer_notifications_precede_the_keyboard_group_forced_by_the_same_edge() {
+    run(
+        "9 6 5 5 68 43 7 5 11",
+        &[TRIGGER],
+        |io, events, poll, trigger| {
+            for now in 100..120 {
+                scan(events, now, trigger);
+            }
+            poll();
+            lens(io, 2, 1);
+            poll();
+            let mut pressed = [0; 30];
+            pressed[0] = 1;
+            pressed[2] = B;
+            assert_eq!(io.recv(0x83).unwrap(), pressed);
+            poll();
+            lens(io, 2, 0);
+            keyboard_reports(io, poll, &[(0, 0)]);
+        },
+    );
+}
+
+#[test]
+fn hidden_layer_changes_refresh_the_colour_map_including_a_repeated_move() {
+    run(
+        "9 3 68 85 2 0 100 3 68 85 2 0 100 3 68 84",
+        &[TRIGGER],
+        |io, events, poll, trigger| {
+            request(io, poll, &format!("colormap.map {}1 1\n", "0 ".repeat(354)));
+            request(io, poll, "palette 11 12 13 14 21 22 23 24\n");
+            assert_eq!(request(io, poll, "led.at 0\n"), b"11 12 13 ");
+            for start in [100, 220] {
+                for now in start..start + 10 {
+                    scan(events, now, trigger);
+                }
+                assert_eq!(request(io, poll, "led.at 0\n"), b"21 22 23 ");
+                layers(io, poll, &[1], &[1]);
+                request(io, poll, "led.at 0 9 8 7\n");
+                assert_eq!(request(io, poll, "led.at 0\n"), b"9 8 7 ");
+            }
+            for now in 340..350 {
+                scan(events, now, trigger);
+            }
+            assert_eq!(request(io, poll, "led.at 0\n"), b"11 12 13 ");
+            layers(io, poll, &[0], &[0]);
+        },
+    );
+}
+
+#[test]
+fn stalled_layer_taps_resume_in_order_after_an_older_physical_notification() {
+    session(|io, events, poll| {
+        map_keys(io, poll, &[0x4402]);
+        request(
+            io,
+            poll,
+            &format!("macros.map 9 {}0 0\n", "6 5 5 68 43 7 5 11 ".repeat(20)),
+        );
+        io.limit_in(0x83, 0);
+        scan(events, 90, 1);
+        scan(events, 91, 0);
+        request(io, poll, "macros.trigger 0\n");
+        for now in 100..300 {
+            scan(events, now, 0);
+            poll();
+        }
+        assert_eq!(request(io, poll, "macros.memory\n"), b"2048 ");
+        io.limit_in(0x83, 1);
+        let mut packets = Vec::new();
+        for now in 300..600 {
+            scan(events, now, 0);
+            poll();
+            if let Some(bytes) = io.recv(0x83) {
+                packets.push(bytes);
+            }
+        }
+        let layer = |id| {
+            let mut r = vec![0; 64];
+            r[..4].copy_from_slice(&[5, 0xaa, 2, id]);
+            r
+        };
+        let keys = |bits| {
+            let mut r = vec![0; 30];
+            r[0] = 1;
+            r[2] = bits;
+            r
+        };
+        assert_eq!(packets.len(), 81);
+        assert_eq!(packets[0], layer(2));
+        for group in packets[1..].as_chunks::<4>().0 {
+            assert_eq!(group, &[layer(1), keys(B), layer(2), keys(0)]);
+        }
+        layers(io, poll, &[], &[0, 2]);
+    });
+}

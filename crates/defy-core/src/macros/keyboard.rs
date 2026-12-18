@@ -85,7 +85,7 @@ impl MacroKeyboard {
         self.report = Some((allowed, core::mem::take(&mut self.last)));
     }
 
-    pub(super) fn dirty(&self) -> bool {
+    pub(crate) fn dirty(&self) -> bool {
         self.allowed.is_some()
     }
 

@@ -23,6 +23,10 @@ impl Lens {
         }
     }
 
+    pub fn has_pending_layer(&self) -> bool {
+        self.queue.borrow().iter().any(|event| event[1] == 2)
+    }
+
     pub fn enqueue(&self, event: [u8; 3]) {
         let mut queue = self.queue.borrow_mut();
         if queue.push_back(event).is_err() {

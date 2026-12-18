@@ -42,6 +42,7 @@ enum Report {
     Mouse([u8; 6]),
     System([u8; 2]),
     Raw([u8; 64]),
+    Lens([u8; 64]),
 }
 
 impl Report {
@@ -51,7 +52,7 @@ impl Report {
             Self::Consumer(data) => data,
             Self::Mouse(data) => data,
             Self::System(data) => data,
-            Self::Raw(data) => data,
+            Self::Raw(data) | Self::Lens(data) => data,
         }
     }
 }
@@ -120,6 +121,10 @@ impl Events {
         let report = match output {
             Output::Keyboard(data) => Report::Keyboard(data),
             Output::Consumer(data) => Report::Consumer(data),
+            Output::MacroLayer(layer) => {
+                self.display.borrow_mut().layer_changed();
+                Report::Lens(raw_report(&[0xaa, 2, layer]).unwrap())
+            }
             Output::Lens(event) => {
                 if let [0xaa, 2, _] = event {
                     self.display.borrow_mut().layer_changed();
@@ -159,8 +164,11 @@ impl Events {
             return;
         }
         let mut keyboard = self.keyboard.borrow_mut();
-        if keyboard.tick_with_macro_ready(now, || {
-            self.reports.free_capacity() >= MACRO_REPORTS + SCAN_RESERVE
+        // A layer edge can also publish a full keyboard group after explicit downs.
+        if keyboard.tick_with_macro_ready(now, |hidden_keys| {
+            !self.lens.has_pending_layer()
+                && self.reports.free_capacity()
+                    >= MACRO_REPORTS + SCAN_RESERVE + usize::from(hidden_keys)
         }) {
             self.rescan.set(true);
         } else if self.reports.free_capacity() > 0
@@ -412,20 +420,20 @@ impl<'a> Usb<'a> {
                 events.changed.reset();
                 let send = async {
                     loop {
-                        let (report, lens) =
+                        let report =
                             match select(events.reports.receive(), events.lens.receive()).await {
-                                Either::First(report) => (report, None),
-                                Either::Second(event) => {
-                                    (Report::Raw(raw_report(&event).unwrap()), Some(event))
-                                }
+                                Either::First(report) => report,
+                                Either::Second(event) => Report::Lens(raw_report(&event).unwrap()),
                             };
                         events.invalidate_hid.reset();
                         let sent =
                             select(events.invalidate_hid.wait(), writer.write(report.bytes()))
                                 .await;
-                        match (sent, lens) {
+                        match (sent, report) {
                             (Either::Second(Err(_)), _) => break,
-                            (Either::Second(Ok(())), Some(event)) => events.lens.delivered(event),
+                            (Either::Second(Ok(())), Report::Lens([_, a, b, c, ..])) => {
+                                events.lens.delivered([a, b, c])
+                            }
                             _ => {}
                         }
                         yield_now().await;

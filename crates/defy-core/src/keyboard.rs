@@ -26,6 +26,7 @@ pub enum Output {
     LightingEnabled(bool),
     Sleep(bool),
     Lens([u8; 3]),
+    MacroLayer(u8),
 }
 
 #[derive(Default)]
@@ -331,10 +332,11 @@ impl Keyboard {
     }
 
     pub fn tick(&mut self, now: u32) -> bool {
-        self.tick_with_macro_ready(now, || true)
+        self.tick_with_macro_ready(now, |_| true)
     }
 
-    pub fn tick_with_macro_ready(&mut self, now: u32, ready: impl FnOnce() -> bool) -> bool {
+    /// The readiness callback receives whether unpublished keyboard edits are waiting.
+    pub fn tick_with_macro_ready(&mut self, now: u32, ready: impl FnOnce(bool) -> bool) -> bool {
         self.now = now;
         let mut changed = false;
         if self.shift.pending()
@@ -344,7 +346,7 @@ impl Keyboard {
             self.idle.press(position);
             changed = true;
         }
-        if self.playback.pending() && ready() {
+        if self.playback.pending() && ready(self.playback.keyboard.dirty()) {
             let playing = self.playback.active();
             changed |= self.playback.tick(
                 now,

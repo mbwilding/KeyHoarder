@@ -73,7 +73,7 @@ fn main() -> io::Result<()> {
     ];
     println!("case table direction polls first_in packets socket1 socket2 later2 through_tick");
     let mut turn = 0;
-    let mut scans = [[(0, 0, 0); 3]; 2];
+    let mut scans = [[(0, 0, 0, 0); 3]; 2];
     for n in 1usize..=90 {
         if n > 34 && (n - 35) % 4 == 0 {
             turn = 0;
@@ -113,14 +113,15 @@ fn main() -> io::Result<()> {
             if in_scan {
                 through_tick = through_tick.max(expect(Housekeeping));
             }
-            if n > 34 && !late {
-                expect(Usb);
-            }
             if mid {
+                let usb = expect(Usb);
                 let stats = &mut scans[usize::from(in_scan)][(turn / 2 - 1) % 3];
                 stats.0 += 1;
                 stats.1 = stats.1.max(first_arm);
                 stats.2 = stats.2.max(second);
+                stats.3 = stats.3.max(usb);
+            } else if n > 34 && !late {
+                expect(Usb);
             }
             turn += 1;
             one = one.max(first_arm);
@@ -167,9 +168,9 @@ fn main() -> io::Result<()> {
     );
     assert!(trace.next().is_none());
     for (mode, points) in ["deferred", "serviced"].into_iter().zip(scans) {
-        for (point, (pairs, one, two)) in ["early", "middle", "last"].into_iter().zip(points) {
-            assert!(pairs > 0);
-            eprintln!("scan {mode} {point} pairs={pairs} socket1={one} socket2={two}");
+        for (point, (pairs, one, two, usb)) in ["early", "middle", "last"].into_iter().zip(points) {
+            assert_eq!(pairs, if point == "last" { 104 } else { 106 });
+            eprintln!("scan {mode} {point} pairs={pairs} socket1={one} socket2={two} usb={usb}");
         }
     }
     Ok(())

@@ -1,6 +1,6 @@
 # SPI rearming during Focus table transfers
 
-The [new socket poll](#servicing-both-sockets-before-usb) reduced the maximum observed wait for socket two from 13,118 to 7,387 guest instructions during dense typing and macro playback. The replay now covers 74 cases.
+[Polling during housekeeping scans](#arrivals-during-housekeeping-scans) reduced the maximum observed socket two wait from 5,942 to 1,664 guest instructions for paired arrivals inside a scan. The 90 cases include arrivals before, during and after housekeeping.
 
 On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../firmware/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
 
@@ -78,7 +78,25 @@ The combined maximum fell 46% for socket 1 and 44% for socket 2. The maximum thr
 
 Eight additional cases inject immediately **after** the new poll with both workloads active. The measurement starts before USB and ends during the next bridge poll. The next tick falls outside this interval. The worst pair was 6,519 / 7,129 on a colour map write. All 66 existing cases retained their poll counts, first IN turn and packet counts. The original 34 cases exercise the standalone bridge with no housekeeping and peaked at 6,077 for socket two.
 
-The [host test](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) checks both replies and the executor wake before each of 84 CDC packets. It checks exact physical reports on subsequent turns, 21 macro taps, final releases and no idle wake. The replay verifies ordering and progress in polls. It cannot establish USB latency in time, an nRF timing margin or the effect of arrivals partway through a synchronous housekeeping scan. Measure those arrivals next.
+The [host test](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) checks both replies and the executor wake before each of 84 CDC packets. It checks exact physical reports on subsequent turns, 21 macro taps, final releases and no idle wake. The replay verifies ordering and progress in polls. It cannot establish USB latency in time, an nRF timing margin or the effect of arrivals partway through a synchronous housekeeping scan. The next section isolates those arrivals.
+
+## Arrivals during housekeeping scans
+
+At `2b1837f` the [bridge](../firmware/neuron-wireless/src/wired.rs) snapshots rows and releases the mutable controller borrow before the scan. The existing keyboard callback polls the same pinned socket futures every eight processed positions until both sockets have completed. The current scan keeps its snapshot. Only link processing and rearming occur in the callback. The final poll before USB still covers short or skipped scans, and the executor wake preserves deferred slot dispatch. [Main](../firmware/neuron-wireless/src/main.rs) polls a one millisecond Embassy timer with the executor waker, runs the first tick immediately and schedules the next delay after each tick.
+
+The [ARM replay](../firmware/neuron-wireless/examples/focus-replay/typing.rs) runs the same dense macro workload twice per tick phase. Cases 75 through 82 defer service until after the scan. Cases 83 through 90 enable it. Both modes inject both interrupts immediately after a selected checkpoint, forcing a wait until at least the next checkpoint. Each pair below lists maximum guest instructions to rearm socket 1 / socket 2. The final columns measure the wait from the same injection to the USB poll.
+
+| Arrival after processed positions (40 / 80 held) | Pairs per mode | Deferred | Serviced | USB deferred | USB serviced |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Early, 8 / 8 | 106 | 5332 / 5942 | 1054 / 1664 | 6002 | 6317 |
+| Middle, 24 / 40 | 106 | 3956 / 4566 | 1054 / 1664 | 4626 | 4841 |
+| Before final checkpoint, 32 / 72 | 104 | 2580 / 3202 | 1054 / 1664 | 3262 | 3377 |
+
+* The longest measured waits inside a scan fell 80% for socket 1 and 72% for socket 2. The maximum wait to start the USB poll increased by 315 instructions for early arrivals, 215 for middle arrivals and 115 for the final group. These differences include the replay callback and mock socket overhead.
+* Two runs matched across 6,199 paired completions. Each mode includes 316 pairs injected inside a scan. The first tick has no keys held and turns without a tick inject at entry. These turns count towards per request maxima but are excluded from the table. The analyser checks that the two rearms occur before the end of the scan only in the serviced comparison and that both precede USB.
+* For arrivals at housekeeping entry with dense typing and playback, the maxima fell from 6,777 / 7,387 to 3,501 / 4,111. Arrivals after the final poll still reached 6,518 / 7,128 during a colour map write. These waits include the USB poll. All 74 prior cases retained their poll counts, first IN turn and packet counts.
+* The [host test](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) injects release frames during 21 scans with 80 held keys. It checks either socket leading at checkpoints 2 and 8, or both together at checkpoint 5, across 84 colour map packets. It verifies immediate rearming, exact HID reports, deferred wake and idle behaviour. Staggered arrivals here are functional checks. The ARM timing table measures simultaneous completions.
+* These results exclude active roles and combos, actual EasyDMA timing and interrupt latency on the Neuron. The eight position interval provides no time guarantee. No device was accessed.
 
 ## Reproduce offline
 
@@ -97,4 +115,4 @@ timeout 180s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -moni
   -accel tcg,one-insn-per-tb=on -d exec,nochain -D /dev/stdout | target/release/examples/focus-trace
 ```
 
-Cases 1 through 15 are ready. Cases 16 through 30 repeat with a pause. Cases 31 through 34 cover populated combos in both modes. The output gives poll count, first IN poll, IN packet count, maximum wait per socket and maximum wait for socket two after the first IN packet. Cases 35 through 66 alternate the tick phase for each workload, with four requests per phase. Cases 67 through 74 inject just before USB. The analyser checks that the USB marker follows both rearms in cases 35 through 66 and precedes them in the late cases. The last column is zero when housekeeping falls outside the measured interval. For the historical idle comparison use the replay, mock and analyser from `69939ce` with both firmware revisions. Keep the same Rust toolchain, target settings and emulator.
+Cases 1 through 15 are ready. Cases 16 through 30 repeat with a pause. Cases 31 through 34 cover populated combos in both modes. The output gives poll count, first IN poll, IN packet count, maximum wait per socket and maximum wait for socket two after the first IN packet. Cases 35 through 66 alternate the tick phase for each workload, with four requests per phase. Cases 67 through 74 inject just before USB. The analyser checks that the USB marker follows both rearms in cases 35 through 66 and precedes them in the late cases. Cases 75 through 90 also print scan statistics on stderr. The last column on stdout measures injection to the end of housekeeping when marked, including any intervening socket polls. Late and idle cases omit the marker and report zero. For the historical idle comparison use the replay, mock and analyser from `69939ce` with both firmware revisions. Keep the same Rust toolchain, target settings and emulator.

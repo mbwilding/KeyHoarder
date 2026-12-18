@@ -12,6 +12,8 @@ pub struct References {
     pub retained_macros: usize,
     pub missing_macros: usize,
     pub incomplete_superkeys: usize,
+    pub retained_combo_macros: usize,
+    pub missing_combo_macros: usize,
 }
 
 impl Supplied {
@@ -36,6 +38,13 @@ impl Supplied {
                 result.incomplete_superkeys += usize::from(end > self.superkey_words);
             }
         }
+        for id in
+            crate::combos::Combos::configured_actions(&focus.settings.combos).filter_map(macro_id)
+        {
+            let (retained, missing) = macros.check(id);
+            result.retained_combo_macros += usize::from(retained);
+            result.missing_combo_macros += usize::from(missing);
+        }
         result
     }
 }
@@ -44,6 +53,35 @@ impl Supplied {
 mod tests {
     use super::*;
     use crate::focus::image::tests::send;
+
+    #[test]
+    fn combo_actions_skip_disabled_duplicate_and_out_of_count_rows() {
+        let mut focus = Focus::default();
+        send(&mut focus, "macros.map 5 210 93 0 8 23 0 0");
+        send(
+            &mut focus,
+            concat!(
+                "combos.map 4 ",
+                "0 15 255 255 255 255 0 1 53852 ",
+                "1 14 255 255 255 255 0 0 53853 ",
+                "2 2 255 255 255 255 0 1 53853 ",
+                "3 12 255 255 255 255 0 1 53854 ",
+                "4 11 255 255 255 255 0 1 53853"
+            ),
+        );
+        let supplied = Supplied {
+            macro_bytes: 4,
+            superkey_words: 0,
+        };
+        assert_eq!(
+            supplied.references(&focus),
+            References {
+                retained_combo_macros: 1,
+                missing_combo_macros: 1,
+                ..Default::default()
+            }
+        );
+    }
 
     #[test]
     fn superkey_actions_share_one_count_and_stop_at_erased_rows() {
@@ -63,7 +101,8 @@ mod tests {
             References {
                 retained_macros: 1,
                 missing_macros: 1,
-                incomplete_superkeys: 0
+                incomplete_superkeys: 0,
+                ..Default::default()
             }
         );
     }
@@ -86,7 +125,8 @@ mod tests {
             References {
                 retained_macros: 2,
                 missing_macros: 1,
-                incomplete_superkeys: 2
+                incomplete_superkeys: 2,
+                ..Default::default()
             }
         );
         let full = Supplied {

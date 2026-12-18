@@ -116,6 +116,13 @@ impl Flight {
 }
 
 impl Combos {
+    #[cfg(not(target_os = "none"))]
+    pub(crate) fn configured_actions(map: &[u16; 289]) -> impl Iterator<Item = u16> {
+        let mut combos = Self::default();
+        combos.configure(map, combos.window, combos.idle);
+        combos.actions.into_iter().filter(|&code| code != 0)
+    }
+
     pub fn configure(&mut self, map: &[u16; 289], window: u16, idle: u16) {
         self.window = window.clamp(5, 500);
         self.idle = idle.min(1000);

@@ -473,6 +473,10 @@ fn apply(journal: &mut Journal, data: &[u8], repeat: bool, format: Format) -> Re
             "After cold start, {} keymap positions reach retained macro bytes, {} reach missing macros and {} reference incomplete Superkey records. Counts include nested macros and can overlap.",
             refs.retained_macros, refs.missing_macros, refs.incomplete_superkeys
         );
+        println!(
+            "Of the configured combos, {} reach retained macro bytes and {} reach missing macros.",
+            refs.retained_combo_macros, refs.missing_combo_macros
+        );
     }
     let mut first = image::boot::replay(pages).map_err(|_| "first stock startup model failed")?;
     check(&mut first.focus, &entries, "first stock startup", true)?;

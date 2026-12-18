@@ -150,7 +150,8 @@ fn persistence_partial_template_uses_previous_hold_and_macro_after_restart() {
                         References {
                             retained_macros: 1,
                             incomplete_superkeys: 1,
-                            missing_macros: 0
+                            missing_macros: 0,
+                            ..Default::default()
                         }
                     );
                     Some(cold)
@@ -173,5 +174,74 @@ fn persistence_partial_template_uses_previous_hold_and_macro_after_restart() {
                 },
             );
         }
+    }
+}
+
+#[test]
+fn persistence_omitted_combo_calls_retained_macro_on_both_halves() {
+    use crate::persistence::{flush, reboot, start};
+    use image::{
+        template::{References, Supplied},
+        writer::Writer,
+    };
+    let (mut writer, pages) = start();
+    crate::session_with(Some(&mut writer.focus), |io, _, poll| {
+        upload_colours(io, poll);
+        request(io, poll, "macros.map 5 0 5 0 8 23 0 0\n");
+        request(io, poll, "combos.map 1 0 15 255 255 255 255 0 1 53852\n");
+    });
+    let pages = flush(writer, pages);
+    for (prefix, expected, retained) in [
+        ("5 210 93 0", Some(Key::T), true),
+        ("5 210 93 0 0", None, false),
+        ("5 210 93 0 8 28 0 0", Some(Key::Y), false),
+    ] {
+        boot_halves(
+            || {
+                let mut writer = Writer::open(&pages).unwrap();
+                crate::session_with(Some(&mut writer.focus), |io, _, poll| {
+                    request(io, poll, &format!("macros.map {prefix}\n"));
+                    let mut keys = [0; 16];
+                    keys[0] = Key::A as u16;
+                    keys[15] = Key::B as u16;
+                    crate::lighting::map_keys(io, poll, &keys);
+                });
+                let cold = reboot(writer, pages);
+                let supplied = Supplied {
+                    macro_bytes: prefix.split_whitespace().count(),
+                    superkey_words: 0,
+                };
+                assert_eq!(
+                    supplied.references(&cold),
+                    References {
+                        retained_combo_macros: usize::from(retained),
+                        missing_combo_macros: usize::from(expected.is_none()),
+                        ..Default::default()
+                    }
+                );
+                Some(cold)
+            },
+            |io, bridge, halves, ms, poll| {
+                startup_both(halves, poll);
+                for first in [LEFT, RIGHT] {
+                    let second = if first == LEFT { RIGHT } else { LEFT };
+                    for hand in [first, second] {
+                        master(halves, hand, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
+                    }
+                    for hand in [first, second] {
+                        master(halves, hand, poll).send(HAS_KEYS, UP);
+                    }
+                    for _ in 0..150 {
+                        ms.set(ms.get() + 1);
+                        bridge.tick(ms.get(), [true; 2]);
+                        poll();
+                    }
+                    if let Some(key) = expected {
+                        tap(io, key, None);
+                    }
+                    assert_eq!(io.recv(0x83), None);
+                }
+            },
+        );
     }
 }

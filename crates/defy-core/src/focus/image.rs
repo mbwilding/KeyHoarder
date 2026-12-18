@@ -428,7 +428,7 @@ fn load_fresh(focus: &mut Focus, data: &[u8], allow_legacy: bool) -> Result<(), 
             continue;
         }
         let value = decode_scalar(data, index)?;
-        if !settings.command(name, &[value], &mut focus.reply) {
+        if !settings.restore_scalar(SCALAR_INDICES[index], value) {
             return Err(Error::Field(name));
         }
     }
@@ -461,7 +461,10 @@ fn load_fresh(focus: &mut Focus, data: &[u8], allow_legacy: bool) -> Result<(), 
         if data[COMBOS + 3] != COMBO_VERSION {
             return Err(Error::Field("combos.version"));
         }
-        let mut combos = [0u16; 289];
+        let combos = &mut settings.combos;
+        if data[COMBOS + 2] > 32 {
+            return Err(Error::Field("combos.map"));
+        }
         combos[0] = data[COMBOS + 2].into();
         for (entry, bytes) in combos[1..]
             .as_chunks_mut::<9>()
@@ -469,13 +472,13 @@ fn load_fresh(focus: &mut Focus, data: &[u8], allow_legacy: bool) -> Result<(), 
             .iter_mut()
             .zip(data[COMBOS + 6..AUTO_SHIFT].as_chunks::<10>().0)
         {
+            if bytes[..6].iter().any(|&p| p >= 80 && p != 255) {
+                return Err(Error::Field("combos.map"));
+            }
             for (value, byte) in entry[..8].iter_mut().zip(bytes) {
                 *value = (*byte).into();
             }
             entry[8] = word(bytes, 8);
-        }
-        if !settings.command("combos.map", &combos, &mut focus.reply) {
-            return Err(Error::Field("combos.map"));
         }
     }
     Ok(())

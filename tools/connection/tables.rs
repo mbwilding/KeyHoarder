@@ -1,3 +1,6 @@
+#[path = "tables/combos.rs"]
+mod combos;
+use defy_core::focus::{Focus, image};
 #[path = "tables/roles.rs"]
 mod roles;
 use super::{
@@ -184,4 +187,45 @@ fn keymaps() {
     }
     print(b"keymaps matched 800 uploads and readbacks\n\0");
     roles::exercise();
+    combos::exercise();
+}
+fn feed(focus: &mut Focus, bytes: &[u8]) {
+    for &byte in bytes {
+        assert!(focus.push(byte).is_none());
+    }
+}
+
+fn arg(rust: &mut Focus, i: usize, value: u16) {
+    put(INPUT + 2 * i, (value >> 8) as u8);
+    put(INPUT + 2 * i + 1, value as u8);
+    feed(rust, b" ");
+    let mut divisor = 10000;
+    while divisor > 1 && value < divisor {
+        divisor /= 10;
+    }
+    while divisor > 0 {
+        feed(rust, &[b'0' + (value / divisor % 10) as u8]);
+        divisor /= 10;
+    }
+}
+
+fn expect(rust: &mut Focus, len: usize) {
+    let reply = rust
+        .push(b'\n')
+        .unwrap()
+        .strip_suffix(b"\r\n.\r\n")
+        .unwrap();
+    let mut values = reply.split(|&b| b == b' ');
+    for i in 0..len {
+        let value = core::str::from_utf8(values.next().unwrap())
+            .unwrap()
+            .parse::<u16>()
+            .unwrap();
+        put(EXPECTED + 2 * i, (value >> 8) as u8);
+        put(EXPECTED + 2 * i + 1, value as u8);
+    }
+    assert_eq!(values.next(), Some(&b""[..]));
+    assert!(values.next().is_none());
+
+    word(OUTPUT, 0);
 }

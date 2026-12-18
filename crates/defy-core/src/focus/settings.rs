@@ -148,6 +148,15 @@ impl Settings {
     }
 
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    pub(super) fn restore_scalar(&mut self, index: usize, value: u16) -> bool {
+        if !Self::accepts_scalar(index, value) {
+            return false;
+        }
+        self.values[index] = value;
+        true
+    }
+
+    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     pub(super) fn accepts_scalar(index: usize, value: u16) -> bool {
         let field = &FIELDS[index];
         (field.min..=field.max).contains(&value)
@@ -205,13 +214,8 @@ impl Settings {
 
     pub(super) fn command(&mut self, name: &str, args: &[u16], out: &mut Reply) -> bool {
         match name {
-            "combos.map" if args.len() == 289 && args[0] <= 32 => {
-                for c in args[1..].as_chunks::<9>().0 {
-                    if c[..6].iter().any(|&p| p >= 80 && p != 255) || c[6] > 255 || c[7] > 255 {
-                        return false;
-                    }
-                }
-                self.combos.copy_from_slice(args);
+            "combos.map" if (1..=289).contains(&args.len()) => {
+                crate::combos::upload(&mut self.combos, args[0], &args[1..]);
             }
             "superkeys.map" if args.len() <= self.superkeys.len() => {
                 self.superkeys[..args.len()].copy_from_slice(args);
@@ -240,6 +244,9 @@ impl Settings {
                 match args {
                     [] => out.number(self.values[i]),
                     [_] if name == "superkeys.waitfor" && self.values[i] >= 2000 => return false,
+                    &[v] if matches!(name, "combos.window" | "combos.idleTime") => {
+                        self.values[i] = v.clamp(f.min, f.max)
+                    }
                     &[v] if f.byte => self.values[i] = u16::from(v as u8),
                     &[v] if (f.min..=f.max).contains(&v) => self.values[i] = v,
                     &[lo, hi]

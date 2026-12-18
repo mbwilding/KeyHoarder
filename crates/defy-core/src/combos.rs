@@ -46,6 +46,27 @@ impl Default for Combos {
     }
 }
 
+fn action_allowed(action: u16) -> bool {
+    !matches!(action, 0 | 54115..=54370)
+}
+
+pub(crate) fn upload(map: &mut [u16; 289], count: u16, fields: &[u16]) {
+    map[0] = u16::from((count as u8).min(32));
+    let mut fields = fields.iter().copied();
+    for row in map[1..].as_chunks_mut::<9>().0 {
+        for position in &mut row[..6] {
+            let byte = fields.next().unwrap_or(255) as u8;
+            *position = if byte < 80 { byte.into() } else { 255 };
+        }
+        row[6] = u16::from(fields.next().unwrap_or(0) as u8);
+        row[7] = u16::from(fields.next().unwrap_or(0) as u8);
+        row[8] = fields.next().unwrap_or(0);
+        if !action_allowed(row[8]) {
+            row[7] &= !1;
+        }
+    }
+}
+
 fn counts_as_typing(code: u16) -> bool {
     !(matches!(code, 0x442a..=0x44ff | 0xc001..=0xc010)
         || code & 0xc000 == 0 && (0xe0..=0xe7).contains(&(code as u8)))
@@ -109,7 +130,7 @@ impl Combos {
             if record[7] & 1 == 0
                 || record[7] > 255
                 || record[6] > 255
-                || matches!(record[8], 0 | 54115..=54370)
+                || !action_allowed(record[8])
             {
                 continue;
             }

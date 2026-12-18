@@ -709,3 +709,11 @@ After each live replacement the ARM guest saves and clears the 2,392 byte stock 
 ## Interrupted role publication
 
 The [USB journal test](../firmware/neuron-wireless/tests/usb/sockets/journal/roles.rs) switches between 70 unflagged bindings and ten flagged bindings with 60 erased rows. All 800 key words change in both directions. It blocks CDC replies, queues a brightness change behind the replacement and interrupts each of 70 RAM requests before and after the effect. Across 280 cold starts the selected 8,192 bytes were always the complete previous or replacement image, with no queued brightness change. Both sockets service polls, and cold Focus reads verify the original binding IDs and corresponding rows after repair.
+
+## Combo uploads
+
+The [combo guest](../tools/connection/tables/combos.rs) calls the released handler at `0x45B30` with parsed fields and the Rust parser with decimal lines. Across all 289 upload lengths both matched the 326 stored bytes and all 289 returned fields. Stock requested 33 commits per map, one per record followed by the count. The 22 timer edits each requested one commit. This counts calls before the EEPROM timer runs.
+
+The [Rust setter](../crates/defy-core/src/combos.rs) takes the low byte of count, position, layer and flags before limiting count to 32 and replacing positions outside the matrix with 255. Missing positions become 255. Missing layer, flags and action become zero. Zero and Auto Shift actions clear only the enabled bit. The window clamps to 5 through 500 ms and idle time to at most 1,000 ms.
+
+[Cold restore](../crates/defy-core/src/focus/image/tests.rs) independently validates stored timer bounds, counts and positions. It keeps original flags even for disabled actions. The runtime still excludes those actions. The offline backup checker continues to require the complete modern table or an explicit legacy conversion.

@@ -722,3 +722,35 @@ fn legacy_overlap_can_use_all_bits_without_matching_an_erased_timing_word() {
         Some(Error::Field("superkeys.holdstart"))
     );
 }
+
+#[test]
+fn combo_upload_clamps_and_fills_missing_fields_but_restore_rejects_invalid_storage() {
+    let mut f = Focus::default();
+    let mut data = [0xff; SIZE];
+    for command in [
+        "combos.window 0",
+        "combos.idleTime 65535",
+        "combos.map 255 79 80 255 256 257 4 259 511 54115 2 3",
+    ] {
+        assert_eq!(send(&mut f, command), END);
+    }
+    save(&mut f, &mut data).unwrap();
+    let mut boot = restore(&data).unwrap();
+    assert_eq!(send(&mut boot, "combos.window"), b"5 \r\n.\r\n");
+    assert_eq!(send(&mut boot, "combos.idleTime"), b"1000 \r\n.\r\n");
+    let map = send(&mut boot, "combos.map");
+    assert!(map.starts_with(b"32 79 255 255 0 1 4 3 254 54115 2 3 255 255 255 255 0 0 0 "));
+    for (offset, byte, name) in [
+        (0, 4, "combos.window"),
+        (5, 4, "combos.idleTime"),
+        (2, 33, "combos.map"),
+        (6, 80, "combos.map"),
+    ] {
+        let mut invalid = data;
+        invalid[COMBOS + offset] = byte;
+        assert!(matches!(restore(&invalid),Err(Error::Field(field)) if field==name));
+    }
+    data[COMBOS + 13] = 255;
+    let mut original = restore(&data).unwrap();
+    assert!(send(&mut original, "combos.map").starts_with(b"32 79 255 255 0 1 4 3 255 54115 "));
+}

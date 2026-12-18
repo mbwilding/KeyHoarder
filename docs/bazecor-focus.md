@@ -25,7 +25,7 @@ The [layout editor](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc9
 | `colormap.map` | 1780 | Ten layers of palette indices |
 | `macros.map` | 2048 | Byte values |
 | `superkeys.map` | 774 | 129 records of six words |
-| `combos.map` | 289 | A count and 32 records of nine fields |
+| `combos.map` | 289 | A count and 32 records of nine fields. [Short uploads](focus-storage.md#combo-uploads) replace missing fields with defaults. |
 
 The [macro](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/macros.ts#L91-L136) and [superkey](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/parsers/superkeys.ts#L50-L79) editors also send short lists terminated by two zeroes. Each [combo](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/CombosDygma.cpp#L767-L844) has six position bytes, layer, flags and action. Unused positions are 255. Bazecor can translate an older 225 field backup on restore. The tests use the current format.
 

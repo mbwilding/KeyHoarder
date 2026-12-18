@@ -85,6 +85,8 @@ pub struct Save {
 pub enum Input<'a> {
     Live(&'a mut Focus),
     Read(super::Read<'a>),
+    #[cfg(not(target_os = "none"))]
+    Reboot(&'a mut Focus),
 }
 
 pub struct Transfer {
@@ -214,6 +216,8 @@ impl Save {
         let transfer = &mut self.transfer;
         let commit = match input {
             Input::Live(focus) => &mut focus.image_commit,
+            #[cfg(not(target_os = "none"))]
+            Input::Reboot(focus) => &mut focus.image_commit,
             Input::Read(read) => &mut *read.commit,
         };
         if !core::mem::take(commit) {
@@ -232,18 +236,17 @@ impl Save {
 
     pub fn poll_input(&mut self, input: &mut Input<'_>, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
         self.observe(input, now);
+        let reset = self.reset;
+        #[cfg(not(target_os = "none"))]
+        let reset = reset || matches!(input, Input::Reboot(_));
         let transfer = &mut self.transfer;
         match transfer.phase {
             Phase::Idle => {
                 let Some(last) = self.edited else {
-                    return if self.reset {
-                        Step::ResetReady
-                    } else {
-                        Step::Idle
-                    };
+                    return if reset { Step::ResetReady } else { Step::Idle };
                 };
                 let elapsed = now.wrapping_sub(last);
-                if !self.reset && elapsed <= SAVE_DELAY_MS {
+                if !reset && elapsed <= SAVE_DELAY_MS {
                     return Step::Wait(SAVE_DELAY_MS + 1 - elapsed);
                 }
                 self.edited = None;
@@ -254,6 +257,8 @@ impl Save {
             Phase::Encode(encoder) => {
                 let result = match input {
                     Input::Live(focus) => encoder.advance(focus, &mut transfer.snapshot),
+                    #[cfg(not(target_os = "none"))]
+                    Input::Reboot(focus) => encoder.advance(focus, &mut transfer.snapshot),
                     Input::Read(read) => encoder.encode(read.fields, &mut transfer.snapshot),
                 };
                 transfer.phase = match result {

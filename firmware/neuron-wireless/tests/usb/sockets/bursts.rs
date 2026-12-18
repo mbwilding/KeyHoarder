@@ -21,10 +21,21 @@ pub(super) fn with_focus_turns(
     focus: Option<&mut dyn neuron_wireless::FocusReplay>,
     test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool),
 ) {
+    with_replay_turns(focus, false, test);
+}
+
+pub(super) fn with_replay_turns(
+    focus: Option<&mut dyn neuron_wireless::FocusReplay>,
+    reboot: bool,
+    test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool),
+) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0; 2], &events, &io);
+    if reboot {
+        device.enable_replay_reboot();
+    }
     if let Some(focus) = focus {
         device.set_replay_focus(focus);
     }

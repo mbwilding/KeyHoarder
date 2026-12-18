@@ -1,4 +1,4 @@
-use super::bursts::with_focus_turns;
+use super::bursts::with_replay_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
 use defy_core::focus::image::{
     journal::{Journal, Progress, Runtime},
@@ -22,6 +22,8 @@ struct Clock {
     delay: Cell<Option<u32>>,
     fault: Cell<Option<Failure>>,
     submitted: Cell<u64>,
+    reboot: Cell<bool>,
+    ready: Cell<bool>,
 }
 
 fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -> bool)) {
@@ -36,6 +38,8 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
         }
         let mut controller = controller.borrow_mut();
         let now = clock.now.get();
+        let reboot = matches!(input, Input::Reboot(_));
+        clock.reboot.set(reboot);
         let again = if clock.polled.replace(true) {
             controller.observe(input, now)
         } else {
@@ -61,7 +65,13 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
                     false
                 }
                 Progress::Idle => false,
-                other => panic!("unexpected storage event {other:?}"),
+                Progress::ResetReady => {
+                    assert!(reboot);
+                    assert!(!controller.journal().recovering());
+                    assert!(clock.pending.get().is_none());
+                    clock.ready.set(true);
+                    false
+                }
             }
         };
         clock.recovering.set(controller.journal().recovering());
@@ -69,7 +79,7 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
             cx.waker().wake_by_ref();
         }
     });
-    with_focus_turns(Some(&mut replay), |io, _, turn| {
+    with_replay_turns(Some(&mut replay), true, |io, _, turn| {
         clock.active.set(true);
         test(io, &clock, &mut || {
             if let Some(result) = clock.completed.take() {
@@ -274,6 +284,155 @@ fn delayed_success_or_a_retry_saves_the_pending_edit_after_both_copies() {
                     b"77 "
                 );
             });
+        }
+    }
+}
+
+const CONFIRM: &[u8] = b"bootloader.reboot confirm\nled.brightness 99\n";
+
+fn acknowledged(io: &Io, clock: &Clock, turn: &mut dyn FnMut() -> bool) {
+    io.send(1, CONFIRM);
+    settle(turn);
+    assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+    assert_eq!(io.recv(0x82), None);
+    assert!(clock.reboot.get());
+}
+
+fn verify_brightness(journal: &mut Journal, expected: &[u8]) {
+    live(journal, |io, clock, turn| {
+        assert_eq!(
+            request(io, &mut || settle(turn), "led.brightness\n"),
+            expected
+        );
+        assert!(!clock.reboot.get());
+    });
+}
+
+#[test]
+fn acknowledged_reboot_flushes_without_debounce_and_stops_trailing_input() {
+    for repair in [false, true] {
+        let mut journal = Journal::factory();
+        if repair {
+            edit_and_interrupt(&mut journal);
+        }
+        live(&mut journal, |io, clock, turn| {
+            io.send(
+                1,
+                b"led.brightness 77\nbootloader.reboot confirm\nled.brightness 99\n",
+            );
+            settle(turn);
+            for _ in 0..2 {
+                assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+            }
+            assert_eq!(io.recv(0x82), None);
+            assert!(clock.ready.get());
+            assert_eq!(clock.submitted.get(), if repair { 102 } else { 68 });
+        });
+        verify_brightness(&mut journal, b"77 ");
+    }
+}
+
+#[test]
+fn reset_before_reboot_acknowledgement_does_not_force_a_save() {
+    let mut journal = Journal::factory();
+    live(&mut journal, |io, clock, turn| {
+        request(io, &mut || settle(turn), "led.brightness 77\n");
+        io.limit_in(0x82, 0);
+        io.send(1, CONFIRM);
+        settle(turn);
+        assert!(!clock.reboot.get());
+        assert_eq!(io.recv(0x82), None);
+        io.event(Event::Reset);
+        settle(turn);
+        io.limit_in(0x82, 4);
+        address_and_configure(io, &mut || settle(turn));
+        assert_eq!(clock.delay.get(), Some(1001));
+        assert_eq!(clock.submitted.get(), 0);
+        assert!(!clock.ready.get());
+        assert_eq!(
+            request(io, &mut || settle(turn), "led.brightness\n"),
+            b"77 "
+        );
+    });
+}
+
+#[test]
+fn reboot_waits_for_every_callback_and_fails_closed_at_timeout() {
+    for timeout in [false, true] {
+        for ticket in 1..=2 * REQUESTS_PER_COPY {
+            let mut journal = Journal::factory();
+            live(&mut journal, |io, clock, turn| {
+                clock.hold.set(Some(ticket));
+                request(io, &mut || settle(turn), "led.brightness 77\n");
+                acknowledged(io, clock, turn);
+                assert!(!clock.ready.get());
+                assert_eq!(clock.pending.get(), Some(ticket));
+                clock.now.set(499);
+                settle(turn);
+                assert!(!clock.ready.get());
+                if timeout {
+                    clock.now.set(500);
+                    settle(turn);
+                    assert_eq!(clock.fault.get(), Some(Failure::Timeout));
+                }
+                clock.completed.set(Some(Completion::Success));
+                settle(turn);
+                assert_eq!(clock.accepted.get(), Some(!timeout));
+                assert_eq!(clock.ready.get(), !timeout);
+                assert_eq!(io.recv(0x82), None);
+            });
+            if !timeout {
+                verify_brightness(&mut journal, b"77 ");
+            }
+        }
+    }
+}
+
+#[test]
+fn disconnect_cancels_acknowledged_reboot_without_cancelling_the_save() {
+    for disruption in [Event::Reset, Event::Suspend, Event::PowerRemoved] {
+        for ticket in 1..=2 * REQUESTS_PER_COPY {
+            let mut journal = Journal::factory();
+            live(&mut journal, |io, clock, turn| {
+                clock.hold.set(Some(ticket));
+                request(io, &mut || settle(turn), "led.brightness 77\n");
+                acknowledged(io, clock, turn);
+                assert_eq!(clock.pending.get(), Some(ticket));
+                if matches!(disruption, Event::PowerRemoved) {
+                    io.set_vbus(false);
+                } else {
+                    io.event(disruption);
+                }
+                settle(turn);
+                assert!(!clock.reboot.get());
+                clock.now.set(499);
+                clock.completed.set(Some(Completion::Success));
+                settle(turn);
+                assert_eq!(clock.accepted.get(), Some(true));
+                assert_eq!(clock.submitted.get(), 2 * REQUESTS_PER_COPY);
+                assert!(!clock.ready.get());
+                if matches!(disruption, Event::Suspend) {
+                    io.event(Event::Resume);
+                    settle(turn);
+                    crate::released(io);
+                } else {
+                    if matches!(disruption, Event::PowerRemoved) {
+                        io.set_vbus(true);
+                        settle(turn);
+                        io.event(Event::Reset);
+                    }
+                    address_and_configure(io, &mut || settle(turn));
+                }
+                assert_eq!(io.recv(0x82), None);
+                assert_eq!(
+                    request(io, &mut || settle(turn), "led.brightness\n"),
+                    b"77 "
+                );
+                request(io, &mut || settle(turn), "led.brightness 88\n");
+                assert_eq!(clock.delay.get(), Some(1001));
+                assert!(!clock.ready.get());
+            });
+            verify_brightness(&mut journal, b"77 ");
         }
     }
 }

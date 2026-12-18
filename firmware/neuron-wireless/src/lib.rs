@@ -472,6 +472,11 @@ impl<'a> Usb<'a> {
         }
     }
 
+    #[cfg(not(target_os = "none"))]
+    pub fn enable_replay_reboot(&mut self) {
+        self.reboot = cdc::Reboot::Replay;
+    }
+
     #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
     pub fn enable_n2_reboot(&mut self, flash: embassy_nrf::nvmc::Nvmc<'static>) {
         use embassy_nrf::pac;

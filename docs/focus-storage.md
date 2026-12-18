@@ -330,3 +330,13 @@ Run `CARGO_NET_OFFLINE=true cargo check-recovery --replay <export.json>` with a 
 The replay applies Superkeys before the custom map, selects lighting mode zero and checks each supplied setting before and after flushing the RAM journal. It checks strict restore followed by two modelled stock starts, including changes to bytes outside the queried fields. RF channel hopping returns to zero on startup. The checker reports absent command names and the first mismatch without printing values. The private export passed all 35 supplied settings. The eight absent settings cover combos, Auto Shift and Caps Word. A synthetic export covered all 43. A fade value of 255 passed live readback but changed at the first modelled stock start.
 
 This starts from factory defaults. It cannot establish the identity of a Neuron, retain omitted customisations from a previous install, verify pairing or prove physical recovery. Keep the original export and a separate private copy.
+
+## Simulated reboot during a save
+
+The [USB journal tests](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) opt into a host only CDC backend. It accepts the exact confirmed reboot command, waits for the endpoint write to finish, then suspends further input and polls storage with a temporary reset request. It never invokes a bootloader. The test observes readiness and drops the session. A fault leaves the simulated CDC session blocked until cancellation. Endpoint write completion cannot prove the host received the reply.
+
+* A blocked acknowledgement followed by bus reset kept the normal 1,001 ms save delay. An accepted acknowledgement bypassed the delay. An interrupted previous copy required 34 extra requests before the 68 for the new edit. A trailing edit in the same packet never ran.
+* Holding each of the 68 submissions in turn kept reset unavailable until successful completion at 499 ms. Timeout at 500 ms prevented reset even after late success.
+* At each submission, bus reset, suspend and VBUS removal separately cancelled the reboot. All 204 runs finished the accepted edit while disconnected, retained it across restart and restored the ordinary delay on reconnect. Both SPI sockets polled every turn. VBUS loss assumes the MCU stays powered.
+
+The physical N2 path has no settings backend. Before connecting it, handle storage faults, cancellation and fresh power checks after storage completes. A RAM simulation does not certify a safe reboot or erase range.

@@ -17,6 +17,8 @@ const INPUT_BUDGET: usize = 32;
 
 pub(crate) enum Reboot {
     Disabled,
+    #[cfg(not(target_os = "none"))]
+    Replay,
     #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
     N2(crate::bootloader::N2<embassy_nrf::nvmc::Nvmc<'static>>),
 }
@@ -246,6 +248,16 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         }
                         apply_settings(focus, events, false);
                         if requested {
+                            #[cfg(not(target_os = "none"))]
+                            if matches!(reboot, Reboot::Replay) {
+                                yield_now().await;
+                                crate::poll_during(
+                                    poll,
+                                    &mut crate::Input::Reboot(focus),
+                                    core::future::pending::<()>(),
+                                )
+                                .await;
+                            }
                             reboot.request().await;
                             focus.set_bootloader_available(false);
                         }

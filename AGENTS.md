@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Offline export replay](docs/focus-storage.md#offline-export-replay) at `ffdf73b` passed the private export and a synthetic complete export. [Simulated reboot](docs/focus-storage.md#simulated-reboot-during-a-save) passed 558 standard tests, 322 tracking tests, eight trace tests, both private replays, formatting, Clippy and both release checks. Next test restoring over an existing profile. Remain offline.
+
 [Journal callbacks and rollback](docs/focus-storage.md#journal-callbacks-and-updater-overlap) through `04ff09d` passed 551 standard tests, 318 tracking tests, both private replays, eight trace tests, formatting, Clippy and both release checks. Neither model protects staging from a vendor sized erase. Next expose the offline export replay. Keep the Neuron untouched.
 
 [ARM journal replay](docs/focus-storage.md#arm-journal-replay) at `0277f40` repeated all 412 paired turns with identical results and 16,176 stack bytes spare. Keep the journal in RAM only.

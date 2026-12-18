@@ -1,8 +1,8 @@
 use super::bursts::with_focus_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
 use defy_core::focus::image::{
-    journal::{Journal, Progress, Session},
-    writer::Input,
+    journal::{Journal, Progress, Runtime},
+    writer::{Completion, Failure, Input},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -15,13 +15,20 @@ struct Clock {
     recovering: Cell<bool>,
     active: Cell<bool>,
     polled: Cell<bool>,
+    hold: Cell<Option<u64>>,
+    pending: Cell<Option<u64>>,
+    completed: Cell<Option<Completion>>,
+    accepted: Cell<Option<bool>>,
+    delay: Cell<Option<u32>>,
+    fault: Cell<Option<Failure>>,
+    submitted: Cell<u64>,
 }
 
 fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -> bool)) {
     let clock = Clock::default();
     clock.recovering.set(journal.recovering());
-    let mut session = Session::open(journal).unwrap();
-    let (focus, controller) = session.split();
+    let mut runtime = Runtime::default();
+    let (focus, controller) = runtime.open(journal).unwrap();
     let controller = RefCell::new(controller);
     let mut replay = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
         if !clock.active.get() {
@@ -32,9 +39,28 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
         let again = if clock.polled.replace(true) {
             controller.observe(input, now)
         } else {
-            match controller.poll(input, now) {
+            clock.delay.set(None);
+            match controller.poll_deferred(input, now) {
                 Progress::More => true,
-                Progress::Wait(_) | Progress::Idle => false,
+                Progress::Submitted(ticket) => {
+                    assert_eq!(ticket, clock.submitted.get() + 1);
+                    clock.submitted.set(ticket);
+                    if clock.hold.get() == Some(ticket) {
+                        assert!(clock.pending.replace(Some(ticket)).is_none());
+                    } else {
+                        assert!(controller.complete(now, ticket, Completion::Success));
+                    }
+                    true
+                }
+                Progress::Wait(delay) => {
+                    clock.delay.set(Some(delay));
+                    false
+                }
+                Progress::Fault(reason) => {
+                    clock.fault.set(Some(reason));
+                    false
+                }
+                Progress::Idle => false,
                 other => panic!("unexpected storage event {other:?}"),
             }
         };
@@ -46,6 +72,13 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
     with_focus_turns(Some(&mut replay), |io, _, turn| {
         clock.active.set(true);
         test(io, &clock, &mut || {
+            if let Some(result) = clock.completed.take() {
+                let ticket = clock.pending.take().unwrap();
+                let accepted = controller
+                    .borrow_mut()
+                    .complete(clock.now.get(), ticket, result);
+                clock.accepted.set(Some(accepted));
+            }
             clock.polled.set(false);
             turn()
         });
@@ -143,4 +176,104 @@ fn blocked_edit_survives_bus_reset_during_journal_repair() {
         );
         assert!(!clock.recovering.get());
     });
+}
+
+const REQUESTS_PER_COPY: u64 = 34;
+
+fn block_second_edit(io: &Io, clock: &Clock, turn: &mut dyn FnMut() -> bool, ticket: u64) {
+    clock.hold.set(Some(ticket));
+    request(io, &mut || settle(turn), "led.brightness 44\n");
+    clock.now.set(1001);
+    settle(turn);
+    assert_eq!(clock.pending.get(), Some(ticket));
+    assert_eq!(clock.delay.get(), Some(500));
+    clock.now.set(1101);
+    io.limit_in(0x82, 0);
+    io.send(1, b"led.brightness 77\nled.brightness 99\n");
+    settle(turn);
+    assert_eq!(clock.delay.get(), Some(400));
+    assert_eq!(clock.recovering.get(), ticket > REQUESTS_PER_COPY);
+    assert_eq!(io.recv(0x82), None);
+}
+
+#[test]
+fn a_lost_callback_preserves_the_last_published_snapshot_until_restart() {
+    for ticket in 1..=2 * REQUESTS_PER_COPY {
+        let mut journal = Journal::factory();
+        live(&mut journal, |io, clock, turn| {
+            block_second_edit(io, clock, turn, ticket);
+            clock.now.set(1501);
+            settle(turn);
+            assert_eq!(clock.fault.get(), Some(Failure::Timeout));
+            clock.completed.set(Some(Completion::Success));
+            settle(turn);
+            assert_eq!(clock.accepted.get(), Some(false));
+            io.event(Event::Reset);
+            settle(turn);
+            io.limit_in(0x82, 4);
+            address_and_configure(io, &mut || settle(turn));
+            clock.now.set(9000);
+            assert_eq!(
+                request(io, &mut || settle(turn), "led.brightness\n"),
+                b"77 "
+            );
+            assert_eq!(clock.submitted.get(), ticket);
+        });
+        assert_eq!(journal.recovering(), ticket > REQUESTS_PER_COPY);
+        let selected = *journal.selected();
+        live(&mut journal, |io, clock, turn| {
+            let expected: &[u8] = if ticket > REQUESTS_PER_COPY {
+                b"44 "
+            } else {
+                b"255 "
+            };
+            assert_eq!(
+                request(io, &mut || settle(turn), "led.brightness\n"),
+                expected
+            );
+            assert!(!clock.recovering.get());
+            let rewrite = ticket > REQUESTS_PER_COPY && ticket < 2 * REQUESTS_PER_COPY;
+            assert_eq!(
+                clock.submitted.get(),
+                if rewrite { REQUESTS_PER_COPY } else { 0 }
+            );
+        });
+        assert!(journal.selected() == &selected);
+    }
+}
+
+#[test]
+fn delayed_success_or_a_retry_saves_the_pending_edit_after_both_copies() {
+    for result in [Completion::Success, Completion::Failed] {
+        for ticket in 1..=2 * REQUESTS_PER_COPY {
+            let mut journal = Journal::factory();
+            live(&mut journal, |io, clock, turn| {
+                block_second_edit(io, clock, turn, ticket);
+                clock.now.set(1500);
+                clock.completed.set(Some(result));
+                settle(turn);
+                assert_eq!(clock.accepted.get(), Some(true));
+                if result == Completion::Failed {
+                    assert_eq!(clock.recovering.get(), ticket > REQUESTS_PER_COPY);
+                    assert_eq!(clock.delay.get(), Some(50));
+                    clock.now.set(1550);
+                    settle(turn);
+                }
+                assert!(!clock.recovering.get());
+                assert_eq!(clock.delay.get(), Some(2102 - clock.now.get()));
+                clock.now.set(2102);
+                settle(turn);
+                assert_eq!(clock.delay.get(), None);
+                assert_eq!(clock.fault.get(), None);
+                assert!(!clock.recovering.get());
+                assert_eq!(io.recv(0x82), None);
+            });
+            live(&mut journal, |io, _, turn| {
+                assert_eq!(
+                    request(io, &mut || settle(turn), "led.brightness\n"),
+                    b"77 "
+                );
+            });
+        }
+    }
 }

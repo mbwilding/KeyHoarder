@@ -9,6 +9,7 @@ pub enum Progress {
     Idle,
     Wait(u32),
     More,
+    Submitted(u64),
     ResetReady,
     Fault(Failure),
 }
@@ -132,6 +133,21 @@ impl Controller<'_> {
     }
 
     pub fn poll(&mut self, input: &mut Input<'_>, now: u32) -> Progress {
+        match self.poll_deferred(input, now) {
+            Progress::Submitted(ticket) => {
+                assert!(self.complete(now, ticket, Completion::Success));
+                Progress::More
+            }
+            other => other,
+        }
+    }
+
+    pub fn complete(&mut self, now: u32, ticket: u64, result: Completion) -> bool {
+        self.save.complete(now, ticket, result)
+    }
+
+    /// The RAM operation takes effect before its simulated callback.
+    pub fn poll_deferred(&mut self, input: &mut Input<'_>, now: u32) -> Progress {
         let journal = &mut self.journal;
         let save = &mut self.save;
         let step = match *self.phase {
@@ -198,8 +214,7 @@ impl Controller<'_> {
                 ticket
             }
         };
-        assert!(save.complete(now, ticket, Completion::Success));
-        Progress::More
+        Progress::Submitted(ticket)
     }
 }
 

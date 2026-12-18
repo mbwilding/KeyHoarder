@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+[Blocked CDC](docs/focus-storage.md#queued-edit-after-blocked-cdc) passed two ARM builds with both save schedules, all 4,119 bytes, 48 USB disruptions, 18 core and 19 USB journal tests, RF regression and Clippy. Next profile turn 343 and check repeated brightness lookups. Stay offline.
+
 [Split journal replay](docs/focus-storage.md#spi-service-before-pending-journal-work) passed both ARM variants, full report comparisons, RF suites, trace tests and Clippy. Next verify every CDC byte and later edits during a blocked macro read on ARM. Stay offline.
 
 [Direct decimal replies](docs/focus-timing.md#direct-decimal-replies) improved 36 cases with 142 ties. Passed 661 standard and 378 tracking tests, private checks, both builds, Clippy and stock replay. Next compare servicing both sockets between USB and journal mutation. Stay offline.

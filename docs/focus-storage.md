@@ -568,3 +568,16 @@ Run `SPLIT=1 TRACE=1 tools/rearm/journal.sh` with and without `N2=1`. The same E
 | N2 | 5,424 / 6,179 | 4,230 / 4,985 | 6,309,360 | 6,355,482 to 6,355,483 |
 
 On both sockets and builds, 142 turns improved, 347 tied and one increased by two instructions. The peak moved from turn 290 to turn 60. An earlier trial that always polled both sockets twice added roughly 155,000 instructions and slowed 348 turns. Polling again only for pending work added about 46,000 instructions. These RAM effects are explicitly stepped by the harness. An actual driver would also need completion wakeups, deadlines and ownership of the hardware.
+
+## Queued edit after blocked CDC
+
+Run `LATER=1 SPLIT=1 TRACE=1 tools/rearm/journal.sh` with and without `N2=1`. The first 581 CDC bytes reached the mock host before it blocked until publication. The guest then finished the macro response, accepted brightness 61 while copying brightness 42 to primary and returned the new live value. Each audit checked all 4,119 bytes and the same 452 keyboard reports with and without blocked HID. Primary still held 42 after the first save. A second 490 turn save after debounce left 61, with 140 completed requests and 284 boundaries overall. The byte audit runs separately from the instruction trace.
+
+| Peak wait on socket two | Default together | Default split | N2 together | N2 split |
+| --- | ---: | ---: | ---: | ---: |
+| First save with queued edit | 7,578 | 7,035 | 7,542 | 7,001 |
+| Second save with status polls | 4,497 | 4,133 | 4,495 | 4,133 |
+
+The first peak occurred on turn 343 as the brightness edit was accepted. In the first save 170 turns improved on both builds. Six turns on default and seven on N2 increased by up to 376 instructions. During the second save 142 turns improved and one increased by two instructions.
+
+Another 48 dual socket host cases interrupt blocked input with bus reset, suspend or simulated VBUS removal during publication or retirement. They vary whether the marker already changed, whether the edit preceded the blocked response and whether confirmation beat the 500 ms deadline. Reconnection kept the accepted RAM edit and discarded trailing input. Cold restart after timeout used the last published image.

@@ -213,10 +213,14 @@ fn main() -> io::Result<()> {
             );
             return Ok(());
         }
-        [flag] if flag == "--settings-wired" || flag == "--settings-split" => {
+        [flag, rest @ ..]
+            if matches!(flag.as_str(), "--settings-wired" | "--settings-split")
+                && (rest.is_empty() || rest == ["--later"]) =>
+        {
             settings::wired(
                 markers(io::stdin().lock(), None, false, None)?,
                 flag == "--settings-split",
+                !rest.is_empty(),
             );
             return Ok(());
         }
@@ -273,7 +277,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--settings | --settings-usb | --settings-stall | --settings-journal | --settings-wired | --settings-split | --settings-stack HEX_FLOOR | --rf-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--settings | --settings-usb | --settings-stall | --settings-journal | --settings-wired [--later] | --settings-split [--later] | --settings-stack HEX_FLOOR | --rf-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

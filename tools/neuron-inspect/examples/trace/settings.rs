@@ -129,7 +129,7 @@ pub(super) fn analyse(trace: Vec<(Marker, usize)>, usb: bool, stall: bool) {
     assert_eq!(trace.next(), None);
 }
 
-pub(super) fn wired(trace: Vec<(Marker, usize)>, split: bool) {
+pub(super) fn wired(trace: Vec<(Marker, usize)>, split: bool, later: bool) {
     let mut trace = trace.into_iter();
     let mut run = |mode| {
         for _ in 0..2 {
@@ -141,22 +141,37 @@ pub(super) fn wired(trace: Vec<(Marker, usize)>, split: bool) {
         for _ in 0..4 {
             assert_eq!(trace.next().unwrap().0, Armed);
         }
-        case
+        let mut cases = vec![case];
+        if later {
+            let second = read(&mut trace);
+            assert_eq!(second.turns.len(), 490);
+            second.report(mode, "later edit");
+            cases.push(second);
+        }
+        cases
     };
     let combined = run("combined ");
     if split {
         let usb = run("split USB ");
         let storage = run("split storage ");
-        for socket in 0..2 {
-            let result = compare(&combined.turns, &usb.turns, &storage.turns, socket);
-            println!(
-                "socket {} faster={} equal={} slower={} worst_increase={}",
-                socket + 1,
-                result.faster,
-                result.equal,
-                result.slower,
-                result.worst_increase
-            );
+        for (index, case) in combined.iter().enumerate() {
+            for socket in 0..2 {
+                let result = compare(
+                    &case.turns,
+                    &usb[index].turns,
+                    &storage[index].turns,
+                    socket,
+                );
+                println!(
+                    "save {} socket {} faster={} equal={} slower={} worst_increase={}",
+                    index + 1,
+                    socket + 1,
+                    result.faster,
+                    result.equal,
+                    result.slower,
+                    result.worst_increase
+                );
+            }
         }
     }
     assert_eq!(trace.next().unwrap().0, Success);

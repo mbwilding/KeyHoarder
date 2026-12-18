@@ -240,3 +240,97 @@ fn later_edits_wait_for_both_saves_across_every_pending_request() {
         }
     }
 }
+
+#[test]
+fn usb_interruptions_keep_only_accepted_edits_during_marker_waits() {
+    let publish = COPY + 1;
+    let retire = 2 * publish;
+    for disruption in [Event::Reset, Event::Suspend, Event::PowerRemoved] {
+        for ticket in [publish, retire] {
+            for applied in [false, true] {
+                for accepted in [false, true] {
+                    for timeout in [false, true] {
+                        let mut journal = Journal::factory();
+                        live(&mut journal, |io, clock, turn| {
+                            clock.markers.set(true);
+                            clock.manual.set(true);
+                            clock.hold.set(Some(ticket));
+                            request(io, &mut || settle(turn), "led.brightness 42\n");
+                            clock.now.set(1001);
+                            settle(turn);
+                            assert_eq!(clock.pending.get(), Some(ticket));
+                            if applied {
+                                clock.apply.set(Some(0..1));
+                            }
+                            clock.now.set(1100);
+                            io.limit_in(0x82, 0);
+                            io.send(
+                                1,
+                                if accepted {
+                                    b"led.brightness 61\nmacros.map\n"
+                                } else {
+                                    b"macros.map\nled.brightness 61\n"
+                                },
+                            );
+                            settle(turn);
+                            assert_eq!(io.recv(0x82), None);
+                            assert_eq!(clock.delay.get(), Some(401));
+                            if matches!(disruption, Event::PowerRemoved) {
+                                io.set_vbus(false);
+                            } else {
+                                io.event(disruption);
+                            }
+                            settle(turn);
+                            if !timeout && !applied {
+                                clock.apply.set(Some(0..1));
+                            }
+                            clock.now.set(if timeout { 1501 } else { 1500 });
+                            clock.completed.set(Some(Completion::Success));
+                            settle(turn);
+                            assert_eq!(clock.accepted.get(), Some(!timeout));
+                            io.limit_in(0x82, 4);
+                            if matches!(disruption, Event::Suspend) {
+                                io.event(Event::Resume);
+                                settle(turn);
+                                crate::released(io);
+                            } else {
+                                if matches!(disruption, Event::PowerRemoved) {
+                                    io.set_vbus(true);
+                                    settle(turn);
+                                    io.event(Event::Reset);
+                                }
+                                address_and_configure(io, &mut || settle(turn));
+                            }
+                            assert_eq!(io.recv(0x82), None);
+                            assert_eq!(
+                                request(io, &mut || settle(turn), "led.brightness\n"),
+                                if accepted { b"61 " } else { b"42 " }
+                            );
+                            clock.now.set(2101);
+                            settle(turn);
+                            assert_eq!(clock.fault.get(), timeout.then_some(Failure::Timeout));
+                            assert_eq!(
+                                clock.submitted.get(),
+                                if timeout {
+                                    ticket
+                                } else if accepted {
+                                    2 * retire
+                                } else {
+                                    retire
+                                }
+                            );
+                        });
+                        let expected: &[u8] = if timeout && ticket == publish && !applied {
+                            b"255 "
+                        } else if !timeout && accepted {
+                            b"61 "
+                        } else {
+                            b"42 "
+                        };
+                        verify_brightness(&mut journal, expected);
+                    }
+                }
+            }
+        }
+    }
+}

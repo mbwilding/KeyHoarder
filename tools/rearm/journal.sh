@@ -25,6 +25,12 @@ if [[ ${SPLIT:-0} == 1 ]]; then
     trace_mode=--settings-split
     runs=3
 fi
+unset DEFY_SETTINGS_LATER
+trace_args=("$trace_mode")
+if [[ ${LATER:-0} == 1 ]]; then
+    export DEFY_SETTINGS_LATER=1
+    trace_args+=(--later)
+fi
 export DEFY_SETTINGS_AUDIT=1
 for mode in open blocked; do
     unset DEFY_SETTINGS_UNBLOCKED
@@ -39,7 +45,12 @@ for mode in open blocked; do
         cmp "$out/$mode.reference" <(sed -n '453,904p' "$out/$mode.keys")
         cmp "$out/$mode.reference" <(tail -n 452 "$out/$mode.keys")
     fi
-    grep '^drain=.* held=false$' "$out/$mode.log"
+    [[ $(grep -c '^drain=.* held=false$' "$out/$mode.log") == "$runs" ]]
+    grep '^drain=' "$out/$mode.log"
+    if [[ ${LATER:-0} == 1 ]]; then
+        [[ $(grep -c '^later edit accepted' "$out/$mode.log") == "$runs" ]]
+        grep '^later edit accepted' "$out/$mode.log"
+    fi
 done
 cmp "$out/open.keys" "$out/blocked.keys"
 
@@ -49,10 +60,10 @@ if [[ ${TRACE:-0} == 1 || ${TRACE_STACK:-0} == 1 ]]; then
     cargo build --offline --locked --release -p neuron-inspect --example focus-trace
     guest+=(-accel tcg,one-insn-per-tb=on -D /dev/stdout)
     if [[ ${TRACE:-0} == 1 ]]; then
-        timeout 90s "${guest[@]}" -d exec,nochain | target/release/examples/focus-trace "$trace_mode"
+        timeout 200s "${guest[@]}" -d exec,nochain | target/release/examples/focus-trace "${trace_args[@]}"
     fi
     if [[ ${TRACE_STACK:-0} == 1 ]]; then
         floor=$(nm "$elf" | sed -n 's/ .* _stack_end$//p')
-        timeout 180s "${guest[@]}" -d cpu,exec,nochain | target/release/examples/focus-trace --settings-stack "$floor"
+        timeout 360s "${guest[@]}" -d cpu,exec,nochain | target/release/examples/focus-trace --settings-stack "$floor"
     fi
 fi

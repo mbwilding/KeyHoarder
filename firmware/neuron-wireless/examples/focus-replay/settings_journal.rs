@@ -4,6 +4,13 @@ use image::{
     writer::Input,
 };
 
+#[inline(always)]
+fn arrive() {
+    inject();
+    interrupt::TWISPI1.pend();
+    interrupt::GPIOTE.pend();
+}
+
 pub(super) fn run() {
     let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
     let mut journal = Journal::factory();
@@ -33,11 +40,6 @@ fn transfer((focus, mut controller): (&mut Focus, image::journal::Controller<'_>
     if let Some(words) = batch {
         assert!((1..=64).contains(&words));
     }
-    let arrive = || {
-        inject();
-        interrupt::TWISPI1.pend();
-        interrupt::GPIOTE.pend();
-    };
     let mut service = || {
         assert!(sockets.as_mut().poll(&mut cx).is_pending());
         assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
@@ -121,7 +123,11 @@ pub(crate) fn wired(
     events.set_configured(true);
     let bridge = Bridge::new(&events);
     frames::connect(&bridge);
-    let traffic = Traffic::default();
+    const LATER: bool = option_env!("DEFY_SETTINGS_LATER").is_some();
+    let traffic = Traffic {
+        verify_cdc: option_env!("DEFY_SETTINGS_AUDIT").map(|_| verify_reply as fn(usize, &[u8])),
+        ..Default::default()
+    };
     let mut usb = Usb::new([0; 2], &events, &Power);
     usb.set_replay_focus(&mut session);
     let mut transport = pin!(usb.run_replay(DriverMock {
@@ -173,17 +179,18 @@ pub(crate) fn wired(
         poll();
     }
     assert_eq!(traffic.output_len.get(), 5);
-    traffic.input.set(b"macros.map\n");
-    let arrive = || {
-        inject();
-        interrupt::TWISPI1.pend();
-        interrupt::GPIOTE.pend();
-    };
+    traffic.input.set(if LATER {
+        b"macros.map\nled.brightness 61\nled.brightness\n"
+    } else {
+        b"macros.map\n"
+    });
     let mut service = || {
         assert!(sockets.as_mut().poll(&mut cx).is_pending());
         assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));
     };
     let mut turns = 0;
+    let mut blocked_at = None;
+    let mut edited_at = None;
     begin();
     for turn in 0..1024 {
         storage.clock.set(1001 + turn);
@@ -198,28 +205,30 @@ pub(crate) fn wired(
         clock.set(turn);
         bridge.tick(turn, [true; 2]);
         traffic.blocked.set(stall && (10..58).contains(&turn));
-        let deferred = storage.begin_turn(arrival != Arrival::Combined);
-        if !deferred || arrival != Arrival::Storage {
-            arrive();
+        let blocked = LATER && turn >= 10 && storage.boundary.get() < 71;
+        traffic.pause.set(blocked);
+        wired_turn(&storage, arrival, &mut poll, &mut service);
+        if blocked {
+            let length = traffic.output_len.get();
+            assert!(length > 5 && length < 4106);
+            assert_eq!(*blocked_at.get_or_insert(length), length);
         }
-        poll();
-        if deferred {
-            service();
-            if arrival == Arrival::Storage {
-                arrive();
-            }
-            storage.advance(&mut storage.controller.borrow_mut());
+        if LATER && traffic.output_len.get() >= 4111 && edited_at.is_none() {
+            assert!(storage.controller.borrow().journal().recovering());
+            edited_at = Some(storage.clock.get());
         }
-        service();
         turns += 1;
-        if storage.idle.get() && storage.tickets.get() == 70 {
+        if storage.tickets.get() == 70 && (storage.idle.get() || (LATER && turns == 490)) {
             break;
         }
     }
     finish();
-    assert!(storage.idle.get());
+    assert_eq!(storage.idle.get(), !LATER);
     assert_eq!(storage.boundary.get(), 142);
-    assert_eq!(traffic.output_len.get(), 4106);
+    assert_eq!(traffic.output_len.get(), if LATER { 4119 } else { 4106 });
+    assert_eq!(blocked_at.is_some(), LATER);
+    assert_eq!(edited_at.is_some(), LATER);
+    assert!(traffic.input.get().is_empty());
     assert_eq!(turns, 490);
     if stall {
         assert_eq!(traffic.keyboard_reports.get(), 370);
@@ -254,7 +263,73 @@ pub(crate) fn wired(
     assert_eq!(traffic.keyboard_reports.get(), 452);
     assert_eq!(last, if stall { 97 } else { 49 });
     assert!(!traffic.keys_down.get());
-    let controller = storage.controller.borrow();
-    assert!(!controller.journal().recovering());
-    assert_eq!(controller.journal().selected()[1896], 42);
+    assert!(!storage.controller.borrow().journal().recovering());
+    assert_eq!(storage.controller.borrow().journal().selected()[1896], 42);
+    if let Some(edited) = edited_at {
+        storage.clock.set(edited + 1000);
+        storage.begin_turn(false);
+        poll();
+        assert_eq!(storage.tickets.get(), 70);
+        begin();
+        let mut later_turns = 0;
+        clock.set(clock.get() + 128);
+        for turn in 0..512 {
+            storage.clock.set(edited + 1001 + turn);
+            left.set(&[2, 1]);
+            right.set(&[2, 1]);
+            clock.set(clock.get() + 1);
+            wired_turn(&storage, arrival, &mut poll, &mut service);
+            later_turns += 1;
+            if storage.idle.get() {
+                break;
+            }
+        }
+        finish();
+        assert_eq!(later_turns, 490);
+        assert!(storage.idle.get());
+        assert_eq!(storage.tickets.get(), 140);
+        assert_eq!(storage.boundary.get(), 284);
+        assert_eq!(traffic.keyboard_reports.get(), 452);
+        let controller = storage.controller.borrow();
+        assert!(!controller.journal().recovering());
+        assert_eq!(controller.journal().selected()[1896], 61);
+        crate::memory::print(format_args!(
+            "later edit accepted at {} blocked after {} bytes",
+            edited - 1001,
+            blocked_at.unwrap()
+        ));
+    }
+}
+
+#[inline(always)]
+fn wired_turn(
+    storage: &crate::storage::Storage<'_, true>,
+    arrival: Arrival,
+    poll: &mut impl FnMut(),
+    service: &mut impl FnMut(),
+) {
+    let deferred = storage.begin_turn(arrival != Arrival::Combined);
+    if !deferred || arrival != Arrival::Storage {
+        arrive();
+    }
+    poll();
+    if deferred {
+        service();
+        if arrival == Arrival::Storage {
+            arrive();
+        }
+        storage.advance(&mut storage.controller.borrow_mut());
+    }
+    service();
+}
+
+fn verify_reply(offset: usize, bytes: &[u8]) {
+    for (index, byte) in (offset..).zip(bytes) {
+        let expected = match index {
+            0..5 => b"\r\n.\r\n"[index],
+            5..4101 => b"0 "[(index - 5) % 2],
+            _ => b"\r\n.\r\n\r\n.\r\n61 \r\n.\r\n"[index - 4101],
+        };
+        assert_eq!(*byte, expected);
+    }
 }

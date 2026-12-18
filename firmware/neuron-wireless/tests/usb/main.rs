@@ -61,12 +61,16 @@ fn session_with(
 }
 
 fn configure(io: &Io, poll: &mut dyn FnMut()) {
+    configure_layer(io, poll, 0);
+}
+
+fn configure_layer(io: &Io, poll: &mut dyn FnMut(), layer: u8) {
     io.set_vbus(true);
     poll();
     assert!(io.power_available());
     io.event(Event::Reset);
     mount(io, poll);
-    initial_reports(io);
+    initial_layer_reports(io, layer);
 }
 
 fn address_and_configure(io: &Io, poll: &mut dyn FnMut()) {
@@ -83,9 +87,13 @@ fn mount(io: &Io, poll: &mut dyn FnMut()) {
 }
 
 fn initial_reports(io: &Io) {
+    initial_layer_reports(io, 0);
+}
+
+fn initial_layer_reports(io: &Io, layer: u8) {
     release_reports(io);
     let mut initial = [0; 64];
-    initial[..4].copy_from_slice(&[5, 0xaa, 2, 0]);
+    initial[..4].copy_from_slice(&[5, 0xaa, 2, layer]);
     assert_eq!(io.recv(0x83).unwrap(), initial);
     assert_eq!(io.recv(0x83), None);
 }
@@ -410,6 +418,7 @@ fn private_backup_over_emulated_cdc() {
         check_backup(io, poll, &backup, false);
         assert_eq!(io.recv(0x83), None);
     });
+    sockets::journal::interrupted_restores(&backup);
     let mut boot = persistence::reboot(writer, pages);
     session_with(Some(&mut boot), |io, _, poll| {
         check_backup(io, poll, &backup, true);

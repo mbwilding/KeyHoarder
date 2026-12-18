@@ -1,5 +1,5 @@
 mod bursts;
-mod journal;
+pub(super) mod journal;
 mod lifecycle;
 mod lighting_wired;
 mod removal;

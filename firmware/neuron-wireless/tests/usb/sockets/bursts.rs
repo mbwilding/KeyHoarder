@@ -1,5 +1,5 @@
 use super::{Half, POLL, typing};
-use crate::{Event, Events, Io, MockDriver, Ready, Usb, configure, drain};
+use crate::{Event, Events, Io, MockDriver, Ready, Usb, drain};
 use defy_core::wired::Port;
 use embassy_futures::join::join;
 use neuron_wireless::wired::Bridge;
@@ -21,19 +21,19 @@ pub(super) fn with_focus_turns(
     focus: Option<&mut dyn neuron_wireless::FocusReplay>,
     test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool),
 ) {
-    with_replay_turns(focus, false, test);
+    with_replay_turns(focus, None, test);
 }
 
 pub(super) fn with_replay_turns(
     focus: Option<&mut dyn neuron_wireless::FocusReplay>,
-    reboot: bool,
+    reboot_layer: Option<u8>,
     test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool),
 ) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0; 2], &events, &io);
-    if reboot {
+    if reboot_layer.is_some() {
         device.enable_replay_reboot();
     }
     if let Some(focus) = focus {
@@ -45,7 +45,7 @@ pub(super) fn with_replay_turns(
         bridge.run(&halves[0], &halves[1], || 1),
         device.run(driver)
     ));
-    configure(&io, &mut || drain(task.as_mut()));
+    crate::configure_layer(&io, &mut || drain(task.as_mut()), reboot_layer.unwrap_or(0));
     bridge.tick(0, [true; 2]);
     for port in [Port::One, Port::Two] {
         typing::connect(&bridge, port, 0);

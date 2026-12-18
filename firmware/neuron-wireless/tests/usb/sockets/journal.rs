@@ -29,6 +29,10 @@ struct Clock {
 fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -> bool)) {
     let clock = Clock::default();
     clock.recovering.set(journal.recovering());
+    let layer = match journal.selected()[0] & 0x7f {
+        0x7e | 0x7f => 0,
+        layer => layer,
+    };
     let mut runtime = Runtime::default();
     let (focus, controller) = runtime.open(journal).unwrap();
     let controller = RefCell::new(controller);
@@ -79,7 +83,7 @@ fn live(journal: &mut Journal, test: impl FnOnce(&Io, &Clock, &mut dyn FnMut() -
             cx.waker().wake_by_ref();
         }
     });
-    with_replay_turns(Some(&mut replay), true, |io, _, turn| {
+    with_replay_turns(Some(&mut replay), Some(layer), |io, _, turn| {
         clock.active.set(true);
         test(io, &clock, &mut || {
             if let Some(result) = clock.completed.take() {
@@ -435,4 +439,78 @@ fn disconnect_cancels_acknowledged_reboot_without_cancelling_the_save() {
             verify_brightness(&mut journal, b"77 ");
         }
     }
+}
+
+fn restore(journal: &mut Journal, backup: &[(&str, &str)]) {
+    live(journal, |io, clock, turn| {
+        for (name, data) in backup {
+            request(io, &mut || settle(turn), &format!("{name} {data}\n"));
+        }
+        request(io, &mut || settle(turn), "led.mode 0\n");
+        crate::check_backup(io, &mut || settle(turn), backup, false);
+        acknowledged(io, clock, turn);
+        assert!(clock.ready.get());
+    });
+    live(journal, |io, _, turn| {
+        crate::check_backup(io, &mut || settle(turn), backup, true);
+    });
+}
+
+pub(crate) fn interrupted_restores(backup: &[(&str, &str)]) {
+    let mut expected = Journal::factory();
+    restore(&mut expected, backup);
+    let (mut reference, mut prefix) = persistence::start();
+    for (index, (name, data)) in backup.iter().enumerate() {
+        for terminated in [false, true] {
+            let mut journal = Journal::factory();
+            live(&mut journal, |io, clock, turn| {
+                for (name, data) in &backup[..index] {
+                    request(io, &mut || settle(turn), &format!("{name} {data}\n"));
+                }
+                io.limit_in(0x82, 0);
+                let mut line = format!("{name} {data}");
+                if terminated {
+                    line.push('\n');
+                }
+                for chunk in line.as_bytes().chunks(64) {
+                    io.send(1, chunk);
+                    settle(turn);
+                }
+                clock.now.set(1001);
+                assert!((0..512).any(|_| !turn() || clock.recovering.get()));
+                assert!(clock.fault.get().is_none());
+                assert_eq!(io.recv(0x82), None);
+            });
+            if terminated {
+                for byte in format!("{name} {data}").bytes() {
+                    assert!(reference.focus.push(byte).is_none());
+                }
+                assert!(reference.focus.push(b'\n').is_some());
+                defy_core::focus::image::save(&mut reference.focus, &mut prefix).unwrap();
+            }
+            assert!(
+                journal.selected() == &prefix,
+                "prefix mismatch at {name}, terminated={terminated}"
+            );
+            restore(&mut journal, backup);
+            assert!(
+                journal.selected() == expected.selected(),
+                "retry mismatch at {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn full_retry_after_a_truncated_setter_or_blocked_acknowledgement() {
+    let macros = format!("6 4 {}", "0 ".repeat(2046));
+    let keys = format!("53980 5 {}", "65535 ".repeat(798));
+    let colours = "1 2 3 4 ".repeat(445);
+    interrupted_restores(&[
+        ("led.brightness", "41"),
+        ("macros.map", macros.trim()),
+        ("keymap.custom", keys.trim()),
+        ("colormap.map", colours.trim()),
+        ("settings.defaultLayer", "3"),
+    ]);
 }

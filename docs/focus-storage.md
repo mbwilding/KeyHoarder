@@ -361,3 +361,9 @@ The checker announces both assumptions. Length alone cannot distinguish a legacy
 The checker also spaces commands two seconds apart, lets each accepted edit save after 1,001 ms and simulates a cold restart at every command boundary. Whenever the journal publishes a changed snapshot, it also restarts with recovery still pending. Each restart discards the parser, resends the whole export, checks readback and compares all 8,192 saved bytes with the uninterrupted restore. The spaced restore itself must also match. This does not assume that a partially applied export is atomic.
 
 The private export passed 61 cases from factory settings and 35 when repeated over the same profile. The second run published no changed snapshots. Both use disposable RAM and assume the journal survives interruption.
+
+## Interrupted USB restores
+
+The [journal replay](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) sends each prefix of a backup through mocked Embassy CDC in packets up to 64 bytes. Both sockets poll on every turn. The final setter lacks its newline in one run. The other run delivers the newline but blocks the acknowledgement. At 1,001 ms the simulation runs until publication or idle, then drops the whole session.
+
+The selected bytes matched an independent synchronous save of exactly the terminated commands at all ten synthetic cuts and 70 private cuts. Each fresh session retried the full export while pending repairs ran, checked every supplied value, requested a simulated reboot and checked cold readback. All final images matched uninterrupted USB restores. Initial Layer Lens reports now check the selected layer in the simulated header, including synthetic layer three. The private case is part of `private_backup_over_emulated_cdc`. Use only a local trusted export.

@@ -1,6 +1,9 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
+const PRIMARY: [u8; 4] = [0xff; 4];
+const STAGED: [u8; 4] = [0xa5; 4];
+
 type Image = [u8; image::SIZE];
 type Record = [u8; 32];
 const ERASED: Record = [0xff; 32];
@@ -16,6 +19,13 @@ struct Records {
 }
 
 impl Records {
+    fn new(primary: &Image, staged: &Image) -> Self {
+        Self {
+            primary: record(primary),
+            staged: record(staged),
+        }
+    }
+
     fn inactive(&mut self, staged: bool) -> &mut Record {
         if staged {
             &mut self.primary
@@ -35,8 +45,23 @@ impl Records {
 
     fn verified(&self, primary: &Image, staged: &Image, marker: [u8; 4]) -> Option<Journal> {
         let journal = Journal::from_parts(*primary, *staged, marker).ok()?;
+        self.matches(&journal).then_some(journal)
+    }
+
+    fn retirement_candidate(
+        &self,
+        primary: &Image,
+        staged: &Image,
+        marker: [u8; 4],
+    ) -> Option<Journal> {
+        let journal = Journal::from_parts(*primary, *staged, marker).ok()?;
         if self.matches(&journal)
             || (journal.recovering()
+                && self
+                    .primary
+                    .iter()
+                    .zip(self.staged)
+                    .all(|(&expected, observed)| expected & observed == expected)
                 && primary == staged
                 && self.primary != ERASED
                 && self.primary == record(primary))
@@ -190,31 +215,30 @@ fn interrupted_retirement_requires_identical_verified_bytes_for_a_missing_refere
     let old = start.selected();
     let new = updated.selected();
     assert!(old != new);
-    let staged = [0xa5; 4];
-    let primary = [0xff; 4];
+
     for mask in 0..255 {
         let mut records = Records {
             primary: record(new),
             staged: record(new),
         };
         retain_words(&mut records.staged, mask);
-        let mut selected = records.verified(new, new, staged).unwrap();
+        let mut selected = records.retirement_candidate(new, new, STAGED).unwrap();
         assert!(selected.recovering());
         let mut cold = Session::open(&mut selected).unwrap();
         flush(&mut cold).unwrap();
         assert!(!selected.recovering());
         assert!(selected.selected() == new);
-        assert!(records.verified(new, new, primary).is_some());
-        assert!(records.verified(old, new, staged).is_none());
-        assert!(records.verified(new, old, staged).is_none());
-        assert!(records.verified(old, old, staged).is_none());
+        assert!(records.retirement_candidate(new, new, PRIMARY).is_some());
+        assert!(records.retirement_candidate(old, new, STAGED).is_none());
+        assert!(records.retirement_candidate(new, old, STAGED).is_none());
+        assert!(records.retirement_candidate(old, old, STAGED).is_none());
         assert!(
             records
-                .verified(new, new, [0xa5, 0xa5, 0xff, 0xff])
+                .retirement_candidate(new, new, [0xa5, 0xa5, 0xff, 0xff])
                 .is_none()
         );
         records.primary = ERASED;
-        assert!(records.verified(new, new, staged).is_none());
+        assert!(records.retirement_candidate(new, new, STAGED).is_none());
     }
 }
 
@@ -223,17 +247,12 @@ fn losing_the_marker_can_reproduce_the_exact_prepublication_state() {
     let (start, updated) = profiles();
     let old = start.selected();
     let new = updated.selected();
-    let records = Records {
-        primary: record(old),
-        staged: record(new),
-    };
-    let erased = [0xff; 4];
-    let published = [0xa5; 4];
-    let before = records.verified(old, new, erased).unwrap();
-    let after = records.verified(old, new, published).unwrap();
+    let records = Records::new(old, new);
+    let before = records.verified(old, new, PRIMARY).unwrap();
+    let after = records.verified(old, new, STAGED).unwrap();
     assert!(before.selected() == old);
     assert!(after.selected() == new);
-    let mut marker = u32::from_le_bytes(published);
+    let mut marker = u32::from_le_bytes(STAGED);
     let mutable = !marker;
     let mut subset = mutable;
     let mut rejected = 0;
@@ -255,7 +274,7 @@ fn losing_the_marker_can_reproduce_the_exact_prepublication_state() {
         primary: records.primary,
         staged: ERASED,
     };
-    let lost_both = reset.verified(old, &[0xff; image::SIZE], erased).unwrap();
+    let lost_both = reset.verified(old, &[0xff; image::SIZE], PRIMARY).unwrap();
     assert!(lost_both.selected() == old);
 }
 
@@ -281,21 +300,16 @@ fn separate_publication_words_detect_single_loss_but_can_block_startup() {
     let (start, updated) = profiles();
     let old = start.selected();
     let new = updated.selected();
-    let records = Records {
-        primary: record(old),
-        staged: record(new),
-    };
+    let records = Records::new(old, new);
     let retired = Records {
         primary: records.staged,
         staged: records.staged,
     };
-    let erased = [0xff; 4];
-    let published = [0xa5; 4];
-    for marker in [erased, published] {
-        for witness in [erased, published] {
+    for marker in [PRIMARY, STAGED] {
+        for witness in [PRIMARY, STAGED] {
             let pending = witnessed(records, old, new, marker, witness);
             if marker == witness {
-                assert!(pending.unwrap().selected() == if marker == published { new } else { old });
+                assert!(pending.unwrap().selected() == if marker == STAGED { new } else { old });
             } else {
                 assert!(pending.is_none());
             }
@@ -309,7 +323,7 @@ fn separate_publication_words_detect_single_loss_but_can_block_startup() {
         }
     }
     for bit in 0..32 {
-        for word in [erased, published] {
+        for word in [PRIMARY, STAGED] {
             let partial = (u32::from_le_bytes(word) ^ (1 << bit)).to_le_bytes();
             for (marker, witness) in [(partial, word), (word, partial)] {
                 assert!(witnessed(records, old, new, marker, witness).is_none());
@@ -317,4 +331,111 @@ fn separate_publication_words_detect_single_loss_but_can_block_startup() {
             }
         }
     }
+}
+
+fn either_word(
+    records: Records,
+    primary: &Image,
+    staged: &Image,
+    words: [[u8; 4]; 2],
+) -> Option<Journal> {
+    if words.iter().any(|&word| word != PRIMARY && word != STAGED) {
+        return None;
+    }
+    records.verified(
+        primary,
+        staged,
+        if words.contains(&STAGED) {
+            STAGED
+        } else {
+            PRIMARY
+        },
+    )
+}
+
+#[test]
+fn either_word_keeps_the_verified_stage_until_both_words_retire() {
+    let (start, updated) = profiles();
+    let old = start.selected();
+    let new = updated.selected();
+    let records = Records::new(old, new);
+    let copied = Records {
+        primary: records.staged,
+        staged: records.staged,
+    };
+    for first in 0..2 {
+        let mut words = [PRIMARY; 2];
+        assert!(either_word(records, old, new, words).unwrap().selected() == old);
+        words[first] = STAGED;
+        assert!(either_word(records, old, new, words).unwrap().selected() == new);
+        let mut lost = words;
+        lost[first] = PRIMARY;
+        assert!(either_word(records, old, new, lost).unwrap().selected() == old);
+        words[1 - first] = STAGED;
+        for loss in 0..2 {
+            let mut one = words;
+            one[loss] = PRIMARY;
+            assert!(either_word(records, old, new, one).unwrap().selected() == new);
+            assert!(either_word(records, old, old, one).is_none());
+            assert!(
+                either_word(records, &[0xff; image::SIZE], new, one)
+                    .unwrap()
+                    .selected()
+                    == new
+            );
+        }
+        for retire in 0..2 {
+            let mut retiring = words;
+            retiring[retire] = PRIMARY;
+            let selected = either_word(copied, new, new, retiring).unwrap();
+            assert!(selected.recovering());
+            assert!(selected.selected() == new);
+            retiring[1 - retire] = PRIMARY;
+            let selected = either_word(copied, new, new, retiring).unwrap();
+            assert!(!selected.recovering());
+            assert!(selected.selected() == new);
+        }
+    }
+}
+
+#[test]
+fn either_word_requires_erasure_before_reusing_staging() {
+    let (start, updated) = profiles();
+    let old = start.selected();
+    let new = updated.selected();
+    let records = Records::new(old, new);
+    for index in 0..2 {
+        let mut words = [PRIMARY; 2];
+        words[index] = STAGED;
+        assert!(either_word(records, old, new, words).unwrap().selected() == new);
+        assert!(either_word(records, old, &[0xff; image::SIZE], words).is_none());
+        for other in [PRIMARY, STAGED] {
+            words[1 - index] = other;
+            for bit in 0..32 {
+                for word in [PRIMARY, STAGED] {
+                    words[index] = (u32::from_le_bytes(word) ^ (1 << bit)).to_le_bytes();
+                    assert!(either_word(records, old, new, words).is_none());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn losing_the_staged_reference_can_hide_a_stale_identical_pair() {
+    let (start, updated) = profiles();
+    let old = start.selected();
+    let new = updated.selected();
+    let mut records = Records::new(old, new);
+    assert!(records.retirement_candidate(old, old, STAGED).is_none());
+    records.staged = ERASED;
+    assert!(
+        records
+            .retirement_candidate(old, old, STAGED)
+            .unwrap()
+            .selected()
+            == old
+    );
+    assert!(records.verified(old, old, STAGED).is_none());
+    assert!(either_word(records, old, old, [STAGED, STAGED]).is_none());
 }

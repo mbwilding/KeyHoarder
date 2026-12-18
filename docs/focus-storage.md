@@ -1067,7 +1067,7 @@ For the two test images every single bit change altered the digest across 131,07
 
 ### Retirement with a missing staged reference
 
-The host experiment can still verify a selected staged image during marker retirement when the two complete images are identical and the primary reference independently matches their digest. It leaves marker selection unchanged. The test retires the marker through the normal RAM session and checks the resulting primary bytes.
+The experimental shortcut assumes retirement is already known to be in progress. It accepts a selected staged image when the two complete images are identical and the primary reference independently matches their digest. It leaves marker selection unchanged. The test retires the marker through the normal RAM session and checks the resulting primary bytes.
 
 All 255 incomplete staged word patterns recovered under those conditions. For each pattern the test refused either direction of mismatched copies, identical stale copies, a partial marker and a missing primary reference. A damaged marker remains an error even if the images match. The stock firmware has no such records. This experiment does not establish physical erase order, freshness or a deployable layout.
 
@@ -1078,3 +1078,9 @@ With the old primary and a verified new staging image, losing the entire marker 
 An experimental second independent word prevents silent selection after losing one of the two published words. The check requires both words to select the same verified content. Disagreement blocks startup with different copies, including a normal interruption between the two publication writes. Once both copies contain the verified replacement, either retirement order preserves the same content. A single bit changed in either word blocks both cases. Losing both words still permits rollback.
 
 This is a comparison in disposable host memory. No second word was added to the journal. A second decision word alone trades rollback risk for an extra interruption that can prevent startup. Keep that tradeoff separate from verifying accidental payload damage and from determining what storage survives an actual update.
+
+### Accepting either published word
+
+A second comparison uses the first intact staged word to publish the verified new image. Both words must be valid. With both words published, either word can disappear while the staged data is still selected. An interrupted primary erase is safe in this case. With only the first word published, losing it before the second write can still roll back. Staging remains selected until both words retire, so erasure of both must be confirmed before reusing staging. A single bit error in either word still blocks selection.
+
+Testing disagreement exposed a counterexample to the [retirement shortcut](#retirement-with-a-missing-staged-reference). If staged bytes revert to the old primary, two identical images can both be stale. The shortcut now rejects an intact conflicting digest unless its bits are consistent with partial erasure of the expected record. Complete erasure removes even that evidence. The experiment demonstrates that the shortcut still accepts a stale pair when the staged reference is gone. Neither decision rule uses the shortcut. Both require the selected reference itself to verify. The current RAM journal remains unchanged and lacks these experimental references.

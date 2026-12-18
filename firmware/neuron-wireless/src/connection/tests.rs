@@ -238,3 +238,122 @@ fn power_loss_before_the_force_clear_is_saved_repeats_ble_startup() {
     assert_eq!(storage.finish(Outcome::Completed), Operation::Idle);
     assert_eq!(boot(storage.pages()), None);
 }
+
+#[test]
+fn interrupted_force_flag_publication_dispatches_the_selected_mode_before_repair() {
+    use defy_core::focus::image::{
+        journal::{Journal, Progress, Session},
+        writer::{Completion, Input},
+    };
+    let usb = Signals {
+        usb_ready: true,
+        ..board()
+    };
+    assert!(usb.requests_ble_restart(0xd35d, 2));
+    let mut normal = *Journal::factory().selected();
+    ble::replay(&mut normal).unwrap();
+    ble::reconcile(&mut normal, &[1, 2, 3]);
+    let mut forced = normal;
+    ble::set_force(&mut forced, true);
+    let boot = |journal: &Journal| {
+        let mut scratch = *journal.selected();
+        let metadata = ble::replay(&mut scratch).unwrap();
+        assert!(!metadata.initialised);
+        assert_eq!(metadata.referenced, [true, true, true, false, false]);
+        let mut model = Selector::new(metadata.force_ble);
+        (0..5).find_map(|_| model.step(250, usb).action).unwrap()
+    };
+
+    for enabling in [true, false] {
+        let (old, new) = if enabling {
+            (&normal, &forced)
+        } else {
+            (&forced, &normal)
+        };
+        let mut journal = Journal::new(*old).unwrap();
+        let mut session = Session::open(&mut journal).unwrap();
+        session
+            .split()
+            .1
+            .edit_ble(ble::Edit::Force(enabling), 57)
+            .unwrap();
+        if enabling {
+            session.request_reset();
+        } else {
+            assert_eq!(session.poll(1057), Progress::Wait(1));
+        }
+        let now = if enabling { 57 } else { 1058 };
+        let mut cuts = 0;
+        let mut repeats = 0;
+        let mut finished = false;
+        for _ in 0..512 {
+            let (focus, mut controller) = session.split();
+            match controller.poll_deferred(&mut Input::Live(focus), now) {
+                Progress::More => continue,
+                Progress::Submitted(ticket) => {
+                    cuts += 1;
+                    let mut cut = controller.journal().clone();
+                    let expected = if ticket <= 34 { old } else { new };
+                    assert!(cut.selected() == expected);
+                    let action = boot(&cut);
+                    let start_ble = expected == &forced;
+                    assert_eq!(
+                        action,
+                        if start_ble {
+                            Action::StartBleAndClearForce
+                        } else {
+                            Action::StartRf
+                        }
+                    );
+                    let mut restart = Session::open(&mut cut).unwrap();
+                    if start_ble {
+                        repeats += 1;
+                        restart
+                            .split()
+                            .1
+                            .edit_ble(ble::Edit::Force(false), 57)
+                            .unwrap();
+                    }
+                    let mut settled = false;
+                    for _ in 0..512 {
+                        match restart.poll(1057) {
+                            Progress::More => continue,
+                            Progress::Wait(1) if start_ble => (),
+                            Progress::Idle if !start_ble => (),
+                            other => panic!("{other:?}"),
+                        }
+                        settled = true;
+                        break;
+                    }
+                    assert!(settled);
+                    assert!(!restart.journal().recovering());
+                    assert!(restart.journal().selected() == expected);
+                    assert_eq!(boot(restart.journal()), action);
+                    assert!((0..512).any(|_| match restart.poll(1058) {
+                        Progress::Idle => true,
+                        Progress::More => false,
+                        other => panic!("{other:?}"),
+                    }));
+                    assert!(restart.journal().selected() == &normal);
+                    assert_eq!(boot(restart.journal()), Action::StartRf);
+                    assert!(controller.complete(now, ticket, Completion::Success));
+                }
+                step => {
+                    assert_eq!(
+                        step,
+                        if enabling {
+                            Progress::ResetReady
+                        } else {
+                            Progress::Idle
+                        }
+                    );
+                    finished = true;
+                    break;
+                }
+            }
+        }
+        assert!(finished);
+        assert_eq!((cuts, repeats), (68, 34));
+        assert!(session.journal().selected() == new);
+    }
+}

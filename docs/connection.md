@@ -79,3 +79,9 @@ The [combined simulation](../firmware/neuron-wireless/tests/usb/sockets/journal/
 | No callback | 773 to 1,014 | Timed out before address update and rejected late success |
 
 A timeout during staging leaves both settings at their previous values. A timeout during the primary copy leaves the new channel and brightness selected on the next simulated boot, even though the switch stopped before advertising. Cancelling the switch does not roll back a published image.
+
+## Forced startup across publication
+
+The [selector test](../firmware/neuron-wireless/src/connection/tests.rs) interrupts the journal before every completion callback when setting the force flag for a pairing restart and again when clearing it during BLE initialisation. With a simulated USB host available, all 136 restarts picked the mode indicated by the selected image before primary repair. The 34 staging cuts per direction retained the old mode. The 34 primary copy cuts per direction selected the new mode.
+
+Each of the 68 forced starts queued the clear at 57 ms, including while the primary copy was incomplete. By 1,057 ms the model had finished any required repair and another restart would still choose BLE. After draining the save at 1,058 ms all 136 paths selected RF with USB available and retained the original synthetic references. This checks a single unchanged Peer Manager list.

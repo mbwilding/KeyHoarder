@@ -121,6 +121,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Replay [pairing hold timing](docs/connection.md#pairing-hold-timing) with a recorder in place of removal. Keep early requests out of the device.
 * [x] Queue [BLE metadata edits](docs/focus-storage.md#ble-edits-during-focus-saves) through the RAM journal during blocked CDC replies and either copy.
 * [x] Exercise [channel switch interruption](docs/connection.md#channel-switch-interruption) with delayed, missing, rejected and failed journal callbacks.
+* [x] Restart the [mode selector](docs/connection.md#forced-startup-across-publication) before every callback during both force flag transitions.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

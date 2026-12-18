@@ -1,5 +1,36 @@
 # SPI rearming on stock and Embassy
 
+## SPI rearming during tracked expiry
+
+At `ca218aa`, **two batches of 256 entries with a separate final poll** gave the lowest peak delay among the tested schedules at 511 releases. The second socket rearmed after 14,269 guest instructions at worst, down from 146,482 for the original tracker. Both default and optional release images keep their [previous hashes](memory.md#focus-candidate). This experiment only runs in the replay.
+
+### Measurement
+
+Run `TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` offline. The [guest](../firmware/neuron-wireless/examples/rearm/expiry.rs) first delivers Escape and Backspace, blocks HID IN and alternates groups of up to six letters on both sockets. Each released bit occupies one log entry. Escape and Backspace release last. After one simulated second the guest polls the expiry future once per turn. Each turn also sends a 64 byte Focus packet from a `colormap.map` read and services both sockets. Every read finished with 3,565 bytes across 56 packets.
+
+The [counter](../tools/rearm/count.rs) starts at entry to the first SPI handler for simultaneous requests and counts through each store to TASKS_RELEASE. A pair of warm status polls took 182 and 400 instructions in the interrupt handlers. The matched foreground control uses paired read requests immediately before a Focus poll with no expiry. These took 4,880 and 5,701 instructions. For the timed requests the guest runs one expiry step before that Focus poll, then services the waiting sockets. The table shows the peak cumulative counts for the two sockets at 511 entries. Turns exclude the controls.
+
+| Case | Entries per poll | Final work | Turns | Socket 1 | Socket 2 |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 44 | Original replay | Together | 1 | 145,661 | 146,482 |
+| 51 | 512 | Together | 1 | 28,313 | 29,134 |
+| 52 | 256 | Together | 2 | 20,869 | 21,690 |
+| 45 | 128 | Together | 4 | 17,157 | 17,978 |
+| 46 | 64 | Together | 8 | 15,301 | 16,122 |
+| 47 | 32 | Together | 16 | 14,373 | 15,194 |
+| 48 | 16 | Together | 32 | 13,909 | 14,730 |
+| 53 | 256 | Separate | 3 | 13,448 | 14,269 |
+
+The [new scan](../firmware/neuron-wireless/src/tracked.rs) keeps only the first release of each accepted keyboard bit, including modifiers. Case 51 isolates the gain from filtering alone. The original queue stays intact across yields. The final step commits the filtered log, cancels the pending write, rescans the matrix and reconstructs reports. With separate final work the slowest scan reached the second release in 13,224 instructions. Reducing the batch to 16 with final work in the same poll still took 32 turns and reached a higher peak. The delay sums in the trace include a separate pair of requests and a Focus packet per turn.
+
+### Capacity and cancellation
+
+* With all 512 entries occupied, cases 49 and 54 preserved both keyboard releases. The second socket peaked at 15,122 instructions for batches of 32 and 14,261 for batches of 256 with separate final work.
+* At 513 releases, case 50 refused expiry. Case 55 started with 511 and released two more keys on socket two between batches. It abandoned the partial scan. Both cases replayed all 174 keyboard snapshots in order, including the pending write, and cleared the incomplete flag only after the final release was accepted. This fallback can replay stale taps.
+* Host tests check a release group spanning a yield, new input before the final poll, USB progress and session reset. A successful write or reset invalidates the previous scan. Run `cargo test --locked -p neuron-wireless --features hid-tracking --lib --tests`.
+
+The tracked guest used 22,556 bytes for Events and up to 5,076 bytes of painted traffic stack in these cases. Only two accepted keys needed separate releases. The final poll may cost more with a larger accepted chord. Measure that case and staggered arrivals before considering deployment. Guest instructions do not establish a physical SPI timing margin.
+
 ## Tracking accepted key releases
 
 At `0f3a711` the [tracker](../firmware/neuron-wireless/src/tracked.rs) fixed the repeated Backspace and merged releases seen with [timed recovery](#timed-hid-recovery) in the tested cases. The one second deadline still belongs to the [QEMU replay](../firmware/neuron-wireless/examples/rearm/profile.rs). Both normal firmware images keep the [previous hashes](memory.md#focus-candidate) and retain the backlog.

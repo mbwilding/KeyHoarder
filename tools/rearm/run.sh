@@ -22,6 +22,7 @@ run_case() {
         expiry=1
         trace=(-accel tcg,one-insn-per-tb=on -d in_asm,exec,nochain -semihosting-config enable=on,target=native)
     fi
+    if (( ($1 & 4095) == 259 && ($1 >> 12) >= 56 )); then trace+=(-icount shift=3,align=off,sleep=off); fi
     local guest=(qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
         -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
         -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
@@ -43,11 +44,11 @@ run_case() {
         }
     fi
     if (( ($1 & 4095) == 259 )); then
-        if grep -q '^failed ' "$out/stderr" || ! grep -Eq '^(drain|stall|policy|expiry) ' "$out/stderr"; then
+        if grep -q '^failed ' "$out/stderr" || ! grep -Eq '^(drain|stall|policy|expiry|chord) ' "$out/stderr"; then
             cat "$out/stderr" >&2
             exit 1
         fi
-        grep -E '^(stack|drain|stall|policy|expiry) ' "$out/stderr" >&2
+        grep -E '^(stack|drain|stall|policy|expiry|chord) ' "$out/stderr" >&2
     elif (( $1 == 195 )); then
         grep -q "^Trace .* passed$" "$out/log"
         echo "Stock HID retries, 242 reports in both release orders and partial overwrite passed" >&2
@@ -65,7 +66,7 @@ for features in device rearm-interrupt rearm-recovery rearm-tracked; do
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
     if [[ "$features" == rearm-recovery || "$features" == rearm-tracked ]]; then
         if [[ "$features" == rearm-tracked ]]; then
-            for case_id in {44..55}; do run_case "$((259 + (case_id << 12)))"; done
+            for case_id in {44..90}; do run_case "$((259 + (case_id << 12)))"; done
         fi
         for case_id in {13..43}; do run_case "$((259 + (case_id << 12)))"; done
         continue

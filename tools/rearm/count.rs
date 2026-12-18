@@ -103,6 +103,10 @@ fn expiry(case: usize) {
     let mut handlers = Vec::new();
     let mut stops = Vec::new();
     let mut samples = Vec::new();
+    let mut commit = None;
+    let mut finish = None;
+    let mut arrivals = [0; 2];
+    let mut final_wait = None;
     while input.read_line(&mut line).unwrap() != 0 {
         let row = line.trim_end();
         if row.starts_with("0x") {
@@ -115,19 +119,54 @@ fn expiry(case: usize) {
             if row.ends_with(" expiry_begin") {
                 inside = true;
             } else if inside && row.ends_with(" expiry_end") {
-                assert_eq!(handlers, [1, 2]);
                 assert_eq!(stops.len(), 2);
+                if let Some(start) = commit {
+                    let end = finish.unwrap();
+                    let variant = (case - 56) % 7;
+                    if variant == 0 {
+                        assert_eq!(handlers, [1, 2]);
+                        arrivals = [0; 2];
+                    } else {
+                        let late = variant % 2;
+                        assert_eq!(handlers, [2 - late, 1 + late]);
+                        assert!((start..end).contains(&arrivals[late]));
+                        let percent: usize = 100 * (arrivals[late] - start) / (end - start);
+                        let target = [10, 50, 90][(variant - 1) / 2];
+                        assert!(
+                            percent.abs_diff(target) <= 3,
+                            "case {case} arrived at {percent}%"
+                        );
+                    }
+                    assert!(end < stops[0]);
+                    // The bridge polls socket one then two after both read requests have latched.
+                    let wait = [stops[0] - arrivals[0], stops[1] - arrivals[1]];
+                    final_wait = Some(wait);
+                    println!(
+                        "chord case={case} first={} arrivals={arrivals:?} commit={start}..{end} span={} wait={wait:?}",
+                        handlers[0],
+                        end - start
+                    );
+                } else {
+                    assert_eq!(handlers, [1, 2]);
+                }
+                arrivals = [0; 2];
                 samples.push([stops[0], stops[1]]);
                 stops.clear();
                 handlers.clear();
                 count = 0;
                 inside = false;
             } else if inside {
-                if row.ends_with(" TWISPI1") && handlers.is_empty() {
-                    handlers.push(1);
+                if row.ends_with(" commit_begin") {
+                    commit.get_or_insert(count);
                 }
-                if row.ends_with(" SPI2") && handlers.len() == 1 {
-                    handlers.push(2);
+                if row.ends_with(" commit_end") {
+                    finish.get_or_insert(count);
+                }
+                for (socket, name) in [" TWISPI1", " SPI2"].iter().enumerate() {
+                    if row.ends_with(name) && handlers.last() != Some(&(socket + 1)) {
+                        arrivals[socket] = count;
+                        handlers.push(socket + 1);
+                    }
                 }
                 if !handlers.is_empty() {
                     count += 1;
@@ -141,6 +180,7 @@ fn expiry(case: usize) {
         line.clear();
     }
     assert!(!inside && samples.len() >= 3);
+    assert_eq!(case >= 56, final_wait.is_some());
     let work = &samples[2..];
     let peak = work.iter().max_by_key(|s| s[1]).unwrap();
     let total: usize = work.iter().map(|s| s[1]).sum();

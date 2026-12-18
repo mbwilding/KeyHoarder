@@ -285,7 +285,11 @@ fn key(index: usize, lens: bool, service: &mut impl FnMut()) {
 }
 
 fn input(i: usize, bits: u8, service: &mut impl FnMut()) {
-    let frame = frames::frame(i as u8 + 1, HAS_KEYS, &[bits, 0, 0, 0, 0], 1);
+    rows(i, &[bits, 0, 0, 0, 0], service);
+}
+
+fn rows(i: usize, keys: &[u8; 5], service: &mut impl FnMut()) {
+    let frame = frames::frame(i as u8 + 1, HAS_KEYS, keys, 1);
     sustained::transfer(i, POLL);
     service();
     sustained::transfer(i, &[2, 1]);

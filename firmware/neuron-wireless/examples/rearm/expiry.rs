@@ -1,8 +1,16 @@
 use super::*;
 use core::task::Poll;
+#[path = "chord.rs"]
+mod chord;
 
-const PREFIX: &[u8] = b"keymap.custom 41 4 5 6 7 8 9 0 0 15 14 13 12 11 10 42";
-pub(super) static MAP: [u8; PREFIX.len() + 784 * 2 + 1] = traffic::line(PREFIX, b" 0");
+const PREFIX: &[u8] = concat!(
+    "keymap.custom 41 4 5 6 7 8 9 0 0 15 14 13 12 11 10 42",
+    " 50 51 52 53 54 55 0 0 0 0 70 69 68 67 66 65",
+    " 56 57 58 59 60 61 0 0 0 0 76 75 74 73 72 71",
+    " 62 63 64 0 0 0 0 0 0 0 0 0 0 79 78 77"
+)
+.as_bytes();
+pub(super) static MAP: [u8; PREFIX.len() + 736 * 2 + 1] = traffic::line(PREFIX, b" 0");
 
 #[inline(never)]
 #[unsafe(no_mangle)]
@@ -45,7 +53,7 @@ pub(super) fn measure(
     service: &mut impl FnMut(),
     usb: &mut impl FnMut(),
 ) {
-    let (entries, budget) = [
+    const EXPIRY: &[(usize, usize)] = &[
         (511, 0),
         (511, 128),
         (511, 64),
@@ -58,37 +66,44 @@ pub(super) fn measure(
         (511, 256),
         (512, 256),
         (511, 256),
-    ][index];
+    ];
+    let chord = index.checked_sub(EXPIRY.len()).map(chord::Case::new);
+    let (entries, budget) = EXPIRY.get(index).copied().unwrap_or((511, 256));
     let separate = index >= 9;
     let inject = index == 11;
     let fallback = entries > 512 || inject;
-    let mut held = [0; 2];
-    for i in 0..2 {
-        time(i);
-        input(i, 1, service);
-        held[i] = 1;
-        usb();
-        assert_eq!(traffic.keyboard.get(), packet(held));
-    }
     let mut expected = heapless::Vec::<[u8; 2], 180>::new();
-    let before = traffic.reports.get();
-    traffic.blocked.set(true);
-    let mut send = |side: usize, bits: u8| {
-        time(10 + expected.len());
-        input(side, bits, service);
-        held[side] = bits;
-        expected.push(held).unwrap();
-        usb();
+    let before = if let Some(case) = chord {
+        case.fill(traffic, service, usb, &mut expected)
+    } else {
+        let mut held = [0; 2];
+        for i in 0..2 {
+            time(i);
+            input(i, 1, service);
+            held[i] = 1;
+            usb();
+            assert_eq!(traffic.keyboard.get(), packet(held));
+        }
+        let before = traffic.reports.get();
+        traffic.blocked.set(true);
+        let mut send = |side: usize, bits: u8| {
+            time(10 + expected.len());
+            input(side, bits, service);
+            held[side] = bits;
+            expected.push(held).unwrap();
+            usb();
+        };
+        let mut left = entries - 2;
+        for i in 0..(entries - 2usize).div_ceil(6) {
+            let n = left.min(6);
+            send(i % 2, (2u16 << n) as u8 - 1);
+            send(i % 2, 1);
+            left -= n;
+        }
+        send(0, 0);
+        send(1, 0);
+        before
     };
-    let mut left = entries - 2;
-    for i in 0..(entries - 2usize).div_ceil(6) {
-        let n = left.min(6);
-        send(i % 2, (2u16 << n) as u8 - 1);
-        send(i % 2, 1);
-        left -= n;
-    }
-    send(0, 0);
-    send(1, 0);
     assert_eq!(traffic.reports.get(), before);
     assert_eq!(events.release_log(), (entries.min(512), entries > 512));
     for ms in [400, 700, 1000] {
@@ -131,7 +146,13 @@ pub(super) fn measure(
         }
         let bytes = traffic.output_len.get();
         expiry_begin();
-        pair([&[2, 2]; 2]);
+        let final_poll = chord.is_some() && turns == 3;
+        if let Some(case) = chord.filter(|_| final_poll) {
+            case.schedule();
+            chord::commit_begin();
+        } else {
+            pair([&[2, 2]; 2]);
+        }
         let result = if turns == 0 {
             Poll::Pending
         } else if budget == 0 {
@@ -142,6 +163,10 @@ pub(super) fn measure(
                 .as_mut()
                 .poll(&mut Context::from_waker(Waker::noop()))
         };
+        if final_poll {
+            chord::commit_end();
+            chord::check_arrivals();
+        }
         usb();
         service();
         expiry_end();
@@ -167,7 +192,9 @@ pub(super) fn measure(
         }
     );
     assert_eq!(traffic.reports.get(), before);
-    if !fallback {
+    if let Some(case) = chord {
+        assert_eq!(events.release_log(), (case.keys, false));
+    } else if !fallback {
         assert_eq!(events.release_log(), (2, false));
         expected.clear();
         expected.extend_from_slice(&[[0, 1], [0, 0]]).unwrap();
@@ -180,7 +207,16 @@ pub(super) fn measure(
         let prior = traffic.keyboard_reports.get();
         usb();
         if prior != traffic.keyboard_reports.get() {
-            assert_eq!(traffic.keyboard.get(), packet(expected[keys]));
+            assert_eq!(traffic.keyboard_reports.get(), prior + 1);
+            let state = expected[keys];
+            assert_eq!(
+                traffic.keyboard.get(),
+                if chord.is_some() {
+                    chord::report(state)
+                } else {
+                    packet(state)
+                }
+            );
             keys += 1;
             if fallback {
                 assert_eq!(events.release_log().1, keys < expected.len());
@@ -192,6 +228,11 @@ pub(super) fn measure(
     assert_eq!(traffic.output_len.get(), TABLE);
     assert_eq!(traffic.replies.get(), TABLE.div_ceil(64));
     assert!(!traffic.keys_down.get());
+    assert!(traffic.input.get().is_empty());
+    if let Some(case) = chord {
+        print(format_args!("chord {case:?} reports={keys} focus={TABLE}"));
+        return;
+    }
     print(format_args!(
         "expiry entries={entries} budget={budget} separate={separate} inject={inject} turns={turns} keys={keys} focus={TABLE}"
     ));

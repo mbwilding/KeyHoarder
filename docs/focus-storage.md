@@ -295,3 +295,22 @@ The [validator](../crates/defy-core/src/focus/image/journal/validation.rs) check
 * The [two socket USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) interrupted a save during a blocked macro read. It interrupted the next recovery at each of 132 boundaries with a pending brightness acknowledgement. Cold restart discarded the uncommitted change. A USB reset at turn 48 instead retained the accepted change, discarded the trailing command and allowed a later save and recovery.
 
 These simulations assume immediate successful RAM callbacks and one erase request per image. The [word interruption model](#torn-headers-and-staged-recovery) covers finer synthetic cuts separately. Three extra pages remain unassigned. Stock firmware cannot recover staging and there is no device journal.
+
+## ARM journal replay
+
+The [journal workload](../firmware/neuron-wireless/examples/focus-replay/settings_journal.rs) at `0277f40` saves brightness 42, interrupts the primary replacement after 64 turns following its erase, discards the volatile writer and reopens the selected staged image. The model requires a verified primary and retired marker before reset. Both independent traces matched across 412 paired status polls. The values below count guest instructions from arrival injection to rearm.
+
+| Phase | Paired polls | Socket one peak | Socket two peak |
+| --- | ---: | ---: | ---: |
+| Preparation | 72 | 1,314 | 1,708 |
+| Staging erase in RAM | 1 | 3,683 | 4,077 |
+| Staging write and verification | 129 | 1,003 | 1,397 |
+| Validation and switch | 14 | 907 | 1,301 |
+| Primary erase in RAM | 1 | 3,666 | 4,060 |
+| Interrupted primary replacement | 64 | 932 | 1,326 |
+| Recovery erase in RAM | 1 | 3,666 | 4,060 |
+| Recovery write, verification and retirement | 130 | 1,004 | 1,398 |
+
+The three erase turns each fill 8,192 bytes in RAM. No physical erase latency, marker programming time, callback delays or USB workload are represented. Opening the writer happens outside these groups. Building the default journal in its own frame reduced peak replay stack from 62,272 to 47,888 bytes with 16,176 spare. The workload requires both copies in RAM.
+
+Set `DEFY_SETTINGS_JOURNAL=1` before the [ARM build](#repeat-the-arm-checks) and use `--settings-journal` in place of `--settings`. Leave the memory mode unset. Use the same stack command.

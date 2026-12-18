@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-[Cooperative journal recovery](docs/focus-storage.md#cooperative-journal-recovery) through `4791e03` passed 545 standard tests, 316 tracking tests, both private replays, eight trace tests, formatting, Clippy and both release checks. All 132 USB recovery boundaries passed. Next measure the RAM model on ARM with both sockets. No storage addresses are assigned.
+[ARM journal replay](docs/focus-storage.md#arm-journal-replay) at `0277f40` repeated all 412 paired turns with identical results and 16,176 stack bytes spare. Next test delayed callbacks during both copies. Keep the journal in RAM only.
+
+[Cooperative journal recovery](docs/focus-storage.md#cooperative-journal-recovery) through `4791e03` passed 545 standard tests, 316 tracking tests, both private replays, eight trace tests, formatting, Clippy and both release checks. All 132 USB recovery boundaries passed. No storage addresses are assigned.
 
 [Reserved storage](docs/focus-storage.md#reserved-writer-in-the-arm-replay) through `de15c3a` passed 538 standard tests, 314 tracking tests, private replays, eight trace tests, formatting, Clippy and release checks. Four ARM sizing variants, 899 standalone pairs and the stalled timing and delivery checks passed. A naive whole writer initialiser crossed static RAM. Use separate startup frames.
 

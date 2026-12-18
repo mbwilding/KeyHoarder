@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-[ARM journal replay](docs/focus-storage.md#arm-journal-replay) at `0277f40` repeated all 412 paired turns with identical results and 16,176 stack bytes spare. Next test delayed callbacks during both copies. Keep the journal in RAM only.
+[Journal callbacks and rollback](docs/focus-storage.md#journal-callbacks-and-updater-overlap) through `04ff09d` passed 551 standard tests, 318 tracking tests, both private replays, eight trace tests, formatting, Clippy and both release checks. Neither model protects staging from a vendor sized erase. Next expose the offline export replay. Keep the Neuron untouched.
+
+[ARM journal replay](docs/focus-storage.md#arm-journal-replay) at `0277f40` repeated all 412 paired turns with identical results and 16,176 stack bytes spare. Keep the journal in RAM only.
 
 [Cooperative journal recovery](docs/focus-storage.md#cooperative-journal-recovery) through `4791e03` passed 545 standard tests, 316 tracking tests, both private replays, eight trace tests, formatting, Clippy and both release checks. All 132 USB recovery boundaries passed. No storage addresses are assigned.
 

@@ -173,3 +173,100 @@ fn consumer_usages_stay_latched_until_the_physical_rebuild() {
         true,
     );
 }
+
+#[test]
+fn blocked_mixed_groups_resume_in_order_without_losing_the_held_qukey() {
+    session(|io, events, poll| {
+        let group = "3 80 65 6 5 11 4 80 65 7 5 11 ";
+        setup(io, events, poll, &format!("9 {}", group.repeat(20)));
+        request(io, poll, "macros.trigger 0\n");
+        io.limit_in(0x83, 0);
+        for now in 120..=300 {
+            scan(events, now, QUKEY);
+            poll();
+        }
+        assert_eq!(io.recv(0x83), None);
+        assert_eq!(request(io, poll, "macros.memory\n"), b"2048 ");
+        io.limit_in(0x83, 1);
+        let mut received = Vec::new();
+        for now in 301..=600 {
+            scan(events, now, QUKEY);
+            poll();
+            if let Some(report) = io.recv(0x83) {
+                received.push(report);
+            }
+        }
+        let key = |bits| {
+            let mut report = vec![0; 30];
+            report[0] = 1;
+            report[2] = bits;
+            report
+        };
+        let mut expected = vec![key(A)];
+        for _ in 0..20 {
+            expected.extend([
+                key(A | B),
+                vec![2, 1, 0, 0, 0, 0],
+                key(A),
+                vec![2, 0, 0, 0, 0, 0],
+            ]);
+        }
+        assert_eq!(received.len(), expected.len());
+        assert_eq!(received, expected);
+        scan(events, 601, 0);
+        scan(events, 602, 0);
+        keyboard_reports(io, poll, &[(0, 0)]);
+    });
+}
+
+#[test]
+fn physical_release_and_usb_reset_during_a_paused_macro() {
+    for reset in [false, true] {
+        session(|io, events, poll| {
+            setup(io, events, poll, &"8 5 ".repeat(30));
+            request(io, poll, "macros.trigger 0\n");
+            io.limit_in(0x83, 0);
+            for now in 120..=155 {
+                scan(events, now, QUKEY);
+                poll();
+            }
+            scan(events, 156, 0);
+            scan(events, 157, 0);
+            poll();
+            if reset {
+                io.event(super::Event::Reset);
+                poll();
+                io.limit_in(0x83, 16);
+                super::address_and_configure(io, poll);
+            } else {
+                io.limit_in(0x83, 1);
+            }
+            let mut reports = Vec::new();
+            for now in 158..=300 {
+                scan(events, now, 0);
+                poll();
+                if let Some(report) = io.recv(0x83) {
+                    assert_eq!(report[0], 1);
+                    assert_eq!(report[1], 0);
+                    reports.push(report[2]);
+                }
+            }
+            if reset {
+                assert!(reports.is_empty());
+            } else {
+                assert_eq!(reports.last(), Some(&0));
+                assert_eq!(reports.first(), Some(&A));
+                assert_eq!(
+                    reports
+                        .windows(2)
+                        .filter(|pair| pair[0] & B == 0 && pair[1] & B != 0)
+                        .count(),
+                    30
+                );
+                let released = reports.iter().position(|bits| bits & A == 0).unwrap();
+                assert!(released > 0 && released < 30);
+                assert!(reports[released..].iter().all(|bits| bits & A == 0));
+            }
+        });
+    }
+}

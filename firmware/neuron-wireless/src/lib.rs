@@ -32,6 +32,10 @@ use embassy_usb::{
 };
 use vbus::SessionPower;
 
+const SCAN_RESERVE: usize = 4;
+// A macro group can send four keyboard transitions, consumer and mouse.
+const MACRO_REPORTS: usize = 6;
+
 enum Report {
     Keyboard([u8; 30]),
     Consumer([u8; 9]),
@@ -155,7 +159,9 @@ impl Events {
             return;
         }
         let mut keyboard = self.keyboard.borrow_mut();
-        if keyboard.tick(now) {
+        if keyboard.tick_with_macro_ready(now, || {
+            self.reports.free_capacity() >= MACRO_REPORTS + SCAN_RESERVE
+        }) {
             self.rescan.set(true);
         } else if self.reports.free_capacity() > 0
             && let Some(data) = keyboard.mouse_report(false)
@@ -186,7 +192,7 @@ impl Events {
             return;
         }
         // Reserve three modifier transitions and one consumer report per scan.
-        if self.reports.free_capacity() < 4 {
+        if self.reports.free_capacity() < SCAN_RESERVE {
             self.release();
         }
         self.keyboard

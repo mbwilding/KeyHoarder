@@ -312,6 +312,10 @@ impl Keyboard {
     }
 
     pub fn tick(&mut self, now: u32) -> bool {
+        self.tick_with_macro_ready(now, || true)
+    }
+
+    pub fn tick_with_macro_ready(&mut self, now: u32, ready: impl FnOnce() -> bool) -> bool {
         self.now = now;
         let mut changed = false;
         if self.shift.pending()
@@ -321,12 +325,14 @@ impl Keyboard {
             self.idle.press(position);
             changed = true;
         }
-        changed |= self.playback.tick(
-            now,
-            self.allowed_flags,
-            self.requested_flags,
-            &mut self.shift,
-        );
+        if self.playback.pending() && ready() {
+            changed |= self.playback.tick(
+                now,
+                self.allowed_flags,
+                self.requested_flags,
+                &mut self.shift,
+            );
+        }
         changed
             || self.burst.pending()
             || self.injected_modifiers != 0

@@ -267,6 +267,9 @@ impl Playback {
     pub fn active(&self) -> bool {
         self.player.active()
     }
+    pub fn pending(&self) -> bool {
+        self.release || self.active()
+    }
     pub fn overlay(&self) -> u8 {
         self.overlay
     }

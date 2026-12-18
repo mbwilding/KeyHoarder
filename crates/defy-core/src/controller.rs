@@ -126,6 +126,39 @@ impl Controller {
         self.dispatch_next_with(port, |_, _| {})
     }
 
+    pub fn paired_role_order(&self, keyboard: &crate::keyboard::Keyboard) -> Option<[Port; 2]> {
+        if !keyboard.uses_custom_map() {
+            return None;
+        }
+        let first = |port: Port| {
+            let slot = self.links[port.index()].peek()?;
+            let packet = Packet::from_spi_slot(slot).ok()?;
+            let (side, keys) = packet.key_state().ok()?;
+            if packet.device > 2 || self.connected(port)? != side {
+                return None;
+            }
+            let previous = match side {
+                Side::Left => self.matrix().left,
+                Side::Right => self.matrix().right,
+            };
+            let row = (0..keys.len()).find(|&i| keys[i] != previous[i])?;
+            let offset = (keys[row] ^ previous[row]).trailing_zeros() as usize;
+            let right = side == Side::Right;
+            let position = row * 16 + if right { 15 - offset } else { offset };
+            Some((row * 16 + offset * 2 + usize::from(right), position))
+        };
+        let (a, first_position) = first(Port::One)?;
+        let (b, second_position) = first(Port::Two)?;
+        if !keyboard.superkey_edge(first_position) && !keyboard.superkey_edge(second_position) {
+            return None;
+        }
+        Some(if a < b {
+            [Port::One, Port::Two]
+        } else {
+            [Port::Two, Port::One]
+        })
+    }
+
     pub fn dispatch_next_with(
         &mut self,
         port: Port,

@@ -86,6 +86,10 @@ impl Link {
         Ok(())
     }
 
+    pub fn peek(&self) -> Option<&Slot> {
+        (!self.input.empty()).then(|| &self.input.slots[self.input.next])
+    }
+
     /// Raw slot. Validate with Packet::from_spi_slot before dispatch.
     pub fn pop(&mut self) -> Option<Slot> {
         if self.input.empty() {

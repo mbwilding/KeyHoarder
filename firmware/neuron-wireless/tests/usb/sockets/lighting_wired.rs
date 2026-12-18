@@ -1,3 +1,5 @@
+mod superkeys;
+
 use super::{Bridge, Half, Master, POLL, typing};
 use crate::{Events, Io, MockDriver, Usb, configure, drain, request};
 use defy_core::wired::Port;

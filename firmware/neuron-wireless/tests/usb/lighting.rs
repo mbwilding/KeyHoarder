@@ -641,19 +641,25 @@ fn keyboard_reports(io: &Io, poll: &mut dyn FnMut(), reports: &[(u8, u8)]) {
 }
 
 #[test]
-fn superkey_timeout_uses_the_last_down_scan_before_release() {
+fn queued_release_refreshes_the_tap_clock_and_can_cross_holdstart() {
     session(|io, events, poll| {
         request(io, poll, "superkeys.map 4 5 6 7 8 1\n");
         request(io, poll, "superkeys.holdstart 10\n");
         request(io, poll, "superkeys.timeout 20\n");
         map_keys(io, poll, &[53980]);
-        for (now, bits) in [(100, 1), (106, 1), (111, 0), (126, 0)] {
+        for (now, bits) in [(100, 1), (106, 1), (110, 0), (130, 0)] {
             scan(events, now, bits);
             poll();
             assert_eq!(io.recv(0x83), None, "unexpected report at {now}");
         }
-        scan(events, 127, 0);
+        scan(events, 131, 0);
         keyboard_reports(io, poll, &[(0, 1 << 4), (0, 0)]);
+        scan(events, 200, 1);
+        scan(events, 206, 1);
+        scan(events, 211, 0);
+        keyboard_reports(io, poll, &[(0, 1 << 5), (0, 0)]);
+        scan(events, 240, 0);
+        keyboard_reports(io, poll, &[]);
     });
 }
 
@@ -679,9 +685,9 @@ fn delayed_superkey_tap_replays_only_modifiers_down_at_first_press() {
                 keyboard_reports(io, poll, &[(live, 0)]);
                 scan(events, 3, 1);
                 scan(events, 4, 0);
-                scan(events, 23, 0);
-                keyboard_reports(io, poll, &[(0, 0)]);
                 scan(events, 24, 0);
+                keyboard_reports(io, poll, &[(0, 0)]);
+                scan(events, 25, 0);
                 if modifier_first {
                     keyboard_reports(
                         io,
@@ -702,13 +708,13 @@ fn cached_superkey_modifier_combines_with_live_modifier_then_releases() {
         request(io, poll, "superkeys.map 4 5 6 7 8 1\n");
         request(io, poll, "superkeys.timeout 20\n");
         map_keys(io, poll, &[53980, Key::LShift as u16, Key::RAlt as u16]);
-        for (now, bits) in [(1, 2), (2, 3), (3, 7), (4, 5), (5, 4), (24, 4)] {
+        for (now, bits) in [(1, 2), (2, 3), (3, 7), (4, 5), (5, 4), (25, 4)] {
             scan(events, now, bits);
         }
         keyboard_reports(io, poll, &[(2, 0), (0x42, 0), (0x40, 0)]);
-        scan(events, 25, 4);
+        scan(events, 26, 4);
         keyboard_reports(io, poll, &[(0x42, 0), (0x42, 1 << 4), (0x42, 0), (0x40, 0)]);
-        scan(events, 26, 0);
+        scan(events, 27, 0);
         keyboard_reports(io, poll, &[(0, 0)]);
     });
 }
@@ -723,11 +729,11 @@ fn intervening_held_shift_keeps_b_from_interrupting_a_superkey() {
         scan(events, 2, 3);
         scan(events, 3, 7);
         keyboard_reports(io, poll, &[(2, 0), (2, 1 << 5)]);
-        for (now, bits) in [(4, 3), (5, 1), (6, 0), (25, 0)] {
+        for (now, bits) in [(4, 3), (5, 1), (6, 0), (26, 0)] {
             scan(events, now, bits);
         }
         keyboard_reports(io, poll, &[(2, 0), (0, 0)]);
-        scan(events, 26, 0);
+        scan(events, 27, 0);
         keyboard_reports(io, poll, &[(0, 1 << 4), (0, 0)]);
     });
 }

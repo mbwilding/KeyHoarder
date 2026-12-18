@@ -5,7 +5,7 @@ use crate::{
     Matrix,
     layout::{Action, Layer, MOVE, SHIFT, TOGGLE, default_code},
     lighting::Direction,
-    roles::{RoleEvent, Roles},
+    roles::{RoleEvent, Roles, first_column},
 };
 use defy_protocol::ROWS;
 
@@ -207,6 +207,14 @@ fn add_usage(raw: u16, keys: &mut [u8; 29], media: &mut core::slice::IterMut<'_,
 }
 
 impl Keyboard {
+    pub(crate) fn uses_custom_map(&self) -> bool {
+        self.map.custom.is_some()
+    }
+
+    pub(crate) fn superkey_edge(&self, position: usize) -> bool {
+        self.roles.superkey_edge(self.map.lookup(position))
+    }
+
     pub fn mouse_report(&mut self, changed: bool) -> Option<[u8; 6]> {
         if !changed && !self.pointer.moving() {
             return None;
@@ -471,12 +479,12 @@ impl Keyboard {
         let mut media = consumer.iter_mut();
         let mut processed = 0;
         self.injected_modifiers = 0;
-        self.roles.scan(self.now, &rows);
+        self.roles.scan(self.now, &rows, &self.previous);
         self.role_events(&mut emit);
         for (row, &now) in rows.iter().enumerate() {
             let mut released = self.previous[row] & !now;
             while released != 0 {
-                let col = released.trailing_zeros() as usize;
+                let col = first_column(released);
                 self.roles.release_modifier(self.held[row][col]);
                 self.roles.release(row * 16 + col, self.now);
                 self.role_events(&mut emit);
@@ -492,7 +500,7 @@ impl Keyboard {
                         .edge(self.held[row][col], false, self.now, &mut emit);
                 }
                 self.mouse_positions[row] &= !(1 << col);
-                released &= released - 1;
+                released &= !(1 << col);
                 processed += 1;
                 if processed == 8 {
                     service();
@@ -503,10 +511,9 @@ impl Keyboard {
         let mut rebuild = false;
         for (row, mut bits) in rows.into_iter().enumerate() {
             while bits != 0 {
-                let column = bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-
+                let column = first_column(bits);
                 let mask = 1 << column;
+                bits &= !mask;
                 if self.previous[row] & mask == 0 {
                     let position = row * 16 + column;
                     let mapped = self.map.lookup(position);

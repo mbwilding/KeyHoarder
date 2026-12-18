@@ -133,13 +133,22 @@ impl<'a> Bridge<'a> {
             for round in 0..=2 * SLOTS {
                 let _ = sockets.as_mut().poll(cx);
                 let mut controller = self.controller.borrow_mut();
-                let progress = completed[0].replace(false) | completed[1].replace(false);
+                let one = completed[0].replace(false);
+                let two = completed[1].replace(false);
+                let progress = one || two;
                 if progress {
                     self.events.scan(controller.matrix());
                 }
                 if round == 2 * SLOTS {
                     cx.waker().wake_by_ref();
                     break;
+                }
+                if one
+                    && two
+                    && let Some(priority) =
+                        controller.paired_role_order(&self.events.keyboard.borrow())
+                {
+                    order = priority;
                 }
                 let Some(port) = order
                     .into_iter()

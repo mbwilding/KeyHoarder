@@ -344,6 +344,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
 * [ ] Only after stage 6 passes on hardware, build the [shared configurator and device support](#shared-configurator-and-device-support). Use Bazecor as the visual reference and implement all Rune application logic independently in Rust. Support both split keyboards and wired keyboards with a single matrix. Require browser and desktop parity before retiring Focus.
 * [ ] As part of that work, [refactor firmware by keyboard capability](#keyboard-capabilities). Build and test RF and Bluetooth independently and verify Rune follows each build.
+* [ ] Require [live configuration and persistence](#live-configuration-and-persistence) through Rune on every supported keyboard after stage 6. Verify edits during typing and saved behaviour after power loss without reflashing.
 
 The ARM application now connects both SPIS peripherals to composite USB. Physical timing and reset sequencing remain unverified. No prototype has run on the keyboard.
 
@@ -425,3 +426,11 @@ Derive a versioned device description from the selected features and their regis
 On every connection, both Rune clients read this description before loading settings. Use it to render the keyboard, select editors and key actions, subscribe to events and validate edits and restores. Ignore unknown capabilities and avoid requests for absent features. Firmware must independently reject unsupported requests and values outside its limits before changing state.
 
 **Pass when** simulated builds with neither radio feature, RF alone, Bluetooth alone and both advertise exactly what they implement. Check the dependency tree, linker map and packaged image for each build. Verify excluded features contribute no code, data, reserved flash or RAM. Switch Rune from the Defy to the wired board and verify both clients drop wireless controls and send no wireless requests. Check that an incompatible backup and a direct unsupported write leave settings unchanged.
+
+#### Live configuration and persistence
+
+Every keyboard, including the minimal wired board, must support live editing and persistent saves through both browser and desktop Rune. Keep this functionality in every firmware build. Apply validated changes to keymaps, layers and all other supported settings immediately while typing, without rebuilding, reflashing or restarting the keyboard. Preserve releases for keys held across an edit.
+
+Use a shared configuration protocol and a nonvolatile storage adapter for each board. Keep saves asynchronous and bound work per poll. Show when edits are active, pending save, saved or failed. Confirm a save only after verifying the data in device storage. Recover a complete configuration after an interrupted save.
+
+**Pass when** each keyboard passes the same tests through both clients. Remap a key while typing, check the next press and verify every supported editor by live readback. Save, close Rune and power cycle the keyboard. Verify the new behaviour before reconnecting Rune, then read the settings back in a fresh session. Interrupt saves and confirm that the keyboard loads either the previous or the new complete configuration. Check that the firmware image stays unchanged throughout.

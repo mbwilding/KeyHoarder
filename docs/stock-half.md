@@ -1,6 +1,6 @@
 # Defy 2.6.0 wired half
 
-The [published keyscanner image](https://github.com/Dygmalab/Firmware-release/releases/download/Defy_v2.6.0/keyscanner.bin) is separate from the [Neuron release](https://github.com/Dygmalab/Firmware-release/releases/tag/Defy_v2.6.0). The observations below come from static analysis of that half image and the tagged [Neuron sources](spis.md). The installed halves have not been read or run against Rust.
+The [published keyscanner image](https://github.com/Dygmalab/Firmware-release/releases/download/Defy_v2.6.0/keyscanner.bin) is separate from the [Neuron release](https://github.com/Dygmalab/Firmware-release/releases/tag/Defy_v2.6.0). The observations below come from static analysis of that half image and the tagged [Neuron sources](spis.md). The installed halves were connected during the [failed Rust trial](physical-recovery.md#first-wired-rust-trial). Their binaries have not been read. The [QEMU registration replay](spis-timing.md#registration-after-the-first-hardware-trial) uses the published image.
 
 ## Reproduce the trace
 

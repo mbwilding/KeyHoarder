@@ -7,6 +7,9 @@ mod burst;
 mod frames;
 #[path = "rearm/handoff.rs"]
 mod handoff;
+#[cfg(feature = "registration-replay")]
+#[path = "rearm/registration.rs"]
+mod registration;
 mod spis {
     include!("../src/spis.rs");
 
@@ -230,6 +233,10 @@ fn main() -> ! {
     interrupt::TWISPI1.set_priority(Priority::P6);
     interrupt::GPIOTE.set_priority(Priority::P6);
     put(0xe000e100, MASK[0] | MASK[1]);
+    #[cfg(feature = "registration-replay")]
+    if config & 0x4000 != 0 {
+        registration::run(config);
+    }
     if burst::profile::selected(config) {
         burst::profile::run(thread, config >> 12);
     }
@@ -311,7 +318,7 @@ fn main() -> ! {
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
-    if burst::profile::selected(get(CONFIG)) {
+    if cfg!(feature = "registration-replay") || burst::profile::selected(get(CONFIG)) {
         burst::profile::print(format_args!("failed {info}"));
     }
     cortex_m::peripheral::SCB::sys_reset()

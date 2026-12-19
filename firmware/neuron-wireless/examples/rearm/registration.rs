@@ -1,0 +1,323 @@
+use super::*;
+use burst::profile::print;
+use core::{
+    pin::pin,
+    task::{Context, Waker},
+};
+use defy_protocol::Packet;
+
+const HALF: usize = 0x180000;
+const GPIO: usize = 0x20000000;
+
+fn patch(at: usize, value: u16) {
+    unsafe { write_volatile(at as *mut u16, value) };
+}
+
+fn sync() {
+    cortex_m::asm::dsb();
+    cortex_m::asm::isb();
+}
+
+fn init_half() {
+    for (addr, ret) in [
+        (0x3794, 1),
+        (0x16d0, 0),
+        (0x31b8, 0),
+        (0x31fc, 0),
+        (0x1820, 0),
+        (0x33d4, 0),
+        (0x3678, 0),
+    ] {
+        patch(HALF + addr, 0x2000 + ret);
+        patch(HALF + addr + 2, 0x4770);
+    }
+    // Mock read: copy the supplied SPI header to the half's buffer.
+    for (i, op) in [0x8008, 0x2000, 0x4770].into_iter().enumerate() {
+        patch(HALF + 0x32ec + i * 2, op);
+    }
+    let table = HALF + 0x15b24;
+    assert_eq!(get(table), 0x100369e8);
+    put(table, get(table) - 0x10005000 + HALF as u32);
+    for (offset, val) in [(0x16204, 1), (0x16208, 1), (0x1620c, 0)] {
+        let at = get(HALF + offset) as usize;
+        assert!((0x2000b600..0x2000b700).contains(&at));
+        unsafe { write_volatile(at as *mut u8, val) };
+    }
+    sync();
+}
+
+fn half_frame(id: u8, cmd: u8) -> [u8; 34] {
+    let send: extern "C" fn(*mut u8) -> u32 = unsafe { transmute(HALF + 0x161a1) };
+    let mut frame = [0; 34];
+    frame[..3].copy_from_slice(&[34, 3, cmd]);
+    let device = id;
+    put(0x20002e60, core::ptr::addr_of!(device) as u32);
+    assert_eq!(send(frame[2..].as_mut_ptr()), 1);
+    assert_eq!(&frame[..], &frames::frame(id, cmd, &[], 1)[..34]);
+    frame
+}
+
+fn presence(status: u8) -> bool {
+    probe_half(&mut [0; 20], status)
+}
+
+fn probe_half(state: &mut [u32; 20], status: u8) -> bool {
+    state[1] = u16::from_le_bytes([2, status]) as u32;
+    state[13] = 1000;
+    let probe: extern "C" fn(*mut u32) = unsafe { transmute(HALF + 0x122f9) };
+    probe(state.as_mut_ptr());
+    assert!(matches!(state[0], 13 | 0x101));
+    state[0] == 0x101
+}
+
+fn stock() {
+    for addr in [0x3e77a, 0x43b40, 0x3bcd6] {
+        patch(addr, 0x2320);
+        patch(addr + 2, 0x061b);
+    }
+    patch(0x3bce0, 0x4770);
+    patch(0x3e7a2, 0x4770);
+    patch(0x443d2, 0xbd08);
+    sync();
+    let reset: extern "C" fn() = unsafe { transmute(0x3e77busize) };
+    let release: extern "C" fn() = unsafe { transmute(0x443c5usize) };
+    let pins: extern "C" fn() = unsafe { transmute(0x40bcdusize) };
+    let select_rc: extern "C" fn() = unsafe { transmute(0x3bcd7usize) };
+    put(GPIO + 0x518, 1);
+    select_rc();
+    assert_eq!(get(GPIO + 0x518), 0);
+    reset();
+    assert_eq!([get(GPIO + 0x770), get(GPIO + 0x774)], [3, 3]);
+    assert_eq!(get(GPIO + 0x50c), 1 << 29);
+    pins();
+    for (at, expected) in [(0x2000ce5c, [0, 20, 17, 3]), (0x2000e60c, [41, 11, 1, 2])] {
+        assert_eq!([12, 16, 20, 24].map(|offset| get(at + offset)), expected);
+        assert_eq!(get(at + 28) & 255, 1);
+    }
+    put(0x200099f0, 0x20011000);
+    for (i, base) in BASE.into_iter().enumerate() {
+        stock_init(i);
+        check(base, 0x82);
+    }
+    release();
+    assert_eq!([get(GPIO + 0x770), get(GPIO + 0x774)], [0, 0]);
+}
+
+fn stock_registration() {
+    let pair = |data: [&[u8]; 2]| {
+        for (i, bytes) in data.into_iter().enumerate() {
+            handoff::receive(i, bytes, false);
+            put(BASE[i] + 0x54c, 2);
+            put(BASE[i] + ACQUIRED, 0);
+        }
+        put(PEND, MASK[0] | MASK[1]);
+    };
+    for _ in 0..2 {
+        pair([&[255; 2]; 2]);
+        for base in BASE {
+            check(base, 0x82);
+        }
+    }
+    pair([&[2, 1]; 2]);
+    for base in BASE {
+        check(base, 0x80);
+    }
+    pair([&[255; 2]; 2]);
+    for base in BASE {
+        check(base, 0x80);
+    }
+    let frames = [half_frame(1, 1), half_frame(2, 1)];
+    pair([&frames[0], &frames[1]]);
+    for (i, base) in BASE.into_iter().enumerate() {
+        check(base, 0x80);
+        let link = 0x20010000 + i * 0x100;
+        assert_eq!(get(link + 0x80 + 0x24) & 0xff00, 0x100);
+        assert_eq!(get(get(link + 16) as usize + 8) >> 16, 32);
+    }
+}
+
+fn status(i: usize) -> u8 {
+    let base = BASE[i];
+    if get(base + RELEASE) == 0 {
+        return 255;
+    }
+    unsafe { read_volatile((get(base + 0x544) + 1) as *const u8) }
+}
+
+pub(super) fn run(config: u32) -> ! {
+    let case = config & !0x4000;
+    init_half();
+    for byte in 0..=255 {
+        assert_eq!(presence(byte), !matches!(byte, 0 | 255));
+    }
+    if case == 0 {
+        stock();
+        for i in 0..2 {
+            assert!(presence(status(i)));
+        }
+        stock_registration();
+    } else {
+        rust(case >> 2);
+    }
+    print(format_args!("registration {case} passed"));
+    passed()
+}
+
+fn rust(scenario: u32) {
+    use embassy_nrf::gpio::{Input, Pull};
+    let p = unsafe { embassy_nrf::Peripherals::steal() };
+    let reset = [
+        Input::new(p.P0_28, Pull::None),
+        Input::new(p.P0_29, Pull::None),
+    ];
+    let reset_high = scenario & 2 == 0;
+    put(0x20100510, if reset_high { 3 << 28 } else { 0 });
+    assert!(reset.iter().all(|r| r.is_high() == reset_high));
+    let first = (scenario & 1) as usize;
+    let group = scenario / 16;
+    let delay = [0, 99, 100, 101, 299, 999, 1000, 1001][(group % 8) as usize];
+    let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
+    let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
+    for (base, pins) in BASE.into_iter().zip([[17, 0, 20, 3], [1, 41, 11, 2]]) {
+        assert_eq!([0x508, 0x50c, 0x510, 0x514].map(|o| get(base + o)), pins);
+        assert_eq!(get(base + 0x554), 2);
+        put(base + 0x400, 0);
+    }
+    let events = Events::new();
+    events.set_configured(scenario & 8 != 0);
+    let bridge = Bridge::new(&events);
+    let known = || {
+        let t = events.registration_telemetry();
+        [t.left.connected, t.right.connected]
+    };
+    let time = core::cell::Cell::new(0);
+    let mut task = pin!(bridge.run_with_housekeeping(
+        one,
+        two,
+        || time.get(),
+        |_, service| {
+            bridge.tick_with_service(
+                time.get(),
+                [reset[0].is_high(), reset[1].is_high()],
+                service,
+            );
+        }
+    ));
+    let mut poll = || {
+        assert!(
+            task.as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        )
+    };
+    poll();
+
+    let mut halves = [[0; 20]; 2];
+    let early = group >= 8;
+    if early {
+        for (i, half) in halves.iter_mut().enumerate() {
+            assert!(!probe_half(half, status(i)));
+        }
+    }
+    for i in [first, 1 - first] {
+        let base = BASE[i];
+        assert_eq!(get(base + ACQUIRE), 1);
+        if i != first {
+            time.set(1);
+            assert!(presence(status(first)));
+            assert!(!presence(status(i)));
+        }
+        put(base + 0x400, 1);
+        put(base + ACQUIRED, 1);
+        put(PEND, MASK[i]);
+        poll();
+        check(base, 0x82);
+    }
+    if early {
+        time.set(999);
+        patch(HALF + 0x3794, 0x2000);
+        sync();
+        for (i, half) in halves.iter_mut().enumerate() {
+            assert!(!probe_half(half, status(i)));
+        }
+        patch(HALF + 0x3794, 0x2001);
+        sync();
+        time.set(1000);
+    }
+    assert_eq!(known(), [false; 2]);
+    let start = time.get();
+    if group == 16 {
+        for n in 0..=3 {
+            time.set(start + n * 1000);
+            poll();
+            // No MISO response on one socket and no SCK on the other.
+            handoff::receive(0, &[255; 2], false);
+            put(PEND, MASK[0]);
+            poll();
+            for half in &mut halves {
+                assert!(!probe_half(half, 255));
+            }
+            assert_eq!(known(), [false; 2]);
+            assert_eq!(bridge.connected(Port::One), None);
+            assert_eq!(bridge.connected(Port::Two), None);
+        }
+        return;
+    }
+    let ids = if scenario & 4 == 0 { [1, 2] } else { [2, 1] };
+    let mut pair = |bytes: [&[u8]; 2]| {
+        for (i, data) in bytes.into_iter().enumerate() {
+            handoff::receive(i, data, false);
+        }
+        put(PEND, MASK[0] | MASK[1]);
+        poll();
+        for base in BASE {
+            assert_eq!(get(base + RELEASE), 1);
+        }
+    };
+    for (i, half) in halves.iter_mut().enumerate() {
+        assert!(probe_half(half, status(i)));
+    }
+    pair([&[255; 2]; 2]);
+    for cmd in [1, 2] {
+        if cmd == 2 {
+            time.set(start + delay);
+        }
+        pair([&[255; 2]; 2]);
+        pair([&[2, 1]; 2]);
+        for base in BASE {
+            check(base, 0x80);
+        }
+        pair([&[255; 2]; 2]);
+        let frames = ids.map(|id| half_frame(id, cmd));
+        pair([&frames[0], &frames[1]]);
+        assert_eq!(known(), [true; 2]);
+        for base in BASE {
+            check(base, 0x80);
+        }
+        pair([&[255; 2]; 2]);
+        if cmd == 2 && delay >= 1000 {
+            for port in [Port::One, Port::Two] {
+                assert_eq!(bridge.connected(port), None);
+            }
+        }
+        for base in BASE {
+            check(base, 0x85);
+        }
+        pair([&[2, 2]; 2]);
+        for base in BASE {
+            let tx = get(base + 0x544) as *const u8;
+            assert_eq!(get(base + 0x548), 34);
+            let packet = Packet::from_spi_slot(unsafe { &*tx.add(2).cast() }).unwrap();
+            let expected = if cmd == 2 && delay >= 1000 { 1 } else { cmd };
+            assert_eq!((packet.command, packet.device), (expected, 5));
+        }
+        pair([&[255; 34]; 2]);
+    }
+    for port in [Port::One, Port::Two] {
+        assert_eq!(bridge.connected(port).is_some(), delay < 1000);
+    }
+    bridge.tick(time.get() + 999, [reset_high; 2]);
+    assert_eq!(known(), [true; 2]);
+    bridge.tick(time.get() + 1000, [reset_high; 2]);
+    assert_eq!(known(), [false; 2]);
+}

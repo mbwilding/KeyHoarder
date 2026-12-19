@@ -13,6 +13,27 @@ sed -i '/pub const RTC1:/s/4001_1000/2000_4000/; /pub const P[01]:/s/5000_/2010_
 target=thumbv7em-none-eabihf
 rustc --edition 2024 -O tools/rearm/count.rs -o "$out/count"
 elf="$out/$target/release/examples/rearm"
+if [[ ${REGISTRATION:-0} == 1 ]]; then
+    half="${hex%/*}/keyscanner.bin"
+    echo "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d  $half" | sha256sum -c -
+    RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
+        --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features registration-replay
+    objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
+    for case_id in 0 {1..1085..4}; do
+        timeout 8s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+            -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
+            -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
+            -device loader,file="$half",addr=0x180000,force-raw=on \
+            -device loader,addr=0x20001000,data="$((0x4000 + case_id))",data-len=4 \
+            -semihosting-config enable=on,target=native 2>"$out/startup-$case_id.log" || {
+                cat "$out/startup-$case_id.log" >&2
+                exit 1
+            }
+        cat "$out/startup-$case_id.log"
+        grep -q "^registration $case_id passed" "$out/startup-$case_id.log"
+    done
+    exit
+fi
 run_case() {
     local trace=(-accel tcg,one-insn-per-tb=on -d in_asm,exec,nochain)
     if (( $1 == 131 || $1 == 195 )); then trace=(-accel tcg -d exec,nochain); fi

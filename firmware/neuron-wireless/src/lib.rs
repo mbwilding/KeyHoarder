@@ -657,3 +657,10 @@ impl<'a> Usb<'a> {
         join(bus, transport).await;
     }
 }
+
+#[cfg(feature = "registration-replay")]
+impl Events {
+    pub fn registration_telemetry(&self) -> defy_core::wired::Telemetry {
+        self.telemetry.get()
+    }
+}

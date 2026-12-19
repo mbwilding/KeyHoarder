@@ -4,6 +4,40 @@
 
 See the [matched stock and Embassy comparison](spis-comparison.md) for interrupt entry through TASKS_RELEASE on both sockets.
 
+## Registration after the first hardware trial
+
+The [December trial](physical-recovery.md#first-wired-rust-trial) returned two zero side IDs on both warm and cold startup. The previous rearming benchmark seeded connected peers. The [registration replay](../firmware/neuron-wireless/examples/rearm/registration.rs) starts both ports without peers.
+
+Run offline in the development shell with both pinned release files present.
+
+```sh
+CARGO_NET_OFFLINE=true REGISTRATION=1 bash tools/rearm/run.sh
+CARGO_NET_OFFLINE=true bash tools/connection/run.sh
+```
+
+| Check | Stock 2.6.0 | Rust wired path |
+| --- | --- | --- |
+| Pins | Constructor at `0x40BCC` selects mode 1 and the [v1.1 pins](spis.md#pins-and-line-settings) | Embassy PSEL and CONFIG agree on both sockets |
+| Reset | Drives P0.28 and P0.29 low, submits both READY buffers, later returns the pins to inputs | Samples both inputs without driving them. Acquisition can finish on one socket while the other still has no response |
+| First write | Both stock IRQ paths go from READY `82` to grant `80` and queue a 32 byte slot each | Both IRQ paths accept the same IS_ALIVE frames. The bridge advertises `85` and returns device 5 with valid CRC |
+| Late CONNECTED | At 100 ms or later the stock side handler prioritises a retry, sends IS_ALIVE on the next turn and processes the retained reply on the following turn | Through 999 ms the bridge replies CONNECTED directly. At 1000 and 1001 ms it starts another probe |
+
+The stock guest runs the reset and release blocks listed below, the constructor, reconstructed link objects and real listen and interrupt handlers. It supplies both ACQUIRED events before reset release. The separate [connection guest](../tools/connection/link.rs) compares the stock side handler at `0x4C08E` with its reference model in 16 cases across both sides, including 99,999 and 100,000 µs. The Rust wired bridge is exercised in the registration guest. These are selected routines with injected events. Elapsed time, CS edges, GPIO levels, EasyDMA and interrupt delivery are simulated. The cold reset width and actual first poll time remain unknown.
+
+The released [half image](stock-half.md) runs its presence test at file offset `122F8` with mocked timer and SPI calls. It accepts second bytes 01 through FE and rejects 00 and FF. After a missed first poll the same half state waits while the timer reports pending at 999 ms and accepts READY when the timer reports expiry at 1000 ms. The harness supplies headers and commands. The half sender at `161A0` fills the device ID and CRC with queue operations stubbed. This does not run the entire half scheduler or establish the installed half version.
+
+The 273 registration cases comprise one stock run and 272 Rust runs. Each Rust group crosses both acquisition orders, both hand assignments, both reset inputs high or both low, and USB configured or unconfigured. Grants arrive at 0 and 1 ms.
+
+* With and without an early missed poll, 192 schedules completed at reply delays of 0, 99, 100, 101, 299 or 999 ms. Another 64 schedules at 1000 or 1001 ms restarted probing. **All 256 published both side flags on the first valid IS_ALIVE**, before CONNECTED. The flags used by Focus for IDs 1 and 2 survived 999 ms of subsequent silence and cleared at 1000 ms.
+* In 16 controls the first socket received polls but the half saw FF, while the second socket received no clocks. Both IDs stayed zero across four attempts a second apart. This reproduces the symptom by withholding signals. It does not establish the physical cause.
+
+### Clock and reset follow up
+
+The stock clock setup block at `0x3BCD6` writes zero to LFCLKSRC at `0x3BCDC`, verified against a redirected register initially set to one. [N2 requests the crystal](startup.md#clock-trace-in-qemu). The [trial clock code](../tools/trial/bounded/clock.rs) accepts a running crystal or RC source. The separate 216 case clock rehearsal reproduced the trial image and exercised scripted source states. A source selection write alone cannot tell us the active oscillator or pad ownership. XL1 shares P0.00 with SPIS1 MISO and XL2 shares P0.01 with SPIS2 SCK. Check this shared dependency before attributing the failure to the missing reset pulse or changing retry intervals.
+
+Next add a volatile diagnostic snapshot of LFCLKSRC, LFCLKSTAT, both reset inputs and each port's first ACQUIRED, READY RELEASE, END count, DMA lengths, rejected headers or CRCs, first valid device and last activity time. Preserve the first observations through expiry. Test simulated missing clocks, unavailable MISO, absent IRQs and expiry separately. Keep GPIO inputs until the reset checks below are satisfied. Investigate the reboot stall separately.
+
+
 ## Cold startup
 
 Use [the v1.1 map and pinned sources](spis.md#reset-and-startup-order). These are absolute Thumb addresses in the pinned `Wireless_neuron.hex`.

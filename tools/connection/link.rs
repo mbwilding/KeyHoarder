@@ -159,6 +159,7 @@ pub fn exercise() {
             }
         }
     }
+    wired_startup();
     restart_loss();
     print(b"link passed 131072 paired handshake and transport turns\n\0")
 }
@@ -212,4 +213,37 @@ fn restart_loss() {
         }
     }
     print(b"link found 4 stale holds in 8 RF restart cuts\n\0")
+}
+
+fn wired_startup() {
+    let init: extern "C" fn(usize, u32) = unsafe { core::mem::transmute(0x4bf55usize) };
+    for id in [1, 2] {
+        for delay in [
+            0, 99_000, 99_999, 100_000, 100_001, 101_000, 299_000, 999_000,
+        ] {
+            init(SIDE, id);
+            let mut link = Link::default();
+            let wired = |command| Signals {
+                spi: true,
+                can_send: true,
+                command,
+                ..Signals::default()
+            };
+            compare(&mut link, 0, wired(None));
+            compare(&mut link, 1, wired(None));
+            assert_eq!(get(SENT), 1);
+            compare(&mut link, 1 + delay, wired(Some(2)));
+            if delay >= 100_000 {
+                assert_eq!(get(READ), 0);
+                assert!(link.handshake == Handshake::Probe);
+                compare(&mut link, 2 + delay, wired(Some(2)));
+                assert_eq!(get(SENT), 1);
+                compare(&mut link, 3 + delay, wired(Some(2)));
+            }
+            assert_eq!(get(SENT), 2);
+            assert_eq!(get(CALLBACK), 2);
+            assert!(link.state == State::Connected);
+        }
+    }
+    print(b"wired startup matched 16 stock CONNECTED schedules\n\0");
 }

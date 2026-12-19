@@ -12,6 +12,7 @@ The [settings client](../tools/neuron-inspect/src/settings.rs) uses the running 
 cargo flash-neuron --backup new-backup.json
 cargo flash-neuron --restore saved-backup.json
 cargo flash-neuron --verify-backup saved-backup.json
+cargo flash-neuron --first-save saved-backup.json
 ```
 
 With separate approval, close Bazecor and other serial clients and append `--port <application-port>` to use the keyboard. Restore also requires `--confirm-restore` after the port. **Restore changes settings and can leave them partially applied if interrupted.** Keep a verified copy before any change. These modes cannot invoke bootloader entry or upload firmware.
@@ -19,7 +20,8 @@ With separate approval, close Bazecor and other serial clients and append `--por
 * Backup reads the [43 numeric settings](bazecor-focus.md), validates the generated Bazecor JSON and reads every value again before saving. It creates a new file with owner access only on Unix, syncs it and checks the bytes on disk.
 * Restore and verify require matching wireless Defy metadata and USB identity. The client checks the application descriptors and firmware version. It accepts all 43 settings or the older 35 setting set without combos, Caps Word and Auto Shift. It excludes pairing even when listed.
 * Restore reads all 43 first. It sends changed values, reapplies dependent keymap settings after Superkey changes, splits long stock timing values into bytes and finishes with `led.mode 0`. After four seconds it reopens the port, rechecks identity and compares all 43 settings and lighting mode directly. Any omitted settings must retain their previous values. A mismatch reports command names and stops without retrying.
-* Verify only reads and compares the supplied numeric settings. It can check a later connection independently. Successful readback alone cannot confirm persistence after power loss. The Rust device build still uses volatile settings.
+* Verify only reads and compares the supplied numeric settings. It can check a later connection independently. Successful readback alone cannot confirm persistence after power loss. The installed diagnostic build still uses volatile settings.
+* The [first save](focus-storage.md#first-save-with-embassy-nvmc) preview requires all 43 settings. A live operation additionally requires a compatible personalised Rust build and explicit `--confirm-first-save` after the port. It checks the device identity, blank upper pages, readiness, all current values and lighting mode zero. It sends one confirmation, requires the later verified status, then repeats the live comparison. Never retry automatically after a timeout. Power cycling and comparing cold readback are separate checks.
 
 Keep files private. They contain the device identity and may contain sensitive macros. Preserve a separate Bazecor export for desktop names. The flasher cannot retrieve these names from the keyboard. Importing its empty name lists through Bazecor can replace local labels.
 

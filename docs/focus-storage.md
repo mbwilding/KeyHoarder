@@ -1207,9 +1207,9 @@ The private export passed from factory defaults and over itself. The public wire
 | Asynchronous two page saves, interruption detection and cold remount | Passed offline, including both wired ARM builds and the export checker |
 | First save without erase | Passed on blank simulated pages. Existing different data blocks the save. |
 | Installed bootloader, storage allocation and safe erase behaviour | USB CRC comparisons strongly support historical N2 at `0x77000`. The fourth wired trial found both pages blank at boot. Physical erase limits remain unverified. |
-| Real device saves, recovery, update and rollback | Unverified. No device backend is connected. The default firmware remains volatile. |
+| Real device saves, recovery, update and rollback | Unverified. The opt-in NVMC backend has run in QEMU only. The installed diagnostic remains volatile. |
 
-The remaining dependency is [installed storage and recovery evidence](recovery.md#evidence-still-needed-from-dygma). Do not assign the replay offsets to device flash. A hardware backend must preserve stock settings and bonds, handle actual completion events and power cuts, and pass a cold readback and rollback trial before claiming device persistence.
+The [storage and recovery evidence](recovery.md#evidence-still-needed-from-dygma) remains incomplete. Hardware acceptance requires a cold readback and rollback test and evidence that saves preserve settings and bonds.
 
 ### Read only settings page diagnostic
 
@@ -1230,7 +1230,7 @@ The [flasher preview](neuron-flash.md#settings-page-diagnostic) does not access 
 
 ### First save to blank stock pages
 
-The [first save](../crates/defy-core/src/focus/image/volume/provision.rs) runs only in tests and replay builds. It requires exclusive access to two 4096 byte pages. Validate the intended image and read both pages before programming. An exact match needs no writes. Any other nonblank content, including a previous interrupted save, stops the operation. Never assume that bootloader entry cleared the pages.
+The [first save](../crates/defy-core/src/focus/image/volume/provision.rs) requires exclusive access to two 4096 byte pages. Validate the intended image and read both pages before programming. An exact match needs no writes. Any other nonblank content, including a previous interrupted save, stops the operation. Never assume that bootloader entry cleared the pages.
 
 On blank media, skip erased words, write the body in four byte words, verify it with the header still blank, write the header once and compare all 8192 bytes. This path never erases. The storage driver must yield between writes. The async interface alone cannot guarantee that.
 
@@ -1244,7 +1244,40 @@ The reference covers one fixed profile. It detects a mismatch but cannot recover
 
 Run `bash tools/connection/run.sh` with and without `TEMPLATE=1` to compare the saved bytes and cold reads with stock 2.6.0 in QEMU. Run `VOLUME=1 bash tools/rearm/journal.sh` with and without `N2=1` for the wired ARM replay. These use simulated storage and public fixtures. The private backup stays on the host.
 
-Before device writes, verify the live layout and page state through a read only diagnostic. Establish an independent profile reference and coordinate NVMC ownership with the boot request path. Test bounded word programming with USB and both SPI sockets active. Keep the first save explicit. Updating occupied pages still requires a separate recovery strategy.
+### First save with Embassy NVMC
+
+The [board adapter](../firmware/neuron-wireless/src/first_save.rs) is opt-in through `first-save`. It borrows NVMC exclusively from the recognised N2 backend. Startup requires the upper layout, historical loader checks, acceptable boot request page and an independent 32 byte SHA256 reference compiled into the application. A missing reference disables the feature. Only the fingerprint goes into the firmware. Keep personalised builds private. The fingerprint checks integrity and provides no host authentication.
+
+The Focus query `settings.save` returns `ready` on two blank pages. Only the exact command `settings.save confirm` from that state starts a save. The initial `pending` reply acknowledges the request. The CDC receiver then waits for the save before handling the next query. SPI, HID and USB control can run between steps. The task yields between encoder batches, hash blocks, reads of at most 64 bytes and each programmed word. The underlying Embassy driver waits synchronously for each NVMC operation. Flash stalls and physical power loss timing remain unmeasured.
+
+The firmware requires the live image to match the independent reference and scans both pages again. Each aligned word must still be erased, inside `0x75000..0x77000`, with power ready and no observed removal, power warning, USB reset or running watchdog. The adapter refuses erase. After the body and header checks, `verified` means the saved snapshot passed full readback. Later edits stay in RAM. There is no implicit save or automatic retry.
+
+On a new boot, only an exact digest match and strict decode can produce `loaded`. Other outcomes include `disabled`, `occupied`, `mismatch` and `failed`. Keep the backup and investigate before any further write. Interrupted or different pages are left alone. A different firmware fingerprint will prevent automatic loading. Updating occupied pages still requires a recovery strategy.
+
+Offline checks use the following commands. Set `DYGMA_BACKUP` to the private full export. The preview performs no USB access.
+
+```sh
+env -u DYGMA_BACKUP FIRST_SAVE=1 bash tools/trial/alarm.sh
+FIRST_SAVE=1 DYGMA_BACKUP="$DYGMA_BACKUP" bash tools/trial/alarm.sh
+cargo flash-neuron --first-save "$DYGMA_BACKUP"
+```
+
+The [QEMU guest](../tools/trial/save.rs) uses the historical N2 bytes, simulated flash, remapped registers and the Embassy NVMC implementation. The harness uses a temporary private directory under `/dev/shm` for the input, expected pages and replies. A separate guest starts with the exact image compared in the save test and checks all 43 cold replies. This models a restart. It cannot demonstrate electrical retention.
+
+The synthetic and private profiles each passed 14 cases. With the private backup the save programmed 748 words in 1,323 executor turns with paired SPI traffic. No turn added more than one programmed word. No adjacent guard changed. The simulated USB reset and regulator loss cases stopped after 16 words. Corruption before header publication left it erased. Corruption after publication failed final verification. Further cases covered wrong profiles, unexpected layouts, changed loader code, occupied pages and an altered header at boot.
+
+Stack watermarks below guest case entry were 8,232 bytes during the private save and 27,200 during cold loading. The separate internal RC release build ends at `0x48470` and leaves 44,840 bytes above static RAM. The guest watermarks exclude the surrounding startup stack and do not prove a hardware margin.
+
+For an offline personalised build use a new private pin path. The guarded installer does not accept this application.
+
+```sh
+umask 077
+mkdir -p target/first-save-rc
+export DEFY_SETTINGS_PIN="$PWD/target/first-save-rc/profile.pin"
+cargo run --offline --locked -p neuron-inspect --features recovery --example settings-pin -- "$DYGMA_BACKUP" "$DEFY_SETTINGS_PIN"
+FIRST_SAVE=1 RC_TRIAL=1 SETTINGS_DIAGNOSTICS=1 SPI_DIAGNOSTICS=1 N2_REBOOT=1 bash tools/trial/bounded/build.sh "$PWD/target/first-save-rc"
+cargo inspect-neuron --elf target/first-save-rc/candidate.elf
+```
 
 ### Stock pages versus the journal
 

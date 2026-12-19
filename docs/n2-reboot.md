@@ -4,6 +4,8 @@
 
 ## Focus extension
 
+The top left key on the left half can serve as confirmation while a working application is listening. The stock path below uses the physical position independently of the mapped key. Rust currently accepts a host confirmation only. The first trial code used a 100 ms Embassy timer before writing the request. Later clock fixes restored timed housekeeping. A stalled timer is plausible but unproven. Test the current request and reset sequence in QEMU before another live attempt. For key confirmation, arm a short window from the host, accept only a new physical press at row zero and column zero, and expire it on timeout or USB reset. Keep the internal button available for recovery when the application cannot run.
+
 The [Rust flasher entry mode](neuron-flash.md#software-bootloader-entry) checks availability and watches the USB transition. Use its offline preview during development.
 
 `bootloader.reboot` queries availability. It returns `unavailable` in the default build and on an unrecognised device. The opt-in build can return `ready` after the startup checks below. This status cannot prove successful recovery.

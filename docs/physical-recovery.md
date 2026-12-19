@@ -29,3 +29,13 @@ The [historical QEMU test](n2-bootloader.md#recovery-selection-in-qemu) selected
 ## Evidence to record
 
 Record entry and return separately, with elapsed times, USB product IDs, CDC binding, descriptor comparison and any changes to settings or pairing. Keep serials and personal settings private. If the observer times out, [USB history](recovery.md#passive-usb-checks) may show a missed enumeration. A timeout cannot prove that the button failed. A software reboot command cannot establish recovery independently of the application. Keep the [rollback checklist](recovery.md#approval-and-rollback-checklist) open until a separate authorised restore has been verified.
+
+## Identifying the wireless enclosure
+
+Dygma [lists a black Neuron](https://dygma.com/products/dygma-defy) with the Defy. The [white case photo](https://support.dygma.com/hc/article_attachments/31140481480477) shows a small round opening below the seam along the long edge. The [board photo](https://support.dygma.com/hc/article_attachments/31140481483037) shows two adjacent buttons, with the one aligned to the opening circled. The standard procedure involves removing the board. The pin procedure in the same guide applies to the wired Y model. Never identify the button by colour alone.
+
+## Escape during a Bazecor update
+
+The installed Bazecor 1.14.0 renderer (`.webpack/renderer/main_window/index.js`, SHA256 `6a95914e83d990f26d9be382d3bfd6a90cd7df4cd4e0f89fc13cb81bba4409ca`) checks host keyboard event code 27 and sends `escpressed-event` to `flashPathSelector`. The selector can start a side update or reset the Neuron. The wireless reset code sends `upgrade.neuron`. The local 1.13.0 source shows the same event in `FirmwareUpdateProcess.tsx` and `FlashingProcedure/machine.ts`.
+
+Escape during the countdown authorises the updater to proceed. It cannot demonstrate recovery with an unresponsive application. The [stock software entry](recovery.md#software-entry-can-erase-settings) can erase settings. Keep Bazecor closed during a physical rehearsal. If the owner cannot identify the physical control, stop and verify the housing and revision before suggesting a button sequence.

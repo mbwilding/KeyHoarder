@@ -281,7 +281,8 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Verify a [first save without erase](docs/focus-storage.md#first-save-to-blank-stock-pages) with the private backup offline and public ARM fixtures. Check partial header detection against an independent profile fingerprint.
 * [x] Implement the [read only settings diagnostic](docs/focus-storage.md#read-only-settings-page-diagnostic) and verify eight QEMU scenarios, bounded reads, failure reporting and the offline flasher preview.
 * [x] Rehearse the [direct upgrade from the wired RC application](docs/neuron-flash.md#guarded-trial-and-stock-rollback) with the archived source image, fresh CRC preflight and interrupted stock rollback in QEMU.
-* [ ] Verify the actual settings page state with a read only diagnostic and establish how to retain a trusted profile fingerprint across power loss before enabling writes.
+* [x] Confirm [both settings pages blank on hardware](docs/physical-recovery.md#fourth-wired-rust-trial) on two boots, then restore and verify all 43 settings in RAM.
+* [ ] Establish an independent profile fingerprint across power loss and verify an explicit first save with a fresh blank check before enabling writes.
 * [x] Measure [paired SPI rearming during two page saves](docs/focus-storage.md#spi-rearming-during-two-page-saves) with blocked CDC and HID writes, matching control traffic and both ARM builds.
 * [x] Compare [block and byte readback verification](docs/focus-storage.md#block-and-byte-readback-verification) on both QEMU builds with matched arrivals, blocked USB writes, corruption tests and header verification.
 * [x] Profile [staggered SPI arrivals during readback](docs/focus-storage.md#staggered-spi-arrivals-during-readback) at all 129 verification reads, with both arrival orders, both USB writes blocked and a matched paired control on both ARM builds.

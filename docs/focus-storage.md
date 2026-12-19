@@ -1206,7 +1206,7 @@ The private export passed from factory defaults and over itself. The public wire
 | Numeric restore, serial framing, release image and readback comparison | Passed offline for the documented inputs. Keep the intentional rejection of malformed lines. |
 | Asynchronous two page saves, interruption detection and cold remount | Passed offline, including both wired ARM builds and the export checker |
 | First save without erase | Passed on blank simulated pages. Existing different data blocks the save. |
-| Installed bootloader, storage allocation and safe erase behaviour | USB CRC comparisons strongly support historical N2 at `0x77000`. Actual page contents and erase limits remain unverified. |
+| Installed bootloader, storage allocation and safe erase behaviour | USB CRC comparisons strongly support historical N2 at `0x77000`. The fourth wired trial found both pages blank at boot. Physical erase limits remain unverified. |
 | Real device saves, recovery, update and rollback | Unverified. No device backend is connected. The default firmware remains volatile. |
 
 The remaining dependency is [installed storage and recovery evidence](recovery.md#evidence-still-needed-from-dygma). Do not assign the replay offsets to device flash. A hardware backend must preserve stock settings and bonds, handle actual completion events and power cuts, and pass a cold readback and rollback trial before claiming device persistence.
@@ -1226,7 +1226,7 @@ The Focus query `hardware.settingsPages` returns format 1, loader address and bo
 
 Run `bash tools/trial/alarm.sh` offline. Cases 34 through 41 use the Embassy NVMC reader with simulated flash, remapped UICR, both sockets and emulated USB. They test both layouts, all four occupancy combinations, single bit changes, conflicting pointers, an erased MBR and an unsupported base. Each case queries twice with an invalid argument request between them. The separate host test `cargo test --locked -p neuron-wireless --lib --features settings-diagnostics settings_pages` checks the bounds and injects failures at every read on each layout.
 
-The [flasher preview](neuron-flash.md#settings-page-diagnostic) does not access hardware. The third wired trial predates the command. No live page state has been observed.
+The [flasher preview](neuron-flash.md#settings-page-diagnostic) does not access hardware. The third wired trial predates the command. The [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial) reported both pages blank after the upgrade.
 
 ### First save to blank stock pages
 

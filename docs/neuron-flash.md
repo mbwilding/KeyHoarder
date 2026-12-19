@@ -139,7 +139,7 @@ Before any live operation, obtain fresh approval for installation, physical reco
 
 Run `cargo flash-neuron --diagnose-settings` for an offline preview. The optional `--port <Rust-application-port>` selects a live read on a separately authorised diagnostic build. The reader checks USB identity and the Rust prototype version before requesting `hardware.settingsPages`. Missing, malformed, unknown or failed responses are inconclusive. An occupied page is a valid observation and blocks first provisioning.
 
-The [snapshot](focus-storage.md#read-only-settings-page-diagnostic) reports the state at boot. Bootloader entry or an intervening update could already have changed the pages. The installed third trial cannot answer this command. Only the dedicated guarded settings upgrade accepts this candidate.
+The [snapshot](focus-storage.md#read-only-settings-page-diagnostic) reports the state at boot. Bootloader entry or an intervening update could already have changed the pages. The [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial) returned two blank pages on two boots. The guarded settings upgrade requires the previous RC build as its source.
 
 To rehearse the diagnostic candidate offline, add `SETTINGS_DIAGNOSTICS=1` to the RC trial command above. Keep the existing clock and SPI options. Run `bash tools/trial/alarm.sh` separately to test diagnostic replies.
 

@@ -165,3 +165,17 @@ fn rejects_unaligned_empty_and_reserved_writes() -> Result<()> {
     plan.authorise(&plan.digest(), 0x75000)?;
     Ok(())
 }
+
+#[test]
+#[ignore = "requires the offline trial images"]
+fn capture_application_streams() -> Result<()> {
+    let dir = std::path::PathBuf::from(env::var_os("TRIAL_DIR").ok_or("missing trial directory")?);
+    for (file, skip) in [("application", 0), ("stock", APP - RF)] {
+        let image = fs::read(dir.join(format!("{file}.bin")))?;
+        let plan = Plan::new(APP, &image[skip..])?;
+        let mut link = Mock::default();
+        program(&mut link, &plan)?;
+        fs::write(dir.join(format!("{file}.stream")), link.sent)?;
+    }
+    Ok(())
+}

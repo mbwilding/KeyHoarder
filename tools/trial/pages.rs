@@ -1,6 +1,7 @@
 use super::{APP, RF, read, write};
 
 mod rollback;
+mod wire;
 
 const BASE: usize = 0x20031000;
 const REGION: usize = BASE + 0x400;
@@ -82,6 +83,7 @@ pub fn exercise() {
     let historical = PAGE + read(0x7b8e8) as usize;
     assert_eq!(historical, 0x77000);
     setup_writes();
+    wire::prepare();
     rollback::prepare();
     for limit in [0x75000, historical] {
         write(REGION + 24, (limit - PAGE) as u32);
@@ -101,7 +103,7 @@ pub fn exercise() {
         assert_eq!(erase(limit - PAGE, Some(PAGE + 1)), 1);
         assert_eq!(read(COUNT), 0);
         assert_eq!(read(BATCHES), 0);
-        rollback::exercise();
+        rollback::exercise(limit);
     }
     writes();
     rollback::finish();

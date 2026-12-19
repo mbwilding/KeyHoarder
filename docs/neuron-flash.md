@@ -71,6 +71,23 @@ The RAM model applies the loader's page and word requests, including the trailin
 
 These are flash content tests. They assume renewed access to the dispatcher. They do not simulate a power cut inside a word or page, USB delivery, independent entry writes, installed boot validation or a physical boot of restored stock.
 
+## Historical command replay
+
+With `HISTORICAL=1`, the [capture test](../tools/neuron-inspect/src/flash_tests.rs) runs the production Rust upload sequence against an in memory port. The [QEMU guest](../tools/trial/pages/wire.rs) feeds those bytes to the original command and raw data paths at `0x7BBBA`. It supplies RAM queues, returns at the next poll and bypasses timer scheduling on start. The original parser, dispatcher, reply producer and page routines run together. The interruption tests above still use direct callbacks.
+
+| Application | Stream bytes | Exclusive erase range | Pages | Queued acknowledgements |
+| --- | ---: | --- | ---: | ---: |
+| Rust | 94,264 | `0x2E000..0x45000` | 23 | 48 |
+| Stock 2.6.0 | 150,430 | `0x2E000..0x53000` | 37 | 76 |
+
+Both streams passed at the historical and simulated lower limits. The guest checked every page and programming request, final contents, CRC and the five byte reply for erase, buffer preparation, write and start. Raw payloads in 200 byte chunks produced no reply. Start selected state 4. USB delivery and a timed reset remain untested.
+
+At all 18 internal splits of each erase frame at each limit, the prefix stayed queued without erasing or replying. Publishing the remaining bytes completed the correct request in all 72 cases. Separate tests recorded page addresses without applying changes. A 4,096 byte request selected one page and 4,097 bytes selected two. A range beyond both limits returned an error with no page requests. The Bazecor sized example requested 75 pages from `0x27000` and its unsized form reached the configured limit.
+
+**A terminated frame with an empty length selected unsized erase and returned success.** The historical parser at `0x79A94` falls back to one argument when the second number is missing and the terminator is present. Both Rust streams supplied eight hexadecimal digits for the length. Keep the fixed width encoding and never use an erase as a device probe.
+
+The cached Firmware-release history at `5c1481774b8b17c68daf6d7106c6aa80e4e7adca` contained 36 distinct HEX blobs under `Defy/Wireless Neuron/`. All first data records began at `0x27000` after resolving segment or linear address records. None demonstrates a vendor update starting at `0x2E000`. The [installed uploader](installed-uploader.md) derives its start from the file. Neither its implementation nor the captured descriptors establish what the installed loader accepts.
+
 ## Address evidence without flashing
 
 The [tagged firmware](memory.md#storage-follows-the-installed-bootloader) uses the MBR word at `0x00000FF8`. If it equals `0xFFFFFFFF`, the next source is UICR.NRFFW[0] at `0x10001014`. Given authorised captures, supply each as a separate four byte little endian file outside Git.

@@ -15,6 +15,8 @@ cmp -n $((0x26634)) "$out/sdk.bin" "$out/reference.bin"
 tail -c +9 "$out/sdk.bin" >"$out/vectors.bin"
 tail -c +$((0x77000 + 1)) "$out/reference.bin" >"$out/n2.bin"
 echo "a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3342930496  $out/n2.bin" | sha256sum -c -
+export TRIAL_DIR="$PWD/$out"
+cargo test --locked -p neuron-inspect --features flash --bin neuron-flash -- --ignored --exact flash_tests::capture_application_streams
 TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
     -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/loader.elf"
 test "$(wc -c <"$out/stock.bin")" -eq $((0x52758-0x27000))
@@ -26,12 +28,13 @@ timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial
     -device loader,file="$out/stock.bin",addr=0x180000,force-raw=on \
     -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
     -semihosting-config enable=on,target=native
-for pc in 7bbce 7c1ae 7c1ce 7c1dc 7ae2c 7ae60 77ab0 780d0 79f7c 78c4c 79dee 79e0c 79c00 78c38 788bc 78650 7885c 78680 7c1f2 775c2 00aa4 002d4 7c236 7c23a 7c246 25fe0 25fd8 287f4 28598 2e100; do
+for pc in 7bbce 7c1ae 7c1ce 7c1dc 7ae2c 7ae60 77ab0 780d0 79f7c 7bbba 7bf10 79a94 7c06a 7c064 78780 79eb4 79ed4 7c0b6 79c64 79c7a 79e1e 78c4c 79dee 79e0c 79c00 78c38 788bc 78650 7885c 78680 7c1f2 775c2 00aa4 002d4 7c236 7c23a 7c246 25fe0 25fd8 287f4 28598 2e100; do
     grep -qi "^0x000$pc:" "$out/loader.trace"
 done
 echo "N2 matched all 93 USB bytes with both erase limits. Unsized erase requested 80 historical pages and 78 with the simulated lower limit."
 pages=$(( ($(wc -c <"$out/application.bin") + 4095) / 4096 ))
 echo "Application only install and stock rollback passed at both limits, including CRC and $((2 * pages)) install and 74 rollback interruptions per limit."
+echo "Historical parser accepted both application streams at each limit. All 72 split erase requests waited for completion. Empty lengths selected unsized erase."
 echo "Historical button selection passed 27 cases. Erase and write requests matched the page model including the trailing word."
 echo "Historical handoff reached Rust with both masks clear in 320 SVC and 320 fallback cases."
 sed 's/\.text 0x1000 /.text 0x400000 /' tools/connection/interrupts.x >"$out/routes.x"

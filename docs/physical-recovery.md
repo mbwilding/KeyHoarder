@@ -33,6 +33,21 @@ The joint match strongly supports historical N2 at `0x77000`. The [two vendor im
 
 The observer saw the loader disconnect at 181.781 s. At 226.287 s the same port returned to `35ef:0012` with the original application serial, stock USB and HID descriptors and CDC binding. The owner confirmed normal keyboard operation after reconnecting both halves. Settings and pairing were not queried.
 
+## Stock software entry over USB
+
+On 19 December 2026 the owner authorised one [stock software entry](neuron-flash.md#software-bootloader-entry) using flasher revision `0680ddf`, accepting possible settings loss. Both halves were wired. The watcher verified the stock USB identity, HID and CDC, both backup copies and 35 numeric settings in the export. These checks did not compare live settings.
+
+The flasher checked Defy Wireless, package 2.6.0 and Neuron 2.2.1. It sent `upgrade.start`, received a false readiness reply and prompted for the top left key. It subsequently received true and sent `upgrade.neuron` once. The flasher confirmed fresh N2 enumeration on the original port and exited successfully. It sent no loader commands or firmware. The stock application itself requests a settings erase and writes a reboot request.
+
+| Watcher elapsed time | USB observation |
+| ---: | --- |
+| 30.086 s | Application disconnected |
+| 30.589 s | N2 `35ef:0013` with CDC, placeholder serial and all 93 descriptor bytes matching |
+| 52.525 s | N2 disconnected for the manual power cycle |
+| 56.307 s | Stock `35ef:0012` returned with the original serial, USB and HID descriptors and CDC binding |
+
+No Neuron button was needed. The 503 ms gap is between watcher observations at 100 ms polling intervals. This confirms entry from working stock firmware and return after a power cycle. It does not demonstrate recovery from a broken application or the Rust firmware’s guarded entry path.
+
 ## What the evidence supports
 
 * [Dygma's reset guide](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) and [firmware recovery guide](https://support.dygma.com/hc/en-us/articles/15268333842333-I-can-t-flash-the-firmware-of-my-Dygma-Defy-or-Dygma-Raise-2) describe the standard Neuron's side button and warn of a factory reset. Both proceed to a firmware update. They give no point at which settings are guaranteed safe and no documented exit without an upload. The Y shaped wired model uses a different procedure. The [unplug instruction for the original Raise](https://support.dygma.com/hc/en-us/articles/360007165617-How-do-I-force-an-OG-Dygma-Raise-into-bootloader-mode) applies to that model only.

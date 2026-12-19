@@ -26,7 +26,7 @@ A failed final transmission or missing Rust acknowledgement reports the USB obse
 
 ### Entry replay
 
-The [extended rehearsal](#offline-trial-rehearsal) captures the actual host command bytes from simulated replies. The [QEMU guest](../tools/trial/button/software.rs) checks the three stock identification queries and dispatches the remaining lines through the pinned upgrade handler. It checks the stock readiness strings and separator with responding and missing halves. It also replays the Rust stream through the compact ARM Focus parser with reboot enabled and disabled. A separate host guard test supplies the verified request page for [N2 entry and reset](n2-reboot.md#software-entry-in-qemu). Serial fragmentation, rejected replies, timeouts and USB reattachment use host mocks and synthetic sysfs. Physical delivery and reset remain unverified.
+The [extended rehearsal](#offline-trial-rehearsal) captures the actual host command bytes from simulated replies. The [QEMU guest](../tools/trial/button/software.rs) checks the three stock identification queries and dispatches the remaining lines through the pinned upgrade handler. It checks the stock readiness strings and separator with responding and missing halves. It also replays the Rust stream through the compact ARM Focus parser with reboot enabled and disabled. A separate host guard test supplies the verified request page for [N2 entry and reset](n2-reboot.md#software-entry-in-qemu). Serial fragmentation, rejected replies, timeouts and USB reattachment use host mocks and synthetic sysfs. [Stock entry and return](physical-recovery.md#stock-software-entry-over-usb) passed once on hardware. Rust entry remains unverified on hardware.
 
 ## CRC identification
 

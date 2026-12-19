@@ -1,6 +1,6 @@
 # Defy Wireless reboot request
 
-**Experimental. Disabled in the default build.** This is a software entry path for a running Rust application. A failed application may have no working USB stack. Verify [physical recovery](physical-recovery.md) separately. The [live CRC comparison](physical-recovery.md#live-crc-identification) supports historical N2 at `0x77000`. It did not check the parameter pointer, UICR or the final page. No software reboot was requested on hardware.
+**Experimental. Disabled in the default build.** This is a software entry path for a running Rust application. A failed application may have no working USB stack. Verify [physical recovery](physical-recovery.md) separately. The [live CRC comparison](physical-recovery.md#live-crc-identification) supports historical N2 at `0x77000`. It did not check the parameter pointer, UICR or the final page. The [stock software reboot](physical-recovery.md#stock-software-entry-over-usb) succeeded once. Rust software reboot remains untested on hardware.
 
 ## Focus extension
 

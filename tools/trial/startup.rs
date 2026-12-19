@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+#[cfg(historical)]
+mod loader;
 mod rf;
 
 use core::{
@@ -43,6 +45,13 @@ pub extern "C" fn start() -> ! {
     }
     write(literal, record as *const () as u32);
     write(VTOR, RF as u32);
+    #[cfg(historical)]
+    {
+        rf::redirect();
+        loader::prepare();
+        enter(TRACED);
+    }
+    #[cfg(not(historical))]
     enter(0)
 }
 
@@ -82,6 +91,7 @@ fn enter(case: u32) -> ! {
         let (profile, reset) = inputs(case);
         rf::prepare(profile, reset);
     }
+    #[cfg(not(historical))]
     let target = if full { read(RF + 4) as usize } else { HANDOFF };
     write(STATE, case);
     write(CPACR, 0);
@@ -90,6 +100,9 @@ fn enter(case: u32) -> ! {
     for addr in (bottom..EBSS).step_by(4) {
         write(addr, pattern);
     }
+    #[cfg(historical)]
+    loader::enter(case - TRACED);
+    #[cfg(not(historical))]
     unsafe {
         asm!(
             "dsb","isb",
@@ -111,9 +124,16 @@ unsafe extern "C" fn record() -> ! {
 extern "C" fn check(stack: u32, mask: u32, priority: u32, control: u32) -> ! {
     let case = read(STATE);
     assert_eq!(stack, read(APP));
-    assert_eq!(mask, case & 1);
-    assert_eq!(priority, basepri(case));
+    if cfg!(historical) {
+        assert_eq!((mask, priority), (0, 0));
+    } else {
+        assert_eq!(mask, case & 1);
+        assert_eq!(priority, basepri(case));
+    }
     assert_eq!(control & 3, 0);
+    #[cfg(historical)]
+    loader::check();
+    #[cfg(not(historical))]
     assert_eq!(read(VTOR), RF as u32);
     assert_eq!(read(CPACR) & 0xf00000, 0xf00000);
     if case >= TRACED {
@@ -134,7 +154,7 @@ extern "C" fn check(stack: u32, mask: u32, priority: u32, control: u32) -> ! {
     for addr in (SBSS..EBSS).step_by(4) {
         assert_eq!(read(addr), 0);
     }
-    if case + 1 < TRACED + FULL {
+    if case + 1 < TRACED + if cfg!(historical) { 2 * FULL } else { FULL } {
         enter(case + 1);
     }
     exit(0)

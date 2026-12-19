@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+out=${1:?Run via tools/trial/run.sh}
+history=official/boot-audit/releases/Bootloader_v0.0.11_s140.hex
+sdk=official/NeuronWireless_defy/libraries/SDK/nRF5_SDK_17.1.0_ddde560/components/softdevice/s140/hex/s140_nrf52_7.2.0_softdevice.hex
+echo "aa8117e2818ca8f5bbcf2972287621440eea54e2bb0dbf9443981a25c2cd76f5  $history" | sha256sum -c -
+echo "c52b61a6ceeb58438dbef075abfc5f6812718dda78630b39e82a20829f09c125  $sdk" | sha256sum -c -
+cargo inspect-neuron --bootloader "$history"
+sed '/^:020000041000/,$d' "$history" >"$out/reference.hex"
+echo :00000001FF >>"$out/reference.hex"
+objcopy -I ihex -O binary "$out/reference.hex" "$out/reference.bin"
+objcopy -I ihex -O binary "$sdk" "$out/sdk.bin"
+cmp -n $((0x26634)) "$out/sdk.bin" "$out/reference.bin"
+tail -c +9 "$out/sdk.bin" >"$out/vectors.bin"
+tail -c +$((0x77000 + 1)) "$out/reference.bin" >"$out/n2.bin"
+echo "a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3342930496  $out/n2.bin" | sha256sum -c -
+TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
+    -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/loader.elf"
+timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+    -d in_asm -D "$out/loader.trace" \
+    -kernel "$out/loader.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \
+    -device loader,file="$out/n2.bin",addr=0x77000,force-raw=on \
+    -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
+    -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
+    -semihosting-config enable=on,target=native
+for pc in 7c1f2 775c2 00aa4 002d4 7c236 7c23a 7c246 25fe0 25fd8 287f4 28598 2e100; do
+    grep -qi "^0x000$pc:" "$out/loader.trace"
+done
+echo "Historical handoff reached Rust with both masks clear in 320 SVC and 320 fallback cases."
+sed 's/\.text 0x1000 /.text 0x400000 /' tools/connection/interrupts.x >"$out/routes.x"
+rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
+    -C link-arg=-T"$out/routes.x" tools/trial/routes.rs -o "$out/routes.elf"
+timeout 20s qemu-system-arm -machine mps2-an511 -nographic -monitor none -serial none -nic none -no-reboot \
+    -kernel "$out/routes.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \
+    -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
+    -semihosting-config enable=on,target=native 2>"$out/routes.log" || { cat "$out/routes.log"; exit 1; }
+cat "$out/routes.log"
+grep -q '^interrupts matched 4096' "$out/routes.log"
+grep -q '^interrupts matched 7296' "$out/routes.log"

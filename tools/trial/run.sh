@@ -41,6 +41,7 @@ fi
 echo "RF startup passed 32 direct, 320 full and 320 instrumented cases. PRIMASK and BASEPRI unchanged at four RF checkpoints and Rust main."
 cargo flash-neuron "$release" "$radio" --elf "$elf"
 cargo flash-neuron "$release" "$radio" --elf "$elf" --combined
+if [[ ${HISTORICAL:-0} == 1 ]]; then bash tools/trial/loader.sh "$out"; fi
 cargo check-recovery --replay "$DYGMA_BACKUP"
 cargo test --locked -p neuron-wireless --test usb -- --ignored --exact \
     sockets::trial::volatile_restore_and_wired_typing private_backup_over_emulated_cdc | tee "$out/tests"

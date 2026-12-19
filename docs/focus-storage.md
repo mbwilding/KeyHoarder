@@ -1211,6 +1211,23 @@ The private export passed from factory defaults and over itself. The public wire
 
 The remaining dependency is [installed storage and recovery evidence](recovery.md#evidence-still-needed-from-dygma). Do not assign the replay offsets to device flash. A hardware backend must preserve stock settings and bonds, handle actual completion events and power cuts, and pass a cold readback and rollback trial before claiming device persistence.
 
+### Read only settings page diagnostic
+
+The optional `settings-diagnostics` feature takes a single [snapshot](../firmware/neuron-wireless/src/settings_pages.rs) at startup before SPI setup and before handing the flash peripheral to the optional N2 reboot path. The scanner only requires `ReadNorFlash`. It checks for 512 KiB, reads the MBR word at `0xff8` and requires UICR NRFFW[0] to agree or be erased. An erased MBR alone is insufficient even if UICR looks plausible.
+
+| MBR loader | First settings page | Second settings page |
+| --- | --- | --- |
+| `0x75000` | `0x73000` | `0x74000` |
+| `0x77000` | `0x75000` | `0x76000` |
+
+Each page gets 32 reads of 128 bytes. Every byte must be `0xff` for a blank result. A read failure discards both results. An unsupported or conflicting pointer skips the pages entirely. No check establishes ownership or validates the contents of an occupied page.
+
+The Focus query `hardware.settingsPages` returns format 1, loader address and both states in ascending address order, for example `1 0x77000 blank occupied`. The other replies are `1 unknown` and `1 failed`. There is no address argument, raw read or write operation. USB queries reuse the boot snapshot. Any future writer must recheck immediately before programming.
+
+Run `bash tools/trial/alarm.sh` offline. Cases 34 through 41 use the Embassy NVMC reader with simulated flash, remapped UICR, both sockets and emulated USB. They test both layouts, all four occupancy combinations, single bit changes, conflicting pointers, an erased MBR and an unsupported base. Each case queries twice with an invalid argument request between them. The separate host test `cargo test --locked -p neuron-wireless --lib --features settings-diagnostics settings_pages` checks the bounds and injects failures at every read on each layout.
+
+The [flasher preview](neuron-flash.md#settings-page-diagnostic) does not access hardware. The third wired trial predates the command. No live page state has been observed.
+
 ### First save to blank stock pages
 
 The [first save](../crates/defy-core/src/focus/image/volume/provision.rs) runs only in tests and replay builds. It requires exclusive access to two 4096 byte pages. Validate the intended image and read both pages before programming. An exact match needs no writes. Any other nonblank content, including a previous interrupted save, stops the operation. Never assume that bootloader entry cleared the pages.

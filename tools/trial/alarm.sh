@@ -12,6 +12,7 @@ cp -R --remove-destination Cargo.toml Cargo.lock firmware crates fixtures "$hal"
 cp -R tools/neuron-inspect "$out/tools/"
 echo '#[doc(hidden)] pub fn alarm_init() { time_driver::init(interrupt::Priority::P6); }' >>"$out/embassy-nrf-0.11.0/src/lib.rs"
 sed -i '/pub const RTC1:/s/4001_1000/2000_4000/; /pub const P[01]:/s/5000_/2010_/; /pub const SPIS1:/s/4000_4000/2000_2000/; /pub const SPIS2:/s/4002_3000/2000_3000/; /pub const CLOCK:/s/4000_0000/2000_6000/; /pub const POWER:/s/4000_0000/2000_7000/' "$out/nrf-pac-0.4.0/src/chips/nrf52833/pac.rs"
+sed -i '/pub const UICR:/s/1000_1000/2000_8000/' "$out/nrf-pac-0.4.0/src/chips/nrf52833/pac.rs"
 src="$out/firmware/neuron-wireless"
 sed -i '/^#!\[no_main\]/a mod alarm;
  /registration::run(config);/c\        if config < 0x4100 { alarm::run(thread, config \& 0x3fff); } registration::run(config);
@@ -25,10 +26,10 @@ sed -i 's/^mod usb;/pub(super) mod usb;/;s/^mod traffic;/pub(super) mod traffic;
 sed -i '/^ *#\[cfg(any(feature = "rf-replay", feature = "settings-replay"))\]/d' "$src/examples/spis-replay/usb.rs"
 target=thumbv7em-none-eabihf
 RUSTFLAGS="-L $PWD/tools/rearm" cargo build --manifest-path "$out/Cargo.toml" --offline --locked --release --target "$target" --target-dir "$out/build" \
-    --config "paths=['$out/nrf-pac-0.4.0','$out/embassy-nrf-0.11.0']" -p neuron-wireless --example rearm --features registration-replay,spi-diagnostics
+    --config "paths=['$out/nrf-pac-0.4.0','$out/embassy-nrf-0.11.0']" -p neuron-wireless --example rearm --features registration-replay,spi-diagnostics,settings-diagnostics
 elf="$out/build/$target/release/examples/rearm"
 objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
-for case_id in {0..37}; do
+for case_id in {0..41}; do
     log="$out/$case_id.log"
     timeout 8s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
         -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
@@ -36,4 +37,4 @@ for case_id in {0..37}; do
         -semihosting-config enable=on,target=native 2>"$log" || { cat "$log"; exit 1; }
     grep "^alarm $case_id passed" "$log" || { cat "$log"; exit 1; }
 done
-echo "38 RTC1 alarm cases passed."
+echo "42 RTC1 alarm cases including eight settings page checks passed."

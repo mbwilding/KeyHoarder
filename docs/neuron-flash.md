@@ -135,6 +135,16 @@ The reviewed 98,104 byte application ends at `0x45F38` exclusive. The final extr
 
 Before any live operation, obtain fresh approval for installation, physical recovery and rollback. Confirm alternate input, physical access, both halves wired, Bazecor closed and a fresh verified stock backup. Stock software entry erases settings. Apply the [same connection checks](#guarded-trial-and-stock-rollback). Read [diagnostics before restore](#capturing-evidence-after-separate-authorisation). Expect RC source, copy and active source all zero, running and requested both one, PRESCALER zero, roughly 65,536 ticks in two seconds and increasing housekeeping passes. Require both side IDs and actual typing on both halves before loading the backup into volatile RAM. If unavailable, preserve evidence and follow the approved physical rollback procedure. Do not rely on Rust software entry. Hardware erase and interrupted recovery remain uncertain.
 
+## Settings page diagnostic
+
+Run `cargo flash-neuron --diagnose-settings` for an offline preview. The optional `--port <Rust-application-port>` selects a live read on a separately authorised diagnostic build. The reader checks USB identity and the Rust prototype version before requesting `hardware.settingsPages`. Missing, malformed, unknown or failed responses are inconclusive. An occupied page is a valid observation and blocks first provisioning.
+
+The [snapshot](focus-storage.md#read-only-settings-page-diagnostic) reports the state at boot. Bootloader entry or an intervening update could already have changed the pages. The installed third trial cannot answer this command. The offline diagnostic candidate is outside the guarded installer allowlist.
+
+To rehearse the diagnostic candidate offline, add `SETTINGS_DIAGNOSTICS=1` to the RC trial command above. Keep the existing clock and SPI options. Run `bash tools/trial/alarm.sh` separately to test diagnostic replies.
+
+The offline RC build `b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a` occupies 99,248 bytes through `0x463b0` exclusive. The requested 25 pages end at `0x47000`. QEMU passed 288 RC cases and simulated installation and rollback at both limits, including 50 install interruptions and 74 rollback interruptions per limit. The test harness checks that the guarded installer rejects this digest before sending any bytes. Only the simulation uses the separate application stream.
+
 ## Guarded trial and stock rollback
 
 The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. Both commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `RC_TRIAL=1 N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.

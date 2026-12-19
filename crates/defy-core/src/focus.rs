@@ -350,6 +350,8 @@ pub struct Focus {
     layer_edit: Option<LayerEdit>,
     keyscan: u8,
     keyscan_pending: bool,
+    #[cfg(feature = "settings-diagnostics")]
+    pub settings_pages: crate::diagnostic_wire::SettingsPages,
     #[cfg(feature = "spi-diagnostics")]
     spi_sampler: Option<fn() -> crate::diagnostic_wire::Live>,
     telemetry: crate::wired::Telemetry,
@@ -417,6 +419,8 @@ impl Default for Focus {
             keyscan_pending: false,
             #[cfg(feature = "spi-diagnostics")]
             spi_sampler: None,
+            #[cfg(feature = "settings-diagnostics")]
+            settings_pages: Default::default(),
             telemetry: Default::default(),
             id: None,
             chip_info: None,
@@ -912,6 +916,19 @@ impl Focus {
                         out.values([value as u16, (value >> 16) as u16]);
                     }
                 }
+            }
+            #[cfg(feature = "settings-diagnostics")]
+            ("hardware.settingsPages", []) => {
+                use crate::diagnostic_wire::SettingsPages;
+                match self.settings_pages {
+                    SettingsPages::Unknown => out.write_str("1 unknown "),
+                    SettingsPages::ReadFailed => out.write_str("1 failed "),
+                    SettingsPages::Scanned { loader, blank } => {
+                        let [a, b] = blank.map(|page| if page { "blank" } else { "occupied" });
+                        write!(out, "1 {loader:#x} {a} {b} ")
+                    }
+                }
+                .unwrap();
             }
             ("hardware.sideLeft", []) => out.number(self.telemetry.left.device(1)),
             ("hardware.sideRight", []) => out.number(self.telemetry.right.device(2)),

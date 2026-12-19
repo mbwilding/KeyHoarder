@@ -12,6 +12,9 @@ mod ep0;
 mod lens;
 mod reports;
 pub mod rf_resources;
+#[cfg(any(test, target_arch = "arm"))]
+#[cfg(feature = "settings-diagnostics")]
+mod settings_pages;
 #[cfg(feature = "hid-tracking")]
 mod tracked;
 #[cfg(feature = "hid-tracking")]
@@ -455,6 +458,8 @@ pub struct Usb<'a> {
     replay_focus: Option<&'a mut dyn FocusReplay>,
     device_id: [u32; 2],
     pub chip_info: Option<[u32; 5]>,
+    #[cfg(feature = "settings-diagnostics")]
+    settings_pages: defy_core::diagnostic_wire::SettingsPages,
     reboot: cdc::Reboot,
     serial: [u8; 16],
     descriptors: [u8; 128],
@@ -473,6 +478,8 @@ impl<'a> Usb<'a> {
             replay_focus: None,
             device_id: id,
             chip_info: None,
+            #[cfg(feature = "settings-diagnostics")]
+            settings_pages: Default::default(),
             reboot: cdc::Reboot::Disabled,
             serial: serial(id),
             descriptors: [0; 128],
@@ -540,6 +547,10 @@ impl<'a> Usb<'a> {
         let focus = &mut session;
         focus.set_device_id(self.device_id);
         focus.chip_info = self.chip_info;
+        #[cfg(feature = "settings-diagnostics")]
+        {
+            focus.settings_pages = self.settings_pages;
+        }
         let mut config = Config::new(0x35ef, 0x0012);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = 0x0100;

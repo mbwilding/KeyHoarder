@@ -71,6 +71,7 @@ if [[ ${CANDIDATE:-0} == 1 ]]; then
         echo "Guarded software reboot feature (1 enabled, 0 disabled) ${N2_REBOOT:-0}"
         echo "Internal RC trial (1 enabled, 0 disabled) ${RC_TRIAL:-0}"
         echo "SPI diagnostics feature (1 enabled, 0 disabled) $SPI_DIAGNOSTICS"
+        echo "Settings diagnostics feature (1 enabled, 0 disabled) ${SETTINGS_DIAGNOSTICS:-0}"
         cat "$out/inspection"
         for plan in candidate stock; do
             echo "$plan application"

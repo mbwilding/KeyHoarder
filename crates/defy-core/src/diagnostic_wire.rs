@@ -56,3 +56,15 @@ impl From<[u32; LIVE_WORDS]> for Live {
         }
     }
 }
+
+#[cfg(feature = "settings-diagnostics")]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub enum SettingsPages {
+    #[default]
+    Unknown,
+    ReadFailed,
+    Scanned {
+        loader: u32,
+        blank: [bool; 2],
+    },
+}

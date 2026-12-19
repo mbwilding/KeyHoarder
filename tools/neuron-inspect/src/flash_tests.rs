@@ -379,7 +379,15 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     let mut link = ready();
     if plan.digest() != mode.digest() {
         assert!(attempt(&mut link).is_err() && link.sent.is_empty());
-        assert!(mode == Mode::Trial && env::var("N2_REBOOT").as_deref() != Ok("1"));
+        assert!(mode == Mode::Trial);
+        if env::var("SETTINGS_DIAGNOSTICS").as_deref() == Ok("1") {
+            assert_eq!(
+                plan.digest(),
+                "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a"
+            );
+        } else {
+            assert_ne!(env::var("N2_REBOOT").as_deref(), Ok("1"));
+        }
         return Ok(());
     }
     attempt(&mut link)?;
@@ -509,4 +517,51 @@ fn qemu_spi_diagnostics() {
     spi::inspect_with(&mut link, |_| {}).unwrap();
     assert_eq!(link.sent,b"hardware.version\nversion\nhardware.spi\nhardware.spi\nhardware.sideLeft\nhardware.sideRight\n");
     assert!(link.fragments.is_empty());
+}
+
+#[test]
+fn settings_diagnostic_reads_only_a_recognised_rust_snapshot() {
+    for (reply, valid) in [
+        ("1 0x77000 blank blank ", true),
+        ("1 0x75000 occupied blank ", true),
+        ("1 0x77000 blank occupied ", true),
+        ("1 0x75000 occupied occupied ", true),
+        ("1 unknown", false),
+        ("1 failed", false),
+        ("", false),
+        ("1 0x76000 blank blank", false),
+        ("1 0x77000 blank", false),
+        ("2 0x77000 blank blank", false),
+        ("1 0x77000 blank unknown", false),
+        ("1 0x77000 blank blank extra", false),
+    ] {
+        let mut link = Mock::default();
+        link.fragments.extend([
+            &b"Defy-wireless\r\n.\r\n"[..],
+            concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes(),
+        ]);
+        if !reply.is_empty() {
+            link.fragments.push_back(reply.as_bytes());
+        }
+        link.fragments.push_back(b"\r\n.\r\n");
+        assert_eq!(spi::settings_pages(&mut link).is_ok(), valid, "{reply}");
+        assert_eq!(
+            link.sent,
+            b"hardware.version\nversion\nhardware.settingsPages\n"
+        );
+    }
+    let mut stock = Mock::default();
+    stock
+        .fragments
+        .extend([&b"Defy-wireless\r\n.\r\n"[..], b"v2.6.0\r\n.\r\n"]);
+    assert!(spi::settings_pages(&mut stock).is_err());
+    assert_eq!(stock.sent, b"hardware.version\nversion\n");
+    assert!(
+        spi::run(&[
+            "--diagnose-settings".into(),
+            "--write".into(),
+            "path".into()
+        ])
+        .is_err()
+    );
 }

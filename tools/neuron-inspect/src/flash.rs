@@ -30,6 +30,7 @@ cargo flash-neuron --check-stock-crc <release.hex> <radio.hex> [--port <bootload
 cargo flash-neuron --guarded-trial <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <trial-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --diagnose-spi [--port <Rust-application-port>]
+cargo flash-neuron --diagnose-settings [--port <Rust-application-port>]
 cargo flash-neuron --backup <output.json> [--port <application-port>]
 cargo flash-neuron --restore <input.json> [--port <application-port> --confirm-restore]
 cargo flash-neuron --verify-backup <input.json> [--port <application-port>]
@@ -234,7 +235,10 @@ fn main() -> Result<()> {
     {
         return guarded::run(&args);
     }
-    if args.iter().any(|a| a == "--diagnose-spi") {
+    if args
+        .iter()
+        .any(|a| a == "--diagnose-spi" || a == "--diagnose-settings")
+    {
         return spi::run(&args);
     }
     if args.is_empty() || (args.len() == 1 && args[0] == "--help") {

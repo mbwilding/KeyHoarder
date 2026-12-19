@@ -66,6 +66,7 @@ async fn wired(bus: Option<&'static usb::Traffic>) {
     let sockets = bridge.run_with_housekeeping(one, two, now_ms, housekeeping);
     if let Some(bus) = bus {
         let mut device = neuron_wireless::Usb::new([0; 2], &events, &power::Power);
+        device.inspect_settings_pages(&mut embassy_nrf::nvmc::Nvmc::new(p.NVMC));
         core::future::poll_fn(|cx| {
             USB_WAKE.register(cx.waker());
             core::task::Poll::Ready(())
@@ -210,7 +211,7 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     let case = match id {
         30 | 31 => 10,
         32 | 33 => 0,
-        34..=37 => 1,
+        34..=41 => 1,
         _ => id % 15,
     };
     let traffic = id >= 15 && id != 30;
@@ -376,7 +377,72 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     passed()
 }
 
+fn settings_fixture(id: u32) -> &'static [u8] {
+    let (loader, uicr, marker, reply): (_, _, _, &[u8]) = match id {
+        34 => (0x77000, u32::MAX, None, b"1 0x77000 blank blank "),
+        35 => (
+            0x77000,
+            0x77000,
+            Some(0x75000),
+            b"1 0x77000 occupied blank ",
+        ),
+        36 => (
+            0x77000,
+            u32::MAX,
+            Some(0x76ffc),
+            b"1 0x77000 blank occupied ",
+        ),
+        37 => (
+            0x75000,
+            0x75000,
+            Some(0x73ffc),
+            b"1 0x75000 occupied occupied ",
+        ),
+        38 => (0x75000, u32::MAX, None, b"1 0x75000 blank blank "),
+        39 => (0x77000, 0x75000, None, b"1 unknown "),
+        40 => (u32::MAX, 0x77000, None, b"1 unknown "),
+        41 => (0x76000, u32::MAX, None, b"1 unknown "),
+        _ => unreachable!(),
+    };
+    put(0xff8, loader);
+    put(0x20008014, uicr);
+    if loader == 0x77000 || loader == 0x75000 {
+        for addr in (loader as usize - 8192..loader as usize).step_by(4) {
+            put(addr, u32::MAX);
+        }
+    }
+    if let Some(addr) = marker {
+        put(addr, 0x7fffffff);
+    }
+    if id == 37 {
+        put(0x74000, 0xfffffffe);
+    }
+    reply
+}
+
+fn check_pages(
+    thread: &'static Executor,
+    bus: &usb::Traffic,
+    command: &'static [u8],
+    expected: &[u8],
+) {
+    bus.output_len.set(0);
+    bus.input.set(command);
+    for _ in 0..16 {
+        USB_WAKE.wake();
+        service(thread, false);
+        let bytes =
+            unsafe { core::slice::from_raw_parts(REPLY as *const u8, bus.output_len.get()) };
+        if let Some(line) = bytes.strip_suffix(b"\r\n.\r\n") {
+            assert_eq!(line, expected);
+            return;
+        }
+    }
+    panic!("missing page diagnostic");
+}
+
 fn silence(thread: &'static Executor, id: u32) -> ! {
+    let expected = settings_fixture(id);
     let bus = cortex_m::singleton!(: usb::Traffic = usb::Traffic {
         verify_cdc: Some(capture), ..Default::default()
     })
@@ -395,6 +461,9 @@ fn silence(thread: &'static Executor, id: u32) -> ! {
         put(PEND, if n <= 32 { MASK[0] | MASK[1] } else { MASK[0] });
         service(thread, false);
     }
+    check_pages(thread, bus, b"hardware.settingsPages\n", expected);
+    check_pages(thread, bus, b"hardware.settingsPages 1\n", b"");
+    check_pages(thread, bus, b"hardware.settingsPages\n", expected);
     let before = query(thread, bus);
     assert_eq!(
         [before[7], before[18], before[48], before[62]],

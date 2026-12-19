@@ -10,14 +10,20 @@ use std::{
 };
 
 pub fn run(args: &[OsString]) -> Result<()> {
-    let path = match args {
-        [mode] if mode == "--diagnose-spi" => {
-            println!(
-                "Offline preview. Would check Rust identity and read hardware.spi (twice for live diagnostics, two seconds apart) and both side IDs."
-            );
+    let (mode, rest) = args.split_first().ok_or(USAGE)?;
+    let preview = match mode.to_str() {
+        Some("--diagnose-spi") => {
+            "hardware.spi (twice for live diagnostics, two seconds apart) and both side IDs"
+        }
+        Some("--diagnose-settings") => "hardware.settingsPages (boot snapshot only)",
+        _ => return Err(USAGE.into()),
+    };
+    let path = match rest {
+        [] => {
+            println!("Offline preview. Would check Rust identity and read {preview}.");
             return Ok(());
         }
-        [mode, flag, path] if mode == "--diagnose-spi" && flag == "--port" => path
+        [flag, path] if flag == "--port" => path
             .to_str()
             .filter(|p| !p.is_empty() && !p.starts_with('-'))
             .ok_or(USAGE)?,
@@ -29,7 +35,40 @@ pub fn run(args: &[OsString]) -> Result<()> {
         return Err("application identity changed".into());
     }
     port.settle();
+    if mode == "--diagnose-settings" {
+        return settings_pages(port.as_mut());
+    }
     inspect(port.as_mut())
+}
+
+pub(super) fn settings_pages(port: &mut (impl Link + ?Sized)) -> Result<()> {
+    focus::identify(port, Profile::Embassy)?;
+    let reply = focus::setting(port, "hardware.settingsPages", None)?;
+    let fields = reply.split(' ').collect::<Vec<_>>();
+    let (loader, pages) = match fields.as_slice() {
+        ["1", "unknown"] => return Err("unrecognised or conflicting settings layout".into()),
+        ["1", "failed"] => return Err("settings pages could not be read".into()),
+        [
+            "1",
+            base,
+            a @ ("blank" | "occupied"),
+            b @ ("blank" | "occupied"),
+        ] => {
+            let loader = match *base {
+                "0x75000" => 0x75000,
+                "0x77000" => 0x77000,
+                _ => return Err("unknown bootloader address".into()),
+            };
+            (loader, [*a, *b])
+        }
+        _ => return Err("missing or unsupported settings diagnostic".into()),
+    };
+    println!("Boot snapshot for loader {loader:#x}");
+    for (i, state) in pages.iter().enumerate() {
+        let start = loader - (2 - i) * super::PAGE;
+        println!("Settings page {start:#x} is {state}");
+    }
+    Ok(())
 }
 
 pub(super) fn inspect(port: &mut (impl Link + ?Sized)) -> Result<()> {

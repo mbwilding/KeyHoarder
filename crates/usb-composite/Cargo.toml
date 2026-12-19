@@ -15,6 +15,7 @@ key-confirm = ["focus-protocol/key-confirm"]
 first-save = ["focus-protocol/first-save"]
 
 [dependencies]
+config-protocol.workspace = true
 dygma-connection = { workspace = true, optional = true }
 dygma-device.workspace = true
 dygma-protocol.workspace = true

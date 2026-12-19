@@ -1,0 +1,274 @@
+#![no_std]
+#![forbid(unsafe_code)]
+
+//! Configuration over a vendor HID interface. Each 64 byte report is one frame: flags, request
+//! ID, sequence and length, then up to 59 payload bytes. A message is a postcard encoding of a
+//! [`Request`], [`Response`] or [`Event`] split across frames.
+
+use serde::{Deserialize, Serialize};
+
+pub const REPORT: usize = 64;
+pub const HEADER: usize = 5;
+pub const PAYLOAD: usize = REPORT - HEADER;
+/// The largest message either side sends or accepts.
+pub const MAX_MESSAGE: usize = 512;
+/// The largest table slice a single request may read or write.
+pub const MAX_CHUNK: usize = 448;
+pub const VERSION: u16 = 1;
+/// HID usage page and usage of the configuration collection.
+pub const USAGE_PAGE: u16 = 0xff60;
+pub const USAGE: u16 = 0x61;
+
+pub const FIRST: u8 = 1;
+pub const LAST: u8 = 2;
+pub const EVENT: u8 = 4;
+
+/// Report descriptor for the configuration interface: 64 byte input and output reports without
+/// report IDs on the vendor usage page.
+pub const REPORT_DESCRIPTOR: &[u8] = &[
+    0x06, 0x60, 0xff, // Usage Page (0xFF60)
+    0x09, 0x61, // Usage (0x61)
+    0xa1, 0x01, // Collection (Application)
+    0x09, 0x62, //   Usage (0x62)
+    0x15, 0x00, //   Logical Minimum (0)
+    0x26, 0xff, 0x00, //   Logical Maximum (255)
+    0x95, 0x40, //   Report Count (64)
+    0x75, 0x08, //   Report Size (8)
+    0x81, 0x02, //   Input (Data, Variable, Absolute)
+    0x09, 0x63, //   Usage (0x63)
+    0x15, 0x00, //   Logical Minimum (0)
+    0x26, 0xff, 0x00, //   Logical Maximum (255)
+    0x95, 0x40, //   Report Count (64)
+    0x91, 0x02, //   Output (Data, Variable, Absolute)
+    0xc0, // End Collection
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameError {
+    Header,
+    Sequence,
+    Overflow,
+}
+
+/// Splits `message` into frames for request `id`.
+pub fn frames(id: u16, event: bool, message: &[u8]) -> impl Iterator<Item = [u8; REPORT]> + '_ {
+    let count = message.len().div_ceil(PAYLOAD).max(1);
+    (0..count).map(move |i| {
+        let chunk = message
+            .get(i * PAYLOAD..((i + 1) * PAYLOAD).min(message.len()))
+            .unwrap_or(&[]);
+        let mut frame = [0; REPORT];
+        frame[0] = (u8::from(i == 0) * FIRST)
+            | (u8::from(i + 1 == count) * LAST)
+            | (u8::from(event) * EVENT);
+        frame[1..3].copy_from_slice(&id.to_le_bytes());
+        frame[3] = i as u8;
+        frame[4] = chunk.len() as u8;
+        frame[HEADER..HEADER + chunk.len()].copy_from_slice(chunk);
+        frame
+    })
+}
+
+/// Reassembles one message at a time from frames.
+pub struct Assembler<const N: usize> {
+    buf: [u8; N],
+    len: usize,
+    id: u16,
+    next: u8,
+    active: bool,
+}
+
+impl<const N: usize> Default for Assembler<N> {
+    fn default() -> Self {
+        Self {
+            buf: [0; N],
+            len: 0,
+            id: 0,
+            next: 0,
+            active: false,
+        }
+    }
+}
+
+pub struct Message<'a> {
+    pub id: u16,
+    pub event: bool,
+    pub bytes: &'a [u8],
+}
+
+impl<const N: usize> Assembler<N> {
+    /// Adds a frame. Returns the message when its last frame arrives. An error drops the
+    /// partial message so the next first frame starts cleanly.
+    pub fn push(&mut self, frame: &[u8]) -> Result<Option<Message<'_>>, FrameError> {
+        let [flags, lo, hi, seq, len, ..] = *frame else {
+            return Err(FrameError::Header);
+        };
+        let id = u16::from_le_bytes([lo, hi]);
+        let len = usize::from(len);
+        if frame.len() < HEADER + len || len > PAYLOAD {
+            self.active = false;
+            return Err(FrameError::Header);
+        }
+        if flags & FIRST != 0 {
+            self.active = true;
+            self.len = 0;
+            self.id = id;
+            self.next = 0;
+        }
+        if !self.active || id != self.id || seq != self.next {
+            self.active = false;
+            return Err(FrameError::Sequence);
+        }
+        let Some(slot) = self.buf.get_mut(self.len..self.len + len) else {
+            self.active = false;
+            return Err(FrameError::Overflow);
+        };
+        slot.copy_from_slice(&frame[HEADER..HEADER + len]);
+        self.len += len;
+        self.next = self.next.wrapping_add(1);
+        if flags & LAST == 0 {
+            return Ok(None);
+        }
+        self.active = false;
+        Ok(Some(Message {
+            id,
+            event: flags & EVENT != 0,
+            bytes: &self.buf[..self.len],
+        }))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Table {
+    /// User-facing key codes, little endian, layer after layer of rows and columns.
+    Keys,
+    Superkeys,
+    Combos,
+    Macros,
+    Palette,
+    Colors,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LoaderStep {
+    Status,
+    Arm,
+    Confirm,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Request<'a> {
+    Describe,
+    ReadTable {
+        table: Table,
+        offset: u16,
+        len: u16,
+    },
+    WriteTable {
+        table: Table,
+        offset: u16,
+        data: &'a [u8],
+    },
+    ScalarInfo {
+        index: u16,
+    },
+    ReadScalar {
+        index: u16,
+    },
+    WriteScalar {
+        index: u16,
+        value: u16,
+    },
+    ReadLayerName {
+        layer: u8,
+    },
+    WriteLayerName {
+        layer: u8,
+        name: &'a str,
+    },
+    ReadMode,
+    WriteMode {
+        mode: u8,
+    },
+    Layers,
+    MoveToLayer {
+        layer: u8,
+    },
+    Save,
+    SaveStatus,
+    Loader(LoaderStep),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reason {
+    Malformed,
+    Unsupported,
+    OutOfRange,
+    Busy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SaveState {
+    Disabled,
+    Ready,
+    Pending,
+    Saved,
+    Loaded,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LoaderState {
+    Unavailable,
+    KeyRequired,
+    Waiting,
+    Confirmed,
+    Entering,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Description<'a> {
+    pub protocol: u16,
+    pub firmware: &'a str,
+    pub keyboard: &'a str,
+    pub rows: u8,
+    pub columns: u8,
+    pub layers: u8,
+    pub scalars: u16,
+    /// Byte lengths of [`Table::Keys`] through [`Table::Colors`], in order.
+    pub tables: [u16; 6],
+    pub layer_name_bytes: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Response<'a> {
+    Done,
+    Rejected(Reason),
+    Description(Description<'a>),
+    Table(&'a [u8]),
+    ScalarInfo { name: &'a str, min: u16, max: u16 },
+    Scalar(u16),
+    LayerName(&'a str),
+    Mode(u8),
+    Layers { active: u32, top: u8 },
+    Save(SaveState),
+    Loader(LoaderState),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Event {
+    Layer(u8),
+    Lens { kind: u8, value: u8 },
+    Save(SaveState),
+}
+
+pub fn encode<'b, T: Serialize>(value: &T, out: &'b mut [u8]) -> Option<&'b mut [u8]> {
+    postcard::to_slice(value, out).ok()
+}
+
+pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Option<T> {
+    postcard::from_bytes(bytes).ok()
+}
+
+#[cfg(test)]
+mod tests;

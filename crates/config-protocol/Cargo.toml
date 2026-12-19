@@ -1,0 +1,10 @@
+[package]
+name = "config-protocol"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Framed configuration messages over 64 byte HID reports, shared by firmware and clients."
+
+[dependencies]
+postcard = { version = "1", default-features = false }
+serde = { version = "1", default-features = false, features = ["derive"] }

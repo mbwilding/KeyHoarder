@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod cdc;
+mod config;
 mod ep0;
 mod lens;
 mod platform;
@@ -94,6 +95,8 @@ pub struct Events {
     resume_hid: Signal<NoopRawMutex, ()>,
     leds: Cell<u8>,
     raw: Cell<Option<[u8; 63]>>,
+    config_events: RefCell<heapless::Deque<config_protocol::Event, 8>>,
+    config_wake: Signal<NoopRawMutex, ()>,
 }
 
 impl Default for Events {
@@ -126,6 +129,8 @@ impl Default for Events {
             resume_hid: Signal::new(),
             leds: Cell::new(0),
             raw: Cell::new(None),
+            config_events: RefCell::default(),
+            config_wake: Signal::new(),
         }
     }
 }
@@ -162,6 +167,7 @@ impl Events {
             }
             Output::Consumer(data) => self.reports.try_send(Report::new(&data)),
             Output::MacroLens(event) => {
+                self.config_event(event);
                 if event[1] == 2 {
                     self.change_display().layer_changed();
                 }
@@ -169,6 +175,7 @@ impl Events {
                     .try_send(Report::lens(raw_report(&event).unwrap()))
             }
             Output::Lens(event) => {
+                self.config_event(event);
                 if let [0xaa, 2, _] = event {
                     self.change_display().layer_changed();
                 }
@@ -183,6 +190,23 @@ impl Events {
         if sent.is_err() {
             self.overflow.set(true);
         }
+    }
+
+    fn config_event(&self, event: [u8; 3]) {
+        let event = match event {
+            [_, 2, layer] => config_protocol::Event::Layer(layer),
+            [_, kind, value] => config_protocol::Event::Lens { kind, value },
+        };
+        let mut queue = self.config_events.borrow_mut();
+        if queue.is_full() {
+            queue.pop_front();
+        }
+        let _ = queue.push_back(event);
+        self.config_wake.signal(());
+    }
+
+    pub(crate) fn take_config_event(&self) -> Option<config_protocol::Event> {
+        self.config_events.borrow_mut().pop_front()
     }
 
     pub fn enable_lighting(&self) {
@@ -484,13 +508,14 @@ pub struct Usb<'a, P: Platform = NoPlatform> {
     #[cfg(feature = "host-model")]
     replay_reboot: bool,
     serial: [u8; 16],
-    descriptors: [u8; 128],
+    descriptors: [u8; 256],
     bos: [u8; 64],
     buf: [u8; 128],
     bus: Session<'a>,
     control: cdc::Control,
     handler: Outputs<'a>,
     state: hid::State<'a>,
+    config_state: hid::State<'a>,
 }
 
 impl<'a, P: Platform + Default> Usb<'a, P> {
@@ -515,13 +540,14 @@ impl<'a, P: Platform> Usb<'a, P> {
             #[cfg(feature = "host-model")]
             replay_reboot: false,
             serial: serial(id),
-            descriptors: [0; 128],
+            descriptors: [0; 256],
             bos: [0; 64],
             buf: [0; 128],
             bus: Session { events, power },
             control: cdc::Control::default(),
             handler: Outputs(events),
             state: hid::State::new(),
+            config_state: hid::State::new(),
         }
     }
 
@@ -600,6 +626,7 @@ impl<'a, P: Platform> Usb<'a, P> {
                 hid_boot_protocol: hid::HidBootProtocol::None,
             },
         );
+        let mut config = config::build(&mut builder, &mut self.config_state);
         let mut device = builder.build();
         let transport = async {
             loop {
@@ -656,13 +683,14 @@ impl<'a, P: Platform> Usb<'a, P> {
                 #[cfg(feature = "settings-replay")]
                 let receive = cdc.run(
                     replay,
+                    &mut config,
                     events,
                     &mut self.platform,
                     #[cfg(feature = "host-model")]
                     self.replay_reboot,
                 );
                 #[cfg(not(feature = "settings-replay"))]
-                let receive = cdc.run(focus, events, &mut self.platform);
+                let receive = cdc.run(focus, &mut config, events, &mut self.platform);
                 select(events.changed.wait(), join(receive, send)).await;
             }
         };

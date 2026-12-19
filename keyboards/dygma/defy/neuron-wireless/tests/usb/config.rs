@@ -1,0 +1,222 @@
+use crate::{Io, request, session};
+use config_protocol::{
+    self as protocol, Assembler, Event, LoaderState, LoaderStep, MAX_MESSAGE, Reason, Request,
+    Response, SaveState, Table,
+};
+
+struct Link<'a> {
+    io: &'a Io,
+    next: u16,
+    events: Vec<Event>,
+}
+
+impl<'a> Link<'a> {
+    fn new(io: &'a Io) -> Self {
+        Self {
+            io,
+            next: 1,
+            events: Vec::new(),
+        }
+    }
+
+    fn raw(&mut self, poll: &mut dyn FnMut(), message: &[u8]) -> (u16, Vec<u8>) {
+        let id = self.next;
+        self.next += 1;
+        for frame in protocol::frames(id, false, message) {
+            self.io.send(0x02, &frame);
+            poll();
+        }
+        let mut assembler = Assembler::<MAX_MESSAGE>::default();
+        for _ in 0..64 {
+            poll();
+            while let Some(frame) = self.io.recv(0x84) {
+                if let Some(message) = assembler.push(&frame).unwrap() {
+                    if message.event {
+                        self.events.push(protocol::decode(message.bytes).unwrap());
+                    } else {
+                        return (message.id, message.bytes.to_vec());
+                    }
+                }
+            }
+        }
+        panic!("no reply to request {id}");
+    }
+
+    fn ask(&mut self, poll: &mut dyn FnMut(), request: &Request<'_>) -> Vec<u8> {
+        let mut buf = [0u8; MAX_MESSAGE];
+        let message = protocol::encode(request, &mut buf).unwrap().to_vec();
+        let (id, reply) = self.raw(poll, &message);
+        assert_eq!(id, self.next - 1);
+        reply
+    }
+}
+
+fn response(bytes: &[u8]) -> Response<'_> {
+    protocol::decode(bytes).unwrap()
+}
+
+#[test]
+fn describe_reports_the_model_shape() {
+    session(|io, _, poll| {
+        let mut link = Link::new(io);
+        let reply = link.ask(poll, &Request::Describe);
+        let Response::Description(d) = response(&reply) else {
+            panic!("{:?}", response(&reply));
+        };
+        assert_eq!(d.protocol, protocol::VERSION);
+        assert_eq!(d.keyboard, "DEFY");
+        assert!(d.firmware.ends_with("-rust-prototype"));
+        assert_eq!((d.rows, d.columns, d.layers), (5, 16, 12));
+        assert_eq!(d.tables, [1600, 1548, 578, 2048, 64, 1780]);
+        assert_eq!(d.layer_name_bytes, 24);
+        assert_eq!(usize::from(d.scalars), 35);
+    });
+}
+
+#[test]
+fn table_writes_read_back_over_hid_and_focus() {
+    session(|io, _, poll| {
+        let mut link = Link::new(io);
+        let keys: Vec<u16> = (0..224).map(|i| 4 + i % 40).collect();
+        let bytes: Vec<u8> = keys.iter().flat_map(|k| k.to_le_bytes()).collect();
+        let reply = link.ask(
+            poll,
+            &Request::WriteTable {
+                table: Table::Keys,
+                offset: 160,
+                data: &bytes,
+            },
+        );
+        assert_eq!(response(&reply), Response::Done);
+        let reply = link.ask(
+            poll,
+            &Request::ReadTable {
+                table: Table::Keys,
+                offset: 160,
+                len: bytes.len() as u16,
+            },
+        );
+        assert_eq!(response(&reply), Response::Table(&bytes));
+        let focus = request(io, poll, "keymap.custom\n");
+        let text = String::from_utf8(focus).unwrap();
+        let values: Vec<u16> = text
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+        assert_eq!(&values[80..80 + keys.len()], &keys[..]);
+        let macros: Vec<u8> = (0..448).map(|i| (i * 7) as u8).collect();
+        let reply = link.ask(
+            poll,
+            &Request::WriteTable {
+                table: Table::Macros,
+                offset: 1600,
+                data: &macros,
+            },
+        );
+        assert_eq!(response(&reply), Response::Done);
+        let reply = link.ask(
+            poll,
+            &Request::ReadTable {
+                table: Table::Macros,
+                offset: 1600,
+                len: 448,
+            },
+        );
+        assert_eq!(response(&reply), Response::Table(&macros));
+    });
+}
+
+#[test]
+fn out_of_range_and_malformed_requests_are_rejected() {
+    session(|io, _, poll| {
+        let mut link = Link::new(io);
+        let rejected = |r: Vec<u8>| response(&r) == Response::Rejected(Reason::OutOfRange);
+        assert!(rejected(link.ask(
+            poll,
+            &Request::ReadTable {
+                table: Table::Palette,
+                offset: 60,
+                len: 8,
+            },
+        )));
+        assert!(rejected(link.ask(
+            poll,
+            &Request::ReadTable {
+                table: Table::Keys,
+                offset: 1,
+                len: 2,
+            },
+        )));
+        assert!(rejected(link.ask(
+            poll,
+            &Request::ReadTable {
+                table: Table::Macros,
+                offset: 0,
+                len: 449,
+            },
+        )));
+        assert!(rejected(link.ask(poll, &Request::ReadScalar { index: 35 })));
+        assert!(rejected(link.ask(poll, &Request::WriteMode { mode: 11 })));
+        assert!(rejected(
+            link.ask(poll, &Request::MoveToLayer { layer: 12 })
+        ));
+        let (_, reply) = link.raw(poll, &[0xfe, 0xff, 0xff]);
+        assert_eq!(response(&reply), Response::Rejected(Reason::Malformed));
+    });
+}
+
+#[test]
+fn scalars_and_layer_names_share_the_focus_model() {
+    session(|io, _, poll| {
+        let mut link = Link::new(io);
+        let reply = link.ask(poll, &Request::ScalarInfo { index: 0 });
+        assert_eq!(
+            response(&reply),
+            Response::ScalarInfo {
+                name: "combos.window",
+                min: 5,
+                max: 500,
+            }
+        );
+        let reply = link.ask(poll, &Request::WriteScalar { index: 0, value: 4 });
+        assert_eq!(response(&reply), Response::Rejected(Reason::OutOfRange));
+        let reply = link.ask(
+            poll,
+            &Request::WriteScalar {
+                index: 0,
+                value: 77,
+            },
+        );
+        assert_eq!(response(&reply), Response::Done);
+        assert_eq!(request(io, poll, "combos.window\n"), b"77 ");
+        request(io, poll, "combos.window 99\n");
+        let reply = link.ask(poll, &Request::ReadScalar { index: 0 });
+        assert_eq!(response(&reply), Response::Scalar(99));
+        let reply = link.ask(
+            poll,
+            &Request::WriteLayerName {
+                layer: 3,
+                name: "Numbers",
+            },
+        );
+        assert_eq!(response(&reply), Response::Done);
+        let reply = link.ask(poll, &Request::ReadLayerName { layer: 3 });
+        assert_eq!(response(&reply), Response::LayerName("Numbers"));
+    });
+}
+
+#[test]
+fn layer_moves_push_events_and_save_and_loader_report_their_state() {
+    session(|io, _, poll| {
+        let mut link = Link::new(io);
+        let reply = link.ask(poll, &Request::MoveToLayer { layer: 2 });
+        assert_eq!(response(&reply), Response::Done);
+        let reply = link.ask(poll, &Request::Layers);
+        assert_eq!(response(&reply), Response::Layers { active: 4, top: 2 });
+        assert!(link.events.contains(&Event::Layer(2)), "{:?}", link.events);
+        let reply = link.ask(poll, &Request::Save);
+        assert_eq!(response(&reply), Response::Save(SaveState::Disabled));
+        let reply = link.ask(poll, &Request::Loader(LoaderStep::Confirm));
+        assert_eq!(response(&reply), Response::Loader(LoaderState::Unavailable));
+    });
+}

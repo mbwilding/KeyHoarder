@@ -1,3 +1,4 @@
+mod config;
 mod lighting;
 mod persistence;
 mod rf;
@@ -111,10 +112,20 @@ fn descriptors_match_stock_except_embassy_hid_metadata() {
         let stock = dygma_device::defy::usb::DESCRIPTORS;
         assert_eq!(descriptor(0x80, 1, 0, 0), &stock[..18]);
         let mut config = stock[18..].to_vec();
-        config[2] = 108;
+        config[2] = 148;
+        config[4] = 4;
         config[86] = 0x10;
         config.splice(75..75, [8, 11, 2, 1, 3, 0, 0, 0]);
+        let report = config_protocol::REPORT_DESCRIPTOR.len() as u8;
+        config.extend_from_slice(&[8, 11, 3, 1, 3, 0, 0, 0]);
+        config.extend_from_slice(&[9, 4, 3, 0, 2, 3, 0, 0, 0]);
+        config.extend_from_slice(&[9, 33, 16, 1, 0, 1, 34, report, 0]);
+        config.extend_from_slice(&[7, 5, 0x84, 3, 64, 0, 1, 7, 5, 0x02, 3, 64, 0, 1]);
         assert_eq!(descriptor(0x80, 2, 0, 0), config);
+        assert_eq!(
+            descriptor(0x81, 0x22, 0, 3),
+            config_protocol::REPORT_DESCRIPTOR
+        );
         assert_eq!(descriptor(0x81, 0x21, 0, 2), &config[92..101]);
         assert_eq!(
             descriptor(0x81, 0x22, 0, 2),

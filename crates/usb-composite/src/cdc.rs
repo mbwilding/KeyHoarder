@@ -1,5 +1,8 @@
 use crate::{Events, Platform};
-use embassy_futures::yield_now;
+use embassy_futures::{
+    select::{Either3, select3},
+    yield_now,
+};
 use embassy_usb::{
     Builder, Handler,
     control::{InResponse, OutResponse, Recipient, Request, RequestType},
@@ -147,6 +150,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         &mut self,
         #[cfg(feature = "settings-replay")] replay: &mut dyn crate::FocusReplay,
         #[cfg(not(feature = "settings-replay"))] focus: &mut Focus,
+        config: &mut crate::config::Config<'d, D>,
         events: &Events,
         platform: &mut impl Platform,
         #[cfg(feature = "host-model")] replay_reboot: bool,
@@ -170,13 +174,31 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         let loader_available = platform.loader_available();
         focus.set_bootloader_available(loader_available);
         let mut buf = [0; PACKET_SIZE as usize];
+        let mut frame = [0; config_protocol::REPORT];
         loop {
+            let wait = select3(
+                self.rx.read(&mut buf),
+                config.read(&mut frame),
+                events.config_wake.wait(),
+            );
             #[cfg(feature = "settings-replay")]
-            let n =
-                crate::poll_during(poll, &mut crate::Input::Live(focus), self.rx.read(&mut buf))
-                    .await?;
+            let ready = crate::poll_during(poll, &mut crate::Input::Live(focus), wait).await;
             #[cfg(not(feature = "settings-replay"))]
-            let n = self.rx.read(&mut buf).await?;
+            let ready = wait.await;
+            let n = match ready {
+                Either3::First(n) => n?,
+                Either3::Second(n) => {
+                    let n = n?;
+                    config_request(&frame[..n], config, focus, events, platform).await?;
+                    continue;
+                }
+                Either3::Third(()) => {
+                    while let Some(event) = events.take_config_event() {
+                        config.event(&event).await?;
+                    }
+                    continue;
+                }
+            };
             for (part, chunk) in buf[..n].chunks(INPUT_BUDGET).enumerate() {
                 if part != 0 {
                     yield_now().await;
@@ -270,6 +292,57 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
             yield_now().await;
         }
     }
+}
+
+async fn config_request<'d, D: Driver<'d>>(
+    frame: &[u8],
+    config: &mut crate::config::Config<'d, D>,
+    focus: &mut Focus,
+    events: &Events,
+    platform: &mut impl Platform,
+) -> Result<(), EndpointError> {
+    use crate::config::After;
+    use config_protocol::{MAX_CHUNK, MAX_MESSAGE, Reason, Request, Response};
+    let mut input = [0u8; MAX_MESSAGE];
+    let Some((id, len)) = config.accept(frame, &mut input) else {
+        return Ok(());
+    };
+    focus.set_telemetry(events.telemetry.get());
+    focus.sync_display(&mut events.change_display());
+    focus.update_keyboard(&events.keyboard.borrow());
+    let mut scratch = [0u8; MAX_CHUNK];
+    let (response, after) = match config_protocol::decode::<Request<'_>>(&input[..len]) {
+        Some(request) => crate::config::handle(request, focus, events, platform, &mut scratch),
+        None => (Response::Rejected(Reason::Malformed), After::Nothing),
+    };
+    if !matches!(after, After::Save) {
+        config.respond(id, &response).await?;
+    }
+    if let Some(value) = focus.take_keyscan_interval() {
+        events.keyscan.set(Some(value));
+    }
+    while focus.remap_step() {
+        yield_now().await;
+    }
+    apply_settings(focus, events, false);
+    match after {
+        After::Nothing => {}
+        After::Save => {
+            #[cfg(feature = "first-save")]
+            {
+                focus.save_state = platform.save(focus).await;
+            }
+            let state = crate::config::save_state(focus);
+            config.respond(id, &Response::Save(state)).await?;
+        }
+        After::Loader => {
+            if focus.take_bootloader_request() {
+                platform.enter_loader().await;
+                focus.set_bootloader_available(false);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

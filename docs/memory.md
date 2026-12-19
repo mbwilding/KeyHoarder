@@ -835,6 +835,8 @@ The USB runtime then moved into `usb-composite`. Boards now reach loader entry, 
 
 **Focus removal, phase 2.** The ordinary image gained 8 bytes of flash and 240 bytes of RAM for the layer names in `Model`. The persistence build replaces the pinned first save with the [settings store](settings-store.md) and no longer embeds a profile pin. Every parallel suite passed after the alarm first save cases were rewritten for the store.
 
+**Focus removal, phase 3.** The [configuration interface](config-protocol.md) adds about 8 KiB of flash and 2.5 KiB of RAM to the ordinary image. Journal replay peaks rose by up to 56 guest instructions with poll counts unchanged.
+
 The first save build embeds the private profile pin. Its record stays under `target/xtask/image/` with `DEFY_SETTINGS_PIN` exported. It differs from the reviewed persistence image because the reviewed image also carries the patched RC clock startup from the scratch workspace.
 
 The reference run of every documented shell suite before conversion is stored under `target/xtask/reference/` with a status summary and the extracted pass lines. Each Cargo replacement must reproduce those pass lines and case counts.

@@ -33,6 +33,7 @@ pub struct Traffic {
     pub initial_layer: Cell<bool>,
     pub pause_lens: Cell<bool>,
     pub lens: Cell<Option<[u8; 64]>>,
+    pub config_frames: Cell<usize>,
 }
 
 pub struct DriverMock<'a> {
@@ -245,6 +246,7 @@ impl EndpointIn for Ep<'_> {
                 }
                 &self.traffic.reports
             }
+            4 => &self.traffic.config_frames,
             _ => unreachable!(),
         };
         sent.set(sent.get() + 1);
@@ -254,6 +256,9 @@ impl EndpointIn for Ep<'_> {
 
 impl EndpointOut for Ep<'_> {
     async fn read(&mut self, buf: &mut [u8]) -> Result<usize, EndpointError> {
+        if self.info.addr.index() == 2 {
+            return core::future::poll_fn(|_| core::task::Poll::Pending).await;
+        }
         core::future::poll_fn(|_| {
             if !self.traffic.input.get().is_empty() || self.traffic.commands.take() {
                 core::task::Poll::Ready(())

@@ -342,6 +342,47 @@ impl Model {
         self.scalar_changed("led.mode", layer);
         Ok(())
     }
+
+    /// The user-facing key code at a keymap position.
+    pub fn key(&self, index: usize) -> Option<u16> {
+        self.custom.get(index).map(|&code| self.aliases.read(code))
+    }
+
+    pub fn superkeys(&self) -> &[u16] {
+        &self.settings.superkeys
+    }
+
+    pub fn combos(&self) -> &[u16] {
+        &self.settings.combos
+    }
+
+    pub fn macros(&self) -> &[u8] {
+        &self.settings.macros
+    }
+
+    pub fn palette(&self) -> &[u8] {
+        &self.settings.palette
+    }
+
+    pub fn colors(&self) -> &[u8] {
+        &self.settings.colors
+    }
+
+    pub fn mode(&self) -> u8 {
+        self.settings.mode
+    }
+
+    /// Raw combo table words, as stored rather than in the `combos.map` upload form.
+    pub fn set_combo_words(&mut self, offset: usize, words: &[u16]) -> Result<(), Rejected> {
+        let slot = self
+            .settings
+            .combos
+            .get_mut(offset..offset + words.len())
+            .ok_or(Rejected)?;
+        slot.copy_from_slice(words);
+        self.scalar_changed("combos.map", 0);
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

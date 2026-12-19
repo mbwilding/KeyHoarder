@@ -11,6 +11,13 @@ enum Phase {
     Confirmed(u64),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyStatus {
+    KeyRequired,
+    Waiting,
+    Confirmed,
+}
+
 #[derive(Default)]
 pub struct BootKey {
     phase: Cell<Phase>,
@@ -57,22 +64,45 @@ impl BootKey {
         }
     }
 
+    pub fn status(&self, now: u64) -> KeyStatus {
+        match self.phase(now) {
+            Phase::Idle => KeyStatus::KeyRequired,
+            Phase::Waiting(_) => KeyStatus::Waiting,
+            Phase::Confirmed(_) => KeyStatus::Confirmed,
+        }
+    }
+
+    /// Starts waiting for a fresh press of the top left key on the left half.
+    pub fn arm(&self, now: u64) -> bool {
+        let ready =
+            matches!(self.phase(now), Phase::Idle) && self.left.get().is_some() && !self.held.get();
+        if ready {
+            self.phase.set(Phase::Waiting(now));
+        } else {
+            self.cancel();
+        }
+        ready
+    }
+
+    /// True once, after the key confirmed an armed request.
+    pub fn confirm(&self, now: u64) -> bool {
+        let confirmed = matches!(self.phase(now), Phase::Confirmed(_));
+        self.cancel();
+        confirmed
+    }
+
     pub(super) fn command(&self, name: &str, now: u64, request: &mut bool) -> &'static str {
-        match (name, self.phase(now)) {
-            ("bootloader.reboot arm", Phase::Idle)
-                if self.left.get().is_some() && !self.held.get() =>
-            {
-                self.phase.set(Phase::Waiting(now));
-                "waiting "
-            }
-            ("bootloader.reboot confirm", Phase::Confirmed(_)) => {
-                self.cancel();
+        match name {
+            "bootloader.reboot arm" if self.arm(now) => "waiting ",
+            "bootloader.reboot confirm" if self.confirm(now) => {
                 *request = true;
                 ""
             }
-            ("bootloader.reboot", Phase::Waiting(_)) => "waiting ",
-            ("bootloader.reboot", Phase::Confirmed(_)) => "confirmed ",
-            ("bootloader.reboot", Phase::Idle) => "key-required ",
+            "bootloader.reboot" => match self.status(now) {
+                KeyStatus::Waiting => "waiting ",
+                KeyStatus::Confirmed => "confirmed ",
+                KeyStatus::KeyRequired => "key-required ",
+            },
             _ => {
                 self.cancel();
                 "unavailable "

@@ -1,0 +1,125 @@
+extern crate std;
+
+use super::*;
+use std::vec::Vec;
+
+fn roundtrip(id: u16, event: bool, message: &[u8]) -> Vec<u8> {
+    let mut assembler = Assembler::<MAX_MESSAGE>::default();
+    let mut out = None;
+    let frames: Vec<_> = frames(id, event, message).collect();
+    for (i, frame) in frames.iter().enumerate() {
+        let got = assembler.push(frame).unwrap();
+        if i + 1 < frames.len() {
+            assert!(got.is_none());
+        } else {
+            let got = got.unwrap();
+            assert_eq!((got.id, got.event), (id, event));
+            out = Some(got.bytes.to_vec());
+        }
+    }
+    out.unwrap()
+}
+
+#[test]
+fn messages_split_and_reassemble_at_every_length() {
+    for len in [
+        0,
+        1,
+        PAYLOAD - 1,
+        PAYLOAD,
+        PAYLOAD + 1,
+        3 * PAYLOAD,
+        MAX_MESSAGE,
+    ] {
+        let message: Vec<u8> = (0..len).map(|i| i as u8).collect();
+        assert_eq!(roundtrip(0x1234, len % 2 == 0, &message), message);
+        assert_eq!(
+            frames(1, false, &message).count(),
+            len.div_ceil(PAYLOAD).max(1)
+        );
+    }
+}
+
+#[test]
+fn bad_sequences_and_overflow_are_dropped_and_recover() {
+    let message = [7u8; 3 * PAYLOAD];
+    let frames: Vec<_> = frames(9, false, &message).collect();
+    let mut assembler = Assembler::<MAX_MESSAGE>::default();
+    assert_eq!(assembler.push(&frames[1]).err(), Some(FrameError::Sequence));
+    assembler.push(&frames[0]).unwrap();
+    assert_eq!(assembler.push(&frames[2]).err(), Some(FrameError::Sequence));
+    let mut other = frames[1];
+    other[1] = 8;
+    assembler.push(&frames[0]).unwrap();
+    assert_eq!(assembler.push(&other).err(), Some(FrameError::Sequence));
+    assert_eq!(roundtrip(9, false, &message), message);
+    let mut small = Assembler::<PAYLOAD>::default();
+    small.push(&frames[0]).unwrap();
+    assert_eq!(small.push(&frames[1]).err(), Some(FrameError::Overflow));
+    let mut long = frames[0];
+    long[4] = PAYLOAD as u8 + 1;
+    assert_eq!(small.push(&long).err(), Some(FrameError::Header));
+    assert_eq!(small.push(&[1, 2]).err(), Some(FrameError::Header));
+}
+
+#[test]
+fn requests_and_responses_round_trip_through_postcard() {
+    let data = [1u8, 2, 3, 4];
+    let requests = [
+        Request::Describe,
+        Request::ReadTable {
+            table: Table::Keys,
+            offset: 160,
+            len: 448,
+        },
+        Request::WriteTable {
+            table: Table::Macros,
+            offset: 2,
+            data: &data,
+        },
+        Request::WriteScalar {
+            index: 3,
+            value: 65535,
+        },
+        Request::WriteLayerName {
+            layer: 2,
+            name: "Gaming",
+        },
+        Request::Loader(LoaderStep::Arm),
+    ];
+    let mut buf = [0u8; MAX_MESSAGE];
+    for request in requests {
+        let bytes = encode(&request, &mut buf).unwrap();
+        assert_eq!(decode::<Request<'_>>(bytes), Some(request));
+    }
+    let table = [9u8; MAX_CHUNK];
+    let responses = [
+        Response::Table(&table),
+        Response::Description(Description {
+            protocol: VERSION,
+            firmware: "v0.1.0",
+            keyboard: "DEFY",
+            rows: 5,
+            columns: 16,
+            layers: 10,
+            scalars: 35,
+            tables: [1600, 1548, 578, 2048, 64, 1780],
+            layer_name_bytes: 24,
+        }),
+        Response::Rejected(Reason::OutOfRange),
+        Response::Layers { active: 5, top: 2 },
+    ];
+    for response in responses {
+        let bytes = encode(&response, &mut buf).unwrap();
+        assert!(bytes.len() <= MAX_MESSAGE);
+        assert_eq!(decode::<Response<'_>>(bytes), Some(response));
+    }
+    assert_eq!(decode::<Request<'_>>(&[0xff, 0xff]), None);
+}
+
+#[test]
+fn the_report_descriptor_declares_64_byte_reports_on_the_vendor_page() {
+    assert_eq!(&REPORT_DESCRIPTOR[..3], &[0x06, 0x60, 0xff]);
+    assert_eq!(REPORT_DESCRIPTOR.iter().filter(|&&b| b == 0x40).count(), 2);
+    assert_eq!(*REPORT_DESCRIPTOR.last().unwrap(), 0xc0);
+}

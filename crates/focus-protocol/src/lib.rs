@@ -44,7 +44,7 @@ const WINDOW: usize = STOCK_HELP.len() + b"\r\n".len() + END.len();
 const COMPACT: bool = cfg!(all(not(feature = "host-model"), feature = "compact-focus"));
 const FULL_REPLY: usize = 2048 * 4 + END.len();
 const REPLY_BYTES: usize = if COMPACT { WINDOW } else { FULL_REPLY };
-const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
+pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
 
 #[cfg(any(feature = "host-model", feature = "rf-replay"))]
 #[derive(Clone, Copy)]
@@ -422,6 +422,35 @@ impl Focus {
 
     pub fn model_mut(&mut self) -> &mut Model {
         &mut self.model
+    }
+
+    /// The layer the display shows and the active layer mask.
+    pub fn layers(&self) -> (u8, u32) {
+        (self.layer, self.active)
+    }
+
+    pub fn layer_limit(&self) -> u8 {
+        if self.model.only_custom { 10 } else { 12 }
+    }
+
+    pub fn move_to_layer(&mut self, layer: u8) -> bool {
+        if layer >= self.layer_limit() {
+            return false;
+        }
+        self.active = 1 << layer;
+        self.layer_edit = Some(LayerEdit::Move(layer));
+        true
+    }
+
+    pub fn loader_available(&self) -> bool {
+        self.reboot_available
+    }
+
+    /// Requests the loader without a key, as `bootloader.reboot confirm` does in builds
+    /// without key confirmation.
+    pub fn request_loader(&mut self) -> bool {
+        self.reboot = self.reboot_available;
+        self.reboot
     }
 
     pub fn reset_line(&mut self) {

@@ -124,6 +124,61 @@ impl<'a> Guard<'a> {
     }
 }
 
+fn check_args(args: &[OsString]) -> Result<(&Path, &Path, Option<&str>)> {
+    let [flag, release, radio, tail @ ..] = args else {
+        return Err(USAGE.into());
+    };
+    if flag != "--check-stock-crc"
+        || [release, radio]
+            .iter()
+            .any(|f| f.is_empty() || f.to_string_lossy().starts_with('-'))
+    {
+        return Err(USAGE.into());
+    }
+    let path = match tail {
+        [] => None,
+        [flag, path]
+            if flag == "--port" && !path.is_empty() && !path.to_string_lossy().starts_with('-') =>
+        {
+            Some(path.to_str().ok_or(USAGE)?)
+        }
+        _ => return Err(USAGE.into()),
+    };
+    Ok((release.as_ref(), radio.as_ref(), path))
+}
+
+pub fn check_stock(args: &[OsString]) -> Result<()> {
+    let (release, radio, path) = check_args(args)?;
+    let stock = build_image(
+        &fs::read_to_string(release)?,
+        &fs::read_to_string(radio)?,
+        None,
+    )?;
+    let guard = Guard::new(Mode::Trial, &stock)?;
+    println!(
+        "Six CRC comparisons only. Historical N2, three MBR values, RF {} and stock {}.",
+        guard.rf,
+        guard.stock.crc_request()
+    );
+    let Some(path) = path else {
+        println!("Offline preview. No device access.");
+        return Ok(());
+    };
+    let watch = Watch::guarded(path)?;
+    let mut port = transport::open(path)?;
+    if Watch::guarded(path)? != watch {
+        return Err("loader changed while opening".into());
+    }
+    guard.preflight(port.as_mut())?;
+    if Watch::guarded(path)? != watch {
+        return Err("loader changed during comparisons".into());
+    }
+    println!(
+        "Matched historical N2, unique 0x77000 pointer, RF prefix and stock 2.6.0 application. No erase, upload or start sent."
+    );
+    Ok(())
+}
+
 pub fn run(args: &[OsString]) -> Result<()> {
     let args = parse(args)?;
     let release = fs::read_to_string(args.release)?;
@@ -179,6 +234,41 @@ pub fn run(args: &[OsString]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn comparison_only_rejects_write_and_mixed_modes() {
+        let args = |line: &str| {
+            line.split_whitespace()
+                .map(OsString::from)
+                .collect::<Vec<_>>()
+        };
+        for suffix in [
+            "--port",
+            "--write tty hash",
+            "--port tty --write tty hash",
+            "--port --guarded-trial",
+            "--combined",
+            "--enter-bootloader stock",
+            "--restore file",
+            "--port tty --port tty",
+        ] {
+            assert!(
+                check_args(&args(&format!("--check-stock-crc release radio {suffix}"))).is_err()
+            );
+        }
+        assert!(
+            check_args(&args("--check-stock-crc release radio"))
+                .unwrap()
+                .2
+                .is_none()
+        );
+        assert_eq!(
+            check_args(&args("--check-stock-crc release radio --port tty"))
+                .unwrap()
+                .2,
+            Some("tty")
+        );
+    }
+
     #[test]
     fn no_options_in_place_of_input_files() {
         for line in [

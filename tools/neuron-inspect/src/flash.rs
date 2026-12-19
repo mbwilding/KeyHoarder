@@ -25,6 +25,7 @@ use std::{
 };
 
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
+cargo flash-neuron --check-stock-crc <release.hex> <radio.hex> [--port <bootloader-port>]
 cargo flash-neuron --guarded-trial <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <trial-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --backup <output.json> [--port <application-port>]
@@ -222,6 +223,9 @@ fn program(port: &mut (impl Link + ?Sized), plan: &Plan<'_>) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.iter().any(|arg| arg == "--check-stock-crc") {
+        return guarded::check_stock(&args);
+    }
     if args
         .iter()
         .any(|arg| arg == "--guarded-trial" || arg == "--guarded-rollback")

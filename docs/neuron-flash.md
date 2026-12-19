@@ -66,6 +66,16 @@ The only permitted requests are four fixed CRC32 comparisons in this order.
 
 Each comparison requires a complete `ACK\r\n` or `ERR\r\n` within two seconds. An error reply leaves that match unconfirmed. Unexpected data, missing replies and contradictory pointer matches stop the session. A live run succeeds only if both the code and the unique upper pointer match. An erased MBR word leaves UICR unresolved. [Historical replay](n2-bootloader.md#identifying-historical-code-by-crc32) demonstrates why neither result authenticates the installed loader. No result grants write approval.
 
+## Stock CRC check
+
+Preview the [six stock comparisons](../tools/neuron-inspect/src/guarded.rs) offline using the [pinned input paths](#offline-plans).
+
+```sh
+cargo flash-neuron --check-stock-crc "$release" "$radio"
+```
+
+Only with separate approval, adding `--port <bootloader-port>` runs the trial preflight on an already connected N2 loader. The command accepts no write option, candidate or custom CRC fields. It checks USB continuity and stops after the historical code, three MBR values, RF prefix and stock application comparisons. It cannot enter or exit the loader. [Software entry](#software-bootloader-entry) can erase settings independently. [The live check](physical-recovery.md#live-rf-and-application-crc-checks) passed on stock. Results are never cached for writes.
+
 ## Guarded trial and stock rollback
 
 The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. Both commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.

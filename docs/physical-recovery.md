@@ -33,6 +33,21 @@ The joint match strongly supports historical N2 at `0x77000`. The [two vendor im
 
 The observer saw the loader disconnect at 181.781 s. At 226.287 s the same port returned to `35ef:0012` with the original application serial, stock USB and HID descriptors and CDC binding. The owner confirmed normal keyboard operation after reconnecting both halves. Settings and pairing were not queried.
 
+## Live RF and application CRC checks
+
+On 19 December 2026 the owner authorised one software entry, accepting the settings erase and requesting restoration afterwards. The client verified all 43 settings against the private backup immediately before entry. Stock prompted for the top left key and N2 appeared on the original USB port.
+
+The [comparison only command](neuron-flash.md#stock-crc-check) repeated all four identification comparisons with the same replies as above. The same connection confirmed both pinned stock ranges.
+
+| Region | Address range with exclusive end | Bytes | CRC32 | Reply |
+| --- | --- | ---: | --- | --- |
+| RF host and padding | `0x27000..0x2E000` | 28,672 | `CE26AE48` | ACK |
+| Stock 2.6.0 application | `0x2E000..0x52758` | 149,336 | `EA0A24E6` | ACK |
+
+The host sent only six CRC requests to N2. No loader erase, upload or start command was sent. Stock software entry independently requests settings erasure. After the manual USB cycle, stock returned on the same physical port. The flasher restored the backup and verified all 43 settings and lighting mode zero on a fresh connection. A separate verification matched all 43 again. No further power cycle or pairing check followed.
+
+These results cover the preserved RF bytes and the initial stock application required by the trial guard. They establish neither the actual erase bounds nor recovery after a failed firmware upload. A future trial needs new approval and fresh comparisons.
+
 ## Stock software entry over USB
 
 On 19 December 2026 the owner authorised one [stock software entry](neuron-flash.md#software-bootloader-entry) using flasher revision `0680ddf`, accepting possible settings loss. Both halves were wired. The watcher verified the stock USB identity, HID and CDC, both backup copies and 35 numeric settings in the export. These checks did not compare live settings.

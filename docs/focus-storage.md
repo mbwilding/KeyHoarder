@@ -411,7 +411,7 @@ Every cut restored the expected 8,192 bytes before and after repair. Cuts 1 thro
 
 ## Side defaults during journal recovery
 
-[QEMU](../tools/connection/hardware.rs) calls the released Battery setup at 0x42018 and KeyboardHands setup at 0x4425C. It redirects initialisation of the two hands, callback registration and cleanup, allocation, packet output and commits. The original reads and updates run on simulated EEPROM. All 262,144 starts matched the expected cache and buffer bytes, commit counts and dirty flag, with no interval broadcasts. Every interval and adjacent brightness byte was paired with matching or inverted battery values and both valid and invalid brightness flags.
+[QEMU](../qemu/connection-guest/src/hardware.rs) calls the released Battery setup at 0x42018 and KeyboardHands setup at 0x4425C. It redirects initialisation of the two hands, callback registration and cleanup, allocation, packet output and commits. The original reads and updates run on simulated EEPROM. All 262,144 starts matched the expected cache and buffer bytes, commit counts and dirty flag, with no interval broadcasts. Every interval and adjacent brightness byte was paired with matching or inverted battery values and both valid and invalid brightness flags.
 
 Mode 255 becomes zero. Interval 255 becomes 15 only when the first brightness byte is zero, even when a later brightness repair changes that byte. Each repair requests a commit. An invalid brightness flag restores 255, 255, 125, 125 and flag zero.
 
@@ -421,7 +421,7 @@ The [RF replay](../firmware/neuron-wireless/tests/usb/rf.rs) interrupts each of 
 
 ## ARM startup repairs
 
-Run `STARTUP=1 tools/connection/replay.sh` in the development shell. The [Cortex M4 guest](../firmware/neuron-wireless/examples/rf-replay/startup.rs) creates the selected staging image through three Focus setters and the ordinary cooperative RAM writer. Both simulated halves connect on each restart. The guest checks exactly one zero battery mode frame per side, no pending interval notification and the interval response over emulated CDC. It delays CDC writes for the first eight turns while both RF queues deliver battery samples.
+Run `cargo xtask connection --replay startup` in the development shell. The [Cortex M4 guest](../firmware/neuron-wireless/examples/rf-replay/startup.rs) creates the selected staging image through three Focus setters and the ordinary cooperative RAM writer. Both simulated halves connect on each restart. The guest checks exactly one zero battery mode frame per side, no pending interval notification and the interval response over emulated CDC. It delays CDC writes for the first eight turns while both RF queues deliver battery samples.
 
 All 204 interruptions passed. With brightness zero and one, cuts 1 through 34 interrupted the prior copy and 35 through 68 interrupted staging the corrections. Those cuts kept the old selected fields. Cuts 69 through 102 selected the corrected fields while the primary copy was incomplete. Another boot finished each repair. The ARM assertions cover the affected fields. The host test above compares the whole image. Use `TRACE_STACK=1` for the six boundary cuts per brightness or `TRACE_STACK=all` for all cuts.
 
@@ -429,7 +429,7 @@ The full stack trace at `fd347f2` covered all 204 repairs with a lowest sampled 
 
 ## Timing repairs over successive starts
 
-The [stock QEMU guest](../tools/connection/timings.rs) runs MouseKeys setup at 0x49CB4 and Qukeys setup at 0x4AE78. It supplies fresh runtime defaults each pass, redirects the mouse initialiser and slice allocator and counts commits. It preserves the simulated EEPROM between passes. For all 65,536 timing words, both passes matched runtime caches, buffer bytes, dirty flags and zero commit requests. The other byte fields vary with the timing input. The test does not cover every combination of independent settings.
+The [stock QEMU guest](../qemu/connection-guest/src/timings.rs) runs MouseKeys setup at 0x49CB4 and Qukeys setup at 0x4AE78. It supplies fresh runtime defaults each pass, redirects the mouse initialiser and slice allocator and counts commits. It preserves the simulated EEPROM between passes. For all 65,536 timing words, both passes matched runtime caches, buffer bytes, dirty flags and zero commit requests. The other byte fields vary with the timing input. The test does not cover every combination of independent settings.
 
 The optional [open_with_plugin_defaults](../crates/focus-protocol/src/image/boot.rs) applies the [startup rules](#stock-startup-repairs) after strict journal validation. Erased fade, RF power and Superkey hold start request saves alongside side defaults. Mouse and Qukey setup alone edits the running state and waits for another commit. On the next save, the encoder retains the original high bytes of repaired timing words until a successful setter explicitly replaces that field. Invalid setters and queries leave them alone. A Superkey reset clears the unused delayed time word and preserves the role storage metadata.
 
@@ -437,13 +437,13 @@ The optional [open_with_plugin_defaults](../crates/focus-protocol/src/image/boot
 
 ## Stock timing writes and backup replay
 
-The [release guest](../tools/connection/timings.rs) calls the Focus handlers at 0x499C0 and 0x4ACAC. It substitutes parsed integers and end of line checks, leaving the original byte conversion, cache updates, EEPROM writes and commit requests in place. It checks all 65,536 words with each of four commands and three argument shapes. All 786,432 cases matched. One integer keeps only its low byte. Two byte arguments set the low and high halves. A third integer replaces the high byte with its low eight bits. Each write requested a commit, even if the stored bytes were already equal.
+The [release guest](../qemu/connection-guest/src/timings.rs) calls the Focus handlers at 0x499C0 and 0x4ACAC. It substitutes parsed integers and end of line checks, leaving the original byte conversion, cache updates, EEPROM writes and commit requests in place. It checks all 65,536 words with each of four commands and three argument shapes. All 786,432 cases matched. One integer keeps only its low byte. Two byte arguments set the low and high halves. A third integer replaces the high byte with its low eight bits. Each write requested a commit, even if the stored bytes were already equal.
 
 The [offline replay](#offline-export-replay) now checks split timing arguments against a single combined readback, rejects extra or oversized byte arguments and warns by command name when the stock setter would truncate a single integer. It first exercises Rust with the supplied text. For affected exports it repeats the complete restore in RAM using low then high bytes, checks all supplied readbacks and requires identical saved images. It leaves existing byte pairs, smaller values and unrelated words intact. Two synthetic exports using `513` and `1 2` respectively gave identical Rust images. The private export passed alone and over itself without truncation warnings.
 
 ## Interrupted ARM timing edits
 
-Run `STARTUP=timings TRACE_STACK=all tools/connection/replay.sh` to exercise [170 interruption points](../firmware/neuron-wireless/examples/rf-replay/startup.rs). The Cortex M4 guest starts with an unfinished primary copy. Battery mode and keyscan require repair. Two mouse delays and the Qukey hold timeout start at 65535. After the next staging erase the guest submits two edits and blocks the first CDC acknowledgement until the staging writes finish. Both simulated RF pipes deliver battery frames on each turn.
+Run `cargo xtask connection --replay timings --trace-stack all` to exercise [170 interruption points](../firmware/neuron-wireless/examples/rf-replay/startup.rs). The Cortex M4 guest starts with an unfinished primary copy. Battery mode and keyscan require repair. Two mouse delays and the Qukey hold timeout start at 65535. After the next staging erase the guest submits two edits and blocks the first CDC acknowledgement until the staging writes finish. Both simulated RF pipes deliver battery frames on each turn.
 
 | Cut | Selected data | Cold CDC speed delay, hold timeout, acceleration delay in ms |
 | --- | --- | --- |
@@ -455,7 +455,7 @@ All cuts converged after a fresh boot. The full timing trace used 57,784 stack b
 
 ## Superkey timing setters
 
-The [QEMU guest](../tools/connection/timings.rs) invokes the released handler at 0x46A98 with all 65,536 parsed values for each setter and a second pass for the wait guard. All 393,216 calls matched the cached configuration, 14 simulated EEPROM bytes, active timing fields, dirty flag and commit count. The guest substitutes token input, end of line, help handling and commit recording. Bazecor `9ec3931` sends these preferences as single decimals.
+The [QEMU guest](../qemu/connection-guest/src/timings.rs) invokes the released handler at 0x46A98 with all 65,536 parsed values for each setter and a second pass for the wait guard. All 393,216 calls matched the cached configuration, 14 simulated EEPROM bytes, active timing fields, dirty flag and commit count. The guest substitutes token input, end of line, help handling and commit recording. Bazecor `9ec3931` sends these preferences as single decimals.
 
 * The previous wait of 1,999 accepts an edit. A previous wait of 2,000 blocks it without a commit. This now applies to volatile and image sessions alike.
 * Repeat and overlap keep the low eight bits. All byte values persist. Timeout and hold start keep both bytes.
@@ -465,9 +465,9 @@ The [QEMU guest](../tools/connection/timings.rs) invokes the released handler at
 
 ## Byte setters and coupled overlap
 
-The [QEMU LED replay](../tools/connection/brightness.rs) invokes the stock Focus handler at 0x49314 with 65,536 parsed integers per command. All 327,680 calls kept the low byte in RAM and EEPROM. Each brightness edit sent one frame. All four payload bytes matched the Rust selection for the simulated connector, Bluetooth and lighting state. Fade sent no brightness frame and passed a boolean to the effect. Each setter requested a commit even if the stored value was unchanged.
+The [QEMU LED replay](../qemu/connection-guest/src/brightness.rs) invokes the stock Focus handler at 0x49314 with 65,536 parsed integers per command. All 327,680 calls kept the low byte in RAM and EEPROM. Each brightness edit sent one frame. All four payload bytes matched the Rust selection for the simulated connector, Bluetooth and lighting state. Fade sent no brightness frame and passed a boolean to the effect. Each setter requested a commit even if the stored value was unchanged.
 
-The [timing guest](../tools/connection/timings.rs) checked 458,752 mouse and Qukey byte writes. Each kept the low byte. At 0x4AE1A a minimum hold write calls 0x467F4, which copies the byte into Superkey overlap and saves the Superkey configuration. Two commits were seen on each such write. The Rust journal combines both changes in one snapshot. The Qukey overlap threshold accepts any byte while running. Plugin startup resets values above 100 to 80.
+The [timing guest](../qemu/connection-guest/src/timings.rs) checked 458,752 mouse and Qukey byte writes. Each kept the low byte. At 0x4AE1A a minimum hold write calls 0x467F4, which copies the byte into Superkey overlap and saves the Superkey configuration. Two commits were seen on each such write. The Rust journal combines both changes in one snapshot. The Qukey overlap threshold accepts any byte while running. Plugin startup resets values above 100 to 80.
 
 The [CDC tests](../firmware/neuron-wireless/tests/usb/persistence.rs) check both command orders, saved bytes and independent restore. Bazecor `9ec3931` in `Preferences.tsx:462..472` writes the minimum hold before Superkey overlap. An export with the opposite order can silently change Superkey overlap. The [replay checker](../tools/neuron-inspect/src/recovery/replay/tests.rs) rejects a final mismatch, including an omitted field which should have been retained. The synthetic profile now publishes two extra intermediate snapshots when each command has time to save. The private export passed with 60 interruptions from factory settings and 35 when repeated.
 
@@ -511,7 +511,7 @@ Build the ARM journal replay with `DEFY_SETTINGS_WORDS=64` and compare with and 
 
 ## RF traffic across marker changes
 
-Run `MARKERS=1 TRACE_STACK=1 tools/connection/replay.sh`. The Cortex M4 guest keeps HID blocked through a complete save while both simulated pipes deliver telemetry. It checks the 2,048 byte macro table over CDC, then drains both queued keyboard reports in order. Each of eight uninterrupted runs used 70 callbacks. Submission, page erase, programming up to 64 words, marker mutation and completion run on separate turns.
+Run `cargo xtask connection --replay markers --trace-stack`. The Cortex M4 guest keeps HID blocked through a complete save while both simulated pipes deliver telemetry. It checks the 2,048 byte macro table over CDC, then drains both queued keyboard reports in order. Each of eight uninterrupted runs used 70 callbacks. Submission, page erase, programming up to 64 words, marker mutation and completion run on separate turns.
 
 All 142 cuts after submission or mutation passed. Cuts 1 through 70 kept the old table. Cuts 71 through 141 selected staging and cut 142 selected the verified new primary. Each restart reopened the journal, serviced both key pipes through recovery and checked the entire encoded table. The stack trace sampled the eight uninterrupted runs and cuts 70, 71, 141 and 142. Peak stack was 58,528 bytes with 12,072 spare. This uses simulated pipes, USB and RAM storage.
 
@@ -626,7 +626,7 @@ Both ARM builds refused a damaged marker and an erased selected primary, then re
 
 ## Released EEPROM timing
 
-Run `tools/connection/run.sh` offline with the pinned HEX. The [QEMU guest](../tools/connection/eeprom.rs) calls stock commit at `0x3F640`, periodic polling at `0x3F7B8`, manual update at `0x3F700` and the event handler at `0x3F470`. It substitutes a cycle clock, storage address, busy check, logging and storage requests. Two simulated pages erase together and programming only clears bits. No physical address or timing is inferred.
+Run `cargo xtask connection` offline with the pinned HEX. The [QEMU guest](../qemu/connection-guest/src/eeprom.rs) calls stock commit at `0x3F640`, periodic polling at `0x3F7B8`, manual update at `0x3F700` and the event handler at `0x3F470`. It substitutes a cycle clock, storage address, busy check, logging and storage requests. Two simulated pages erase together and programming only clears bits. No physical address or timing is inferred.
 
 All 256 base schedules matched the [shared Rust model](../crates/focus-protocol/src/image/eeprom/model.rs) on pending state, active timer, requests, wait counts and 8,192 stored bytes. The schedules vary clock wrap, first poll, repeated commit, an additional edit, periodic or manual flush, both request rejections and callback delays. The guest seeds the dirty flag alongside changed RAM bytes. Rejected erases still lead to a write attempt. Rejected writes leave the update pending.
 
@@ -636,13 +636,13 @@ An unsuccessful event left the stock completion flag clear through eight waits. 
 
 ## Stock yield during EEPROM updates
 
-The [service probes](../tools/connection/eeprom/services.rs) execute the released yield routine at `0x3ECF4` and replace the callees for USB and Bluetooth. The watchdog call at `0x40D44` immediately returns in this image. Each yield calls CDC flush, optionally Raw HID flush when Bluetooth is connected, then HID access, last report service and USB task dispatch. Bluetooth service requires both initialisation and a wireless keyboard. The routine has no direct call to the main keyboard scan.
+The [service probes](../qemu/connection-guest/src/eeprom/services.rs) execute the released yield routine at `0x3ECF4` and replace the callees for USB and Bluetooth. The watchdog call at `0x40D44` immediately returns in this image. Each yield calls CDC flush, optionally Raw HID flush when Bluetooth is connected, then HID access, last report service and USB task dispatch. Bluetooth service requires both initialisation and a wireless keyboard. The routine has no direct call to the main keyboard scan.
 
 The guest varies the storage busy delay from zero to three waits before each erase and write. It runs each base schedule with all eight combinations of the three Bluetooth conditions. All 2,048 schedules passed with 56,320 ordered yields, including 15,360 busy waits and 40,960 callback waits. This measures dispatch order and counts. Endpoint progress, radio activity and physical latency are outside this test.
 
 ## BLE metadata deadlines
 
-The [stock timer guest](../tools/connection/eeprom/metadata.rs) runs the released connection timer at `0x42524` and name timer at `0x426C0` with the 2,000 ms interval from `0x42970`. It records calls to the two save routines without touching bonds or storing peer data. Each cycle runs both timers before the periodic EEPROM poll as in the pinned application.
+The [stock timer guest](../qemu/connection-guest/src/eeprom/metadata.rs) runs the released connection timer at `0x42524` and name timer at `0x426C0` with the 2,000 ms interval from `0x42970`. It records calls to the two save routines without touching bonds or storing peer data. Each cycle runs both timers before the periodic EEPROM poll as in the pinned application.
 
 All 128 schedules matched the Rust EEPROM replay. They cover every combination of triggers at 0, 500 and 1,000 ms, both normally and across clock wrap. Retriggering restarts only the requested timer. Each active timer postpones periodic EEPROM updates, including the cycle that first exceeds 2,000 ms. With a pending brightness edit, a connection trigger at zero, a name trigger at 500 and a connection retrigger at 1,000, the saves become due at 2,501 and 3,001 ms. The periodic erase can start at 4,002 ms in that schedule. The metadata save hooks leave the pending brightness edit as the only changed byte.
 
@@ -654,13 +654,13 @@ The [dual socket test](../firmware/neuron-wireless/tests/usb/sockets/journal.rs)
 
 ## Peer record saves
 
-The [peer guest](../tools/connection/peers.rs) calls `0x423B0` and `0x425C0` with synthetic connected device data. All 820 calls matched on the cached and EEPROM copies of the 234 byte slice, adjacent guard bytes, dirty flag and commit count. Each channel varies one of the 40 record bytes or leaves every byte unchanged. Each save runs twice. The connection comparison covers the reference and six address bytes. The name comparison includes all 32 bytes, including bytes after an embedded zero.
+The [peer guest](../qemu/connection-guest/src/peers.rs) calls `0x423B0` and `0x425C0` with synthetic connected device data. All 820 calls matched on the cached and EEPROM copies of the 234 byte slice, adjacent guard bytes, dirty flag and commit count. Each channel varies one of the 40 record bytes or leaves every byte unchanged. Each save runs twice. The connection comparison covers the reference and six address bytes. The name comparison includes all 32 bytes, including bytes after an embedded zero.
 
 The host writer queues full records for up to five slots. Later edits use the then selected channel. Repeated identical field values leave the pending deadline alone. Reconciliation can reset a pending record and a subsequent edit starts from that reset. All 68 blocked callback cases saved both channels and the accepted brightness byte, leaving the other bytes intact. This models cached metadata only. It cannot create or recover a bond.
 
 ## Channel changes before metadata expiry
 
-The [channel guest](../tools/connection/channels.rs) starts a connection timer, a name timer or both, invokes the stock channel switch handler and runs both released timers again at 2,000 and 2,001 ms. The handler's delay, advertising, disconnect, commit and flush operations are recorded. The synthetic peer ID, address and name can each stay at the original value or refresh to the destination value. Every slot starts occupied with unique synthetic metadata.
+The [channel guest](../qemu/connection-guest/src/channels.rs) starts a connection timer, a name timer or both, invokes the stock channel switch handler and runs both released timers again at 2,000 and 2,001 ms. The handler's delay, advertising, disconnect, commit and flush operations are recorded. The synthetic peer ID, address and name can each stay at the original value or refresh to the destination value. Every slot starts occupied with unique synthetic metadata.
 
 In all 480 cases the stock RAM and EEPROM buffers matched the Rust replay across all five records. No metadata commit occurred at 2,000 ms. At 2,001 ms the routines used the selected channel and current getter values. In 340 schedules at least one old field replaced a destination field. In 160 cases the ID and address came from different slots. These are deliberately constructed combinations. No bond was accessed and the test cannot establish which event orders occur on a keyboard.
 
@@ -668,7 +668,7 @@ The [pinned BLE implementation](https://github.com/Dygmalab/Ble_composite_dev/bl
 
 ## Shorter cached device names
 
-The [name replay](../tools/connection/peers/names.rs) passes synthetic name responses to the released event handler at `0x321C4`. The callback at `0x42130` starts the name timer. It simulates a disconnect, a second response at 1,500 ms and timer polls at 3,500 and 3,501 ms. Empty response lists trigger no update.
+The [name replay](../qemu/connection-guest/src/peers/names.rs) passes synthetic name responses to the released event handler at `0x321C4`. The callback at `0x42130` starts the name timer. It simulates a disconnect, a second response at 1,500 ms and timer polls at 3,500 and 3,501 ms. Empty response lists trigger no update.
 
 All 1,089 pairs of lengths from zero through 32 matched the Rust cache, timer behaviour, final metadata and commit count. In all 528 pairs where the second response was shorter, bytes from the first response persisted in the saved suffix. This test supplies synthetic events directly. It makes no claim about which lengths a real peer sends. Rust refuses a response longer than the cache and leaves the previous bytes untouched.
 
@@ -680,19 +680,19 @@ At all 560 restarts the full 8,192 byte image matched the original, the channel 
 
 ## Macro prefix uploads
 
-The [release guest](../tools/connection/tables.rs) calls reserve at `0x46048` and the Focus handler at `0x462EC`. It supplies parsed numeric arguments and records decimal output and separators. Stock updates the simulated EEPROM buffer, requests one commit and rebuilds the first entries of the index cache. The guest checks dirty state, adjacent bytes, the prefix and untouched suffix, cache positions and all 2,048 readback fields. No macro runs.
+The [release guest](../qemu/connection-guest/src/tables.rs) calls reserve at `0x46048` and the Focus handler at `0x462EC`. It supplies parsed numeric arguments and records decimal output and separators. Stock updates the simulated EEPROM buffer, requests one commit and rebuilds the first entries of the index cache. The guest checks dirty state, adjacent bytes, the prefix and untouched suffix, cache positions and all 2,048 readback fields. No macro runs.
 
 The [Rust replay](../crates/focus-protocol/src/image/tests.rs) uses actual Focus lines and checks all 8,192 saved bytes plus the complete decimal reply after each cold start. Both passed 2,303 cases. The first 2,047 use every length from two through 2,048, ending with two zeroes after a run of report instructions. The final 256 replace only four bytes with a tap instruction, a byte value and two zeroes. The preserved suffix remains visible on readback. This does not establish stock behaviour for an interrupted serial line.
 
 ## Custom keymap prefix uploads
 
-The [table guest](../tools/connection/tables.rs) reserves ten layers through `0x47EE0` and calls the stock Focus handler at `0x48024`. It starts with transparent keys and submits every prefix length from one through 800. Inputs include no key, transparent, flagged keys, a modifier and a consumer usage. It checks high byte first storage, guard bytes, dirty state, one commit and every decimal field and space on readback.
+The [table guest](../qemu/connection-guest/src/tables.rs) reserves ten layers through `0x47EE0` and calls the stock Focus handler at `0x48024`. It starts with transparent keys and submits every prefix length from one through 800. Inputs include no key, transparent, flagged keys, a modifier and a consumer usage. It checks high byte first storage, guard bytes, dirty state, one commit and every decimal field and space on readback.
 
 The [Rust test](../crates/focus-protocol/src/image/tests.rs) checks every saved byte and all 800 fields after cold restore. Both passed all 800 cases. These inputs avoid dynamic role conversion.
 
 ## Keymap role conversion
 
-The [role guest](../tools/connection/tables/roles.rs) links the Rust settings replay alongside the pinned release. It seeds matching synthetic Superkey rows, counts active rows at `0x46F8E` and rebuilds stock aliases at `0x46FEE`. Rust restores the equivalent settings image. Each run uploads all 128 binding IDs, two ranges of numeric Qukeys and repeated boundary and collision values to both implementations. Stock receives parsed numbers. Rust receives decimal Focus lines.
+The [role guest](../qemu/connection-guest/src/tables/roles.rs) links the Rust settings replay alongside the pinned release. It seeds matching synthetic Superkey rows, counts active rows at `0x46F8E` and rebuilds stock aliases at `0x46FEE`. Rust restores the equivalent settings image. Each run uploads all 128 binding IDs, two ranges of numeric Qukeys and repeated boundary and collision values to both implementations. Stock receives parsed numbers. Rust receives decimal Focus lines.
 
 All 32 combinations of tap rotation and hold family matched across 25,600 positions, both stored bytes and decimal readback. These cover plain and flagged modifiers, layer shifts and moves, including bindings beyond the active alias limit. Each case starts with empty alias history.
 
@@ -712,7 +712,7 @@ The [USB journal test](../firmware/neuron-wireless/tests/usb/sockets/journal/rol
 
 ## Combo uploads
 
-The [combo guest](../tools/connection/tables/combos.rs) calls the released handler at `0x45B30` with parsed fields and the Rust parser with decimal lines. Across all 289 upload lengths both matched the 326 stored bytes and all 289 returned fields. Stock requested 33 commits per map, one per record followed by the count. The 22 timer edits each requested one commit. This counts calls before the EEPROM timer runs.
+The [combo guest](../qemu/connection-guest/src/tables/combos.rs) calls the released handler at `0x45B30` with parsed fields and the Rust parser with decimal lines. Across all 289 upload lengths both matched the 326 stored bytes and all 289 returned fields. Stock requested 33 commits per map, one per record followed by the count. The 22 timer edits each requested one commit. This counts calls before the EEPROM timer runs.
 
 The [Rust setter](../crates/keyboard-engine/src/combos.rs) takes the low byte of count, position, layer and flags before limiting count to 32 and replacing positions outside the matrix with 255. Missing positions become 255. Missing layer, flags and action become zero. Zero and Auto Shift actions clear only the enabled bit. The window clamps to 5 through 500 ms and idle time to at most 1,000 ms.
 
@@ -720,17 +720,17 @@ The [Rust setter](../crates/keyboard-engine/src/combos.rs) takes the low byte of
 
 ## Combo startup
 
-The [startup replay](../tools/connection/tables/combos.rs) invokes `0x45DA4` with the same 326 bytes passed to the explicit Rust stock boot model. All 4,096 combinations of 256 version bytes, four counts and four window and idle pairs agreed in both the live configuration and the EEPROM buffer. A version other than two triggers 35 commit requests to reset the entries, count, idle time and version. A valid window survives the migration. Invalid windows request a separate repair to 10 ms. With version two, an excessive count resets only the count, preserving the rows. This differs from clamping a live setter to 32.
+The [startup replay](../qemu/connection-guest/src/tables/combos.rs) invokes `0x45DA4` with the same 326 bytes passed to the explicit Rust stock boot model. All 4,096 combinations of 256 version bytes, four counts and four window and idle pairs agreed in both the live configuration and the EEPROM buffer. A version other than two triggers 35 commit requests to reset the entries, count, idle time and version. A valid window survives the migration. Invalid windows request a separate repair to 10 ms. With version two, an excessive count resets only the count, preserving the rows. This differs from clamping a live setter to 32.
 
 ## Auto Shift and Caps Word
 
-The [paired guest](../tools/connection/tables/shift.rs) calls released setters and getters at `0x44AB0` and `0x44FE4`. Both enabled settings use the low byte as a boolean. Caps Word continuation keeps only its low three bits. Auto Shift timeout clamps to 50 through 2,000 ms and Caps Word timeout to at most 30,000 ms. Rust matched all eight stored bytes and returned numbers for 1,558 edits including two complete low byte cycles, with one stock commit request per edit.
+The [paired guest](../qemu/connection-guest/src/tables/shift.rs) calls released setters and getters at `0x44AB0` and `0x44FE4`. Both enabled settings use the low byte as a boolean. Caps Word continuation keeps only its low three bits. Auto Shift timeout clamps to 50 through 2,000 ms and Caps Word timeout to at most 30,000 ms. Rust matched all eight stored bytes and returned numbers for 1,558 edits including two complete low byte cycles, with one stock commit request per edit.
 
 The startup functions at `0x44BD4` and `0x4510C` restore defaults for invalid fields. All 1,024 paired starts matched the explicit stock boot model, including preservation of the unused Auto Shift byte. For example continuation 10 becomes two on upload and seven when repairing storage. Strict restore rejects that stored value.
 
 ## Colour prefixes and half payloads
 
-The [ARM guest](../tools/connection/tables/colour.rs) runs the released `palette` and `colormap.map` handlers at `0x407DC` and `0x3FEA8`. It feeds whole groups in descending prefix lengths, comparing the 954 stored bytes and complete live and cold Rust replies with the stock buffer and live query. All 16 palette and 890 colour map lengths matched. Each edit requested one commit, then sent the packets before one effect refresh. The guest intercepts refresh and captures outgoing calls at `0x4B9AC`. No physical transport runs.
+The [ARM guest](../qemu/connection-guest/src/tables/colour.rs) runs the released `palette` and `colormap.map` handlers at `0x407DC` and `0x3FEA8`. It feeds whole groups in descending prefix lengths, comparing the 954 stored bytes and complete live and cold Rust replies with the stock buffer and live query. All 16 palette and 890 colour map lengths matched. Each edit requested one commit, then sent the packets before one effect refresh. The guest intercepts refresh and captures outgoing calls at `0x4B9AC`. No physical transport runs.
 
 All 35,600 layer packets matched Rust's encoder on command, declared length, layer and meaningful nibbles. Each map produced ten key then ten underglow packets per side, left before right with synthetic IDs 1 and 2. The test excludes the unused high nibble and header continuation bit. All 48 palette broadcasts carried the expected starting index and RGBW bytes, including the last white byte in padding. The [known size discrepancy](lighting-stock.md#palette-discrepancy-in-the-release) was present on every packet. The Rust encoder includes that byte in the declared payload. The replay checks logical destinations before sender stamping and does not establish bus timing.
 
@@ -742,11 +742,11 @@ All 8,192 bytes were compared before [booting each assignment](../firmware/neuro
 
 ## Idle timer uploads
 
-The [ARM table guest](../tools/connection/tables.rs) calls the release handler at `0x48974` and Rust Focus for 2,052 edits. The four settings agreed on the full 16 byte region, one stock commit per edit and decimal readback. A nonzero low byte enables true sleep, so 256 disables it and 257 enables it. The timers store seconds multiplied by 1,000 in four little endian bytes. The comparison includes 65,535 seconds and three distinct padding bytes. Strict cold validation continues to reject an invalid stored boolean.
+The [ARM table guest](../qemu/connection-guest/src/tables.rs) calls the release handler at `0x48974` and Rust Focus for 2,052 edits. The four settings agreed on the full 16 byte region, one stock commit per edit and decimal readback. A nonzero low byte enables true sleep, so 256 disables it and 257 enables it. The timers store seconds multiplied by 1,000 in four little endian bytes. The comparison includes 65,535 seconds and three distinct padding bytes. Strict cold validation continues to reject an invalid stored boolean.
 
 ## Default layer header
 
-The [release guest](../tools/connection/tables/header.rs) feeds the handlers at `0x48404` and `0x48024`, intercepting layer moves at `0x44760`. The four header bytes, decimal readback and commit requests matched Rust over 6,144 default layer edits and 30 custom mode switches. The setter uses the low byte. Values below the layer count select that layer. Values from the layer count through 125 leave the selection alone. Values 126 through 255 store 126, which disables the startup move. Either custom mode edit changes an uninitialised default of 127 to 126.
+The [release guest](../qemu/connection-guest/src/tables/header.rs) feeds the handlers at `0x48404` and `0x48024`, intercepting layer moves at `0x44760`. The four header bytes, decimal readback and commit requests matched Rust over 6,144 default layer edits and 30 custom mode switches. The setter uses the low byte. Values below the layer count select that layer. Values from the layer count through 125 leave the selection alone. Values 126 through 255 store 126, which disables the startup move. Either custom mode edit changes an uninitialised default of 127 to 126.
 
 Two further transitions deliberately differ. Selecting custom layers only after storing layer 10 or 11 leaves that index in the stock header despite a limit of ten. Rust falls back to zero and strict restore rejects the two stock headers. The guest checks both outcomes. No physical boot was attempted.
 
@@ -754,7 +754,7 @@ The [USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal/header.rs
 
 ## Factory layouts and transparent layers
 
-The [layout guest](../tools/connection/tables/layout.rs) compares `keymap.default` against the 160 little endian words at `0x502AD` and the Rust named layouts in both modes. It supplies the released layer mask and order, rebuilds the stock source cache at `0x446C0` and updates each live position at `0x44690`. The Rust probe calls the normal keyboard lookup through the settings replay feature.
+The [layout guest](../qemu/connection-guest/src/tables/layout.rs) compares `keymap.default` against the 160 little endian words at `0x502AD` and the Rust named layouts in both modes. It supplies the released layer mask and order, rebuilds the stock source cache at `0x446C0` and updates each live position at `0x44690`. The Rust probe calls the normal keyboard lookup through the settings replay feature.
 
 Both sides agreed across every active mask in ascending and descending activation order, including empty sets. That is 10,240 stacks and 819,200 positions. A synthetic map mixes explicit empty positions, transparent entries, ordinary keys, modifier flags and volume. For each of 222 ordered layer pairs, two live uploads changed transparency without refreshing the cached source. Every position matched after both edits, after a Rust cold restore with the stack reapplied and after refreshing the running stack. This compares lookups before any key action runs.
 
@@ -762,7 +762,7 @@ The live switch replay keeps a nonempty mask in the ten shared layer indices, ch
 
 ## Release header sealing
 
-The [ARM guest](../tools/connection/tables/header.rs) calls the release allocators at `0x482b0` and `0x482e8` with the 16 fixed and three appended sizes. The appended allocations leave the CRC unchanged. The cursor reaches 6,856 and refuses both kinds of allocation after sealing. EEPROM begin supplies disposable RAM, commit counts requests and the layer move hook records its argument before clamping.
+The [ARM guest](../qemu/connection-guest/src/tables/header.rs) calls the release allocators at `0x482b0` and `0x482e8` with the 16 fixed and three appended sizes. The appended allocations leave the CRC unchanged. The cursor reaches 6,856 and refuses both kinds of allocation after sealing. EEPROM begin supplies disposable RAM, commit counts requests and the layer move hook records its argument before clamping.
 
 For each version byte and packed layer byte the guest tries an erased CRC, 7,418 and 7,419. It runs initialisation at `0x48244`, sealing at `0x48394` and the next cycle at `0x483f0`. It checks both header copies, the first payload byte, stored CRC, validity flag, commit requests and requested layer. Version 255 triggers a version write and only clears a packed layer byte of 255. An erased CRC on version 1 triggers another commit and sets validity. An existing matching CRC leaves validity clear on cold start.
 
@@ -770,7 +770,7 @@ Rust accepted 104 of 196,608 combinations and matched the resulting four bytes. 
 
 ### Serial storage replies
 
-The [serial guest](../tools/connection/tables/serial.rs) supplies a RAM stream to the stock command loop at `0x48614`. Command extraction, routing through `0x3ec40` and `0x3eae4`, plugin handling, printing and the final `\r\n.\r\n` all run from the pinned image. Manager storage follows the pointer literals in that dispatcher. Rust receives the same complete line through `Focus::push_stream`. The guest compares every byte including the terminator and checks consumption through the newline.
+The [serial guest](../qemu/connection-guest/src/tables/serial.rs) supplies a RAM stream to the stock command loop at `0x48614`. Command extraction, routing through `0x3ec40` and `0x3eae4`, plugin handling, printing and the final `\r\n.\r\n` all run from the pinned image. Manager storage follows the pointer literals in that dispatcher. Rust receives the same complete line through `Focus::push_stream`. The guest compares every byte including the terminator and checks consumption through the newline.
 
 All 624 bodies matched for `settings.crc`, `settings.version`, `settings.valid?`, `settings.defaultLayer`, `eeprom.free` and `eeprom.contents`. No query requested a commit. Rust uses an explicit model save for a newly sealed CRC and a restored session for an existing CRC. This comparison covers the disposable persistence model. The volatile device still answers as described at the top of this page.
 
@@ -786,11 +786,11 @@ The same stream runs the release macro and custom keymap handlers with decimal t
 
 Rust drains responses in 64 byte packets, including a final empty packet when the framed length is divisible by 64. The last three uploads per table use 58, 59 and 60 two digit values followed by zeros. Framed macro lengths are 4,159, 4,160 and 4,161 bytes. Keymap lengths are 1,663, 1,664 and 1,665 bytes. The guest compares both complete response frames. It does not simulate USB scheduling or measure packet timing here.
 
-The regular [release comparison](../tools/connection/run.sh) enables the compact device reply window. All numeric table checks drain 64 byte packets, retaining at most five decimal digits across a packet boundary before writing each expected word. The full and compact builds produced identical guest summaries with the same assertions enabled.
+The regular [release comparison](../tools/xtask/src/connection.rs) enables the compact device reply window. All numeric table checks drain 64 byte packets, retaining at most five decimal digits across a packet boundary before writing each expected word. The full and compact builds produced identical guest summaries with the same assertions enabled.
 
 ### Combined serial save
 
-The [batch guest](../tools/connection/tables/batch.rs) uploads macros, custom keys, Superkeys, combos, palette and colour map in 12 orders. Each table starts a forward and a reverse sequence. The guest initialises the stock managers and uses the same release parser and formatter as the single table cases. It suppresses lighting delivery and counts release commit requests. The counts per upload are 1, 1, 2, 33, 1 and 1 respectively.
+The [batch guest](../qemu/connection-guest/src/tables/batch.rs) uploads macros, custom keys, Superkeys, combos, palette and colour map in 12 orders. Each table starts a forward and a reverse sequence. The guest initialises the stock managers and uses the same release parser and formatter as the single table cases. It suppresses lighting delivery and counts release commit requests. The counts per upload are 1, 1, 2, 33, 1 and 1 respectively.
 
 All 72 complete 8,192 byte buffers matched after capture. The Rust model polls at zero, receives the six edits at milliseconds zero through five, retains the original pages through 1,005 ms and begins saving at 1,006 ms. The guest completes the two simulated operations, restores a fresh Rust session and compares all six live and cold replies with the release. This first pass checks release buffer edits and models the delayed save in Rust.
 
@@ -832,7 +832,7 @@ All 280 runs cut the second transaction at publication. Before applying its mark
 
 ### Timing preferences through the serial parser
 
-The [preference guest](../tools/connection/tables/preferences.rs) runs 20 boundary values through each of 16 mouse, Qukey and Superkey commands. It checks serial bodies, commit counts and the entire EEPROM working buffer after each edit. All 320 edits matched, including the minimum hold side effect on overlap, the hold start reset and the wait guard after reaching 2,000.
+The [preference guest](../qemu/connection-guest/src/tables/preferences.rs) runs 20 boundary values through each of 16 mouse, Qukey and Superkey commands. It checks serial bodies, commit counts and the entire EEPROM working buffer after each edit. All 320 edits matched, including the minimum hold side effect on overlap, the hold start reset and the wait guard after reaching 2,000.
 
 For the three mouse delays and Qukey hold timeout the guest also sends each value above 255 as a single decimal before sending low and high bytes separately. In all 44 cases the release consumed the full decimal text, stored only the low byte and returned that byte. The split form restored the intended value. Rust deliberately preserves both forms as described in [split timing setters](#split-timing-setters-and-reset-during-remapping).
 
@@ -856,7 +856,7 @@ For the six large synthetic setters the replay also stops at every complete 64 b
 
 ### Decimal input pauses
 
-The [release guest](../tools/connection/tables/stalls.rs) runs the serial dispatcher at `0x48614` with the stock integer parser and timed peek at `0x3d64a`. It sets the stream timeout to the pinned Arduino default of 1,000 ms. Only the clock and yield functions are replaced for timing. The first yield exposes the remaining bytes and advances the clock. This tests the timeout boundary, without measuring a physical CDC delay.
+The [release guest](../qemu/connection-guest/src/tables/stalls.rs) runs the serial dispatcher at `0x48614` with the stock integer parser and timed peek at `0x3d64a`. It sets the stream timeout to the pinned Arduino default of 1,000 ms. Only the clock and yield functions are replaced for timing. The first yield exposes the remaining bytes and advances the clock. This tests the timeout boundary, without measuring a physical CDC delay.
 
 The guest pauses at every decimal prefix, including before the first digit and before the newline, for mouse speed, Qukey minimum hold time, Superkey timeout and hold start. Delays of 0, 999, 1,000 and 1,001 ms run from zero and across clock wrap. All 160 requests gave a normal acknowledgement. At or beyond the timeout stock committed zero 16 times and a shorter decimal 48 times. The remaining 96 values were complete. Whole buffer comparisons include the minimum hold mirror. Rust always waited for the newline and saved the complete value.
 
@@ -866,7 +866,7 @@ The three mouse delays and Qukey hold timeout add 256 cases with the split argum
 
 ### Complete serial profiles
 
-The [shared synthetic input](../tools/connection/tables/fixture.rs) supplies all 43 settings in backup iterator order and in reverse, including full tables, split delays, layer changes, converted Superkeys and a volatile channel setting. These are controlled test orders. The [release guest](../tools/connection/tables/profile.rs) compares the working image after each of 86 edits, checks the timer and old pages at 1,000 ms, then compares the saved pages at 1,001 ms. It matched 172 replies across live and reloaded settings. The reload initialises the tested caches from the saved pages without running a whole device boot. Queued command coverage now totals 7,770 pairs.
+The [shared synthetic input](../qemu/connection-guest/src/tables/fixture.rs) supplies all 43 settings in backup iterator order and in reverse, including full tables, split delays, layer changes, converted Superkeys and a volatile channel setting. These are controlled test orders. The [release guest](../qemu/connection-guest/src/tables/profile.rs) compares the working image after each of 86 edits, checks the timer and old pages at 1,000 ms, then compares the saved pages at 1,001 ms. It matched 172 replies across live and reloaded settings. The reload initialises the tested caches from the saved pages without running a whole device boot. Queued command coverage now totals 7,770 pairs.
 
 A combined fade and colour map restore exposed a test harness error. Replacing the six byte fade setter at `0x3fab0` with an eight byte branch damaged the colour reader at `0x3fab6`. Both the profile guest and all 327,680 LED setter cases now run the original fade instruction sequence against an effect object in scratch RAM.
 
@@ -886,7 +886,7 @@ In the 35 setting private rehearsal, all 35 resumes before the first save differ
 
 ### Pauses inside table values
 
-The [stall guest](../tools/connection/tables/stalls.rs) also sends short macro and keymap edits over a preloaded image. A fifth nonzero macro byte makes an extra zero observable. It pauses at each position of `8 123 0 0` and `4 260 5 6` with the same four delays and two clock origins as the scalar cases. In 48 of 160 cases the release consumed an extra field. A timeout before a digit turned the preceding numeric prefix into a separate field, or inserted zero when the prefix was empty. The suffix became the next field and subsequent entries shifted by one. Every case still received a normal acknowledgement.
+The [stall guest](../qemu/connection-guest/src/tables/stalls.rs) also sends short macro and keymap edits over a preloaded image. A fifth nonzero macro byte makes an extra zero observable. It pauses at each position of `8 123 0 0` and `4 260 5 6` with the same four delays and two clock origins as the scalar cases. In 48 of 160 cases the release consumed an extra field. A timeout before a digit turned the preceding numeric prefix into a separate field, or inserted zero when the prefix was empty. The suffix became the next field and subsequent entries shifted by one. Every case still received a normal acknowledgement.
 
 The Rust parser matched the uninterrupted four fields and preserved the tail in every case. Embassy CDC also passed these 160 pauses and 160 stops with a previous brightness edit pending. These are bounded prefix edits in RAM. They do not test overflow beyond a table.
 
@@ -894,7 +894,7 @@ In all 48 shifted cases, resending the original four fields left the fifth entry
 
 ### CDC packet boundary pauses
 
-The [shared fixture](../tools/connection/tables/fixture.rs) ends packet one, two, three or four immediately before a three digit field or after each digit. For both tables and both clock origins the same four delays give 256 cases. All 96 cases at or beyond the timeout with digits remaining shifted the stock table. All 832 delayed serial inputs, including the earlier scalar and short table cases, now queue a CRC query in the suffix. The guest checks both framed replies and exact line consumption.
+The [shared fixture](../qemu/connection-guest/src/tables/fixture.rs) ends packet one, two, three or four immediately before a three digit field or after each digit. For both tables and both clock origins the same four delays give 256 cases. All 96 cases at or beyond the timeout with digits remaining shifted the stock table. All 832 delayed serial inputs, including the earlier scalar and short table cases, now queue a CRC query in the suffix. The guest checks both framed replies and exact line consumption.
 
 The [Embassy replay](../firmware/neuron-wireless/tests/usb/sockets/journal/profile.rs) tests these 256 aligned inputs twice. In half the cases CDC IN stays blocked from the last packet until after the journal has saved the edit. All 512 runs returned the acknowledgement followed by the CRC reply, preserved the uninterrupted image and completed exactly one save while both sockets polled. Packet placement is synthetic.
 
@@ -906,7 +906,7 @@ The [bundled wireless template](https://github.com/Dygmalab/Bazecor/blob/9ec3931
 
 ### Public template in QEMU and Embassy
 
-Run `TEMPLATE=1 tools/connection/run.sh` in the cached shell. The [fixture generator](../tools/neuron-inspect/examples/bazecor-template.rs) reads only the pinned public Git object with lazy fetching disabled and verifies its SHA256 before extracting the 30 supported numeric settings. It writes the trimmed lines under ignored `target/connection`, placing Superkeys before the keymap. Neither identifiers nor private exports enter the guest.
+Run `cargo xtask connection --template` in the cached shell. The [fixture generator](../tools/neuron-inspect/examples/bazecor-template.rs) reads only the pinned public Git object with lazy fetching disabled and verifies its SHA256 before extracting the 30 supported numeric settings. It writes the trimmed lines under ignored `target/connection`, placing Superkeys before the keymap. Neither identifiers nor private exports enter the guest.
 
 The guest starts from the sealed custom layout defaults and the synthetic reverse profile. The release and Rust matched all 60 edits, including entire working buffers, deferred saves and 172 live and reloaded queries across all 43 settings. This raises the optional run to 8,194 queued pairs. The Embassy test also sends Bazecor's final `led.mode 0`, stops after each of 31 lines at 1,000 and 1,001 ms, and checks a full retry. All 124 cases converged. The guest tests serial calls and simulated EEPROM services, without launching Bazecor or driving hardware.
 
@@ -954,7 +954,7 @@ A saved A+B combo spanning the sockets called macro zero, which called macro one
 
 ### Playback after shortening a macro table
 
-The [QEMU guest](../tools/connection/tables.rs) loads 61 synthetic taps and shortens the table to each length from one through 60 programs. Each program has either three bytes or four with an initial explicit report instruction. Macro zero taps F, the rest tap G. The extra zero after the last complete program ends the index. This keeps both terminators inside the 63 entry cache. The guest checks all 63 offsets, full storage and decimal readbacks and calls release playback at `0x46100` for IDs 0 through 60. It captures the tap at `0x46068`, skips delays and supplies inactive OneShot state. The cold comparison clears the cache and repeats storage reservation against unchanged RAM. It does not boot the whole application.
+The [QEMU guest](../qemu/connection-guest/src/tables.rs) loads 61 synthetic taps and shortens the table to each length from one through 60 programs. Each program has either three bytes or four with an initial explicit report instruction. Macro zero taps F, the rest tap G. The extra zero after the last complete program ends the index. This keeps both terminators inside the 63 entry cache. The guest checks all 63 offsets, full storage and decimal readbacks and calls release playback at `0x46100` for IDs 0 through 60. It captures the tap at `0x46068`, skips delays and supplies inactive OneShot state. The cold comparison clears the cache and repeats storage reservation against unchanged RAM. It does not boot the whole application.
 
 Across 14,640 comparisons, all 7,320 present bindings matched the injected key and Rust sent press then release. Rust rejected all 7,320 absent bindings. The release behaved as follows in each set of 3,660 absent bindings.
 
@@ -1116,7 +1116,7 @@ Matching exports can still contain values changed by stock startup. The comparis
 
 ### Malformed table restores in QEMU
 
-The [restore guest](../tools/connection/tables/malformed.rs) runs the Wireless Neuron 2.6.0 FocusSerial dispatcher at `0x48614` and the Rust streaming parser against the same populated synthetic profile. It sends `led.brightness 17` before each trial. Both [connection runs](../tools/connection/run.sh) require the same results. Run `tools/connection/run.sh` and `TEMPLATE=1 tools/connection/run.sh` from the offline development shell.
+The [restore guest](../qemu/connection-guest/src/tables/malformed.rs) runs the Wireless Neuron 2.6.0 FocusSerial dispatcher at `0x48614` and the Rust streaming parser against the same populated synthetic profile. It sends `led.brightness 17` before each trial. Both [connection runs](../tools/xtask/src/connection.rs) require the same results. Run `cargo xtask connection` and `cargo xtask connection --template` from the offline development shell.
 
 | Input | Release result | Rust result |
 | --- | --- | --- |
@@ -1141,7 +1141,7 @@ Keep the Rust line boundary and numeric validation. An acknowledgement alone can
 
 ### A following request at the client timeout
 
-The [Bazecor timeout](bazecor-focus.md#serial-callbacks-after-a-timeout) is 5,000 ms. In 42 additional [QEMU trials](../tools/connection/tables/malformed.rs), the guest initially exposes just the malformed line. It makes a complete mode request available during a release stream yield at 4,999, 5,000 or 5,001 simulated milliseconds. No extra delimiter is supplied. The parser clock advances in steps of at most 1,000 ms until delivery. The EEPROM clock is controlled separately to isolate the resulting save.
+The [Bazecor timeout](bazecor-focus.md#serial-callbacks-after-a-timeout) is 5,000 ms. In 42 additional [QEMU trials](../qemu/connection-guest/src/tables/malformed.rs), the guest initially exposes just the malformed line. It makes a complete mode request available during a release stream yield at 4,999, 5,000 or 5,001 simulated milliseconds. No extra delimiter is supplied. The parser clock advances in steps of at most 1,000 ms until delivery. The EEPROM clock is controlled separately to isolate the resulting save.
 
 * Each of the six tables receives `bad` followed by mode 0 or mode 5 at each delay.
 * The two lighting tables also receive a lone 63 followed by mode 0 at each delay.
@@ -1152,7 +1152,7 @@ This models the arrival of another command after a delay. It does not predict ex
 
 ### Readback while a setter is waiting
 
-In eight more [QEMU trials](../tools/connection/tables/malformed.rs), the guest sends `bad` to each table and a lone 63 to each lighting table. It delivers `settings.crc` after 5,000 ms and `led.brightness` after 10,000 ms. Each request has a newline. The guest checks that all available input has been consumed and no reply has appeared at every empty read yield.
+In eight more [QEMU trials](../qemu/connection-guest/src/tables/malformed.rs), the guest sends `bad` to each table and a lone 63 to each lighting table. It delivers `settings.crc` after 5,000 ms and `led.brightness` after 10,000 ms. Each request has a newline. The guest checks that all available input has been consumed and no reply has appeared at every empty read yield.
 
 All 16 requests disappeared into the original stock setter. Neither request contains digits. The numeric reader skipped the command names and both line endings. The guest let lighting run to the table limit. It supplied a final newline at the twelfth timeout for the other four tables to bound those runs. That test delimiter is not a recovery procedure. The release produced just one setter acknowledgement. Rust returned the setter acknowledgement and answered both queries separately.
 
@@ -1162,7 +1162,7 @@ Once the stock handler returned, fresh queries matched Rust at `7418/7418` and b
 
 The local Bazecor `9ec3931` experiment used the [restore and device methods](bazecor-focus.md#what-bazecor-checks-before-restore), including the serial request formatter, a cache miss and a mock port. Node stripped types from the pinned TypeScript. It checked 120 serial writes using full length synthetic tables. For each of six tables, ten characters or sequences appeared between the first two numbers or around the whole value. Bazecor preserved internal bytes, trimmed the edges with JavaScript `String.trim()` and appended a newline. An embedded LF therefore introduces another line. The inspector rejects embedded line endings.
 
-The [QEMU comparisons](../tools/connection/tables/malformed.rs) used the 2.6.0 serial dispatcher, a queued mode 5, a complete save and cold readback. They tested the nine separators that kept each input on one line. All other fields used single spaces.
+The [QEMU comparisons](../qemu/connection-guest/src/tables/malformed.rs) used the 2.6.0 serial dispatcher, a queued mode 5, a complete save and cold readback. They tested the nine separators that kept each input on one line. All other fields used single spaces.
 
 | Internal separator | Stock | Rust | Offline export check |
 | --- | --- | --- | --- |
@@ -1188,7 +1188,7 @@ The USB turn polls the storage future and the caller schedules timer wakes. A ti
 
 * [Host tests](../crates/focus-protocol/src/image/volume/tests.rs) cancelled the storage future after each of 2,050 page or word changes. Strict mount rejected all 2,049 incomplete images. The last word allowed cold readback and an unchanged retry issued no writes. Damage before the header blocked its write. Damage caused by the header write blocked reset.
 * [Embassy USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal/profile/volume.rs) restored 43 commands and accepted another edit while programming with CDC replies blocked. It completed 68 requests across two saves and checked both sockets and cold replies.
-* Both [connection runs](../tools/connection/tables/volume.rs) compared all 8,192 bytes with the release and matched 42 persistent cold replies. Channel hopping resets on boot.
+* Both [connection runs](../qemu/connection-guest/src/tables/volume.rs) compared all 8,192 bytes with the release and matched 42 persistent cold replies. Channel hopping resets on boot.
 * Run `VOLUME=1 STACK=1 tools/rearm/journal.sh` and repeat with `N2=1`. Both [wired guests](../firmware/neuron-wireless/examples/focus-replay/settings_journal/volume.rs) withheld the CDC acknowledgement for 2,391 paired turns and read brightness 42 after remount. The runtime occupied 30,720 bytes including the parser, snapshot and readback buffer. The simulated media occupied 8,192 bytes separately. Both traces reached SP `0x20018888` with 30,584 bytes used and 23,644 spare. The earlier journal guest took 4,674 turns and left 2,844 bytes spare. These figures describe the replay guests. They do not measure physical flash latency or shipping RAM use.
 
 Device acceptance requires the [installed layout and erase checks](recovery.md#why-the-updater-is-still-blocked) and a backend compatible with radio and USB timing. Physical power cuts during an erase or program, write endurance, upgrade survival and rollback remain unverified. The normal firmware still uses volatile settings.
@@ -1242,7 +1242,7 @@ The private backup from the third wired trial passed `cargo check-recovery --rep
 
 The reference covers one fixed profile. It detects a mismatch but cannot recover lost data or accept later edits automatically. Keep the external backup. On mismatch boot with usable defaults and report the failure without modifying the pages. Stock firmware does not perform this extra check.
 
-Run `bash tools/connection/run.sh` with and without `TEMPLATE=1` to compare the saved bytes and cold reads with stock 2.6.0 in QEMU. Run `VOLUME=1 bash tools/rearm/journal.sh` with and without `N2=1` for the wired ARM replay. These use simulated storage and public fixtures. The private backup stays on the host.
+Run `cargo xtask connection` with and without `TEMPLATE=1` to compare the saved bytes and cold reads with stock 2.6.0 in QEMU. Run `VOLUME=1 bash tools/rearm/journal.sh` with and without `N2=1` for the wired ARM replay. These use simulated storage and public fixtures. The private backup stays on the host.
 
 ### First save with Embassy NVMC
 
@@ -1283,7 +1283,7 @@ cargo inspect-neuron --elf target/first-save-rc/candidate.elf
 
 The asynchronous writer uses the original two page format. The journal already stores exactly that format in its primary copy. It needs three additional isolated pages for recovery. Neither [candidate layout](recovery.md#why-the-updater-is-still-blocked) establishes that those pages are available across an update.
 
-Before substituting the RAM storage services, [the QEMU guest](../tools/connection/eeprom.rs) calls the 2.6.0 address routine at `0x3f446` with two synthetic MBR words at `0xff8`. It restores the original guest word afterwards.
+Before substituting the RAM storage services, [the QEMU guest](../qemu/connection-guest/src/eeprom.rs) calls the 2.6.0 address routine at `0x3f446` with two synthetic MBR words at `0xff8`. It restores the original guest word afterwards.
 
 | Simulated bootloader base | Release EEPROM range, end excluded |
 | --- | --- |
@@ -1292,7 +1292,7 @@ Before substituting the RAM storage services, [the QEMU guest](../tools/connecti
 
 Both ranges lie beyond the vendor sized erase ending at `0x72000`. The lower layout still exposes two adjacent FDS pages to that erase. This test identifies neither the installed bootloader nor its actual erase policy.
 
-Run `tools/connection/run.sh` and `TEMPLATE=1 tools/connection/run.sh` offline. The [comparison](../tools/connection/tables/in_place.rs) uses the same 43 commands in reverse order on the same starting image. A sentinel in the final word makes loss of the unused tail observable. The release Focus handlers and timed saver run with mocked storage. Both Rust paths match all 8,192 saved bytes and 42 persistent cold replies. Channel hopping is volatile.
+Run `cargo xtask connection` and `cargo xtask connection --template` offline. The [comparison](../qemu/connection-guest/src/tables/in_place.rs) uses the same 43 commands in reverse order on the same starting image. A sentinel in the final word makes loss of the unused tail observable. The release Focus handlers and timed saver run with mocked storage. Both Rust paths match all 8,192 saved bytes and 42 persistent cold replies. Channel hopping is volatile.
 
 The template guest originally overwrote the mock serial callback at `0x2003f20c` with `0x00ff00ff`. The comparison keeps several complete images on the guest stack. Moving the initial stack pointer to `0x200c0000` in the QEMU linker script separates those frames from mock storage. The harness checks the serial object and callback before dispatch. This does not change device RAM allocation.
 

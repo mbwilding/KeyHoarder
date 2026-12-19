@@ -3,7 +3,7 @@ mod volume;
 use super::*;
 use focus_protocol::{Focus, image};
 
-#[path = "../../../../../../tools/connection/tables/fixture.rs"]
+#[path = "../../../../../../qemu/connection-guest/src/tables/fixture.rs"]
 mod fixture;
 
 fn readback(io: &Io, turn: &mut dyn FnMut() -> bool, reference: &mut Focus) {
@@ -283,7 +283,7 @@ fn stalled_table_packets_keep_the_next_query_and_save_while_replies_are_blocked(
 }
 
 #[test]
-#[ignore = "TEMPLATE=1 tools/connection/run.sh generates the pinned public data"]
+#[ignore = "cargo xtask connection --template generates the pinned public data"]
 fn bundled_wireless_template_after_each_acknowledgement() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/connection/public-template.txt");

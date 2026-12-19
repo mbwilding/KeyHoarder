@@ -1,7 +1,7 @@
 use super::*;
-use dygma_split_link::{half_lighting::HalfLighting};
-use keyboard_engine::{lighting::{Lighting, Update}};
 use dygma_protocol::{MAX_PAYLOAD, Side};
+use dygma_split_link::half_lighting::HalfLighting;
+use keyboard_engine::lighting::{Lighting, Update};
 
 const CPACR: usize = 0xe000ed88;
 const FPU_ACCESS: u32 = 0xf << 20;

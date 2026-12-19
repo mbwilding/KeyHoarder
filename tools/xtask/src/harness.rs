@@ -1,0 +1,203 @@
+//! Shared steps for the QEMU suites: offline Cargo builds, pinned inputs, guest runs and expected output.
+
+use crate::Result;
+use object::{Object, ObjectSection, ObjectSymbol};
+use sha2::{Digest, Sha256};
+use std::{
+    ffi::OsStr,
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+pub const TARGET: &str = "thumbv7em-none-eabihf";
+pub const RELEASE: &str =
+    "official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex";
+pub const RELEASE_SHA256: &str = "786e733734d1680d2929b780a0007c140bf91345a5ca5a790627b90125c19678";
+
+pub fn sha256(data: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(data) {
+        write!(hex, "{byte:02x}").unwrap();
+    }
+    hex
+}
+
+pub fn pinned(path: &Path, digest: &str) -> Result<Vec<u8>> {
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if sha256(&data) != digest {
+        return Err(format!("{} differs from its pinned SHA256", path.display()).into());
+    }
+    Ok(data)
+}
+
+/// The stock release decoded from `0x27000`, as `objcopy -I ihex -O binary` produced it.
+pub fn stock(root: &Path) -> Result<Vec<u8>> {
+    let text = String::from_utf8(pinned(&root.join(RELEASE), RELEASE_SHA256)?)?;
+    neuron_inspect::decode(&text, 0x8_0000)
+}
+
+pub fn cargo(root: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> Result<()> {
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    let split = args.iter().position(|a| *a == "--").unwrap_or(args.len());
+    command
+        .current_dir(root)
+        .env("CARGO_NET_OFFLINE", "true")
+        .args(&args[..split])
+        .args(["--locked", "--offline"])
+        .args(&args[split..]);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let status = command.status()?;
+    if !status.success() {
+        return Err(format!("cargo {} failed", args.join(" ")).into());
+    }
+    Ok(())
+}
+
+pub fn section(elf: &Path, name: &str) -> Result<Vec<u8>> {
+    let data = fs::read(elf)?;
+    let file = object::File::parse(&*data)?;
+    let section = file
+        .section_by_name(name)
+        .ok_or_else(|| format!("{} has no {name}", elf.display()))?;
+    Ok(section.data()?.to_vec())
+}
+
+pub fn symbol(elf: &Path, name: &str) -> Result<u64> {
+    let data = fs::read(elf)?;
+    let file = object::File::parse(&*data)?;
+    file.symbols()
+        .find(|s| s.name() == Ok(name))
+        .map(|s| s.address())
+        .ok_or_else(|| format!("{} has no symbol {name}", elf.display()).into())
+}
+
+pub enum Load<'a> {
+    File(&'a Path, u32),
+    Word(u32, u32),
+}
+
+pub struct Guest<'a> {
+    pub machine: &'a str,
+    pub kernel: &'a Path,
+    pub loads: Vec<Load<'a>>,
+    pub extra: Vec<String>,
+    pub timeout: Duration,
+}
+
+fn qemu() -> PathBuf {
+    std::env::var_os("QEMU_SYSTEM_ARM")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "qemu-system-arm".into())
+}
+
+impl Guest<'_> {
+    /// Runs the guest and returns its semihosting output. Fails on a non zero exit or timeout.
+    pub fn run(&self) -> Result<String> {
+        self.run_into(None)
+    }
+
+    /// Runs the guest with its standard output piped into `consumer`, which must succeed.
+    pub fn run_into(&self, consumer: Option<&mut Command>) -> Result<String> {
+        let mut command = Command::new(qemu());
+        command.args([
+            "-machine",
+            self.machine,
+            "-nographic",
+            "-monitor",
+            "none",
+            "-serial",
+            "none",
+            "-nic",
+            "none",
+            "-no-reboot",
+        ]);
+        command.arg("-kernel").arg(self.kernel);
+        for load in &self.loads {
+            command.arg("-device").arg(match load {
+                Load::File(path, addr) => {
+                    format!("loader,file={},addr={addr:#x},force-raw=on", path.display())
+                }
+                Load::Word(addr, value) => format!("loader,addr={addr:#x},data={value},data-len=4"),
+            });
+        }
+        command.args(&self.extra);
+        command.args(["-semihosting-config", "enable=on,target=native"]);
+        command
+            .stdout(if consumer.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stderr(Stdio::piped());
+        let mut child = command.spawn()?;
+        let mut reader_child = match consumer {
+            Some(consumer) => Some(consumer.stdin(child.stdout.take().unwrap()).spawn()?),
+            None => None,
+        };
+        let mut stderr = child.stderr.take().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = stderr.read_to_string(&mut text);
+            text
+        });
+        let deadline = Instant::now() + self.timeout;
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break Some(status);
+            }
+            if Instant::now() >= deadline {
+                child.kill()?;
+                child.wait()?;
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let text = reader.join().unwrap_or_default();
+        if let Some(mut consumer) = reader_child.take()
+            && !consumer.wait()?.success()
+        {
+            return Err(format!("{text}trace consumer failed").into());
+        }
+        match status {
+            Some(status) if status.success() => Ok(text),
+            Some(status) => Err(format!("{text}guest exited with {status}").into()),
+            None => Err(format!("{text}guest timed out after {:?}", self.timeout).into()),
+        }
+    }
+}
+
+pub enum Expect<'a> {
+    Line(&'a str),
+    Prefix(&'a str),
+}
+
+pub fn check(output: &str, expected: &[Expect<'_>]) -> Result<()> {
+    let missing: Vec<&str> = expected
+        .iter()
+        .filter_map(|e| match e {
+            Expect::Line(line) => (!output.lines().any(|l| l == *line)).then_some(*line),
+            Expect::Prefix(prefix) => {
+                (!output.lines().any(|l| l.starts_with(prefix))).then_some(*prefix)
+            }
+        })
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    for line in &missing {
+        eprintln!("missing: {line}");
+    }
+    Err(format!("{} expected lines missing", missing.len()).into())
+}
+
+pub fn out_dir(root: &Path, name: &str) -> Result<PathBuf> {
+    let dir = root.join("target").join(name);
+    fs::create_dir_all(&dir)?;
+    Ok(dir)
+}

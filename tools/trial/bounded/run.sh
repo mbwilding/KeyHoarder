@@ -9,7 +9,7 @@ if [[ ${RC_TRIAL:-0} == 1 ]]; then
     return
 fi
 TRIAL_SYMBOLS="$PWD/$out/bounded.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical --cfg bounded -C panic=abort -O \
-    -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/bounded.elf"
+    -C link-arg=-Tqemu/link.x tools/trial/startup.rs -o "$out/bounded.elf"
 
 for scenario in {4..12}; do
     for clocks in {1..24}; do

@@ -1,5 +1,5 @@
 TRIAL_SYMBOLS="$PWD/$out/bounded.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical --cfg bounded --cfg rc_replay -C panic=abort -O \
-    -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/rc.elf"
+    -C link-arg=-Tqemu/link.x tools/trial/startup.rs -o "$out/rc.elf"
 for scenario in {4..12}; do
     for clocks in {25..56}; do
         if (( clocks == 56 )); then

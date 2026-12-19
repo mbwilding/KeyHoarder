@@ -1,0 +1,32 @@
+[package]
+name = "connection-guest"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "guest"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+irq-replay = []
+bazecor-template = []
+
+[dependencies]
+dygma-device.workspace = true
+dygma-protocol.workspace = true
+dygma-split-link.workspace = true
+focus-protocol = { workspace = true, features = ["settings-replay", "compact-focus"] }
+hid-reports.workspace = true
+keyboard-engine.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(historical)', 'cfg(feature, values("rf-replay"))'] }
+
+[lints.clippy]
+needless_range_loop = "allow"
+byte_char_slices = "allow"
+manual_is_multiple_of = "allow"
+manual_c_str_literals = "allow"

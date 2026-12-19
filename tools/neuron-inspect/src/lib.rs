@@ -31,7 +31,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex
 }
 
-fn decode(text: &str, limit: usize) -> Result<Vec<u8>> {
+pub fn decode(text: &str, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut base = 0;
     let mut eof = false;

@@ -86,7 +86,7 @@ pub(super) fn restore(saved: (u32, u8)) {
         }
     }
     print(b"seal covered 43 backup commands in both directions\n\0");
-    if cfg!(bazecor_template) {
+    if cfg!(feature = "bazecor-template") {
         assert_eq!(read(PAIRS), 9296);
         print(b"seal matched 9296 queued command pairs\n\0");
     } else {

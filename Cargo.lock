@@ -78,6 +78,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "connection-guest"
+version = "0.1.0"
+dependencies = [
+ "dygma-device",
+ "dygma-protocol",
+ "dygma-split-link",
+ "focus-protocol",
+ "hid-reports",
+ "keyboard-engine",
+]
+
+[[package]]
 name = "cordyceps"
 version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1274,6 +1286,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "neuron-inspect",
  "object",
  "sha2",
 ]

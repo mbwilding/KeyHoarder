@@ -1,6 +1,7 @@
 use super::{IO, Packet, fail, get, print, put, redirect, word};
 use dygma_protocol::Side;
-#[path = "../../crates/dygma-split-link/src/battery.rs"]
+#[path = "../../../crates/dygma-split-link/src/battery.rs"]
+#[rustfmt::skip]
 mod model;
 use model::Battery;
 

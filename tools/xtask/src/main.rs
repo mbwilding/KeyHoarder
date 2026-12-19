@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
+mod connection;
 mod functions;
+mod harness;
 mod image;
 mod links;
 mod lint;
@@ -13,7 +15,10 @@ const USAGE: &str = "cargo xtask links [--rewrite <moves.tsv>]
 cargo xtask image baseline <elf> <record>
 cargo xtask image compare <elf> <record> [--exact]
 cargo xtask image functions <base.elf> <new.elf> [<old>=<new> ...]
-cargo xtask lint-cfg";
+cargo xtask lint-cfg
+cargo xtask connection [--template]
+cargo xtask connection --replay <plain|journal|markers|startup|timings> [--trace-stack [all]]
+cargo xtask connection --samples";
 
 fn root() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -49,6 +54,27 @@ fn run(args: &[String]) -> Result<()> {
             functions::compare(base.as_ref(), new.as_ref(), &table)
         }
         ["lint-cfg"] => lint::target_os(&root),
+        ["connection"] => connection::run(&root, false),
+        ["connection", "--template"] => connection::run(&root, true),
+        ["connection", "--samples"] => connection::samples(&root),
+        ["connection", "--replay", mode, rest @ ..] => {
+            use connection::{Replay, Stack};
+            let replay = match *mode {
+                "plain" => Replay::Plain,
+                "journal" => Replay::Journal,
+                "markers" => Replay::Markers,
+                "startup" => Replay::Startup,
+                "timings" => Replay::Timings,
+                _ => return Err(USAGE.into()),
+            };
+            let stack = match rest {
+                [] => Stack::Off,
+                ["--trace-stack"] => Stack::Sample,
+                ["--trace-stack", "all"] => Stack::All,
+                _ => return Err(USAGE.into()),
+            };
+            connection::replay(&root, replay, stack)
+        }
         _ => Err(USAGE.into()),
     }
 }

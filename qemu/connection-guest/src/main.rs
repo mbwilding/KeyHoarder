@@ -6,7 +6,8 @@ mod brightness;
 mod broadcast;
 mod callbacks;
 mod channels;
-#[path = "../../firmware/neuron-wireless/src/connection.rs"]
+#[path = "../../../firmware/neuron-wireless/src/connection.rs"]
+#[rustfmt::skip]
 mod connection;
 mod eeprom;
 mod gateway;
@@ -207,7 +208,7 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
-    if cfg!(irq_replay) {
+    if cfg!(feature = "irq-replay") {
         interrupts::exercise();
         exit(0);
     }

@@ -29,3 +29,7 @@ crates/defy-core/tests/keyboard.rs	crates/dygma-split-link/tests/keyboard.rs
 crates/defy-core/tests/bazecor.rs	crates/focus-protocol/tests/bazecor.rs
 crates/defy-core/src/focus/	crates/focus-protocol/src/
 crates/defy-core/src/focus.rs	crates/focus-protocol/src/lib.rs
+tools/connection/guest.rs	qemu/connection-guest/src/main.rs
+tools/connection/link.x	qemu/link.x
+tools/connection/interrupts.x	qemu/interrupts.x
+tools/connection/	qemu/connection-guest/src/

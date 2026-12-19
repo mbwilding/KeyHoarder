@@ -44,6 +44,6 @@ The [emulated CDC test](../firmware/neuron-wireless/tests/usb/typing.rs) checks 
 
 ## Released hardware handler
 
-The [QEMU replay](../tools/connection/hardware.rs) enters the release at 0x4374C, stubs help, end of line, numeric input and output, the packet sink and the commit callback. Both [side version getters](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/KeyboardManager.cpp#L835-L848) sent zero. Rust now returns `0 0` from `hardware.side_ver` even when the wired diagnostic cache has version packets.
+The [QEMU replay](../qemu/connection-guest/src/hardware.rs) enters the release at 0x4374C, stubs help, end of line, numeric input and output, the packet sink and the commit callback. Both [side version getters](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/KeyboardManager.cpp#L835-L848) sent zero. Rust now returns `0 0` from `hardware.side_ver` even when the wired diagnostic cache has version packets.
 
 For all 65,536 interval inputs the release called command 11 with the low byte, stored it in the cache and at offset 1895 in RAM, and requested one commit. Only changed bytes set dirty. The released getter at 0x44238 returned the same byte. This tests the value after numeric parsing. The [RF replay](../firmware/neuron-wireless/tests/usb/rf.rs) checks interleaved scan and battery edits in order on both queues. Reconnection repeats only the battery setting.

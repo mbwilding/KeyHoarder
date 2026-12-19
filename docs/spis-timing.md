@@ -12,7 +12,7 @@ Run offline in the development shell with both pinned release files present.
 
 ```sh
 CARGO_NET_OFFLINE=true REGISTRATION=1 bash tools/rearm/run.sh
-CARGO_NET_OFFLINE=true bash tools/connection/run.sh
+cargo xtask connection
 ```
 
 | Check | Stock 2.6.0 | Rust wired path |
@@ -22,7 +22,7 @@ CARGO_NET_OFFLINE=true bash tools/connection/run.sh
 | First write | Both stock IRQ paths go from READY `82` to grant `80` and queue a 32 byte slot each | Both IRQ paths accept the same IS_ALIVE frames. The bridge advertises `85` and returns device 5 with valid CRC |
 | Late CONNECTED | At 100 ms or later the stock side handler prioritises a retry, sends IS_ALIVE on the next turn and processes the retained reply on the following turn | Through 999 ms the bridge replies CONNECTED directly. At 1000 and 1001 ms it starts another probe |
 
-The stock guest runs the reset and release blocks listed below, the constructor, reconstructed link objects and real listen and interrupt handlers. It supplies both ACQUIRED events before reset release. The separate [connection guest](../tools/connection/link.rs) compares the stock side handler at `0x4C08E` with its reference model in 16 cases across both sides, including 99,999 and 100,000 µs. The Rust wired bridge is exercised in the registration guest. These are selected routines with injected events. Elapsed time, CS edges, GPIO levels, EasyDMA and interrupt delivery are simulated. The cold reset width and actual first poll time remain unknown.
+The stock guest runs the reset and release blocks listed below, the constructor, reconstructed link objects and real listen and interrupt handlers. It supplies both ACQUIRED events before reset release. The separate [connection guest](../qemu/connection-guest/src/link.rs) compares the stock side handler at `0x4C08E` with its reference model in 16 cases across both sides, including 99,999 and 100,000 µs. The Rust wired bridge is exercised in the registration guest. These are selected routines with injected events. Elapsed time, CS edges, GPIO levels, EasyDMA and interrupt delivery are simulated. The cold reset width and actual first poll time remain unknown.
 
 The released [half image](stock-half.md) runs its presence test at file offset `122F8` with mocked timer and SPI calls. It accepts second bytes 01 through FE and rejects 00 and FF. After a missed first poll the same half state waits while the timer reports pending at 999 ms and accepts READY when the timer reports expiry at 1000 ms. The harness supplies headers and commands. The half sender at `161A0` fills the device ID and CRC with queue operations stubbed. This does not run the entire half scheduler or establish the installed half version.
 

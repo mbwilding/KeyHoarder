@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 exclude = ["official"]
-members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
+members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "qemu/connection-guest", "tools/neuron-inspect", "tools/xtask"]
 default-members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
 
 [workspace.package]
@@ -37,3 +37,6 @@ codegen-units = 1
 inherits = "release"
 lto = false
 panic = "abort"
+
+[profile.guest.package.connection-guest]
+opt-level = 2

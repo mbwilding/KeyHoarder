@@ -34,12 +34,12 @@ for dir in "$libs"/build/*/*/out; do
 done
 rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O \
     "${search[@]}" --extern focus_protocol="$libs/libfocus_protocol.rlib" --extern dygma_protocol="$libs/libdygma_protocol.rlib" --extern keyboard_engine="$libs/libkeyboard_engine.rlib" --extern dygma_split_link="$libs/libdygma_split_link.rlib" --extern hid_reports="$libs/libhid_reports.rlib" --extern dygma_device="$libs/libdygma_device.rlib" \
-    -C link-arg=-Ttools/connection/link.x tools/trial/settings.rs -o "$out/settings.elf"
+    -C link-arg=-Tqemu/link.x tools/trial/settings.rs -o "$out/settings.elf"
 SETTINGS_ELF="$PWD/$out/settings.elf" cargo test --locked -p neuron-inspect --features flash --bin neuron-flash -- --ignored --exact settings::tests::qemu::verified_restore | tee "$out/settings.log"
 grep -q "^test result: ok. 1 passed;" "$out/settings.log"
 TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
     "${search[@]}" --extern focus_protocol="$libs/libfocus_protocol.rlib" --extern dygma_protocol="$libs/libdygma_protocol.rlib" --extern keyboard_engine="$libs/libkeyboard_engine.rlib" --extern dygma_split_link="$libs/libdygma_split_link.rlib" --extern hid_reports="$libs/libhid_reports.rlib" --extern dygma_device="$libs/libdygma_device.rlib" \
-    -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/loader.elf"
+    -C link-arg=-Tqemu/link.x tools/trial/startup.rs -o "$out/loader.elf"
 test "$(wc -c <"$out/stock.bin")" -eq $((0x52758-0x27000))
 timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -D "$out/identity.trace" -kernel "$out/loader.elf" \
@@ -154,7 +154,7 @@ echo "Historical CRC32 parser accepted both application and combined checks at b
 echo "Historical button selection passed 27 cases. Erase and write requests matched the page model including the trailing word."
 echo "517 start cases reached handoff. 256 full replies, 4 partial replies, 129 stalled transfers and 128 with DTR cleared."
 echo "Historical handoff reached Rust with both masks clear in 320 SVC and 320 fallback cases."
-sed 's/\.text 0x1000 /.text 0x400000 /' tools/connection/interrupts.x >"$out/routes.x"
+sed 's/\.text 0x1000 /.text 0x400000 /' qemu/interrupts.x >"$out/routes.x"
 rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
     -C link-arg=-T"$out/routes.x" tools/trial/routes.rs -o "$out/routes.elf"
 timeout 20s qemu-system-arm -machine mps2-an511 -nographic -monitor none -serial none -nic none -no-reboot \

@@ -20,9 +20,9 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
         in_place::exercise(&before, &previous);
         volume::exercise(&before, &previous);
         malformed::exercise(&previous);
-        #[cfg(bazecor_template)]
+        #[cfg(feature = "bazecor-template")]
         {
-            let template = include_str!("../../../target/connection/public-template.txt");
+            let template = include_str!(concat!(env!("OUT_DIR"), "/public-template.txt"));
             assert_eq!(template.lines().count(), 30);
             for base in [pages, &previous] {
                 replay_profile(base, false, Some(template));

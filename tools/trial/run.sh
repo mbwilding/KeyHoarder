@@ -49,7 +49,7 @@ nm "$elf" | awk '$3 ~ /^(main|__sdata|__edata|__sidata|__sbss|__ebss)$/ {
     print "const " toupper($3) ":usize=0x" $1 ";"
 }' >"$out/symbols.rs"
 TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target "$target" -C panic=abort -O \
-    -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/startup.elf"
+    -C link-arg=-Tqemu/link.x tools/trial/startup.rs -o "$out/startup.elf"
 timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -dfilter 0x27000..0x2dfff -D "$out/trace" \
     -kernel "$out/startup.elf" -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \

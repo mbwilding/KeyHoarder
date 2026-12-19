@@ -5,7 +5,8 @@ use super::{
 };
 use core::ptr::{read_volatile, write_volatile};
 
-#[path = "../../crates/focus-protocol/src/image/ble.rs"]
+#[path = "../../../crates/focus-protocol/src/image/ble.rs"]
+#[rustfmt::skip]
 mod ble;
 
 const SIZE: usize = 8192;

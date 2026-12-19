@@ -1,8 +1,8 @@
 # Wireless Neuron flashing tool
 
-**Experimental. Hardware trials remain blocked.** The Rust host tool builds a plan from pinned files and exercises the serial upload in memory. A dry run never enumerates or opens serial ports. Only synthetic peers have exercised the serial protocol. Read the [recovery checklist](recovery.md#approval-and-rollback-checklist) first.
+**Experimental.** The [wired Rust trial](physical-recovery.md#first-wired-rust-trial) reached USB and restored settings, but neither half registered and software reboot failed. The [physical stock rollback](physical-recovery.md#first-physical-stock-rollback) succeeded. Do not reinstall this candidate. Review the [recovery checklist](recovery.md#approval-and-rollback-checklist) before another operation.
 
-**Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed loader matched historical code and MBR comparisons. Only CRC replies have been verified on hardware.
+**Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed loader matched historical code and MBR comparisons. The installed loader also acknowledged a sized application erase, writes, payload CRC and start during the first trial.
 
 ## Bazecor backup and restore
 
@@ -49,7 +49,7 @@ A failed final transmission or missing Rust acknowledgement reports the USB obse
 
 ### Entry replay
 
-The [extended rehearsal](#offline-trial-rehearsal) captures the actual host command bytes from simulated replies. The [QEMU guest](../tools/trial/button/software.rs) checks the three stock identification queries and dispatches the remaining lines through the pinned upgrade handler. It checks the stock readiness strings and separator with responding and missing halves. It also replays the Rust stream through the compact ARM Focus parser with reboot enabled and disabled. A separate host guard test supplies the verified request page for [N2 entry and reset](n2-reboot.md#software-entry-in-qemu). Serial fragmentation, rejected replies, timeouts and USB reattachment use host mocks and synthetic sysfs. [Stock entry and return](physical-recovery.md#stock-software-entry-over-usb) passed once on hardware. Rust entry remains unverified on hardware.
+The [extended rehearsal](#offline-trial-rehearsal) captures the actual host command bytes from simulated replies. The [QEMU guest](../tools/trial/button/software.rs) checks the three stock identification queries and dispatches the remaining lines through the pinned upgrade handler. It checks the stock readiness strings and separator with responding and missing halves. It also replays the Rust stream through the compact ARM Focus parser with reboot enabled and disabled. A separate host guard test supplies the verified request page for [N2 entry and reset](n2-reboot.md#software-entry-in-qemu). Serial fragmentation, rejected replies, timeouts and USB reattachment use host mocks and synthetic sysfs. [Stock entry and return](physical-recovery.md#stock-software-entry-over-usb) passed once on hardware. The [Rust reboot request](physical-recovery.md#first-wired-rust-trial) failed to enumerate N2.
 
 ## CRC identification
 
@@ -152,7 +152,7 @@ For each plan the simulated peer starts with stock 2.6.0 in guarded RAM. It inte
 
 The model assumes exact sized erase, successful bootloader re-entry and no independent storage changes. It leaves old stock bytes from `0x45000` to `0x52758` during the trial. It cannot test interrupted operations within a page, boot validation, actual erase behaviour or recovery after losing the RF entry point.
 
-The private export check replays the original 35 settings or the full 43 settings captured over USB through emulated CDC, checks the complete command set for each format, omits pairing and sends Superkeys before the keymap. After a simulated USB bus reset the [volatile test](../firmware/neuron-wireless/tests/usb/sockets/trial.rs) checks readback and plays a two letter chord from the custom map across both simulated halves. Both press orders and both release orders passed with 16 exact keyboard reports. The separate RAM persistence test includes a cold start. The volatile build requires reloading settings after power loss. Live Bazecor and the stock halves remain untested.
+The private export check replays the original 35 settings or the full 43 settings captured over USB through emulated CDC, checks the complete command set for each format, omits pairing and sends Superkeys before the keymap. After a simulated USB bus reset the [volatile test](../firmware/neuron-wireless/tests/usb/sockets/trial.rs) checks readback and plays a two letter chord from the custom map across both simulated halves. Both press orders and both release orders passed with 16 exact keyboard reports. The separate RAM persistence test includes a cold start. The volatile build requires reloading settings after power loss. Live Bazecor remains untested. The first Rust trial failed to identify either physical half.
 
 ## Native trial candidate
 

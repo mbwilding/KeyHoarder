@@ -1,6 +1,6 @@
 # Wireless Neuron memory and erase limits
 
-**A hardware trial remains blocked.** The release fits both candidate layouts. The updater can erase beyond the image. All ranges below exclude their end address. Flash pages are 4096 bytes.
+The [first wired trial](physical-recovery.md#first-wired-rust-trial) booted but failed to identify either half. The actual erase extent remains unmeasured. The release fits both candidate layouts. The updater can erase beyond the image. All ranges below exclude their end address. Flash pages are 4096 bytes.
 
 ## Build limits
 

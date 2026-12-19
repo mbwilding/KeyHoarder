@@ -1,6 +1,6 @@
 # Defy Wireless Neuron physical recovery
 
-**Physical entry and return observed on 19 December 2026.** The stock application returned after a single USB power cycle without a host upload. Recovery after a failed flash remains untested.
+**Stock restored on 19 December 2026.** The [first Rust trial](#first-wired-rust-trial) reached USB but failed to register either half. [Physical recovery and rollback](#first-physical-stock-rollback) succeeded. Recovery from an interrupted upload remains untested.
 
 ## Observed USB cycle
 
@@ -100,3 +100,29 @@ Dygma [lists a black Neuron](https://dygma.com/products/dygma-defy) with the Def
 The installed Bazecor 1.14.0 renderer (`.webpack/renderer/main_window/index.js`, SHA256 `6a95914e83d990f26d9be382d3bfd6a90cd7df4cd4e0f89fc13cb81bba4409ca`) checks host keyboard event code 27 and sends `escpressed-event` to `flashPathSelector`. The selector can start a side update or reset the Neuron. The wireless reset code sends `upgrade.neuron`. The local 1.13.0 source shows the same event in `FirmwareUpdateProcess.tsx` and `FlashingProcedure/machine.ts`.
 
 Escape during the countdown authorises the updater to proceed. It cannot demonstrate recovery with an unresponsive application. The [stock software entry](recovery.md#software-entry-can-erase-settings) can erase settings. Keep Bazecor closed during a physical rehearsal. If the owner cannot identify the physical control, stop and verify the housing and revision before suggesting a button sequence.
+
+## First wired Rust trial
+
+On 19 December 2026 the owner approved one application upload with stock software entry and a volatile settings restore. They reserved stock rollback for a separate decision. The flasher at `6b288f2` matched all 43 settings before entry. Stock prompted for the top left key. Linux observed stock, N2 and the Embassy application on the same USB port with fresh device numbers and CDC bindings.
+
+The [guarded trial](neuron-flash.md#guarded-trial-and-stock-rollback) repeated all six comparisons on the upload connection. It requested a sized erase of 24 pages at `0x2E000..0x46000` and uploaded 96,096 application bytes through `0x45760` exclusive. The loader acknowledged erase, preparation, writes, CRC32 `6E0FB349` and start. The trial did not upload the RF host or update either half.
+
+| Artifact | SHA256 |
+| --- | --- |
+| Application payload | `42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5` |
+| ELF with guarded N2 reboot | `5ddf9a56204c1d42a597941af8915e8ed675a98471ebc53e8e89c6ed71966769` |
+| Host flasher | `fe7e0846d184e75507607a5e451616cbf35e52ab0f3dd561e85f46ba35e69a52` |
+
+The settings client matched the original USB identity, Embassy descriptors, HID, CDC and Focus version `v0.1.0-rust-prototype`. It restored the private backup into RAM and verified 43 settings and lighting mode zero on a fresh connection. An independent verification matched all 43 again. The firmware is wired only. Losing power discards the restored settings.
+
+The owner reported red lights and no typing. Focus reported zero for both `hardware.sideLeft` and `hardware.sideRight`, meaning neither half was identified. Layer zero was active. USB enumeration and configuration readback did not establish a working keyboard.
+
+The owner then authorised stock rollback. Rust reported reboot readiness and acknowledged the confirmation. The application stayed on the same USB device number through the ten second observation window and a later version query timed out. A manual power cycle returned the Rust application with the same Focus version, both side IDs still zero and reboot status ready. No second software request was made. The request page contents and reason for the stall remain unknown.
+
+## First physical stock rollback
+
+The owner approved physical recovery after the failed software reboot. USB disconnected, then the same port enumerated N2 with CDC and the captured descriptors. The guarded stock rollback at `6b288f2` verified the historical loader, unique upper MBR pointer and unchanged RF prefix on the upload handle before requesting 37 pages at `0x2E000..0x53000`. It uploaded the 149,336 byte stock application with SHA256 `03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746`. N2 acknowledged CRC32 `EA0A24E6` and start. No RF or half firmware upload was requested.
+
+Stock USB descriptors, CDC, HID, serial and the expected stock versions returned. The client restored 43 settings and verified them and lighting mode zero after reopening. A separate readback also matched all 43. Physical recovery now has evidence after an application with failed typing and software reboot. Recovery from an interrupted erase, damaged bootloader or missing RF host remains untested. Neither upload measured physical erase bounds or bond preservation.
+
+After a further USB disconnect and reconnect, stock reported version `v2.6.0`, left side ID 1 and right side ID 2. All 43 settings still matched direct readback. The owner confirmed typing on both halves, custom layout and lighting. The Neuron was left on stock.

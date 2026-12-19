@@ -222,7 +222,7 @@ fn rust(scenario: u32) {
     let (force, held) = match group {
         0..=16 => (None, false),
         #[cfg(feature = "spi-diagnostics")]
-        26..=30 | 34..=38 => (None, false),
+        26..=30 | 34..=39 => (None, false),
         #[cfg(feature = "spi-diagnostics")]
         31..=33 => (Some(TemporaryRc), false),
         17 => (Some(Cold), true),
@@ -315,6 +315,10 @@ fn rust(scenario: u32) {
     let trace = |i: usize| defy_core::diagnostics::port([Port::One, Port::Two][i]).snapshot();
     #[cfg(feature = "spi-diagnostics")]
     assert_eq!([trace(0)[0], trace(1)[0]], [u16::from(group >= 28); 2]);
+    #[cfg(feature = "spi-diagnostics")]
+    if group == 39 {
+        return observed::diagnose(poll);
+    }
     #[cfg(feature = "spi-diagnostics")]
     if matches!(group, 28..=31 | 35..=38) {
         return observed::replay(group, first, &time, poll, known);

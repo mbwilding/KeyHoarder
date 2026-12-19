@@ -6,6 +6,8 @@ mod bootloader;
 mod cdc;
 #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 pub mod connection;
+#[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
+pub mod diagnostics;
 mod ep0;
 mod lens;
 mod reports;

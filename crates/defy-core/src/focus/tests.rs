@@ -503,4 +503,23 @@ fn spi_snapshot_is_read_only_and_retains_first_contact() {
     assert_eq!(send(&mut focus, b"hardware.spi"), expected);
     assert_eq!(send(&mut focus, b"hardware.spi 0"), b"\r\n.\r\n");
     assert_eq!(send(&mut focus, b"hardware.spi"), expected);
+    focus.set_spi_sampler(|| {
+        crate::diagnostic_wire::Live::from([0xabcdef, 45, 1, 1, 65536, 1, u32::MAX, 123])
+    });
+    assert_eq!(send(&mut focus, b"hardware.spi 0"), b"\r\n.\r\n");
+    let reply = send(&mut focus, b"hardware.spi");
+    assert!(reply.starts_with(b"2 "));
+    assert_eq!(
+        &reply[1..expected.len() - 5],
+        &expected[1..expected.len() - 5]
+    );
+    assert_eq!(
+        &reply[expected.len() - 5..],
+        concat!(
+            "52719 171 45 0 1 0 1 0 0 1 1 0 65535 65535 123 0 ",
+            "0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0 ",
+            "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 \r\n.\r\n"
+        )
+        .as_bytes()
+    );
 }

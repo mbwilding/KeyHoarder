@@ -186,6 +186,8 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
         let (focus, poll) = replay.split();
         focus.reset_line();
+        #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
+        focus.set_spi_sampler(crate::diagnostics::live);
         while focus.remap_step() {
             yield_now().await;
         }

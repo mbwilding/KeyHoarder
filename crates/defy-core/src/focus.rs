@@ -350,6 +350,8 @@ pub struct Focus {
     layer_edit: Option<LayerEdit>,
     keyscan: u8,
     keyscan_pending: bool,
+    #[cfg(feature = "spi-diagnostics")]
+    spi_sampler: Option<fn() -> crate::diagnostic_wire::Live>,
     telemetry: crate::wired::Telemetry,
     id: Option<[u32; 2]>,
     pub chip_info: Option<[u32; 5]>,
@@ -413,6 +415,8 @@ impl Default for Focus {
             layer_edit: None,
             keyscan: 15,
             keyscan_pending: false,
+            #[cfg(feature = "spi-diagnostics")]
+            spi_sampler: None,
             telemetry: Default::default(),
             id: None,
             chip_info: None,
@@ -441,6 +445,11 @@ impl Focus {
     #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     pub fn brightness(&self) -> [[u8; 2]; 2] {
         self.settings.brightness()
+    }
+
+    #[cfg(feature = "spi-diagnostics")]
+    pub fn set_spi_sampler(&mut self, sampler: fn() -> crate::diagnostic_wire::Live) {
+        self.spi_sampler = Some(sampler);
     }
 
     pub fn set_telemetry(&mut self, telemetry: crate::wired::Telemetry) {
@@ -885,10 +894,23 @@ impl Focus {
             }
             #[cfg(feature = "spi-diagnostics")]
             ("hardware.spi", []) => {
-                out.number(1);
-                out.values(crate::diagnostics::snapshot());
-                for port in [crate::wired::Port::One, crate::wired::Port::Two] {
-                    out.values(crate::diagnostics::port(port).snapshot());
+                use crate::{diagnostic_wire::VERSION, diagnostics, wired::Port};
+                const { assert!(WINDOW >= (28 + crate::diagnostic_wire::EXTRA_WORDS) * 6 + END.len()) };
+                let live = self.spi_sampler.map(|sample| sample());
+                out.number(if live.is_some() { VERSION } else { 1 });
+                out.values(diagnostics::snapshot());
+                for port in [Port::One, Port::Two] {
+                    out.values(diagnostics::port(port).snapshot());
+                }
+                if let Some(live) = live {
+                    for value in live
+                        .words()
+                        .into_iter()
+                        .chain(diagnostics::port(Port::One).lengths())
+                        .chain(diagnostics::port(Port::Two).lengths())
+                    {
+                        out.values([value as u16, (value >> 16) as u16]);
+                    }
                 }
             }
             ("hardware.sideLeft", []) => out.number(self.telemetry.left.device(1)),

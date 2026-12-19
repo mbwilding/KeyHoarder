@@ -17,8 +17,9 @@ if [[ ${REGISTRATION:-0} == 1 ]]; then
     features=registration-replay
     cases=(0 {1..1661..4})
     if [[ ${SPI_DIAGNOSTICS:-0} == 1 ]]; then
+        sed -i '/pub const CLOCK:/s/4000_0000/2000_6000/' "$out/$pac/src/chips/nrf52833/pac.rs"
         features+=,spi-diagnostics
-        cases+=({1665..2493..4})
+        cases+=({1665..2493..4} 2497)
     fi
     half="${hex%/*}/keyscanner.bin"
     echo "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d  $half" | sha256sum -c -
@@ -38,6 +39,9 @@ if [[ ${REGISTRATION:-0} == 1 ]]; then
         cat "$out/startup-$case_id.log"
         grep -q "^registration $case_id passed" "$out/startup-$case_id.log"
     done
+    if [[ ${SPI_DIAGNOSTICS:-0} == 1 ]]; then
+        SPI_CAPTURE="$out/startup-2497.log" cargo test --offline --locked -p neuron-inspect --features flash --bin neuron-flash -- --ignored --exact flash_tests::qemu_spi_diagnostics --nocapture
+    fi
     exit
 fi
 run_case() {

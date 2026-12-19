@@ -94,6 +94,8 @@ impl<'a> Bridge<'a> {
                 .tick_idle(now_ms, both_wired, |out| self.events.output(out));
         }
         self.events.tick(now_ms);
+        #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
+        crate::diagnostics::completed();
         self.events.scan_rows(rows, service);
     }
 

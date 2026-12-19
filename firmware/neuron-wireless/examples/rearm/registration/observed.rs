@@ -1,6 +1,7 @@
 use super::{ACQUIRED, BASE, END, MASK, P0, PEND, Port, check, get, handoff, put};
 use defy_core::diagnostics;
 use embassy_time::Instant;
+use neuron_wireless::diagnostics::live;
 
 const RTC1: usize = 0x20004000;
 const FREQ: u64 = 32768;
@@ -95,6 +96,17 @@ pub(super) fn replay(
     let two = trace(Port::Two);
     assert_eq!(&one[..8], &[1, 33, 2, 2, 0, 0, 0, 0]);
     assert_eq!(&two[..8], &[1, 32, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(
+        diagnostics::port(Port::One).lengths(),
+        [0, 0, 33, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(
+        diagnostics::port(Port::Two).lengths(),
+        [32, 0, 0, 0, 0, 0, 0, 0, 0]
+    );
+    let before = live();
+    assert_eq!(before.prescaler, divider);
+    assert_eq!(before.counter, before.last_tick);
     if measured {
         assert_eq!([one[8], two[8], one[9], two[9]], [0, 0, 946, 931]);
         assert_eq!([one[10], two[10]], [16, 16]);
@@ -109,6 +121,15 @@ pub(super) fn replay(
             if group != NO_HOUSEKEEPING {
                 poll();
             }
+        }
+        let after = live();
+        assert_eq!(after.counter == before.counter, group == FROZEN);
+        if group == NO_HOUSEKEEPING {
+            assert_eq!(after.passes, before.passes);
+            assert_eq!(after.last_tick, before.last_tick);
+        } else {
+            assert_eq!(after.passes, before.passes + 48);
+            assert_eq!(after.last_tick, after.counter);
         }
         if matches!(group, RECORDED | DIVIDE_46_GAP) {
             assert_eq!([trace(Port::One)[8], trace(Port::Two)[8]], [1, 1]);
@@ -125,4 +146,80 @@ pub(super) fn replay(
     } else {
         assert_eq!([one[9], two[9]], [33_000, 32_000]);
     }
+}
+
+pub(super) fn diagnose(mut poll: impl FnMut()) {
+    use embassy_nrf::pac;
+    const CLOCK: usize = 0x20006000;
+    assert_eq!(pac::CLOCK.as_ptr() as usize, CLOCK);
+    assert_eq!(pac::RTC1.as_ptr() as usize, RTC1);
+    diagnostics::clock(1, 1, 65536, true, 3);
+    put(CLOCK + 0x414, 1);
+    put(CLOCK + 0x418, 65536);
+    put(CLOCK + 0x41c, 1);
+    put(CLOCK + 0x518, 1);
+    put(RTC1 + 0x508, 45);
+    put(RTC1 + 0x504, 123);
+    for (index, len) in [0, 1, 2, 34, 66, 98, 130, 3, 2].into_iter().enumerate() {
+        for (i, base) in BASE.into_iter().enumerate() {
+            put(base + 0x400, 1);
+            handoff::receive(i, &[255; 130][..len], index == 8);
+        }
+        put(PEND, MASK[0] | MASK[1]);
+        poll();
+    }
+    for port in [Port::One, Port::Two] {
+        assert_eq!(diagnostics::port(port).lengths(), [1; 9]);
+    }
+    let passes = live().passes;
+    assert!(passes > 0);
+    put(RTC1 + 0x504, 0xfffff0);
+    snapshot([0xfffff0, 45, 1, 1, 65536, 1, passes, 123]);
+    put(RTC1 + 0x504, 48);
+    put(CLOCK + 0x418, 65537);
+    snapshot([48, 45, 1, 1, 65537, 1, passes, 123]);
+    poll();
+    assert_eq!(live().last_tick, 48);
+    assert_eq!(live().passes, passes + 1);
+}
+
+fn snapshot(expected: [u32; 8]) {
+    use defy_core::focus::Focus;
+    let mut focus = Focus::default();
+    focus.set_spi_sampler(live);
+    let mut output = [0u8; 512];
+    output[..9].copy_from_slice(b"snapshot ");
+    let mut used = 9;
+    for &b in b"hardware.spi\n" {
+        if let Some(mut response) = focus.push_stream(b) {
+            loop {
+                let packet = response.next_packet(64);
+                output[used..used + packet.len()].copy_from_slice(packet);
+                used += packet.len();
+                if packet.len() < 64 {
+                    break;
+                }
+            }
+        }
+    }
+    assert!(used > 73);
+    let line = core::str::from_utf8(&output[9..used])
+        .unwrap()
+        .strip_suffix("\r\n.\r\n")
+        .unwrap();
+    let mut words = line
+        .split_ascii_whitespace()
+        .map(|word| word.parse::<u16>().unwrap());
+    assert_eq!(words.next(), Some(2));
+    for _ in 1..28 {
+        words.next().unwrap();
+    }
+    for value in expected.into_iter().chain([1; 18]) {
+        assert_eq!(words.next(), Some(value as u16));
+        assert_eq!(words.next(), Some((value >> 16) as u16));
+    }
+    assert!(words.next().is_none());
+    unsafe {
+        core::arch::asm!("bkpt 0xab", inout("r0")4u32=>_, in("r1")output.as_ptr(),options(nostack))
+    };
 }

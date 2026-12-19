@@ -1,5 +1,5 @@
-use crate::wired::Port;
-use core::sync::atomic::{AtomicU16, Ordering::Relaxed};
+use crate::{diagnostic_wire::LENGTHS, wired::Port};
+use core::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
 use defy_protocol::Side;
 
 static CLOCK: [AtomicU16; 5] = [const { AtomicU16::new(0) }; 5];
@@ -27,6 +27,7 @@ pub fn port(port: Port) -> &'static Trace {
 }
 
 pub struct Trace {
+    lengths: [AtomicU32; LENGTHS.len()],
     armed: AtomicU16,
     ends: AtomicU16,
     first_len: AtomicU16,
@@ -43,6 +44,7 @@ pub struct Trace {
 impl Trace {
     const fn new() -> Self {
         Self {
+            lengths: [const { AtomicU32::new(0) }; LENGTHS.len()],
             armed: AtomicU16::new(0),
             ends: AtomicU16::new(0),
             first_len: AtomicU16::new(0),
@@ -62,6 +64,19 @@ impl Trace {
     }
 
     pub fn end(&self, count: Option<usize>, now: u32) {
+        let bucket = match count {
+            Some(0) => 0,
+            Some(1) => 1,
+            Some(2) => 2,
+            Some(34) => 3,
+            Some(66) => 4,
+            Some(98) => 5,
+            Some(130) => 6,
+            Some(_) => 7,
+            None => 8,
+        };
+        let counter = &self.lengths[bucket];
+        counter.store(counter.load(Relaxed).wrapping_add(1), Relaxed);
         let len = count.map_or(u16::MAX, |v| v as u16);
         if self.ends.load(Relaxed) == 0 {
             self.first_len.store(len, Relaxed);
@@ -101,6 +116,10 @@ impl Trace {
 
     pub fn sample(&self, state: u16) {
         self.state.store(state, Relaxed);
+    }
+
+    pub fn lengths(&self) -> [u32; LENGTHS.len()] {
+        self.lengths.each_ref().map(|v| v.load(Relaxed))
     }
 
     pub fn snapshot(&self) -> [u16; 11] {

@@ -18,7 +18,7 @@ The [tagged linker script](https://github.com/Dygmalab/NeuronWireless_defy/blob/
 
 The RF vector pair is `0x20009400`, `0x287F5`. The stock application pair is `0x20020000`, `0x4C935`. The first word is the initial descending stack pointer. The second contains the Thumb bit. These values establish image locations only. Interrupt forwarding and startup state still need verification.
 
-[The Rust linker](../firmware/neuron-wireless/memory.x) limits the application to `0x2E000..0x6E000` (256 KiB). This leaves seven pages below the lower bootloader candidate, covering the larger storage budget seen in revision `c6ee25a`. Keep every ELF load byte there, including initialisers copied to RAM. Check runtime RAM extents including zeroed data, then measure worst case stack use separately. A successful link gives no guarantee of stack headroom.
+[The Rust linker](../keyboards/dygma/defy/neuron-wireless/memory.x) limits the application to `0x2E000..0x6E000` (256 KiB). This leaves seven pages below the lower bootloader candidate, covering the larger storage budget seen in revision `c6ee25a`. Keep every ELF load byte there, including initialisers copied to RAM. Check runtime RAM extents including zeroed data, then measure worst case stack use separately. A successful link gives no guarantee of stack headroom.
 
 ## Storage follows the installed bootloader
 
@@ -59,7 +59,7 @@ Run from the repository root with the two files described in the [release check]
 
 ```sh
 cargo neuron
-elf=target/thumbv7em-none-eabihf/release/neuron-wireless
+elf=target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo inspect-neuron --elf "$elf"
@@ -100,7 +100,7 @@ The [wired build](spis.md) at `47f7296` passed the expanded vector checks. SP an
 
 ### Stage 4 socket scheduling update
 
-At `0bed547` the [linker](../firmware/neuron-wireless/memory.x) includes the alignment padding before the eight byte aligned RAM initialisers. The inspector caught a four byte gap after the layout changed. It still requires contiguous flash loads. Both the stock comparison and the four offline upload rehearsals passed. The [timing replay](spis-timing.md) is a separate emulator example and must never be uploaded.
+At `0bed547` the [linker](../keyboards/dygma/defy/neuron-wireless/memory.x) includes the alignment padding before the eight byte aligned RAM initialisers. The inspector caught a four byte gap after the layout changed. It still requires contiguous flash loads. Both the stock comparison and the four offline upload rehearsals passed. The [timing replay](spis-timing.md) is a separate emulator example and must never be uploaded.
 
 | Measurement | Result |
 | --- | --- |
@@ -236,11 +236,11 @@ For an optional offline frame audit with LLVM tools on PATH, repeat with `featur
 ```sh
 export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=target/stack-sizes
 features=device
-elf=$CARGO_TARGET_DIR/thumbv7em-none-eabihf/release/neuron-wireless
-args=(--locked --release --target thumbv7em-none-eabihf -p neuron-wireless --features "$features" --bin neuron-wireless)
+elf=$CARGO_TARGET_DIR/thumbv7em-none-eabihf/release/dygma-neuron-wireless
+args=(--locked --release --target thumbv7em-none-eabihf -p dygma-neuron-wireless --features "$features" --bin dygma-neuron-wireless)
 cargo build "${args[@]}"
 objcopy -I elf32-little -O binary "$elf" "$CARGO_TARGET_DIR/release.bin"
-RUSTC_BOOTSTRAP=neuron_wireless cargo rustc "${args[@]}" -- -Zemit-stack-sizes
+RUSTC_BOOTSTRAP=dygma_neuron_wireless cargo rustc "${args[@]}" -- -Zemit-stack-sizes
 objcopy -I elf32-little -O binary "$elf" "$CARGO_TARGET_DIR/frames.bin"
 cmp "$CARGO_TARGET_DIR/release.bin" "$CARGO_TARGET_DIR/frames.bin"
 llvm-readelf --stack-sizes "$elf" | llvm-cxxfilt | sort -rn
@@ -652,7 +652,7 @@ At `2a93973` the [timing setter](focus-storage.md#split-timing-setters-and-reset
 
 ### Settings startup in reserved RAM
 
-The [ARM memory replay](../firmware/neuron-wireless/examples/focus-replay/memory.rs) at `de15c3a` measures Rust types compiled for the nRF52833. It uses the Embassy nRF USB driver type with the same zero sized power callback representation as the application. It never constructs the driver. QEMU runs the settings initialisation with disposable memory.
+The [ARM memory replay](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/memory.rs) at `de15c3a` measures Rust types compiled for the nRF52833. It uses the Embassy nRF USB driver type with the same zero sized power callback representation as the application. It never constructs the driver. QEMU runs the settings initialisation with disposable memory.
 
 | Bytes | Default | Default with replay | N2 | N2 with replay |
 | --- | ---: | ---: | ---: | ---: |
@@ -801,7 +801,7 @@ The [workspace refactor](../PLAN.md#architecture) moves code between crates with
 
 ```sh
 cargo neuron
-cargo xtask image compare target/thumbv7em-none-eabihf/release/neuron-wireless tools/xtask/baseline/neuron.txt
+cargo xtask image compare target/thumbv7em-none-eabihf/release/dygma-neuron-wireless tools/xtask/baseline/neuron.txt
 ```
 
 | Build | Flash | Static RAM | `.text` bytes | Application SHA256 |
@@ -816,9 +816,9 @@ Crate names do change it. Renaming `defy-protocol` to `dygma-protocol` kept ever
 ```sh
 git worktree add target/wt-base 62af5a0
 (cd target/wt-base && cargo build --locked --release --target thumbv7em-none-eabihf \
-  --target-dir ../xtask/base-build -p neuron-wireless --features neuron-wireless/device)
-cp target/xtask/base-build/thumbv7em-none-eabihf/release/neuron-wireless target/xtask/image/neuron-62af5a0.elf
-cargo xtask image functions target/xtask/image/neuron-62af5a0.elf target/thumbv7em-none-eabihf/release/neuron-wireless
+  --target-dir ../xtask/base-build -p dygma-neuron-wireless --features dygma-neuron-wireless/device)
+cp target/xtask/base-build/thumbv7em-none-eabihf/release/dygma-neuron-wireless target/xtask/image/neuron-62af5a0.elf
+cargo xtask image functions target/xtask/image/neuron-62af5a0.elf target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
 ```
 
 The [function comparison](../tools/xtask/src/functions.rs) normalises legacy and v0 mangled names, strips crate hashes and back references and applies [the rename table](../tools/xtask/renames.tsv). It requires every function to exist with the same size and the same bytes after masking Thumb call offsets, literal words and adjacent MOVW and MOVT pairs that hold flash or RAM addresses. ARM mapping symbols separate code from literal pools. A first save build compared against the ordinary baseline reported 25 added, 2 removed, 12 resized and 41 changed functions, so the check discriminates. `cargo xtask image compare` against the record now requires matching ranges, sizes and stack pointer, and reports digest changes. `--exact` restores full digest identity.

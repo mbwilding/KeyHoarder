@@ -66,7 +66,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
         fs::copy(root.join(item), out.join(item))?;
     }
     for dir in [
-        "firmware",
+        "keyboards",
         "crates",
         "fixtures",
         "qemu",
@@ -101,7 +101,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
         }
         Ok(t)
     })?;
-    let src = out.join("firmware/neuron-wireless");
+    let src = out.join("keyboards/dygma/defy/neuron-wireless");
     edit(&src.join("examples/rearm.rs"), |t| {
         let t = crate::harness::append_after(t, "#![no_main]", "mod alarm;")?;
         let mut done = false;
@@ -198,7 +198,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
             &[
                 "test",
                 "-p",
-                "neuron-wireless",
+                "dygma-neuron-wireless",
                 "--lib",
                 "--",
                 "--ignored",
@@ -311,7 +311,7 @@ fn build_and_run(
             "--config",
             &paths,
             "-p",
-            "neuron-wireless",
+            "dygma-neuron-wireless",
             "--example",
             "rearm",
             "--features",

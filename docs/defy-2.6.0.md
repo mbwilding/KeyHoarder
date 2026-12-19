@@ -80,7 +80,7 @@ The RF host README reserves RADIO, TIMER3 and SWI5. Its API table starts at `0x2
 
 ## Host replay
 
-`cargo test --locked --test replay` uses synthetic frames. The link prepares a reply one transaction ahead. The controller test simplifies the exchange. The [socket replay](../firmware/neuron-wireless/tests/usb/sockets.rs) includes the stock `FF FF` preflight poll, `02 01` request, grant poll, `22 03` with one slot and confirmation poll. A read request `02 02` prepares DATA for the following transfer. The Rust model rejects partial slots and coalesces repeated pending requests. Test these choices against real captures.
+`cargo test --locked --test replay` uses synthetic frames. The link prepares a reply one transaction ahead. The controller test simplifies the exchange. The [socket replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) includes the stock `FF FF` preflight poll, `02 01` request, grant poll, `22 03` with one slot and confirmation poll. A read request `02 02` prepares DATA for the following transfer. The Rust model rejects partial slots and coalesces repeated pending requests. Test these choices against real captures.
 
 The connection acknowledgement goes to the initiating half. Configuration and status go to all connected halves. The third status byte comes from the conjunction of the two reset pin levels in tagged `KeyboardManager.cpp`, independent of handshake state.
 
@@ -88,7 +88,7 @@ The maps follow `KEYMAPS` in `src/mainDefy.cpp` and the thumb permutations in `P
 
 ## Embassy USB comparison
 
-Run `cargo test --locked -p neuron-wireless --test usb` to exercise the application with a simulated USB controller. These results describe host tests. Physical enumeration, timing and compatibility with Bazecor remain unverified.
+Run `cargo test --locked -p dygma-neuron-wireless --test usb` to exercise the application with a simulated USB controller. These results describe host tests. Physical enumeration, timing and compatibility with Bazecor remain unverified.
 
 | Field | Stock capture | Embassy USB 0.6 |
 | --- | --- | --- |

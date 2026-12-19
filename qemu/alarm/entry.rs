@@ -25,7 +25,7 @@ fn key_packet(thread: &'static Executor, side: u8, command: u8, bits: u8) {
 }
 
 fn reset_seen() -> bool {
-    neuron_wireless::RESET_SEEN.load(core::sync::atomic::Ordering::SeqCst)
+    dygma_neuron_wireless::RESET_SEEN.load(core::sync::atomic::Ordering::SeqCst)
 }
 
 fn entry_test(thread: &'static Executor, id: u32) -> ! {

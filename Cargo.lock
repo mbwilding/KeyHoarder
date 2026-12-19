@@ -250,6 +250,31 @@ name = "dygma-device"
 version = "0.1.0"
 
 [[package]]
+name = "dygma-neuron-wireless"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "dygma-device",
+ "dygma-protocol",
+ "dygma-split-link",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-nrf",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "embedded-storage",
+ "embedded-storage-async",
+ "focus-protocol",
+ "heapless",
+ "hid-reports",
+ "keyboard-engine",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "dygma-protocol"
 version = "0.1.0"
 
@@ -754,31 +779,6 @@ dependencies = [
  "object",
  "serde_json",
  "serialport",
- "sha2",
-]
-
-[[package]]
-name = "neuron-wireless"
-version = "0.1.0"
-dependencies = [
- "cortex-m",
- "cortex-m-rt",
- "dygma-device",
- "dygma-protocol",
- "dygma-split-link",
- "embassy-executor",
- "embassy-futures",
- "embassy-nrf",
- "embassy-sync",
- "embassy-time",
- "embassy-usb",
- "embedded-storage",
- "embedded-storage-async",
- "focus-protocol",
- "heapless",
- "hid-reports",
- "keyboard-engine",
- "serde_json",
  "sha2",
 ]
 

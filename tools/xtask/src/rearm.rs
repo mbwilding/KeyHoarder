@@ -73,7 +73,7 @@ impl Rearm {
                 "--config",
                 &paths,
                 "-p",
-                "neuron-wireless",
+                "dygma-neuron-wireless",
                 "--example",
                 "rearm",
                 "--features",

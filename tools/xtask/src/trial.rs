@@ -488,7 +488,7 @@ impl Trial {
             &[
                 "test",
                 "-p",
-                "neuron-wireless",
+                "dygma-neuron-wireless",
                 "--lib",
                 "--",
                 "--ignored",
@@ -917,7 +917,7 @@ impl Trial {
             fs::copy(root.join(item), work.join(item))?;
         }
         for dir in [
-            "firmware",
+            "keyboards",
             "crates",
             "fixtures",
             "qemu",
@@ -931,21 +931,24 @@ impl Trial {
             .append(true)
             .open(work.join("Cargo.toml"))?;
         manifest.write_all(b"\n[patch.crates-io]\nembassy-nrf = { path = \"hal\" }\n")?;
-        edit(&work.join("firmware/neuron-wireless/src/main.rs"), |t| {
-            let mut out = String::new();
-            let mut done = 0;
-            for line in t.split_inclusive('\n') {
-                if line.contains("let p = embassy_nrf::init(config);") {
-                    out.push_str("    embassy_nrf::trial_clock::prepare();\n");
-                    done += 1;
+        edit(
+            &work.join("keyboards/dygma/defy/neuron-wireless/src/main.rs"),
+            |t| {
+                let mut out = String::new();
+                let mut done = 0;
+                for line in t.split_inclusive('\n') {
+                    if line.contains("let p = embassy_nrf::init(config);") {
+                        out.push_str("    embassy_nrf::trial_clock::prepare();\n");
+                        done += 1;
+                    }
+                    out.push_str(line);
                 }
-                out.push_str(line);
-            }
-            if done == 0 {
-                return Err("init anchor not found".into());
-            }
-            Ok(out)
-        })?;
+                if done == 0 {
+                    return Err("init anchor not found".into());
+                }
+                Ok(out)
+            },
+        )?;
         edit(&work.join("Cargo.lock"), |t| {
             let mut out = String::new();
             let mut inside = false;
@@ -963,20 +966,20 @@ impl Trial {
             }
             Ok(out)
         })?;
-        let mut features = String::from("neuron-wireless/device");
+        let mut features = String::from("dygma-neuron-wireless/device");
         if self.o.spi() || rc {
-            features.push_str(",neuron-wireless/spi-diagnostics");
+            features.push_str(",dygma-neuron-wireless/spi-diagnostics");
         }
         if self.o.settings_diagnostics {
-            features.push_str(",neuron-wireless/settings-diagnostics");
+            features.push_str(",dygma-neuron-wireless/settings-diagnostics");
         }
         if self.o.first_save {
             std::env::var_os("DEFY_SETTINGS_PIN")
                 .ok_or("First save requires an independent profile pin")?;
-            features.push_str(",neuron-wireless/first-save");
+            features.push_str(",dygma-neuron-wireless/first-save");
         }
         if self.o.n2_reboot || rc {
-            features.push_str(",neuron-wireless/n2-reboot");
+            features.push_str(",dygma-neuron-wireless/n2-reboot");
         }
         let manifest_path = work.join("Cargo.toml").display().to_string();
         let target_dir = work.join("target").display().to_string();
@@ -992,7 +995,7 @@ impl Trial {
                 "--target",
                 TARGET,
                 "-p",
-                "neuron-wireless",
+                "dygma-neuron-wireless",
                 "--features",
                 &features,
                 "-p",
@@ -1003,7 +1006,7 @@ impl Trial {
         let elf = work
             .join("target")
             .join(TARGET)
-            .join("release/neuron-wireless");
+            .join("release/dygma-neuron-wireless");
         fs::copy(&elf, self.p("candidate.elf"))?;
         fs::write(self.p("bounded.bin"), flash_image(&fs::read(&elf)?)?)?;
         fs::write(
@@ -1077,9 +1080,9 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
                 "--target",
                 TARGET,
                 "-p",
-                "neuron-wireless",
+                "dygma-neuron-wireless",
                 "--features",
-                "neuron-wireless/device",
+                "dygma-neuron-wireless/device",
                 "-p",
                 "focus-protocol",
             ],
@@ -1087,7 +1090,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         )?;
         root.join("target")
             .join(TARGET)
-            .join("release/neuron-wireless")
+            .join("release/dygma-neuron-wireless")
     };
     let inspection = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .current_dir(root)
@@ -1250,7 +1253,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "--locked",
             "--offline",
             "-p",
-            "neuron-wireless",
+            "dygma-neuron-wireless",
             "--test",
             "usb",
             "--",

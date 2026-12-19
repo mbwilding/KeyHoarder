@@ -58,3 +58,4 @@ tools/trial/bounded/rc.sh	tools/xtask/src/trial.rs
 tools/trial/bounded/rc_cases.sh	tools/xtask/src/trial.rs
 tools/trial/alarm.sh	tools/xtask/src/alarm.rs
 tools/trial/	qemu/trial-guest/src/bin/startup/
+firmware/neuron-wireless/	keyboards/dygma/defy/neuron-wireless/

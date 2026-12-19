@@ -6,7 +6,7 @@ use embassy_nrf::{
     pac,
 };
 use embassy_time::{Instant, Timer};
-use neuron_wireless::diagnostics::live;
+use dygma_neuron_wireless::diagnostics::live;
 
 const RTC: usize = 0x20004000;
 const CLOCK: usize = 0x20006000;
@@ -67,7 +67,7 @@ async fn wired(bus: Option<&'static usb::Traffic>) {
     frames::connect_as(&bridge, if get(ENTRY_ID) == 63 { [2, 1] } else { [1, 2] });
     let sockets = bridge.run_with_housekeeping(one, two, now_ms, housekeeping);
     if let Some(bus) = bus {
-        let mut device = neuron_wireless::Usb::new([0; 2], &events, &power::Power);
+        let mut device = dygma_neuron_wireless::Usb::new([0; 2], &events, &power::Power);
         let mut flash = embassy_nrf::nvmc::Nvmc::new(p.NVMC);
         device.inspect_settings_pages(&mut flash);
         #[cfg(feature = "n2-reboot")]

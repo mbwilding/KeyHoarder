@@ -14,7 +14,7 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 | `crates/dygma-device` | Defy Neuron facts: USB identity and descriptors, memory map, CRC32, N2 request record and the stock Focus help. |
 | `crates/dygma-split-link` | Defy split link: matrix halves, wired handshake, battery filters, lighting packets for the stock halves and RF delivery. |
 | `crates/focus-protocol` | Focus text protocol, settings table and the 2.6.0 settings image, journal and volume. |
-| `firmware/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, USB, SPIS, radio and storage adapters. Keep each peripheral under one owner. |
+| `keyboards/dygma/defy/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, USB, SPIS, radio and storage adapters. Keep each peripheral under one owner. |
 | `tools/neuron-inspect` | Offline checks of the HEX, ARM ELF and captured pointers. The separate `neuron-flash` binary shares the validated image builder and defaults to an offline plan. Keep serial dependencies on the host. |
 
 Add `firmware/neuron-wired` and a half firmware target only when those boards are being worked on. Share wire formats across endpoints. Share Neuron behaviour across controllers. Keep linker scripts, board pins and vendor interfaces local to the target.

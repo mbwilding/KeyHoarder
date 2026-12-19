@@ -6,7 +6,7 @@ See the [matched stock and Embassy comparison](spis-comparison.md) for interrupt
 
 ## Registration after the first hardware trial
 
-The [December trial](physical-recovery.md#first-wired-rust-trial) returned two zero side IDs on both warm and cold startup. The previous rearming benchmark seeded connected peers. The [registration replay](../firmware/neuron-wireless/examples/rearm/registration.rs) starts both ports without peers.
+The [December trial](physical-recovery.md#first-wired-rust-trial) returned two zero side IDs on both warm and cold startup. The previous rearming benchmark seeded connected peers. The [registration replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/registration.rs) starts both ports without peers.
 
 Run offline in the development shell with both pinned release files present.
 
@@ -39,7 +39,7 @@ The [diagnostic build](neuron-flash.md#second-wired-trial-with-spi-diagnostics) 
 
 ### Internal RC and reset experiment
 
-The registration command above runs the original 273 cases plus 144 startup variants. The [clock experiment](../firmware/neuron-wireless/examples/rearm/startup.rs) uses the nRF52833 PAC with a RAM register bank. The [reset experiment](../firmware/neuron-wireless/examples/rearm/registration.rs) uses Embassy Flex on redirected GPIO. Neither changes the application or the reviewed trial build.
+The registration command above runs the original 273 cases plus 144 startup variants. The [clock experiment](../keyboards/dygma/defy/neuron-wireless/examples/rearm/startup.rs) uses the nRF52833 PAC with a RAM register bank. The [reset experiment](../keyboards/dygma/defy/neuron-wireless/examples/rearm/registration.rs) uses Embassy Flex on redirected GPIO. Neither changes the application or the reviewed trial build.
 
 | Additional QEMU cases | Signal model | Result |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ Keep P0.28 and P0.29 as inputs without pulls until the PCB, pulls, supply and re
 
 For a future authorised implementation, preload both output latches low before switching either pin to output. Keep both low while starting both ports. Release both to inputs without pulls in numbered order only after both have independently issued RELEASE with the expected READY buffers and idle CS. Never drive either line high. A failed or delayed second arm must not count as success. Define the failure and recovery path before enabling outputs.
 
-In [Embassy nRF 0.11.0](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/spis.rs.html), `async_inner_from_ram` can yield while acquiring the semaphore. A first poll returning Pending does not establish readiness. In the [socket tests](../firmware/neuron-wireless/tests/usb/sockets.rs), either mock can stall there while the other has READY prepared. This tests the ordering assumption only.
+In [Embassy nRF 0.11.0](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/spis.rs.html), `async_inner_from_ram` can yield while acquiring the semaphore. A first poll returning Pending does not establish readiness. In the [socket tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs), either mock can stall there while the other has READY prepared. This tests the ordering assumption only.
 
 The [Nordic semaphore](https://docs.nordicsemi.com/r/bundle/ps_nrf52833/page/spis.html) allows SPIS to acquire the buffers after TASKS_RELEASE. In the application built at `0bed547`, the shared driver clears END at `0x2EA16` and writes TASKS_RELEASE at `0x2EA1C`. For future instrumentation use an explicit indication after the store for each port. While both halves are held and CS is idle, cross check READY length 2, RX capacity 130, expected RAM pointers, END clear, END interrupt enabled and semaphore free. Neither ACQUIRED nor a free semaphore by itself proves this sequence. Keep active DMA buffers pinned and untouched.
 
@@ -98,7 +98,7 @@ Use [the pinned half image and file offset convention](stock-half.md#reproduce-t
 
 ## Coincident completions
 
-The [ARM replay](../firmware/neuron-wireless/examples/spis-replay.rs) runs the Rust bridge in QEMU with synthetic sockets and a configured USB event sink. Both requests complete on the same poll. Each marker counts **executed guest instructions**, including mock copies and marker overhead. Arm means entering the next mock exchange. Finish includes the buffered report work. The longest gap compares successive pending checks on the same mock within this poll. It omits the time after the last check until the executor returns.
+The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay.rs) runs the Rust bridge in QEMU with synthetic sockets and a configured USB event sink. Both requests complete on the same poll. Each marker counts **executed guest instructions**, including mock copies and marker overhead. Arm means entering the next mock exchange. Finish includes the buffered report work. The longest gap compares successive pending checks on the same mock within this poll. It omits the time after the last check until the executor returns.
 
 | Input per half | First arm | Second arm | Finish | Longest gap | Checks per port |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -108,13 +108,13 @@ The [ARM replay](../firmware/neuron-wireless/examples/spis-replay.rs) runs the R
 | Four slots with 28 byte payloads | 974 | 1,952 | 10,309 | 2,162 | 9 |
 | Four alternating full matrix and empty slots | 974 | 1,952 | 50,738 | 4,014 | 27 |
 
-At `4e4543a`, [Bridge::run](../firmware/neuron-wireless/src/wired.rs) checks both sockets between slots, after every 16 held positions during slot processing and after the eighth slot before yielding to USB. It checks again after progress on a header, with a limit of nine outer rounds per turn. The extra checks reduced the longest simulated dense gap from 7,948 instructions at `faeeaef` to 4,016. Total dense work increased from 46,034 to 50,868. The matrix snapshot is stable during a scan. Only link processing runs inside the scan, so an arriving packet cannot split one report.
+At `4e4543a`, [Bridge::run](../keyboards/dygma/defy/neuron-wireless/src/wired.rs) checks both sockets between slots, after every 16 held positions during slot processing and after the eighth slot before yielding to USB. It checks again after progress on a header, with a limit of nine outer rounds per turn. The extra checks reduced the longest simulated dense gap from 7,948 instructions at `faeeaef` to 4,016. Total dense work increased from 46,034 to 50,868. The matrix snapshot is stable during a scan. Only link processing runs inside the scan, so an arriving packet cannot split one report.
 
 ## Staggered arrivals and USB contention
 
-The [staggered replay](../firmware/neuron-wireless/examples/spis-replay/contention.rs) runs the real bridge and Embassy USB futures in order on one simulated executor. Both halves have a send grant. The leading half sends four alternating press and release slots. A second half with a single key slot becomes ready immediately after one of its checks. Count from the arrival marker before returning Pending to the next exchange on that socket. This includes the remainder of the scan or USB turn, unlike measuring from the time software notices completion. The timestamps are synthetic and the executor is manually polled.
+The [staggered replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/contention.rs) runs the real bridge and Embassy USB futures in order on one simulated executor. Both halves have a send grant. The leading half sends four alternating press and release slots. A second half with a single key slot becomes ready immediately after one of its checks. Count from the arrival marker before returning Pending to the next exchange on that socket. This includes the remainder of the scan or USB turn, unlike measuring from the time software notices completion. The timestamps are synthetic and the executor is manually polled.
 
-Each socket leads in turn. Sweep all five checks for one bit pressed or all nine for a full half matrix. At the last check repeat with a burst of 64 newline commands in one CDC packet and with the same burst while HID IN cannot accept reports. The [mock endpoints](../firmware/neuron-wireless/examples/spis-replay/usb.rs) accept other transfers immediately. The mock starts with the application configured. At `43ce5ba` two more cases combine CDC and writable HID with one or eight immediately ready HID report descriptor reads on endpoint zero (EP0).
+Each socket leads in turn. Sweep all five checks for one bit pressed or all nine for a full half matrix. At the last check repeat with a burst of 64 newline commands in one CDC packet and with the same burst while HID IN cannot accept reports. The [mock endpoints](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/usb.rs) accept other transfers immediately. The mock starts with the application configured. At `43ce5ba` two more cases combine CDC and writable HID with one or eight immediately ready HID report descriptor reads on endpoint zero (EP0).
 
 | Leading socket | Matrix | Largest wait during scanning | HID only | CDC and HID | CDC with HID blocked | CDC and HID plus one read | CDC and HID plus eight reads |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -123,15 +123,15 @@ Each socket leads in turn. Sweep all five checks for one bit pressed or all nine
 | 2 | One bit | 3,759 | 1,652 | 1,849 | 1,831 | 2,354 | 2,354 |
 | 2 | Full half | 3,991 | 1,652 | 1,849 | 1,831 | 2,354 | 2,354 |
 
-At `faeeaef` the largest wait across the USB turn was 13,572 instructions. CDC could drain a complete command burst and HID could drain the pending queue before returning. [CDC](../firmware/neuron-wireless/src/cdc.rs) now yields after each reply and at packet boundaries. [HID](../firmware/neuron-wireless/src/lib.rs) yields after each write. This limits immediately ready work in the application. Synchronous DMA duration remains unbounded. In the locked [nRF USB driver](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/usb/mod.rs.html) lines 500 to 596, waiting for endpoint readiness is asynchronous. Once DMA starts, the driver spins on ENDEPOUT or ENDEPIN. USB priority 2 also precedes SPIS priority 6.
+At `faeeaef` the largest wait across the USB turn was 13,572 instructions. CDC could drain a complete command burst and HID could drain the pending queue before returning. [CDC](../keyboards/dygma/defy/neuron-wireless/src/cdc.rs) now yields after each reply and at packet boundaries. [HID](../keyboards/dygma/defy/neuron-wireless/src/lib.rs) yields after each write. This limits immediately ready work in the application. Synchronous DMA duration remains unbounded. In the locked [nRF USB driver](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/usb/mod.rs.html) lines 500 to 596, waiting for endpoint readiness is asynchronous. Once DMA starts, the driver spins on ENDEPOUT or ENDEPIN. USB priority 2 also precedes SPIS priority 6.
 
-The [combined host test](../firmware/neuron-wireless/tests/usb/sockets.rs) blocks HID while sending 50 staggered transitions and fragmented Focus queries. Previously an obsolete P press could still be waiting outside the cleared queue. On saturation the HID sender now invalidates that pending write without discarding the CDC parser. Packets already submitted to USB cannot be withdrawn. Overflow can still lose short taps. The [larger queue](spis-comparison.md#hid-queue-and-pending-writes) now preserves all 50 transitions and independent timeout releases. A separate test forces overflow while Ctrl and P overlap.
+The [combined host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) blocks HID while sending 50 staggered transitions and fragmented Focus queries. Previously an obsolete P press could still be waiting outside the cleared queue. On saturation the HID sender now invalidates that pending write without discarding the CDC parser. Packets already submitted to USB cannot be withdrawn. Overflow can still lose short taps. The [larger queue](spis-comparison.md#hid-queue-and-pending-writes) now preserves all 50 transitions and independent timeout releases. A separate test forces overflow while Ctrl and P overlap.
 
 ### Control transfers and suspend
 
 Embassy USB 0.6.0 loops over bus events and SETUP requests in `run_until_suspend`. Before yielding, an immediately ready control pipe completed eight reads in one poll. The [new replay](#yielding-between-control-requests) checks 236 bytes in the first poll and all 1,888 bytes across eight polls.
 
-The [host tests](../firmware/neuron-wireless/tests/usb/sockets.rs) pause the 236 byte descriptor after its first 64 byte packet. Both sockets rearm, Ctrl+P reaches HID and Focus replies while EP0 waits. The final packet completes the descriptor before the queued LED request runs. Another test suspends with a blocked HID write and partial Focus command. A tap during suspend disappears. Resume sends four release reports, then the next scan restores only the held Ctrl. The parser starts fresh.
+The [host tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) pause the 236 byte descriptor after its first 64 byte packet. Both sockets rearm, Ctrl+P reaches HID and Focus replies while EP0 waits. The final packet completes the descriptor before the queued LED request runs. Another test suspends with a blocked HID write and partial Focus command. A tap during suspend disappears. Resume sends four release reports, then the next scan restores only the held Ctrl. The parser starts fresh.
 
 In `embassy-nrf` 0.11.0, USB driver lines 644 to 713, EP0 IN calls `write_dma` before waiting asynchronously for DATADONE. EP0 OUT waits for DATADONE before `read_dma`. One successful descriptor read needs four IN transfers of 64, 64, 64 and 44 bytes. Each synchronous wait holds the executor until its DMA event, with no software timeout. Pending DATADONE allows socket polling, even though the IN path wakes itself. Keep the active control future intact. A yield between requests cannot shorten an individual spin.
 
@@ -141,9 +141,9 @@ The staggered replay omits real SPI registers, IRQ delivery, the USB driver, RTC
 
 ### USB reset and interrupted control transfers
 
-At `93a29f3`, the [host mock](../firmware/neuron-wireless/tests/usb/support.rs) models the packet waits in `embassy-nrf` 0.11.0. A ready packet completes first. While a packet is pending, a USB reset or a new SETUP returns `EndpointError::Disabled` and leaves the interrupting request available to Embassy. In `embassy-usb` 0.6.0, both control handlers return on a data error without acknowledging or stalling the aborted request.
+At `93a29f3`, the [host mock](../keyboards/dygma/defy/neuron-wireless/tests/usb/support.rs) models the packet waits in `embassy-nrf` 0.11.0. A ready packet completes first. While a packet is pending, a USB reset or a new SETUP returns `EndpointError::Disabled` and leaves the interrupting request available to Embassy. In `embassy-usb` 0.6.0, both control handlers return on a data error without acknowledging or stalling the aborted request.
 
-The [socket tests](../firmware/neuron-wireless/tests/usb/sockets.rs) exercise six interruption points for each event. They pause a descriptor read after 64, 128 or 192 bytes, pause before a valid LED or raw HID write, or stop after the first 64 bytes of a deliberately oversized 65 byte raw write. Valid HID outputs fit in one packet. Both simulated sockets receive staggered key input and rearm throughout.
+The [socket tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) exercise six interruption points for each event. They pause a descriptor read after 64, 128 or 192 bytes, pause before a valid LED or raw HID write, or stop after the first 64 bytes of a deliberately oversized 65 byte raw write. Valid HID outputs fit in one packet. Both simulated sockets receive staggered key input and rearm throughout.
 
 | Event | Observed on the simulated host |
 | --- | --- |
@@ -155,7 +155,7 @@ Run `cargo test --locked --test usb sockets::` to repeat. These are host checks 
 
 ### USB power loss with both sockets active
 
-The [host tests](../firmware/neuron-wireless/tests/usb/sockets.rs) assume that the MCU and both halves keep running when VBUS falls. Board power retention is unverified. The [mock](../firmware/neuron-wireless/tests/usb/support.rs) separates the physical level from the last level sampled by the USB bus. It blocks normal endpoint traffic while power is absent and uses manual executor polls. It does not simulate power circuitry or IRQ latency.
+The [host tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) assume that the MCU and both halves keep running when VBUS falls. Board power retention is unverified. The [mock](../keyboards/dygma/defy/neuron-wireless/tests/usb/support.rs) separates the physical level from the last level sampled by the USB bus. It blocks normal endpoint traffic while power is absent and uses manual executor polls. It does not simulate power circuitry or IRQ latency.
 
 The original hardware detector in `embassy-nrf` 0.11.0 (`usb/vbus_detect.rs`) clears USBREMOVED and wakes the bus and power waiters. In `usb/mod.rs` lines 233 to 288, the bus checks reset before comparing VBUS with its cached level. Lines 645 to 711 check packet completion, reset and SETUP during EP0 data, without reading VBUS. IN wakes itself while waiting. OUT waits for an EP0 wake. In `embassy-usb` 0.6.0, `run_until_suspend` awaits the control handler before polling the bus again. Even repeated polls can therefore miss an entire outage.
 
@@ -166,29 +166,29 @@ The original hardware detector in `embassy-nrf` 0.11.0 (`usb/vbus_detect.rs`) cl
 | Missed outage followed by SETUP without reset | A synthetic host using the old endpoints receives a queued P tap and completes the old Focus command. This negative test deliberately omits the low sample. It does not predict normal host enumeration. |
 | Six interruption points with each of reset and replacement SETUP after a low sample | All 12 cases keep both sockets armed. After fresh addressing and configuration, the four release reports precede held Ctrl. The P taps disappear, Focus starts fresh, a full descriptor read and LED write succeed and releasing Ctrl reaches the host. |
 
-At `4729741`, [housekeeping](../firmware/neuron-wireless/src/main.rs) reads `POWER.USBREGSTATUS.VBUSDETECT` before each bridge tick. The loop waits 1 ms between iterations. A low sample while configured clears the [application session](../firmware/neuron-wireless/src/lib.rs), including queued input, LED and raw output state. The transport drops its pending writes and partial Focus command. A high sample cannot restore the session. A fresh configuration can. Packets already submitted to hardware cannot be recalled.
+At `4729741`, [housekeeping](../keyboards/dygma/defy/neuron-wireless/src/main.rs) reads `POWER.USBREGSTATUS.VBUSDETECT` before each bridge tick. The loop waits 1 ms between iterations. A low sample while configured clears the [application session](../keyboards/dygma/defy/neuron-wireless/src/lib.rs), including queued input, LED and raw output state. The transport drops its pending writes and partial Focus command. A high sample cannot restore the session. A fresh configuration can. Packets already submitted to hardware cannot be recalled.
 
 The safeguard leaves EP0 and SPI transfers intact. A pending EP0 packet still needs completion, reset or SETUP. Level sampling alone misses short outages. Synchronous DMA can still stall. The replay does not establish whether hardware will deliver a reset after power returns. The QEMU timing example omits the housekeeping loop. Run `cargo test --locked --test usb sockets::` for these host checks.
 
 ### Brief outages between samples
 
-At `112a29d` the [CLOCK_POWER handler](../firmware/neuron-wireless/src/power.rs) owns the three USB power flags at priority 6. Chaining an observer ahead of Embassy's hardware detector would leave a window where removal could arrive after the observer read and before Embassy cleared the event. The single handler stores a boolean before clearing USBREMOVED and clears only the USB flags it observed. Repeated removals can coalesce. The boolean carries no other data.
+At `112a29d` the [CLOCK_POWER handler](../keyboards/dygma/defy/neuron-wireless/src/power.rs) owns the three USB power flags at priority 6. Chaining an observer ahead of Embassy's hardware detector would leave a window where removal could arrive after the observer read and before Embassy cleared the event. The single handler stores a boolean before clearing USBREMOVED and clears only the USB flags it observed. Repeated removals can coalesce. The boolean carries no other data.
 
-The handler samples USBREGSTATUS after acknowledging the flags. It calls `SoftwareVbusDetect::detected` with the current level, then `ready` only when both VBUSDETECT and OUTPUTRDY are high. In the locked driver, `detected` wakes the bus and power waiters even when power has already returned. The bridge, housekeeping and USB share an executor task. The release ELF at `4e899f4` has CLOCK_POWER at `0x2E160`, the application and pullup stores at `0x2E17E` and `0x2E188`, then the removal clear at `0x2E18C`. Inspect with `llvm-objdump -d --disassemble-symbols=CLOCK_POWER target/thumbv7em-none-eabihf/release/neuron-wireless`. The installed interrupt route remains unverified. Keep S140 disabled.
+The handler samples USBREGSTATUS after acknowledging the flags. It calls `SoftwareVbusDetect::detected` with the current level, then `ready` only when both VBUSDETECT and OUTPUTRDY are high. In the locked driver, `detected` wakes the bus and power waiters even when power has already returned. The bridge, housekeeping and USB share an executor task. The release ELF at `4e899f4` has CLOCK_POWER at `0x2E160`, the application and pullup stores at `0x2E17E` and `0x2E188`, then the removal clear at `0x2E18C`. Inspect with `llvm-objdump -d --disassemble-symbols=CLOCK_POWER target/thumbv7em-none-eabihf/release/dygma-neuron-wireless`. The installed interrupt route remains unverified. Keep S140 disabled.
 
-The [USB task](../firmware/neuron-wireless/src/lib.rs) takes the latch before polling the device and again before CDC and HID run. This catches removals both before and during a control poll. A configuration callback clears older removals so a delayed housekeeping tick cannot invalidate that new session. Another removal after that callback invalidates it again. The existing level sample still handles sustained loss.
+The [USB task](../keyboards/dygma/defy/neuron-wireless/src/lib.rs) takes the latch before polling the device and again before CDC and HID run. This catches removals both before and during a control poll. A configuration callback clears older removals so a delayed housekeeping tick cannot invalidate that new session. Another removal after that callback invalidates it again. The existing level sample still handles sustained loss.
 
-The [host replay](../firmware/neuron-wireless/tests/usb/sockets.rs) injects a low then high pulse and sets the same atomic flag. Both sockets rearm. Each of the six EP0 interruption points runs with a pending packet through reset and separately with repeated pulses followed by an immediate LED SETUP. No stale tap or Focus fragment survives. The unconfigured LED write is rejected. Further tests inject a pulse inside bus polling before blocked writes resume and before reset with immediate configuration. A second outage invalidates the fresh session. The missed outage test deliberately omits both detection paths.
+The [host replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) injects a low then high pulse and sets the same atomic flag. Both sockets rearm. Each of the six EP0 interruption points runs with a pending packet through reset and separately with repeated pulses followed by an immediate LED SETUP. No stale tap or Focus fragment survives. The unconfigured LED write is rejected. Further tests inject a pulse inside bus polling before blocked writes resume and before reset with immediate configuration. A second outage invalidates the fresh session. The missed outage test deliberately omits both detection paths.
 
 These tests assume a powered MCU and halves. They do not exercise the physical interrupt, regulator or wake latency. A removal after the final latch check may overlap a write. No in progress DMA or control transfer is cancelled. EP0 still needs packet completion, reset or SETUP. The original latch replay added 17 guest instructions to each USB column. The staggered cases omit IRQ execution.
 
 ### USB startup and regulator readiness
 
-In the locked `embassy-nrf` 0.11.0 driver, `usb/mod.rs` lines 189 to 226 wait first for USBD `EVENTCAUSE.READY`, then for regulator readiness. Only a successful regulator wait enables the pullup. The [interrupt handler](../firmware/neuron-wireless/src/power.rs) records removal before acknowledging the observed flags. The [shared power logic](../firmware/neuron-wireless/src/vbus.rs) uses the subsequent VBUSDETECT and OUTPUTRDY levels. A stale USBPWRRDY flag alone cannot authorise connection.
+In the locked `embassy-nrf` 0.11.0 driver, `usb/mod.rs` lines 189 to 226 wait first for USBD `EVENTCAUSE.READY`, then for regulator readiness. Only a successful regulator wait enables the pullup. The [interrupt handler](../keyboards/dygma/defy/neuron-wireless/src/power.rs) records removal before acknowledging the observed flags. The [shared power logic](../keyboards/dygma/defy/neuron-wireless/src/vbus.rs) uses the subsequent VBUSDETECT and OUTPUTRDY levels. A stale USBPWRRDY flag alone cannot authorise connection.
 
-The [ARM power replay](../firmware/neuron-wireless/examples/spis-replay/power.rs) crosses all eight combinations of USBDETECTED, USBREMOVED and USBPWRRDY with four level combinations. It uses the real `SoftwareVbusDetect` and a registered waker. No flags leave the waiter asleep. Every nonempty combination wakes it. Absent VBUS returns an error even if OUTPUTRDY is high. Present VBUS without regulator readiness stays pending. Both high complete the wait. The replay also repeats the rapid reconnect sequence twice. These assertions run before the QEMU success marker and add no timing rows.
+The [ARM power replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/power.rs) crosses all eight combinations of USBDETECTED, USBREMOVED and USBPWRRDY with four level combinations. It uses the real `SoftwareVbusDetect` and a registered waker. No flags leave the waiter asleep. Every nonempty combination wakes it. Absent VBUS returns an error even if OUTPUTRDY is high. Present VBUS without regulator readiness stays pending. Both high complete the wait. The replay also repeats the rapid reconnect sequence twice. These assertions run before the QEMU success marker and add no timing rows.
 
-The [host startup tests](../firmware/neuron-wireless/tests/usb/sockets/startup.rs) run Embassy USB with a simulated bus and both SPI sockets. Both halves initially receive host status `[0, 0, 1, 0]`. Each run alternates the leading socket during startup. No HID input appears before configuration. The mock records one pullup write with stable power. After reset and configuration, the four release reports precede held Ctrl. Earlier P taps disappear. Descriptor reads, LED writes, Focus and the final release succeed.
+The [host startup tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/startup.rs) run Embassy USB with a simulated bus and both SPI sockets. Both halves initially receive host status `[0, 0, 1, 0]`. Each run alternates the leading socket during startup. No HID input appears before configuration. The mock records one pullup write with stable power. After reset and configuration, the four release reports precede held Ctrl. Earlier P taps disappear. Descriptor reads, LED writes, Focus and the final release succeed.
 
 | Simulated ordering | Result |
 | --- | --- |
@@ -204,11 +204,11 @@ Repeat with `cargo test --locked --test usb sockets::startup` and the ARM replay
 
 ### Missing READY and pullup power loss
 
-In `embassy-nrf` 0.11.0, `usb/mod.rs` lines 56 to 68 clear the aggregate USBEVENT interrupt and wake the bus task. Lines 192 to 211 check the separate EVENTCAUSE.READY flag on every enable poll. A lost wake can therefore recover when SPI or housekeeping polls the joined task. If the flag never appears, USB startup waits indefinitely. The [host replay](../firmware/neuron-wireless/tests/usb/sockets/startup.rs) withheld READY for 128 staggered batches, including removal, return and regulator readiness. Both sockets rearmed with no pullup writes. Setting READY without a USB wake let the next manual input poll finish startup. The test uses synthetic input batches without a time measurement.
+In `embassy-nrf` 0.11.0, `usb/mod.rs` lines 56 to 68 clear the aggregate USBEVENT interrupt and wake the bus task. Lines 192 to 211 check the separate EVENTCAUSE.READY flag on every enable poll. A lost wake can therefore recover when SPI or housekeeping polls the joined task. If the flag never appears, USB startup waits indefinitely. The [host replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/startup.rs) withheld READY for 128 staggered batches, including removal, return and regulator readiness. Both sockets rearmed with no pullup writes. Setting READY without a USB wake let the next manual input poll finish startup. The test uses synthetic input batches without a time measurement.
 
 Keep the enable future alive. Lines 846 to 867 bracket the wait with the nRF52833 erratum 187 workaround. The driver writes 3 to `0x4006ED14` before enabling USBD and restores 0 after READY. Dropping the future on timeout would skip that restoration. The driver's disable path only clears ENABLE. No automatic recovery from a permanently missing READY has been verified.
 
-At `3f60241` the mock injected removal after regulator success in the same poll as the pullup write. A quick return could leave the cached bus level high and prevent another enable. At `4e899f4` the [startup guard](../firmware/neuron-wireless/src/vbus.rs) uses a separate [interrupt latch](../firmware/neuron-wireless/src/power.rs) so application session handling cannot consume that evidence.
+At `3f60241` the mock injected removal after regulator success in the same poll as the pullup write. A quick return could leave the cached bus level high and prevent another enable. At `4e899f4` the [startup guard](../keyboards/dygma/defy/neuron-wireless/src/vbus.rs) uses a separate [interrupt latch](../keyboards/dygma/defy/neuron-wireless/src/power.rs) so application session handling cannot consume that evidence.
 
 | Removal timing | Replay outcome |
 | --- | --- |
@@ -218,15 +218,15 @@ At `3f60241` the mock injected removal after regulator success in the same poll 
 
 In the release ELF at `d843e30`, the driver path checks USBREGSTATUS at `0x2E70A`, pending USBREMOVED at `0x2E70E` and the latch at `0x2E718`. The conditional pullup write follows at `0x2E75C`. The first subsequent bus level check repeats those reads at `0x2F5A6`, `0x2F5AA` and `0x2F5B6`. The checks cannot make the write atomic. The mock distinguishes write attempts from writes with stable power. Physical line state remains unknown.
 
-The [ARM replay](../firmware/neuron-wireless/examples/spis-replay/power.rs) also checks stale software readiness, a low level after success, a latched removal with power already back and a clean retry. The host tests verify enumeration and typing after recovery. Neither replay exercises physical USB registers.
+The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/power.rs) also checks stale software readiness, a low level after success, a latched removal with power already back and a clean retry. The host tests verify enumeration and typing after recovery. Neither replay exercises physical USB registers.
 
 ### Repeated outages and delayed CLOCK_POWER
 
-The [host mock](../firmware/neuron-wireless/tests/usb/support.rs) separates live USBREGSTATUS, pending power flags, the last status published by the interrupt and the driver's cached bus level. Multiple events accumulate before delivery. The [startup tests](../firmware/neuron-wireless/tests/usb/sockets/startup.rs) count new enable attempts inside each individual poll of the joined SPI and USB futures.
+The [host mock](../keyboards/dygma/defy/neuron-wireless/tests/usb/support.rs) separates live USBREGSTATUS, pending power flags, the last status published by the interrupt and the driver's cached bus level. Multiple events accumulate before delivery. The [startup tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/startup.rs) count new enable attempts inside each individual poll of the joined SPI and USB futures.
 
 At `ea634fe` a delayed removal left the detector reporting power after the pullup check failed. The next bus poll reported removal, then reused the stale high level. Embassy can process immediately ready bus events in the same executor turn. With a finite supply of 64 immediate peripheral READY events, one poll entered enable 65 times, including the final attempt that waited. This exposes potential starvation under the simulated ordering. Actual peripheral timing is unknown.
 
-The [retry guard](../firmware/neuron-wireless/src/vbus.rs) now requires both published and live VBUS after a failed enable. An uncleared USBREMOVED flag counts as absent power. A retry yields once after USBD READY. Enable can still begin before regulator readiness. If the detector already reported success but live OUTPUTRDY is low, the task waits for readiness or removal without cycling USBD. The locked software detector retains its registered power waker. Recheck that behaviour on upgrades.
+The [retry guard](../keyboards/dygma/defy/neuron-wireless/src/vbus.rs) now requires both published and live VBUS after a failed enable. An uncleared USBREMOVED flag counts as absent power. A retry yields once after USBD READY. Enable can still begin before regulator readiness. If the detector already reported success but live OUTPUTRDY is low, the task waits for readiness or removal without cycling USBD. The locked software detector retains its registered power waker. Recheck that behaviour on upgrades.
 
 | Replay at `d843e30` | Result |
 | --- | --- |
@@ -238,9 +238,9 @@ The ARM replay independently checks 64 absent power observations, cooperative re
 
 ### Delayed removal across bus reset and configuration
 
-At `c5084b8` the [host replay](../firmware/neuron-wireless/tests/usb/sockets/removal.rs) held a Focus reply and Ctrl+P behind blocked CDC and HID endpoints. VBUS fell and returned before CLOCK_POWER ran. Reopening both endpoints before interrupt delivery let the old writes escape. Resetting and configuring first exposed a second failure. The delayed interrupt cleared the fresh session, including LED state and pending writes.
+At `c5084b8` the [host replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/removal.rs) held a Focus reply and Ctrl+P behind blocked CDC and HID endpoints. VBUS fell and returned before CLOCK_POWER ran. Reopening both endpoints before interrupt delivery let the old writes escape. Resetting and configuring first exposed a second failure. The delayed interrupt cleared the fresh session, including LED state and pending writes.
 
-At `bc4592e` the [USB task](../firmware/neuron-wireless/src/lib.rs) checks pending USBREMOVED and the application latch before and after polling the bus. On configuration the [power code](../firmware/neuron-wireless/src/power.rs) masks interrupts, services pending flags through the same routine as CLOCK_POWER, clears the application latch and checks live VBUS and pending removal again. The separate pullup latch survives. The next interrupt still processes any new flags.
+At `bc4592e` the [USB task](../keyboards/dygma/defy/neuron-wireless/src/lib.rs) checks pending USBREMOVED and the application latch before and after polling the bus. On configuration the [power code](../keyboards/dygma/defy/neuron-wireless/src/power.rs) masks interrupts, services pending flags through the same routine as CLOCK_POWER, clears the application latch and checks live VBUS and pending removal again. The separate pullup latch survives. The next interrupt still processes any new flags.
 
 | Simulated ordering with both sockets active | Result |
 | --- | --- |
@@ -256,9 +256,9 @@ At `bc4592e` the simulated pending flag increased the largest staggered wait by 
 
 ### Repeated configuration and interrupt masking
 
-Embassy USB 0.6.0 calls `configured(true)` for each accepted SET_CONFIGURATION(1), even when already configured. The [host replay](../firmware/neuron-wireless/tests/usb/sockets/removal.rs) ran 32 bursts of eight requests per condition. At `e669135` one session had no pending power events. The other had removal, detection and regulator readiness before every request with live power restored. All 512 requests succeeded. Both sockets rearmed with alternating arrival order. Each burst produced one set of release reports followed by successful Focus and Ctrl+P checks. Each session enabled USB and connected the pullup once.
+Embassy USB 0.6.0 calls `configured(true)` for each accepted SET_CONFIGURATION(1), even when already configured. The [host replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/removal.rs) ran 32 bursts of eight requests per condition. At `e669135` one session had no pending power events. The other had removal, detection and regulator readiness before every request with live power restored. All 512 requests succeeded. Both sockets rearmed with alternating arrival order. Each burst produced one set of release reports followed by successful Focus and Ctrl+P checks. Each session enabled USB and connected the pullup once.
 
-The [ARM replay](../firmware/neuron-wireless/examples/spis-replay/configuration.rs) compares the previous global mask with the [new CLOCK_POWER mask](../firmware/neuron-wireless/src/power/mask.rs). It pends two completion interrupts in sequence inside the first configuration callback. Both handlers set flags consumed by the real bridge on its next poll. The pending case also pends CLOCK_POWER on every callback and publishes synthetic power through SoftwareVbusDetect. The trace checks one POWER delivery per pending request and none otherwise. The model uses priority 6 for all three lines. QEMU did not deliver SPI2 vector 35 on this machine, so IRQ 6 (GPIOTE) represents the second socket alongside IRQ 4 (TWISPI1). Production bindings are unchanged.
+The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/configuration.rs) compares the previous global mask with the [new CLOCK_POWER mask](../keyboards/dygma/defy/neuron-wireless/src/power/mask.rs). It pends two completion interrupts in sequence inside the first configuration callback. Both handlers set flags consumed by the real bridge on its next poll. The pending case also pends CLOCK_POWER on every callback and publishes synthetic power through SoftwareVbusDetect. The trace checks one POWER delivery per pending request and none otherwise. The model uses priority 6 for all three lines. QEMU did not deliver SPI2 vector 35 on this machine, so IRQ 6 (GPIOTE) represents the second socket alongside IRQ 4 (TWISPI1). Production bindings are unchanged.
 
 At `7ed01c5` each pair gives socket 1 then socket 2 in guest instructions from the injection marker. Entry is the first handler instruction. Rearm is entry into the next mock exchange after a two byte status response. The total includes injection and mock overhead. The numbers exclude physical USB spacing, DMA, real SPIS handlers, executor wake scheduling and peripheral access latency.
 
@@ -283,9 +283,9 @@ Before yielding, the narrower mask allowed earlier handler entry. Both rearm wai
 
 ### Yielding between control requests
 
-At `5fd1299` the [EP0 adapter](../firmware/neuron-wireless/src/ep0.rs) started yielding once before fetching the next SETUP. Embassy USB 0.6.0 polls the bus first, awaits the entire control handler, then selects again. The adapter leaves the first SETUP immediate and consumes its yield flag before awaiting. A reset can win that selection without discarding a captured request. Successful, rejected and interrupted handlers all return through the same boundary. Packet splitting, status handling and address changes still belong to the driver. Completion here means the handler returned. On the nRF an OUT status stage may still be on the wire.
+At `5fd1299` the [EP0 adapter](../keyboards/dygma/defy/neuron-wireless/src/ep0.rs) started yielding once before fetching the next SETUP. Embassy USB 0.6.0 polls the bus first, awaits the entire control handler, then selects again. The adapter leaves the first SETUP immediate and consumes its yield flag before awaiting. A reset can win that selection without discarding a captured request. Successful, rejected and interrupted handlers all return through the same boundary. Packet splitting, status handling and address changes still belong to the driver. Completion here means the handler returned. On the nRF an OUT status stage may still be on the wire.
 
-[Manual host polls](../firmware/neuron-wireless/tests/usb/sockets/bursts.rs) checked 32 configurations and 32 complete report descriptors with HID blocked. Both sockets processed status polls on every turn. Each turn produced one complete control reply and scheduled the next poll. An idle poll stopped waking itself. Reset during the yield discarded blocked input and allowed a fresh address, configuration and descriptor. The 512 request host replay now sees a neutral keyboard report per intermediate configuration on a clean bus. With a removal between requests only the final release set survives.
+[Manual host polls](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/bursts.rs) checked 32 configurations and 32 complete report descriptors with HID blocked. Both sockets processed status polls on every turn. Each turn produced one complete control reply and scheduled the next poll. An idle poll stopped waking itself. Reset during the yield discarded blocked input and allowed a fresh address, configuration and descriptor. The 512 request host replay now sees a neutral keyboard report per intermediate configuration on a clean bus. With a removal between requests only the final release set survives.
 
 | Workload | Before yielding at `e669135` | Final at `7ed01c5` |
 | --- | ---: | ---: |
@@ -303,7 +303,7 @@ Use the project Rust shell with LLVM objcopy and QEMU available. This run used L
 ```sh
 set -e
 cargo build --locked --release --target thumbv7em-none-eabihf \
-  -p neuron-wireless --features device --example spis-replay
+  -p dygma-neuron-wireless --features device --example spis-replay
 elf=target/thumbv7em-none-eabihf/release/examples/spis-replay
 mkdir -p target/half
 llvm-objcopy -O binary --only-section=.vector_table "$elf" target/half/vectors.bin
@@ -368,7 +368,7 @@ At `d8e89b0` two runs produced identical counts for five paired cases, 12 config
 
 ## Staggered case 48
 
-In [contention.rs](../firmware/neuron-wireless/examples/spis-replay/contention.rs), case 48 has socket two deliver 40 key presses. Socket one finishes just after its first poll. Its next chance to rearm comes after dispatch and the first eight positions. Case 10 swaps the sockets. Neither case has competing USB commands, descriptors or blocked endpoints. The default combo table is empty.
+In [contention.rs](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/contention.rs), case 48 has socket two deliver 40 key presses. Socket one finishes just after its first poll. Its next chance to rearm comes after dispatch and the first eight positions. Case 10 swaps the sockets. Neither case has competing USB commands, descriptors or blocked endpoints. The default combo table is empty.
 
 | Cumulative change | Case 10 | Case 48 |
 | --- | ---: | ---: |
@@ -378,7 +378,7 @@ In [contention.rs](../firmware/neuron-wireless/examples/spis-replay/contention.r
 | Compare and replace matrix rows in one pass | 4,685 | 5,690 |
 | Skip special action dispatch for ordinary held keys and include the Superkey fix, `0763603` | 4,358 | 5,363 |
 
-The [combo shortcut](../crates/keyboard-engine/src/combos.rs) still records the matrix so enabling a combo cannot capture already held keys. It waits for keys owned by a disabled combo to be released. The [row comparison](../firmware/neuron-wireless/src/lib.rs) preserves fresh presses for remote wake and explicit rescans on unchanged input. [Ordinary key presses](../crates/keyboard-engine/src/keyboard.rs) retain idle, role and HID processing. The eight position service interval is unchanged.
+The [combo shortcut](../crates/keyboard-engine/src/combos.rs) still records the matrix so enabling a combo cannot capture already held keys. It waits for keys owned by a disabled combo to be released. The [row comparison](../keyboards/dygma/defy/neuron-wireless/src/lib.rs) preserves fresh presses for remote wake and explicit rescans on unchanged input. [Ordinary key presses](../crates/keyboard-engine/src/keyboard.rs) retain idle, role and HID processing. The eight position service interval is unchanged.
 
 Two final runs matched across all 93 rows using the [instruction count procedure](#repeat-the-instruction-count). Compared with `ace192f`, 52 of 76 staggered waits decreased and 24 increased by at most 16 instructions. The peak remained case 48. These are guest instruction counts for the whole interval. Compiler layout can affect the differences between builds. Physical timing remains unknown.
 
@@ -392,7 +392,7 @@ At `69cf5ce` the [mixed burst changes](lighting-stock.md#mixed-bursts-duplicate-
 
 ## Mixed Superkey interruptions
 
-At `c2c8a08` two [ARM replays](../firmware/neuron-wireless/examples/spis-replay/superkeys.rs) matched across 30 cases. The map is loaded through simulated Focus before measuring. With a P Superkey and Shift held, both halves send a single slot together. The left half releases Shift and presses R while the right half presses Q. Changing the two left positions changes which event reaches the timeline first. Each socket then completes a two byte confirmation poll. The test repeats with the halves swapped.
+At `c2c8a08` two [ARM replays](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/superkeys.rs) matched across 30 cases. The map is loaded through simulated Focus before measuring. With a P Superkey and Shift held, both halves send a single slot together. The left half releases Shift and presses R while the right half presses Q. Changing the two left positions changes which event reaches the timeline first. Each socket then completes a two byte confirmation poll. The test repeats with the halves swapped.
 
 All values in the next two tables count **guest instructions**. Data rearm runs from the paired data marker to entry into each socket's next mock exchange. Socket one took 690 and socket two took 1,368 to 1,371. Confirmation rearm starts at the shared arrival marker just before the second mock returns pending. Each row gives the maximum wait for each socket across both assignments. The swap changed waits by at most three instructions.
 
@@ -420,7 +420,7 @@ The [trace checker](../tools/neuron-inspect/examples/superkey-trace.rs) requires
 
 ### HID host polling
 
-The [host test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) at `cdb36c7` models the [advertised 1 ms interval](defy-2.6.0.md#embassy-usb-comparison) with one packet of capacity on IN 0x83. Each of 16 sessions runs 150 simulated frames, varying socket assignments, prior dispatch priority, event order and zero or three missed initial reads. Both halves remain active. All physical keys are released at frame 2.
+The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) at `cdb36c7` models the [advertised 1 ms interval](defy-2.6.0.md#embassy-usb-comparison) with one packet of capacity on IN 0x83. Each of 16 sessions runs 150 simulated frames, varying socket assignments, prior dispatch priority, event order and zero or three missed initial reads. Both halves remain active. All physical keys are released at frame 2.
 
 | Order | Reports on consecutive reads | First through last frame | With three missed reads |
 | --- | --- | --- | --- |
@@ -435,7 +435,7 @@ Run in the development shell. Keep the environment switch local to this example.
 
 ```bash
 set -eu
-DEFY_MIXED_SUPERKEYS=1 cargo build --locked --release --target thumbv7em-none-eabihf -p neuron-wireless --features device --example spis-replay
+DEFY_MIXED_SUPERKEYS=1 cargo build --locked --release --target thumbv7em-none-eabihf -p dygma-neuron-wireless --features device --example spis-replay
 cargo build --locked --release -p neuron-inspect --example superkey-trace
 elf=target/thumbv7em-none-eabihf/release/examples/spis-replay
 mkdir -p target/interrupt
@@ -450,7 +450,7 @@ done
 cmp target/interrupt/run{1,2}.txt
 cat target/interrupt/run1.txt
 cargo test --locked -p neuron-inspect --example superkey-trace
-cargo test --locked -p neuron-wireless --test usb mixed_interruptions
+cargo test --locked -p dygma-neuron-wireless --test usb mixed_interruptions
 ```
 
 ### Qukey backlog and overflow replay
@@ -471,7 +471,7 @@ The mixed confirmation peak fell from 4,563 to 4,543 on socket two. Socket one r
 
 At `eb10a5c` both runs matched across 93 general cases and both runs matched across 30 mixed cases. Relative to `49b57cc`, 68 staggered waits increased and eight stayed unchanged. The largest increase was 84 guest instructions in case 14. Case 10 rose from 4,326 to 4,353 and case 48 from 5,331 to 5,358. The mixed confirmation peaks rose to 4,191 and 4,597 on sockets one and two. All 178 fast Focus cases retained their poll counts, first IN turns and packet counts.
 
-These replays measure general overhead. The separate [table burst test](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) checks that both sockets rearm during the 79 additional yields between acknowledgement and readback for a keymap with its last role at index 634. A full 800 position replacement takes up to 100 slices. The [collision tests](bazecor-focus.md#numeric-qukey-collisions) check readback and HID content. Worst case lookup timing with 70 populated aliases remains unmeasured.
+These replays measure general overhead. The separate [table burst test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) checks that both sockets rearm during the 79 additional yields between acknowledgement and readback for a keymap with its last role at index 634. A full 800 position replacement takes up to 100 slices. The [collision tests](bazecor-focus.md#numeric-qukey-collisions) check readback and HID content. Worst case lookup timing with 70 populated aliases remains unmeasured.
 
 ### Modifier mask replay
 
@@ -521,7 +521,7 @@ All 178 Focus cases retained poll counts, first IN turns and packet counts. The 
 
 Run the [offline clock and socket commands](startup.md#rtc1-and-internal-rc-after-the-second-trial). The diagnostics suite includes 449 earlier cases and 176 new variants across eleven groups. These runs vary scheduling and inputs. They do not represent independent hardware measurements.
 
-The [observed traffic replay](../firmware/neuron-wireless/examples/rearm/registration/observed.rs) starts both ports with CPU semaphore ownership, as indicated by arm 1. It injects 33 two byte transactions on socket 1 and 32 zero byte END events on socket 2, using both orders for tied arrivals. Unlike the previous missing SCK control, socket 2 receives real guest interrupts. Only first and latest lengths were measured. The intervening lengths, repeated FF FF polls and missing write requests are hypotheses. The guest interpolates timestamps between the [hardware samples](physical-recovery.md#second-wired-rust-trial), writes counter ticks to the redirected RTC1, and reads time through Embassy. The recorded timestamps are inputs, not predictions.
+The [observed traffic replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/registration/observed.rs) starts both ports with CPU semaphore ownership, as indicated by arm 1. It injects 33 two byte transactions on socket 1 and 32 zero byte END events on socket 2, using both orders for tied arrivals. Unlike the previous missing SCK control, socket 2 receives real guest interrupts. Only first and latest lengths were measured. The intervening lengths, repeated FF FF polls and missing write requests are hypotheses. The guest interpolates timestamps between the [hardware samples](physical-recovery.md#second-wired-rust-trial), writes counter ticks to the redirected RTC1, and reads time through Embassy. The recorded timestamps are inputs, not predictions.
 
 Both IRQ paths rearm. Zero length completions produce SPI error status 0x81 before slot parsing, so both invalid DMA and rejected slot counts can remain zero. Neither side binds. The replay matches arm, counts, lengths, zero error counters, absent IDs, reset levels and last completion timestamps of 946 and 931 ms. This explains why zero slot errors cannot establish a working bus.
 
@@ -537,7 +537,7 @@ The artificial divider of 46 uses PRESCALER 45 and advances about 87 ms per four
 
 ### Live clock and transfer diagnostics
 
-Run `cargo xtask rearm --registration --spi-diagnostics` offline. All 626 cases passed. The [observed traffic replay](../firmware/neuron-wireless/examples/rearm/registration/observed.rs) checks 33 two byte completions on socket 1 and 32 empty completions on socket 2. It distinguishes an advancing counter with no housekeeping from forced housekeeping polls against a frozen counter. Production uses the RTC for scheduling, so both may stop together. A stationary pair alone cannot identify the cause.
+Run `cargo xtask rearm --registration --spi-diagnostics` offline. All 626 cases passed. The [observed traffic replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/registration/observed.rs) checks 33 two byte completions on socket 1 and 32 empty completions on socket 2. It distinguishes an advancing counter with no housekeeping from forced housekeeping polls against a frozen counter. Production uses the RTC for scheduling, so both may stop together. A stationary pair alone cannot identify the cause.
 
 Case 2497 exercises every length bucket on both sockets, including overflow. It reads [format 2](neuron-flash.md#reading-the-snapshot) twice through the Focus packet formatter without a housekeeping poll between reads. The scripted active source changes from RC to crystal while the requested source remains crystal. RTC1 moves from 0xFFFFF0 to 48 with PRESCALER 45. The flasher decodes the captured responses in a mock serial link, reporting 64 ticks across wrap and zero completed passes. The next poll updates both the pass count and last tick. The test skips the reader's two second wait. Neither the synthetic interval nor the injected transfer lengths measure hardware timing.
 

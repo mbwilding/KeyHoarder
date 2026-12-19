@@ -2,7 +2,7 @@
 
 [Polling during housekeeping scans](#arrivals-during-housekeeping-scans) reduced the maximum observed socket two wait from 5,942 to 1,664 guest instructions for paired arrivals inside a scan. The [Superkey and combo replay](#active-superkeys-and-combos) adds 40 cases with timed holds and overlapping combos, bringing the total to 130. The [paired lighting replay](#paired-lighting-reads) adds 16 cases and isolates a Focus parser regression. The [Lens replay](#layer-lens-bursts) adds another 32 cases for 178 total.
 
-On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../firmware/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
+On 18 December 2026 the largest observed delay to rearm socket two fell from **248,014 to 6,052 guest instructions** across the table cases. The longest wait moved from the first macro read packet to a macro write. The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay.rs) compares firmware at `5c91450` and `7b5b7f7` with the same final replay source. Two runs for each revision gave identical counts. No keyboard was accessed.
 
 See [matched Superkey uploads](#matched-superkey-uploads) and the [CDC receive comparison](cdc-receive.md) for the latest timing investigation. Earlier sections record the results at each revision.
 
@@ -35,9 +35,9 @@ The control is `hardware.version`. Synthetic uploads use 2,048 macro bytes at 25
 ## What changed
 
 * The [Focus parser](../crates/focus-protocol/src/lib.rs) formats enough numeric fields for each CDC packet on demand. A number spanning a packet boundary is formatted once. The synchronous client still receives a complete frame. The 8,197 byte macro response still takes 129 IN packets. Its first ready packet took 4,032 instructions to rearm socket two, down from 248,014. Later packets cost up to 3,066, up from 1,044. The work is distributed across the response.
-* Byte tables are range checked and packed during receipt. Only a valid complete line changes settings. The [CDC task](../firmware/neuron-wireless/src/cdc.rs) yields before processing a bulk terminator following other bytes in the same processing step and again before acknowledging the parsed edit. A bulk line has at least 32 completed arguments. The original measurements here predate the 32 byte input budget. USB reset can interrupt an acknowledgement after a completed edit. Always check readback.
+* Byte tables are range checked and packed during receipt. Only a valid complete line changes settings. The [CDC task](../keyboards/dygma/defy/neuron-wireless/src/cdc.rs) yields before processing a bulk terminator following other bytes in the same processing step and again before acknowledging the parsed edit. A bulk line has at least 32 completed arguments. The original measurements here predate the 32 byte input budget. USB reset can interrupt an acknowledgement after a completed edit. Always check readback.
 * Role timings and the Superkey map update independently. [Combo loading](../crates/keyboard-engine/src/combos.rs) detects repeated positions while building the membership bits and removes any partial membership for invalid records.
-* The [host tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) compare all seven writable tables byte for byte, check a zero length terminating packet, reject invalid final fields, interrupt uploads and readback, and interleave Ctrl+P transitions across both sockets with blocked CDC and HID.
+* The [host tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) compare all seven writable tables byte for byte, check a zero length terminating packet, reject invalid final fields, interrupt uploads and readback, and interleave Ctrl+P transitions across both sockets with blocked CDC and HID.
 
 ## Measurement limits
 
@@ -47,7 +47,7 @@ These are Cortex M4 guest instructions. No conversion to nRF52833 cycles, real t
 
 ## Dense typing and macro playback
 
-At `2d8270b` the [typing replay](../firmware/neuron-wireless/examples/focus-replay/typing.rs) measured **12,508 / 13,118 guest instructions** to rearm sockets 1 and 2 during a colour map write. Socket 2 waited 89% longer than with identical SPI traffic, empty matrices and no playback. Two complete runs matched across 4,291 paired completions, including 2,544 in these 32 new cases. The instrumented mock moved the original idle maximum to 6,074. Use the empty matrix control below for comparisons.
+At `2d8270b` the [typing replay](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/typing.rs) measured **12,508 / 13,118 guest instructions** to rearm sockets 1 and 2 during a colour map write. Socket 2 waited 89% longer than with identical SPI traffic, empty matrices and no playback. Two complete runs matched across 4,291 paired completions, including 2,544 in these 32 new cases. The instrumented mock moved the original idle maximum to 6,074. Use the empty matrix control below for comparisons.
 
 | Workload | Maximum through housekeeping | Colour map write | Colour map read | Superkeys write | Superkeys read |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -60,14 +60,14 @@ Each operation shows the maximum per socket across both tick phases. The houseke
 
 * Each scenario starts with two connected halves and a synthetic custom layout mapping all 80 positions to usages 4 through 83. Both sockets complete immediately after the preceding bridge poll. A simulated millisecond passes every second turn. When due, housekeeping runs before USB, followed by the next bridge poll. Both sockets rearm before dispatching the received key slots. This timing excludes arrivals partway through dispatch.
 * Both halves alternate a send request and one key frame. Dense cases alternate 40 and 80 held positions every second frame. Repeating the intervening frame leaves time to send both physical reports and the macro changes. CDC and HID accept output immediately. The colour map takes 86 write and 84 read turns, Superkeys takes 75 and 73. Playback starts before timing and continues across all four requests. The replay checks 159 transitions of usage 100, counts physical reports and verifies the final release on tick 160 and an empty keyboard report after releasing both halves.
-* The separate [host regression](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) compares 510 complete keyboard reports, including alternating all 80 positions during a colour map transfer with limited readback and replacing a macro while its key is held. The final macro upload packet releases the macro key and preserves the physical keys.
+* The separate [host regression](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) compares 510 complete keyboard reports, including alternating all 80 positions during a colour map transfer with limited readback and replacing a macro while its key is held. The final macro upload packet releases the macro key and preserves the physical keys.
 * The increase through housekeeping is consistent with the synchronous held key scan when playback changes. This replay excludes macro start, sustained endpoint blocking and role or combo actions. It cannot establish a physical time margin. These figures predate the scheduling change.
 
 ## Servicing both sockets before USB
 
-At `0acd407`, [main](../firmware/neuron-wireless/src/main.rs) polls the [bridge](../firmware/neuron-wireless/src/wired.rs) and then USB. The bridge retains the existing bounded slot dispatch, polls housekeeping and gives the same two pinned socket futures one further poll, even when the timer is pending. A completion prepares the wire reply and wakes the executor. Its flag stays set until the next dispatch turn. This keeps a second batch of key processing out of the path to USB.
+At `0acd407`, [main](../keyboards/dygma/defy/neuron-wireless/src/main.rs) polls the [bridge](../keyboards/dygma/defy/neuron-wireless/src/wired.rs) and then USB. The bridge retains the existing bounded slot dispatch, polls housekeeping and gives the same two pinned socket futures one further poll, even when the timer is pending. A completion prepares the wire reply and wakes the executor. Its flag stays set until the next dispatch turn. This keeps a second batch of key processing out of the path to USB.
 
-The [replay at 54a811e](../firmware/neuron-wireless/examples/focus-replay/typing.rs) produced identical counts twice across 4,927 paired completions. Maxima below cover both tick phases and all four requests. The baseline is `2d8270b`. Each pair gives socket 1 / socket 2 in Cortex M4 guest instructions.
+The [replay at 54a811e](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/typing.rs) produced identical counts twice across 4,927 paired completions. Maxima below cover both tick phases and all four requests. The baseline is `2d8270b`. Each pair gives socket 1 / socket 2 in Cortex M4 guest instructions.
 
 | Workload at housekeeping entry | Before | After |
 | --- | ---: | ---: |
@@ -80,13 +80,13 @@ The combined maximum fell 46% for socket 1 and 44% for socket 2. The maximum thr
 
 Eight additional cases inject immediately **after** the new poll with both workloads active. The measurement starts before USB and ends during the next bridge poll. The next tick falls outside this interval. The worst pair was 6,519 / 7,129 on a colour map write. All 66 existing cases retained their poll counts, first IN turn and packet counts. The original 34 cases exercise the standalone bridge with no housekeeping and peaked at 6,077 for socket two.
 
-The [host test](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) checks both replies and the executor wake before each of 84 CDC packets. It checks exact physical reports on subsequent turns, 21 macro taps, final releases and no idle wake. The replay verifies ordering and progress in polls. It cannot establish USB latency in time, an nRF timing margin or the effect of arrivals partway through a synchronous housekeeping scan. The next section isolates those arrivals.
+The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) checks both replies and the executor wake before each of 84 CDC packets. It checks exact physical reports on subsequent turns, 21 macro taps, final releases and no idle wake. The replay verifies ordering and progress in polls. It cannot establish USB latency in time, an nRF timing margin or the effect of arrivals partway through a synchronous housekeeping scan. The next section isolates those arrivals.
 
 ## Arrivals during housekeeping scans
 
-At `2b1837f` the [bridge](../firmware/neuron-wireless/src/wired.rs) snapshots rows and releases the mutable controller borrow before the scan. The existing keyboard callback polls the same pinned socket futures every eight processed positions until both sockets have completed. The current scan keeps its snapshot. Only link processing and rearming occur in the callback. The final poll before USB still covers short or skipped scans, and the executor wake preserves deferred slot dispatch. [Main](../firmware/neuron-wireless/src/main.rs) polls a one millisecond Embassy timer with the executor waker, runs the first tick immediately and schedules the next delay after each tick.
+At `2b1837f` the [bridge](../keyboards/dygma/defy/neuron-wireless/src/wired.rs) snapshots rows and releases the mutable controller borrow before the scan. The existing keyboard callback polls the same pinned socket futures every eight processed positions until both sockets have completed. The current scan keeps its snapshot. Only link processing and rearming occur in the callback. The final poll before USB still covers short or skipped scans, and the executor wake preserves deferred slot dispatch. [Main](../keyboards/dygma/defy/neuron-wireless/src/main.rs) polls a one millisecond Embassy timer with the executor waker, runs the first tick immediately and schedules the next delay after each tick.
 
-The [ARM replay](../firmware/neuron-wireless/examples/focus-replay/typing.rs) runs the same dense macro workload twice per tick phase. Cases 75 through 82 defer service until after the scan. Cases 83 through 90 enable it. Both modes inject both interrupts immediately after a selected checkpoint, forcing a wait until at least the next checkpoint. Each pair below lists maximum guest instructions to rearm socket 1 / socket 2. The final columns measure the wait from the same injection to the USB poll.
+The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/typing.rs) runs the same dense macro workload twice per tick phase. Cases 75 through 82 defer service until after the scan. Cases 83 through 90 enable it. Both modes inject both interrupts immediately after a selected checkpoint, forcing a wait until at least the next checkpoint. Each pair below lists maximum guest instructions to rearm socket 1 / socket 2. The final columns measure the wait from the same injection to the USB poll.
 
 | Arrival after processed positions (40 / 80 held) | Pairs per mode | Deferred | Serviced | USB deferred | USB serviced |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -97,18 +97,18 @@ The [ARM replay](../firmware/neuron-wireless/examples/focus-replay/typing.rs) ru
 * The longest measured waits inside a scan fell 80% for socket 1 and 72% for socket 2. The maximum wait to start the USB poll increased by 315 instructions for early arrivals, 215 for middle arrivals and 115 for the final group. These differences include the replay callback and mock socket overhead.
 * Two runs matched across 6,199 paired completions. Each mode includes 316 pairs injected inside a scan. The first tick has no keys held and turns without a tick inject at entry. These turns count towards per request maxima but are excluded from the table. The analyser checks that the two rearms occur before the end of the scan only in the serviced comparison and that both precede USB.
 * For arrivals at housekeeping entry with dense typing and playback, the maxima fell from 6,777 / 7,387 to 3,501 / 4,111. Arrivals after the final poll still reached 6,518 / 7,128 during a colour map write. These waits include the USB poll. All 74 prior cases retained their poll counts, first IN turn and packet counts.
-* The [host test](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) injects release frames during 21 scans with 80 held keys. It checks either socket leading at checkpoints 2 and 8, or both together at checkpoint 5, across 84 colour map packets. It verifies immediate rearming, exact HID reports, deferred wake and idle behaviour. Staggered arrivals here are functional checks. The ARM timing table measures simultaneous completions.
+* The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) injects release frames during 21 scans with 80 held keys. It checks either socket leading at checkpoints 2 and 8, or both together at checkpoint 5, across 84 colour map packets. It verifies immediate rearming, exact HID reports, deferred wake and idle behaviour. Staggered arrivals here are functional checks. The ARM timing table measures simultaneous completions.
 * These scan tests exclude active roles and combos, actual EasyDMA timing and interrupt latency on the Neuron. The eight position interval provides no time guarantee. No device was accessed.
 
 ## Active Superkeys and combos
 
-The [binding workload](../firmware/neuron-wireless/examples/focus-replay/bindings.rs) compares the same three physical positions with ordinary keys, a Superkey, a combo and both features enabled. Each scenario writes and reads 1,780 colour indices and 2,048 macro bytes over CDC. These transfers leave the active keymap, Superkeys and combos intact. Macro playback is off.
+The [binding workload](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/bindings.rs) compares the same three physical positions with ordinary keys, a Superkey, a combo and both features enabled. Each scenario writes and reads 1,780 colour indices and 2,048 macro bytes over CDC. These transfers leave the active keymap, Superkeys and combos intact. Macro playback is off.
 
 * The replay holds position 0, adds positions 1 and 15 from opposite halves, releases the pair, then releases position 0. Each cycle takes 14 key frames and 14 send requests per socket. A simulated millisecond passes every two turns. The current scenario runs 23 cycles over 644 turns.
 * Superkey 53980 has tap usage 104 and hold usage 100. The hold starts after the 2 ms threshold. Combo positions 1 and 15 produce usage 101. A competing combo adds position 2 for usage 103, so the shorter match waits for the 5 ms window. At `ace192f` the strict expiry check resolves it at 6 ms. The ARM assertions and analyser sample turns 20 and 21 instead of 18 and 19. The idle requirement is zero. Ordinary keys use usage 100 for position 0 and 102 for both combo members.
 * At `5be4ffb` the [modifier mask replay](spis-timing.md#modifier-mask-replay) checks six reports per cycle without a combo. The duplicate usage 102 appears on turn 10, releases on turn 11 and returns on turn 12. A combo consumes the pair and keeps the four report sequence.
 * The mock verifies the exact 30 byte keyboard report and executor turn for each transition. With both enabled, the expected usages are 100, then 100 and 101 together, then 100, then none. The hold and combo resolve on separate ticks while the Superkey stays held across the combo. Ticks alternate between the grant and data phases across runs. Late runs inject after the last socket poll before USB, so USB sees the tick output on the following turn.
-* The [host test](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) separately checks 42 cycles with an immediate combo and a zero hold threshold. Each half leads in turn. It compares 168 exact keyboard reports and the full colour readback, limiting CDC IN to one packet at a time.
+* The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) separately checks 42 cycles with an immediate combo and a zero hold threshold. Each half leads in turn. It compares 168 exact keyboard reports and the full colour readback, limiting CDC IN to one packet at a time.
 
 At `ce00a1f` two runs matched across 10,499 paired SPI completions, including 4,300 in the binding cases. The 90 earlier cases retained their poll counts, first IN turns and packet counts. The mock now copies each keyboard report for checking. Compare delays within the same build because this extra work affects USB timing.
 
@@ -135,7 +135,7 @@ Use Bash, QEMU and LLVM as in the [existing instruction replay](spis-timing.md#r
 set -eo pipefail
 cargo build --locked --release -p neuron-inspect --example focus-trace
 cargo build --locked --release --target thumbv7em-none-eabihf \
-  -p neuron-wireless --features device --example focus-replay
+  -p dygma-neuron-wireless --features device --example focus-replay
 elf=target/thumbv7em-none-eabihf/release/examples/focus-replay
 mkdir -p target/tables
 llvm-objcopy -O binary --only-section=.vector_table "$elf" target/tables/vectors.bin
@@ -148,7 +148,7 @@ Cases 1 through 15 are ready. Cases 16 through 30 repeat with a pause. Cases 31 
 
 ## Wired lighting build
 
-The first 130 cases exercise the bridge with [wired lighting](lighting-stock.md#asynchronous-wired-delivery) enabled at `1dd3efb`. The 10,499 paired completions include key traffic while uploading colour maps. These cases do not measure simultaneous lighting read requests. The separate [host tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check the contents of those replies.
+The first 130 cases exercise the bridge with [wired lighting](lighting-stock.md#asynchronous-wired-delivery) enabled at `1dd3efb`. The 10,499 paired completions include key traffic while uploading colour maps. These cases do not measure simultaneous lighting read requests. The separate [host tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check the contents of those replies.
 
 | Socket two wait in guest instructions | Previous binding replay | Wired lighting build |
 | --- | ---: | ---: |
@@ -161,7 +161,7 @@ The largest increase in this table occurs during a macro write. The profile belo
 
 ## Paired lighting reads
 
-The [ARM replay](../firmware/neuron-wireless/examples/focus-replay/lighting.rs) at `3c504fa` reproduces the previous 130 results exactly. At `f18a493`, the [parser](../crates/focus-protocol/src/lib.rs) keeps byte handling small and calls `finish_line` only at a text newline. Binary discard still runs first. The half protocol and USB scheduling are unchanged.
+The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/lighting.rs) at `3c504fa` reproduces the previous 130 results exactly. At `f18a493`, the [parser](../crates/focus-protocol/src/lib.rs) keeps byte handling small and calls `finish_line` only at a text newline. Binary discard still runs first. The half protocol and USB scheduling are unchanged.
 
 ### Where the regression came from
 
@@ -196,7 +196,7 @@ Each cell shows the maximum wait to rearm socket 1 / socket 2 in guest instructi
 
 The late macro upload peak fell by 1,568 instructions. Early grants still cost more than clocking an already prepared reply. During case 141, the peak for full slot completions fell from 7,613 to 6,045 on socket two. An experimental numeric continuation loop reduced case 125 further to 6,521 but raised the paired macro upload peak to 9,129. The simpler split gave the lower worst case.
 
-Each build matched across two runs of 146 cases and 12,283 paired completions. The 1,784 additional pairs comprise 562 grants, 560 full slot reads and 662 other transactions. Each paused group ends with a reply armed. The analyser reports these phases separately on stderr. Poll counts, first IN turns and packet counts match across builds. The [host test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) additionally checks distinct hand mappings in both socket orders, full readback bytes, CRC, retries and progress with CDC blocked.
+Each build matched across two runs of 146 cases and 12,283 paired completions. The 1,784 additional pairs comprise 562 grants, 560 full slot reads and 662 other transactions. Each paused group ends with a reply armed. The analyser reports these phases separately on stderr. Poll counts, first IN turns and packet counts match across builds. The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired.rs) additionally checks distinct hand mappings in both socket orders, full readback bytes, CRC, retries and progress with CDC blocked.
 
 The lighting cases keep the clock fixed and drive both sockets in lockstep. They exclude staggered requests, simultaneous typing on one socket while the other reads lighting, real DMA latency and physical rendering. No timing margin is established.
 
@@ -226,7 +226,7 @@ Both builds matched their respective repeats across 146 cases and 12,283 paired 
 
 ## Layer Lens bursts
 
-The [ARM workload](../firmware/neuron-wireless/examples/focus-replay/lens.rs) at `c4d32ba` runs the same four requests for each condition. Cases 147 to 162 poll both sockets before USB. Cases 163 to 178 poll USB first to model completions just after the last socket poll. Each group uploads then reads 1,780 colour indices and repeats with 2,048 macro bytes. The CDC endpoint stays ready. Each measured turn completes a pair of SPI grants or a pair of key frames. The grant and data phases continue across request boundaries.
+The [ARM workload](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/lens.rs) at `c4d32ba` runs the same four requests for each condition. Cases 147 to 162 poll both sockets before USB. Cases 163 to 178 poll USB first to model completions just after the last socket poll. Each group uploads then reads 1,780 colour indices and repeats with 2,048 macro bytes. The CDC endpoint stays ready. Each measured turn completes a pair of SPI grants or a pair of key frames. The grant and data phases continue across request boundaries.
 
 Each hand alternates six presses and releases over the first twelve data pairs of every request. The control maps both positions to zero. The other cases use simple hold on the left and a momentary layer on the right. The replay checks the initial layer separately, then checks every report including padding. The expected sequence is hold, layer 1, release, layer 0. The USB writer yields after each report.
 
@@ -255,7 +255,7 @@ The Lens replay uses a fixed clock, paired incoming keys and no other HID traffi
 
 ## Staggered arrivals during Lens compaction
 
-At `cb164a6` the [dedicated ARM example](../firmware/neuron-wireless/examples/lens-replay.rs) interrupts the real queue code with a simulated completion from the other socket. **Compaction delayed the second socket even though its interrupt ran.** The [bridge](../firmware/neuron-wireless/src/wired.rs) rearms the leading socket before dispatching its key slot. This sparse scan has no socket service point inside [Lens enqueue](../firmware/neuron-wireless/src/lens.rs). The delayed completion flag waits until control returns to the bridge. Both sockets rearmed before the next USB poll in every measured window.
+At `cb164a6` the [dedicated ARM example](../keyboards/dygma/defy/neuron-wireless/examples/lens-replay.rs) interrupts the real queue code with a simulated completion from the other socket. **Compaction delayed the second socket even though its interrupt ran.** The [bridge](../keyboards/dygma/defy/neuron-wireless/src/wired.rs) rearms the leading socket before dispatching its key slot. This sparse scan has no socket service point inside [Lens enqueue](../keyboards/dygma/defy/neuron-wireless/src/lens.rs). The delayed completion flag waits until control returns to the bridge. Both sockets rearmed before the next USB poll in every measured window.
 
 The table gives guest instructions from interrupt entry to the start of the next mock exchange for that socket. Each row repeated exactly across full colour map and macro uploads and readbacks. Two complete runs produced identical output for all 32 cases.
 
@@ -281,7 +281,7 @@ Use the development shell with QEMU and GNU objcopy available. Keep this example
 set -eo pipefail
 cargo build --locked --release -p neuron-inspect --example lens-trace
 cargo build --locked --release --target thumbv7em-none-eabihf \
-  -p neuron-wireless --features device --example lens-replay
+  -p dygma-neuron-wireless --features device --example lens-replay
 elf=target/thumbv7em-none-eabihf/release/examples/lens-replay
 mkdir -p target/tables
 objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" target/tables/lens.bin
@@ -312,7 +312,7 @@ Across the 178 Focus cases in the revised build, both runs matched over 15,723 p
 
 ## Staggered keys and lighting reads
 
-**A key frame that missed the final socket poll waited through USB processing.** In the [ARM replay](../firmware/neuron-wireless/examples/mixed-replay.rs) at `70de0b0`, the peak for an actual key frame was 5,653 guest instructions. Of those, 4,854 fell between the USB poll markers. This happened during a macro upload with keys on socket two. Turn 84 overlapped a lighting grant and turn 124 overlapped a lighting data read. The waits were identical even though preparing a lighting packet took more work than completing a read.
+**A key frame that missed the final socket poll waited through USB processing.** In the [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/mixed-replay.rs) at `70de0b0`, the peak for an actual key frame was 5,653 guest instructions. Of those, 4,854 fell between the USB poll markers. This happened during a macro upload with keys on socket two. Turn 84 overlapped a lighting grant and turn 124 overlapped a lighting data read. The waits were identical even though preparing a lighting packet took more work than completing a read.
 
 The table gives independent maxima from interrupt entry to mock rearm. Only turns containing an actual command 10 key frame are included. A grant is the reader's `02 02` request to build a lighting packet. Data is the subsequent 34 byte exchange. The final column covers the lighting socket during either overlap.
 
@@ -339,7 +339,7 @@ Each combination of socket assignment and arrival schedule runs a full colour ma
 
 Two strict runs matched across 32 cases and 3,440 pairs. Per run, 688 key frames included 216 lighting grants, 216 data reads and 256 other overlaps. The existing 178 Focus and 32 staggered Lens cases also matched twice and reproduced the previous counts after sharing replay helpers. The default firmware image hash remained unchanged.
 
-The [host test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) at `8fcc4ea` additionally swaps the two hands across both physical ports, delays either completion by one to three socket polls and uses four key slots per send. It checks 768 HID reports and 320 side specific lighting packets over 960 mixed pairs. It verifies the prior colours during incomplete upload, both full CDC replies with the first 15 readback turns blocked, and the typing hand's deferred lighting updates.
+The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired.rs) at `8fcc4ea` additionally swaps the two hands across both physical ports, delays either completion by one to three socket polls and uses four key slots per send. It checks 768 HID reports and 320 side specific lighting packets over 960 mixed pairs. It verifies the prior colours during incomplete upload, both full CDC replies with the first 15 readback turns blocked, and the typing hand's deferred lighting updates.
 
 The ARM replay uses a fixed clock and the production bridge poll order with an empty housekeeping callback. It excludes timer work, real DMA, flash stalls and actual CS timing. Lighting always starts first in this timing sweep. The host test exercises both arrival orders without measuring instruction counts. These are simulation results only.
 
@@ -351,7 +351,7 @@ Use the development shell with QEMU and GNU objcopy available. Keep the example 
 set -eo pipefail
 cargo build --locked --release -p neuron-inspect --example mixed-trace
 cargo build --locked --release --target thumbv7em-none-eabihf \
-  -p neuron-wireless --features device --example mixed-replay
+  -p dygma-neuron-wireless --features device --example mixed-replay
 elf=target/thumbv7em-none-eabihf/release/examples/mixed-replay
 mkdir -p target/tables
 objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" target/tables/mixed.bin
@@ -365,7 +365,7 @@ The [analyser](../tools/neuron-inspect/examples/mixed-trace.rs) prints all trans
 
 ## Bounded CDC input
 
-At `55d0501` the [CDC task](../firmware/neuron-wireless/src/cdc.rs) keeps the 64 byte endpoint and yields after at most 32 input bytes. Embassy can poll both sockets while the remaining bytes stay in the receive buffer. A chunk boundary already provides the yield before a bulk newline or after a reply. Bulk acknowledgement still runs separately. No settings borrow crosses the new yield.
+At `55d0501` the [CDC task](../keyboards/dygma/defy/neuron-wireless/src/cdc.rs) keeps the 64 byte endpoint and yields after at most 32 input bytes. Embassy can poll both sockets while the remaining bytes stay in the receive buffer. A chunk boundary already provides the yield before a bulk newline or after a reply. Bulk acknowledgement still runs separately. No settings borrow crosses the new yield.
 
 **Peak wait for actual key frames during uploads fell by 38%** in the [mixed replay](#repeat-the-mixed-replay). Both strict runs matched across 32 cases and 5,136 paired completions. The 1,024 key frames overlapped 320 lighting grants, 320 data reads and 384 other exchanges. Case 27 peaked on socket two before USB during a macro upload on turns 205 and 135 for grants and data respectively.
 
@@ -384,7 +384,7 @@ Colour and macro uploads now take 170 and 259 executor turns, up from 86 and 131
 
 Both [full Focus runs](#reproduce-offline) matched across 178 cases and 23,423 paired completions. Reply packet counts and readback turns matched the previous build. Dense typing with playback covered 119 macro taps per sequence and each binding sequence covered 22 cycles. The 32 staggered Lens cases reproduced the previous counts twice, as did the 93 standalone SPI cases.
 
-The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) exercise seven table uploads, reset midway through a numeric token, multiple commands within a packet and rejected binary input containing command text. A reset discards the unfinished edit and unprocessed packet tail. A complete edit can still survive an interrupted acknowledgement. Check readback after reconnect.
+The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) exercise seven table uploads, reset midway through a numeric token, multiple commands within a packet and rejected binary input containing command text. A reset discards the unfinished edit and unprocessed packet tail. A complete edit can still survive an interrupted acknowledgement. Check readback after reconnect.
 
 ## Final acknowledgements and colour readback
 
@@ -395,15 +395,15 @@ The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) exercis
 | 25, 170 colour | 6,140 | 45 | 4,340 | 4,220 | 482 |
 | 27, 259 macro | 5,930 | 45 | 4,979 | 4,844 | 0 |
 
-The key socket interrupt arrived just before USB. The lighting socket had already rearmed. Relative to the interrupt, the CDC endpoint ran from offset 288 to 333 and [settings application](../firmware/neuron-wireless/src/cdc.rs) began at 358. The [Focus edits](../crates/focus-protocol/src/lib.rs) copied 1,780 colour bytes into the display at offsets 445 to 4,665 or 2,048 macro bytes into playback at 432 to 5,276. End offsets are exclusive. Counts include nested calls and the copy shim. The colour turn also sent the previous key report from 5,106 to 5,588. These endpoint counts measure mock driver execution only.
+The key socket interrupt arrived just before USB. The lighting socket had already rearmed. Relative to the interrupt, the CDC endpoint ran from offset 288 to 333 and [settings application](../keyboards/dygma/defy/neuron-wireless/src/cdc.rs) began at 358. The [Focus edits](../crates/focus-protocol/src/lib.rs) copied 1,780 colour bytes into the display at offsets 445 to 4,665 or 2,048 macro bytes into playback at 432 to 5,276. End offsets are exclusive. Counts include nested calls and the copy shim. The colour turn also sent the previous key report from 5,106 to 5,588. These endpoint counts measure mock driver execution only.
 
-With both halves reading lighting, case 139 turn 170 spent the same 4,340 instructions applying colours. When the mock blocked IN in case 143, turn 170 returned pending without applying settings. Turn 178 applied them once the endpoint accepted the reply. The [USB test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) verifies both socket assignments. A refresh while blocked returns the old colours. Acceptance or USB reset and reconfiguration delivers all 20 edited rows to each half before another Focus query. Readback matches and no stale acknowledgement appears after reset.
+With both halves reading lighting, case 139 turn 170 spent the same 4,340 instructions applying colours. When the mock blocked IN in case 143, turn 170 returned pending without applying settings. Turn 178 applied them once the endpoint accepted the reply. The [USB test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired.rs) verifies both socket assignments. A refresh while blocked returns the old colours. Acceptance or USB reset and reconfiguration delivers all 20 edited rows to each half before another Focus query. Readback matches and no stale acknowledgement appears after reset.
 
 ### Why the readback peak moved
 
 In case 140 turn 1, USB ran from offset 47 to 4,176 after injection. Formatting the first numeric fields started at 1,449 and the mock IN write began at 4,016. There was no settings application. Both halves requested lighting packets. Socket one rearmed at 5,919 and socket two at 7,660. Turn 4 also handled two grants but resumed an existing reply. USB returned at 2,931 and socket two rearmed at 6,415.
 
-To isolate the change, a temporary ARM replay ran only the [paired lighting scenario](../firmware/neuron-wireless/examples/focus-replay/lighting.rs) with USB first and IN ready. For each fresh pair, keep CDC input empty for 0, 1, 2, 3 or 84 initial turns while servicing both sockets. Then upload and read the colour map without resetting the lighting phase. Compare `55d0501` with just `cdc.rs` restored from `f74efe8`. Both runs of each build matched across 940 old and 1,360 new pairs. The isolated build changed code generation slightly.
+To isolate the change, a temporary ARM replay ran only the [paired lighting scenario](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/lighting.rs) with USB first and IN ready. For each fresh pair, keep CDC input empty for 0, 1, 2, 3 or 84 initial turns while servicing both sockets. Then upload and read the colour map without resetting the lighting phase. Compare `55d0501` with just `cdc.rs` restored from `f74efe8`. Both runs of each build matched across 940 old and 1,360 new pairs. The isolated build changed code generation slightly.
 
 | First readback phase | Previous socket 1 / 2 | Bounded input socket 1 / 2 |
 | --- | ---: | ---: |
@@ -450,7 +450,7 @@ Use `c4708fe` for the previous build and `5997f8f` for alignment alone. For the 
 
 The parser buffer, [settings](../crates/focus-protocol/src/settings.rs), [display colours](../crates/keyboard-engine/src/lighting.rs) and [macro playback](../crates/keyboard-engine/src/macros.rs) now support four byte aligned copies. Both the replay and device disassembly show `__aeabi_memcpy4` for the 1,780 and 2,048 byte settings transfers. Aligning only the settings and destinations left a 1,925 instruction copy on case 25 turn 169. Aligning the parsed bytes and keeping all possible byte table destinations aligned reduced that copy to 1,485 and the full wait from 3,905 to 3,455. Settings application remains synchronous and atomic with respect to other executor tasks.
 
-The [CDC task](../firmware/neuron-wireless/src/cdc.rs) yields after recognising a streamed numeric query and before formatting its first packet. The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) check the acknowledgement, one intermediate turn and exact packet delivery for seven uploads and readbacks. A reset during that turn discards the reply and any trailing command. Scalar queries still reply immediately. Colour and macro reads take 85 and 130 executor turns with 84 and 129 packets. Uploads still take 170 and 259 turns.
+The [CDC task](../keyboards/dygma/defy/neuron-wireless/src/cdc.rs) yields after recognising a streamed numeric query and before formatting its first packet. The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) check the acknowledgement, one intermediate turn and exact packet delivery for seven uploads and readbacks. A reset during that turn discards the reply and any trailing command. Scalar queries still reply immediately. Colour and macro reads take 85 and 130 executor turns with 84 and 129 packets. Uploads still take 170 and 259 turns.
 
 In the [isolated phase experiment](#why-the-readback-peak-moved), both halves requested lighting on the first turn with no initial delay. With alignment alone the first colour packet took 7,634 instructions to rearm socket two. Adding the yield split the work across turns of 4,919 and 4,076. With two initial delay turns, the first packet met the grants on turn two and took 6,431. Across all five starting delays the worst readback fell from 7,634 to 6,759. The two turn delay itself regressed from 6,647 to 6,759. Each build reproduced twice. These counts do not establish physical timing or throughput.
 
@@ -474,13 +474,13 @@ The full replay at `0896be6` starts the Superkey upload at turn 255 of the dense
 | Aligned `5997f8f` | 18 | Buffered half | 3,679 / 4,424 | 3,673 / 4,418 |
 | Aligned with yield `0896be6` | 17 | Fresh packet | 3,980 / 4,725 | 3,974 / 4,719 |
 
-These are individual turns. Socket two ties its maximum here. Compare `focus-trace --timeline 69 18` on the earlier builds with `--timeline 69 17` on the current firmware and repeat with 73. In case 69 the first HID write moved from offset 2,706 with alignment alone to 3,007 with the yield. Both then took 1,718 instructions to reach the second rearm. In case 73 the write moved from 2,700 to 3,001. Of the 301 extra instructions before HID, 229 came from the [mock endpoint](../firmware/neuron-wireless/examples/spis-replay/usb.rs) copying 64 bytes at offsets 199 to 428. The endpoint copy is specific to this driver. See the [Embassy OUT replay and device disassembly](cdc-receive.md) before interpreting the copy cost.
+These are individual turns. Socket two ties its maximum here. Compare `focus-trace --timeline 69 18` on the earlier builds with `--timeline 69 17` on the current firmware and repeat with 73. In case 69 the first HID write moved from offset 2,706 with alignment alone to 3,007 with the yield. Both then took 1,718 instructions to reach the second rearm. In case 73 the write moved from 2,700 to 3,001. Of the 301 extra instructions before HID, 229 came from the [mock endpoint](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/usb.rs) copying 64 bytes at offsets 199 to 428. The endpoint copy is specific to this driver. See the [Embassy OUT replay and device disassembly](cdc-receive.md) before interpreting the copy cost.
 
 The final table edit on poll 147 reached 4,346 and 4,222 on socket two. Acknowledgement and settings application on poll 148 reached 3,346 and 3,349. The peaks occur earlier while receiving numeric fields.
 
 ### Matched controls
 
-The [isolated replay](../firmware/neuron-wireless/examples/focus-replay/typing.rs) at `5f32262` keeps both sockets and the 120 tap macro active for zero to three extra turns with no CDC input before each Superkey upload. Case 69 ticks on grants and 73 on data. The added turn on each older build matches the exact sequence turn, matrix state, SPI transaction, macro edge and HID delivery on the newer build. The delay is a test control only.
+The [isolated replay](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/typing.rs) at `5f32262` keeps both sockets and the 120 tap macro active for zero to three extra turns with no CDC input before each Superkey upload. Case 69 ticks on grants and 73 on data. The added turn on each older build matches the exact sequence turn, matrix state, SPI transaction, macro edge and HID delivery on the newer build. The delay is a test control only.
 
 | Matched peak across 148 upload polls | Delay | Case 69 socket 1 / 2 | Case 73 socket 1 / 2 |
 | --- | ---: | ---: | ---: |
@@ -503,9 +503,9 @@ for rev in c4708fe 5997f8f 0896be6; do
   dir="target/superkeys/$rev"
   mkdir -p "$dir"
   git archive "$rev" | tar -x -C "$dir"
-  git archive 5f32262 firmware/neuron-wireless/examples/focus-replay{.rs,/typing.rs} | tar -x -C "$dir"
+  git archive 5f32262 keyboards/dygma/defy/neuron-wireless/examples/focus-replay{.rs,/typing.rs} | tar -x -C "$dir"
   (cd "$dir" && DEFY_SUPERKEY_PHASES=1 cargo build --release --locked \
-    --target thumbv7em-none-eabihf -p neuron-wireless --features device --example focus-replay)
+    --target thumbv7em-none-eabihf -p dygma-neuron-wireless --features device --example focus-replay)
   elf="$dir/target/thumbv7em-none-eabihf/release/examples/focus-replay"
   objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$dir/vectors.bin"
   timeout 240s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -monitor none \

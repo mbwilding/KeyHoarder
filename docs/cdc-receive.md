@@ -1,15 +1,15 @@
 # CDC receive with both SPI sockets active
 
-**Keep the 32 byte input budget and the readback yield.** The [mock endpoint](../firmware/neuron-wireless/examples/spis-replay/usb.rs) copies each new CDC packet on the CPU. The default Neuron application gives EasyDMA the caller's buffer and polls for completion. The cost depends on when the event arrives. Neither the mock copy time nor the shortest possible DMA loop establishes physical SPI slack.
+**Keep the 32 byte input budget and the readback yield.** The [mock endpoint](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/usb.rs) copies each new CDC packet on the CPU. The default Neuron application gives EasyDMA the caller's buffer and polls for completion. The cost depends on when the event arrives. Neither the mock copy time nor the shortest possible DMA loop establishes physical SPI slack.
 
 ## Packet readiness and completion
 
 The [locked dependency](../Cargo.lock) is `embassy-nrf` 0.11.0. The following references are to its `src/usb/mod.rs`. Addresses refer to the [default application](memory.md#focus-candidate) with SHA256 beginning `5e38967e`. These are CDC bulk OUT 1 measurements. EP0 uses a different path.
 
-1. The USBD handler at lines 70 to 83 clears EPDATA, acknowledges EPDATASTATUS, latches the ready bits and wakes the corresponding endpoint tasks. OUT 1 uses bit 17. The [device](../firmware/neuron-wireless/src/main.rs) gives USBD priority P2 and [both SPIS interrupts](../firmware/neuron-wireless/src/spis.rs) P6.
+1. The USBD handler at lines 70 to 83 clears EPDATA, acknowledges EPDATASTATUS, latches the ready bits and wakes the corresponding endpoint tasks. OUT 1 uses bit 17. The [device](../keyboards/dygma/defy/neuron-wireless/src/main.rs) gives USBD priority P2 and [both SPIS interrupts](../keyboards/dygma/defy/neuron-wireless/src/spis.rs) P6.
 2. `EndpointOut::read` at lines 575 to 583 calls `wait_data_ready` at lines 499 to 524. It registers the waker, checks that the endpoint is enabled and waits for its bit. Pending returns control to the executor. Once ready, an atomic operation clears the bit. The device ELF briefly masks interrupts in waker registration at `0x385DC` and restores PRIMASK at `0x38614`. The ready bit clear at `0x32ECA` can retry.
-3. `read_dma` at lines 526 to 547 rejects oversized packets. It writes the [CDC receive buffer](../firmware/neuron-wireless/src/cdc.rs) address directly to PTR, sets MAXCNT equal to SIZE, clears ENDEPOUT and starts STARTEPOUT. It polls ENDEPOUT synchronously without a timeout, clears it and writes zero to SIZE to rearm OUT. Compiler fences at lines 729 to 735 bracket the transfer. The bulk receive path contains no CPU payload copy.
-4. The polling loop leaves interrupts enabled. A SPI interrupt can wake the task but the [joined bridge](../firmware/neuron-wireless/src/main.rs) cannot rearm either socket until the USB poll returns. A ready HID write in the same [USB turn](../firmware/neuron-wireless/src/lib.rs) can add another synchronous DMA wait. Never cancel a transfer while the peripheral owns the buffer.
+3. `read_dma` at lines 526 to 547 rejects oversized packets. It writes the [CDC receive buffer](../keyboards/dygma/defy/neuron-wireless/src/cdc.rs) address directly to PTR, sets MAXCNT equal to SIZE, clears ENDEPOUT and starts STARTEPOUT. It polls ENDEPOUT synchronously without a timeout, clears it and writes zero to SIZE to rearm OUT. Compiler fences at lines 729 to 735 bracket the transfer. The bulk receive path contains no CPU payload copy.
+4. The polling loop leaves interrupts enabled. A SPI interrupt can wake the task but the [joined bridge](../keyboards/dygma/defy/neuron-wireless/src/main.rs) cannot rearm either socket until the USB poll returns. A ready HID write in the same [USB turn](../keyboards/dygma/defy/neuron-wireless/src/lib.rs) can add another synchronous DMA wait. Never cancel a transfer while the peripheral owns the buffer.
 
 ## Instruction comparison
 
@@ -38,7 +38,7 @@ At 67 unsuccessful checks the selected DMA block first exceeds the isolated full
 
 ## Reproduce the copy trace
 
-Use the [phase comparison commands](focus-timing.md#reproduce-the-phase-comparison) for the `0896be6` firmware and `5f32262` examples with the host analyser from `e2ddabb` or later. Keep `one-insn-per-tb=on`. Replace the final analyser invocation with `target/release/examples/focus-trace --receive 0x2f456`. This adds expected packet bytes and measured copy instructions to each row. Confirm the PC after the OUT `__aeabi_memcpy` call in the exact replay ELF if rebuilding with another toolchain. In this build the call is at `0x2F452`, followed by advancing the input slice. Inspect the device code separately with `llvm-objdump -d --no-show-raw-insn --start-address=0x32eee --stop-address=0x32f34 target/thumbv7em-none-eabihf/release/neuron-wireless`. Run the analyser tests with `cargo test --locked -p neuron-inspect --example focus-trace`.
+Use the [phase comparison commands](focus-timing.md#reproduce-the-phase-comparison) for the `0896be6` firmware and `5f32262` examples with the host analyser from `e2ddabb` or later. Keep `one-insn-per-tb=on`. Replace the final analyser invocation with `target/release/examples/focus-trace --receive 0x2f456`. This adds expected packet bytes and measured copy instructions to each row. Confirm the PC after the OUT `__aeabi_memcpy` call in the exact replay ELF if rebuilding with another toolchain. In this build the call is at `0x2F452`, followed by advancing the input slice. Inspect the device code separately with `llvm-objdump -d --no-show-raw-insn --start-address=0x32eee --stop-address=0x32f34 target/thumbv7em-none-eabihf/release/dygma-neuron-wireless`. Run the analyser tests with `cargo test --locked -p neuron-inspect --example focus-trace`.
 
 ## Functional Embassy replay
 
@@ -61,10 +61,10 @@ sed -i.bak -e 's/let regs = T::regs();/let regs = probe_regs();/' \
   -e 's/regs.tasks_startepout(i).write_value(1);/& complete_packet(regs, i, buf);/' \
   "$dir/private/src/usb/mod.rs"
 cat tools/xtask/patches/embassy-nrf-usb/out.rs >> "$dir/private/src/usb/mod.rs"
-examples="$dir/firmware/neuron-wireless/examples"
+examples="$dir/keyboards/dygma/defy/neuron-wireless/examples"
 sed -i.bak 's/fn main() -> ! {/fn main() -> ! { embassy_nrf::usb::probe_start();/' "$examples/focus-replay.rs"
 sed -i.bak 's/buf\[\.\.n\]\.copy_from_slice(\&input\[\.\.n\]);/embassy_nrf::usb::probe_read(\&input[..n], buf).await;/' "$examples/spis-replay/usb.rs"
-(cd "$dir" && DEFY_SUPERKEY_PHASES=1 cargo build --offline --release -p neuron-wireless \
+(cd "$dir" && DEFY_SUPERKEY_PHASES=1 cargo build --offline --release -p dygma-neuron-wireless \
   --target thumbv7em-none-eabihf --features device --example focus-replay)
 elf="$dir/target/thumbv7em-none-eabihf/release/examples/focus-replay"
 objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$dir/vectors.bin"

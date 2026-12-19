@@ -6,7 +6,7 @@ mod brightness;
 mod broadcast;
 mod callbacks;
 mod channels;
-#[path = "../../../firmware/neuron-wireless/src/connection.rs"]
+#[path = "../../../keyboards/dygma/defy/neuron-wireless/src/connection.rs"]
 #[rustfmt::skip]
 mod connection;
 mod eeprom;

@@ -111,7 +111,7 @@ Each socket then reports eleven unsigned words in [snapshot order](../crates/dyg
 
 Format 1 ends here. [Format 2](../crates/dygma-device/src/diagnostic_wire.rs) appends 26 unsigned 32 bit values as pairs of decimal words, low word first, for 80 words overall.
 
-1. The [live sample](../firmware/neuron-wireless/src/diagnostics.rs) contains RTC1 COUNTER, PRESCALER, LFCLKSRC, LFCLKSRCCOPY, raw LFCLKSTAT (running is bit 16), LFCLKRUN request, completed housekeeping passes and RTC1 COUNTER at the last completion. Focus samples the registers on request even if the housekeeping timer has stopped.
+1. The [live sample](../keyboards/dygma/defy/neuron-wireless/src/diagnostics.rs) contains RTC1 COUNTER, PRESCALER, LFCLKSRC, LFCLKSRCCOPY, raw LFCLKSTAT (running is bit 16), LFCLKRUN request, completed housekeeping passes and RTC1 COUNTER at the last completion. Focus samples the registers on request even if the housekeeping timer has stopped.
 2. Each socket contributes nine counts of RX DMA lengths in bytes, in order of 0, 1, 2, 34, 66, 98, 130, other valid lengths and invalid DMA. These are END events, regardless of subsequent packet acceptance. The histogram and pass counts wrap at 32 bits. The RTC1 counter wraps at 24 bits.
 3. The reader reports changes between samples and bounds the sample interval using the host monotonic clock. The minimum spans the gap between transactions and the maximum includes both transactions. With a stable prescaler and running clock, expect roughly 32768 / (PRESCALER + 1) ticks per second. Avoid comparing across resets or multiple wraps. See the [QEMU checks](spis-timing.md#live-clock-and-transfer-diagnostics).
 
@@ -263,7 +263,7 @@ Run from the repository root with the [local 2.6.0 files](defy-2.6.0.md#repeat-t
 ```sh
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
-elf=target/thumbv7em-none-eabihf/release/neuron-wireless
+elf=target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
 cargo neuron
 cargo flash-neuron "$release" "$radio"
 cargo flash-neuron "$release" "$radio" --combined
@@ -298,7 +298,7 @@ With both the [historical combined image](n2-bootloader.md#provenance) and SDK 1
 
 With `--historical`, add `--bounded-clocks` to compare the [bounded startup experiment](startup.md#bounded-clock-startup-in-qemu) against the ordinary build. This uses a temporary copy of cached Embassy nRF 0.11.0 and a separate target directory. This mode only uses the modified build for the clock matrix.
 
-The ordinary wired build leaves the half reset pins as inputs, N2 reboot disabled and settings volatile. It has 53,884 bytes between static RAM and the initial stack pointer. The script checks the [RF handoff](startup.md#executing-the-final-rf-call) and [interrupt masks from RF reset](startup.md#interrupt-masks-from-rf-reset) before both simulated upload plans. It leaves the release ELF under `target/thumbv7em-none-eabihf/release/neuron-wireless`. It removes temporary raw images on exit. It never supplies a serial port or enables writing.
+The ordinary wired build leaves the half reset pins as inputs, N2 reboot disabled and settings volatile. It has 53,884 bytes between static RAM and the initial stack pointer. The script checks the [RF handoff](startup.md#executing-the-final-rf-call) and [interrupt masks from RF reset](startup.md#interrupt-masks-from-rf-reset) before both simulated upload plans. It leaves the release ELF under `target/thumbv7em-none-eabihf/release/dygma-neuron-wireless`. It removes temporary raw images on exit. It never supplies a serial port or enables writing.
 
 The measured application SHA256 was `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e`. Including the RF prefix gave `d2f6c62548fa51c72f0a9d9c66e785c176e47945285ba696b5be0a2ee25568d5`. Recheck after each build.
 
@@ -306,7 +306,7 @@ For each plan the simulated peer starts with stock 2.6.0 in guarded RAM. It inte
 
 The model assumes exact sized erase, successful bootloader re-entry and no independent storage changes. It leaves old stock bytes from `0x45000` to `0x52758` during the trial. It cannot test interrupted operations within a page, boot validation, actual erase behaviour or recovery after losing the RF entry point.
 
-The private export check replays the original 35 settings or the full 43 settings captured over USB through emulated CDC, checks the complete command set for each format, omits pairing and sends Superkeys before the keymap. After a simulated USB bus reset the [volatile test](../firmware/neuron-wireless/tests/usb/sockets/trial.rs) checks readback and plays a two letter chord from the custom map across both simulated halves. Both press orders and both release orders passed with 16 exact keyboard reports. The separate RAM persistence test includes a cold start. The volatile build requires reloading settings after power loss. Live Bazecor remains untested. The first Rust trial failed to identify either physical half.
+The private export check replays the original 35 settings or the full 43 settings captured over USB through emulated CDC, checks the complete command set for each format, omits pairing and sends Superkeys before the keymap. After a simulated USB bus reset the [volatile test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/trial.rs) checks readback and plays a two letter chord from the custom map across both simulated halves. Both press orders and both release orders passed with 16 exact keyboard reports. The separate RAM persistence test includes a cold start. The volatile build requires reloading settings after power loss. Live Bazecor remains untested. The first Rust trial failed to identify either physical half.
 
 ## Native trial candidate
 
@@ -410,4 +410,4 @@ On Linux the guarded write path records the physical USB port of the selected bo
 
 The watcher polls for up to ten seconds at 100 ms intervals. Two consecutive samples must agree on the same physical port, a new USB device number, application ID `35ef:0012`, application serial, recognised configuration, HID report descriptor and CDC ACM binding. A changed tty number is allowed. A meaningful loader serial must match the application. The twelve zero placeholder requires the captured 93 byte loader descriptors and permits only port correlation. A missing loader serial also permits only port correlation.
 
-The release plan expects stock. An ELF plan expects the [Embassy descriptor differences](../firmware/neuron-wireless/tests/usb/main.rs). The flasher reports a matching profile, a different recognised profile, timeout or unavailable port tracking. Even a match leaves the command exit status unsuccessful because the full start acknowledgement is missing. It cannot prove the exact firmware contents or keyboard operation. The flasher never automatically retries, opens the application serial port or sends a Focus query.
+The release plan expects stock. An ELF plan expects the [Embassy descriptor differences](../keyboards/dygma/defy/neuron-wireless/tests/usb/main.rs). The flasher reports a matching profile, a different recognised profile, timeout or unavailable port tracking. Even a match leaves the command exit status unsuccessful because the full start acknowledgement is missing. It cannot prove the exact firmware contents or keyboard operation. The flasher never automatically retries, opens the application serial port or sends a Focus query.

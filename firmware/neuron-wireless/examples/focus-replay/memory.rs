@@ -75,6 +75,9 @@ fn journal_startup() {
     let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
     use core::mem::MaybeUninit;
     let slot = cortex_m::singleton!(: MaybeUninit<Journal> = MaybeUninit::uninit()).unwrap();
+    if option_env!("DEFY_SETTINGS_VOLUME").is_some() {
+        return super::settings::journal::volume::run(runtime, slot);
+    }
     if option_env!("DEFY_SETTINGS_PARTS").is_some() {
         return raw_startup(runtime, slot);
     }

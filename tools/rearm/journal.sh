@@ -24,6 +24,20 @@ trace_stack() {
         target/release/examples/focus-trace --settings-stack "$floor"
 }
 
+unset DEFY_SETTINGS_VOLUME
+if [[ ${VOLUME:-0} == 1 ]]; then
+    export DEFY_SETTINGS_VOLUME=1
+    build_guest
+    timeout 15s "${guest[@]}" 2>"$out/volume.log"
+    cat "$out/volume.log"
+    grep -qx "volume cold read complete" "$out/volume.log"
+    if [[ ${STACK:-0} == 1 ]]; then
+        cargo build --offline --locked --release -p neuron-inspect --example focus-trace
+        trace_stack
+    fi
+    exit
+fi
+
 unset DEFY_SETTINGS_PARTS
 if [[ ${PARTS:-0} == 1 ]]; then
     export DEFY_SETTINGS_PARTS=1

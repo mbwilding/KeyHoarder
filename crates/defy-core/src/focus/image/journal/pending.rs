@@ -2,7 +2,7 @@ use super::{SIZE, WORD};
 use crate::focus::image::writer::Step;
 use core::ops::Range;
 
-const PAGE: usize = 4096;
+pub(super) const PAGE: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
@@ -16,7 +16,7 @@ pub enum Operation {
 pub struct Pending<'a> {
     operation: Operation,
     destination: &'a mut [u8],
-    source: &'a [u8],
+    pub(super) source: &'a [u8],
 }
 
 impl<'a> Pending<'a> {

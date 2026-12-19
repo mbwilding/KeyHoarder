@@ -1,5 +1,7 @@
 #[path = "malformed.rs"]
 mod malformed;
+#[path = "volume.rs"]
+mod volume;
 use super::*;
 
 pub(super) fn exercise(pages: &[u8; image::SIZE]) {
@@ -10,6 +12,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
         replay_profile(pages, false, None);
         let previous = replay_profile(pages, true, None);
         assert_ne!(pages, &previous);
+        volume::exercise(pages, &previous);
         malformed::exercise(&previous);
         #[cfg(bazecor_template)]
         {

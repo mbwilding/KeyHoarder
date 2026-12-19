@@ -219,6 +219,7 @@ name = "defy-core"
 version = "0.1.0"
 dependencies = [
  "defy-protocol",
+ "embedded-storage-async",
  "serde_json",
 ]
 

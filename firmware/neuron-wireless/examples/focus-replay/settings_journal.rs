@@ -1,5 +1,7 @@
 #[path = "settings_journal/recovery.rs"]
 mod recovery;
+#[path = "settings_journal/volume.rs"]
+pub(crate) mod volume;
 use super::*;
 use image::{
     journal::{Journal, Progress, Runtime},

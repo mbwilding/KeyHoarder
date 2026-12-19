@@ -42,6 +42,7 @@ embedded-storage.workspace = true
 sha2.workspace = true
 
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
+defy-core = { workspace = true, features = ["settings-replay"] }
 serde_json.workspace = true
 
 [[example]]

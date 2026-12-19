@@ -3,6 +3,8 @@ use super::{Error, SIZE, restore};
 
 mod cooperative;
 mod pending;
+#[cfg(any(test, feature = "settings-replay"))]
+pub mod volume;
 pub use pending::{Operation, Pending};
 mod validation;
 pub use cooperative::{Controller, Progress, Runtime, Session};

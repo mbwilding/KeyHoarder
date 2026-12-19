@@ -17,6 +17,7 @@ rf-replay = ["device", "defy-core/rf-replay"]
 registration-replay = ["device"]
 spi-diagnostics = ["device", "defy-core/spi-diagnostics"]
 settings-diagnostics = ["device", "defy-core/settings-diagnostics", "dep:embedded-storage"]
+first-save = ["settings-diagnostics", "n2-reboot", "defy-core/first-save", "dep:embedded-storage-async"]
 rearm-recovery = ["device"]
 hid-tracking = []
 rearm-tracked = ["rearm-recovery", "hid-tracking"]
@@ -31,6 +32,7 @@ embassy-executor = { workspace = true, features = ["platform-cortex-m", "executo
 embassy-nrf = { workspace = true, features = ["nrf52833", "reset-pin-as-gpio", "unstable-pac", "time-driver-rtc1"] }
 
 [dependencies]
+embedded-storage-async = { workspace = true, optional = true }
 embedded-storage = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 defy-protocol.workspace = true

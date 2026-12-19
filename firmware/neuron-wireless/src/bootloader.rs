@@ -86,6 +86,10 @@ fn settings(flash: &mut impl ReadNorFlash) -> Option<[u8; 16]> {
 pub(crate) struct N2<F>(F);
 
 impl<F: NorFlash> N2<F> {
+    #[cfg(all(feature = "first-save", target_arch = "arm"))]
+    pub(crate) fn flash(&mut self) -> &mut F {
+        &mut self.0
+    }
     pub(crate) fn probe(mut flash: F, uicr: [u32; 2]) -> Option<Self> {
         if F::ERASE_SIZE != 4096
             || F::WRITE_SIZE != 4

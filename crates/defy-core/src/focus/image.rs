@@ -13,6 +13,49 @@ pub mod volume;
 pub mod writer;
 
 pub const SIZE: usize = 8192;
+#[cfg(feature = "first-save")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveState {
+    Disabled,
+    Ready,
+    Pending,
+    Verified,
+    Loaded,
+    Occupied,
+    Mismatch,
+    Failed,
+}
+
+#[cfg(feature = "first-save")]
+impl SaveState {
+    pub(super) fn reply(self) -> &'static str {
+        match self {
+            Self::Disabled => "disabled ",
+            Self::Ready => "ready ",
+            Self::Pending => "pending ",
+            Self::Verified => "verified ",
+            Self::Loaded => "loaded ",
+            Self::Occupied => "occupied ",
+            Self::Mismatch => "mismatch ",
+            Self::Failed => "failed ",
+        }
+    }
+}
+
+#[cfg(feature = "first-save")]
+pub async fn snapshot(
+    focus: &mut Focus,
+    data: &mut [u8; SIZE],
+    pause: impl AsyncFn(),
+) -> Result<(), Error> {
+    data.fill(255);
+    let mut step = Encoder::Start;
+    while let Some(next) = step.advance(focus, data)? {
+        step = next;
+        pause().await;
+    }
+    Ok(())
+}
 pub const LAYOUT_CRC: u16 = storage::layout().1;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -357,6 +400,17 @@ impl Encoder {
 /// Decode into a fresh session. No partial state is returned on validation failure.
 pub fn restore(data: &[u8]) -> Result<Focus, Error> {
     decode(data, false)
+}
+
+#[cfg(feature = "first-save")]
+pub fn restore_at_boot(focus: &mut Focus, data: &[u8; SIZE]) -> Result<(), Error> {
+    journal::validate(data)?;
+    *focus = Focus::default();
+    if let Err(error) = load_fresh(focus, data, false) {
+        *focus = Focus::default();
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Only use with independently identified legacy backups. Interrupted writes can look identical.

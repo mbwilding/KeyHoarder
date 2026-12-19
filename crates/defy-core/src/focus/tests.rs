@@ -523,3 +523,40 @@ fn spi_snapshot_is_read_only_and_retains_first_contact() {
         .as_bytes()
     );
 }
+
+#[cfg(feature = "first-save")]
+#[test]
+fn first_save_requires_an_exact_confirmation_and_never_resumes_on_reset() {
+    use image::SaveState;
+    let mut f = Focus::default();
+    assert_eq!(
+        send(&mut f, b"settings.save confirm"),
+        b"disabled \r\n.\r\n"
+    );
+    f.save_state = SaveState::Ready;
+    for line in [
+        b"settings.save".as_slice(),
+        b"settings.save 1",
+        b"settings.save  confirm",
+        b"settings.save confirm ",
+        b"settings.save confirm\0",
+        b"settings.save confirm\rX",
+        b"settings.save CONFIRM",
+        b"bootloader.reboot confirm",
+    ] {
+        send(&mut f, line);
+        assert_eq!(f.save_state, SaveState::Ready);
+    }
+    for &byte in b"settings.save " {
+        f.push(byte);
+    }
+    f.reset_line();
+    send(&mut f, b"confirm");
+    assert_eq!(f.save_state, SaveState::Ready);
+    assert_eq!(
+        send(&mut f, b"settings.save confirm\r"),
+        b"pending \r\n.\r\n"
+    );
+    f.reset_line();
+    assert_eq!(send(&mut f, b"settings.save confirm"), b"failed \r\n.\r\n");
+}

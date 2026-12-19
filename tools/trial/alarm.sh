@@ -25,16 +25,32 @@ sed '/^    include_housekeeping!();/ {
 sed -i 's/^mod usb;/pub(super) mod usb;/;s/^mod traffic;/pub(super) mod traffic;/' "$src/examples/rearm/burst.rs"
 sed -i '/^ *#\[cfg(any(feature = "rf-replay", feature = "settings-replay"))\]/d' "$src/examples/spis-replay/usb.rs"
 target=thumbv7em-none-eabihf
+features=registration-replay,spi-diagnostics,settings-diagnostics
+cases=({0..41})
+devices=()
+if [[ ${FIRST_SAVE:-0} == 1 ]]; then
+    features+=,first-save
+    cases=({42..55})
+    source tools/trial/historical.sh
+    umask 077
+    pins=$(mktemp -d /dev/shm/defy-pin.XXXXXXXX)
+    trap 'rm -f "$pins/test.pin" "$pins/test.fixture"; rmdir "$pins"' EXIT
+    export DEFY_SETTINGS_PIN="$pins/test.pin"
+    cargo run --offline --locked -p neuron-inspect --features recovery --example settings-pin -- --qemu "${DYGMA_BACKUP:---fixture}" "$DEFY_SETTINGS_PIN"
+    devices=(-device loader,file="$out/n2.bin",addr=0x77000,force-raw=on -device loader,file="$pins/test.fixture",addr=0x150000,force-raw=on)
+    sed -i '/pub const WDT:/s/4001_0000/2000_b000/; /pub const NVMC:/s/4001_e000/2000_c000/; /pub const USBD:/s/4002_7000/2000_d000/' "$out/nrf-pac-0.4.0/src/chips/nrf52833/pac.rs"
+    cat tools/trial/save.rs >>"$src/examples/alarm.rs"
+fi
 RUSTFLAGS="-L $PWD/tools/rearm" cargo build --manifest-path "$out/Cargo.toml" --offline --locked --release --target "$target" --target-dir "$out/build" \
-    --config "paths=['$out/nrf-pac-0.4.0','$out/embassy-nrf-0.11.0']" -p neuron-wireless --example rearm --features registration-replay,spi-diagnostics,settings-diagnostics
+    --config "paths=['$out/nrf-pac-0.4.0','$out/embassy-nrf-0.11.0']" -p neuron-wireless --example rearm --features "$features"
 elf="$out/build/$target/release/examples/rearm"
 objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
-for case_id in {0..41}; do
+for case_id in "${cases[@]}"; do
     log="$out/$case_id.log"
     timeout 8s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
-        -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
+        -kernel "$elf" "${devices[@]}" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
         -device loader,addr=0x20001000,data="$((0x4000 + 4 * case_id + 1))",data-len=4 \
         -semihosting-config enable=on,target=native 2>"$log" || { cat "$log"; exit 1; }
     grep "^alarm $case_id passed" "$log" || { cat "$log"; exit 1; }
 done
-echo "42 RTC1 alarm cases including eight settings page checks passed."
+echo "${#cases[@]} cases passed."

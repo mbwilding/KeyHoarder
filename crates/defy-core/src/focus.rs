@@ -269,7 +269,11 @@ impl Line {
             }
         } else if byte == b'\r' {
             self.cr = true;
-        } else if byte == b' ' && !self.head[..self.len].starts_with(b"bootloader.reboot") {
+        } else if byte == b' '
+            && !self.head[..self.len].starts_with(b"bootloader.reboot")
+            && !(cfg!(feature = "first-save")
+                && self.head[..self.len].starts_with(b"settings.save"))
+        {
             self.parse = if &self.head[..self.len] == b"led.mode" {
                 Parse::ModeStart
             } else {
@@ -359,6 +363,8 @@ pub struct Focus {
     pub chip_info: Option<[u32; 5]>,
     reboot_available: bool,
     reboot: bool,
+    #[cfg(feature = "first-save")]
+    pub save_state: image::SaveState,
 }
 
 impl Default for Focus {
@@ -426,12 +432,18 @@ impl Default for Focus {
             chip_info: None,
             reboot_available: false,
             reboot: false,
+            #[cfg(feature = "first-save")]
+            save_state: image::SaveState::Disabled,
         }
     }
 }
 
 impl Focus {
     pub fn reset_line(&mut self) {
+        #[cfg(feature = "first-save")]
+        if self.save_state == image::SaveState::Pending {
+            self.save_state = image::SaveState::Failed;
+        }
         self.discard = upgrade::Discard::Idle;
         self.line.reset();
         self.trigger = None;
@@ -943,6 +955,14 @@ impl Focus {
                 if let Some([lo, hi]) = self.id {
                     write!(out, "{hi:08X}{lo:08X} ").unwrap();
                 }
+            }
+            #[cfg(feature = "first-save")]
+            ("settings.save" | "settings.save confirm", []) => {
+                use image::SaveState;
+                if name == "settings.save confirm" && self.save_state == SaveState::Ready {
+                    self.save_state = SaveState::Pending;
+                }
+                out.write_str(self.save_state.reply()).unwrap();
             }
             ("bootloader.reboot confirm", []) if self.reboot_available => self.reboot = true,
             ("bootloader.reboot confirm", []) => out.write_str("unavailable ").unwrap(),

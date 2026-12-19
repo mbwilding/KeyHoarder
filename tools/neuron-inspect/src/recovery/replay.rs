@@ -10,6 +10,32 @@ use defy_core::focus::{
 use serde_json::Value;
 use std::collections::HashMap;
 
+pub fn profile_image(data: &[u8], upload: &mut Vec<u8>) -> Result<[u8; image::SIZE]> {
+    let mut json: Value = serde_json::from_slice(data)?;
+    validated_export(json.clone())?;
+    adapt_tables(&mut json)?;
+    let commands = entries(&json, Format::Export)?;
+    let mut focus = Focus::default();
+    for name in std::iter::once("superkeys.map")
+        .chain(image::backup_commands().filter(|name| *name != "superkeys.map"))
+    {
+        let entry = commands
+            .iter()
+            .find(|e| e.name == name)
+            .ok_or("incomplete backup")?;
+        write(&mut focus, entry)?;
+        upload.extend_from_slice(format!("{} {}\n", entry.name, entry.data).as_bytes());
+    }
+    command(&mut focus, "led.mode 0")?;
+    upload.extend_from_slice(b"led.mode 0\n");
+    check(&mut focus, &commands, "first save", false)?;
+    let mut pages = [255; image::SIZE];
+    image::save(&mut focus, &mut pages).map_err(|_| "image encoding failed")?;
+    let mut cold = image::restore(&pages).map_err(|_| "profile cannot cold start")?;
+    check(&mut cold, &commands, "first cold start", true)?;
+    Ok(pages)
+}
+
 pub fn backup(data: &[u8], serial: &str) -> Result<()> {
     let json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
     if serial.is_empty()

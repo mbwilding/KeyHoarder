@@ -10,6 +10,7 @@ rf-replay = []
 compact-focus = []
 spi-diagnostics = []
 settings-diagnostics = []
+first-save = ["settings-replay"]
 
 [dependencies]
 sha2 = { workspace = true, optional = true }

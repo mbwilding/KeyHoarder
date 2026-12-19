@@ -10,13 +10,6 @@ pub enum Provision {
     Written { words: usize },
 }
 
-#[inline(never)]
-fn validate(target: &[u8; SIZE]) -> Result<(), Failure> {
-    super::super::restore(target)
-        .map(|_| ())
-        .map_err(Failure::Image)
-}
-
 /// First save only. The caller owns the entire volume exclusively during this operation.
 pub async fn provision<N: NorFlash>(
     media: &mut N,
@@ -25,7 +18,7 @@ pub async fn provision<N: NorFlash>(
     if !geometry(media) {
         return Err(Failure::Rejected);
     }
-    validate(target)?;
+    super::super::journal::validate(target).map_err(Failure::Image)?;
     let mut buffer = [0; CHUNK];
     let mut blank = true;
     let mut same = true;

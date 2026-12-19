@@ -66,7 +66,10 @@ async fn wired(bus: Option<&'static usb::Traffic>) {
     let sockets = bridge.run_with_housekeeping(one, two, now_ms, housekeeping);
     if let Some(bus) = bus {
         let mut device = neuron_wireless::Usb::new([0; 2], &events, &power::Power);
-        device.inspect_settings_pages(&mut embassy_nrf::nvmc::Nvmc::new(p.NVMC));
+        let mut flash = embassy_nrf::nvmc::Nvmc::new(p.NVMC);
+        device.inspect_settings_pages(&mut flash);
+        #[cfg(feature = "first-save")]
+        device.enable_n2_reboot(flash);
         core::future::poll_fn(|cx| {
             USB_WAKE.register(cx.waker());
             core::task::Poll::Ready(())
@@ -211,7 +214,7 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     let case = match id {
         30 | 31 => 10,
         32 | 33 => 0,
-        34..=41 => 1,
+        34..=55 => 1,
         _ => id % 15,
     };
     let traffic = id >= 15 && id != 30;
@@ -252,6 +255,10 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     put(CLEAR, 0);
     put(SET, 0);
     put(COUNTER, 1);
+    #[cfg(feature = "first-save")]
+    if id >= 42 {
+        save_test(thread, id);
+    }
     if id >= 34 {
         silence(thread, id);
     }

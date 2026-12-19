@@ -14,6 +14,7 @@ struct Peer {
     writes: Vec<String>,
     ignore: Option<&'static str>,
     fragment: usize,
+    save_replies: VecDeque<&'static str>,
 }
 
 impl Write for Peer {
@@ -24,6 +25,12 @@ impl Write for Peer {
             .strip_suffix('\n')
             .unwrap();
         let name = line.split_once(' ').map_or(line, |(n, _)| n);
+        if matches!(name, "hardware.settingsPages" | "settings.save") {
+            self.writes.push(line.to_owned());
+            let reply = self.save_replies.pop_front().unwrap();
+            self.buffer.extend(format!("{reply} \r\n.\r\n").as_bytes());
+            return Ok(bytes.len());
+        }
         assert!(name == "led.mode" || image::backup_commands().any(|n| n == name));
         if name != line {
             self.writes.push(line.to_owned());
@@ -198,6 +205,9 @@ fn rejects_conflicting_or_incomplete_data() -> Result<()> {
 fn live_write_requires_explicit_confirmation_and_separate_mode() {
     let args = |s: &str| s.split_whitespace().map(OsString::from).collect::<Vec<_>>();
     for bad in [
+        "--first-save file --port tty",
+        "--first-save file --port tty --confirm-restore",
+        "--first-save file --port tty --confirm-first-save --write",
         "--restore file --port tty",
         "--restore file --write",
         "--restore file --confirm-restore",
@@ -207,9 +217,49 @@ fn live_write_requires_explicit_confirmation_and_separate_mode() {
         assert!(parse(&args(bad)).is_err());
     }
     assert!(parse(&args("--restore file --port tty --confirm-restore")).is_ok());
+    assert!(parse(&args("--first-save file --port tty --confirm-first-save")).is_ok());
     for name in ["--backup", "--restore", "--verify-backup"] {
         assert!(parse(&args(&format!("{name} file"))).unwrap().2.is_none());
     }
+}
+
+#[test]
+fn first_save_checks_blank_snapshot_profile_and_final_result() -> Result<()> {
+    const BLANK: &str = "1 0x77000 blank blank";
+    let settings = capture(&mut Peer::default())?;
+    for (replies, matches, confirmed, success) in [
+        (vec!["1 0x75000 blank blank"], true, false, false),
+        (vec!["1 0x77000 blank occupied"], true, false, false),
+        (vec![BLANK, "disabled"], true, false, false),
+        (vec![BLANK, "ready"], false, false, false),
+        (vec![BLANK, "ready", "failed"], true, true, false),
+        (vec![BLANK, "ready", "pending", "failed"], true, true, false),
+        (
+            vec![BLANK, "ready", "pending", "verified"],
+            true,
+            true,
+            true,
+        ),
+    ] {
+        let mut peer = Peer {
+            save_replies: replies.into(),
+            ..Peer::default()
+        };
+        write(&mut peer, "led.mode", "0")?;
+        if !matches {
+            write(&mut peer, "led.brightness", "42")?;
+        }
+        assert_eq!(first_save(&mut peer, &settings).is_ok(), success);
+        assert_eq!(
+            peer.writes
+                .iter()
+                .filter(|s| *s == "settings.save confirm")
+                .count(),
+            usize::from(confirmed)
+        );
+        assert!(peer.save_replies.is_empty());
+    }
+    Ok(())
 }
 
 #[test]

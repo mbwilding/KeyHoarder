@@ -31,6 +31,10 @@ sed -i '/^name = "embassy-nrf"$/,/^dependencies =/ { /^source =/d; /^checksum =/
 features=neuron-wireless/device
 if [[ ${SPI_DIAGNOSTICS:-0} == 1 ]]; then features+=,neuron-wireless/spi-diagnostics; fi
 if [[ ${SETTINGS_DIAGNOSTICS:-0} == 1 ]]; then features+=,neuron-wireless/settings-diagnostics; fi
+if [[ ${FIRST_SAVE:-0} == 1 ]]; then
+    : "${DEFY_SETTINGS_PIN:?First save requires an independent profile pin}"
+    features+=,neuron-wireless/first-save
+fi
 if [[ ${N2_REBOOT:-0} == 1 ]]; then features+=,neuron-wireless/n2-reboot; fi
 cargo build --locked --offline --manifest-path "$work/Cargo.toml" --target-dir "$work/target" --release --target "$target" -p neuron-wireless --features "$features" -p defy-core
 elf="$work/target/$target/release/neuron-wireless"

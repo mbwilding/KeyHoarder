@@ -266,6 +266,10 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                             yield_now().await;
                         }
                         apply_settings(focus, events, false);
+                        #[cfg(all(feature = "first-save", target_arch = "arm"))]
+                        if focus.save_state == defy_core::focus::image::SaveState::Pending {
+                            focus.save_state = crate::first_save::save(focus, reboot).await;
+                        }
                         if requested {
                             #[cfg(not(target_os = "none"))]
                             if matches!(reboot, Reboot::Replay) {

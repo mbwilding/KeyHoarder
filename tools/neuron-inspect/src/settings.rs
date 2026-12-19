@@ -22,6 +22,7 @@ enum Mode {
     Backup,
     Restore,
     Verify,
+    FirstSave,
 }
 
 fn parse(args: &[OsString]) -> Result<(Mode, &Path, Option<&str>)> {
@@ -32,6 +33,7 @@ fn parse(args: &[OsString]) -> Result<(Mode, &Path, Option<&str>)> {
         Some("--backup") => Mode::Backup,
         Some("--restore") => Mode::Restore,
         Some("--verify-backup") => Mode::Verify,
+        Some("--first-save") => Mode::FirstSave,
         _ => return Err(USAGE.into()),
     };
     if file.is_empty() || file.to_string_lossy().starts_with('-') {
@@ -42,6 +44,7 @@ fn parse(args: &[OsString]) -> Result<(Mode, &Path, Option<&str>)> {
         [p, port, tail @ ..] if p == "--port" => {
             match (mode, tail) {
                 (Mode::Restore, [ack]) if ack == "--confirm-restore" => (),
+                (Mode::FirstSave, [ack]) if ack == "--confirm-first-save" => (),
                 (Mode::Backup | Mode::Verify, []) => (),
                 _ => return Err(USAGE.into()),
             }
@@ -263,6 +266,24 @@ fn check_identity(source: &str, id: &str) -> Result<()> {
     Ok(())
 }
 
+fn first_save(port: &mut (impl Link + ?Sized), expected: &Settings) -> Result<()> {
+    if expected.len() != image::backup_commands().count()
+        || setting(port, "hardware.settingsPages", None)? != "1 0x77000 blank blank"
+        || setting(port, "settings.save", None)? != "ready"
+    {
+        return Err(
+            "expected a complete backup, two blank upper pages and a ready first save".into(),
+        );
+    }
+    verify(port, expected, true)?;
+    if setting(port, "settings.save confirm", None)? != "pending"
+        || setting(port, "settings.save", None)? != "verified"
+    {
+        return Err("first save unverified, do not retry automatically".into());
+    }
+    verify(port, expected, true)
+}
+
 pub fn run(args: &[OsString]) -> Result<()> {
     let (mode, file, path) = parse(args)?;
     let input = if mode == Mode::Backup {
@@ -273,6 +294,9 @@ pub fn run(args: &[OsString]) -> Result<()> {
     } else {
         let result =
             validate(serde_json::from_slice(&fs::read(file)?).map_err(|_| "invalid backup JSON")?)?;
+        if mode == Mode::FirstSave && result.1.len() != image::backup_commands().count() {
+            return Err("first save requires a complete backup".into());
+        }
         println!(
             "Validated {} settings in RAM. Pairing excluded.",
             result.1.len()
@@ -287,6 +311,9 @@ pub fn run(args: &[OsString]) -> Result<()> {
         .into_iter()
         .find_map(|p| Watch::application(path, p).ok().map(|w| (p, w)))
         .ok_or("unrecognised Defy application or USB interface")?;
+    if mode == Mode::FirstSave && profile != Profile::Embassy {
+        return Err("first save requires Rust firmware".into());
+    }
     let id = watch.serial()?;
     if let Some((source, _)) = &input {
         check_identity(source, id)?;
@@ -302,6 +329,12 @@ pub fn run(args: &[OsString]) -> Result<()> {
     };
     let mut port = open()?;
     match (mode, input) {
+        (Mode::FirstSave, Some((_, settings))) => {
+            first_save(port.as_mut(), &settings)?;
+            println!(
+                "Firmware verified both pages. Live settings matched. Cold boot still untested."
+            );
+        }
         (Mode::Backup, None) => {
             let json = snapshot(port.as_mut(), id, profile)?;
             save(file, &json)?;

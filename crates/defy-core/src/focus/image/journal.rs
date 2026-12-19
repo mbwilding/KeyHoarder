@@ -7,6 +7,14 @@ mod pending;
 pub mod volume;
 pub use pending::{Operation, Pending};
 mod validation;
+#[cfg(any(test, feature = "settings-replay"))]
+pub(super) fn validate(data: &[u8; SIZE]) -> Result<(), Error> {
+    let mut step = validation::Validation::Scalars(0);
+    while let Some(next) = step.advance(data)? {
+        step = next;
+    }
+    Ok(())
+}
 pub use cooperative::{Controller, Progress, Runtime, Session};
 
 const PRIMARY: [u8; WORD] = u32::MAX.to_le_bytes();

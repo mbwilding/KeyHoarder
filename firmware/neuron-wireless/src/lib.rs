@@ -9,6 +9,8 @@ pub mod connection;
 #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
 pub mod diagnostics;
 mod ep0;
+#[cfg(all(feature = "first-save", target_arch = "arm"))]
+mod first_save;
 mod lens;
 mod reports;
 pub mod rf_resources;
@@ -545,6 +547,8 @@ impl<'a> Usb<'a> {
         let focus = replay.focus();
         #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
         let focus = &mut session;
+        #[cfg(all(feature = "first-save", target_arch = "arm"))]
+        first_save::boot(focus, &mut self.reboot, self.settings_pages);
         focus.set_device_id(self.device_id);
         focus.chip_info = self.chip_info;
         #[cfg(feature = "settings-diagnostics")]

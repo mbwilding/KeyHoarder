@@ -12,7 +12,7 @@ cp tools/trial/bounded/clock.rs "$work/hal/src/trial_clock.rs"
 sed -i '795i pub mod trial_clock;
 1158,1258c\    trial_clock::verify();
 ' "$work/hal/src/lib.rs"
-sed -i '211c\            crate::trial_clock::wait(b"timeout RTC clear\\n\\0", || r.counter().read().0 == 0);\n            crate::trial_clock::wait(b"timeout RTC progress\\n\\0", || r.counter().read().0 != 0);\n            crate::trial_clock::verify();
+sed -i '211c\            crate::trial_clock::wait(crate::trial_clock::Fault::RtcClear, || r.counter().read().0 == 0);\n            crate::trial_clock::wait(crate::trial_clock::Fault::RtcProgress, || r.counter().read().0 != 0);\n            crate::trial_clock::verify();
 ' "$work/hal/src/time_driver.rs"
 cp -R Cargo.toml Cargo.lock firmware crates fixtures "$work/"
 mkdir "$work/tools"
@@ -20,10 +20,12 @@ cp -R tools/neuron-inspect "$work/tools/"
 printf '\n[patch.crates-io]\nembassy-nrf = { path = "hal" }\n' >>"$work/Cargo.toml"
 sed -i '/let p = embassy_nrf::init(config);/i\    embassy_nrf::trial_clock::prepare();' "$work/firmware/neuron-wireless/src/main.rs"
 target=thumbv7em-none-eabihf
-cargo build --offline --manifest-path "$work/Cargo.toml" --target-dir "$work/target" --release --target "$target" -p neuron-wireless --features neuron-wireless/device -p defy-core
+sed -i '/^name = "embassy-nrf"$/,/^dependencies =/ { /^source =/d; /^checksum =/d; }' "$work/Cargo.lock"
+cargo build --locked --offline --manifest-path "$work/Cargo.toml" --target-dir "$work/target" --release --target "$target" -p neuron-wireless --features neuron-wireless/device -p defy-core
 elf="$work/target/$target/release/neuron-wireless"
+cp "$elf" "$out/candidate.elf"
 objcopy -I elf32-little -O binary "$elf" "$out/bounded.bin"
-nm "$elf" | awk '$3 ~ /^(main|__sdata|__edata|__sidata|__sbss|__ebss)$/ {
+nm "$elf" | awk '$3 ~ /^(main|neuron_clock_fault|__sdata|__edata|__sidata|__sbss|__ebss)$/ {
     sub(/^__/, "", $3)
     print "const " toupper($3) ":usize=0x" $1 ";"
 }' >"$out/bounded.rs"

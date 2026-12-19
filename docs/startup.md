@@ -82,18 +82,18 @@ The Cortex M MPU traps selected accesses to redirected N2 registers and the appl
 
 ### Bounded clock startup in QEMU
 
-**Experimental and offline only.** Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `HISTORICAL=1 BOUNDED_CLOCKS=1`. The [build script](../tools/trial/bounded/build.sh) verifies the two source file hashes, copies the cached Embassy nRF 0.11.0 crate and workspace into a temporary directory and patches only those copies. The ordinary firmware and its lockfile stay unchanged. The experimental image reports failures through QEMU semihosting and must never be flashed.
+**Experimental and offline only.** Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `HISTORICAL=1 BOUNDED_CLOCKS=1`. The [build script](../tools/trial/bounded/build.sh) verifies the two source file hashes, copies the cached Embassy nRF 0.11.0 crate and workspace into a temporary directory and patches only those copies. The ordinary firmware and its lockfile stay unchanged. Use `HISTORICAL=1 CANDIDATE=1` to run the [native trial candidate](neuron-flash.md#native-trial-candidate) through the whole rehearsal. The application parks in a WFE loop on failure. Only the QEMU harness changes the checked four bytes of this loop in guest memory to report the reason. The saved ELF has no dependency on the test observer.
 
 An application preflight alone cannot bound the original HAL. Selecting the internal HF option skips its HF request, but the pinned HAL always configures and starts LFCLK. The RTC1 driver also waits indefinitely for a zero counter. The experiment replaces the HAL clock section with a status check and changes the RTC1 wait inside the temporary driver. All other application startup code runs through the first USB power read on success.
 
 The [preflight](../tools/trial/bounded/clock.rs) runs before `embassy_nrf::init`.
 
 1. Read WDT RUNSTATUS first. If running, stop the experiment before any application clock or HAL setup. Neither channel ownership nor remaining time is established. The application never starts or feeds a watchdog.
-2. Accept a running LF crystal or RC source. Reject other running sources. When stopped, wait for a pending start, or select RC and request a start if none is pending. Never stop or reconfigure an active LF clock.
+2. Mask only the HF and LF start interrupts before sharing CLOCK_POWER with USB. Accept a running LF crystal or RC source. Reject other running sources. When stopped, wait for a pending start, or select RC and request a start if none is pending. Never stop or reconfigure an active LF clock.
 3. Require HFCLKSTAT to report a running crystal. Wait for an existing request or issue one start. An internal HF oscillator cannot satisfy this check. Ignore stale or absent STARTED events.
 4. Recheck both clocks before HAL initialisation, inside the HAL and after the RTC checks. Require a zero counter after RTC1 clear and start, then a nonzero counter before enabling its IRQ. This catches a timer frozen at zero.
 
-Each wait permits 256 volatile status reads. This test limit has no calibrated duration. The [guest](../tools/trial/bounded/model.rs) supplies the last successful response on read 256 for each wait and separately defers each response to read 257 to check the cutoff. The MPU handler advances the stacked Thumb IT state when emulating conditional stores. Without that step a trapped conditional store could incorrectly change execution of the following timeout loop.
+Each wait permits 256 volatile reads with 255 core delay intervals. The LF, HF and individual RTC waits request 128,000, 6,400 and 64 cycles per interval respectively. At 64 MHz these requests total 510 ms, 25.5 ms and 255 µs per wait. Pacing works without RTC1 or a crystal event. Loop overhead, interrupts and the actual oscillator frequency affect elapsed time. These are uncalibrated budgets. The [guest](../tools/trial/bounded/model.rs) supplies the last successful response on read 256 for each wait and separately defers each response to read 257 to check the cutoff. The MPU handler advances the stacked Thumb IT state when emulating conditional stores. Without that step a trapped conditional store could incorrectly change execution of the following timeout loop.
 
 The [matrix](../tools/trial/bounded/run.sh) crosses 24 inputs with all nine historical boot paths. Cases that simulate clock loss or different sources at Rust entry are injected faults. They do not imply those transitions occurred in the original trace.
 
@@ -108,7 +108,7 @@ The [matrix](../tools/trial/bounded/run.sh) crosses 24 inputs with all nine hist
 
 For the original nine clock inputs with a stopped watchdog, 21 of 27 cases reached USB setup, including all nine cases lacking a fresh HF or LF event. The other six split evenly between an RTC clear timeout and a stall inside N2. The application cannot recover a wait that precedes its reset vector.
 
-Before adopting this approach, establish a defensible time budget independent of RTC1, decide how a real board should signal failure and recover, and verify ownership of any running watchdog. The experiment does not model oscillator settling, asynchronous stop requests, watchdog expiry, later clock drift or USB enumeration. A single observed counter transition only establishes progress during the check.
+The failure loop provides no USB diagnostics or automatic reboot. An inherited watchdog can still reset the device. Without a reset, leaving the loop requires external intervention. Verify physical recovery with a failed application, actual timing margins and watchdog ownership before relying on this approach. The experiment does not model oscillator settling, asynchronous stop requests, watchdog expiry, later clock drift or USB enumeration. A single observed counter transition only establishes progress during the check.
 
 ### Watchdog trace in QEMU
 

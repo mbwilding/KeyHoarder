@@ -26,6 +26,42 @@ const HF_START: usize = STATE + 44;
 const RTC: usize = STATE + 48;
 const LF_SOURCE: usize = STATE + 52;
 
+const MASKED: usize = STATE + 56;
+
+#[cfg(bounded)]
+pub fn install() {
+    let at = crate::NEURON_CLOCK_FAULT & !1;
+    let delta = ((observe as *const () as usize) & !1)
+        .checked_sub(at + 4)
+        .unwrap();
+    assert!(delta < 1 << 22);
+    let jump = 0xb800f000 | (delta >> 12) | (((delta >> 1) & 0x7ff) << 16);
+    crate::rf::replace(at, 0xe7fdbf20, jump as u32);
+}
+
+#[cfg(bounded)]
+extern "C" fn observe(reason: u32) -> ! {
+    assert_eq!(read(CHECKED), 1);
+    assert_eq!(read(MASKED), u32::from(reason != 1));
+    match reason {
+        3 => assert_eq!(read(LF_READS), 257),
+        4 => assert_eq!(read(HF_READS), 257),
+        6 => assert_eq!(read(RTC_READS), 256),
+        7 => assert_eq!(read(RTC_READS), 257),
+        _ => (),
+    }
+    done(match reason {
+        1 => b"blocked watchdog\n\0",
+        2 => b"blocked LF source\n\0",
+        3 => b"timeout LF\n\0",
+        4 => b"timeout HF\n\0",
+        5 => b"lost clock\n\0",
+        6 => b"timeout RTC clear\n\0",
+        7 => b"timeout RTC progress\n\0",
+        _ => exit(205),
+    })
+}
+
 fn count(at: usize) -> u32 {
     let n = read(at);
     assert!(n < 513);
@@ -100,6 +136,11 @@ pub fn access(addr: usize, v: Option<u32>) -> u32 {
     }
     assert_eq!(read(CHECKED), 1);
     assert_eq!(read(0x210400), 0);
+    if (addr, v) == (0x40000308, Some(3)) {
+        assert_eq!(count(MASKED), 0);
+        return 0;
+    }
+    assert_eq!(read(MASKED), 1);
     match (addr, v) {
         (0x40000418, None) => return lf(case),
         (0x40000414, None) => return u32::from(matches!(case, PENDING_LF | MISSING_LF)),

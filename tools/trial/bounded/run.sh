@@ -1,5 +1,9 @@
 # Sourced by loader.sh with the pinned historical images and run_startup.
-bash tools/trial/bounded/build.sh "$out"
+if [[ ${CANDIDATE:-0} == 1 ]]; then
+    cmp "$out/application.bin" "$out/bounded.bin"
+else
+    bash tools/trial/bounded/build.sh "$out"
+fi
 TRIAL_SYMBOLS="$PWD/$out/bounded.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical --cfg bounded -C panic=abort -O \
     -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/bounded.elf"
 

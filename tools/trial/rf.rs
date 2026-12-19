@@ -24,7 +24,7 @@ pub fn redirect() {
     }
 }
 
-fn replace(addr: usize, before: u32, after: u32) {
+pub(crate) fn replace(addr: usize, before: u32, after: u32) {
     for offset in [0, 2] {
         let ptr = (addr + offset) as *mut u16;
         unsafe {

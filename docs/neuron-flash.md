@@ -59,7 +59,7 @@ DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
 
 With both the [historical combined image](n2-bootloader.md#provenance) and SDK 17.1.0 cached locally, set `HISTORICAL=1` alongside `DYGMA_BACKUP` for the extended rehearsal. It checks the [N2 handoff](startup.md#historical-n2-through-s140), [entry and exit flash changes](n2-bootloader.md#flash-during-entry-and-exit), [watchdog through Rust entry](startup.md#watchdog-trace-in-qemu), [clocks through Embassy startup](startup.md#clock-trace-in-qemu), [button decisions](n2-bootloader.md#recovery-selection-in-qemu) and [actual request lengths](n2-bootloader.md#page-and-word-requests-in-qemu) on simulated peripherals. The historical reference has no role in the real upload path.
 
-With `HISTORICAL=1`, add `BOUNDED_CLOCKS=1` to compare the [bounded startup experiment](startup.md#bounded-clock-startup-in-qemu) against the ordinary build. This uses a temporary copy of cached Embassy nRF 0.11.0 and a separate target directory. The experimental image uses QEMU semihosting and must never be flashed.
+With `HISTORICAL=1`, add `BOUNDED_CLOCKS=1` to compare the [bounded startup experiment](startup.md#bounded-clock-startup-in-qemu) against the ordinary build. This uses a temporary copy of cached Embassy nRF 0.11.0 and a separate target directory. This mode only uses the modified build for the clock matrix.
 
 The ordinary wired build leaves the half reset pins as inputs, N2 reboot disabled and settings volatile. It has 53,884 bytes between static RAM and the initial stack pointer. The script checks the [RF handoff](startup.md#executing-the-final-rf-call) and [interrupt masks from RF reset](startup.md#interrupt-masks-from-rf-reset) before both simulated upload plans. It leaves the release ELF under `target/thumbv7em-none-eabihf/release/neuron-wireless`. It removes temporary raw images on exit. It never supplies a serial port or enables writing.
 
@@ -70,6 +70,23 @@ For each plan the simulated peer starts with stock 2.6.0 in guarded RAM. It inte
 The model assumes exact sized erase, successful bootloader re-entry and no independent storage changes. It leaves old stock bytes from `0x45000` to `0x52758` during the trial. It cannot test interrupted operations within a page, boot validation, actual erase behaviour or recovery after losing the RF entry point.
 
 The private export check replays 35 settings through emulated CDC, omits pairing and sends Superkeys before the keymap. After a simulated USB bus reset the [volatile test](../firmware/neuron-wireless/tests/usb/sockets/trial.rs) checks readback and plays a two letter chord from the custom map across both simulated halves. Both press orders and both release orders passed with 16 exact keyboard reports. The separate RAM persistence test includes a cold start. The volatile build requires reloading settings after power loss. Live Bazecor and the stock halves remain untested.
+
+## Native trial candidate
+
+**Offline review only.** Run this from the repository root with the cached references and a local export.
+
+```sh
+HISTORICAL=1 CANDIDATE=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+```
+
+The script selects the [bounded clock build](startup.md#bounded-clock-startup-in-qemu) for inspection, flasher streams, RF handoff, historical startup and rollback. It compares the clock harness input against the inspected payload and runs the 216 status cases in place of the ordinary 81 event cases. The private configuration tests run on the host. After success, `target/trial-candidate/<application SHA256>/` contains the native ELF and a manifest with both application plans. Neither file includes the export.
+
+| Application | Bytes | Requested erase | Payload CRC32 |
+| --- | ---: | --- | --- |
+| Wired trial | 93,904 | `0x2e000..0x45000` | `5fe95ed2` |
+| Stock 2.6.0 | 149,336 | `0x2e000..0x53000` | `ea0a24e6` |
+
+The trial payload SHA256 was `e6ef41c1bacdd3406b6e322ab8ebcfc337b6d86ad44a35915c5966785ae88cb6`. Check the manifest after each run. The RF prefix and stock halves remain unchanged in this plan. Settings are volatile. The trial has no wireless operation or software reboot into N2. A clock failure can leave USB unavailable. The [recovery requirements](recovery.md#approval-and-rollback-checklist) still apply.
 
 ## Application rollback in QEMU
 

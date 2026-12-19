@@ -10,8 +10,15 @@ out=$(mktemp -d target/trial.XXXXXXXX)
 trap 'find "$out" -maxdepth 1 -type f -delete; rmdir "$out"' EXIT
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
-cargo neuron
-elf="target/$target/release/neuron-wireless"
+if [[ ${CANDIDATE:-0} == 1 ]]; then
+    [[ ${HISTORICAL:-0} == 1 ]] || { echo "Candidate requires HISTORICAL=1" >&2; exit 1; }
+    export BOUNDED_CLOCKS=1
+    bash tools/trial/bounded/build.sh "$out"
+    elf="$out/candidate.elf"
+else
+    cargo neuron
+    elf="target/$target/release/neuron-wireless"
+fi
 cargo inspect-neuron --verify "$release" "$radio" "$elf" | tee "$out/inspection"
 objcopy -I ihex -O binary "$release" "$out/stock.bin"
 head -c $((0x2e000-0x27000)) "$out/stock.bin" >"$out/rf.bin"
@@ -39,10 +46,27 @@ if grep -Ei '[[:space:]](msr|cpsid|cpsie|svc)' "$out/trace"; then
     exit 1
 fi
 echo "RF startup passed 32 direct, 320 full and 320 instrumented cases. PRIMASK and BASEPRI unchanged at four RF checkpoints and Rust main."
-cargo flash-neuron "$release" "$radio" --elf "$elf"
+cargo flash-neuron "$release" "$radio" | tee "$out/stock.plan"
+cargo flash-neuron "$release" "$radio" --elf "$elf" | tee "$out/candidate.plan"
 cargo flash-neuron "$release" "$radio" --elf "$elf" --combined
 if [[ ${HISTORICAL:-0} == 1 ]]; then bash tools/trial/loader.sh "$out"; fi
 cargo check-recovery --replay "$DYGMA_BACKUP"
 cargo test --locked -p neuron-wireless --test usb -- --ignored --exact \
     sockets::trial::volatile_restore_and_wired_typing private_backup_over_emulated_cdc | tee "$out/tests"
 grep -q '^test result: ok. 2 passed;' "$out/tests"
+if [[ ${CANDIDATE:-0} == 1 ]]; then
+    dest="target/trial-candidate/$digest"
+    mkdir -p "$dest"
+    {
+        echo "Offline review only. Installed loader, erase scope and recovery remain unverified."
+        cat "$out/inspection"
+        for plan in candidate stock; do
+            echo "$plan application"
+            grep -E '^(Selected |Expected payload CRC32 |Requested erase |Historical N2 also )' "$out/$plan.plan"
+        done
+        echo "Candidate ELF SHA256 $(sha256sum <"$elf" | cut -d' ' -f1)"
+    } >"$out/manifest.txt"
+    mv "$elf" "$dest/neuron-wireless.elf"
+    mv "$out/manifest.txt" "$dest/"
+    echo "Offline review candidate saved in $dest"
+fi

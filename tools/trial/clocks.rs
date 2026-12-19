@@ -52,6 +52,8 @@ pub fn selected() -> bool {
 }
 
 pub fn prepare() {
+    #[cfg(bounded)]
+    bounded::install();
     assert!((read(MPU) >> 8) & 255 >= 8);
     assert!((1..=if cfg!(bounded) { bounded::LAST_CASE } else { 9 }).contains(&read(CASE)));
     write(POWER + 0x418, 0);
@@ -104,7 +106,7 @@ extern "C" fn fault(frame: usize) {
     let addr = read(MMFAR) as usize;
     let pc = read(frame + 56) as usize;
     let op = unsafe { core::ptr::read_volatile(pc as *const u16) };
-    let (load, reg, len) = if op & 0xf000 == 0x6000 {
+    let (load, reg, len) = if op & 0xf000 == 0x6000 || op & 0xf600 == 0x5000 {
         (op & 0x800 != 0, op & 7, 2)
     } else {
         assert_eq!(op & 0xffe0, 0xf8c0);

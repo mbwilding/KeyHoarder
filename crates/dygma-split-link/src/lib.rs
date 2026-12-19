@@ -4,6 +4,7 @@
 use dygma_protocol::{ROWS, Side};
 use keyboard_engine::keyboard::{Keyboard, Output};
 use keyboard_engine::{delivery, lighting};
+use split_matrix::{Half, MirroredRight, Split};
 
 pub mod battery;
 pub mod controller;
@@ -16,26 +17,32 @@ pub mod wired;
 
 const _: () = assert!(ROWS == keyboard_engine::geometry::ROWS);
 
+/// Both Defy halves. The right half scans its columns from the outer edge.
 #[derive(Default, Debug, PartialEq, Eq)]
-pub struct Matrix {
-    left: [u8; ROWS],
-    right: [u8; ROWS],
+pub struct Matrix(Split<ROWS, MirroredRight>);
+
+fn half(side: Side) -> Half {
+    match side {
+        Side::Left => Half::Left,
+        Side::Right => Half::Right,
+    }
 }
 
 impl Matrix {
     pub fn update(&mut self, side: Side, rows: [u8; ROWS]) {
-        match side {
-            Side::Left => self.left = rows,
-            Side::Right => self.right = rows,
-        }
+        self.0.update(half(side), rows);
     }
 
     pub fn release(&mut self, side: Side) {
-        self.update(side, [0; ROWS]);
+        self.0.release(half(side));
+    }
+
+    pub fn half(&self, side: Side) -> [u8; ROWS] {
+        self.0.half(half(side))
     }
 
     pub fn rows(&self) -> [u16; ROWS] {
-        core::array::from_fn(|i| u16::from_le_bytes([self.left[i], self.right[i].reverse_bits()]))
+        self.0.rows()
     }
 }
 

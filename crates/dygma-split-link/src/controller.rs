@@ -154,10 +154,7 @@ impl Controller {
             if packet.device > 2 || self.connected(port)? != side {
                 return None;
             }
-            let previous = match side {
-                Side::Left => self.matrix().left,
-                Side::Right => self.matrix().right,
-            };
+            let previous = self.matrix().half(side);
             (keys != previous).then_some((side, keys, previous))
         };
         let (Some(a), Some(b)) = (changes(Port::One), changes(Port::Two)) else {

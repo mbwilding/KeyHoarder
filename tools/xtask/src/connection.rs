@@ -2,7 +2,9 @@
 
 use crate::{
     Result,
-    harness::{Expect, Guest, Load, TARGET, cargo, check, out_dir, section, stock, symbol},
+    harness::{
+        Expect, Guest, Load, TARGET, cargo, check, out_dir, section, stock, symbol, thumb_dir,
+    },
 };
 use std::{ffi::OsStr, fs, path::Path, process::Command, time::Duration};
 
@@ -130,7 +132,7 @@ fn build(root: &Path, features: &str, template: Option<&Path>, out: &Path) -> Re
         .map(|t| vec![("CONNECTION_TEMPLATE", t.as_os_str())])
         .unwrap_or_default();
     cargo(root, &args, &env)?;
-    fs::copy(root.join("target").join(TARGET).join("guest/guest"), out)?;
+    fs::copy(thumb_dir(root).join(TARGET).join("guest/guest"), out)?;
     Ok(())
 }
 
@@ -171,7 +173,7 @@ pub fn run(root: &Path, template: bool) -> Result<()> {
             &[],
         )?;
         features.push_str("bazecor-template");
-        public = Some(out.join("public-template.txt"));
+        public = Some(root.join("target/connection/public-template.txt"));
         pairs = 9296;
     }
     let guest = out.join("guest.elf");
@@ -286,8 +288,7 @@ pub fn replay(root: &Path, replay: Replay, stack: Stack) -> Result<()> {
         ],
         &env,
     )?;
-    let elf = root
-        .join("target")
+    let elf = thumb_dir(root)
         .join(TARGET)
         .join("release/examples/rf-replay");
     let vectors = out.join("replay.bin");
@@ -362,8 +363,7 @@ pub fn samples(root: &Path) -> Result<()> {
         ],
         &[],
     )?;
-    let elf = root
-        .join("target")
+    let elf = thumb_dir(root)
         .join(TARGET)
         .join("release/examples/rf-samples");
     let vectors = out.join("samples.bin");

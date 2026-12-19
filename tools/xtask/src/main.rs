@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod alarm;
+mod all;
 mod connection;
 mod dma;
 mod functions;
@@ -17,7 +18,8 @@ use std::{env, path::PathBuf, process::ExitCode};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const USAGE: &str = "cargo xtask links [--rewrite <moves.tsv>]
+const USAGE: &str = "cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]
+cargo xtask links [--rewrite <moves.tsv>]
 cargo xtask image baseline <elf> <record>
 cargo xtask image compare <elf> <record> [--exact]
 cargo xtask image functions <base.elf> <new.elf> [<old>=<new> ...]
@@ -68,6 +70,7 @@ fn run(args: &[String]) -> Result<()> {
         }
         ["lint-cfg"] => lint::target_os(&root),
         ["check-guests"] => guests::check(&root),
+        ["all", rest @ ..] => all::run(&root, rest),
         ["connection"] => connection::run(&root, false),
         ["connection", "--template"] => connection::run(&root, true),
         ["connection", "--samples"] => connection::samples(&root),

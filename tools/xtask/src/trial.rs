@@ -5,7 +5,7 @@ use crate::{
     Result,
     harness::{
         Expect, Guest, Load, RELEASE, TARGET, cargo, check, copy_tree, edit, pinned,
-        registry_crate, sed_lines, sha256, stock,
+        registry_crate, scratch, sed_lines, sha256, stock, thumb_dir,
     },
     image::flash_image,
 };
@@ -212,11 +212,7 @@ impl Trial {
         cargo(&self.root, &args, &env)?;
         let dest = self.p(copy);
         fs::copy(
-            self.root
-                .join("target")
-                .join(TARGET)
-                .join("guest")
-                .join(bin),
+            thumb_dir(&self.root).join(TARGET).join("guest").join(bin),
             &dest,
         )?;
         Ok(dest)
@@ -1029,7 +1025,7 @@ impl Trial {
 }
 
 fn fresh(root: &Path, name: &str) -> Result<PathBuf> {
-    let out = root.join("target/scratch").join(name);
+    let out = scratch(root, name);
     if out.exists() {
         fs::remove_dir_all(&out)?;
     }
@@ -1088,7 +1084,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             ],
             &[],
         )?;
-        root.join("target")
+        thumb_dir(root)
             .join(TARGET)
             .join("release/dygma-neuron-wireless")
     };

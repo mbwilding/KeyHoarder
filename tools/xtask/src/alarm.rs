@@ -4,7 +4,8 @@
 use crate::{
     Result,
     harness::{
-        Guest, Load, TARGET, cargo, copy_tree, edit, pinned, registry_crate, sed, sed_lines,
+        Guest, Load, TARGET, cargo, copy_tree, edit, pinned, registry_crate, scratch, sed,
+        sed_lines,
     },
     trial,
 };
@@ -45,7 +46,7 @@ fn delete_lines(text: &str, pattern: &str) -> Result<String> {
 }
 
 pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
-    let out = root.join("target/scratch/alarm");
+    let out = scratch(root, "alarm");
     fs::create_dir_all(&out)?;
     for item in fs::read_dir(&out)? {
         let path = item?.path();

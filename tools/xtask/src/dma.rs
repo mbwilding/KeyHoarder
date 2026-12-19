@@ -4,7 +4,8 @@
 use crate::{
     Result,
     harness::{
-        Guest, Load, TARGET, append_after, cargo, copy_tree, edit, registry_crate, section, sed,
+        Guest, Load, TARGET, append_after, cargo, copy_tree, edit, registry_crate, scratch,
+        section, sed,
     },
 };
 use std::{
@@ -31,7 +32,7 @@ pub fn run(root: &Path, polls: &str, first: &str) -> Result<()> {
         ],
         &[],
     )?;
-    let dir = root.join(format!("target/scratch/dma-{polls}-{first}"));
+    let dir = scratch(root, &format!("dma-{polls}-{first}"));
     if dir.exists() {
         fs::remove_dir_all(&dir)?;
     }

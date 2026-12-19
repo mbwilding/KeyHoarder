@@ -40,6 +40,31 @@ pub fn stock(root: &Path) -> Result<Vec<u8>> {
     neuron_inspect::decode(&text, 0x8_0000)
 }
 
+/// The job name `cargo xtask all` gives each suite so concurrent suites never share build or output paths.
+pub fn job() -> Option<String> {
+    std::env::var("XTASK_JOB").ok().filter(|j| !j.is_empty())
+}
+
+fn job_root(root: &Path, job: &str) -> PathBuf {
+    root.join("target/xtask/jobs").join(job)
+}
+
+/// Target directory for Thumb builds. Host builds keep the shared `target/`.
+pub fn thumb_dir(root: &Path) -> PathBuf {
+    match job() {
+        Some(job) => job_root(root, &job).join("build"),
+        None => root.join("target"),
+    }
+}
+
+/// A scratch directory under `target/scratch`, or under the job when running in parallel.
+pub fn scratch(root: &Path, name: &str) -> PathBuf {
+    match job() {
+        Some(job) => job_root(root, &job).join("scratch").join(name),
+        None => root.join("target/scratch").join(name),
+    }
+}
+
 pub fn cargo(root: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> Result<()> {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     let split = args.iter().position(|a| *a == "--").unwrap_or(args.len());
@@ -47,8 +72,14 @@ pub fn cargo(root: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> Result<()> {
         .current_dir(root)
         .env("CARGO_NET_OFFLINE", "true")
         .args(&args[..split])
-        .args(["--locked", "--offline"])
-        .args(&args[split..]);
+        .args(["--locked", "--offline"]);
+    let own_dir = args[..split]
+        .iter()
+        .any(|a| *a == "--target-dir" || *a == "--manifest-path");
+    if job().is_some() && !own_dir && args[..split].contains(&"--target") {
+        command.arg("--target-dir").arg(thumb_dir(root));
+    }
+    command.args(&args[split..]);
     for (key, value) in env {
         command.env(key, value);
     }
@@ -153,7 +184,12 @@ impl Guest<'_> {
             let _ = stderr.read_to_string(&mut text);
             text
         });
-        let deadline = Instant::now() + self.timeout;
+        let scale = std::env::var("XTASK_TIMEOUT_SCALE")
+            .ok()
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(1)
+            .max(1);
+        let deadline = Instant::now() + self.timeout * scale;
         let status = loop {
             if let Some(status) = child.try_wait()? {
                 break Some(status);
@@ -174,7 +210,7 @@ impl Guest<'_> {
         match status {
             Some(status) if status.success() => Ok(text),
             Some(status) => Err(format!("{text}guest exited with {status}").into()),
-            None => Err(format!("{text}guest timed out after {:?}", self.timeout).into()),
+            None => Err(format!("{text}guest timed out after {:?}", self.timeout * scale).into()),
         }
     }
 }
@@ -204,7 +240,10 @@ pub fn check(output: &str, expected: &[Expect<'_>]) -> Result<()> {
 }
 
 pub fn out_dir(root: &Path, name: &str) -> Result<PathBuf> {
-    let dir = root.join("target").join(name);
+    let dir = match job() {
+        Some(job) => job_root(root, &job).join("out").join(name),
+        None => root.join("target").join(name),
+    };
     fs::create_dir_all(&dir)?;
     Ok(dir)
 }

@@ -2,7 +2,7 @@
 
 use crate::{
     Result,
-    harness::{Expect, Guest, Load, TARGET, cargo, check, out_dir, section, symbol},
+    harness::{Expect, Guest, Load, TARGET, cargo, check, out_dir, section, symbol, thumb_dir},
 };
 use std::{
     ffi::{OsStr, OsString},
@@ -163,8 +163,7 @@ pub fn run(root: &Path, o: &Options) -> Result<()> {
     let out = out_dir(root, "rearm/journal")?;
     let journal = Journal {
         root,
-        elf: root
-            .join("target")
+        elf: thumb_dir(root)
             .join(TARGET)
             .join("release/examples/focus-replay"),
         vectors: out.join("vectors"),

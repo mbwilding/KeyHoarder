@@ -32,7 +32,13 @@ pub fn check(root: &Path) -> Result<()> {
     for features in ["settings-replay", "rf-replay,settings-replay"] {
         lint("replay-guests", features, &[])?;
     }
-    let trial = root.join("target/scratch/trial");
+    let shared = root.join("target/scratch/trial");
+    let job = root.join("target/xtask/jobs/trial-historical/scratch/trial");
+    let trial = if !shared.join("symbols.rs").is_file() && job.join("symbols.rs").is_file() {
+        job
+    } else {
+        shared
+    };
     let symbols = trial.join("symbols.rs");
     let bounded = trial.join("bounded.rs");
     if !symbols.is_file() {

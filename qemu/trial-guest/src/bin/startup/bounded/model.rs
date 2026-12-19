@@ -15,12 +15,12 @@ const LOST_LF: u32 = 21;
 const LATE_LF: u32 = 22;
 const LATE_CLEAR: u32 = 23;
 const LATE_TICK: u32 = 24;
-#[cfg(rc_replay)]
+#[cfg(feature = "rc-replay")]
 #[path = "rc_model.rs"]
 mod rc_model;
-#[cfg(rc_replay)]
+#[cfg(feature = "rc-replay")]
 pub const LAST_CASE: u32 = rc_model::LAST;
-#[cfg(not(rc_replay))]
+#[cfg(not(feature = "rc-replay"))]
 pub const LAST_CASE: u32 = LATE_TICK;
 
 const CHECKED: usize = STATE + 24;
@@ -34,7 +34,7 @@ const LF_SOURCE: usize = STATE + 52;
 
 const MASKED: usize = STATE + 56;
 
-#[cfg(bounded)]
+#[cfg(feature = "bounded")]
 pub fn install() {
     let at = crate::NEURON_CLOCK_FAULT & !1;
     let delta = ((observe as *const () as usize) & !1)
@@ -45,14 +45,14 @@ pub fn install() {
     crate::rf::replace(at, 0xe7fdbf20, jump as u32);
 }
 
-#[cfg(bounded)]
+#[cfg(feature = "bounded")]
 extern "C" fn observe(reason: u32) -> ! {
     assert_eq!(read(CHECKED), 1);
     assert_eq!(read(MASKED), u32::from(reason != 1));
     match reason {
-        #[cfg(rc_replay)]
+        #[cfg(feature = "rc-replay")]
         2 => rc_model::check_refusal(read(CASE)),
-        3 if !cfg!(rc_replay) => assert_eq!(read(LF_READS), 257),
+        3 if !cfg!(feature = "rc-replay") => assert_eq!(read(LF_READS), 257),
         4 => assert_eq!(read(HF_READS), 257),
         6 => assert_eq!(read(RTC_READS), 256),
         7 => assert_eq!(read(RTC_READS), 257),
@@ -149,11 +149,11 @@ pub fn access(addr: usize, v: Option<u32>) -> u32 {
         return 0;
     }
     assert_eq!(read(MASKED), 1);
-    #[cfg(rc_replay)]
+    #[cfg(feature = "rc-replay")]
     if let Some(value) = rc_model::access(case, addr, v) {
         return value;
     }
-    #[cfg(rc_replay)]
+    #[cfg(feature = "rc-replay")]
     let case = match case {
         51 => HF_RC_ONLY,
         52 => LOST_HF,

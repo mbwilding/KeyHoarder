@@ -4,7 +4,7 @@ use crate::{
     Result,
     harness::{
         Guest, Load, RELEASE, TARGET, cargo, copy_tree, edit, out_dir, pinned, registry_crate,
-        section, stock,
+        section, sed_lines, stock,
     },
 };
 use object::{Object, ObjectSymbol};
@@ -40,26 +40,6 @@ impl Options {
         }
         Ok(options)
     }
-}
-
-/// Replaces `from` with `to` once on each line containing `marker`, like `sed '/marker/s/from/to/'`.
-fn sed_lines(text: &str, marker: &str, from: &str, to: &str) -> Result<String> {
-    let mut changed = 0;
-    let out: String = text
-        .split_inclusive('\n')
-        .map(|line| {
-            if line.contains(marker) && line.contains(from) {
-                changed += 1;
-                line.replacen(from, to, 1)
-            } else {
-                line.to_owned()
-            }
-        })
-        .collect();
-    if changed == 0 {
-        return Err(format!("no line with {marker} and {from}").into());
-    }
-    Ok(out)
 }
 
 struct Rearm {

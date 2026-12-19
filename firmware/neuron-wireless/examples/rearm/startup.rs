@@ -1,6 +1,6 @@
 use super::{get, put};
 use embassy_nrf::pac::clock::{Clock, vals::Lfclksrc};
-#[path = "../../../../tools/trial/bounded/selector.rs"]
+#[path = "../../../../tools/xtask/patches/embassy-nrf-clock/selector.rs"]
 mod selector;
 use selector::*;
 

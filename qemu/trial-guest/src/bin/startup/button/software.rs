@@ -202,7 +202,7 @@ fn stock_stream(connected: bool) {
     assert_eq!(stage, 4);
 }
 
-#[cfg(not(bounded))]
+#[cfg(not(feature = "bounded"))]
 fn rust_stream() {
     let stream = include_bytes!(concat!(env!("TRIAL_DIR"), "/rust.entry"));
     for enabled in [false, true] {
@@ -260,7 +260,7 @@ pub fn exercise() {
     for at in (SETTINGS..SETTINGS + 8192).step_by(4) {
         write(at, MARK);
     }
-    #[cfg(not(bounded))]
+    #[cfg(not(feature = "bounded"))]
     rust_stream();
     for offset in (0..4096).step_by(4) {
         write(PAGE + offset, read(RUST_PAGE + offset));

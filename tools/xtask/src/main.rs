@@ -1,14 +1,17 @@
 #![forbid(unsafe_code)]
 
+mod alarm;
 mod connection;
 mod dma;
 mod functions;
+mod guests;
 mod harness;
 mod image;
 mod journal;
 mod links;
 mod lint;
 mod rearm;
+mod trial;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
@@ -19,11 +22,15 @@ cargo xtask image baseline <elf> <record>
 cargo xtask image compare <elf> <record> [--exact]
 cargo xtask image functions <base.elf> <new.elf> [<old>=<new> ...]
 cargo xtask lint-cfg
+cargo xtask check-guests
 cargo xtask connection [--template]
 cargo xtask connection --replay <plain|journal|markers|startup|timings> [--trace-stack [all]]
 cargo xtask connection --samples
 cargo xtask dma --polls 8|64 --first-socket 1|2
 cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]
+cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save --review-sha256 <hex>]
+cargo xtask rc
+cargo xtask alarm [--first-save | --entry legacy|key]
 cargo xtask journal [--n2] [--volume [--stagger|--compare] [--trace] [--stack]] [--parts] [--split] [--mode] [--later] [--cuts 1|edit|repeat] [--trace] [--trace-stack]";
 
 fn root() -> PathBuf {
@@ -60,11 +67,18 @@ fn run(args: &[String]) -> Result<()> {
             functions::compare(base.as_ref(), new.as_ref(), &table)
         }
         ["lint-cfg"] => lint::target_os(&root),
+        ["check-guests"] => guests::check(&root),
         ["connection"] => connection::run(&root, false),
         ["connection", "--template"] => connection::run(&root, true),
         ["connection", "--samples"] => connection::samples(&root),
         ["dma", "--polls", polls, "--first-socket", first] => dma::run(&root, polls, first),
         ["rearm", rest @ ..] => rearm::run(&root, &rearm::Options::parse(rest)?),
+        ["trial", rest @ ..] => trial::run(&root, trial::Options::parse(rest)?),
+        ["rc"] => trial::rc(&root),
+        ["alarm"] => alarm::run(&root, false, None),
+        ["alarm", "--first-save"] => alarm::run(&root, true, None),
+        ["alarm", "--entry", "legacy"] => alarm::run(&root, false, Some(alarm::Entry::Legacy)),
+        ["alarm", "--entry", "key"] => alarm::run(&root, false, Some(alarm::Entry::Key)),
         ["journal", rest @ ..] => journal::run(&root, &journal::Options::parse(rest)?),
         ["connection", "--replay", mode, rest @ ..] => {
             use connection::{Replay, Stack};

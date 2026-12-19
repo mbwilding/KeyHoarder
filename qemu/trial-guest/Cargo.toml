@@ -1,0 +1,39 @@
+[package]
+name = "trial-guest"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "startup"
+path = "src/bin/startup/main.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "routes"
+path = "src/bin/routes.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "settings"
+path = "src/bin/settings.rs"
+test = false
+bench = false
+
+[features]
+historical = []
+bounded = []
+rc-replay = []
+
+[dependencies]
+dygma-device.workspace = true
+focus-protocol = { workspace = true, features = ["compact-focus"] }
+
+[lints.clippy]
+needless_range_loop = "allow"
+byte_char_slices = "allow"
+manual_is_multiple_of = "allow"
+manual_c_str_literals = "allow"
+assertions_on_constants = "allow"

@@ -293,3 +293,23 @@ pub fn edit(path: &Path, change: impl FnOnce(&str) -> Result<String>) -> Result<
     fs::write(path, change(&text)?)?;
     Ok(())
 }
+
+/// Replaces `from` with `to` once on each line containing `marker`, like `sed '/marker/s/from/to/'`.
+pub fn sed_lines(text: &str, marker: &str, from: &str, to: &str) -> Result<String> {
+    let mut changed = 0;
+    let out: String = text
+        .split_inclusive('\n')
+        .map(|line| {
+            if line.contains(marker) && line.contains(from) {
+                changed += 1;
+                line.replacen(from, to, 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    if changed == 0 {
+        return Err(format!("no line with {marker} and {from}").into());
+    }
+    Ok(out)
+}

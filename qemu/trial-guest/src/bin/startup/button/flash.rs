@@ -248,7 +248,7 @@ pub fn exercise() -> ! {
     assert_eq!(read(0x78640), 0xf8d24a02);
     write(0x78640, 0xf000f8df);
     write(0x78644, ready as *const () as u32);
-    #[cfg(not(rc_replay))]
+    #[cfg(not(feature = "rc-replay"))]
     super::software::exercise();
     for base in [EMPTY, 0x77000, 0x75000] {
         for params in [EMPTY, 0x7e000, 0x76000] {

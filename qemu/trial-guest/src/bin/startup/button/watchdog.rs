@@ -33,7 +33,7 @@ fn initial_channels() -> u32 {
 }
 
 extern "C" fn tick() {
-    #[cfg(rc_replay)]
+    #[cfg(feature = "rc-replay")]
     if read(0x241100) & (1 << 20) != 0 {
         write(0x241100, 0);
         let irq = read(0x77090);
@@ -105,7 +105,7 @@ pub fn test_guard() -> ! {
 
 pub fn exercise() -> ! {
     redirect_reset();
-    #[cfg(rc_replay)]
+    #[cfg(feature = "rc-replay")]
     {
         replace(0x78a30, 0xe000e100, 0x241000);
         replace(0x7c59c, 0x40011000, RTC as u32);

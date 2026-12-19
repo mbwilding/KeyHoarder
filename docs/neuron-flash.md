@@ -27,7 +27,7 @@ Keep files private. They contain the device identity and may contain sensitive m
 
 [Live USB backup and verification](recovery.md#live-usb-backup-and-verification) passed on stock with both the new 43 setting file and the original 35 setting export. The [live brightness restore and power cycle](recovery.md#rust-flasher-restore-and-power-cycle) also passed on stock. The flasher skipped unchanged tables.
 
-The [offline rehearsal](#offline-trial-rehearsal) with `HISTORICAL=1` runs the flasher against a [compact ARM Focus guest](../tools/trial/settings.rs) through QEMU semihosting. It exercises both stock and Rust command formats, the private export, a setting changing between backup reads and an acknowledged setter that did nothing. Both formats use the Rust parser. The guest keeps the same pipes open for verification. This test does not exercise physical USB reconnection, the Bazecor GUI or stock storage.
+The [offline rehearsal](#offline-trial-rehearsal) with `--historical` runs the flasher against a [compact ARM Focus guest](../qemu/trial-guest/src/bin/settings.rs) through QEMU semihosting. It exercises both stock and Rust command formats, the private export, a setting changing between backup reads and an acknowledged setter that did nothing. Both formats use the Rust parser. The guest keeps the same pipes open for verification. This test does not exercise physical USB reconnection, the Bazecor GUI or stock storage.
 
 ## Software bootloader entry
 
@@ -53,7 +53,7 @@ A failed final transmission or missing Rust acknowledgement reports the USB obse
 
 ### Entry replay
 
-The [extended rehearsal](#offline-trial-rehearsal) captures the actual host command bytes from simulated replies. The [QEMU guest](../tools/trial/button/software.rs) checks the three stock identification queries and dispatches the remaining lines through the pinned upgrade handler. It checks the stock readiness strings and separator with responding and missing halves. It also replays the Rust stream through the compact ARM Focus parser with reboot enabled and disabled. A separate host guard test supplies the verified request page for [N2 entry and reset](n2-reboot.md#software-entry-in-qemu). Serial fragmentation, rejected replies, timeouts and USB reattachment use host mocks and synthetic sysfs. [Stock entry and return](physical-recovery.md#stock-software-entry-over-usb) passed once on hardware. The [Rust reboot request](physical-recovery.md#first-wired-rust-trial) failed to enumerate N2.
+The [extended rehearsal](#offline-trial-rehearsal) captures the actual host command bytes from simulated replies. The [QEMU guest](../qemu/trial-guest/src/bin/startup/button/software.rs) checks the three stock identification queries and dispatches the remaining lines through the pinned upgrade handler. It checks the stock readiness strings and separator with responding and missing halves. It also replays the Rust stream through the compact ARM Focus parser with reboot enabled and disabled. A separate host guard test supplies the verified request page for [N2 entry and reset](n2-reboot.md#software-entry-in-qemu). Serial fragmentation, rejected replies, timeouts and USB reattachment use host mocks and synthetic sysfs. [Stock entry and return](physical-recovery.md#stock-software-entry-over-usb) passed once on hardware. The [Rust reboot request](physical-recovery.md#first-wired-rust-trial) failed to enumerate N2.
 
 ## CRC identification
 
@@ -90,7 +90,7 @@ Run the current offline diagnostics in the development shell with a private back
 
 ```sh
 cargo xtask rearm --registration --spi-diagnostics
-SPI_DIAGNOSTICS=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=0 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+DYGMA_BACKUP=/private/path/export.json cargo xtask trial --historical --candidate --spi-diagnostics
 cargo flash-neuron --diagnose-spi
 ```
 
@@ -130,8 +130,8 @@ Format 1 ends here. [Format 2](../crates/dygma-device/src/diagnostic_wire.rs) ap
 Rebuild and rehearse offline from the root with a private backup.
 
 ```sh
-RC_TRIAL=1 SPI_DIAGNOSTICS=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
-bash tools/trial/alarm.sh
+DYGMA_BACKUP=/private/path/export.json cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics
+cargo xtask alarm
 cargo xtask rearm --registration --spi-diagnostics
 ```
 
@@ -145,7 +145,7 @@ Run `cargo flash-neuron --diagnose-settings` for an offline preview. The optiona
 
 The [snapshot](focus-storage.md#read-only-settings-page-diagnostic) reports the state at boot. Bootloader entry or an intervening update could already have changed the pages. The [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial) returned two blank pages on two boots. The guarded settings upgrade requires the previous RC build as its source.
 
-To rehearse the diagnostic candidate offline, add `SETTINGS_DIAGNOSTICS=1` to the RC trial command above. Keep the existing clock and SPI options. Run `bash tools/trial/alarm.sh` separately to test diagnostic replies.
+To rehearse the diagnostic candidate offline, add `SETTINGS_DIAGNOSTICS=1` to the RC trial command above. Keep the existing clock and SPI options. Run `cargo xtask alarm` separately to test diagnostic replies.
 
 The offline RC build `b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a` occupies 99,248 bytes through `0x463b0` exclusive. The requested 25 pages end at `0x47000`. QEMU passed 288 RC cases and simulated installation and rollback at both limits, including 50 install interruptions and 74 rollback interruptions per limit. The rehearsal requires the archived third trial ELF in its original candidate directory. It verifies the extracted SHA256 and checks the installed application CRC request against those bytes. QEMU seeds that image before the upgrade and each interrupted installation. The host rollback model separately starts from stock.
 
@@ -156,9 +156,7 @@ The rehearsal starts from the archived [fourth trial](physical-recovery.md#fourt
 First build and inspect the [private RC image](focus-storage.md#first-save-with-embassy-nvmc). Keep the backup, profile pin, application digest and ELF private. Set `REVIEW_SHA256` to the application SHA256 from the independent inspection. Leave `DYGMA_BACKUP` and `DEFY_SETTINGS_PIN` exported. The rehearsal rebuilds the application, checks the digest, regenerates the profile from the backup and compares the pin. It uses a private temporary directory in memory for the profile pages.
 
 ```sh
-FIRST_SAVE=1 SETTINGS_DIAGNOSTICS=1 RC_TRIAL=1 SPI_DIAGNOSTICS=1 \
-  N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1 REVIEW_SHA256="$REVIEW_SHA256" \
-  bash tools/trial/run.sh
+cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics --settings-diagnostics --first-save --review-sha256 "$REVIEW_SHA256"
 ```
 
 All transfers start at `0x2e000`. Bounds are exclusive. The historical loader programmes one existing word beyond each aligned chunk.
@@ -169,7 +167,7 @@ All transfers start at `0x2e000`. Bounds are exclusive. The historical loader pr
 | First save with key confirmation | 108,984 | 27 | `0x49000` | `0x489bc` |
 | Stock 2.6.0 | 149,336 | 37 | `0x53000` | `0x5275c` |
 
-The [guest](../tools/trial/pages/rollback.rs) applies each prefix of the loader's erase and programme callbacks to RAM. It checks programmed data, erased padding and untouched bytes. The historical parser compares the target CRC before each recovery. The final short write of each transfer is a complete image control.
+The [guest](../qemu/trial-guest/src/bin/startup/pages/rollback.rs) applies each prefix of the loader's erase and programme callbacks to RAM. It checks programmed data, erased padding and untouched bytes. The historical parser compares the target CRC before each recovery. The final short write of each transfer is a complete image control.
 
 | Transfer at each erase limit | Erase stops | Write stops up to 128 bytes apart | Total |
 | --- | ---: | ---: | ---: |
@@ -202,7 +200,7 @@ Before any erase the client checks, in order:
 4. On that connection it repeats the four identification comparisons, requires historical code with the `0x77000` pointer, the full RF prefix CRC32 and then the fourth trial payload with `C0002e000,000183b0,0c985ff7#` over 99,248 bytes. A missing, truncated, contradictory or extra reply stops at that request.
 5. It checks device continuity again and only then sends the sized erase of 27 pages, the blocks, the payload CRC32 `483f2822` and start. Stock rollback still omits the application comparison so a damaged application can be replaced.
 
-The host tests cover the production path with mock transports. The synthetic cases check the exact 168 byte prefix, the first erase request, rejection of the settings digest, uppercase digest, combined start, four wrong lengths and every other guarded mode against the persistence image, plus the settings guard against the persistence image. They stop at each failing comparison with clean and malformed replies, the `0x75000` and erased pointers, pending input before each request and a changed connection after the prefix. The pin parser rejects empty, uppercase, truncated, extended, padded, doubled and non hex text, every other known digest and the commitment itself. The [capture test](../tools/neuron-inspect/src/flash_tests.rs) verifies the review pin through the same parser, asserts the exact request count when a check fails after identification and feeds the production prefix to the [QEMU identity guest](../tools/trial/pages/wire/identity.rs), which replays it against the historical parser with stock, fourth trial, damaged application and damaged RF contents.
+The host tests cover the production path with mock transports. The synthetic cases check the exact 168 byte prefix, the first erase request, rejection of the settings digest, uppercase digest, combined start, four wrong lengths and every other guarded mode against the persistence image, plus the settings guard against the persistence image. They stop at each failing comparison with clean and malformed replies, the `0x75000` and erased pointers, pending input before each request and a changed connection after the prefix. The pin parser rejects empty, uppercase, truncated, extended, padded, doubled and non hex text, every other known digest and the commitment itself. The [capture test](../tools/neuron-inspect/src/flash_tests.rs) verifies the review pin through the same parser, asserts the exact request count when a check fails after identification and feeds the production prefix to the [QEMU identity guest](../qemu/trial-guest/src/bin/startup/pages/wire/identity.rs), which replays it against the historical parser with stock, fourth trial, damaged application and damaged RF contents.
 
 Offline previews on this machine accepted the reviewed image and rejected the settings diagnostic ELF on bounds, the persistence ELF under `--guarded-settings` on digest, a non pin file and a `--write` suffix with another digest. The private rehearsal below was rerun after the change. See the [progress list](../PLAN.md#checklist) for the outcome.
 
@@ -223,13 +221,13 @@ Both preview offline. `--guarded-start` takes `--port <bootloader-port>` and `--
 * **Verified start sends no erase, upload or write.** On the open port it repeats the four identification comparisons, the RF prefix CRC and then compares the installed application against the persistence build `C0002e000,0001a9b8,483f2822#`, the fourth trial and stock 2.6.0 in that order. It sends `S#` only after one matches and the USB path and device number are unchanged. A missing or partial start reply follows the [lost reply procedure](#automatic-usb-check-after-a-lost-start-reply) with the profile of the matched image.
 * **Reinstall rewrites the same reviewed persistence image.** It requires the private review pin, the exact `0x2E000..0x489B8` image with a `0x49000` ceiling and the persistence CRC as the fresh source comparison. Any other installed application stops before erase. Use it when a verified start fails or the application CRC is damaged by an interrupted write. Stock rollback remains the fallback for any other state.
 
-The host tests check the exact request bytes for each installed image, refusal when no image matches, a changed connection, pending input and malformed, missing or partial replies at every comparison, and that no `E`, `U` or `W` request is ever sent by a start. The reinstall tests require the persistence source and refuse the settings direction and mismatched images. The [capture test](../tools/neuron-inspect/src/flash_tests.rs) writes the production reinstall prefix during the persistence rehearsal. The [QEMU identity guest](../tools/trial/pages/wire/identity.rs) loads the persistence application at `0x2E000`, fills both settings pages and replays the prefix against the historical parser with intact, damaged application and damaged RF contents. Flash from address 4 matched before and after every comparison. With the persistence build installed the verified start sends the same 168 bytes followed by `S#`. The [N2 start tests](n2-bootloader.md#start-acknowledgement-in-qemu) replay the historical start path separately.
+The host tests check the exact request bytes for each installed image, refusal when no image matches, a changed connection, pending input and malformed, missing or partial replies at every comparison, and that no `E`, `U` or `W` request is ever sent by a start. The reinstall tests require the persistence source and refuse the settings direction and mismatched images. The [capture test](../tools/neuron-inspect/src/flash_tests.rs) writes the production reinstall prefix during the persistence rehearsal. The [QEMU identity guest](../qemu/trial-guest/src/bin/startup/pages/wire/identity.rs) loads the persistence application at `0x2E000`, fills both settings pages and replays the prefix against the historical parser with intact, damaged application and damaged RF contents. Flash from address 4 matched before and after every comparison. With the persistence build installed the verified start sends the same 168 bytes followed by `S#`. The [N2 start tests](n2-bootloader.md#start-acknowledgement-in-qemu) replay the historical start path separately.
 
-Passed on 19 December 2026 offline with the private persistence rehearsal, `HISTORICAL=1` and `ENTRY=key` alarm suites. Not exercised on hardware. Software entry and either exit need separate approval with the internal button accessible.
+Passed on 19 December 2026 offline with the private persistence rehearsal, `--historical` and `ENTRY=key` alarm suites. Not exercised on hardware. Software entry and either exit need separate approval with the internal button accessible.
 
 ## Guarded trial and stock rollback
 
-The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. All four commands default to offline previews. The [persistence mode](#guarded-persistence-installer) takes its digest from a private review pin. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `RC_TRIAL=1 N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.
+The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. All four commands default to offline previews. The [persistence mode](#guarded-persistence-installer) takes its digest from a private review pin. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `--rc-trial --n2-reboot --historical --candidate`.
 
 ```sh
 trial=90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5
@@ -254,7 +252,7 @@ cargo flash-neuron --guarded-rollback "$release" "$radio"
 3. Require a matching CRC32 for the entire preserved RF prefix including padding at `0x27000..0x2E000`. The first trial requires stock 2.6.0. The settings upgrade requires the installed 98,104 byte RC image CRC32 `0986121D`. The persistence upgrade requires the installed 99,248 byte fourth trial CRC32 `0C985FF7`. Rollback accepts a damaged application so an interrupted install can still be replaced.
 4. Only after all checks pass, send the sized erase and application blocks on that same connection. Require [payload CRC32](#crc32-before-start) before start. Follow the [lost reply procedure](#automatic-usb-check-after-a-lost-start-reply) if needed.
 
-The [capture test](../tools/neuron-inspect/src/flash_tests.rs) checks that each guarded transfer begins with fresh requests and continues with the exact [historical replay](#historical-command-replay) bytes. It injects missing, truncated, contradictory and extra replies, a changed connection, pending input and a failed final CRC. The [QEMU guest](../tools/trial/pages/wire/identity.rs) replays the captured prefixes against the original N2 parser with intact stock, damaged application and damaged RF bytes. It checks memory snapshots around every comparison. The upload sequences run separately with simulated flash. This separation keeps the loader code intact for its own CRC.
+The [capture test](../tools/neuron-inspect/src/flash_tests.rs) checks that each guarded transfer begins with fresh requests and continues with the exact [historical replay](#historical-command-replay) bytes. It injects missing, truncated, contradictory and extra replies, a changed connection, pending input and a failed final CRC. The [QEMU guest](../qemu/trial-guest/src/bin/startup/pages/wire/identity.rs) replays the captured prefixes against the original N2 parser with intact stock, damaged application and damaged RF bytes. It checks memory snapshots around every comparison. The upload sequences run separately with simulated flash. This separation keeps the loader code intact for its own CRC.
 
 CRC32 cannot authenticate a device, establish physical erase behaviour or guarantee a working recovery path. The placeholder serial is shared. Check the intended physical port separately. If the loader cannot enumerate or the RF prefix fails verification, guarded rollback cannot proceed. Keep the [recovery checklist](recovery.md#approval-and-rollback-checklist) open.
 
@@ -290,15 +288,15 @@ The default preserves the installed radio region if the bootloader honours the r
 
 ## Offline trial rehearsal
 
-Run [the trial script](../tools/trial/run.sh) from the repository root with cached dependencies and the private Defy export.
+Run [the trial script](../tools/xtask/src/trial.rs) from the repository root with cached dependencies and the private Defy export.
 
 ```sh
-DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+DYGMA_BACKUP=/private/path/export.json cargo xtask trial
 ```
 
-With both the [historical combined image](n2-bootloader.md#provenance) and SDK 17.1.0 cached locally, set `HISTORICAL=1` alongside `DYGMA_BACKUP` for the extended rehearsal. It checks the [N2 handoff](startup.md#historical-n2-through-s140), [entry and exit flash changes](n2-bootloader.md#flash-during-entry-and-exit), [watchdog through Rust entry](startup.md#watchdog-trace-in-qemu), [clocks through Embassy startup](startup.md#clock-trace-in-qemu), [button decisions](n2-bootloader.md#recovery-selection-in-qemu) and [actual request lengths](n2-bootloader.md#page-and-word-requests-in-qemu) on simulated peripherals. The historical reference has no role in the real upload path.
+With both the [historical combined image](n2-bootloader.md#provenance) and SDK 17.1.0 cached locally, set `--historical` alongside `DYGMA_BACKUP` for the extended rehearsal. It checks the [N2 handoff](startup.md#historical-n2-through-s140), [entry and exit flash changes](n2-bootloader.md#flash-during-entry-and-exit), [watchdog through Rust entry](startup.md#watchdog-trace-in-qemu), [clocks through Embassy startup](startup.md#clock-trace-in-qemu), [button decisions](n2-bootloader.md#recovery-selection-in-qemu) and [actual request lengths](n2-bootloader.md#page-and-word-requests-in-qemu) on simulated peripherals. The historical reference has no role in the real upload path.
 
-With `HISTORICAL=1`, add `BOUNDED_CLOCKS=1` to compare the [bounded startup experiment](startup.md#bounded-clock-startup-in-qemu) against the ordinary build. This uses a temporary copy of cached Embassy nRF 0.11.0 and a separate target directory. This mode only uses the modified build for the clock matrix.
+With `--historical`, add `--bounded-clocks` to compare the [bounded startup experiment](startup.md#bounded-clock-startup-in-qemu) against the ordinary build. This uses a temporary copy of cached Embassy nRF 0.11.0 and a separate target directory. This mode only uses the modified build for the clock matrix.
 
 The ordinary wired build leaves the half reset pins as inputs, N2 reboot disabled and settings volatile. It has 53,884 bytes between static RAM and the initial stack pointer. The script checks the [RF handoff](startup.md#executing-the-final-rf-call) and [interrupt masks from RF reset](startup.md#interrupt-masks-from-rf-reset) before both simulated upload plans. It leaves the release ELF under `target/thumbv7em-none-eabihf/release/neuron-wireless`. It removes temporary raw images on exit. It never supplies a serial port or enables writing.
 
@@ -315,7 +313,7 @@ The private export check replays the original 35 settings or the full 43 setting
 **Offline review only.** Run this from the repository root with the cached references and a local export.
 
 ```sh
-HISTORICAL=1 CANDIDATE=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+DYGMA_BACKUP=/private/path/export.json cargo xtask trial --historical --candidate
 ```
 
 The script selects the [bounded clock build](startup.md#bounded-clock-startup-in-qemu) for inspection, flasher streams, RF handoff, historical startup and rollback. It compares the clock harness input against the inspected payload and runs the 216 status cases in place of the ordinary 81 event cases. The private configuration tests run on the host. After success, `target/trial-candidate/<application SHA256>/` contains the native ELF and a manifest with both application plans. Neither file includes the export.
@@ -331,7 +329,7 @@ The trial payload SHA256 was `e6ef41c1bacdd3406b6e322ab8ebcfc337b6d86ad44a35915c
 
 The two candidate layouts allow the same application ranges. Both end below the conservative common ceiling of `0x6E000`. Selecting a range is independent of identifying the installed binary. Using it on hardware still depends on the loader honouring the sized request, accepting the application start, and allowing recovery after an incomplete write. The hardware guard still requires independent layout evidence.
 
-The extended rehearsal runs the [rollback guest](../tools/trial/pages/rollback.rs) against the [historical command callback](n2-bootloader.md#page-and-word-requests-in-qemu) at both limits. The lower limit uses the same historical code with adjusted region and driver bounds. No lower loader binary was available. The guest checks the RF prefix against the pinned stock release before redirecting RF peripherals.
+The extended rehearsal runs the [rollback guest](../qemu/trial-guest/src/bin/startup/pages/rollback.rs) against the [historical command callback](n2-bootloader.md#page-and-word-requests-in-qemu) at both limits. The lower limit uses the same historical code with adjusted region and driver bounds. No lower loader binary was available. The guest checks the RF prefix against the pinned stock release before redirecting RF peripherals.
 
 | Transfer from `0x2E000` | Exclusive erase end | Erase cuts | Block cuts |
 | --- | --- | ---: | ---: |
@@ -348,7 +346,7 @@ The retired [software reboot candidate](n2-reboot.md#offline-candidate-with-soft
 
 ## Historical command replay
 
-With `HISTORICAL=1`, the [capture test](../tools/neuron-inspect/src/flash_tests.rs) runs the production Rust upload sequence against an in memory port. The [QEMU guest](../tools/trial/pages/wire.rs) feeds those bytes to the original command and raw data paths at `0x7BBBA`. It supplies RAM queues, returns at the next poll and bypasses timer scheduling on start. The original parser, dispatcher, reply producer and page routines run together. The interruption tests above still use direct callbacks.
+With `--historical`, the [capture test](../tools/neuron-inspect/src/flash_tests.rs) runs the production Rust upload sequence against an in memory port. The [QEMU guest](../qemu/trial-guest/src/bin/startup/pages/wire.rs) feeds those bytes to the original command and raw data paths at `0x7BBBA`. It supplies RAM queues, returns at the next poll and bypasses timer scheduling on start. The original parser, dispatcher, reply producer and page routines run together. The interruption tests above still use direct callbacks.
 
 | Application | Stream bytes | Exclusive erase range | Pages | Queued acknowledgements |
 | --- | ---: | --- | ---: | ---: |

@@ -47,11 +47,11 @@ The last command restores the default build artifact. All commands above run wit
 ## Key confirmation in QEMU
 
 ```sh
-ENTRY=legacy bash tools/trial/alarm.sh
-ENTRY=key bash tools/trial/alarm.sh
+cargo xtask alarm --entry legacy
+cargo xtask alarm --entry key
 ```
 
-The [ARM guest](../tools/trial/entry.rs) exercises the Embassy timer, both wired sockets, mock USB, CDC parser and N2 guard. The harness redirects peripheral registers to RAM and records the final system reset call. All 24 cases passed on 19 December 2026.
+The [ARM guest](../qemu/alarm/entry.rs) exercises the Embassy timer, both wired sockets, mock USB, CDC parser and N2 guard. The harness redirects peripheral registers to RAM and records the final system reset call. All 24 cases passed on 19 December 2026.
 
 | After acknowledgement | Time to reset call at 32,768 Hz |
 | --- | --- |
@@ -67,7 +67,7 @@ Successful runs matched all 4,096 request page bytes from the historical replay.
 
 ## Software entry in QEMU
 
-The [guest](../tools/trial/button/software.rs) calls the pinned 2.6.0 application’s Focus handler at `0x41614`. It models side responses, keys, timers, HID, logging, flash operations and reset. The test uses the upper layout supported by the live CRC comparison. It sends no USB traffic to hardware.
+The [guest](../qemu/trial-guest/src/bin/startup/button/software.rs) calls the pinned 2.6.0 application’s Focus handler at `0x41614`. It models side responses, keys, timers, HID, logging, flash operations and reset. The test uses the upper layout supported by the live CRC comparison. It sends no USB traffic to hardware.
 
 * The handler rejected `upgrade.neuron` before activation. With two simulated valid halves, live left traffic and a nonzero version, it still rejected the command immediately after `upgrade.start`.
 * The key hook at `0x414B8` ignored a different position, an injected press, release and held state. A physical press at row zero, column zero armed the timer. With a one tick threshold, `0x414F4` left the request blocked after one tick and enabled it after two across a 16 bit wrap. This tests the keyboard position independently of the host Escape shortcut.
@@ -82,7 +82,7 @@ These tests join the implementations at the flash page boundary. They do not exe
 ## Offline candidate with software reboot
 
 ```sh
-RC_TRIAL=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+DYGMA_BACKUP=/private/path/export.json cargo xtask trial --historical --candidate --rc-trial --n2-reboot
 ```
 
 The current command also enables [internal RC and SPI diagnostics](neuron-flash.md#third-wired-trial-with-internal-rc). Ordinary builds remain unchanged. The retired first trial application measured 96,096 bytes with CRC32 `6e0fb349` and SHA256 `42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5`. The erase plan covers 24 pages at `0x2E000..0x46000`. Static RAM leaves 53,852 bytes below the initial stack pointer. The 216 clock cases end at or before the first USB power check, before the N2 probe. The probe is tested separately on the host.

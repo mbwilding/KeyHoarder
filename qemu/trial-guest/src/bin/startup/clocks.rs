@@ -52,10 +52,17 @@ pub fn selected() -> bool {
 }
 
 pub fn prepare() {
-    #[cfg(bounded)]
+    #[cfg(feature = "bounded")]
     bounded::install();
     assert!((read(MPU) >> 8) & 255 >= 8);
-    assert!((1..=if cfg!(bounded) { bounded::LAST_CASE } else { 9 }).contains(&read(CASE)));
+    assert!(
+        (1..=if cfg!(feature = "bounded") {
+            bounded::LAST_CASE
+        } else {
+            9
+        })
+            .contains(&read(CASE))
+    );
     write(POWER + 0x418, 0);
     if matches!(read(CASE), STALE_HF | FRESH_AFTER_STALE) {
         write(POWER + 0x100, 1);
@@ -63,13 +70,13 @@ pub fn prepare() {
     }
     write(12, handler as *const () as u32);
     for (i, (base, size)) in [
-        #[cfg(not(rc_replay))]
+        #[cfg(not(feature = "rc-replay"))]
         (POWER, 5),
-        #[cfg(rc_replay)]
+        #[cfg(feature = "rc-replay")]
         (POWER, 9),
-        #[cfg(rc_replay)]
+        #[cfg(feature = "rc-replay")]
         (0x220000, 12),
-        #[cfg(not(rc_replay))]
+        #[cfg(not(feature = "rc-replay"))]
         (POWER + 0x100, 5),
         (POWER + 0x400, 5),
         (CLOCK, 18),
@@ -89,7 +96,7 @@ pub fn handoff(stage: u32) {
     if selected() {
         assert_eq!(read(STAGE) + 1, stage);
         assert_eq!(read(PHASE), ClearHf as u32);
-        #[cfg(rc_replay)]
+        #[cfg(feature = "rc-replay")]
         if stage == 1 {
             assert_eq!(read(RTC_STATE), 3);
             assert_eq!(read(INTEN), 1 << 16);
@@ -226,11 +233,11 @@ fn legacy(pc: usize, addr: usize, v: Option<u32>) -> u32 {
                 pc,
                 N2Running,
                 32,
-                read(CASE) == NO_LF_STATUS || (cfg!(rc_replay) && read(CASE) == 56),
+                read(CASE) == NO_LF_STATUS || (cfg!(feature = "rc-replay") && read(CASE) == 56),
             ) {
                 return 0;
             }
-            let crystal = !inherited && (!cfg!(rc_replay) || read(CASE) == 26);
+            let crystal = !inherited && (!cfg!(feature = "rc-replay") || read(CASE) == 26);
             write(POWER + 0x418, RUNNING | u32::from(crystal));
             write(POWER + 0x104, u32::from(read(CASE) != NO_PRIOR_LF_EVENT));
         }
@@ -243,16 +250,16 @@ fn legacy(pc: usize, addr: usize, v: Option<u32>) -> u32 {
     read(addr)
 }
 
-#[cfg(rc_replay)]
+#[cfg(feature = "rc-replay")]
 const RTC_STATE: usize = STATE + 92;
-#[cfg(rc_replay)]
+#[cfg(feature = "rc-replay")]
 const INTEN: usize = STATE + 96;
-#[cfg(rc_replay)]
+#[cfg(feature = "rc-replay")]
 const EVTEN: usize = STATE + 100;
-#[cfg(rc_replay)]
+#[cfg(feature = "rc-replay")]
 const COMPARE: usize = STATE + 104;
 
-#[cfg(rc_replay)]
+#[cfg(feature = "rc-replay")]
 fn inherited(pc: usize, addr: usize, v: Option<u32>) -> Option<u32> {
     let stage = read(STAGE);
     if (0x220000..0x221000).contains(&addr) {
@@ -301,7 +308,7 @@ fn inherited(pc: usize, addr: usize, v: Option<u32>) -> Option<u32> {
 }
 
 fn access(pc: usize, addr: usize, v: Option<u32>) -> u32 {
-    #[cfg(rc_replay)]
+    #[cfg(feature = "rc-replay")]
     if let Some(result) = inherited(pc, addr, v) {
         return result;
     }
@@ -310,7 +317,7 @@ fn access(pc: usize, addr: usize, v: Option<u32>) -> u32 {
     }
     assert_eq!(read(STAGE), 2);
     assert!((APP..SIDATA).contains(&pc));
-    if cfg!(bounded) {
+    if cfg!(feature = "bounded") {
         return bounded::access(addr, v);
     }
     let case = read(CASE);

@@ -25,6 +25,33 @@ fn count(haystack: &[u8], needle: &[u8]) -> usize {
         .count()
 }
 
+/// The contiguous flash bytes from the lowest load address, as `objcopy -O binary` writes them.
+pub fn flash_image(data: &[u8]) -> Result<Vec<u8>> {
+    let file = ElfFile32::<LE>::parse(data)?;
+    let mut loads = Vec::new();
+    for header in file.elf_program_headers() {
+        if header.p_type(LE) != elf::PT_LOAD {
+            continue;
+        }
+        let bytes = header.data(LE, data).map_err(|_| "truncated segment")?;
+        if !bytes.is_empty() {
+            loads.push((header.p_paddr(LE), bytes));
+        }
+    }
+    loads.sort_unstable_by_key(|&(addr, _)| addr);
+    let start = loads.first().ok_or("no load")?.0;
+    let mut image = Vec::new();
+    for (addr, bytes) in loads {
+        let offset = (addr - start) as usize;
+        if offset < image.len() {
+            return Err(format!("overlapping load at {addr:#x}").into());
+        }
+        image.resize(offset, 0);
+        image.extend_from_slice(bytes);
+    }
+    Ok(image)
+}
+
 pub fn measure(data: &[u8]) -> Result<BTreeMap<String, String>> {
     let file = ElfFile32::<LE>::parse(data)?;
     let mut loads = Vec::new();

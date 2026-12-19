@@ -5,7 +5,7 @@ use core::{
 };
 
 const CLASS: usize = 0x7de34;
-const CAPTURE: &[u8; 93] = include_bytes!("../../fixtures/defy-usb/bootloader-descriptors.bin");
+const CAPTURE: &[u8; 93] = dygma_device::defy::usb::LOADER_DESCRIPTORS;
 
 #[unsafe(naked)]
 unsafe extern "C" fn header(length: usize) {

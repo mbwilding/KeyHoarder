@@ -1224,7 +1224,7 @@ Each page gets 32 reads of 128 bytes. Every byte must be `0xff` for a blank resu
 
 The Focus query `hardware.settingsPages` returns format 1, loader address and both states in ascending address order, for example `1 0x77000 blank occupied`. The other replies are `1 unknown` and `1 failed`. There is no address argument, raw read or write operation. USB queries reuse the boot snapshot. Any future writer must recheck immediately before programming.
 
-Run `bash tools/trial/alarm.sh` offline. Cases 34 through 41 use the Embassy NVMC reader with simulated flash, remapped UICR, both sockets and emulated USB. They test both layouts, all four occupancy combinations, single bit changes, conflicting pointers, an erased MBR and an unsupported base. Each case queries twice with an invalid argument request between them. The separate host test `cargo test --locked -p neuron-wireless --lib --features settings-diagnostics settings_pages` checks the bounds and injects failures at every read on each layout.
+Run `cargo xtask alarm` offline. Cases 34 through 41 use the Embassy NVMC reader with simulated flash, remapped UICR, both sockets and emulated USB. They test both layouts, all four occupancy combinations, single bit changes, conflicting pointers, an erased MBR and an unsupported base. Each case queries twice with an invalid argument request between them. The separate host test `cargo test --locked -p neuron-wireless --lib --features settings-diagnostics settings_pages` checks the bounds and injects failures at every read on each layout.
 
 The [flasher preview](neuron-flash.md#settings-page-diagnostic) does not access hardware. The third wired trial predates the command. The [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial) reported both pages blank after the upgrade.
 
@@ -1257,12 +1257,12 @@ On a new boot, only an exact digest match and strict decode can produce `loaded`
 Offline checks use the following commands. Set `DYGMA_BACKUP` to the private full export. The preview performs no USB access.
 
 ```sh
-env -u DYGMA_BACKUP FIRST_SAVE=1 bash tools/trial/alarm.sh
-FIRST_SAVE=1 DYGMA_BACKUP="$DYGMA_BACKUP" bash tools/trial/alarm.sh
+env -u DYGMA_BACKUP cargo xtask alarm --first-save
+DYGMA_BACKUP="$DYGMA_BACKUP" cargo xtask alarm --first-save
 cargo flash-neuron --first-save "$DYGMA_BACKUP"
 ```
 
-The [QEMU guest](../tools/trial/save.rs) uses the historical N2 bytes, simulated flash, remapped registers and the Embassy NVMC implementation. The harness uses a temporary private directory under `/dev/shm` for the input, expected pages and replies. A separate guest starts with the exact image compared in the save test and checks all 43 cold replies. This models a restart. It cannot demonstrate electrical retention.
+The [QEMU guest](../qemu/alarm/save.rs) uses the historical N2 bytes, simulated flash, remapped registers and the Embassy NVMC implementation. The harness uses a temporary private directory under `/dev/shm` for the input, expected pages and replies. A separate guest starts with the exact image compared in the save test and checks all 43 cold replies. This models a restart. It cannot demonstrate electrical retention.
 
 The synthetic and private profiles each passed 14 cases. With the private backup the save programmed 748 words in 1,323 executor turns with paired SPI traffic. No turn added more than one programmed word. No adjacent guard changed. The simulated USB reset and regulator loss cases stopped after 16 words. Corruption before header publication left it erased. Corruption after publication failed final verification. Further cases covered wrong profiles, unexpected layouts, changed loader code, occupied pages and an altered header at boot.
 
@@ -1275,7 +1275,7 @@ umask 077
 mkdir -p target/first-save-rc
 export DEFY_SETTINGS_PIN="$PWD/target/first-save-rc/profile.pin"
 cargo run --offline --locked -p neuron-inspect --features recovery --example settings-pin -- "$DYGMA_BACKUP" "$DEFY_SETTINGS_PIN"
-FIRST_SAVE=1 RC_TRIAL=1 SETTINGS_DIAGNOSTICS=1 SPI_DIAGNOSTICS=1 N2_REBOOT=1 bash tools/trial/bounded/build.sh "$PWD/target/first-save-rc"
+cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics --settings-diagnostics --first-save --review-sha256 "$REVIEW_SHA256"
 cargo inspect-neuron --elf target/first-save-rc/candidate.elf
 ```
 

@@ -1,15 +1,15 @@
 #![no_std]
 #![no_main]
 
-#[cfg(historical)]
+#[cfg(feature = "historical")]
 mod button;
-#[cfg(historical)]
+#[cfg(feature = "historical")]
 mod clocks;
-#[cfg(all(historical, not(rc_replay)))]
+#[cfg(all(feature = "historical", not(feature = "rc-replay")))]
 mod descriptors;
-#[cfg(historical)]
+#[cfg(feature = "historical")]
 mod loader;
-#[cfg(all(historical, not(rc_replay)))]
+#[cfg(all(feature = "historical", not(feature = "rc-replay")))]
 mod pages;
 mod rf;
 
@@ -36,17 +36,17 @@ fn write(at: usize, value: u32) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
-    #[cfg(historical)]
-    #[cfg(not(rc_replay))]
+    #[cfg(feature = "historical")]
+    #[cfg(not(feature = "rc-replay"))]
     if read(STATE) == 1 {
         pages::identify();
         exit(0);
     }
-    #[cfg(historical)]
+    #[cfg(feature = "historical")]
     if read(STATE) == 2 {
         button::flash::exercise();
     }
-    #[cfg(historical)]
+    #[cfg(feature = "historical")]
     if matches!(read(STATE), 13 | 14) {
         button::watchdog::test_guard();
     }
@@ -58,12 +58,12 @@ pub extern "C" fn start() -> ! {
     assert_eq!(SDATA, 0x20009400);
     assert_eq!(EDATA, SBSS);
     assert!(SDATA < EDATA && SBSS < EBSS && EBSS < 0x20020000);
-    #[cfg(historical)]
+    #[cfg(feature = "historical")]
     {
         loader::prepare();
         if !button::watchdog::selected() {
             button::exercise();
-            #[cfg(not(rc_replay))]
+            #[cfg(not(feature = "rc-replay"))]
             pages::exercise();
         }
         rf::redirect();
@@ -79,13 +79,13 @@ pub extern "C" fn start() -> ! {
         );
     }
     write(literal, record as *const () as u32);
-    #[cfg(historical)]
+    #[cfg(feature = "historical")]
     if button::watchdog::selected() {
         button::watchdog::exercise();
     } else {
         enter(TRACED);
     }
-    #[cfg(not(historical))]
+    #[cfg(not(feature = "historical"))]
     {
         write(VTOR, RF as u32);
         enter(0)
@@ -128,7 +128,7 @@ fn enter(case: u32) -> ! {
         let (profile, reset) = inputs(case);
         rf::prepare(profile, reset);
     }
-    #[cfg(not(historical))]
+    #[cfg(not(feature = "historical"))]
     let target = if full { read(RF + 4) as usize } else { HANDOFF };
     write(STATE, case);
     write(CPACR, 0);
@@ -137,9 +137,9 @@ fn enter(case: u32) -> ! {
     for addr in (bottom..EBSS).step_by(4) {
         write(addr, pattern);
     }
-    #[cfg(historical)]
+    #[cfg(feature = "historical")]
     loader::enter(case - TRACED);
-    #[cfg(not(historical))]
+    #[cfg(not(feature = "historical"))]
     unsafe {
         asm!(
             "dsb","isb",
@@ -161,19 +161,19 @@ unsafe extern "C" fn record() -> ! {
 extern "C" fn check(stack: u32, mask: u32, priority: u32, control: u32) -> ! {
     let case = read(STATE);
     assert_eq!(stack, read(APP));
-    if cfg!(historical) {
+    if cfg!(feature = "historical") {
         assert_eq!((mask, priority), (0, 0));
     } else {
         assert_eq!(mask, case & 1);
         assert_eq!(priority, basepri(case));
     }
     assert_eq!(control & 3, 0);
-    #[cfg(historical)]
+    #[cfg(feature = "historical")]
     loader::check();
-    #[cfg(not(historical))]
+    #[cfg(not(feature = "historical"))]
     assert_eq!(read(VTOR), RF as u32);
     assert_eq!(read(CPACR) & 0xf00000, 0xf00000);
-    #[cfg(historical)]
+    #[cfg(feature = "historical")]
     if button::watchdog::selected() {
         button::watchdog::finish();
     }
@@ -195,7 +195,14 @@ extern "C" fn check(stack: u32, mask: u32, priority: u32, control: u32) -> ! {
     for addr in (SBSS..EBSS).step_by(4) {
         assert_eq!(read(addr), 0);
     }
-    if case + 1 < TRACED + if cfg!(historical) { 2 * FULL } else { FULL } {
+    if case + 1
+        < TRACED
+            + if cfg!(feature = "historical") {
+                2 * FULL
+            } else {
+                FULL
+            }
+    {
         enter(case + 1);
     }
     exit(0)

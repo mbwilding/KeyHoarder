@@ -5,7 +5,7 @@ const ENABLE: usize = 0xe000e100;
 const DISABLE: usize = 0xe000e180;
 const PEND: usize = 0xe000e200;
 const PRIORITY: usize = 0xe000e400;
-const COUNT: usize = if cfg!(historical) {
+const COUNT: usize = if cfg!(feature = "historical") {
     0x2001a000
 } else {
     0x20001000
@@ -97,7 +97,7 @@ pub(super) fn exercise() {
     redirect(0x2af08, record::<1> as *const ());
     redirect(0x2ba5c, record::<25> as *const ());
     redirect(0x28a98, record::<26> as *const ());
-    #[cfg(not(historical))]
+    #[cfg(not(feature = "historical"))]
     word(VTOR, 0x27000);
     unsafe { asm!("dsb", "isb") };
     for line in IRQ {

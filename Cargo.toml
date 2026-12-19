@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 exclude = ["official"]
-members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "qemu/connection-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
+members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "qemu/connection-guest", "qemu/trial-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
 default-members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
 
 [workspace.package]
@@ -39,4 +39,7 @@ lto = false
 panic = "abort"
 
 [profile.guest.package.connection-guest]
+opt-level = 2
+
+[profile.guest.package.trial-guest]
 opt-level = 2

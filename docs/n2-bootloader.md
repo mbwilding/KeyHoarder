@@ -82,7 +82,7 @@ The table at `0x7DCC8` connects the producer at `0x77716` to the transmit poll a
 
 Both pinned vendor images have CRC32 `080F9450` over the 28,500 bytes in `0x77000..0x7DF54`. The offline inspector calculates this only after checking the reviewed SHA256 and UICR pair. The range excludes absent HEX bytes, MBR parameters and the final request page. The two vendor packages have identical loader code, so this comparison cannot distinguish their release labels.
 
-The [identity guest](../tools/trial/pages/wire/identity.rs) runs separately under `HISTORICAL=1`. It loads the original N2 binary before any startup instrumentation and supplies the command parser with RAM queues. The first request is a code comparison. It requires no prior erase, upload or start. The transmit callback installs a temporary return instruction only after the comparison and restores the original instructions after the reply. The guest compares memory from `0x4` to `0x80000` exclusive before and after every request. The separate trace checks both reply paths and rejects the known NVMC, erase, write and start entries.
+The [identity guest](../qemu/trial-guest/src/bin/startup/pages/wire/identity.rs) runs separately under `--historical`. It loads the original N2 binary before any startup instrumentation and supplies the command parser with RAM queues. The first request is a code comparison. It requires no prior erase, upload or start. The transmit callback installs a temporary return instruction only after the comparison and restores the original instructions after the reply. The guest compares memory from `0x4` to `0x80000` exclusive before and after every request. The separate trace checks both reply paths and rejects the known NVMC, erase, write and start entries.
 
 All 23 comparisons passed. Five sessions replayed the same 112 bytes captured from the [Rust identification mode](neuron-flash.md#crc-identification) without resetting parser state between the four requests in each session. Three additional controls checked the original code, an incorrect checksum and the restored code. The historical loader acknowledged its own code and rejected an expected CRC differing by one bit. Separate four byte comparisons at the MBR bootloader word `0xFF8` distinguished synthetic values `0x75000`, `0x77000` and `0xFFFFFFFF`. A fourth value, `0x76000`, matched none. The full code comparison passed for all four pointer values. Changing only the erase span literal at `0x7B8E8` in guest memory caused the code comparison to fail while the upper pointer still matched. Restoring the original bytes restored the match.
 
@@ -92,7 +92,7 @@ A code match would support the presence of the historical bytes at that address.
 
 ## Start acknowledgement in QEMU
 
-**The historical loader can hand off with an incomplete start reply.** The [start guest](../tools/trial/pages/wire/start.rs) restores the timer and polling code after command replay. It feeds `S#` through the original queue pair and enters the main loop at `0x7BBA8`. The start handler at `0x79E1E` arms a 3,277 tick timer (about 100 ms at 32,768 Hz) before the reply is queued. Transmit polling runs before the next state check. At tick 3,276 the loader remained in state 4. At 3,277 it selected state 5. The next poll began USB shutdown. The interval between these polls depends on scheduling.
+**The historical loader can hand off with an incomplete start reply.** The [start guest](../qemu/trial-guest/src/bin/startup/pages/wire/start.rs) restores the timer and polling code after command replay. It feeds `S#` through the original queue pair and enters the main loop at `0x7BBA8`. The start handler at `0x79E1E` arms a 3,277 tick timer (about 100 ms at 32,768 Hz) before the reply is queued. Transmit polling runs before the next state check. At tick 3,276 the loader remained in state 4. At 3,277 it selected state 5. The next poll began USB shutdown. The interval between these polls depends on scheduling.
 
 The guest uses RAM registers for RTC, POWER, NVIC and USBD. It inspects the actual endpoint 2 IN transfer descriptors at submission, supplies successful completion events through the CDC callback or withholds them, and records abort events. The queue initialiser at `0x787A8` uses the 128 byte rings configured at `0x7B832`. With an initially empty transmit ring, 124 starting offsets fit the complete reply in one transfer. Four split it after one to four bytes. A split describes the ring boundary, not a physical packet capture.
 
@@ -109,7 +109,7 @@ All 517 cases reached `0x7C1F2` after pullup removal and USBD disable. Pending I
 
 ## Captured USB descriptors in QEMU
 
-Set `DYGMA_BACKUP` to the local Bazecor export and run `HISTORICAL=1 tools/trial/run.sh` with the cached release and SDK. The [descriptor guest](../tools/trial/descriptors.rs) reads the device bytes at `0x7DD64`, copies initialised data and links the historical CDC class into the class list. It enters configuration handling at `0x7AE2C` with a synthetic request frame and returns before USBD submission. The original packet callback at `0x79F7C` and class generator at `0x77AB0` produce a nine byte probe and a full configuration in packets of 64 and 11 bytes.
+Set `DYGMA_BACKUP` to the local Bazecor export and run `cargo xtask trial --historical` with the cached release and SDK. The [descriptor guest](../qemu/trial-guest/src/bin/startup/descriptors.rs) reads the device bytes at `0x7DD64`, copies initialised data and links the historical CDC class into the class list. It enters configuration handling at `0x7AE2C` with a synthetic request frame and returns before USBD submission. The original packet callback at `0x79F7C` and class generator at `0x77AB0` produce a nine byte probe and a full configuration in packets of 64 and 11 bytes.
 
 All 18 device and 75 configuration bytes match the [physical capture](physical-recovery.md#observed-usb-cycle). Changing the CDC notification interval in guest RAM changed only byte 69, counting from zero. USB strings and physical bus timing are outside this comparison.
 
@@ -136,7 +136,7 @@ The same sized vendor request overlaps two FDS pages under the lower layout. The
 
 ## Recovery selection in QEMU
 
-The [button guest](../tools/trial/button.rs) enters the historical polling loop at `0x7BBCE` with synthetic initialised state. P0.18 and RTC1 use RAM registers. The guest skips hardware timer scheduling, supplies counter readings and stops each poll at `0x7C17E` or immediately before the final page erase at `0x7C1AE`. It executes the loader's GPIO sampling, debounce, timer calculations, record comparison and state selection. It uses the original CRC routine to seed valid records.
+The [button guest](../qemu/trial-guest/src/bin/startup/button.rs) enters the historical polling loop at `0x7BBCE` with synthetic initialised state. P0.18 and RTC1 use RAM registers. The guest skips hardware timer scheduling, supplies counter readings and stops each poll at `0x7C17E` or immediately before the final page erase at `0x7C1AE`. It executes the loader's GPIO sampling, debounce, timer calculations, record comparison and state selection. It uses the original CRC routine to seed valid records.
 
 Nine cases each passed with intact reset pointers, an erased application reset pointer, and both RF and application reset pointers erased. The selection was independent of those vectors. With the button released and no request, state 2 switched to application state 5 at tick 3,277. With a fresh timer sample and a decision poll at tick 3,277, a press beginning at tick 1,639 reached update state 3. A press at tick 1,640 missed it. A short press cancelled. State 3 persisted across release and a later poll.
 
@@ -146,7 +146,7 @@ A valid matching record with no request skipped the final page erase on button e
 
 ## Flash during entry and exit
 
-Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `HISTORICAL=1`. The [guest](../tools/trial/button/flash.rs) uses the pinned S140 7.2.0 MBR and historical N2 at `0x77000`. With ordinary MBR parameters, both pointer words populated and a valid idle request record, **button entry and subsequent normal boot required no flash changes**. That conclusion depends on the initial contents.
+Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `--historical`. The [guest](../qemu/trial-guest/src/bin/startup/button/flash.rs) uses the pinned S140 7.2.0 MBR and historical N2 at `0x77000`. With ordinary MBR parameters, both pointer words populated and a valid idle request record, **button entry and subsequent normal boot required no flash changes**. That conclusion depends on the initial contents.
 
 | Writer and instruction | Condition | Observed operation |
 | --- | --- | --- |
@@ -177,7 +177,7 @@ The guest redirects peripheral accesses, supplies synthetic configuration and bu
 
 ## Page and word requests in QEMU
 
-The [page guest](../tools/trial/pages.rs) executes the historical command callback at `0x79C00` with prepared buffers and driver state. The original dispatch table at `0x7DE14` reaches the batch and word routines. The guest replaces NVMC entry points `0x78650` and `0x78680` with recorders, supplies completion callbacks and redirects watchdog reloads to RAM. USB transport, command parsing, flash physics and protection are outside the test.
+The [page guest](../qemu/trial-guest/src/bin/startup/pages.rs) executes the historical command callback at `0x79C00` with prepared buffers and driver state. The original dispatch table at `0x7DE14` reaches the batch and word routines. The guest replaces NVMC entry points `0x78650` and `0x78680` with recorders, supplies completion callbacks and redirects watchdog reloads to RAM. USB transport, command parsing, flash physics and protection are outside the test.
 
 At each limit eleven accepted cases matched every page address and batch count. A request for the final page succeeded. Extending it by one byte returned 1 with no batches or page calls. Raw and rounded lengths agreed for Rust and stock from both start addresses. Application only requests covered 23 and 37 pages respectively. Including RF added seven pages to each. The vendor sized request covered 75 pages at either limit. Synthetic aligned payloads exercised all 30 candidate and 44 stock blocks including both partial final blocks.
 

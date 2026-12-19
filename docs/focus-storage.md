@@ -1113,3 +1113,28 @@ The checker opens only the supplied files. It validates each export separately t
 Pairing, metadata and device identity are excluded. Two exports from the same cache may contain the same wrong value. The 35 setting private self comparison checks the command only. Use independent captures for corroboration. This comparison cannot prove physical persistence. Use [offline replay](#offline-export-replay) for the interruption matrix.
 
 Matching exports can still contain values changed by stock startup. The comparison accepts the three split mouse delays at 65,534 and the split Qukey hold timeout at 60,000. It rejects the next higher value for each on the first modelled stock start. Fade 254 survives both starts and 255 is repaired. The comparison also warns when either export uses a single integer above 255 for a timing that the release parses as bytes. The stock startup comparison starts with the intended Rust saved bytes. It does not send the original setter text to a stock device.
+
+### Malformed table restores in QEMU
+
+The [restore guest](../tools/connection/tables/malformed.rs) runs the Wireless Neuron 2.6.0 FocusSerial dispatcher at `0x48614` and the Rust streaming parser against the same populated synthetic profile. It sends `led.brightness 17` before each trial. Both [connection runs](../tools/connection/run.sh) require the same results. Run `tools/connection/run.sh` and `TEMPLATE=1 tools/connection/run.sh` from the offline development shell.
+
+| Input | Release result | Rust result |
+| --- | --- | --- |
+| Space then newline | Reads the table | Same |
+| Single 63 for macro, keymap or Superkey | Replaces the first value. Superkey conversion can also rewrite bound keymap positions | Same |
+| Single 63 for combos | Clamps the count to 32 and clears the records | Same |
+| Single 63 for palette or colour map | Continues reading. The first component is 63 or the first colour index is 15 | Preserves the table |
+| 999 for macros, palette or colour map | Stores 231, 231 or 7 in the first field | Preserves the table |
+| `3 bad 7` | Skips text and reads 3 and 7. Palette still needs two components | Preserves the table |
+| `bad`, `undefined`, `null` or `[object Object]` | Searches beyond the newline for a number | Preserves the table |
+| `3 7 8 9` | Accepts the short edit | Same |
+
+The 148 trials comprise 11 inputs per table with two delivery schedules, eight extra probes with mode 5, six lighting trials with no more input and two malformed fade edits. Of 75 trials with a queued mode command, the release consumed that line as part of the preceding edit 42 times. Mode stayed at 3 in those cases. All eight mode 5 probes stored the 5 in the preceding table. Rust handled all 75 mode requests separately. This tests what happens **if** the next line is available. The [Bazecor mock](bazecor-focus.md#what-bazecor-checks-before-restore) does not establish that timing on USB.
+
+The guest advances the stream clock by 1,001 ms per empty read yield with a 1,000 ms timeout. In the bounded comparisons it supplies a further newline at the final selected timeout if the release is still waiting. This limits the trial to four missing values at most. No reply had been emitted at those yields. These cases do not establish when the handler would return on a silent connection.
+
+For the six separate silent lighting trials there is **no extra newline**. With `bad`, a lone 7 or all but the last field supplied, the release filled all remaining fields with zeros before replying. A lone 7 required 63 simulated timeouts for the palette and 1,779 for the colour map. Rust rejected all six edits. The silent fade trial stored zero on the release and preserved the old Rust value. These counts measure parser behaviour with mocked time, not physical latency.
+
+The guest compares the first framed replies and input consumption. It checks the release buffer against an explicit numeric interpretation of each input, then runs the release save routine with RAM backed erase and write callbacks. It checks all 8,192 bytes, live readback and readback after reloading the saved settings. The Rust model separately saves the original input and compares live and restored replies. The earlier brightness edit survived every trial. **54 saved images matched and 94 differed** despite matching first replies. The counts describe deliberately selected cases. They are not estimates of failure rates.
+
+Keep the Rust line boundary and numeric validation. An acknowledgement alone cannot establish a successful restore. Validate full exports before sending any command and compare independent readbacks. The device firmware still has volatile settings.

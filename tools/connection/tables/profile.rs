@@ -1,3 +1,5 @@
+#[path = "malformed.rs"]
+mod malformed;
 use super::*;
 
 pub(super) fn exercise(pages: &[u8; image::SIZE]) {
@@ -8,6 +10,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
         replay_profile(pages, false, None);
         let previous = replay_profile(pages, true, None);
         assert_ne!(pages, &previous);
+        malformed::exercise(&previous);
         #[cfg(bazecor_template)]
         {
             let template = include_str!("../../../target/connection/public-template.txt");

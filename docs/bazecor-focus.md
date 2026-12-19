@@ -338,7 +338,7 @@ The offline experiment ran the TypeScript bodies from local commit `9ec3931` usi
 | Short keymap followed by short Superkeys | 1 | Sent Superkeys first, returned true |
 | First setter request rejected by the mock transport | 1 | Device caught the error, the next setter and mode ran, returned true |
 
-The [Embassy test](../firmware/neuron-wireless/tests/usb/sockets/journal/profile.rs) separately sends brightness 17, a malformed row and `led.mode 0` to the Rust RAM model. All seven cold starts retained brightness. A lone 63 changed the first keymap, macro or Superkey field. The combo upload clamped the count to 32 and cleared every record. The single field palette and colour inputs and an object string for fade left those settings unchanged. This measures the Rust receiver only. It does not establish the stock device response.
+The [Embassy test](../firmware/neuron-wireless/tests/usb/sockets/journal/profile.rs) separately sends brightness 17, a malformed row and `led.mode 0` to the Rust RAM model. All seven cold starts retained brightness. A lone 63 changed the first keymap, macro or Superkey field. The combo upload clamped the count to 32 and cleared every record. The single field palette and colour inputs and an object string for fade left those settings unchanged. The [release comparison](focus-storage.md#malformed-table-restores-in-qemu) tests these inputs separately in QEMU, including lines that consume a following command.
 
 ### Rust recovery validation
 

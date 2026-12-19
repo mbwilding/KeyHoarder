@@ -1,0 +1,313 @@
+use super::*;
+use core::{
+    ffi::CStr,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
+
+#[derive(Clone, Copy)]
+enum Tail {
+    Delimiter,
+    Mode(u8),
+    Silence,
+}
+use Tail::*;
+
+const TIMEOUT: u32 = 1000;
+static WAITS: AtomicU32 = AtomicU32::new(0);
+static LIMIT: AtomicU32 = AtomicU32::new(0);
+
+extern "C" fn millis() -> u32 {
+    WAITS.load(Relaxed) * (TIMEOUT + 1)
+}
+
+extern "C" fn resume() {
+    let waits = WAITS.fetch_add(1, Relaxed) + 1;
+    assert_eq!(read(INDEX), read(LENGTH));
+    assert_eq!(read(OUTPUT), 0);
+    assert!(waits <= SIZE as u32);
+    if waits == LIMIT.load(Relaxed) {
+        let end = read(LENGTH);
+        put(RX + end, b'\n');
+        word(LENGTH, end as u32 + 1);
+    }
+}
+
+fn queue(parts: &[&[u8]]) -> usize {
+    let mut len = 0;
+    for part in parts {
+        assert!(len + part.len() < LENGTH - RX);
+        for &b in *part {
+            put(RX + len, b);
+            len += 1;
+        }
+    }
+    word(INDEX, 0);
+    word(LENGTH, len as u32);
+    word(OUTPUT, 0);
+    len
+}
+
+fn query(focus: &mut Focus, name: &CStr) {
+    let end = queue(&[name.to_bytes(), b"\n"]);
+    feed(focus, name.to_bytes());
+    frame(focus, name, end);
+}
+
+fn edit(focus: &mut Focus, name: &CStr, args: &str) {
+    feed(focus, name.to_bytes());
+    feed(focus, b" ");
+    feed(focus, args.as_bytes());
+}
+
+#[inline(never)]
+fn run(
+    pages: &[u8; image::SIZE],
+    name: &CStr,
+    args: &str,
+    expected: &str,
+    accepted: bool,
+    missing: u32,
+    tail: Tail,
+) -> (usize, usize) {
+    let next = match tail {
+        Mode(n) => Some(n),
+        _ => None,
+    };
+    let queued = next.is_some();
+    let line = if next == Some(5) {
+        b"led.mode 5\n"
+    } else {
+        b"led.mode 0\n"
+    };
+    load(pages);
+    put(MODE, 3);
+    let mut stock = Eeprom::begin(*pages);
+    let mut rust = Eeprom::begin(*pages);
+    let mut focus = image::restore(pages).unwrap();
+    eeprom::begin_upload(&stock);
+    eeprom::poll_upload(&mut stock, 0);
+    assert_eq!(rust.poll(0), Operation::Idle);
+    eeprom::set_time(1);
+    let end = queue(&[b"led.brightness 17\n"]);
+    feed(&mut focus, b"led.brightness 17");
+    frame(&mut focus, c"led.brightness", end);
+    assert!(rust.capture(&mut focus, 1).unwrap());
+    stock.put(rust.buffer());
+    stock.commit(1);
+    eeprom::check(&stock);
+    let before = *rust.buffer();
+    let consumed = queued && missing > 0;
+    let waits = if consumed && !matches!(name.to_bytes(), b"palette" | b"colormap.map") {
+        0
+    } else {
+        missing - u32::from(consumed)
+    };
+    WAITS.store(0, Relaxed);
+    let delimiter = waits != 0 && !matches!(tail, Silence);
+    LIMIT.store(if delimiter { waits } else { 0 }, Relaxed);
+    let end = queue(&[
+        name.to_bytes(),
+        b" ",
+        args.as_bytes(),
+        b"\n",
+        if queued { line } else { b"" },
+    ]);
+    let unread = if queued && !consumed { line.len() } else { 0 };
+    let cursor = end - unread + usize::from(delimiter);
+    edit(&mut focus, name, args);
+    eeprom::set_time(2);
+    crate::with_hooks(
+        [
+            (0x2e718, millis as *const ()),
+            (0x3ecf4, resume as *const ()),
+        ],
+        || frame(&mut focus, name, cursor),
+    );
+    assert_eq!(WAITS.load(Relaxed), waits);
+    if !args.is_empty() {
+        assert_eq!(read(OUTPUT), 5);
+    }
+    assert_eq!(rust.capture(&mut focus, 2).unwrap(), accepted);
+    if !accepted {
+        assert_eq!(rust.buffer(), &before);
+    }
+    if queued {
+        feed(&mut focus, &line[..line.len() - 1]);
+        if consumed {
+            ack(&mut focus);
+        } else {
+            frame(&mut focus, c"led.mode", end);
+        }
+        assert!(!rust.capture(&mut focus, 2).unwrap());
+        feed(&mut focus, b"led.mode");
+        assert_eq!(
+            focus.push_stream(b'\n').unwrap().next_packet(64),
+            if next == Some(5) {
+                b"5 \r\n.\r\n"
+            } else {
+                b"0 \r\n.\r\n"
+            }
+        );
+    }
+    assert_eq!(get(MODE), if consumed { 3 } else { next.unwrap_or(3) });
+
+    let mut reference = image::restore(&before).unwrap();
+    if !args.is_empty() {
+        edit(&mut reference, name, expected);
+        ack(&mut reference);
+        assert!(stock.capture(&mut reference, 2).unwrap());
+    }
+    for (i, &b) in stock.buffer().iter().enumerate() {
+        assert_eq!(get(IMAGE + i), b);
+    }
+    assert_eq!(stock.buffer() == rust.buffer(), accepted || args.is_empty());
+    eeprom::check(&stock);
+    query(&mut reference, name);
+    query(&mut reference, c"led.brightness");
+
+    let due = stock.timer_start().unwrap() + 1001;
+    eeprom::poll_upload(&mut stock, due - 1);
+    assert_eq!(stock.pages(), pages);
+    eeprom::poll_upload(&mut stock, due);
+    assert_eq!(stock.pages(), stock.buffer());
+    assert_eq!(rust.poll(1003), Operation::Erase);
+    assert_eq!(rust.finish(Outcome::Completed), Operation::Write);
+    assert_eq!(rust.finish(Outcome::Completed), Operation::Idle);
+    assert_eq!(rust.pages(), rust.buffer());
+
+    load(stock.pages());
+    let mut cold = image::restore(stock.pages()).unwrap();
+    query(&mut cold, name);
+    query(&mut cold, c"led.brightness");
+    let mut restored = image::restore(rust.pages()).unwrap();
+    feed(&mut restored, b"led.brightness");
+    assert_eq!(
+        restored.push_stream(b'\n').unwrap().next_packet(64),
+        b"17 \r\n.\r\n"
+    );
+    for cmd in [name, c"led.brightness"] {
+        feed(&mut focus, cmd.to_bytes());
+        feed(&mut restored, cmd.to_bytes());
+        let mut live = focus.push_stream(b'\n').unwrap();
+        let mut saved = restored.push_stream(b'\n').unwrap();
+        loop {
+            let packet = live.next_packet(64);
+            assert_eq!(packet, saved.next_packet(64));
+            if packet.len() < 64 {
+                break;
+            }
+        }
+    }
+    (
+        usize::from(consumed),
+        usize::from(stock.pages() != rust.pages()),
+    )
+}
+
+pub(super) fn exercise(pages: &[u8; image::SIZE]) {
+    let timeout = read(STREAM + 8);
+    word(STREAM + 8, TIMEOUT);
+    let mut count = 0;
+    let mut swallowed = 0;
+    let mut different = 0;
+    let mut case = |name, args: &str, expected: &str, accepted, missing, next| {
+        let (consumed, diverged) = run(pages, name, args, expected, accepted, missing, next);
+        count += 1;
+        swallowed += consumed;
+        different += diverged;
+    };
+    for (name, fields, _) in TABLES {
+        let palette = name == c"palette";
+        let colours = name == c"colormap.map";
+        let lighting = palette || colours;
+        let width = if palette {
+            4
+        } else if colours {
+            2
+        } else {
+            1
+        };
+        for next in [Delimiter, Mode(0)] {
+            let mut check = |args, expected, accepted, missing| {
+                case(name, args, expected, accepted, missing, next)
+            };
+            check("", "", false, 0);
+            let single = width - 1;
+            let (one, short, large) = match name.to_bytes() {
+                b"palette" => ("1 0 0 0", "63 0 0 0", "231 0 0 0"),
+                b"colormap.map" => ("1 0", "15 0", "7 0"),
+                b"macros.map" => ("1", "63", "231"),
+                _ => ("1", "63", "999"),
+            };
+            check("1", one, !lighting, single);
+            check("63", short, !lighting, single);
+            check("999", large, !lighting && name != c"macros.map", single);
+            check(
+                "3 bad 7",
+                if palette { "3 7 0 0" } else { "3 7" },
+                false,
+                if palette { 2 } else { 0 },
+            );
+            check(
+                "3 7 8",
+                if lighting { "3 7 8 0" } else { "3 7 8" },
+                !lighting,
+                u32::from(lighting),
+            );
+            check("3 7 8 9", "3 7 8 9", true, 0);
+            for bad in ["bad", "undefined", "null", "[object Object]"] {
+                let zeros = if colours {
+                    "0 0"
+                } else if matches!(next, Mode(_)) && !palette {
+                    "0"
+                } else {
+                    "0 0 0 0"
+                };
+                check(bad, zeros, false, if colours { 2 } else { 4 });
+            }
+        }
+        let marker = if palette {
+            "5 0 0 0"
+        } else if colours {
+            "5 0"
+        } else {
+            "5"
+        };
+        case(name, "bad", marker, false, width, Mode(5));
+        if lighting {
+            case(
+                name,
+                "63",
+                if palette { "63 5 0 0" } else { "15 5" },
+                false,
+                width - 1,
+                Mode(5),
+            );
+            let mut full = [b'0'; 2 * SIZE];
+            for b in full.iter_mut().skip(1).step_by(2) {
+                *b = b' ';
+            }
+            let zeros = core::str::from_utf8(&full[..2 * fields - 1]).unwrap();
+            case(name, "bad", zeros, false, fields as u32, Silence);
+            full[0] = b'7';
+            let expected = core::str::from_utf8(&full[..2 * fields - 1]).unwrap();
+            for n in [1, fields - 1] {
+                case(
+                    name,
+                    &expected[..2 * n - 1],
+                    expected,
+                    false,
+                    (fields - n) as u32,
+                    Silence,
+                );
+            }
+        }
+    }
+    case(c"led.fade", "[object Object]", "0", false, 4, Silence);
+    case(c"led.fade", "[object Object]", "0", false, 1, Mode(0));
+    word(STREAM + 8, timeout as u32);
+    assert_eq!(count, 148);
+    assert_eq!(swallowed, 42);
+    assert_eq!(different, 94);
+    print(b"seal checked 148 malformed and partial restores with 42 consumed commands and 94 differences\n\0");
+}

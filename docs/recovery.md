@@ -148,7 +148,7 @@ After [stock software entry](physical-recovery.md#stock-software-entry-over-usb)
 
 With separate approval, a temporary Rust client verified the USB identity, stock versions and matching backup copies, then restored the 26 changed settings over CDC. It sent Superkeys before the keymap, skipped the pairing action and finished with `led.mode 0` as Bazecor does. A fresh serial connection read all 35 settings directly and matched every numeric value. Lighting mode read back as zero. The owner confirmed the custom layout and lights returned and declined a further power cycle. Cold persistence, RF pairing and Bluetooth bonds remain unverified. No firmware upload was performed.
 
-The [Rust flasher settings modes](neuron-flash.md#bazecor-backup-and-restore) now implement this workflow and check the eight omitted settings too. Only the temporary client has performed a live restore.
+The [Rust flasher settings modes](neuron-flash.md#bazecor-backup-and-restore) now implement this workflow and check the eight omitted settings too. The [subsequent Rust flasher test](#rust-flasher-restore-and-power-cycle) used a controlled lighting change.
 
 ## Live USB backup and verification
 
@@ -157,3 +157,11 @@ On 19 December 2026 the owner authorised backup and readback only on the stock w
 Separate `--verify-backup` processes reopened the application serial port and checked identity each time. All 43 settings in the new file matched direct Focus reads. All 35 numeric settings in the original Bazecor export also matched. The new file includes the eight additional combo, Caps Word and Auto Shift settings. Keep the original for desktop labels.
 
 The cable stayed connected. No setters, pairing commands, bootloader requests or firmware uploads were sent. This verifies current settings only. It does not establish persistence after power loss or test restore with the new client.
+
+## Rust flasher restore and power cycle
+
+On 19 December 2026 all 43 settings on stock already matched the private USB backup. With approval, the flasher applied a temporary copy with wired key brightness changed by one step and then restored the original. For a visible check it applied another temporary copy with wired key brightness and underglow at zero. The owner confirmed the lights went out and typing still worked. After 15 seconds at the verified zero settings the flasher restored the original again. Each of the four restores reopened the serial port, verified all 43 settings and checked lighting mode zero.
+
+The owner confirmed a power cycle and the return of the custom layout and lights. Linux observed a disconnect and the same stock application returning on the same port with a new USB device number about three seconds later. Separate readbacks matched all 43 settings in the USB backup and all 35 in the original Bazecor export. No setters were sent after reconnection. Lighting mode is outside the 43 settings and was checked directly only before the cycle.
+
+This confirms the original configuration was present after one power cycle on stock. The flasher skipped unchanged settings. The test did not exercise rewriting every table, prove when stock committed the temporary values or test Rust firmware persistence. No pairing, bootloader entry or firmware upload occurred.

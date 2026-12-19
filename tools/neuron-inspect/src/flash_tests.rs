@@ -226,6 +226,14 @@ fn rejects_unaligned_empty_and_reserved_writes() -> Result<()> {
 #[ignore = "requires the offline trial images"]
 fn capture_application_streams() -> Result<()> {
     let dir = std::path::PathBuf::from(env::var_os("TRIAL_DIR").ok_or("missing trial directory")?);
+    let mut probe = Mock::default();
+    probe
+        .fragments
+        .extend([&b"ACK\r\n"[..], b"ERR\r\n", b"ACK\r\n", b"ERR\r\n"]);
+    let evidence = identify::compare(&mut probe)?;
+    assert!(evidence.historical && evidence.pointer == Some(0x77000));
+    assert_eq!(probe.sent, IDENTIFICATION);
+    fs::write(dir.join("identity.stream"), probe.sent)?;
     for (file, skip) in [("application", 0), ("stock", APP - RF)] {
         let image = fs::read(dir.join(format!("{file}.bin")))?;
         let plan = Plan::new(APP, &image[skip..])?;
@@ -240,4 +248,102 @@ fn capture_application_streams() -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+const IDENTIFICATION: &[u8; 112] = b"C00077000,00006f54,080f9450#\
+                                     C00000ff8,00000004,02b9676b#\
+                                     C00000ff8,00000004,3af4218b#\
+                                     C00000ff8,00000004,ffffffff#";
+
+#[test]
+fn identification_rejects_other_modes_and_custom_fields() {
+    let args = |line: &str| {
+        line.split_whitespace()
+            .map(std::ffi::OsString::from)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(identify::port(&args("--identify-crc")).unwrap(), None);
+    assert_eq!(
+        identify::port(&args("--identify-crc --port ttyACM1")).unwrap(),
+        Some("ttyACM1")
+    );
+    for line in [
+        "--identify-crc --port",
+        "--identify-crc --port --write",
+        "--identify-crc --port ttyACM0 --combined",
+        "--identify-crc --port ttyACM0 --write ttyACM0 hash word",
+        "--identify-crc --elf file",
+        "--identify-crc 00077000 00006f54 080f9450",
+        "release radio --identify-crc",
+        "--identify-crc --port ttyACM0 --port ttyACM1",
+    ] {
+        assert!(identify::port(&args(line)).is_err(), "{line}");
+    }
+}
+
+#[test]
+fn identification_only_compares_fixed_known_values() {
+    for bits in 0u8..16 {
+        let mut link = Mock::default();
+        for i in 0..4 {
+            let frame = if bits & (1 << i) != 0 {
+                b"ACK\r\n"
+            } else {
+                b"ERR\r\n"
+            };
+            link.fragments.extend([&frame[..2], &frame[2..]]);
+        }
+        let result = identify::compare(&mut link);
+        assert!(IDENTIFICATION.starts_with(&link.sent));
+        let pointers = bits >> 1;
+        if pointers.count_ones() > 1 {
+            assert!(result.is_err());
+            assert_eq!(link.sent.len(), if pointers & 3 == 3 { 84 } else { 112 });
+        } else {
+            let evidence = result.unwrap();
+            assert_eq!(link.sent, IDENTIFICATION);
+            assert_eq!(evidence.historical, bits & 1 == 1);
+            assert_eq!(evidence.matches_historical_layout(), bits == 0b0101);
+            assert_eq!(
+                evidence.pointer,
+                match pointers {
+                    0 => None,
+                    1 => Some(0x75000),
+                    2 => Some(0x77000),
+                    4 => Some(u32::MAX),
+                    _ => unreachable!(),
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn identification_aborts_on_incomplete_or_unexpected_input() {
+    for i in 0..4 {
+        for reply in [
+            b"".as_slice(),
+            b"A",
+            b"ERR\r",
+            b"NO",
+            b"ACK\r\n!",
+            b"ERR\r\n!",
+        ] {
+            let mut link = Mock::default();
+            link.fragments
+                .extend(std::iter::repeat_n(b"ERR\r\n".as_slice(), i));
+            link.fragments.extend([reply, &[]]);
+            assert!(identify::compare(&mut link).is_err());
+            assert_eq!(link.sent, &IDENTIFICATION[..28 * (i + 1)]);
+        }
+    }
+    for n in 0..=4 {
+        let mut link = Mock {
+            pending_after: Some(n),
+            ..Mock::default()
+        };
+        link.fragments.extend([b"ERR\r\n".as_slice(); 4]);
+        assert!(identify::compare(&mut link).is_err());
+        assert_eq!(link.sent, &IDENTIFICATION[..28 * n]);
+    }
 }

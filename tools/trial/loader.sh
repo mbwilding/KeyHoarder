@@ -33,11 +33,11 @@ timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial
 for pc in 79b02 7c094 79dee 79e0c 79eb4 79ed4; do
     grep -qi "^0x000$pc:" "$out/identity.trace"
 done
-if grep -Eiq '^0x000(78640|78650|78680|79c22|79c3c|79c7a|79e1e):' "$out/identity.trace"; then
+if grep -Eiq '^0x000(78640|78650|78680|79c22|79c3c|79c4a|79c64|79c7a|79e1e|7c074|7c0b6):' "$out/identity.trace"; then
     echo "Unexpected flash or start path during loader identification" >&2
     exit 1
 fi
-echo "Historical CRC32 identity checks passed with matching snapshots and no observed NVMC calls. Installed identity unknown."
+echo "Five Rust CRC identification streams passed with matching snapshots and no observed NVMC calls. Installed identity unknown."
 timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -D "$out/loader.trace" \
     -kernel "$out/loader.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \

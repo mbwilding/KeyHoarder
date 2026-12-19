@@ -4,6 +4,21 @@
 
 **Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed revision and its response format remain unknown.
 
+## CRC identification
+
+Run `cargo flash-neuron --identify-crc` to preview the comparisons offline. This needs no firmware files or serial port.
+
+**Adding `--port <bootloader-port>` enables live serial access.** This is untested on hardware. The [identification mode](../tools/neuron-inspect/src/identify.rs) requires an already running loader and checks the named USB port for `35ef:0013` before and after opening it. It cannot request bootloader entry, erase, upload, start or automatically retry. Loader entry itself can write flash.
+
+The only permitted requests are four fixed CRC32 comparisons in this order.
+
+| Range | Expected data |
+| --- | --- |
+| `0x77000..0x7DF54` | Historical N2 code with CRC32 `080F9450` |
+| Four bytes at `0xFF8` | Little endian `0x75000`, then `0x77000`, then `0xFFFFFFFF` |
+
+Each comparison requires a complete `ACK\r\n` or `ERR\r\n` within two seconds. An error reply leaves that match unconfirmed. Unexpected data, missing replies and contradictory pointer matches stop the session. A live run succeeds only if both the code and the unique upper pointer match. An erased MBR word leaves UICR unresolved. [Historical replay](n2-bootloader.md#identifying-historical-code-by-crc32) demonstrates why neither result authenticates the installed loader. No result grants write approval.
+
 ## Offline plans
 
 Run from the repository root with the [local 2.6.0 files](defy-2.6.0.md#repeat-the-release-check).

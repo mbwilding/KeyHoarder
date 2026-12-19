@@ -3,6 +3,7 @@
 mod enumeration;
 #[cfg(test)]
 mod flash_tests;
+mod identify;
 mod rehearsal;
 mod transport;
 mod usb;
@@ -20,6 +21,8 @@ use std::{
 };
 
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
+cargo flash-neuron --identify-crc [--port <bootloader-port>]
+Identification previews four fixed comparisons offline unless --port is supplied.
 Defaults to an offline application plan. --combined includes the RF host.
 Experimental. Do not write until bootloader erase behaviour and recovery are verified.";
 
@@ -124,7 +127,13 @@ fn missing(
     }
 }
 
-fn command(port: &mut (impl Link + ?Sized), request: &str, seconds: u64) -> Result<()> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reply {
+    Ack,
+    Err,
+}
+
+fn exchange(port: &mut (impl Link + ?Sized), request: &str, seconds: u64) -> Result<Reply> {
     let budget = Duration::from_secs(seconds);
     port.ensure_idle()?;
     port.timeout(budget)?;
@@ -152,11 +161,24 @@ fn command(port: &mut (impl Link + ?Sized), request: &str, seconds: u64) -> Resu
         }
         used += count;
         match &reply[..used] {
-            b"ACK\r\n" => return port.ensure_idle(),
-            b"ERR\r\n" => return Err(format!("bootloader rejected {request}").into()),
+            frame @ (b"ACK\r\n" | b"ERR\r\n") => {
+                port.ensure_idle()?;
+                return Ok(if frame == b"ACK\r\n" {
+                    Reply::Ack
+                } else {
+                    Reply::Err
+                });
+            }
             prefix if b"ACK\r\n".starts_with(prefix) || b"ERR\r\n".starts_with(prefix) => {}
             _ => return Err(format!("unexpected acknowledgement for {request}").into()),
         }
+    }
+}
+
+fn command(port: &mut (impl Link + ?Sized), request: &str, seconds: u64) -> Result<()> {
+    match exchange(port, request, seconds)? {
+        Reply::Ack => Ok(()),
+        Reply::Err => Err(format!("bootloader rejected {request}").into()),
     }
 }
 
@@ -190,6 +212,9 @@ fn main() -> Result<()> {
     if args.is_empty() || (args.len() == 1 && args[0] == "--help") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if args.iter().any(|a| a == "--identify-crc") {
+        return identify::run(&args);
     }
     let [release, radio, options @ ..] = args.as_slice() else {
         return Err(USAGE.into());

@@ -1,7 +1,13 @@
 use super::{APP, BASE, PAGE, RF, SOURCE, block, dispatch, read, run, write};
 use crate::{EDATA, SDATA, SIDATA};
 
-const RUST_END: usize = SIDATA + EDATA - SDATA;
+const RAW_END: usize = SIDATA + EDATA - SDATA;
+/// The flasher pads a page aligned image with one erased word, as `neuron_inspect::elf` does.
+const RUST_END: usize = if RAW_END % PAGE == 0 {
+    RAW_END + 4
+} else {
+    RAW_END
+};
 const STOCK_END: usize = 0x52758;
 const TOP: usize = STOCK_END.next_multiple_of(PAGE);
 const FLASH: usize = 0x80000;

@@ -284,6 +284,7 @@ dependencies = [
  "hid-reports",
  "keyboard-engine",
  "serde_json",
+ "settings-store",
  "sha2",
  "usb-composite",
  "usb-sim",
@@ -795,6 +796,7 @@ dependencies = [
  "object",
  "serde_json",
  "serialport",
+ "settings-store",
  "sha2",
 ]
 

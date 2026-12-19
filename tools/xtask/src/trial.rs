@@ -1004,7 +1004,10 @@ impl Trial {
             .join(TARGET)
             .join("release/dygma-neuron-wireless");
         fs::copy(&elf, self.p("candidate.elf"))?;
-        fs::write(self.p("bounded.bin"), flash_image(&fs::read(&elf)?)?)?;
+        fs::write(
+            self.p("bounded.bin"),
+            crate::image::application_image(&fs::read(&elf)?)?,
+        )?;
         fs::write(
             self.p("bounded.rs"),
             symbols_rs(
@@ -1115,7 +1118,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
     let image = stock(root)?;
     fs::write(trial.p("stock.bin"), &image)?;
     fs::write(trial.p("rf.bin"), &image[..0x2e000 - 0x27000])?;
-    let application = flash_image(&fs::read(&elf)?)?;
+    let application = crate::image::application_image(&fs::read(&elf)?)?;
     fs::write(trial.p("application.bin"), &application)?;
     let digest = text
         .lines()

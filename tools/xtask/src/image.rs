@@ -52,6 +52,16 @@ pub fn flash_image(data: &[u8]) -> Result<Vec<u8>> {
     Ok(image)
 }
 
+/// The application bytes the flasher writes: the flash image, padded by one erased word when it
+/// ends on a page boundary, as `neuron_inspect::elf::inspect` does.
+pub fn application_image(data: &[u8]) -> Result<Vec<u8>> {
+    let mut image = flash_image(data)?;
+    if image.len().is_multiple_of(4096) {
+        image.extend_from_slice(&[0xff; 4]);
+    }
+    Ok(image)
+}
+
 pub fn measure(data: &[u8]) -> Result<BTreeMap<String, String>> {
     let file = ElfFile32::<LE>::parse(data)?;
     let mut loads = Vec::new();

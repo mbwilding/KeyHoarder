@@ -1246,7 +1246,9 @@ Run `cargo xtask connection` with and without `--template` to compare the saved 
 
 ### First save with Embassy NVMC
 
-The [board adapter](../keyboards/dygma/defy/neuron-wireless/src/nvmc/first_save.rs) is opt-in through `first-save`. It borrows NVMC exclusively from the recognised N2 backend. Startup requires the upper layout, historical loader checks, acceptable boot request page and an independent 32 byte SHA256 reference compiled into the application. A missing reference disables the feature. Only the fingerprint goes into the firmware. Keep personalised builds private. The fingerprint checks integrity and provides no host authentication.
+Superseded on 20 December 2026 by the [settings store](settings-store.md). The pinned first save below describes the earlier persistence build that is installed on the unit.
+
+The [board adapter](../keyboards/dygma/defy/neuron-wireless/src/nvmc/store.rs) is opt-in through `first-save`. It borrows NVMC exclusively from the recognised N2 backend. Startup requires the upper layout, historical loader checks, acceptable boot request page and an independent 32 byte SHA256 reference compiled into the application. A missing reference disables the feature. Only the fingerprint goes into the firmware. Keep personalised builds private. The fingerprint checks integrity and provides no host authentication.
 
 The Focus query `settings.save` returns `ready` on two blank pages. Only the exact command `settings.save confirm` from that state starts a save. The initial `pending` reply acknowledges the request. The CDC receiver then waits for the save before handling the next query. SPI, HID and USB control can run between steps. The task yields between encoder batches, hash blocks, reads of at most 64 bytes and each programmed word. The underlying Embassy driver waits synchronously for each NVMC operation. Flash stalls and physical power loss timing remain unmeasured.
 

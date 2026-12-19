@@ -79,3 +79,4 @@ keyboards/dygma/defy/neuron-wireless/src/bootloader.rs	keyboards/dygma/defy/neur
 keyboards/dygma/defy/neuron-wireless/src/first_save.rs	keyboards/dygma/defy/neuron-wireless/src/nvmc/first_save.rs
 keyboards/dygma/defy/neuron-wireless/src/settings_pages.rs	keyboards/dygma/defy/neuron-wireless/src/nvmc/settings_pages.rs
 keyboards/dygma/defy/neuron-wireless/examples	qemu/replay-guests/examples
+keyboards/dygma/defy/neuron-wireless/src/nvmc/first_save.rs	keyboards/dygma/defy/neuron-wireless/src/nvmc/store.rs

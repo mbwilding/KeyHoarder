@@ -133,6 +133,12 @@ pub fn inspect(data: &[u8]) -> Result<Vec<u8>> {
         image.extend_from_slice(bytes);
     }
     vectors(&image, header.e_entry(LE), &code)?;
+    if image.len().is_multiple_of(4096) {
+        // Historical N2 programmes one word past a page aligned image. An erased pad word moves
+        // the end off the boundary so the requested erase covers that write.
+        image.extend_from_slice(&[0xff; 4]);
+        println!("Padded a page aligned image with one erased word");
+    }
     let end = APP + image.len();
     let high = runtime.iter().map(|r| r.end).max().unwrap_or(0);
     if high <= RAM.start || high >= RAM.end {
@@ -165,7 +171,11 @@ mod tests {
     }
 
     fn executable() -> Vec<u8> {
-        let mut data = vec![0; OFFSET + LEN + 4];
+        sized(LEN)
+    }
+
+    fn sized(len: usize) -> Vec<u8> {
+        let mut data = vec![0; OFFSET + len + 4];
         data[..7].copy_from_slice(b"\x7fELF\x01\x01\x01");
         data[16..20].copy_from_slice(&[2, 0, 40, 0]);
         word(&mut data, 20, 1);
@@ -174,16 +184,16 @@ mod tests {
         word(&mut data, 36, 0x05000400);
         data[40..46].copy_from_slice(&[52, 0, 32, 0, 3, 0]);
         for (pos, fields) in [
-            (FLASH_HEADER, [1, OFFSET, APP, APP, LEN, LEN, 5, 4]),
+            (FLASH_HEADER, [1, OFFSET, APP, APP, len, len, 5, 4]),
             (
                 DATA_HEADER,
-                [1, OFFSET + LEN, RAM.start, APP + LEN, 4, 4, 6, 4],
+                [1, OFFSET + len, RAM.start, APP + len, 4, 4, 6, 4],
             ),
             (
                 BSS_HEADER,
                 [
                     1,
-                    OFFSET + LEN + 4,
+                    OFFSET + len + 4,
                     RAM.start + 4,
                     RAM.start + 4,
                     0,
@@ -208,8 +218,17 @@ mod tests {
         }
         data[TEXT..TEXT + 6].copy_from_slice(&[1, 0x48, 0x80, 0xf3, 8, 0x88]);
         word(&mut data, TEXT + 8, RAM.end);
-        word(&mut data, OFFSET + LEN, 0x12345678);
+        word(&mut data, OFFSET + len, 0x12345678);
         data
+    }
+
+    #[test]
+    fn pads_a_page_aligned_image_with_one_erased_word() {
+        let data = sized(4092);
+        let image = inspect(&data).unwrap();
+        assert_eq!(image.len(), 4100);
+        assert_eq!(image[..4096], data[OFFSET..OFFSET + 4096]);
+        assert_eq!(image[4096..], [0xff; 4]);
     }
 
     #[test]

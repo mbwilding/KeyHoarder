@@ -7,6 +7,8 @@ pub struct Neuron {
     pub(crate) loader: Option<crate::n2::N2<embassy_nrf::nvmc::Nvmc<'static>>>,
     #[cfg(feature = "settings-diagnostics")]
     pub(crate) settings_pages: dygma_device::diagnostic_wire::SettingsPages,
+    #[cfg(all(feature = "first-save", target_arch = "arm"))]
+    pub(crate) record: Option<settings_store::Found>,
 }
 
 impl Neuron {
@@ -23,7 +25,12 @@ impl Neuron {
 impl Platform for Neuron {
     fn prepare(&mut self, _focus: &mut Focus) {
         #[cfg(all(feature = "first-save", target_arch = "arm"))]
-        crate::nvmc::first_save::boot(_focus, &mut self.loader, self.settings_pages);
+        crate::nvmc::store::boot(
+            _focus,
+            &mut self.loader,
+            self.settings_pages,
+            &mut self.record,
+        );
         #[cfg(feature = "settings-diagnostics")]
         {
             _focus.settings_pages = self.settings_pages;
@@ -56,7 +63,7 @@ impl Platform for Neuron {
     #[cfg(feature = "first-save")]
     async fn save(&mut self, _focus: &mut Focus) -> focus_protocol::image::SaveState {
         #[cfg(target_arch = "arm")]
-        return crate::nvmc::first_save::save(_focus, &mut self.loader).await;
+        return crate::nvmc::store::save(_focus, &mut self.loader, &mut self.record).await;
         #[cfg(not(target_arch = "arm"))]
         focus_protocol::image::SaveState::Disabled
     }

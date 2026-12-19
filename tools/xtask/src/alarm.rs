@@ -173,7 +173,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
     let mut cases: Vec<u32> = (0..=41).collect();
     let mut devices: Vec<(PathBuf, u32)> = Vec::new();
     let mut pin_dir = None;
-    let mut env: Vec<(&str, OsString)> = Vec::new();
+    let env: Vec<(&str, OsString)> = Vec::new();
     if first_save || entry.is_some() {
         trial::historical_into(root, &out)?;
         devices.push((out.join("n2.bin"), 0x77000));
@@ -267,7 +267,6 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
             let _ = fs::remove_dir_all(&dir);
             return Err("test pin generation failed".into());
         }
-        env.push(("DEFY_SETTINGS_PIN", pin.into_os_string()));
         devices.push((dir.join("test.fixture"), 0x15_0000));
         append(&alarm, &fs::read_to_string(alarm_dir.join("save.rs"))?)?;
         pin_dir = Some(dir);

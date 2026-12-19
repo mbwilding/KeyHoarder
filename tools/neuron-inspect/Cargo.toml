@@ -16,7 +16,7 @@ path = "src/recovery.rs"
 required-features = ["recovery"]
 
 [features]
-recovery = ["dep:embedded-storage-async", "dep:focus-protocol", "focus-protocol/settings-replay", "focus-protocol/host-model", "dep:keyboard-engine", "dep:serde_json", "dep:embassy-futures"]
+recovery = ["dep:embedded-storage-async", "dep:focus-protocol", "focus-protocol/settings-replay", "focus-protocol/host-model", "dep:keyboard-engine", "dep:serde_json", "dep:embassy-futures", "dep:settings-store"]
 flash = ["dep:serialport", "recovery"]
 
 [dependencies]
@@ -30,6 +30,7 @@ object = { version = "0.41", default-features = false, features = ["read_core", 
 sha2.workspace = true
 serialport = { version = "4.10.1", default-features = false, optional = true }
 serde_json = { workspace = true, optional = true }
+settings-store = { workspace = true, optional = true }
 
 [[example]]
 name = "bazecor-template"

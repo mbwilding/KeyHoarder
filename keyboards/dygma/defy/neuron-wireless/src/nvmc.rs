@@ -1,7 +1,7 @@
-#[cfg(all(feature = "first-save", target_arch = "arm"))]
-pub(crate) mod first_save;
 #[cfg(feature = "settings-diagnostics")]
 mod settings_pages;
+#[cfg(all(feature = "first-save", target_arch = "arm"))]
+pub(crate) mod store;
 
 /// Flash writes need stable USB power and a stopped watchdog.
 #[cfg(all(

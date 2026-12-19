@@ -856,7 +856,9 @@ impl Focus {
             #[cfg(feature = "first-save")]
             ("settings.save" | "settings.save confirm", []) => {
                 use image::SaveState;
-                if name == "settings.save confirm" && self.save_state == SaveState::Ready {
+                if name == "settings.save confirm"
+                    && !matches!(self.save_state, SaveState::Disabled | SaveState::Pending)
+                {
                     self.save_state = SaveState::Pending;
                 }
                 out.write_str(self.save_state.reply()).unwrap();

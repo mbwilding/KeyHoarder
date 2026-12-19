@@ -18,7 +18,7 @@ use core::{
 };
 use dygma_neuron_wireless::{
     Events,
-    wired::{Bridge, Socket},
+    bridge::{Bridge, Socket},
 };
 use dygma_protocol::{HAS_KEYS, SLOT_SIZE, spi::MAX_TRANSFER};
 use dygma_split_link::wired::Port;

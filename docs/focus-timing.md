@@ -65,7 +65,7 @@ Each operation shows the maximum per socket across both tick phases. The houseke
 
 ## Servicing both sockets before USB
 
-At `0acd407`, [main](../keyboards/dygma/defy/neuron-wireless/src/main.rs) polls the [bridge](../keyboards/dygma/defy/neuron-wireless/src/wired.rs) and then USB. The bridge retains the existing bounded slot dispatch, polls housekeeping and gives the same two pinned socket futures one further poll, even when the timer is pending. A completion prepares the wire reply and wakes the executor. Its flag stays set until the next dispatch turn. This keeps a second batch of key processing out of the path to USB.
+At `0acd407`, [main](../keyboards/dygma/defy/neuron-wireless/src/main.rs) polls the [bridge](../keyboards/dygma/defy/neuron-wireless/src/bridge.rs) and then USB. The bridge retains the existing bounded slot dispatch, polls housekeeping and gives the same two pinned socket futures one further poll, even when the timer is pending. A completion prepares the wire reply and wakes the executor. Its flag stays set until the next dispatch turn. This keeps a second batch of key processing out of the path to USB.
 
 The [replay at 54a811e](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/typing.rs) produced identical counts twice across 4,927 paired completions. Maxima below cover both tick phases and all four requests. The baseline is `2d8270b`. Each pair gives socket 1 / socket 2 in Cortex M4 guest instructions.
 
@@ -84,7 +84,7 @@ The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables
 
 ## Arrivals during housekeeping scans
 
-At `2b1837f` the [bridge](../keyboards/dygma/defy/neuron-wireless/src/wired.rs) snapshots rows and releases the mutable controller borrow before the scan. The existing keyboard callback polls the same pinned socket futures every eight processed positions until both sockets have completed. The current scan keeps its snapshot. Only link processing and rearming occur in the callback. The final poll before USB still covers short or skipped scans, and the executor wake preserves deferred slot dispatch. [Main](../keyboards/dygma/defy/neuron-wireless/src/main.rs) polls a one millisecond Embassy timer with the executor waker, runs the first tick immediately and schedules the next delay after each tick.
+At `2b1837f` the [bridge](../keyboards/dygma/defy/neuron-wireless/src/bridge.rs) snapshots rows and releases the mutable controller borrow before the scan. The existing keyboard callback polls the same pinned socket futures every eight processed positions until both sockets have completed. The current scan keeps its snapshot. Only link processing and rearming occur in the callback. The final poll before USB still covers short or skipped scans, and the executor wake preserves deferred slot dispatch. [Main](../keyboards/dygma/defy/neuron-wireless/src/main.rs) polls a one millisecond Embassy timer with the executor waker, runs the first tick immediately and schedules the next delay after each tick.
 
 The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/typing.rs) runs the same dense macro workload twice per tick phase. Cases 75 through 82 defer service until after the scan. Cases 83 through 90 enable it. Both modes inject both interrupts immediately after a selected checkpoint, forcing a wait until at least the next checkpoint. Each pair below lists maximum guest instructions to rearm socket 1 / socket 2. The final columns measure the wait from the same injection to the USB poll.
 
@@ -255,7 +255,7 @@ The Lens replay uses a fixed clock, paired incoming keys and no other HID traffi
 
 ## Staggered arrivals during Lens compaction
 
-At `cb164a6` the [dedicated ARM example](../keyboards/dygma/defy/neuron-wireless/examples/lens-replay.rs) interrupts the real queue code with a simulated completion from the other socket. **Compaction delayed the second socket even though its interrupt ran.** The [bridge](../keyboards/dygma/defy/neuron-wireless/src/wired.rs) rearms the leading socket before dispatching its key slot. This sparse scan has no socket service point inside [Lens enqueue](../crates/usb-composite/src/lens.rs). The delayed completion flag waits until control returns to the bridge. Both sockets rearmed before the next USB poll in every measured window.
+At `cb164a6` the [dedicated ARM example](../keyboards/dygma/defy/neuron-wireless/examples/lens-replay.rs) interrupts the real queue code with a simulated completion from the other socket. **Compaction delayed the second socket even though its interrupt ran.** The [bridge](../keyboards/dygma/defy/neuron-wireless/src/bridge.rs) rearms the leading socket before dispatching its key slot. This sparse scan has no socket service point inside [Lens enqueue](../crates/usb-composite/src/lens.rs). The delayed completion flag waits until control returns to the bridge. Both sockets rearmed before the next USB poll in every measured window.
 
 The table gives guest instructions from interrupt entry to the start of the next mock exchange for that socket. Each row repeated exactly across full colour map and macro uploads and readbacks. Two complete runs produced identical output for all 32 cases.
 

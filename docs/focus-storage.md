@@ -1213,7 +1213,7 @@ The [storage and recovery evidence](recovery.md#evidence-still-needed-from-dygma
 
 ### Read only settings page diagnostic
 
-The optional `settings-diagnostics` feature takes a single [snapshot](../keyboards/dygma/defy/neuron-wireless/src/settings_pages.rs) at startup before SPI setup and before handing the flash peripheral to the optional N2 reboot path. The scanner only requires `ReadNorFlash`. It checks for 512 KiB, reads the MBR word at `0xff8` and requires UICR NRFFW[0] to agree or be erased. An erased MBR alone is insufficient even if UICR looks plausible.
+The optional `settings-diagnostics` feature takes a single [snapshot](../keyboards/dygma/defy/neuron-wireless/src/nvmc/settings_pages.rs) at startup before SPI setup and before handing the flash peripheral to the optional N2 reboot path. The scanner only requires `ReadNorFlash`. It checks for 512 KiB, reads the MBR word at `0xff8` and requires UICR NRFFW[0] to agree or be erased. An erased MBR alone is insufficient even if UICR looks plausible.
 
 | MBR loader | First settings page | Second settings page |
 | --- | --- | --- |
@@ -1246,7 +1246,7 @@ Run `cargo xtask connection` with and without `--template` to compare the saved 
 
 ### First save with Embassy NVMC
 
-The [board adapter](../keyboards/dygma/defy/neuron-wireless/src/first_save.rs) is opt-in through `first-save`. It borrows NVMC exclusively from the recognised N2 backend. Startup requires the upper layout, historical loader checks, acceptable boot request page and an independent 32 byte SHA256 reference compiled into the application. A missing reference disables the feature. Only the fingerprint goes into the firmware. Keep personalised builds private. The fingerprint checks integrity and provides no host authentication.
+The [board adapter](../keyboards/dygma/defy/neuron-wireless/src/nvmc/first_save.rs) is opt-in through `first-save`. It borrows NVMC exclusively from the recognised N2 backend. Startup requires the upper layout, historical loader checks, acceptable boot request page and an independent 32 byte SHA256 reference compiled into the application. A missing reference disables the feature. Only the fingerprint goes into the firmware. Keep personalised builds private. The fingerprint checks integrity and provides no host authentication.
 
 The Focus query `settings.save` returns `ready` on two blank pages. Only the exact command `settings.save confirm` from that state starts a save. The initial `pending` reply acknowledges the request. The CDC receiver then waits for the save before handling the next query. SPI, HID and USB control can run between steps. The task yields between encoder batches, hash blocks, reads of at most 64 bytes and each programmed word. The underlying Embassy driver waits synchronously for each NVMC operation. Flash stalls and physical power loss timing remain unmeasured.
 

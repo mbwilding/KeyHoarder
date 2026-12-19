@@ -617,7 +617,7 @@ Counts start at the first SPIS handler instruction and include the store to TASK
 | Four key slots | 2 | 413 | 1,119 | 1,125 |
 | Four key slots | Both | 413 / 869 | 1,125 / 2,039 | 1,131 / 2,045 |
 
-Stock swaps the input buffer pointers at `0x3278C`. The [Rust link](../crates/dygma-protocol/src/spi.rs) copies the received slots into a batch before releasing the DMA buffer. Three more slots cost 222 extra instructions per socket in Rust. [Bridge](../keyboards/dygma/defy/neuron-wireless/src/wired.rs) polls socket 1 first, so a lone socket 2 waits another 77 instructions. Both designs defer key decoding until after rearming.
+Stock swaps the input buffer pointers at `0x3278C`. The [Rust link](../crates/dygma-protocol/src/spi.rs) copies the received slots into a batch before releasing the DMA buffer. Three more slots cost 222 extra instructions per socket in Rust. [Bridge](../keyboards/dygma/defy/neuron-wireless/src/bridge.rs) polls socket 1 first, so a lone socket 2 waits another 77 instructions. Both designs defer key decoding until after rearming.
 
 Stock processes END, requests ACQUIRE, then handles ACQUIRED in a second interrupt. The table assumes immediate acquisition with the lower IRQ number winning ties. When both END handlers finish before either ACQUIRED interrupt, the first release moves to 593 for polls and 799 for either data size. The second stays at 663 and 869 respectively. These are two simulated event orders. Actual semaphore delays are unknown.
 

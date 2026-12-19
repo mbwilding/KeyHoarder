@@ -108,7 +108,7 @@ The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay.rs
 | Four slots with 28 byte payloads | 974 | 1,952 | 10,309 | 2,162 | 9 |
 | Four alternating full matrix and empty slots | 974 | 1,952 | 50,738 | 4,014 | 27 |
 
-At `4e4543a`, [Bridge::run](../keyboards/dygma/defy/neuron-wireless/src/wired.rs) checks both sockets between slots, after every 16 held positions during slot processing and after the eighth slot before yielding to USB. It checks again after progress on a header, with a limit of nine outer rounds per turn. The extra checks reduced the longest simulated dense gap from 7,948 instructions at `faeeaef` to 4,016. Total dense work increased from 46,034 to 50,868. The matrix snapshot is stable during a scan. Only link processing runs inside the scan, so an arriving packet cannot split one report.
+At `4e4543a`, [Bridge::run](../keyboards/dygma/defy/neuron-wireless/src/bridge.rs) checks both sockets between slots, after every 16 held positions during slot processing and after the eighth slot before yielding to USB. It checks again after progress on a header, with a limit of nine outer rounds per turn. The extra checks reduced the longest simulated dense gap from 7,948 instructions at `faeeaef` to 4,016. Total dense work increased from 46,034 to 50,868. The matrix snapshot is stable during a scan. Only link processing runs inside the scan, so an arriving packet cannot split one report.
 
 ## Staggered arrivals and USB contention
 

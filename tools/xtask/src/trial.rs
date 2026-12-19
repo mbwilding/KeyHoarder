@@ -493,7 +493,7 @@ impl Trial {
                 "--",
                 "--ignored",
                 "--exact",
-                "bootloader::tests::capture_historical_request",
+                "n2::tests::capture_historical_request",
             ],
             &[("TRIAL_DIR", &dir)],
         )?;

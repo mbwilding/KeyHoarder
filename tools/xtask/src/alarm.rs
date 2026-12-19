@@ -203,7 +203,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
                 "--",
                 "--ignored",
                 "--exact",
-                "bootloader::tests::capture_historical_request",
+                "n2::tests::capture_historical_request",
             ],
             &[("TRIAL_DIR", &dir)],
         )?;

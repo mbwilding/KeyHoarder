@@ -1,7 +1,8 @@
-use crate::bootloader::N2;
+use super::powered;
+use crate::n2::N2;
 use dygma_device::diagnostic_wire::SettingsPages;
 use embassy_futures::yield_now;
-use embassy_nrf::{nvmc::Nvmc, pac};
+use embassy_nrf::nvmc::Nvmc;
 use embedded_storage::nor_flash::{NorFlash as _, ReadNorFlash as _};
 use embedded_storage_async::nor_flash::{
     ErrorType, NorFlash, NorFlashErrorKind as Error, ReadNorFlash,
@@ -26,16 +27,6 @@ fn address(offset: u32, len: usize) -> Result<u32, Error> {
         return Err(Error::OutOfBounds);
     }
     Ok(START + offset)
-}
-
-fn powered() -> bool {
-    let status = pac::POWER.usbregstatus().read();
-    status.vbusdetect()
-        && status.outputrdy()
-        && pac::POWER.events_usbremoved().read() == 0
-        && pac::POWER.events_pofwarn().read() == 0
-        && pac::USBD.events_usbreset().read() == 0
-        && !pac::WDT.runstatus().read().runstatus()
 }
 
 impl ErrorType for Pages<'_> {

@@ -41,7 +41,7 @@ use core::{
     mem::transmute,
     ptr::{read_volatile, write_volatile},
 };
-use dygma_neuron_wireless::{Events, wired::Bridge};
+use dygma_neuron_wireless::{Events, bridge::Bridge};
 use dygma_protocol::{HAS_KEYS, SLOT_SIZE, spi::MAX_TRANSFER};
 use dygma_split_link::wired::Port;
 #[cfg(feature = "rearm-interrupt")]

@@ -119,7 +119,7 @@ fn a_blocked_stream_preserves_each_palette_byte_while_the_partner_retries() {
 #[test]
 fn reading_the_same_display_over_spi_and_rf_keeps_independent_dirty_flags() {
     use crate::typing;
-    use dygma_neuron_wireless::wired::Bridge;
+    use dygma_neuron_wireless::bridge::Bridge;
     for radio_first in [true, false] {
         session(|io, events, poll| {
             let bridge = Bridge::new(events);
@@ -182,7 +182,7 @@ fn reading_the_same_display_over_spi_and_rf_keeps_independent_dirty_flags() {
 
 #[test]
 fn idle_sleep_and_key_wake_cancel_a_blocked_hands_pending_request() {
-    use dygma_neuron_wireless::wired::Bridge;
+    use dygma_neuron_wireless::bridge::Bridge;
     for blocked in [None, Some(Left), Some(Right)] {
         session(|io, events, poll| {
             let bridge = Bridge::new(events);
@@ -238,7 +238,7 @@ fn idle_sleep_and_key_wake_cancel_a_blocked_hands_pending_request() {
 
 #[test]
 fn only_a_fresh_rf_connection_restarts_the_idle_clock() {
-    use dygma_neuron_wireless::wired::Bridge;
+    use dygma_neuron_wireless::bridge::Bridge;
     for side in SIDES {
         session(|io, events, poll| {
             let bridge = Bridge::new(events);
@@ -291,7 +291,7 @@ fn only_a_fresh_rf_connection_restarts_the_idle_clock() {
 
 #[test]
 fn wake_between_queueing_and_submission_preserves_following_focus_edits() {
-    use dygma_neuron_wireless::wired::Bridge;
+    use dygma_neuron_wireless::bridge::Bridge;
     for release in [Release::Stock, Release::OnDetach, Release::LatchedLoss] {
         for blocked in SIDES {
             session(|io, events, poll| {

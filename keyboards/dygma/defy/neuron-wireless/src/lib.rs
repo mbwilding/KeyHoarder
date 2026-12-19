@@ -1,8 +1,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-#[cfg(any(test, all(feature = "n2-reboot", target_arch = "arm")))]
-mod bootloader;
+pub mod bridge;
 #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 pub mod connection {
     pub use dygma_connection::*;
@@ -10,15 +9,13 @@ pub mod connection {
 }
 #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
 pub mod diagnostics;
-#[cfg(all(feature = "first-save", target_arch = "arm"))]
-mod first_save;
+#[cfg(any(test, all(feature = "n2-reboot", target_arch = "arm")))]
+mod n2;
 mod neuron;
-pub mod rf_resources;
 #[cfg(any(test, target_arch = "arm"))]
-#[cfg(feature = "settings-diagnostics")]
-mod settings_pages;
+mod nvmc;
+pub mod rf_resources;
 pub mod vbus;
-pub mod wired;
 
 pub use neuron::Neuron;
 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]

@@ -11,7 +11,7 @@ use core::{
     pin::pin,
     task::{Context, Waker},
 };
-use dygma_neuron_wireless::{Events, Usb, connection::rf::Pair, wired::Bridge};
+use dygma_neuron_wireless::{Events, Usb, bridge::Bridge, connection::rf::Pair};
 use dygma_protocol::{
     HAS_KEYS, MAX_RF_SIZE, Packet, Side,
     rf::{QUEUE_CAPACITY, Receive, Transmit, side_device},

@@ -30,7 +30,7 @@ use core::{
 };
 use dygma_neuron_wireless::{
     Events, Usb,
-    wired::{Bridge, Socket},
+    bridge::{Bridge, Socket},
 };
 #[cfg(feature = "n2-reboot")]
 use embassy_executor as _;

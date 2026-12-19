@@ -21,7 +21,7 @@ mod irq;
 mod traffic;
 use dygma_neuron_wireless::{
     Events, Usb,
-    wired::{Bridge, Socket},
+    bridge::{Bridge, Socket},
 };
 use dygma_protocol::HAS_KEYS;
 use embassy_nrf::interrupt::{self, InterruptExt};

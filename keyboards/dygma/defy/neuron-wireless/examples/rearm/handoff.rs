@@ -4,7 +4,7 @@ use core::{
     ptr,
     task::{Context, Poll, Waker},
 };
-use dygma_neuron_wireless::wired::Socket;
+use dygma_neuron_wireless::bridge::Socket;
 use dygma_split_link::controller::Controller;
 
 pub(super) fn receive(i: usize, data: &[u8], overflow: bool) {

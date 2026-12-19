@@ -1,4 +1,4 @@
-use dygma_neuron_wireless::wired::Bridge;
+use dygma_neuron_wireless::bridge::Bridge;
 use dygma_protocol::{HAS_KEYS, Packet, SLOT_SIZE, spi::MAX_TRANSFER};
 use dygma_split_link::wired::Port;
 

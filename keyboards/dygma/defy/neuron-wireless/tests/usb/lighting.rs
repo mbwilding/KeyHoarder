@@ -368,7 +368,7 @@ fn lens_backpressure_preserves_typing_and_converges_on_final_state() {
 #[test]
 fn reset_replays_a_missed_layer_and_half_timeout_releases_it() {
     use super::typing::{connect, frame};
-    use dygma_neuron_wireless::wired::Bridge;
+    use dygma_neuron_wireless::bridge::Bridge;
     use dygma_split_link::wired::Port;
 
     session(|io, events, poll| {

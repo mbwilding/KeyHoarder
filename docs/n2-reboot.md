@@ -20,7 +20,7 @@ After a complete command, the [CDC task](../crates/usb-composite/src/cdc.rs) sub
 
 ## Opt-in checks
 
-The [board integration](../keyboards/dygma/defy/neuron-wireless/src/neuron.rs) passes Embassy NVMC to the [N2 guard](../keyboards/dygma/defy/neuron-wireless/src/bootloader.rs) only in an ARM build with `n2-reboot`. The ordinary `cargo neuron` build excludes this code. Keep S140 disabled.
+The [board integration](../keyboards/dygma/defy/neuron-wireless/src/neuron.rs) passes Embassy NVMC to the [N2 guard](../keyboards/dygma/defy/neuron-wireless/src/n2.rs) only in an ARM build with `n2-reboot`. The ordinary `cargo neuron` build excludes this code. Keep S140 disabled.
 
 * Require the watchdog to be stopped and 512 KiB flash with 4096 byte erase pages and four byte writes.
 * Require a bootloader at `0x77000` and MBR parameter page at `0x7E000`. Check both MBR words at `0xFF8` and `0xFFC`, falling back to the corresponding UICR words at `0x10001014` and `0x10001018` when erased. Reject conflicts and missing values.
@@ -75,7 +75,7 @@ The [guest](../qemu/trial-guest/src/bin/startup/button/software.rs) calls the pi
 * On both accepted paths, `0x41726` called the EEPROM erase routine before USB detach. The address calculation at `0x3F446` used the MBR word minus `0x2000`. The call at `0x3F6AE` requested two pages at `0x75000`. The model completed that request. All 8,192 configuration bytes were erased.
 * The stock code then detached USB and prepared the request via `0x4350C` and `0x43554`. It requested a final page erase and four word write, waited a nominal 100 ms and requested SoftDevice shutdown. The guest returns at the reset call at `0x41742`.
 
-The [host test](../keyboards/dygma/defy/neuron-wireless/src/bootloader.rs) probes the pinned loader bytes using matching simulated MBR and UICR values and an idle final page. It captures the entire page written by the guarded Rust request. All 4,096 bytes matched the stock result. The guest separately supplies that page to the historical MBR and N2 with the button released. Both stock paths and the Rust page selected update mode, consumed the request and selected normal startup on the next simulated boot. The Rust path preserved all 8,192 configuration bytes. Only the request page needs changing in this model.
+The [host test](../keyboards/dygma/defy/neuron-wireless/src/n2.rs) probes the pinned loader bytes using matching simulated MBR and UICR values and an idle final page. It captures the entire page written by the guarded Rust request. All 4,096 bytes matched the stock result. The guest separately supplies that page to the historical MBR and N2 with the button released. Both stock paths and the Rust page selected update mode, consumed the request and selected normal startup on the next simulated boot. The Rust path preserved all 8,192 configuration bytes. Only the request page needs changing in this model.
 
 These tests join the implementations at the flash page boundary. They do not exercise actual CDC delivery through reset, flash completion on hardware or USB reattachment. If the running firmware cannot serve Focus or rejects its guard, physical access may still be necessary. Do not use software entry on stock merely to inspect the loader.
 

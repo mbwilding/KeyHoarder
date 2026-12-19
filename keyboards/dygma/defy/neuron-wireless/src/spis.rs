@@ -4,7 +4,7 @@ use core::{
     sync::atomic::{Ordering, compiler_fence},
 };
 use cortex_m::interrupt::{Mutex, free};
-use dygma_neuron_wireless::wired::{self, Socket};
+use dygma_neuron_wireless::bridge::{self, Socket};
 use dygma_protocol::{
     SLOT_SIZE,
     spi::{MAX_TRANSFER, Rearm},
@@ -197,7 +197,7 @@ impl Shared {
             if now.wrapping_sub(flight.last) >= DISCONNECT_MS / 2 {
                 return None;
             }
-            let reply = flight.plan.reply(rx, wired::idle(self.port))?;
+            let reply = flight.plan.reply(rx, bridge::idle(self.port))?;
             if flight.headers < HEADERS
                 && let Ok(header) = <[u8; 2]>::try_from(rx)
                 && let Some(plan) = flight.plan.after_header(header)

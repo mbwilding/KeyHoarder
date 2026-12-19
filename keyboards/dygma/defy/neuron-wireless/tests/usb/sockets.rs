@@ -11,7 +11,7 @@ mod trial;
 mod wake;
 
 use super::typing;
-use dygma_neuron_wireless::wired::{Bridge, Socket};
+use dygma_neuron_wireless::bridge::{Bridge, Socket};
 use dygma_protocol::{HAS_KEYS, Side};
 use dygma_split_link::wired::Port;
 use std::{

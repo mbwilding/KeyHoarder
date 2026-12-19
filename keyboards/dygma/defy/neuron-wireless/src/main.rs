@@ -5,7 +5,7 @@ mod power;
 mod spis;
 
 use core::{panic::PanicInfo, pin::Pin, task::Context};
-use dygma_neuron_wireless::{Events, Usb, vbus::StartupVbus, wired::Bridge};
+use dygma_neuron_wireless::{Events, Usb, bridge::Bridge, vbus::StartupVbus};
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
 use embassy_nrf::{

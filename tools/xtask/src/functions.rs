@@ -124,6 +124,19 @@ fn masked(bytes: &[u8], start: u32, marks: &[(u32, bool)]) -> Vec<u8> {
             continue;
         }
         let first = u16::from_le_bytes([out[i], out[i + 1]]);
+        if i + 7 < out.len()
+            && let Some(value) = address_pair(&out[i..i + 8])
+            && (FLASH.contains(&(value & !1)) || RAM.contains(&value))
+        {
+            for at in [i, i + 4] {
+                let hw1 = u16::from_le_bytes([out[at], out[at + 1]]) & 0xfbf0;
+                let hw2 = u16::from_le_bytes([out[at + 2], out[at + 3]]) & 0x0f00;
+                out[at..at + 2].copy_from_slice(&hw1.to_le_bytes());
+                out[at + 2..at + 4].copy_from_slice(&hw2.to_le_bytes());
+            }
+            i += 8;
+            continue;
+        }
         if first >> 11 >= 0b11101 && i + 3 < out.len() {
             let second = u16::from_le_bytes([out[i + 2], out[i + 3]]);
             if first >> 11 == 0b11110 && second >> 15 == 1 && (second >> 12) & 0b101 != 0 {
@@ -136,6 +149,26 @@ fn masked(bytes: &[u8], start: u32, marks: &[(u32, bool)]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// Decodes an adjacent MOVW and MOVT to the same register, the usual way to load a 32 bit address.
+fn address_pair(bytes: &[u8]) -> Option<u32> {
+    let hw = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+    let imm = |a: u16, b: u16| {
+        (u32::from(a & 0xf) << 12)
+            | (u32::from((a >> 10) & 1) << 11)
+            | (u32::from((b >> 12) & 7) << 8)
+            | u32::from(b & 0xff)
+    };
+    let (w1, w2, t1, t2) = (hw(0), hw(2), hw(4), hw(6));
+    if w1 & 0xfbf0 != 0xf240
+        || t1 & 0xfbf0 != 0xf2c0
+        || w2 & 0x8f00 != t2 & 0x8f00
+        || w2 & 0x8000 != 0
+    {
+        return None;
+    }
+    Some(imm(t1, t2) << 16 | imm(w1, w2))
 }
 
 type Bodies = BTreeMap<String, Vec<(u64, Vec<u8>)>>;
@@ -186,6 +219,23 @@ pub fn compare(base: &Path, new: &Path, renames: &[(String, String)]) -> Result<
             Some(other) if other.iter().map(|e| e.0).eq(entries.iter().map(|e| e.0)) => {
                 bytes += 1;
                 println!("bytes {name}");
+                for ((_, a), (_, b)) in entries.iter().zip(other) {
+                    let offsets: Vec<String> = (0..a.len())
+                        .step_by(2)
+                        .filter(|&i| a[i..i + 2] != b[i..i + 2])
+                        .take(8)
+                        .map(|i| {
+                            format!(
+                                "+{i:#x} {:02x}{:02x}->{:02x}{:02x}",
+                                a[i + 1],
+                                a[i],
+                                b[i + 1],
+                                b[i]
+                            )
+                        })
+                        .collect();
+                    println!("  {}", offsets.join(" "));
+                }
             }
             Some(other) => {
                 differ += 1;
@@ -256,5 +306,16 @@ mod tests {
                 0x00, 0xf0, 0x00, 0xd0, 0x01, 0x20, 0x00, 0xbf, 0, 0, 0, 0, 0x05, 0, 0, 0
             ]
         );
+    }
+
+    #[test]
+    fn masks_movw_movt_address_pairs() {
+        let pair = [0x4f, 0xf6, 0x1d, 0x00, 0xc0, 0xf2, 0x02, 0x00];
+        assert_eq!(address_pair(&pair), Some(0x0002_f81d));
+        let moved = [0x4f, 0xf6, 0x2d, 0x00, 0xc0, 0xf2, 0x02, 0x00];
+        assert_eq!(masked(&pair, 0x2e000, &[]), masked(&moved, 0x2e000, &[]));
+        let constant = [0x43, 0xf2, 0xef, 0x50, 0xc0, 0xf2, 0x00, 0x00];
+        assert_eq!(address_pair(&constant), Some(0x35ef));
+        assert_eq!(masked(&constant, 0x2e000, &[]), constant);
     }
 }

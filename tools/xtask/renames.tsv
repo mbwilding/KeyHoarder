@@ -2,3 +2,4 @@
 # Identifiers match length prefixed v0 segments. Other text replaces the normalised symbol.
 defy_protocol	dygma_protocol
 NtC9defy_core3hid	C11hid_reports
+NtC9defy_core15diagnostic_wire	NtC12dygma_device15diagnostic_wire

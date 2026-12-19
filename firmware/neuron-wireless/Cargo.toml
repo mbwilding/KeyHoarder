@@ -38,6 +38,7 @@ embedded-storage = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 dygma-protocol.workspace = true
 defy-core.workspace = true
+dygma-device.workspace = true
 embassy-usb.workspace = true
 embassy-sync.workspace = true
 heapless = "0.9"

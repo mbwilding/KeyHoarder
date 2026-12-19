@@ -24,7 +24,7 @@ cargo check-recovery --replay <export.json> [--over <previous.json>] [--repeat-c
 cargo check-recovery --replay-template <template.json> [--over <previous.json>] [--repeat-cuts]
 cargo check-recovery --history <export.json> < journal.jsonl
 cargo check-recovery <release.hex> <radio.hex> <export.json> <private-copy.json> [--watch <seconds>]";
-const HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt");
+const HELP: &str = dygma_device::defy::FOCUS_HELP;
 
 fn release_evidence(app: &[u8]) -> Result<()> {
     let offset = 0x50048 - APP;

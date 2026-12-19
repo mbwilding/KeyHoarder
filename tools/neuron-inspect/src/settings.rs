@@ -85,7 +85,7 @@ fn validate(json: Value) -> Result<(String, Settings)> {
     let device = &json["neuron"]["device"];
     if device["info"]["product"] != "Defy"
         || device["info"]["keyboardType"] != "wireless"
-        || device["usb"]["vendorId"] != 0x35ef
+        || device["usb"]["vendorId"] != dygma_device::defy::usb::VENDOR
         || device["usb"]["productId"] != 0x12
         || json["neuron"]["id"]
             .as_str()

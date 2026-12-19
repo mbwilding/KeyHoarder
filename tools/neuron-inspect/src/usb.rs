@@ -1,11 +1,11 @@
 use neuron_inspect::Result;
 use std::{fs, path::Path};
 
-pub const N2_CAPTURE: &[u8; 93] =
-    include_bytes!("../../../fixtures/defy-usb/bootloader-descriptors.bin");
-pub const N2_PLACEHOLDER: &str = "000000000000";
-pub const DEVICE: &[u8] = include_bytes!("../../../fixtures/defy-usb/descriptors.bin");
-pub const HID: &[u8] = include_bytes!("../../../fixtures/defy-usb/report_descriptor.bin");
+pub use dygma_device::defy::usb::{
+    LOADER_DESCRIPTORS as N2_CAPTURE, LOADER_SERIAL as N2_PLACEHOLDER,
+};
+pub const DEVICE: &[u8] = dygma_device::defy::usb::DESCRIPTORS;
+pub const HID: &[u8] = dygma_device::defy::usb::REPORT_DESCRIPTOR;
 
 pub fn attribute(dir: &Path, name: &str) -> Result<String> {
     Ok(fs::read_to_string(dir.join(name))?.trim().to_owned())

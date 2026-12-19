@@ -1,44 +1,13 @@
 use embedded_storage::nor_flash::{NorFlash, ReadNorFlash};
 use sha2::{Digest, Sha256};
 
-const LOADER: u32 = 0x77000;
-const END: u32 = 0x7df54;
-const PARAMETERS: u32 = 0x7e000;
-const SETTINGS: u32 = 0x7f000;
-const SIZE: u32 = 0x80000;
-const DIGEST: [u8; 32] = [
-    0xa7, 0xde, 0xab, 0x65, 0x40, 0x0d, 0xf5, 0x2c, 0x63, 0x80, 0x4c, 0x6c, 0xe1, 0xb6, 0x4e, 0xbf,
-    0x8c, 0x2d, 0xa6, 0x02, 0xff, 0xf8, 0x04, 0x9a, 0xb2, 0xfb, 0xbe, 0x33, 0x42, 0x93, 0x04, 0x96,
-];
-
-const fn record(request: bool) -> [u8; 16] {
-    let mut data = [0; 16];
-    data[0] = 1;
-    data[4] = 16;
-    data[12] = request as u8;
-    let mut crc = u32::MAX;
-    let mut i = 0;
-    while i < 16 {
-        crc ^= data[i] as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            crc = (crc >> 1) ^ if crc & 1 == 1 { 0xedb88320 } else { 0 };
-            bit += 1;
-        }
-        i += 1;
-    }
-    let checksum = (!crc).to_le_bytes();
-    let mut i = 0;
-    while i < 4 {
-        data[8 + i] = checksum[i];
-        i += 1;
-    }
-    data
-}
-
-const BLANK: [u8; 16] = [0xff; 16];
-const IDLE: [u8; 16] = record(false);
-const REQUEST: [u8; 16] = record(true);
+use dygma_device::defy::{
+    memory::{
+        FLASH_SIZE as SIZE, LOADER, LOADER_END as END, MBR_PARAMETERS as PARAMETERS,
+        REQUEST_PAGE as SETTINGS,
+    },
+    n2::{BLANK, IDLE, LOADER_DIGEST as DIGEST, REQUEST},
+};
 
 fn address(mbr: u32, uicr: u32, expected: u32) -> bool {
     match (mbr, uicr) {

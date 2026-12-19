@@ -11,7 +11,7 @@ use std::{
 
 const CONFIGURE: [u8; 8] = [0, 9, 1, 0, 0, 0, 0, 0];
 const DESCRIPTOR: [u8; 8] = [0x81, 6, 0, 0x22, 2, 0, 255, 0];
-const REPORT: &[u8] = include_bytes!("../../../../../fixtures/defy-usb/report_descriptor.bin");
+const REPORT: &[u8] = dygma_device::defy::usb::REPORT_DESCRIPTOR;
 
 pub(super) fn with_turns(test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool)) {
     with_focus_turns(None, test);

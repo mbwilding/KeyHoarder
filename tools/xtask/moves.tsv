@@ -2,3 +2,4 @@
 crates/defy-protocol	crates/dygma-protocol
 crates/defy-core/src/hid/key.rs	crates/hid-reports/src/key.rs
 crates/defy-core/src/hid.rs	crates/hid-reports/src/lib.rs
+crates/defy-core/src/diagnostic_wire.rs	crates/dygma-device/src/diagnostic_wire.rs

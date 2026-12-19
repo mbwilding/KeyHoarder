@@ -527,7 +527,7 @@ fn paused_control_read_allows_staggered_keys_and_focus() {
         poll();
         assert_eq!(
             io.control().unwrap().unwrap(),
-            include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin")
+            dygma_device::defy::usb::REPORT_DESCRIPTOR
         );
         assert_eq!(io.control(), Some(Ok(vec![])));
         assert_eq!(events.leds(), 7);
@@ -622,7 +622,7 @@ fn new_setup_replaces_partial_control_without_resetting_transport() {
             staggered_keys(halves, poll, &[&[0; 5]], &[&[0; 5]], 1);
             assert_eq!(
                 io.control().unwrap().unwrap(),
-                &include_bytes!("../../../../fixtures/defy-usb/descriptors.bin")[..18]
+                &dygma_device::defy::usb::DESCRIPTORS[..18]
             );
             assert_eq!(io.control(), None);
             assert!(events.online());
@@ -733,7 +733,7 @@ fn verify_reconnected(
     typing::reports(io, poll, &[(1, 0)]);
     assert_eq!(
         io.control().unwrap().unwrap(),
-        include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin")
+        dygma_device::defy::usb::REPORT_DESCRIPTOR
     );
     assert_eq!(io.control(), Some(Ok(vec![])));
     assert_eq!(io.control(), None);
@@ -830,7 +830,7 @@ fn setup_without_reset_after_missed_power_loss_preserves_old_session() {
         poll();
         assert_eq!(
             io.control().unwrap().unwrap(),
-            &include_bytes!("../../../../fixtures/defy-usb/descriptors.bin")[..18]
+            &dygma_device::defy::usb::DESCRIPTORS[..18]
         );
         assert_eq!(io.control(), None);
         assert!(!io.control_paused());
@@ -890,7 +890,7 @@ fn sampled_power_loss_invalidates_transport_while_control_is_pending() {
                     poll();
                     assert_eq!(
                         io.control().unwrap().unwrap(),
-                        &include_bytes!("../../../../fixtures/defy-usb/descriptors.bin")[..18]
+                        &dygma_device::defy::usb::DESCRIPTORS[..18]
                     );
                 }
                 assert_eq!(io.control(), None);

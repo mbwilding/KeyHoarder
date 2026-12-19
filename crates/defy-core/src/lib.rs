@@ -30,7 +30,7 @@ pub mod battery;
 pub mod combos;
 pub mod controller;
 pub mod delivery;
-pub mod diagnostic_wire;
+pub use dygma_device::diagnostic_wire;
 #[cfg(feature = "spi-diagnostics")]
 pub mod diagnostics;
 pub mod focus;

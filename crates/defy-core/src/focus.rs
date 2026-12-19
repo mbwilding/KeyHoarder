@@ -22,7 +22,7 @@ use crate::{
 use core::fmt::{self, Write};
 use settings::Settings;
 
-const STOCK_HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt");
+const STOCK_HELP: &str = dygma_device::defy::FOCUS_HELP;
 const END: &[u8] = b"\r\n.\r\n";
 const NO_LAYER: u8 = 0x7e;
 const NUMBER_BYTES: usize = 6;

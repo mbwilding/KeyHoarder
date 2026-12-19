@@ -36,6 +36,7 @@ use defy_core::{
     hid::{OutputReport, SystemControl, mouse_report, raw_report},
     keyboard::{Keyboard, Output},
 };
+use dygma_device::defy::usb;
 use embassy_futures::{
     join::join,
     select::{Either, select},
@@ -561,11 +562,11 @@ impl<'a> Usb<'a> {
         {
             focus.settings_pages = self.settings_pages;
         }
-        let mut config = Config::new(0x35ef, 0x0012);
+        let mut config = Config::new(usb::VENDOR, usb::APPLICATION);
         config.bcd_usb = UsbVersion::Two;
-        config.device_release = 0x0100;
-        config.manufacturer = Some("DYGMA");
-        config.product = Some("DEFY");
+        config.device_release = usb::RELEASE;
+        config.manufacturer = Some(usb::MANUFACTURER);
+        config.product = Some(usb::PRODUCT);
         config.serial_number = Some(core::str::from_utf8(&self.serial).unwrap());
         config.self_powered = true;
         config.supports_remote_wakeup = true;
@@ -584,9 +585,7 @@ impl<'a> Usb<'a> {
             &mut builder,
             &mut self.state,
             hid::Config {
-                report_descriptor: include_bytes!(
-                    "../../../fixtures/defy-usb/report_descriptor.bin"
-                ),
+                report_descriptor: usb::REPORT_DESCRIPTOR,
                 request_handler: Some(&mut self.handler),
                 poll_ms: 1,
                 max_packet_size: 64,

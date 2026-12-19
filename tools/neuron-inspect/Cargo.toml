@@ -24,6 +24,7 @@ embedded-storage-async = { workspace = true, optional = true }
 embassy-futures = { workspace = true, optional = true }
 defy-core = { workspace = true, optional = true }
 ihex = "3"
+dygma-device.workspace = true
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 sha2.workspace = true
 serialport = { version = "4.10.1", default-features = false, optional = true }

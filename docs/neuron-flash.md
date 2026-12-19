@@ -109,7 +109,7 @@ The optional `spi-diagnostics` feature adds a read only Focus extension outside 
 
 Each socket then reports eleven unsigned words in [snapshot order](../crates/defy-core/src/diagnostics.rs). These original counters saturate at 65535. Reads are individually atomic and may span transfers. The interrupt timestamp wraps every 65,536 ms. Socket order need not match hand order.
 
-Format 1 ends here. [Format 2](../crates/defy-core/src/diagnostic_wire.rs) appends 26 unsigned 32 bit values as pairs of decimal words, low word first, for 80 words overall.
+Format 1 ends here. [Format 2](../crates/dygma-device/src/diagnostic_wire.rs) appends 26 unsigned 32 bit values as pairs of decimal words, low word first, for 80 words overall.
 
 1. The [live sample](../firmware/neuron-wireless/src/diagnostics.rs) contains RTC1 COUNTER, PRESCALER, LFCLKSRC, LFCLKSRCCOPY, raw LFCLKSTAT (running is bit 16), LFCLKRUN request, completed housekeeping passes and RTC1 COUNTER at the last completion. Focus samples the registers on request even if the housekeeping timer has stopped.
 2. Each socket contributes nine counts of RX DMA lengths in bytes, in order of 0, 1, 2, 34, 66, 98, 130, other valid lengths and invalid DMA. These are END events, regardless of subsequent packet acceptance. The histogram and pass counts wrap at 32 bits. The RTC1 counter wraps at 24 bits.

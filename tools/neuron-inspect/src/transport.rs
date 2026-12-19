@@ -1,4 +1,5 @@
 use crate::Result;
+use dygma_device::defy::usb;
 use serialport::{SerialPort, SerialPortInfo, SerialPortType};
 use std::time::Duration;
 
@@ -9,17 +10,17 @@ fn check_port(path: &str, ports: &[SerialPortInfo], pid: u16) -> Result<()> {
         return Err("expected one explicitly named serial port".into());
     }
     match &port.port_type {
-        SerialPortType::UsbPort(usb) if (usb.vid, usb.pid) == (0x35ef, pid) => Ok(()),
+        SerialPortType::UsbPort(usb) if (usb.vid, usb.pid) == (usb::VENDOR, pid) => Ok(()),
         _ => Err(format!("expected Wireless Neuron USB 35ef:{pid:04x}").into()),
     }
 }
 
 pub fn open(path: &str) -> Result<Box<dyn SerialPort>> {
-    open_pid(path, 0x0013)
+    open_pid(path, usb::LOADER)
 }
 
 pub fn application(path: &str) -> Result<Box<dyn SerialPort>> {
-    open_pid(path, 0x0012)
+    open_pid(path, usb::APPLICATION)
 }
 
 fn open_pid(path: &str, pid: u16) -> Result<Box<dyn SerialPort>> {

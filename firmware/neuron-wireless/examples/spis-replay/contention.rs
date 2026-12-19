@@ -108,8 +108,7 @@ fn scenario(
     poll();
     assert_eq!(
         traffic.bytes.get(),
-        descriptors.min(1)
-            * include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin").len()
+        descriptors.min(1) * dygma_device::defy::usb::REPORT_DESCRIPTOR.len()
     );
     let after_first = (late.skip.get(), traffic.replies.get());
     poll();
@@ -129,7 +128,7 @@ fn scenario(
     assert_eq!(traffic.descriptors.get(), 0);
     assert_eq!(
         traffic.bytes.get(),
-        descriptors * include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin").len()
+        descriptors * dygma_device::defy::usb::REPORT_DESCRIPTOR.len()
     );
 }
 

@@ -132,7 +132,7 @@ fn descriptors_match_stock_except_embassy_hid_metadata() {
             poll();
             io.control().unwrap().unwrap()
         };
-        let stock = include_bytes!("../../../../fixtures/defy-usb/descriptors.bin");
+        let stock = dygma_device::defy::usb::DESCRIPTORS;
         assert_eq!(descriptor(0x80, 1, 0, 0), &stock[..18]);
         let mut config = stock[18..].to_vec();
         config[2] = 108;
@@ -142,7 +142,7 @@ fn descriptors_match_stock_except_embassy_hid_metadata() {
         assert_eq!(descriptor(0x81, 0x21, 0, 2), &config[92..101]);
         assert_eq!(
             descriptor(0x81, 0x22, 0, 2),
-            include_bytes!("../../../../fixtures/defy-usb/report_descriptor.bin")
+            dygma_device::defy::usb::REPORT_DESCRIPTOR
         );
         for (index, expected) in [
             (1, "DYGMA"),

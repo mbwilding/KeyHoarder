@@ -3,7 +3,7 @@ use defy_core::focus::image::journal::{Journal, Outcome as JournalOutcome, Progr
 use defy_core::focus::{Focus, image};
 use std::collections::HashSet;
 
-const STOCK_HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt");
+const STOCK_HELP: &str = dygma_device::defy::FOCUS_HELP;
 
 fn request(focus: &mut Focus, command: &str) -> String {
     for byte in command.bytes() {

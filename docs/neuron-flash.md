@@ -57,7 +57,7 @@ Run [the trial script](../tools/trial/run.sh) from the repository root with cach
 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
 ```
 
-With both the [historical combined image](n2-bootloader.md#provenance) and SDK 17.1.0 cached locally, set `HISTORICAL=1` alongside `DYGMA_BACKUP` for the extended rehearsal. It checks the [N2 handoff](startup.md#historical-n2-through-s140), [button decisions](n2-bootloader.md#recovery-selection-in-qemu) and [actual request lengths](n2-bootloader.md#page-and-word-requests-in-qemu) on simulated peripherals. The historical reference has no role in the real upload path.
+With both the [historical combined image](n2-bootloader.md#provenance) and SDK 17.1.0 cached locally, set `HISTORICAL=1` alongside `DYGMA_BACKUP` for the extended rehearsal. It checks the [N2 handoff](startup.md#historical-n2-through-s140), [entry and exit flash changes](n2-bootloader.md#flash-during-entry-and-exit), [button decisions](n2-bootloader.md#recovery-selection-in-qemu) and [actual request lengths](n2-bootloader.md#page-and-word-requests-in-qemu) on simulated peripherals. The historical reference has no role in the real upload path.
 
 The ordinary wired build leaves the half reset pins as inputs, N2 reboot disabled and settings volatile. It has 53,884 bytes between static RAM and the initial stack pointer. The script checks the [RF handoff](startup.md#executing-the-final-rf-call) and [interrupt masks from RF reset](startup.md#interrupt-masks-from-rf-reset) before both simulated upload plans. It leaves the release ELF under `target/thumbv7em-none-eabihf/release/neuron-wireless`. It removes temporary raw images on exit. It never supplies a serial port or enables writing.
 

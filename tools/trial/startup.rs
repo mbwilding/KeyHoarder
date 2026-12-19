@@ -39,6 +39,10 @@ pub extern "C" fn start() -> ! {
         pages::identify();
         exit(0);
     }
+    #[cfg(historical)]
+    if read(STATE) == 2 {
+        button::flash::exercise();
+    }
     let entry = MAIN & !1;
     let literal = (entry + 7) & !3;
     assert!((APP + 256..SIDATA - 8).contains(&entry));

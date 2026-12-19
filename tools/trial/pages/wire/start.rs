@@ -152,6 +152,7 @@ pub(in crate::pages) fn exercise() {
         assert_eq!(read(at), 0x40027000);
         write(at, USB as u32);
     }
+    crate::button::flash::snapshot();
     for offset in 0..RING {
         for at in [Some(DEADLINE - 1), Some(DEADLINE), None] {
             begin(offset);
@@ -188,6 +189,7 @@ pub(in crate::pages) fn exercise() {
     begin(0);
     assert!(!service(DEADLINE));
     handoff(true);
+    crate::button::flash::unchanged();
     patch(0x7c1f2, 0x2001, 0x4b18);
     patch(0x7c1f4, 0xbde0, 0xf04f);
 }

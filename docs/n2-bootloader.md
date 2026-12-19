@@ -142,7 +142,38 @@ Nine cases each passed with intact reset pointers, an erased application reset p
 
 The debounce timer adds 1,638 ticks to the cached time before refreshing it. With the previous sample at zero and the first low sample at tick 1,640, another low sample at 1,641 already selected update. These are scripted polls, not physical button timing recommendations.
 
-A valid matching record with no request skipped the final page erase on button entry. Clearing a pending request or comparing a default record with an erased page reached the erase decision. Earlier MBR programming, enumeration, power loss and exit remain untested. The model cannot establish a safe physical rehearsal.
+A valid matching record with no request skipped the final page erase on button entry. Clearing a pending request or comparing a default record with an erased page reached the erase decision. The [flash trace](#flash-during-entry-and-exit) follows the stores separately. Enumeration and power loss during programming remain outside this model.
+
+## Flash during entry and exit
+
+Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `HISTORICAL=1`. The [guest](../tools/trial/button/flash.rs) uses the pinned S140 7.2.0 MBR and historical N2 at `0x77000`. With ordinary MBR parameters, both pointer words populated and a valid idle request record, **button entry and subsequent normal boot required no flash changes**. That conclusion depends on the initial contents.
+
+| Writer and instruction | Condition | Observed operation |
+| --- | --- | --- |
+| MBR `0x5B4` | Marked parameter record failed the tested checksum or final mirror comparison | Requested erase of the configured parameter page and reached the reset routine before N2 |
+| N2 `0x7B726` | Word at `0xFF8` erased | Programmed `0x00077000` |
+| N2 `0x7B758` | Word at `0xFFC` erased | Programmed `0x0007E000` |
+| N2 `0x78662` | Update mode selected and the 16 byte comparison differed | Requested erase of all 4,096 bytes at `0x7F000` |
+| N2 `0x786AE` | Following that erase | Programmed `1`, `16`, `0x4ECB3738`, `0` at `0x7F000`, `0x7F004`, `0x7F008`, `0x7F00C` in order |
+| N2 handoff, MBR command 6 and S140 reset | Normal SVC or simulated return code 7 | No flash changes through the RF reset boundary |
+
+### Parameter page before N2
+
+The MBR starts at `0xA80`. With no marker it selects the bootloader via `0xFF8` or the UICR fallback. Twelve separate controls set byte 4 of the parameter page to `0xAA`. The MBR selected `0x7E000` via UICR when `0xFFC` was erased, or honoured an explicit `0x7E000` or synthetic `0x76000`. The guest captured the ERASEPAGE destination and stopped at the reset routine. It did not apply this parameter erase.
+
+For each address a wrong checksum or a mismatch in the final mirrored word pair reached erase. A first pair mismatch stalled in the comparison loop with the pointers still apart. A marker with otherwise erased bytes reached the unsupported command loop at `0x4BC`. Both loops timed out in initial runs. The regression test intercepts the stalled branch and unsupported command entry so it can finish. Valid pending MBR update commands are outside these controls.
+
+### N2 decisions and repeat boots
+
+The guest crossed three initial values for each pointer, eleven request records and two button states. It repeated each case with the button released and the resulting flash contents. Of 396 passes, 264 ran from the MBR through N2 reset and record loading. The other 132 entered the historical record routine directly to check preservation of a conflicting `0x75000` word. These do not exercise a lower loader. N2 independently filled each erased pointer before testing the button and left populated values alone.
+
+Valid requests 1 and 2 both selected update mode and cleared the request even with the button released. An erased page, wrong version, wrong length, damaged CRC or interrupted one, two or three word write selected normal boot without repair when released. Button entry rewrote those records. The three interrupted records represent prefixes of the idle record. A valid idle record and the invalid but byte identical RAM default `[1, 16, 0, 0]` both skipped the erase. N2 compares before recalculating the checksum. Tail sentinels survived skipped erases and disappeared on rewrites. All 198 repeat boots selected normal boot with no further writes.
+
+### Exit and scope
+
+A separate snapshot bracketed all 517 [start and USB teardown cases](#start-acknowledgement-in-qemu). Both handoff tests continued from `0x7C1F2` to the RF reset vector with unchanged flash. The forwarding stores at `0x20000000` and `0x20000004` target RAM. S140 wrote POWER and NVMC ICACHECNF at `0x4001E540` in the redirected peripheral model. Enabling the instruction cache does not program flash.
+
+The guest redirects peripheral accesses, supplies synthetic configuration and button state, and resumes scripted polling after the record and pointer checks. It replaces N2 READY polling with an operation log and applies page erases in RAM. Original store instructions execute. Snapshots compare `0x4..0x80000` against expected contents at phase boundaries. The trace covers separate paths and skips intervening USB initialisation. It cannot establish hardware write completion, reset timing, installed contents or the safety of physical entry.
 
 ## Page and word requests in QEMU
 

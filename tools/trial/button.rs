@@ -1,3 +1,4 @@
+pub mod flash;
 use super::{APP, RF, read, write};
 use core::{
     arch::naked_asm,
@@ -38,7 +39,7 @@ fn step(tick: u32, pressed: bool) -> bool {
     unsafe { poll(MODE, RECORD) != 0 }
 }
 
-fn init(request: u32) {
+fn setup() {
     for addr in (MODE..MODE + 0x60)
         .step_by(4)
         .chain((0x200082b8..0x200082d8).step_by(4))
@@ -54,6 +55,10 @@ fn init(request: u32) {
     write(BUTTON + 8, DEBOUNCE as u32);
     write(BUTTON + 12, 50);
     write(BUTTON + 16, 50);
+}
+
+fn init(request: u32) {
+    setup();
     write(RECORD + 4, PAGE as u32);
     for (i, value) in [1, 16, 0, request].into_iter().enumerate() {
         write(PAGE + i * 4, value);
@@ -68,7 +73,7 @@ fn init(request: u32) {
     assert_eq!(read(WINDOW), 3277);
 }
 
-pub fn exercise() {
+fn prepare() {
     assert_eq!(read(0x7c250), (RECORD + 8) as u32);
     for at in [0x7751c, 0x78bb0, 0x78bf0] {
         assert_eq!(read(at), 0x40011000);
@@ -77,9 +82,12 @@ pub fn exercise() {
     patch(0x7762a, 0xf04f, 0xf44f);
     patch(0x7762c, 0x40a0, 0x1000);
     patch(0x78a38, 0xe92d, 0x4770);
-    // Return to the guest at the poll boundary or before page erase.
     patch(0x7c17e, 0x2210, 0x2000);
     patch(0x7c180, 0x2100, 0xbde0);
+}
+
+pub fn exercise() {
+    prepare();
     patch(0x7c1ae, 0x6870, 0x2001);
     patch(0x7c1b0, 0xf7fc, 0xbde0);
     let saved = [read(RF + 4), read(APP + 4)];

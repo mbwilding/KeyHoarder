@@ -38,6 +38,21 @@ if grep -Eiq '^0x000(78640|78650|78680|79c22|79c3c|79c4a|79c64|79c7a|79e1e|7c074
     exit 1
 fi
 echo "Five Rust CRC identification streams passed with matching snapshots and no observed NVMC calls. Installed identity unknown."
+timeout 30s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+    -d in_asm,guest_errors -D "$out/entry.trace" -kernel "$out/loader.elf" \
+    -device loader,file="$out/vectors.bin",addr=8,force-raw=on \
+    -device loader,file="$out/n2.bin",addr=0x77000,force-raw=on \
+    -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
+    -device loader,addr=0x20040000,data=2,data-len=4 \
+    -semihosting-config enable=on,target=native
+for pc in 00a80 00416 004cc 005b4 004f0 004bc 00a84 7ca8c 7b584 7b6d6 7ba90 7b726 7b758 78662 786ae 7c1f2 00aa4 002d4 7c226 25fe0 02fca 25fd8 287f4; do
+    grep -qi "^0x000$pc:" "$out/entry.trace"
+done
+if grep -Eiq 'invalid (read|write)|^0x000(005d8|79c00|7c094):' "$out/entry.trace"; then
+    echo "Unexpected access or programming command during historical boot" >&2
+    exit 1
+fi
+echo "12 MBR parameter cases, 198 N2 entry pairs and both S140 exits matched flash expectations."
 timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -D "$out/loader.trace" \
     -kernel "$out/loader.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \

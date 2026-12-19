@@ -1,0 +1,82 @@
+//! Turns each `<vendor>/<model>/keyboard.toml` into a constant, so no_std crates and the
+//! Configurator share one validated description.
+
+use keyboard_manifest::Manifest;
+use std::{env, fmt::Write, fs, path::PathBuf};
+
+fn directories(path: &PathBuf) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    found.sort();
+    found
+}
+
+fn main() {
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    println!("cargo::rerun-if-changed={}", root.display());
+    let mut out = String::from("pub static ALL: &[Keyboard] = &[\n");
+    for vendor in directories(&root) {
+        for model in directories(&vendor) {
+            let path = model.join("keyboard.toml");
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            println!("cargo::rerun-if-changed={}", path.display());
+            let m = Manifest::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let place = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
+            assert_eq!(
+                (place(&vendor), place(&model)),
+                (m.keyboard.vendor.clone(), m.keyboard.model.clone()),
+                "{} must name its own directory",
+                path.display()
+            );
+            let (width, height) = m.extent();
+            writeln!(
+                out,
+                "Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, superkeys: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], keys: &[",
+                m.keyboard.vendor,
+                m.keyboard.model,
+                m.keyboard.name,
+                m.usb.vendor_id,
+                m.usb.product_id,
+                m.matrix.rows,
+                m.matrix.columns,
+                width,
+                height,
+                m.features.macros,
+                m.features.superkeys,
+                m.features.combos,
+                m.features.mouse_keys,
+                m.features.lighting,
+                m.features.wireless,
+                m.features.split,
+                m.firmware
+                    .iter()
+                    .map(|f| format!(
+                        "Firmware {{ board: {:?}, package: {:?}, target: {:?}, features: &{:?} }}",
+                        f.board, f.package, f.target, f.features
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+            .unwrap();
+            for k in &m.layout.keys {
+                writeln!(
+                    out,
+                    "Key {{ row: {}, column: {}, x: {:?}, y: {:?}, w: {:?}, h: {:?}, r: {:?} }},",
+                    k.at[0], k.at[1], k.x, k.y, k.w, k.h, k.r
+                )
+                .unwrap();
+            }
+            out.push_str("] },\n");
+        }
+    }
+    out.push_str("];\n");
+    let target = PathBuf::from(env::var("OUT_DIR").unwrap()).join("keyboards.rs");
+    fs::write(target, out).unwrap();
+}

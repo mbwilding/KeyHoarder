@@ -1,0 +1,72 @@
+# Keyboards
+
+Every keyboard lives in `keyboards/<vendor>/<model>/`. Its `keyboard.toml` manifest is the single description that the firmware build, the tools and the [Configurator](../apps/configurator/README.md) share.
+
+## Manifest
+
+```toml
+schema = 1
+
+[keyboard]
+vendor = "dygma"
+model = "defy"
+name = "Dygma Defy"
+
+[usb]
+vendor_id = 0x35ef
+product_id = 0x0012
+
+[matrix]
+rows = 5
+columns = 16
+
+[features]
+macros = true
+superkeys = true
+combos = true
+mouse_keys = true
+lighting = true
+wireless = true
+split = true
+
+[[firmware]]
+board = "neuron-wireless"
+package = "dygma-neuron-wireless"
+target = "thumbv7em-none-eabihf"
+features = ["device"]
+
+[layout]
+keys = [
+  { at = [0, 0], x = 0.0, y = 0.6 },
+  { at = [4, 3], x = 5.45, y = 4.78, w = 1.4, r = 15.0 },
+]
+```
+
+* `vendor` and `model` must match the directory names and what the firmware reports in `Describe`. The Configurator uses them to find the drawing.
+* `[features]` says which editors and picker tabs the Configurator offers. A feature left out is off.
+* Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
+* `[layout]` lists every physical key. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
+
+The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions and empty layouts are build errors. The manifest holds no LED map: per key colours are not edited.
+
+## Registry
+
+The [`keyboards`](../keyboards/src/lib.rs) crate reads every manifest in its build script and generates `keyboards::ALL`, a `no_std` table of constants. Use `keyboards::find(vendor, model)` from the host or from firmware. Nothing is parsed at run time.
+
+```sh
+cargo xtask keyboards
+cargo xtask firmware
+cargo xtask firmware dygma/defy
+cargo xtask firmware dygma/defy/neuron-wireless
+```
+
+`keyboards` lists what the registry holds. `firmware` builds every matching `[[firmware]]` entry in release mode. For the Defy this is the same build as `cargo neuron`.
+
+## Add a keyboard
+
+1. Create `keyboards/<vendor>/<model>/keyboard.toml` with the identity, USB IDs, matrix, features and one layout entry per key.
+2. Add one thin crate per firmware binary beside it, add it to the workspace members and name it in a `[[firmware]]` entry.
+3. Make the firmware report the same `vendor` and `model` in `Describe`.
+4. Run `cargo test -p keyboards`, `cargo xtask keyboards` and `cargo xtask firmware <vendor>/<model>`.
+
+The Configurator needs no change: it draws the new layout and offers the editors the manifest enables.

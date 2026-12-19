@@ -3,6 +3,7 @@
 mod alarm;
 mod all;
 mod connection;
+mod firmware;
 mod functions;
 mod guests;
 mod harness;
@@ -16,7 +17,9 @@ use std::{env, path::PathBuf, process::ExitCode};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const USAGE: &str = "cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]
+const USAGE: &str = "cargo xtask keyboards
+cargo xtask firmware [<vendor>[/<model>[/<board>]]]
+cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]
 cargo xtask links [--rewrite <moves.tsv>]
 cargo xtask image baseline <elf> <record>
 cargo xtask image compare <elf> <record> [--exact]
@@ -66,6 +69,9 @@ fn run(args: &[String]) -> Result<()> {
         }
         ["lint-cfg"] => lint::target_os(&root),
         ["check-guests"] => guests::check(&root),
+        ["keyboards"] => firmware::list(),
+        ["firmware"] => firmware::build(&root, None),
+        ["firmware", filter] => firmware::build(&root, Some(filter)),
         ["all", rest @ ..] => all::run(&root, rest),
         ["connection"] => connection::run(&root),
         ["connection", "--samples"] => connection::samples(&root),

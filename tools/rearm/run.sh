@@ -19,7 +19,7 @@ if [[ ${REGISTRATION:-0} == 1 ]]; then
     RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
         --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features registration-replay
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
-    for case_id in 0 {1..1085..4}; do
+    for case_id in 0 {1..1661..4}; do
         timeout 8s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
             -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
             -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \

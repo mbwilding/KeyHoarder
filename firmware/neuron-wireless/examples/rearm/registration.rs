@@ -151,6 +151,7 @@ pub(super) fn run(config: u32) -> ! {
         assert_eq!(presence(byte), !matches!(byte, 0 | 255));
     }
     if case == 0 {
+        startup::controls();
         stock();
         for i in 0..2 {
             assert!(presence(status(i)));
@@ -163,19 +164,88 @@ pub(super) fn run(config: u32) -> ! {
     passed()
 }
 
+const P0: usize = 0x20100000;
+const CS: u32 = (1 << 2) | (1 << 3);
+const RESET: u32 = 3 << 28;
+
+fn ready() -> bool {
+    get(P0 + 0x510) & CS == CS
+        && BASE.into_iter().all(|base| {
+            let in_ram =
+                |pointer: u32, len: u32| (0x20020000..=0x200a0000 - len).contains(&pointer);
+            get(base + RELEASE) == 1
+                && get(base + END) == 0
+                && get(base + 0x400) == 0
+                && get(base + 0x304) & 2 != 0
+                && get(base + 0x538) == 130
+                && get(base + 0x548) == 2
+                && in_ram(get(base + 0x534), 130)
+                && in_ram(get(base + 0x544), 2)
+                && (get(base + 0x534) + 130 <= get(base + 0x544)
+                    || get(base + 0x544) + 2 <= get(base + 0x534))
+                && {
+                    let tx = get(base + 0x544) as *const u8;
+                    unsafe { read_volatile(tx) == 2 && read_volatile(tx.add(1)) == 0x82 }
+                }
+        })
+}
+
 fn rust(scenario: u32) {
-    use embassy_nrf::gpio::{Input, Pull};
-    let p = unsafe { embassy_nrf::Peripherals::steal() };
-    let reset = [
-        Input::new(p.P0_28, Pull::None),
-        Input::new(p.P0_29, Pull::None),
-    ];
-    let reset_high = scenario & 2 == 0;
-    put(0x20100510, if reset_high { 3 << 28 } else { 0 });
-    assert!(reset.iter().all(|r| r.is_high() == reset_high));
-    let first = (scenario & 1) as usize;
+    use embassy_nrf::gpio::{Flex, OutputDrive, Pull};
+    use startup::Case::*;
     let group = scenario / 16;
-    let delay = [0, 99, 100, 101, 299, 999, 1000, 1001][(group % 8) as usize];
+    let (force, held) = match group {
+        0..=16 => (None, false),
+        17 => (Some(Cold), true),
+        18 => (Some(Rc), true),
+        19 | 25 => (Some(Crystal), true),
+        20 => (Some(Pending), true),
+        21 => (Some(TemporaryRc), true),
+        22 => (Some(Crystal), false),
+        23 | 24 => (None, true),
+        _ => unreachable!(),
+    };
+    let rc = force.is_some_and(startup::force);
+    assert_eq!(rc, force.is_some());
+    let crystal_owns_pads = matches!(group, 16 | 19..=23) && !rc;
+    let independent_signal_loss = group == 25;
+    let p = unsafe { embassy_nrf::Peripherals::steal() };
+    let mut reset = [Flex::new(p.P0_28), Flex::new(p.P0_29)];
+    let reset_high = scenario & 2 == 0;
+    let inputs = if reset_high { RESET } else { 0 };
+    put(P0 + 0x510, CS | if held { 0 } else { inputs });
+    if held {
+        for (i, pin) in reset.iter_mut().enumerate() {
+            pin.set_low();
+            assert_eq!(get(P0 + 0x50c), 1 << (28 + i));
+        }
+        for pin in &mut reset {
+            pin.set_as_output(OutputDrive::Standard);
+        }
+        assert_eq!([get(P0 + 0x770), get(P0 + 0x774)], [3, 3]);
+    } else {
+        for pin in &mut reset {
+            pin.set_as_input(Pull::None);
+        }
+    }
+    let reset = core::cell::RefCell::new(reset);
+    let release = || {
+        if !ready() {
+            assert_eq!([get(P0 + 0x770), get(P0 + 0x774)], [3, 3]);
+            return false;
+        }
+        for (i, pin) in reset.borrow_mut().iter_mut().enumerate() {
+            pin.set_as_input(Pull::None);
+            assert_eq!(get(P0 + 0x770 + i * 4), 0);
+        }
+        true
+    };
+    let first = (scenario & 1) as usize;
+    let delay = if group < 16 {
+        [0, 99, 100, 101, 299, 999, 1000, 1001][(group % 8) as usize]
+    } else {
+        99
+    };
     let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
     let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
     for (base, pins) in BASE.into_iter().zip([[17, 0, 20, 3], [1, 41, 11, 2]]) {
@@ -198,7 +268,7 @@ fn rust(scenario: u32) {
         |_, service| {
             bridge.tick_with_service(
                 time.get(),
-                [reset[0].is_high(), reset[1].is_high()],
+                reset.borrow().each_ref().map(|pin| pin.is_high()),
                 service,
             );
         }
@@ -213,7 +283,7 @@ fn rust(scenario: u32) {
     poll();
 
     let mut halves = [[0; 20]; 2];
-    let early = group >= 8;
+    let early = matches!(group, 8..=16 | 22);
     if early {
         for (i, half) in halves.iter_mut().enumerate() {
             assert!(!probe_half(half, status(i)));
@@ -223,16 +293,58 @@ fn rust(scenario: u32) {
         let base = BASE[i];
         assert_eq!(get(base + ACQUIRE), 1);
         if i != first {
-            time.set(1);
-            assert!(presence(status(first)));
-            assert!(!presence(status(i)));
+            time.set(if held && scenario & 2 != 0 { 50 } else { 1 });
+            if held {
+                assert!(!release());
+                assert_eq!([get(P0 + 0x770), get(P0 + 0x774)], [3, 3]);
+            } else {
+                assert!(presence(status(first)));
+                assert!(!presence(status(i)));
+            }
         }
         put(base + 0x400, 1);
         put(base + ACQUIRED, 1);
         put(PEND, MASK[i]);
         poll();
         check(base, 0x82);
+        put(base + 0x400, 0);
     }
+    if held {
+        assert!(ready());
+        for base in BASE {
+            let tx = get(base + 0x544) as *mut u8;
+            unsafe {
+                write_volatile(tx.add(1), 0x80);
+            }
+            assert!(!release());
+            unsafe {
+                write_volatile(tx.add(1), 0x82);
+            }
+            for (offset, bad) in [
+                (RELEASE, 0),
+                (END, 1),
+                (0x400, 1),
+                (0x304, 0),
+                (0x538, 0),
+                (0x548, 0),
+                (0x534, 0),
+                (0x544, 0),
+            ] {
+                let original = get(base + offset);
+                put(base + offset, bad);
+                assert!(!release());
+                put(base + offset, original);
+            }
+        }
+        for pin in [2, 3] {
+            put(P0 + 0x510, CS & !(1 << pin));
+            assert!(!release());
+        }
+        put(P0 + 0x510, CS);
+        assert!(release());
+        put(P0 + 0x510, CS | inputs);
+    }
+    assert!(reset.borrow().iter().all(|r| r.is_high() == reset_high));
     if early {
         time.set(999);
         patch(HALF + 0x3794, 0x2000);
@@ -246,12 +358,17 @@ fn rust(scenario: u32) {
     }
     assert_eq!(known(), [false; 2]);
     let start = time.get();
-    if group == 16 {
+    let receive = |i: usize, data: &[u8]| {
+        // Model the END_ACQUIRE shortcut after the first READY release.
+        put(BASE[i] + 0x400, 1);
+        handoff::receive(i, data, false);
+    };
+    if crystal_owns_pads || independent_signal_loss {
         for n in 0..=3 {
             time.set(start + n * 1000);
             poll();
             // No MISO response on one socket and no SCK on the other.
-            handoff::receive(0, &[255; 2], false);
+            receive(0, &[255; 2]);
             put(PEND, MASK[0]);
             poll();
             for half in &mut halves {
@@ -266,7 +383,7 @@ fn rust(scenario: u32) {
     let ids = if scenario & 4 == 0 { [1, 2] } else { [2, 1] };
     let mut pair = |bytes: [&[u8]; 2]| {
         for (i, data) in bytes.into_iter().enumerate() {
-            handoff::receive(i, data, false);
+            receive(i, data);
         }
         put(PEND, MASK[0] | MASK[1]);
         poll();

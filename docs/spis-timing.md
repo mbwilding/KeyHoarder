@@ -26,7 +26,7 @@ The stock guest runs the reset and release blocks listed below, the constructor,
 
 The released [half image](stock-half.md) runs its presence test at file offset `122F8` with mocked timer and SPI calls. It accepts second bytes 01 through FE and rejects 00 and FF. After a missed first poll the same half state waits while the timer reports pending at 999 ms and accepts READY when the timer reports expiry at 1000 ms. The harness supplies headers and commands. The half sender at `161A0` fills the device ID and CRC with queue operations stubbed. This does not run the entire half scheduler or establish the installed half version.
 
-The 273 registration cases comprise one stock run and 272 Rust runs. Each Rust group crosses both acquisition orders, both hand assignments, both reset inputs high or both low, and USB configured or unconfigured. Grants arrive at 0 and 1 ms.
+The original 273 registration cases comprise one stock run and 272 Rust runs. Each Rust group crosses both acquisition orders, both hand assignments, both reset inputs high or both low, and USB configured or unconfigured. Grants arrive at 0 and 1 ms.
 
 * With and without an early missed poll, 192 schedules completed at reply delays of 0, 99, 100, 101, 299 or 999 ms. Another 64 schedules at 1000 or 1001 ms restarted probing. **All 256 published both side flags on the first valid IS_ALIVE**, before CONNECTED. The flags used by Focus for IDs 1 and 2 survived 999 ms of subsequent silence and cleared at 1000 ms.
 * In 16 controls the first socket received polls but the half saw FF, while the second socket received no clocks. Both IDs stayed zero across four attempts a second apart. This reproduces the symptom by withholding signals. It does not establish the physical cause.
@@ -37,6 +37,30 @@ The stock clock setup block at `0x3BCD6` writes zero to LFCLKSRC at `0x3BCDC`, v
 
 Next add a volatile diagnostic snapshot of LFCLKSRC, LFCLKSTAT, both reset inputs and each port's first ACQUIRED, READY RELEASE, END count, DMA lengths, rejected headers or CRCs, first valid device and last activity time. Preserve the first observations through expiry. Test simulated missing clocks, unavailable MISO, absent IRQs and expiry separately. Keep GPIO inputs until the reset checks below are satisfied. Investigate the reboot stall separately.
 
+### Internal RC and reset experiment
+
+The registration command above runs the original 273 cases plus 144 startup variants. The [clock experiment](../firmware/neuron-wireless/examples/rearm/startup.rs) uses the nRF52833 PAC with a RAM register bank. The [reset experiment](../firmware/neuron-wireless/examples/rearm/registration.rs) uses Embassy Flex on redirected GPIO. Neither changes the application or the reviewed trial build.
+
+| Additional QEMU cases | Signal model | Result |
+| --- | --- | --- |
+| 80 with RC and reset | Both SPI paths available after confirming RC | Both halves completed registration in all five clock states |
+| 16 with RC alone | First poll missed, pins available on retry | Both registered at the retry |
+| 16 with reset alone | Assumed crystal conflict on P0.00 and P0.01 | Both IDs stayed zero |
+| 16 with reset alone | No pin conflict | Both registered |
+| 16 with RC and reset | Independent loss of MISO on socket one and SCK on socket two | Both IDs stayed zero |
+
+Each group varies socket order, hand assignment, USB configuration and sampled reset levels. CONNECTED arrives 99 ms after the probe in the successful variants. Clock state and missing signals are **model inputs**. The results show the protocol can work under those conditions. They cannot identify what happened on the installed board.
+
+**Clock handoff.** The pinned Nordic SDK 17.1.0 in `official/NeuronWireless_defy/libraries/SDK` warns in `modules/nrfx/hal/nrf_clock.h` against LFCLKSTOP when LFCLK is stopped. Its `modules/nrfx/drivers/src/nrfx_clock.c` masks the interrupt, clears STARTED, requests stop and waits for stopped status. The anomaly 132 delay there targets nRF52832. The experiment uses the following conservative checks before RTC initialisation.
+
+1. Refuse an active watchdog or shared ownership. These are scripted inputs. Hardware ownership would need independent evidence covering S140, RF, RTC and calibration users.
+2. Start RC directly when stopped and unrequested. Reuse running RC only if LFCLKRUN, LFCLKSTAT, LFCLKSRC and LFCLKSRCCOPY agree. Wait for a pending start to run before attempting a stop.
+3. For inherited crystal or temporary RC with crystal requested, request stop and wait for both running and requested bits to clear before writing RC. Clear the stale event, start and require a fresh event, matching source fields and a second successful status check.
+4. Bound each wait to 256 scripted polls. Eleven fault controls cover ownership, watchdog, unsupported source, stuck start or stop, stale event, bad source or copy, lost clock and a late response. Success on the last poll is also checked. These counts establish control flow only. A hardware implementation still needs calibrated delays, RTC progress checks and a recovery path on timeout.
+
+**Reset handoff.** Preload both output latches low before enabling outputs. Arm both sockets independently. The simulated second grant arrives at 1 ms for high sampled inputs or 50 ms for low sampled inputs. Both outputs remain low until both CS lines are idle and both READY transfers pass checks. Injected faults on either port block release for missing RELEASE, pending END, occupied semaphore, disabled END interrupt, bad DMA lengths or pointers and incorrect READY status. Release P0.28 then P0.29 as inputs without pulls. The additional barrier goes beyond stock submission order. Neither simulated delay specifies the stock reset pulse.
+
+The guest observes task writes in RAM and injects semaphore and interrupt transitions. A hardware implementation must record each RELEASE in software, avoid inspecting DMA buffers in use, handle a permanently missing second grant and confirm the board routing before driving either pin.
 
 ## Cold startup
 

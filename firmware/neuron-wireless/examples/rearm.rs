@@ -10,6 +10,9 @@ mod handoff;
 #[cfg(feature = "registration-replay")]
 #[path = "rearm/registration.rs"]
 mod registration;
+#[cfg(feature = "registration-replay")]
+#[path = "rearm/startup.rs"]
+mod startup;
 mod spis {
     include!("../src/spis.rs");
 

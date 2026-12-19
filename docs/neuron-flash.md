@@ -54,6 +54,23 @@ The model assumes exact sized erase, successful bootloader re-entry and no indep
 
 The private export check replays 35 settings through emulated CDC, omits pairing and sends Superkeys before the keymap. After a simulated USB bus reset the [volatile test](../firmware/neuron-wireless/tests/usb/sockets/trial.rs) checks readback and plays a two letter chord from the custom map across both simulated halves. Both press orders and both release orders passed with 16 exact keyboard reports. The separate RAM persistence test includes a cold start. The volatile build requires reloading settings after power loss. Live Bazecor and the stock halves remain untested.
 
+## Application rollback in QEMU
+
+The two candidate layouts allow the same application ranges. Both end below the conservative common ceiling of `0x6E000`. Selecting a range is independent of identifying the installed binary. Using it on hardware still depends on the loader honouring the sized request, accepting the application start, and allowing recovery after an incomplete write. The hardware guard still requires independent layout evidence.
+
+The extended rehearsal runs the [rollback guest](../tools/trial/pages/rollback.rs) against the [historical command callback](n2-bootloader.md#page-and-word-requests-in-qemu) at both limits. The lower limit uses the same historical code with adjusted region and driver bounds. No lower loader binary was available. The guest checks the RF prefix against the pinned stock release before redirecting RF peripherals.
+
+| Transfer from `0x2E000` | Exclusive erase end | Erase cuts | Block cuts |
+| --- | --- | ---: | ---: |
+| Rust application | `0x45000` | 23 | 23 |
+| Stock 2.6.0 application | `0x53000` | 37 | 37 |
+
+Both uninterrupted round trips passed. At each limit the loader's CRC comparison accepted an independently calculated CRC32 for each full image and rejected a one bit change to the expected CRC. This check runs inside QEMU only. The serial client does not send a CRC request.
+
+The RAM model applies the loader's page and word requests, including the trailing word, and rejects programming that would set a cleared bit. For an erase interruption it applies only the requested prefix of the page callbacks while letting the dispatcher finish. For a write interruption it stops after the selected upload block. It checks programmed bytes, erased padding, untouched pages, the RF host and storage before retrying. Stock restoration begins from a fresh sized erase. All 240 interruption cases restored the stock application and erased tail exactly. The final historical startup test uses a fresh loader installation of Rust before instrumenting its entry point.
+
+These are flash content tests. They assume renewed access to the dispatcher. They do not simulate a power cut inside a word or page, USB delivery, independent entry writes, installed boot validation or a physical boot of restored stock.
+
 ## Address evidence without flashing
 
 The [tagged firmware](memory.md#storage-follows-the-installed-bootloader) uses the MBR word at `0x00000FF8`. If it equals `0xFFFFFFFF`, the next source is UICR.NRFFW[0] at `0x10001014`. Given authorised captures, supply each as a separate four byte little endian file outside Git.

@@ -42,6 +42,13 @@ pub extern "C" fn start() -> ! {
     assert_eq!(SDATA, 0x20009400);
     assert_eq!(EDATA, SBSS);
     assert!(SDATA < EDATA && SBSS < EBSS && EBSS < 0x20020000);
+    #[cfg(historical)]
+    {
+        loader::prepare();
+        button::exercise();
+        pages::exercise();
+        rf::redirect();
+    }
     unsafe {
         write_volatile(entry as *mut u16, 0xf8df);
         write_volatile(
@@ -50,17 +57,13 @@ pub extern "C" fn start() -> ! {
         );
     }
     write(literal, record as *const () as u32);
-    write(VTOR, RF as u32);
     #[cfg(historical)]
-    {
-        rf::redirect();
-        loader::prepare();
-        button::exercise();
-        pages::exercise();
-        enter(TRACED);
-    }
+    enter(TRACED);
     #[cfg(not(historical))]
-    enter(0)
+    {
+        write(VTOR, RF as u32);
+        enter(0)
+    }
 }
 
 const DIRECT: u32 = 2 * 8 * 2;

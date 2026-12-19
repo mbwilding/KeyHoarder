@@ -17,17 +17,21 @@ tail -c +$((0x77000 + 1)) "$out/reference.bin" >"$out/n2.bin"
 echo "a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3342930496  $out/n2.bin" | sha256sum -c -
 TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
     -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/loader.elf"
-timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+test "$(wc -c <"$out/stock.bin")" -eq $((0x52758-0x27000))
+timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -D "$out/loader.trace" \
     -kernel "$out/loader.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \
     -device loader,file="$out/n2.bin",addr=0x77000,force-raw=on \
     -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
+    -device loader,file="$out/stock.bin",addr=0x180000,force-raw=on \
     -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
     -semihosting-config enable=on,target=native
-for pc in 7bbce 7c1ae 7c1ce 7c1dc 7ae2c 7ae60 77ab0 780d0 79f7c 78c4c 79c00 78c38 788bc 78650 7885c 78680 7c1f2 775c2 00aa4 002d4 7c236 7c23a 7c246 25fe0 25fd8 287f4 28598 2e100; do
+for pc in 7bbce 7c1ae 7c1ce 7c1dc 7ae2c 7ae60 77ab0 780d0 79f7c 78c4c 79dee 79e0c 79c00 78c38 788bc 78650 7885c 78680 7c1f2 775c2 00aa4 002d4 7c236 7c23a 7c246 25fe0 25fd8 287f4 28598 2e100; do
     grep -qi "^0x000$pc:" "$out/loader.trace"
 done
 echo "N2 matched all 93 USB bytes with both erase limits. Unsized erase requested 80 historical pages and 78 with the simulated lower limit."
+pages=$(( ($(wc -c <"$out/application.bin") + 4095) / 4096 ))
+echo "Application only install and stock rollback passed at both limits, including CRC and $((2 * pages)) install and 74 rollback interruptions per limit."
 echo "Historical button selection passed 27 cases. Erase and write requests matched the page model including the trailing word."
 echo "Historical handoff reached Rust with both masks clear in 320 SVC and 320 fallback cases."
 sed 's/\.text 0x1000 /.text 0x400000 /' tools/connection/interrupts.x >"$out/routes.x"

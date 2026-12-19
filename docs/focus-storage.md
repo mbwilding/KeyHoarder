@@ -1149,3 +1149,11 @@ The [Bazecor timeout](bazecor-focus.md#serial-callbacks-after-a-timeout) is 5,00
 In **all 42 trials**, stock had emitted no reply when the second request arrived. The table handler consumed the mode line, emitted one acknowledgement and left mode at 3. After `bad`, mode 5 supplied the fifth numeric field at 4,999 ms and the sixth at 5,000 and 5,001 ms. Missing earlier fields became zeros. If the incoming number left an incomplete lighting group, the release continued through the rest of the table with zeros. Rust preserved the table, acknowledged both requests separately and applied the new mode. The resulting saved images differed in every trial.
 
 This models the arrival of another command after a delay. It does not predict exactly when Bazecor will issue that command or measure wall time on a Neuron. A client timeout cannot establish that the stock parser is ready for another request.
+
+### Readback while a setter is waiting
+
+In eight more [QEMU trials](../tools/connection/tables/malformed.rs), the guest sends `bad` to each table and a lone 63 to each lighting table. It delivers `settings.crc` after 5,000 ms and `led.brightness` after 10,000 ms. Each request has a newline. The guest checks that all available input has been consumed and no reply has appeared at every empty read yield.
+
+All 16 requests disappeared into the original stock setter. Neither request contains digits. The numeric reader skipped the command names and both line endings. The guest let lighting run to the table limit. It supplied a final newline at the twelfth timeout for the other four tables to bound those runs. That test delimiter is not a recovery procedure. The release produced just one setter acknowledgement. Rust returned the setter acknowledgement and answered both queries separately.
+
+Once the stock handler returned, fresh queries matched Rust at `7418/7418` and brightness 17 in all eight cases. **All eight saved images still differed.** The guest verified the affected table after reload. This tests serial framing in the handler. Bazecor [callback alignment](bazecor-focus.md#serial-callbacks-after-a-timeout) is a separate risk. A successful CRC and an unrelated preference read cannot verify the table or confirm a complete restore.

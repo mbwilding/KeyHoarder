@@ -10,12 +10,14 @@ enum Tail {
     Mode(u8),
     Silence,
     Delayed(u32, u8),
+    Queries,
 }
 use Tail::*;
 
 const MODE_ZERO: &[u8; 11] = b"led.mode 0\n";
 const MODE_FIVE: &[u8; 11] = b"led.mode 5\n";
 const TIMEOUT: u32 = 1000;
+const QUERY_LIMIT: u32 = 12;
 static WAITS: AtomicU32 = AtomicU32::new(0);
 static ARRIVAL: AtomicU32 = AtomicU32::new(0);
 static CLOCK: AtomicU32 = AtomicU32::new(0);
@@ -48,6 +50,28 @@ extern "C" fn resume() {
     }
 }
 
+const CRC_LINE: &[u8] = b"settings.crc\n";
+const BRIGHTNESS_LINE: &[u8] = b"led.brightness\n";
+
+extern "C" fn readback() {
+    let waits = WAITS.fetch_add(1, Relaxed) + 1;
+    assert_eq!(read(INDEX), read(LENGTH));
+    assert_eq!(read(OUTPUT), 0);
+    assert!(waits <= SIZE as u32);
+    CLOCK.store(waits * TIMEOUT, Relaxed);
+    let line = match waits {
+        5 => CRC_LINE,
+        10 => BRIGHTNESS_LINE,
+        _ if waits == LIMIT.load(Relaxed) => b"\n",
+        _ => return,
+    };
+    let end = read(LENGTH);
+    for (i, &b) in line.iter().enumerate() {
+        put(RX + end + i, b);
+    }
+    word(LENGTH, (end + line.len()) as u32);
+}
+
 fn queue(parts: &[&[u8]]) -> usize {
     let mut len = 0;
     for part in parts {
@@ -75,16 +99,15 @@ fn edit(focus: &mut Focus, name: &CStr, args: &str) {
     feed(focus, args.as_bytes());
 }
 
-#[inline(never)]
-fn run(
-    pages: &[u8; image::SIZE],
+fn transfer(
+    focus: &mut Focus,
+    rust: &mut Eeprom,
     name: &CStr,
     args: &str,
-    expected: &str,
     accepted: bool,
     missing: u32,
     tail: Tail,
-) -> (usize, usize) {
+) -> bool {
     let next = match tail {
         Mode(n) | Delayed(_, n) => Some(n),
         _ => None,
@@ -95,6 +118,103 @@ fn run(
     } else {
         MODE_ZERO
     };
+    let consumed = queued && missing > 0;
+    let waits = if matches!(tail, Delayed(..)) {
+        missing
+    } else if consumed && !matches!(name.to_bytes(), b"palette" | b"colormap.map") {
+        0
+    } else {
+        missing - u32::from(consumed)
+    };
+    WAITS.store(0, Relaxed);
+    CLOCK.store(0, Relaxed);
+    ARRIVAL.store(0, Relaxed);
+    let probing = matches!(tail, Queries);
+    let delimiter =
+        waits != 0 && (matches!(tail, Delimiter | Mode(_)) || (probing && waits == QUERY_LIMIT));
+    LIMIT.store(if delimiter { waits } else { 0 }, Relaxed);
+    let end = queue(&[
+        name.to_bytes(),
+        b" ",
+        args.as_bytes(),
+        b"\n",
+        if queued { line } else { b"" },
+    ]);
+    if let Delayed(ms, _) = tail {
+        ARRIVAL.store(ms, Relaxed);
+        word(LENGTH, (end - line.len()) as u32);
+    }
+    let unread = if queued && !consumed { line.len() } else { 0 };
+    let extra = if probing {
+        CRC_LINE.len() + BRIGHTNESS_LINE.len()
+    } else {
+        0
+    };
+    let cursor = end - unread + usize::from(delimiter) + extra;
+    edit(focus, name, args);
+    eeprom::set_time(2);
+    crate::with_hooks(
+        [
+            (0x2e718, millis as *const ()),
+            (
+                0x3ecf4,
+                if probing {
+                    readback as *const ()
+                } else {
+                    resume as *const ()
+                },
+            ),
+        ],
+        || frame(focus, name, cursor),
+    );
+    assert_eq!(WAITS.load(Relaxed), waits);
+    if !args.is_empty() {
+        assert_eq!(read(OUTPUT), 5);
+    }
+    assert_eq!(rust.capture(focus, 2).unwrap(), accepted);
+    if probing {
+        for (cmd, reply) in [
+            (c"settings.crc", b"7418/7418\r\n.\r\n".as_slice()),
+            (c"led.brightness", b"17 \r\n.\r\n"),
+        ] {
+            feed(focus, cmd.to_bytes());
+            assert_eq!(focus.push_stream(b'\n').unwrap().next_packet(64), reply);
+            query(focus, cmd);
+        }
+    }
+    if queued {
+        feed(focus, &line[..line.len() - 1]);
+        if consumed {
+            ack(focus);
+        } else {
+            frame(focus, c"led.mode", end);
+        }
+        assert!(!rust.capture(focus, 2).unwrap());
+        feed(focus, b"led.mode");
+        assert_eq!(
+            focus.push_stream(b'\n').unwrap().next_packet(64),
+            if next == Some(5) {
+                b"5 \r\n.\r\n"
+            } else {
+                b"0 \r\n.\r\n"
+            }
+        );
+    }
+    assert_eq!(get(MODE), if consumed { 3 } else { next.unwrap_or(3) });
+
+    consumed
+}
+
+#[inline(never)]
+fn run(
+    pages: &[u8; image::SIZE],
+    name: &CStr,
+    args: &str,
+    expected: &str,
+    accepted: bool,
+    missing: u32,
+    tail: Tail,
+) -> (usize, usize) {
     load(pages);
     put(MODE, 3);
     let mut stock = Eeprom::begin(*pages);
@@ -112,68 +232,10 @@ fn run(
     stock.commit(1);
     eeprom::check(&stock);
     let before = *rust.buffer();
-    let consumed = queued && missing > 0;
-    let waits = if matches!(tail, Delayed(..)) {
-        missing
-    } else if consumed && !matches!(name.to_bytes(), b"palette" | b"colormap.map") {
-        0
-    } else {
-        missing - u32::from(consumed)
-    };
-    WAITS.store(0, Relaxed);
-    CLOCK.store(0, Relaxed);
-    ARRIVAL.store(0, Relaxed);
-    let delimiter = waits != 0 && matches!(tail, Delimiter | Mode(_));
-    LIMIT.store(if delimiter { waits } else { 0 }, Relaxed);
-    let end = queue(&[
-        name.to_bytes(),
-        b" ",
-        args.as_bytes(),
-        b"\n",
-        if queued { line } else { b"" },
-    ]);
-    if let Delayed(ms, _) = tail {
-        ARRIVAL.store(ms, Relaxed);
-        word(LENGTH, (end - line.len()) as u32);
-    }
-    let unread = if queued && !consumed { line.len() } else { 0 };
-    let cursor = end - unread + usize::from(delimiter);
-    edit(&mut focus, name, args);
-    eeprom::set_time(2);
-    crate::with_hooks(
-        [
-            (0x2e718, millis as *const ()),
-            (0x3ecf4, resume as *const ()),
-        ],
-        || frame(&mut focus, name, cursor),
-    );
-    assert_eq!(WAITS.load(Relaxed), waits);
-    if !args.is_empty() {
-        assert_eq!(read(OUTPUT), 5);
-    }
-    assert_eq!(rust.capture(&mut focus, 2).unwrap(), accepted);
+    let consumed = transfer(&mut focus, &mut rust, name, args, accepted, missing, tail);
     if !accepted {
         assert_eq!(rust.buffer(), &before);
     }
-    if queued {
-        feed(&mut focus, &line[..line.len() - 1]);
-        if consumed {
-            ack(&mut focus);
-        } else {
-            frame(&mut focus, c"led.mode", end);
-        }
-        assert!(!rust.capture(&mut focus, 2).unwrap());
-        feed(&mut focus, b"led.mode");
-        assert_eq!(
-            focus.push_stream(b'\n').unwrap().next_packet(64),
-            if next == Some(5) {
-                b"5 \r\n.\r\n"
-            } else {
-                b"0 \r\n.\r\n"
-            }
-        );
-    }
-    assert_eq!(get(MODE), if consumed { 3 } else { next.unwrap_or(3) });
 
     let mut reference = image::restore(&before).unwrap();
     if !args.is_empty() {
@@ -334,6 +396,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     assert_eq!(different, 94);
     print(b"seal checked 148 malformed and partial restores with 42 consumed commands and 94 differences\n\0");
     delayed(pages);
+    queries(pages);
     word(STREAM + 8, timeout as u32);
 }
 
@@ -390,4 +453,40 @@ fn delayed(pages: &[u8; image::SIZE]) {
     }
     assert_eq!(count, 42);
     print(b"seal confirmed 42 mode commands consumed around the client timeout\n\0");
+}
+
+fn queries(pages: &[u8; image::SIZE]) {
+    let mut count = 0;
+    for (name, fields, _) in TABLES {
+        let lighting = name == c"palette" || name == c"colormap.map";
+        let len = if lighting {
+            fields
+        } else {
+            QUERY_LIMIT as usize
+        };
+        for input in ["bad", "63"] {
+            if !lighting && input == "63" {
+                continue;
+            }
+            let mut expected = [b' '; 2 * SIZE];
+            let mut used = 0;
+            for i in 0..len {
+                let n = if i == 0 && input == "63" {
+                    if name == c"palette" { 63 } else { 15 }
+                } else {
+                    0
+                };
+                used += decimal(&mut expected[used..], n) + 1;
+            }
+            let args = core::str::from_utf8(&expected[..used - 1]).unwrap();
+            let waits = len - usize::from(input == "63");
+            assert_eq!(
+                run(pages, name, input, args, false, waits as u32, Queries),
+                (0, 1)
+            );
+            count += 1;
+        }
+    }
+    assert_eq!(count, 8);
+    print(b"seal confirmed 16 readbacks consumed across 8 stalled setters\n\0");
 }

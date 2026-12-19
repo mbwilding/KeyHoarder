@@ -238,17 +238,70 @@ fn volume_run(
     (turns, boundaries)
 }
 
-pub(super) fn volume(trace: Vec<(Marker, usize)>) {
-    let mut trace = trace.into_iter();
-    let (save, submitted) = volume_run(&mut trace, 34);
-    let (baseline, _) = volume_run(&mut trace, 0);
+struct VolumeRun {
+    save: Vec<Pair>,
+    baseline: Vec<Pair>,
+    submitted: Vec<usize>,
+}
+
+fn volume_case(trace: &mut impl Iterator<Item = (Marker, usize)>) -> VolumeRun {
+    let (save, submitted) = volume_run(trace, 34);
+    let (baseline, _) = volume_run(trace, 0);
     assert_eq!(save.len(), baseline.len());
     assert_eq!(trace.next().unwrap().0, Success);
+    VolumeRun {
+        save,
+        baseline,
+        submitted,
+    }
+}
+
+pub(super) fn volume(trace: Vec<(Marker, usize)>, comparison: bool) {
+    let mut trace = trace.into_iter();
+    let bytes = comparison.then(|| volume_case(&mut trace));
+    let VolumeRun {
+        save,
+        baseline,
+        submitted,
+    } = volume_case(&mut trace);
     assert_eq!(trace.next(), None);
+    if let Some(reference) = &bytes {
+        assert_eq!(submitted, reference.submitted);
+        assert_eq!(save.len(), reference.save.len());
+        for (index, (a, b)) in baseline.iter().zip(&reference.baseline).enumerate() {
+            assert_eq!(a, b, "unmatched USB control turn {}", index + 1);
+        }
+    }
     let report = |phase: &str, range: std::ops::Range<usize>| {
         for socket in 0..2 {
             let mut delays = range.clone().map(|i| save[i][socket]).collect::<Vec<_>>();
             delays.sort_unstable();
+            if let Some(reference) = &bytes {
+                let mut original = range
+                    .clone()
+                    .map(|i| reference.save[i][socket])
+                    .collect::<Vec<_>>();
+                original.sort_unstable();
+                let change =
+                    |i: usize| save[i][socket] as isize - reference.save[i][socket] as isize;
+                let faster = range.clone().filter(|&i| change(i) < 0).count();
+                let slower = range.clone().filter(|&i| change(i) > 0).count();
+                let p95 = (original.len() * 95).div_ceil(100) - 1;
+                let worst = range.clone().max_by_key(|&i| change(i)).unwrap();
+                let total = range.clone().map(change).sum::<isize>();
+                println!(
+                    "{phase} socket={} bytes_max={} bytes_p95={} blocks_max={} blocks_p95={} faster={faster} equal={} slower={slower} worst_delta={:+} at={} total_delta={total:+}",
+                    socket + 1,
+                    original.last().unwrap(),
+                    original[p95],
+                    delays.last().unwrap(),
+                    delays[p95],
+                    range.len() - faster - slower,
+                    change(worst),
+                    worst + 1
+                );
+                continue;
+            }
             let peak = range.clone().max_by_key(|&i| save[i][socket]).unwrap();
             let base = range.clone().map(|i| baseline[i][socket]).max().unwrap();
             let delta = |i: usize| save[i][socket] as isize - baseline[i][socket] as isize;

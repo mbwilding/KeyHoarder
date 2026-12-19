@@ -273,8 +273,11 @@ fn main() -> io::Result<()> {
             );
             return Ok(());
         }
-        [flag] if flag == "--settings-volume" => {
-            settings::volume(markers(io::stdin().lock(), None, false, None)?);
+        [flag] if flag == "--settings-volume" || flag == "--compare-volume" => {
+            settings::volume(
+                markers(io::stdin().lock(), None, false, None)?,
+                flag == "--compare-volume",
+            );
             return Ok(());
         }
         [flag] if flag == "--settings-journal" => {
@@ -330,7 +333,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--combos | --settings | --settings-usb | --settings-stall | --settings-journal | --settings-volume | --settings-wired [--later] | --settings-split [--later] | --settings-stack HEX_FLOOR | --rf-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--combos | --settings | --settings-usb | --settings-stall | --settings-journal | --settings-volume | --compare-volume | --settings-wired [--later] | --settings-split [--later] | --settings-stack HEX_FLOOR | --rf-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

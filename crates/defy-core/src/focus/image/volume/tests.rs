@@ -94,15 +94,21 @@ fn only_the_final_word_allows_a_cold_mount() {
     }
 }
 
-struct DamageOnHeader {
-    ram: Ram,
+enum Damage {
+    Erase,
+    Program(usize, usize),
 }
 
-impl embedded_storage_async::nor_flash::ErrorType for DamageOnHeader {
+struct Damaged {
+    ram: Ram,
+    corrupt: Damage,
+}
+
+impl embedded_storage_async::nor_flash::ErrorType for Damaged {
     type Error = embedded_storage_async::nor_flash::NorFlashErrorKind;
 }
 
-impl embedded_storage_async::nor_flash::ReadNorFlash for DamageOnHeader {
+impl embedded_storage_async::nor_flash::ReadNorFlash for Damaged {
     const READ_SIZE: usize = 1;
 
     fn capacity(&self) -> usize {
@@ -113,27 +119,69 @@ impl embedded_storage_async::nor_flash::ReadNorFlash for DamageOnHeader {
     }
 }
 
-impl NorFlash for DamageOnHeader {
+impl NorFlash for Damaged {
     const WRITE_SIZE: usize = WORD;
     const ERASE_SIZE: usize = PAGE;
 
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {
-        self.ram.erase(from, to).await
+        self.ram.erase(from, to).await?;
+        if matches!(self.corrupt, Damage::Erase) {
+            self.ram.0[SIZE - 1] ^= 1;
+        }
+        Ok(())
     }
     async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
         self.ram.write(offset, bytes).await?;
-        if offset == 0 {
-            self.ram.0[SIZE - 1] ^= 1;
+        if let Damage::Program(at, byte) = self.corrupt
+            && offset as usize == at
+        {
+            self.ram.0[byte] ^= 1;
         }
         Ok(())
     }
 }
 
 #[test]
+fn failed_erase_or_program_readback_blocks_reset() {
+    for (corrupt, ticket) in [
+        (Damage::Erase, 1),
+        (Damage::Program(WORD, CHUNK - 1), 2),
+        (Damage::Program(CHUNK, CHUNK + 15), 3),
+        (Damage::Program(SIZE - CHUNK, SIZE - 1), 33),
+        (Damage::Program(0, WORD - 1), 34),
+    ] {
+        let mut media = Damaged {
+            ram: Ram::seeded(&initial()),
+            corrupt,
+        };
+        let mut runtime = Runtime::default();
+        let (focus, mut volume) = finish(Volume::open(&mut media, &mut runtime)).unwrap();
+        send(focus, "led.brightness 17");
+        volume.request_reset();
+        for id in 1..ticket {
+            assert_eq!(next(focus, &mut volume), Progress::Submitted(id));
+            finish(volume.service(id, || 0)).unwrap();
+        }
+        assert_eq!(next(focus, &mut volume), Progress::Submitted(ticket));
+        let reason = if ticket == 1 {
+            Failure::EraseMismatch
+        } else {
+            Failure::WriteMismatch
+        };
+        assert_eq!(finish(volume.service(ticket, || 0)), Err(reason));
+        assert_eq!(next(focus, &mut volume), Progress::Fault(reason));
+        if ticket < 34 {
+            assert_eq!(volume.media.ram.0[..WORD], [255; WORD]);
+        }
+    }
+}
+
+#[test]
 fn recheck_body_before_committing_and_before_reset() {
     for after in [false, true] {
-        let mut media = DamageOnHeader {
+        let mut media = Damaged {
             ram: Ram::seeded(&initial()),
+            corrupt: Damage::Program(0, SIZE - 1),
         };
         let mut runtime = Runtime::default();
         let (focus, mut volume) = finish(Volume::open(&mut media, &mut runtime)).unwrap();
@@ -180,4 +228,25 @@ fn reject_foreign_geometry_stale_tickets_and_expired_erases() {
     );
     assert_eq!(next(focus, &mut volume), Progress::Fault(Failure::Timeout));
     assert_eq!(media.0, old);
+}
+
+#[test]
+fn readback_checks_every_byte_including_short_tails() {
+    let source = core::array::from_fn::<_, CHUNK, _>(|i| i as u8);
+    for (offset, len) in [(0, WORD), (WORD, CHUNK - WORD), (0, CHUNK)] {
+        let expected = &source[offset..offset + len];
+        let mut actual = [0; CHUNK + 1];
+        let read = &mut actual[1..1 + len];
+        read.copy_from_slice(expected);
+        assert!(matches_readback(read, expected));
+        assert!(!matches_readback(read, &expected[..len - 1]));
+        for i in 0..len {
+            read[i] ^= 0x80;
+            assert!(
+                !matches_readback(read, expected),
+                "missed byte {i} of {len}"
+            );
+            read[i] ^= 0x80;
+        }
+    }
 }

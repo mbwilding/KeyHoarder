@@ -25,10 +25,20 @@ trace_stack() {
 }
 
 unset DEFY_SETTINGS_VOLUME
-unset DEFY_VOLUME_TRACE
+unset DEFY_VOLUME_TRACE DEFY_VOLUME_BYTES
 if [[ ${VOLUME:-0} == 1 ]]; then
     export DEFY_SETTINGS_VOLUME=1
     if [[ ${TRACE:-0} == 1 ]]; then export DEFY_VOLUME_TRACE=1; fi
+    if [[ ${COMPARE:-0} == 1 ]]; then
+        export DEFY_VOLUME_TRACE=1
+        cargo build --offline --locked --release -p neuron-inspect --example focus-trace
+        for comparison in bytes blocks; do
+            if [[ $comparison == bytes ]]; then export DEFY_VOLUME_BYTES=1; else unset DEFY_VOLUME_BYTES; fi
+            build_guest
+            timeout 240s "${guest[@]}" -accel tcg,one-insn-per-tb=on -D /dev/stdout -d exec,nochain
+        done | target/release/examples/focus-trace --compare-volume
+        exit
+    fi
     build_guest
     timeout 15s "${guest[@]}" 2>"$out/volume.log"
     cat "$out/volume.log"

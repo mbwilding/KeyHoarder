@@ -1261,4 +1261,22 @@ Across the 2,382 measured turns the standard median was 890 / 1,325 and the 95th
 
 The N2 instruction profile on turn 82 counted 3,094 instructions in `__aeabi_memset` for the simulated page fill. Socket two took 4,583 instructions against 1,317 on the same control turn. That peak depends on how the RAM driver emulates an erase. Body turn 2,259 spent 1,902 instructions in `memcmp` and 347 in `equal_blocks`. Header turn 2,358 spent 1,809 in `memcmp` and 368 in `equal_blocks`. These are the largest increases in their respective phases. To reproduce the profiles, pass the same QEMU instruction stream to `focus-trace --profile 1 82`, substituting the desired turn. Case 2 is the control.
 
-Next compare the existing block comparison routine against byte comparisons for asynchronous readback. Preserve full verification before and after writing the header and keep page fill costs separate.
+These are the byte comparison results. The [readback comparison](#block-and-byte-readback-verification) below records the selected implementation.
+
+### Block and byte readback verification
+
+Run `VOLUME=1 COMPARE=1 tools/rearm/journal.sh` and repeat with `N2=1`. The script builds the original slice equality path with `DEFY_VOLUME_BYTES=1`, then the selected [volume](../crates/defy-core/src/focus/image/volume.rs) without that override. Both run the [same paired traffic](#spi-rearming-during-two-page-saves) with CDC and HID blocked throughout each save. The analyser requires identical request boundaries, equal turn counts and matching instruction counts on both sockets for every control turn. It excludes the first eight setup turns.
+
+The selected path uses the writer's 16 byte comparison for the 252 and 256 byte readbacks, including the erased image and full checks before and after header publication. It compares the remaining 12 bytes of the first body write directly. Passing the four byte header through the block routine in the first standard run added up to 29 instructions on a matched turn. Comparing that word directly limited the largest increase to two instructions. Both implementations retain the same 34 requests and all verification reads.
+
+| Standard build, socket one / socket two | Byte equality | Selected readback |
+| --- | ---: | ---: |
+| Overall 95th percentile | 3,058 / 3,493 | 1,647 / 2,082 |
+| Erase phase 95th percentile | 3,077 / 3,512 | 1,647 / 2,341 |
+| Body peak | 3,438 / 3,873 | 2,651 / 3,406 |
+| Header and final checks peak | 3,418 / 4,173 | 1,988 / 2,743 |
+| Overall peak during simulated erase | 4,140 / 4,575 | 4,140 / 4,575 |
+
+N2 added eight guest instructions to each table entry. For each build and socket, 129 turns improved, 2,152 were unchanged and 101 took up to two additional instructions. The sum of the 2,382 rearming delays fell by 182,900 instructions per socket. Both sockets share the same injection point, so these sums overlap. The simulated page fill still determines the maximum. Physical flash timing remains unknown.
+
+Both stack traces retained 23,644 bytes of spare stack with the selected path. Both paths drained 152 queued keyboard reports and the CDC acknowledgement, ended with no held keys and returned brightness 42 on cold mount. [Host tests](../crates/defy-core/src/focus/image/volume/tests.rs) flipped each byte in the three readback sizes at an unaligned buffer offset and rejected unequal lengths. They injected erase, body and header corruption and checked all 2,050 interruption points. Run `cargo test --locked -p defy-core --features settings-replay image::volume::` with and without `DEFY_VOLUME_BYTES=1`.

@@ -7,7 +7,7 @@ pub(super) const TIMEOUT_MS: u32 = 500;
 const RETRY_MS: u32 = 50;
 const ATTEMPTS: u8 = 3;
 
-fn equal_blocks(a: &[u8], b: &[u8]) -> bool {
+pub(super) fn equal_blocks(a: &[u8], b: &[u8]) -> bool {
     let (left, left_tail) = a.as_chunks::<16>();
     let (right, right_tail) = b.as_chunks::<16>();
     left_tail == right_tail

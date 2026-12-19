@@ -12,6 +12,15 @@ pub mod ram;
 #[cfg(test)]
 mod tests;
 
+#[inline(always)]
+fn matches_readback(actual: &[u8], expected: &[u8]) -> bool {
+    if option_env!("DEFY_VOLUME_BYTES").is_some() || actual.len() == WORD {
+        actual == expected
+    } else {
+        super::writer::equal_blocks(actual, expected)
+    }
+}
+
 pub const PAGE: usize = 4096;
 const WORD: usize = 4;
 pub type Ram = ram::Memory<SIZE>;
@@ -148,7 +157,7 @@ impl<'a, N: NorFlash> Volume<'a, N> {
                         .read((i * CHUNK) as u32, chunk)
                         .await
                         .map_err(|_| Failure::Callback)?;
-                    if *chunk != [255; CHUNK] {
+                    if !matches_readback(chunk, &[255; CHUNK]) {
                         return Err(Failure::EraseMismatch);
                     }
                 }
@@ -168,7 +177,7 @@ impl<'a, N: NorFlash> Volume<'a, N> {
                     .read(offset as u32, dest)
                     .await
                     .map_err(|_| Failure::Callback)?;
-                if dest != bytes {
+                if !matches_readback(dest, bytes) {
                     return Err(Failure::WriteMismatch);
                 }
                 if offset == 0 {
@@ -198,7 +207,7 @@ async fn verify<N: NorFlash>(
             .read((i * CHUNK) as u32, &mut check)
             .await
             .map_err(|_| Failure::Callback)?;
-        if &check != chunk {
+        if !matches_readback(&check, chunk) {
             return Err(Failure::WriteMismatch);
         }
     }

@@ -1240,3 +1240,25 @@ The release requests one erase and one contiguous write. We model ascending page
 * Rust selected the complete old journal copy for the first 2,050 boundaries and the complete replacement for the remaining 2,052. A stock reader ignores the marker and sees the same 2,049 partial primary images during repair as with the direct writer. Finish repair before rollback.
 
 Keep both writers in RAM until the installed boundaries and recovery path are verified. Interruptions inside an erase or word program remain untested.
+
+### SPI rearming during two page saves
+
+Run `VOLUME=1 TRACE=1 tools/rearm/journal.sh` and repeat with `N2=1`. The [timing guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/timing.rs) uses the asynchronous volume above. The [trace reader](../tools/neuron-inspect/examples/trace/settings.rs) counts ARM guest instructions from the common injection marker to each socket entering its next exchange. It requires both interrupt entries and both rearm markers on every turn. USB runs before socket service. The two completions are pended together in a fixed order. This measures software scheduling under contention. It does not simulate EasyDMA timing, physical flash stalls or the available margin before a real half starts its next transfer.
+
+Both runs send `led.brightness 42` and hold the CDC acknowledgement and HID write pending. Both halves send a key press on turn 2 and release on turn 6 of each 64 turn group, with status polls otherwise. The first eight turns establish the blocked writes. The storage clock then stays at 1,001 ms for the save and 1,000 ms for the control. The control accepts the same edit but never crosses the save threshold. The socket clock advances identically in both runs. Each run covers 2,390 paired arrivals including setup. Every measured turn retries both blocked writes. After unblocking, the five byte acknowledgement and 152 keyboard reports drain with no keys held. A fresh mount reads brightness 42 after 34 requests. The control submits none.
+
+The table lists socket one and socket two in guest instructions. Each phase starts on the turn after submission of its first request and includes verification through submission of the next phase. Preparation includes the erase submission. The largest increase compares each turn with the same control turn before taking the maximum. Both builds and both sockets gave the same increases.
+
+| Phase | Turns | Standard peak | N2 peak | Largest increase |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 9 to 2,390 | 1,194 / 1,949 | 1,202 / 1,957 | |
+| Prepare | 9 to 81 | 1,902 / 2,577 | 1,910 / 2,585 | 788 |
+| Erase and check | 82 to 148 | 4,140 / 4,575 | 4,148 / 4,583 | 3,266 |
+| Body and check | 149 to 2,291 | 3,438 / 3,873 | 3,446 / 3,881 | 2,564 |
+| Header and final checks | 2,292 to 2,390 | 3,418 / 4,173 | 3,426 / 4,181 | 2,506 |
+
+Across the 2,382 measured turns the standard median was 890 / 1,325 and the 95th percentile was 3,058 / 3,493. The N2 median was 898 / 1,333 and the 95th percentile was 3,066 / 3,501.
+
+The N2 instruction profile on turn 82 counted 3,094 instructions in `__aeabi_memset` for the simulated page fill. Socket two took 4,583 instructions against 1,317 on the same control turn. That peak depends on how the RAM driver emulates an erase. Body turn 2,259 spent 1,902 instructions in `memcmp` and 347 in `equal_blocks`. Header turn 2,358 spent 1,809 in `memcmp` and 368 in `equal_blocks`. These are the largest increases in their respective phases. To reproduce the profiles, pass the same QEMU instruction stream to `focus-trace --profile 1 82`, substituting the desired turn. Case 2 is the control.
+
+Next compare the existing block comparison routine against byte comparisons for asynchronous readback. Preserve full verification before and after writing the header and keep page fill costs separate.

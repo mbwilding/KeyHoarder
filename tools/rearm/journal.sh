@@ -25,12 +25,21 @@ trace_stack() {
 }
 
 unset DEFY_SETTINGS_VOLUME
+unset DEFY_VOLUME_TRACE
 if [[ ${VOLUME:-0} == 1 ]]; then
     export DEFY_SETTINGS_VOLUME=1
+    if [[ ${TRACE:-0} == 1 ]]; then export DEFY_VOLUME_TRACE=1; fi
     build_guest
     timeout 15s "${guest[@]}" 2>"$out/volume.log"
     cat "$out/volume.log"
-    grep -qx "volume cold read complete" "$out/volume.log"
+    if [[ ${TRACE:-0} == 1 ]]; then
+        grep -q "^matched volume timing " "$out/volume.log"
+        cargo build --offline --locked --release -p neuron-inspect --example focus-trace
+        timeout 240s "${guest[@]}" -accel tcg,one-insn-per-tb=on -D /dev/stdout -d exec,nochain |
+            target/release/examples/focus-trace --settings-volume
+    else
+        grep -qx "volume cold read complete" "$out/volume.log"
+    fi
     if [[ ${STACK:-0} == 1 ]]; then
         cargo build --offline --locked --release -p neuron-inspect --example focus-trace
         trace_stack

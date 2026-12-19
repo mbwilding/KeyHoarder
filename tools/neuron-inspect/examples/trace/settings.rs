@@ -56,6 +56,17 @@ impl Case {
     }
 }
 
+fn rearm(trace: &mut impl Iterator<Item = (Marker, usize)>, start: usize) -> Pair {
+    for expected in [One, Two] {
+        assert_eq!(trace.next().unwrap().0, expected);
+    }
+    core::array::from_fn(|_| {
+        let (kind, index) = trace.next().unwrap();
+        assert_eq!(kind, Armed);
+        index - start
+    })
+}
+
 fn read(trace: &mut impl Iterator<Item = (Marker, usize)>) -> Case {
     let (marker, begin) = trace.next().unwrap();
     assert_eq!(marker, Begin);
@@ -70,14 +81,7 @@ fn read(trace: &mut impl Iterator<Item = (Marker, usize)>) -> Case {
             };
         }
         assert_eq!(marker, Inject);
-        for expected in [One, Two] {
-            assert_eq!(trace.next().unwrap().0, expected);
-        }
-        turns.push(core::array::from_fn(|_| {
-            let (marker, index) = trace.next().unwrap();
-            assert_eq!(marker, Armed);
-            index - start
-        }));
+        turns.push(rearm(trace, start));
     }
 }
 
@@ -209,9 +213,90 @@ pub(super) fn journal(trace: Vec<(Marker, usize)>) {
     assert_eq!(trace.next(), None);
 }
 
+fn volume_run(
+    trace: &mut impl Iterator<Item = (Marker, usize)>,
+    requests: usize,
+) -> (Vec<Pair>, Vec<usize>) {
+    for expected in [Armed, Armed, Begin] {
+        assert_eq!(trace.next().unwrap().0, expected);
+    }
+    let mut turns = Vec::new();
+    let mut boundaries = Vec::new();
+    loop {
+        let (kind, start) = trace.next().unwrap();
+        match kind {
+            Finish => break,
+            Packet => {
+                assert!(turns.len() > boundaries.last().copied().unwrap_or(0));
+                boundaries.push(turns.len());
+            }
+            Inject => turns.push(rearm(trace, start)),
+            _ => panic!("unexpected volume marker {kind:?}"),
+        }
+    }
+    assert_eq!(boundaries.len(), requests);
+    (turns, boundaries)
+}
+
+pub(super) fn volume(trace: Vec<(Marker, usize)>) {
+    let mut trace = trace.into_iter();
+    let (save, submitted) = volume_run(&mut trace, 34);
+    let (baseline, _) = volume_run(&mut trace, 0);
+    assert_eq!(save.len(), baseline.len());
+    assert_eq!(trace.next().unwrap().0, Success);
+    assert_eq!(trace.next(), None);
+    let report = |phase: &str, range: std::ops::Range<usize>| {
+        for socket in 0..2 {
+            let mut delays = range.clone().map(|i| save[i][socket]).collect::<Vec<_>>();
+            delays.sort_unstable();
+            let peak = range.clone().max_by_key(|&i| save[i][socket]).unwrap();
+            let base = range.clone().map(|i| baseline[i][socket]).max().unwrap();
+            let delta = |i: usize| save[i][socket] as isize - baseline[i][socket] as isize;
+            let worst = range.clone().max_by_key(|&i| delta(i)).unwrap();
+            println!(
+                "{phase} socket={} turns={}..{} baseline_max={base} p50={} p95={} max={} at={} max_delta={:+} at={}",
+                socket + 1,
+                range.start + 1,
+                range.end,
+                delays[(delays.len() - 1) / 2],
+                delays[(delays.len() * 95).div_ceil(100) - 1],
+                save[peak][socket],
+                peak + 1,
+                delta(worst),
+                worst + 1
+            );
+        }
+    };
+    report("prepare", 8..submitted[0]);
+    report("erase", submitted[0]..submitted[1]);
+    report("body", submitted[1]..submitted[33]);
+    report("header", submitted[33]..save.len());
+    report("overall", 8..save.len());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_ticket_follows_both_rearms() {
+        let trace = [
+            Armed, Armed, Begin, Inject, One, Two, Armed, Armed, Packet, Inject, One, Two, Armed,
+            Armed, Finish,
+        ];
+        let (turns, boundaries) = volume_run(&mut trace.into_iter().zip(0..), 1);
+        assert_eq!(turns, [[3, 4], [3, 4]]);
+        assert_eq!(boundaries, [1]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn reject_submission_inside_a_rearm_window() {
+        let trace = [
+            Armed, Armed, Begin, Inject, One, Two, Armed, Packet, Armed, Finish,
+        ];
+        volume_run(&mut trace.into_iter().zip(0..), 1);
+    }
 
     #[test]
     fn compare_worst_phase_for_each_socket_on_matching_turns() {

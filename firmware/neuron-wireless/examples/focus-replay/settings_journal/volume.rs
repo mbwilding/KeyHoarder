@@ -1,3 +1,5 @@
+#[path = "timing.rs"]
+mod timing;
 use super::*;
 use core::cell::Cell;
 use embassy_futures::block_on;
@@ -7,6 +9,9 @@ pub(crate) fn run() {
     let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
     let media = cortex_m::singleton!(: Ram = Ram::seeded(&[255; image::SIZE])).unwrap();
     setup(&mut media.0);
+    if option_env!("DEFY_VOLUME_TRACE").is_some() {
+        return timing::run(media, runtime);
+    }
     session(media, runtime, false);
     assert_eq!(media.0[1896], 42);
     *runtime = Runtime::default();

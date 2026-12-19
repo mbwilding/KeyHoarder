@@ -794,3 +794,23 @@ The [CDC change](focus-storage.md#macro-installation-before-acknowledgement) lea
 ### OneShot cancellation
 
 The [OneShot change](focus-storage.md#oneshots-and-held-triggers-during-replacement) leaves the static RAM margins and page ceilings unchanged. Default ends at `0x44D88` with SHA256 `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e`. N2 ends at `0x45668` with SHA256 `ca18bc1d4408c3e0c1e227fc3cae990c2079f1bd7c7824e39514c51cc62b20b1`.
+
+## Refactor baseline
+
+The [workspace refactor](../PLAN.md#architecture) moves code between crates without changing behaviour. Recorded on 19 December 2026 at `61efd15` before any move. The [image recorder](../tools/xtask/src/image.rs) reads the ELF program headers and sections. [The committed record](../tools/xtask/baseline/neuron.txt) holds the ordinary build. Compare after each phase.
+
+```sh
+cargo neuron
+cargo xtask image compare target/thumbv7em-none-eabihf/release/neuron-wireless tools/xtask/baseline/neuron.txt
+```
+
+| Build | Flash | Static RAM | `.text` bytes | Application SHA256 |
+| --- | --- | --- | ---: | --- |
+| `cargo neuron` | `0x2E000..0x44D88` | `0x20009400..0x20012D84` | 86,080 | `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e` |
+| `first-save`, SPI and settings diagnostics, N2 reboot, ordinary workspace | `0x2E000..0x48668` | private | private | private |
+
+Neither image contains `crates/`, `firmware/`, `/home/` or `.rs`. Panic locations are not retained, so moving a source file cannot change the image through embedded paths. Phases that only move code must reproduce the application SHA256. Phases that introduce generic seams must at least reproduce the `.text` digest or explain each changed function.
+
+The first save build embeds the private profile pin. Its record stays under `target/xtask/image/` with `DEFY_SETTINGS_PIN` exported. It differs from the reviewed persistence image because the reviewed image also carries the patched RC clock startup from the scratch workspace.
+
+The reference run of every shell suite before conversion is stored under `target/xtask/reference/`. Each Cargo replacement must reproduce its pass lines and case counts.

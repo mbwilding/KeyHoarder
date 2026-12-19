@@ -52,7 +52,7 @@ Use `crates/defy-core/tests/replay.rs` and `firmware/neuron-wireless/tests/usb/t
 
 The [Rust flasher](docs/neuron-flash.md) defaults to a dry run. Keep it offline. The client now requires full historical ACK frames for erase, prepare, write and start. Mock tests cover fragmented replies and errors. Full start acknowledgements arrived for the first Rust trial and stock rollback. Use `cargo inspect-neuron --layout` with private captured words from `0xFF8` and, if erased, `0x10001014`. No such measurements exist yet. Local ignored checkouts include `official/Bazecor` at v1.13.0 and `official/firmware-flasher` at `4966327`. See the [package audit](docs/installed-uploader.md). The N-2 overwrite fix supports the lower layout but cannot identify this unit.
 
-Four wired Rust trials and two stock rollbacks are documented. No firmware dump was taken. Leave the connected keyboard operational. Get explicit permission before a disruptive device trial, bootloader entry, settings restore or flash. Avoid 1200 baud and all upgrade commands. Stock software entry requests an EEPROM erase before USB detach and may rewrite the last flash page. Never erase to read protected flash.
+Five wired Rust trials and two stock rollbacks are documented. No firmware dump was taken. Leave the connected keyboard operational. Get explicit permission before a disruptive device trial, bootloader entry, settings restore or flash. Avoid 1200 baud and all upgrade commands. Stock software entry requests an EEPROM erase before USB detach and may rewrite the last flash page. Never erase to read protected flash.
 
 ## Development
 
@@ -65,10 +65,12 @@ cargo clippy --locked --features neuron-inspect/flash,neuron-inspect/recovery --
 cargo clippy --locked -p neuron-wireless --features device --target thumbv7em-none-eabihf -- -D warnings
 cargo neuron
 cargo inspect-neuron --elf target/thumbv7em-none-eabihf/release/neuron-wireless
+cargo xtask image compare target/thumbv7em-none-eabihf/release/neuron-wireless tools/xtask/baseline/neuron.txt
+cargo xtask links
 nix flake check
 ```
 
-`cargo neuron` only builds. Keep host tests as the default. Keep linker arguments local to each firmware target. Run the [offline release and packaging checks](docs/memory.md#repeat-the-offline-check) when changing startup or image handling.
+`cargo neuron` only builds. The [refactor baseline](docs/memory.md#refactor-baseline) holds the image record. Refresh it with `cargo xtask image baseline` only when a behaviour change is intended and recorded. Keep host tests as the default. Keep linker arguments local to each firmware target. Run the [offline release and packaging checks](docs/memory.md#repeat-the-offline-check) when changing startup or image handling.
 
 ## Git workflow
 

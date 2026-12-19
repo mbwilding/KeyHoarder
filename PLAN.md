@@ -21,7 +21,7 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 The [fourth wired trial](docs/physical-recovery.md#fourth-wired-rust-trial) passed typing on both stock halves, custom layers, lighting and restore of 43 settings into RAM. The [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial) installed the persistence build through the [guarded installer](docs/neuron-flash.md#guarded-persistence-installer). All 43 settings survived an unplugged power cycle from flash with both halves typing. The [Stage 3](#3-establish-safe-startup-and-recovery) priority is now software bootloader entry and return without the internal button, then the Neuron status LED. Recovery after interrupted programming remains open.
 
-The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. [Offline persistence checks](docs/focus-storage.md#persistence-acceptance) passed. Device configuration is volatile. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. The [historical handoff](docs/startup.md#historical-n2-through-s140) cleared both masks and kept VTOR zero. Keep the [installed loader evidence](docs/recovery.md#evidence-still-needed-from-dygma) separate from the RAM rollback model. Leave further experimental HID scheduling changes for evidence of a specific problem.
+The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. [Offline persistence checks](docs/focus-storage.md#persistence-acceptance) passed. The [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial) saved all 43 settings to flash on hardware. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. The [historical handoff](docs/startup.md#historical-n2-through-s140) cleared both masks and kept VTOR zero. Keep the [installed loader evidence](docs/recovery.md#evidence-still-needed-from-dygma) separate from the RAM rollback model. Leave further experimental HID scheduling changes for evidence of a specific problem.
 
 ### Checklist
 
@@ -401,7 +401,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [ ] As part of that work, [refactor firmware by keyboard capability](#keyboard-capabilities). Build and test RF and Bluetooth independently and verify Rune follows each build.
 * [ ] Require [live configuration and persistence](#live-configuration-and-persistence) through Rune on every supported keyboard after stage 6. Verify edits during typing and saved behaviour after power loss without reflashing.
 
-The ARM application now connects both SPIS peripherals to composite USB. Physical timing and reset sequencing remain unverified. No prototype has run on the keyboard.
+The ARM application now connects both SPIS peripherals to composite USB. Physical timing and reset sequencing remain unverified. Five wired hardware trials are recorded in the [physical recovery notes](docs/physical-recovery.md).
 
 ## 1. Reproduce the half protocol on the host
 

@@ -1,0 +1,16 @@
+.data.bytes 744
+.data.sha256 7cdd36bb5645392d3f884526769e364e9d97684595c5eb27ee0848886cc15066
+.rodata.bytes 6496
+.rodata.sha256 be7eaaca2c2dba6aca89108ac8206a6551a95bf70d034aba4e2721f32c196ba0
+.text.bytes 86080
+.text.sha256 884f70610bd2e9cbc1e7ce5e9cd9b1303e1a00cca8fcf471b7ccc7c64fb09a88
+application.bytes 93576
+application.sha256 d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e
+flash 0x2e000..0x44d88
+ram 0x20009400..0x20012d84
+reset 0x0002e101
+sp 0x20020000
+strings..rs 0
+strings./home/ 0
+strings.crates/ 0
+strings.firmware/ 0

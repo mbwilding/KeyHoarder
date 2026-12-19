@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 exclude = ["official"]
-members = ["crates/defy-core", "crates/defy-protocol", "firmware/neuron-wireless", "tools/neuron-inspect"]
-default-members = ["crates/defy-core", "crates/defy-protocol", "firmware/neuron-wireless", "tools/neuron-inspect"]
+members = ["crates/defy-core", "crates/defy-protocol", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
+default-members = ["crates/defy-core", "crates/defy-protocol", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,3 +28,8 @@ sha2 = { version = "0.11", default-features = false }
 opt-level = "s"
 lto = true
 codegen-units = 1
+
+[profile.guest]
+inherits = "release"
+lto = false
+panic = "abort"

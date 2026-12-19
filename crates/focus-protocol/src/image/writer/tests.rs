@@ -375,8 +375,8 @@ fn torn_header_can_select_another_valid_layer_or_custom_mode() {
         let result = Writer::open(&pages);
         assert_eq!(result.is_ok(), accepted);
         if let Ok(writer) = result {
-            assert_eq!(writer.focus.only_custom, custom);
-            assert_eq!(writer.focus.default_layer, u16::from(layer));
+            assert_eq!(writer.focus.model.only_custom, custom);
+            assert_eq!(writer.focus.model.default_layer, u16::from(layer));
             alternatives += 1;
         }
     }
@@ -401,8 +401,8 @@ fn interrupted_erase_can_silently_change_the_macro_table() {
     for cut in (MACROS.next_multiple_of(4)..=COMBOS - 4).step_by(4) {
         pages[cut..cut + 4].fill(0xff);
         let writer = Writer::open(&pages).unwrap();
-        assert_eq!(writer.focus.settings.macros, pages[MACROS..COMBOS]);
-        assert_ne!(writer.focus.settings.macros, before[MACROS..COMBOS]);
+        assert_eq!(writer.focus.model.settings.macros, pages[MACROS..COMBOS]);
+        assert_ne!(writer.focus.model.settings.macros, before[MACROS..COMBOS]);
     }
     for page in 0..2 {
         pages = before;

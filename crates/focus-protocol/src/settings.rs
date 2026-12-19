@@ -162,6 +162,8 @@ impl Settings {
         (field.min..=field.max).contains(&value)
     }
 
+    pub(super) const COUNT: usize = FIELDS.len();
+
     pub(super) const fn scalar_index(name: &str) -> usize {
         let bytes = name.as_bytes();
         let mut i = 0;
@@ -185,6 +187,14 @@ impl Settings {
     pub(super) fn reset_scalar(&mut self, name: &str) {
         let index = Self::scalar_index(name);
         self.values[index] = FIELDS[index].initial;
+    }
+
+    pub(super) fn field(index: usize) -> Option<(&'static str, u16, u16)> {
+        FIELDS.get(index).map(|f| (f.name, f.min, f.max))
+    }
+
+    pub(super) fn set_scalar_at(&mut self, index: usize, value: u16) {
+        self.values[index] = value;
     }
 
     pub(super) fn scalar_at(&self, index: usize) -> u16 {

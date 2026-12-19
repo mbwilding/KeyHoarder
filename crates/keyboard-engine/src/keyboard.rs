@@ -69,7 +69,7 @@ fn reaches_idle(code: u16) -> bool {
     !led_control(code) && !matches!(code, 54112..=54114)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transparency([u16; 10 * ROWS]);
 
 impl Default for Transparency {

@@ -52,7 +52,7 @@ impl journal::Runtime {
     ) -> Result<(&'a mut Focus, journal::Controller<'a>), Error> {
         let (focus, controller) = self.open_with_side_defaults(journal)?;
         let selected = controller.journal().selected();
-        let settings = &mut focus.settings;
+        let settings = &mut focus.model.settings;
         for (at, name) in [(FADE, "led.fade"), (RF_POWER, "wireless.rf.power")] {
             if selected[at] == 255 {
                 settings.reset_scalar(name);
@@ -96,11 +96,11 @@ impl journal::Runtime {
         let selected = controller.journal().selected();
         if selected[BATTERY] == 0xff {
             let name = "wireless.battery.savingMode";
-            assert!(focus.settings.command(name, &[0], &mut focus.reply));
+            assert!(focus.model.settings.command(name, &[0], &mut focus.reply));
             focus.image_commit = true;
         }
         if reset_interval(selected) {
-            focus.keyscan = 15;
+            focus.model.keyscan = 15;
             focus.image_commit = true;
         }
         Ok((focus, controller))
@@ -152,10 +152,10 @@ pub fn replay(image: &[u8; SIZE]) -> Result<Boot, Error> {
     appended(&mut data, &defaults);
     let mut focus = restore(&data)?;
     // Flash::update takes a byte even when the plugin passes a word.
-    focus.settings.repairs.reset_delay = word(image, ROLES + 8) == 0xffff;
+    focus.model.settings.repairs.reset_delay = word(image, ROLES + 8) == 0xffff;
     for (i, (_, at, _)) in TIMINGS.into_iter().enumerate() {
         if data[at + 1] != image[at + 1] {
-            focus.settings.repairs.high[i] = image[at + 1];
+            focus.model.settings.repairs.high[i] = image[at + 1];
         }
         data[at + 1] = image[at + 1];
     }
@@ -213,13 +213,13 @@ mod tests {
             ("mouse.accelDelay", MOUSE + 4, 64),
             ("mouse.wheelDelay", MOUSE + 7, 50),
         ] {
-            assert_eq!(first.focus.settings.value(name), default);
+            assert_eq!(first.focus.model.settings.value(name), default);
             assert_eq!(word(&first.buffer, at), 0xff00 | default);
-            assert_eq!(second.focus.settings.value(name), 0xff00 | default);
+            assert_eq!(second.focus.model.settings.value(name), 0xff00 | default);
         }
         assert_eq!(word(&first.buffer, QUKEYS), 0xfffa);
         for boot in [&first, &second] {
-            assert_eq!(boot.focus.settings.value("qukeys.holdTimeout"), 250);
+            assert_eq!(boot.focus.model.settings.value("qukeys.holdTimeout"), 250);
             assert_eq!(boot.buffer[QUKEYS + 2..ROLES], [80, 50, 75]);
         }
         assert!(second.buffer == first.buffer);
@@ -242,7 +242,7 @@ mod tests {
                     let (focus, mut controller) =
                         runtime.open_with_side_defaults(&mut journal).unwrap();
                     assert_eq!(focus.saving_mode(), expected.focus.saving_mode());
-                    assert_eq!(focus.keyscan, expected.focus.keyscan);
+                    assert_eq!(focus.model.keyscan, expected.focus.model.keyscan);
                     assert_eq!(focus.take_keyscan_interval(), None);
                     let changed = expected.buffer != data;
                     let mut input = Input::Live(focus);
@@ -337,7 +337,7 @@ mod tests {
         assert!(replay(&data).unwrap().buffer == data);
         data[QUKEYS..QUKEYS + 2].copy_from_slice(&60001u16.to_le_bytes());
         let boot = replay(&data).unwrap();
-        assert_eq!(boot.focus.settings.value("qukeys.holdTimeout"), 250);
+        assert_eq!(boot.focus.model.settings.value("qukeys.holdTimeout"), 250);
         assert_eq!(word(&boot.buffer, QUKEYS), 0xeafa);
     }
 }
@@ -348,12 +348,10 @@ mod interruption {
 
     #[test]
     fn erased_header_can_be_resealed_over_partial_data() {
-        let mut source = Focus {
-            only_custom: true,
-            default_layer: 3,
-            ..Focus::default()
-        };
-        source.settings.macros[2047] = 7;
+        let mut source = Focus::default();
+        source.model.only_custom = true;
+        source.model.default_layer = 3;
+        source.model.settings.macros[2047] = 7;
         let mut complete = [0xff; SIZE];
         encode(&mut source, &mut complete).unwrap();
         for header_first in [false, true] {
@@ -377,10 +375,13 @@ mod interruption {
                 match replay(&attempted) {
                     Err(error) => assert_eq!((end, error), rejected.next().unwrap()),
                     Ok(boot) => {
-                        assert_eq!(boot.focus.only_custom, header_first);
-                        assert_eq!(boot.focus.default_layer, if header_first { 3 } else { 0 });
+                        assert_eq!(boot.focus.model.only_custom, header_first);
+                        assert_eq!(
+                            boot.focus.model.default_layer,
+                            if header_first { 3 } else { 0 }
+                        );
                         accepted += 1;
-                        if boot.focus.settings.macros[2047] == 255 {
+                        if boot.focus.model.settings.macros[2047] == 255 {
                             missing_macro += 1;
                         }
                     }

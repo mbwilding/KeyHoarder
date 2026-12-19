@@ -13,9 +13,9 @@ impl Focus {
             return;
         }
         let name = core::str::from_utf8(&self.line.head[..self.line.len]).unwrap();
-        self.settings.repairs.edited(name);
+        self.model.settings.repairs.edited(name);
         if !self.image_commit {
-            self.image_alias_write = false;
+            self.model.alias_rewrites = false;
         }
         self.image_commit |= match name {
             "keymap.onlyCustom" | "settings.defaultLayer" => {
@@ -43,7 +43,7 @@ impl Eeprom {
         let mut next = *self.buffer();
         encode(focus, &mut next)?;
         self.put(&next);
-        if core::mem::take(&mut focus.image_alias_write) {
+        if core::mem::take(&mut focus.model.alias_rewrites) {
             self.mark_dirty();
         }
         self.commit(now_ms);

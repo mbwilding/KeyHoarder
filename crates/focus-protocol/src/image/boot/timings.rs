@@ -40,8 +40,8 @@ fn strict_boot_matches_two_plugin_passes_for_timing_limits_and_every_affected_hi
                 assert_eq!(focus.image_commit, flags != 0 && pass == 0);
                 for &(name, _, _) in FIELDS {
                     assert_eq!(
-                        focus.settings.value(name),
-                        expected.focus.settings.value(name),
+                        focus.model.settings.value(name),
+                        expected.focus.model.settings.value(name),
                         "{name}"
                     );
                 }
@@ -126,8 +126,8 @@ fn power_loss_during_repair_and_a_later_two_byte_edit_selects_a_complete_image()
         let (focus, mut controller) = runtime.open_with_plugin_defaults(&mut journal).unwrap();
         for (name, _, _) in TIMINGS {
             assert_eq!(
-                focus.settings.value(name),
-                expected.focus.settings.value(name)
+                focus.model.settings.value(name),
+                expected.focus.model.settings.value(name)
             );
         }
         assert!(

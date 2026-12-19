@@ -576,7 +576,7 @@ mod rollback {
                     match boot::replay(&primary) {
                         Err(_) => counts[1] += 1,
                         Ok(started) => {
-                            assert_eq!(started.focus.default_layer, 0);
+                            assert_eq!(started.focus.model.default_layer, 0);
                             if started.buffer[MACROS..MACROS + 3] == [3, 4, 0] {
                                 counts[2] += 1;
                             } else {

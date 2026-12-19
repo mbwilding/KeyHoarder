@@ -27,7 +27,14 @@ fn reset_during_alias_rebuild_finishes_before_readback_or_another_remap() {
     for cut in 0..=9 {
         let mut focus = Focus::default();
         send(&mut focus, b"keymap.custom 53980 53981");
-        for row in focus.settings.superkeys.as_chunks_mut::<6>().0.iter_mut() {
+        for row in focus
+            .model
+            .settings
+            .superkeys
+            .as_chunks_mut::<6>()
+            .0
+            .iter_mut()
+        {
             *row = [8, 224, 1, 1, 1, 1];
         }
         send(&mut focus, b"superkeys.map 4 224 1 1 1 1 5 225 1 1 1 1");
@@ -38,7 +45,7 @@ fn reset_during_alias_rebuild_finishes_before_readback_or_another_remap() {
         assert!(send(&mut focus, b"keymap.custom").starts_with(b"53980 53981 "));
         send(&mut focus, b"superkeys.map 6 226 1 1 1 1 7 227 1 1 1 1");
         while focus.remap_step() {}
-        assert_eq!(&focus.custom[..2], &[0xc217, 0xc318]);
+        assert_eq!(&focus.model.custom[..2], &[0xc217, 0xc318]);
         assert!(send(&mut focus, b"keymap.custom").starts_with(b"53980 53981 "));
     }
 }
@@ -335,9 +342,9 @@ fn mode_steps_follow_stock_from_every_numeric_mode() {
         (b"led.mode previous", [8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
     ] {
         for (start, end) in expected.into_iter().enumerate() {
-            f.settings.mode = start as u8;
+            f.model.settings.mode = start as u8;
             assert_eq!(send(&mut f, step), END);
-            assert_eq!(f.settings.mode, end);
+            assert_eq!(f.model.settings.mode, end);
         }
     }
 }
@@ -347,13 +354,13 @@ fn numeric_mode_checks_the_low_byte_before_scheduling_refresh() {
     extern crate std;
     let mut focus = Focus::default();
     for raw in 0..=u16::MAX {
-        focus.settings.mode = 7;
-        focus.lighting.mode = false;
+        focus.model.settings.mode = 7;
+        focus.model.lighting.mode = false;
         let id = raw as u8;
         let line = std::format!("led.mode {raw}");
         assert_eq!(send(&mut focus, line.as_bytes()), END);
-        assert_eq!(focus.settings.mode, if id < 11 { id } else { 7 });
-        assert_eq!(focus.lighting.mode, id < 11);
+        assert_eq!(focus.model.settings.mode, if id < 11 { id } else { 7 });
+        assert_eq!(focus.model.lighting.mode, id < 11);
     }
 }
 
@@ -373,7 +380,7 @@ fn effect_peek_is_scoped_to_the_first_mode_argument_byte() {
         b"led.mode 11",
     ] {
         assert_eq!(send(&mut f, input), END);
-        assert!(!f.lighting.mode);
+        assert!(!f.model.lighting.mode);
     }
     assert_eq!(send(&mut f, b"led.mode nonsense 10\r"), END);
     assert_eq!(send(&mut f, b"led.mode"), b"1 \r\n.\r\n");
@@ -405,11 +412,11 @@ fn radio_power_checks_the_low_byte_and_channel_hop_retains_both_bytes() {
 #[test]
 fn compact_packets_match_complete_responses_at_every_usb_packet_size() {
     let mut focus = Focus::default();
-    focus.settings.macros.fill(255);
-    focus.settings.superkeys.fill(65535);
-    focus.settings.combos.fill(65535);
-    focus.custom.fill(65535);
-    focus.settings.colors.fill(255);
+    focus.model.settings.macros.fill(255);
+    focus.model.settings.superkeys.fill(65535);
+    focus.model.settings.combos.fill(65535);
+    focus.model.custom.fill(65535);
+    focus.model.settings.colors.fill(255);
     focus.set_device_id([1, 2]);
     focus.chip_info = Some([3; 5]);
     for name in [
@@ -449,7 +456,7 @@ fn compact_packets_match_complete_responses_at_every_usb_packet_size() {
 #[test]
 fn cancelled_compact_readback_does_not_leak_into_the_next_response() {
     let mut focus = Focus::default();
-    for (index, byte) in focus.settings.macros.iter_mut().enumerate() {
+    for (index, byte) in focus.model.settings.macros.iter_mut().enumerate() {
         *byte = index as u8;
     }
     let expected = send(&mut focus, b"macros.map").to_vec();
@@ -616,5 +623,133 @@ fn reboot_requires_one_fresh_press_in_the_same_window_and_session() {
             assert_eq!(sample(left, 3, 30006), 2);
         }
         sample(left, 0, 30007);
+    }
+}
+
+mod typed {
+    use super::*;
+    extern crate std;
+    use std::{format, string::String, vec::Vec};
+
+    fn line(name: &str, values: &[u16]) -> Vec<u8> {
+        let mut text = String::from(name);
+        for v in values {
+            text.push_str(&format!(" {v}"));
+        }
+        text.into_bytes()
+    }
+
+    fn same(a: &Model, b: &Model) {
+        assert_eq!(a.custom, b.custom);
+        assert_eq!(a.transparency, b.transparency);
+        assert_eq!(a.role_end, b.role_end);
+        assert_eq!(a.settings.superkeys, b.settings.superkeys);
+        assert_eq!(a.settings.macros, b.settings.macros);
+        assert_eq!(a.settings.palette, b.settings.palette);
+        assert_eq!(a.settings.colors, b.settings.colors);
+        assert_eq!(a.settings.combos, b.settings.combos);
+        assert_eq!(a.settings.mode, b.settings.mode);
+        for i in 0..Model::scalar_count() {
+            assert_eq!(a.scalar(i), b.scalar(i), "{:?}", Model::scalar_info(i));
+        }
+        let flags = |m: &Model| {
+            [
+                m.keymap_dirty,
+                m.combo_dirty,
+                m.role_map_dirty,
+                m.role_dirty,
+                m.pointer_dirty,
+                m.idle_dirty,
+                m.shift_dirty,
+                m.macro_dirty,
+                m.lighting.palette,
+                m.lighting.colors,
+                m.lighting.brightness,
+                m.lighting.mode,
+                m.remap_remaining.is_some(),
+            ]
+        };
+        assert_eq!(flags(a), flags(b));
+    }
+
+    #[test]
+    fn scalars_match_focus_writes_and_reject_out_of_range() {
+        for i in 0..Model::scalar_count() {
+            let (name, min, max) = Model::scalar_info(i).unwrap();
+            let max = if name == "wireless.rf.power" { 2 } else { max };
+            for value in [min, max, min + (max - min) / 2] {
+                let mut focus = Focus::default();
+                let reply = send(&mut focus, &line(name, &[value])).to_vec();
+                if reply.starts_with(b"false") {
+                    continue;
+                }
+                let mut typed = Model::default();
+                typed.set_scalar(i, value, 0).unwrap();
+                same(&focus.model, &typed);
+            }
+            if max < u16::MAX {
+                assert_eq!(
+                    Model::default().set_scalar(i, max + 1, 0),
+                    Err(Rejected),
+                    "{name}"
+                );
+            }
+        }
+        assert_eq!(
+            Model::default().set_scalar(Model::scalar_count(), 0, 0),
+            Err(Rejected)
+        );
+    }
+
+    #[test]
+    fn keys_written_in_chunks_match_one_keymap_line() {
+        let keys: Vec<u16> = (0..120u16)
+            .map(|i| match i % 9 {
+                0 => roles::SUPER + i % 7,
+                4 => 53980,
+                _ => 4 + i % 60,
+            })
+            .collect();
+        let mut focus = Focus::default();
+        send(&mut focus, &line("superkeys.map", &[8, 224, 1, 1, 1, 1]));
+        send(&mut focus, &line("keymap.custom", &keys));
+        let mut typed = Model::default();
+        typed.set_superkeys(0, &[8, 224, 1, 1, 1, 1]).unwrap();
+        for (n, chunk) in keys.chunks(31).enumerate() {
+            typed.set_keys(n * 31, chunk).unwrap();
+        }
+        while focus.remap_step() {}
+        while typed.remap_step() {}
+        same(&focus.model, &typed);
+        assert_eq!(typed.set_keys(799, &[1, 2]), Err(Rejected));
+    }
+
+    #[test]
+    fn tables_match_focus_writes() {
+        let mut focus = Focus::default();
+        let mut typed = Model::default();
+        let macros: Vec<u16> = (0..300).map(|i| i % 256).collect();
+        send(&mut focus, &line("macros.map", &macros));
+        typed
+            .set_macros(0, &macros.iter().map(|&v| v as u8).collect::<Vec<_>>())
+            .unwrap();
+        let palette: Vec<u16> = (0..64).map(|i| (i * 3) % 256).collect();
+        send(&mut focus, &line("palette", &palette));
+        typed
+            .set_palette(0, &palette.iter().map(|&v| v as u8).collect::<Vec<_>>(), 0)
+            .unwrap();
+        let colors: Vec<u16> = (0..178).map(|i| i % 16).collect();
+        send(&mut focus, &line("colormap.map", &colors));
+        typed
+            .set_colors(0, &colors.iter().map(|&v| v as u8).collect::<Vec<_>>(), 0)
+            .unwrap();
+        let combos = [0, 1, 2, 255, 255, 255, 255, 4, 5];
+        send(&mut focus, &line("combos.map", &combos));
+        typed.set_combos(&combos).unwrap();
+        send(&mut focus, b"led.mode 3");
+        typed.set_mode(3, 0).unwrap();
+        same(&focus.model, &typed);
+        assert_eq!(typed.set_mode(11, 0), Err(Rejected));
+        assert_eq!(typed.set_macros(2047, &[1, 2]), Err(Rejected));
     }
 }

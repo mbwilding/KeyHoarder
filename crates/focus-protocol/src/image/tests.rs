@@ -111,12 +111,12 @@ fn macro_prefixes_preserve_saved_suffixes_across_the_stock_replay_cases() {
 #[test]
 fn macro_chunks_preserve_every_byte_at_each_word_alignment() {
     let mut focus = Focus::default();
-    for (index, byte) in focus.settings.macros.iter_mut().enumerate() {
+    for (index, byte) in focus.model.settings.macros.iter_mut().enumerate() {
         *byte = (index ^ (index >> 8)) as u8;
     }
     let mut baseline = [0xff; SIZE];
     save(&mut focus, &mut baseline).unwrap();
-    assert_eq!(&baseline[MACROS..COMBOS], &focus.settings.macros);
+    assert_eq!(&baseline[MACROS..COMBOS], &focus.model.settings.macros);
     for offset in 0..4 {
         let mut bytes = [0xff; SIZE + 3];
         save(&mut focus, &mut bytes[offset..offset + SIZE]).unwrap();
@@ -124,7 +124,7 @@ fn macro_chunks_preserve_every_byte_at_each_word_alignment() {
         assert!(bytes[offset..offset + SIZE] == baseline);
         assert!(bytes[offset + SIZE..].iter().all(|&b| b == 0xff));
         let restored = restore(&bytes[offset..offset + SIZE]).unwrap();
-        assert_eq!(restored.settings.macros, focus.settings.macros);
+        assert_eq!(restored.model.settings.macros, focus.model.settings.macros);
     }
 }
 
@@ -313,7 +313,7 @@ fn incomplete_focus_commands_and_transient_actions_do_not_survive_reset() {
 fn layout_crc_does_not_authenticate_payload_or_set_boot_validity() {
     let mut image = [0xff; SIZE];
     let mut f = Focus::default();
-    f.settings.combos[..10].copy_from_slice(&[1, 4, 5, 255, 255, 255, 255, 0, 1, 0x1234]);
+    f.model.settings.combos[..10].copy_from_slice(&[1, 4, 5, 255, 255, 255, 255, 0, 1, 0x1234]);
     send(&mut f, "hardware.keyscanInterval 21");
     save(&mut f, &mut image).unwrap();
     assert_eq!(send(&mut f, "settings.valid?"), b"true \r\n.\r\n");
@@ -332,14 +332,14 @@ fn layout_crc_does_not_authenticate_payload_or_set_boot_validity() {
     send(&mut boot, "hardware.keyscanInterval 21");
     assert_eq!(boot.take_keyscan_interval(), Some(21));
     assert_eq!(send(&mut boot, "led.brightness"), b"23 \r\n.\r\n");
-    assert_eq!(boot.settings.combos, f.settings.combos);
+    assert_eq!(boot.model.settings.combos, f.model.settings.combos);
 }
 
 #[test]
 fn interrupted_two_page_replacement_can_look_like_a_legacy_image() {
     let mut f = Focus::default();
     send(&mut f, "combos.window 42");
-    f.settings.macros[2047] = 7;
+    f.model.settings.macros[2047] = 7;
     let mut complete = [0xff; SIZE];
     save(&mut f, &mut complete).unwrap();
 
@@ -355,11 +355,11 @@ fn interrupted_two_page_replacement_can_look_like_a_legacy_image() {
         match restore_legacy(&flash) {
             Ok(mut boot) if written < 6856 => {
                 assert_eq!(partial.next(), Some(written));
-                assert_eq!(boot.settings.macros[2047], 255);
+                assert_eq!(boot.model.settings.macros[2047], 255);
                 assert_eq!(send(&mut boot, "combos.window"), b"10 \r\n.\r\n");
             }
             Ok(mut boot) => {
-                assert_eq!(boot.settings.macros[2047], 7);
+                assert_eq!(boot.model.settings.macros[2047], 7);
                 assert_eq!(send(&mut boot, "combos.window"), b"42 \r\n.\r\n");
             }
             Err(_) => assert!(written < 6856),
@@ -430,7 +430,7 @@ mod deferred {
         complete(&mut store);
         let boot = restore(store.pages()).unwrap();
         assert_eq!(boot.layer, 2);
-        assert_eq!(boot.custom, Focus::default().custom);
+        assert_eq!(boot.model.custom, Focus::default().model.custom);
     }
 
     #[test]
@@ -837,7 +837,7 @@ fn clearing_the_default_keeps_the_live_layer_and_boots_on_layer_zero() {
     ] {
         assert_eq!(send(&mut f, command), END);
         assert_eq!(f.active, 1 << 3);
-        assert_eq!(f.default_layer, 3);
+        assert_eq!(f.model.default_layer, 3);
     }
     for command in [
         "settings.defaultLayer 255",
@@ -846,7 +846,7 @@ fn clearing_the_default_keeps_the_live_layer_and_boots_on_layer_zero() {
     ] {
         assert_eq!(send(&mut f, command), END);
         assert_eq!(f.active, 1 << 3);
-        assert_eq!(f.default_layer, 126);
+        assert_eq!(f.model.default_layer, 126);
     }
     save(&mut f, &mut pages).unwrap();
     assert_eq!(pages[0], 0xfe);

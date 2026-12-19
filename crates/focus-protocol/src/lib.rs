@@ -18,6 +18,8 @@ use crate::roles::{
 pub mod boot_key;
 #[cfg(any(feature = "host-model", feature = "settings-replay"))]
 pub mod image;
+mod model;
+pub use model::{Model, Rejected};
 mod settings;
 mod storage;
 mod upgrade;
@@ -334,41 +336,21 @@ enum Remap {
 }
 
 pub struct Focus {
+    model: model::Model,
     #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     image_state: image::State,
     #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     image_commit: bool,
-    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
-    image_alias_write: bool,
     discard: upgrade::Discard,
     line: Line,
     reply: Reply,
-    settings: Settings,
-    lighting: LightingEdits,
     layer: u8,
-    custom: [u16; 800],
-    transparency: Transparency,
-    only_custom: bool,
-    default_layer: u16,
     active: u32,
-    combo_dirty: bool,
     combo_state: [u16; 6],
-    role_map_dirty: bool,
-    role_end: usize,
-    aliases: Aliases,
-    remap_remaining: Option<Remap>,
-    role_dirty: bool,
-    pointer_dirty: bool,
-    idle_dirty: bool,
-    shift_dirty: bool,
     auto_state: [u16; 8],
     caps_state: [u16; 4],
-    macro_dirty: bool,
     trigger: Option<u8>,
-    keymap_dirty: bool,
     layer_edit: Option<LayerEdit>,
-    keyscan: u8,
-    keyscan_pending: bool,
     #[cfg(feature = "settings-diagnostics")]
     pub settings_pages: crate::diagnostic_wire::SettingsPages,
     #[cfg(feature = "spi-diagnostics")]
@@ -385,12 +367,11 @@ pub struct Focus {
 impl Default for Focus {
     fn default() -> Self {
         Self {
+            model: model::Model::default(),
             #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             image_state: image::State::Volatile,
             #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             image_commit: false,
-            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
-            image_alias_write: false,
             discard: Default::default(),
             line: Line {
                 head: [0; 48],
@@ -412,32 +393,13 @@ impl Default for Focus {
                 bytes: [0; REPLY_BYTES],
                 len: 0,
             },
-            settings: Settings::default(),
-            lighting: LightingEdits::default(),
             layer: 0,
-            custom: core::array::from_fn(|i| if i < 160 { default_code(i) } else { 0 }),
-            transparency: Transparency::default(),
-            only_custom: false,
-            default_layer: 0,
             active: 1,
-            combo_dirty: false,
             combo_state: [0, 10, 0, 0, 0, 100],
-            role_map_dirty: false,
-            role_end: 0,
-            aliases: Aliases::default(),
-            remap_remaining: None,
-            role_dirty: false,
-            pointer_dirty: false,
-            idle_dirty: false,
-            shift_dirty: false,
             auto_state: [1, 175, 0, 0, 0, 0, 0, 0],
             caps_state: [1, 0, 5000, 7],
-            macro_dirty: false,
             trigger: None,
-            keymap_dirty: false,
             layer_edit: None,
-            keyscan: 15,
-            keyscan_pending: false,
             #[cfg(feature = "spi-diagnostics")]
             spi_sampler: None,
             #[cfg(feature = "settings-diagnostics")]
@@ -454,6 +416,14 @@ impl Default for Focus {
 }
 
 impl Focus {
+    pub fn model(&self) -> &Model {
+        &self.model
+    }
+
+    pub fn model_mut(&mut self) -> &mut Model {
+        &mut self.model
+    }
+
     pub fn reset_line(&mut self) {
         #[cfg(feature = "first-save")]
         if self.save_state == image::SaveState::Pending {
@@ -465,17 +435,17 @@ impl Focus {
         self.reboot = false;
     }
     pub fn take_keyscan_interval(&mut self) -> Option<u8> {
-        core::mem::take(&mut self.keyscan_pending).then_some(self.keyscan)
+        self.model.take_keyscan_interval()
     }
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn saving_mode(&self) -> u8 {
         const SAVING: usize = Settings::scalar_index("wireless.battery.savingMode");
-        self.settings.scalar_at(SAVING) as u8
+        self.model.settings.scalar_at(SAVING) as u8
     }
 
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn brightness(&self) -> [[u8; 2]; 2] {
-        self.settings.brightness()
+        self.model.settings.brightness()
     }
 
     #[cfg(feature = "spi-diagnostics")]
@@ -498,38 +468,24 @@ impl Focus {
     }
     pub fn sync_display(&mut self, display: &mut Display) {
         self.layer = display.state.layer;
-        self.settings.leds_disabled = display.disabled();
-        if !self.lighting.mode {
-            self.settings.mode = display.mode();
+        self.model.settings.leds_disabled = display.disabled();
+        if !self.model.lighting.mode {
+            self.model.settings.mode = display.mode();
         }
         let changed = core::mem::take(&mut display.layer_refresh);
         if core::mem::take(&mut display.effect_refresh) {
             if display.disabled() {
-                self.settings.clear_theme();
+                self.model.settings.clear_theme();
             } else {
-                self.settings.refresh_theme(self.layer);
+                self.model.settings.refresh_theme(self.layer);
             }
         } else if changed {
-            self.settings.theme_layer(self.layer);
+            self.model.settings.theme_layer(self.layer);
         }
     }
 
     pub fn apply_lighting(&mut self, display: &mut Display) {
-        let edits = core::mem::take(&mut self.lighting);
-        if edits.palette {
-            display.set_palette(&self.settings.palette);
-        }
-        if edits.colors {
-            display.set_colors(&self.settings.colors);
-        }
-        if edits.brightness {
-            let [wired, wireless] = self.settings.brightness();
-            display.set_brightness(wired, wireless);
-        }
-        if edits.mode {
-            const FADE: usize = Settings::scalar_index("led.fade");
-            display.set_mode(self.settings.mode, self.settings.scalar_at(FADE) != 0);
-        }
+        self.model.apply_lighting(display);
     }
 
     pub fn update_keyboard(&mut self, keyboard: &Keyboard) {
@@ -544,91 +500,18 @@ impl Focus {
         self.apply_keyboard_with(keyboard, |_| {});
     }
 
-    pub fn apply_macro_map(
-        &mut self,
-        keyboard: &mut Keyboard,
-        mut emit: impl FnMut(Output),
-    ) -> bool {
-        if !core::mem::take(&mut self.macro_dirty) {
-            return false;
-        }
-        keyboard.replace_macros(&self.settings.macros, &mut emit);
-        true
+    pub fn apply_macro_map(&mut self, keyboard: &mut Keyboard, emit: impl FnMut(Output)) -> bool {
+        self.model.apply_macro_map(keyboard, emit)
     }
 
     /// Apply each completed Focus command before parsing the next one.
     pub fn apply_keyboard_with(&mut self, keyboard: &mut Keyboard, mut emit: impl FnMut(Output)) {
-        while self.remap_step() {}
-        macro_rules! get {
-            ($name:literal) => {
-                self.settings
-                    .scalar_at(const { Settings::scalar_index($name) })
-            };
-        }
-        if core::mem::take(&mut self.combo_dirty) {
-            keyboard.combos.configure(
-                &self.settings.combos,
-                get!("combos.window"),
-                get!("combos.idleTime"),
-            );
-        }
-        if core::mem::take(&mut self.role_map_dirty) {
-            keyboard
-                .roles
-                .install_map(&self.settings.superkeys, &self.aliases);
-        }
-        if core::mem::take(&mut self.role_dirty) {
-            keyboard.roles.configure(
-                [
-                    get!("qukeys.holdTimeout"),
-                    get!("qukeys.overlapThreshold"),
-                    get!("qukeys.minimumHoldTime"),
-                    get!("qukeys.minimumPriorInterval"),
-                ],
-                [
-                    get!("superkeys.waitfor"),
-                    get!("superkeys.timeout"),
-                    get!("superkeys.repeat"),
-                    get!("superkeys.holdstart"),
-                    get!("superkeys.overlap"),
-                ],
-            );
-        }
-        if core::mem::take(&mut self.pointer_dirty) {
-            keyboard.pointer.configure([
-                get!("mouse.speed"),
-                get!("mouse.speedDelay"),
-                get!("mouse.accelSpeed"),
-                get!("mouse.accelDelay"),
-                get!("mouse.wheelSpeed"),
-                get!("mouse.wheelDelay"),
-                get!("mouse.speedLimit"),
-            ]);
-        }
-        if core::mem::take(&mut self.idle_dirty) {
-            keyboard.idle.configure(
-                get!("idleleds.time_limit"),
-                get!("idleleds.wireless"),
-                (get!("idleleds.true_sleep") != 0).then(|| get!("idleleds.true_sleep_time")),
-            );
-        }
-        if core::mem::take(&mut self.shift_dirty) {
-            keyboard.shift.configure(
-                get!("autoshift.enabled") != 0,
-                get!("autoshift.timeout"),
-                get!("capsword.enabled") != 0,
-                get!("capsword.timeout"),
-                get!("capsword.continuation") as u8,
-            );
-        }
-        self.apply_macro_map(keyboard, &mut emit);
+        self.model.apply_settings(keyboard, &mut emit);
         if let Some(id) = self.trigger.take() {
             keyboard.focus_macro(id, &mut emit);
         }
         let previous = keyboard.active_layers();
-        if core::mem::take(&mut self.keymap_dirty) {
-            keyboard.install_keymap(&self.custom, self.only_custom, self.transparency);
-        }
+        self.model.apply_keymap(keyboard);
         match self.layer_edit.take() {
             None => return,
             Some(LayerEdit::Activate(layer)) => keyboard.activate(layer, emit),
@@ -715,7 +598,7 @@ impl Focus {
         if self.line.cr || self.line.invalid {
             self.line.invalid = true;
         } else if matches!(self.line.parse, Parse::Numbers) {
-            self.line.feed_number(byte, &self.settings.superkeys);
+            self.line.feed_number(byte, &self.model.settings.superkeys);
         } else if byte == b' '
             && matches!(self.line.parse, Parse::Head)
             && &self.line.head[..self.line.len] == upgrade::WRITE
@@ -724,51 +607,18 @@ impl Focus {
             self.line.reset();
             self.reboot = false;
         } else {
-            self.line
-                .feed_head(byte, &self.transparency, &self.settings.superkeys);
+            self.line.feed_head(
+                byte,
+                &self.model.transparency,
+                &self.model.settings.superkeys,
+            );
         }
         None
     }
 
-    #[inline(never)]
-    /// Restore old aliases and re-encode a bounded slice before publishing the map.
+    #[inline]
     pub fn remap_step(&mut self) -> bool {
-        let end = match &mut self.remap_remaining {
-            None => return false,
-            Some(Remap::Keys(end)) => *end,
-            Some(Remap::Aliases(cursor)) => {
-                if self.aliases.rebuild_step(&self.settings.superkeys, cursor) {
-                    return true;
-                }
-                self.remap_remaining = None;
-                return false;
-            }
-        };
-        let start = end.saturating_sub(8);
-        for code in &mut self.custom[start..end] {
-            let binding = self.aliases.read(*code);
-            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
-            {
-                self.image_alias_write |= binding != *code;
-            }
-            let next = aliases::store(binding, &self.settings.superkeys);
-            self.keymap_dirty |= next != *code;
-            *code = next;
-        }
-        if start == 0 {
-            let mut cursor = aliases::Rebuild::default();
-            if !self
-                .aliases
-                .rebuild_step(&self.settings.superkeys, &mut cursor)
-            {
-                self.remap_remaining = None;
-                return false;
-            }
-            self.remap_remaining = Some(Remap::Aliases(cursor));
-        } else {
-            self.remap_remaining = Some(Remap::Keys(start));
-        }
-        true
+        self.model.remap_step()
     }
 
     fn finish_line(
@@ -777,9 +627,9 @@ impl Focus {
     ) -> Response<'_> {
         while self.remap_step() {}
         if let Parse::Effect(direction) = self.line.parse {
-            self.line.number = Some(direction.select(self.settings.mode).into());
+            self.line.number = Some(direction.select(self.model.settings.mode).into());
         }
-        self.line.separate(&self.settings.superkeys);
+        self.line.separate(&self.model.settings.superkeys);
         self.reply.len = 0;
         self.reboot = false;
         let query = if !self.line.invalid && self.line.count == 0 {
@@ -789,13 +639,13 @@ impl Focus {
         };
         let values = match query {
             b"keymap.default" => Values::Defaults(0..160),
-            b"keymap.custom" => Values::Keymap(&self.custom, &self.aliases),
-            b"combos.map" => Values::Words(&self.settings.combos),
-            b"superkeys.map" => Values::Words(&self.settings.superkeys),
-            b"macros.map" => Values::Bytes(&self.settings.macros),
-            b"palette" => Values::Bytes(&self.settings.palette),
-            b"colormap.map" => Values::Bytes(&self.settings.colors),
-            b"led.theme" => Values::Theme(self.settings.theme()),
+            b"keymap.custom" => Values::Keymap(&self.model.custom, &self.model.aliases),
+            b"combos.map" => Values::Words(&self.model.settings.combos),
+            b"superkeys.map" => Values::Words(&self.model.settings.superkeys),
+            b"macros.map" => Values::Bytes(&self.model.settings.macros),
+            b"palette" => Values::Bytes(&self.model.settings.palette),
+            b"colormap.map" => Values::Bytes(&self.model.settings.colors),
+            b"led.theme" => Values::Theme(self.model.settings.theme()),
             _ => {
                 if !self.line.invalid {
                     let accepted = self.command(
@@ -818,13 +668,13 @@ impl Focus {
             #[cfg(any(feature = "host-model", feature = "rf-replay"))]
             side_event: self.reply.side_event.take(),
             #[cfg(any(feature = "host-model", feature = "settings-replay"))]
-            read: self.remap_remaining.is_none().then_some(image::Read {
+            read: self.model.remap_remaining.is_none().then_some(image::Read {
                 fields: image::Fields {
-                    settings: &self.settings,
-                    custom: &self.custom,
-                    default_layer: self.default_layer,
-                    only_custom: self.only_custom,
-                    keyscan: self.keyscan,
+                    settings: &self.model.settings,
+                    custom: &self.model.custom,
+                    default_layer: self.model.default_layer,
+                    only_custom: self.model.only_custom,
+                    keyscan: self.model.keyscan,
                 },
                 commit: &mut self.image_commit,
             }),
@@ -876,10 +726,10 @@ impl Focus {
         if self.line.byte_limit.is_some() {
             let values = &self.line.packed[..self.line.count];
             let dst: &mut [u8] = match name {
-                "macros.map" => &mut self.settings.macros,
-                "palette" if values.len().is_multiple_of(4) => &mut self.settings.palette,
-                "led.theme" => return self.settings.set_theme(values),
-                "colormap.map" if values.len().is_multiple_of(2) => &mut self.settings.colors,
+                "macros.map" => &mut self.model.settings.macros,
+                "palette" if values.len().is_multiple_of(4) => &mut self.model.settings.palette,
+                "led.theme" => return self.model.settings.set_theme(values),
+                "colormap.map" if values.len().is_multiple_of(2) => &mut self.model.settings.colors,
                 _ => return false,
             };
             let Some(prefix) = dst.get_mut(..values.len()) else {
@@ -887,17 +737,17 @@ impl Focus {
             };
             prefix.copy_from_slice(values);
             if name == "macros.map" {
-                self.macro_dirty = true;
+                self.model.macro_dirty = true;
             } else {
-                self.lighting.palette |= name == "palette";
-                self.lighting.colors |= name == "colormap.map";
-                self.settings.refresh_theme(self.layer);
+                self.model.lighting.palette |= name == "palette";
+                self.model.lighting.colors |= name == "colormap.map";
+                self.model.settings.refresh_theme(self.layer);
             }
             return true;
         }
         let args = &self.line.args[..self.line.count];
         let out = &mut self.reply;
-        let layers = if self.only_custom { 10 } else { 12 };
+        let layers = if self.model.only_custom { 10 } else { 12 };
         match (name, args) {
             ("help", []) => {
                 for group in STOCK_HELP.trim_end().split("\n\n") {
@@ -919,14 +769,14 @@ impl Focus {
             (name, _) if name.starts_with("upgrade.") => return upgrade::command(name, args, out),
             ("version", []) => out.write_str(VERSION).unwrap(),
             ("hardware.side_power", []) => out.number(0),
-            ("hardware.keyscanInterval", []) => out.number(self.keyscan.into()),
+            ("hardware.keyscanInterval", []) => out.number(self.model.keyscan.into()),
             ("hardware.keyscanInterval", &[value]) => {
-                self.keyscan = value as u8;
+                self.model.keyscan = value as u8;
                 #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 {
-                    out.side_event = Some(SideEvent::Keyscan(self.keyscan));
+                    out.side_event = Some(SideEvent::Keyscan(self.model.keyscan));
                 }
-                self.keyscan_pending = true;
+                self.model.keyscan_pending = true;
             }
             ("hardware.version", []) => out.write_str("Defy-wireless ").unwrap(),
             ("hardware.firmware", []) => write!(out, "{VERSION} ").unwrap(),
@@ -953,7 +803,7 @@ impl Focus {
                 {
                     out.side_event = Some(SideEvent::BatterySaving(mode));
                 }
-                return self.settings.command(name, &[mode.into()], out);
+                return self.model.settings.command(name, &[mode.into()], out);
             }
             #[cfg(feature = "spi-diagnostics")]
             ("hardware.spi", []) => {
@@ -1046,40 +896,40 @@ impl Focus {
             }
             ("settings.valid?", []) => out.write_str("false ").unwrap(),
             ("settings.version", []) => out.number(1),
-            ("settings.defaultLayer", []) => out.number(self.default_layer),
+            ("settings.defaultLayer", []) => out.number(self.model.default_layer),
             ("settings.defaultLayer", &[value]) => {
                 let layer = value as u8;
                 if u16::from(layer) < layers {
-                    self.default_layer = layer.into();
+                    self.model.default_layer = layer.into();
                     self.active = 1 << layer;
                     self.layer_edit = Some(LayerEdit::Move(layer));
                 } else if layer >= NO_LAYER {
-                    self.default_layer = NO_LAYER.into();
+                    self.model.default_layer = NO_LAYER.into();
                 }
             }
-            ("keymap.onlyCustom", []) => out.number(self.only_custom as u16),
+            ("keymap.onlyCustom", []) => out.number(self.model.only_custom as u16),
             ("keymap.onlyCustom", &[n]) if n <= 1 => {
-                self.only_custom = n == 1;
-                self.default_layer = self.default_layer.min(NO_LAYER.into());
-                self.keymap_dirty = true;
-                if self.only_custom {
+                self.model.only_custom = n == 1;
+                self.model.default_layer = self.model.default_layer.min(NO_LAYER.into());
+                self.model.keymap_dirty = true;
+                if self.model.only_custom {
                     self.active &= 0x3ff;
                     if self.active == 0 {
                         self.active = 1;
                     }
-                    if (10..u16::from(NO_LAYER)).contains(&self.default_layer) {
-                        self.default_layer = 0;
+                    if (10..u16::from(NO_LAYER)).contains(&self.model.default_layer) {
+                        self.model.default_layer = 0;
                     }
                     self.layer_edit = Some(LayerEdit::Limit);
                 }
             }
             ("keymap.custom", a) if let Some(mask) = self.line.transparency => {
-                self.custom[..a.len()].copy_from_slice(a);
-                self.transparency = mask;
-                if self.role_end <= a.len() {
-                    self.role_end = self.line.role_end;
+                self.model.custom[..a.len()].copy_from_slice(a);
+                self.model.transparency = mask;
+                if self.model.role_end <= a.len() {
+                    self.model.role_end = self.line.role_end;
                 }
-                self.keymap_dirty = true;
+                self.model.keymap_dirty = true;
             }
             ("layer.state", []) => out.values((0..32).map(|i| ((self.active >> i) & 1) as u16)),
             ("layer.state", a) if a.len() <= 32 && a.iter().all(|&v| v <= 1) => {
@@ -1118,40 +968,22 @@ impl Focus {
             }
             ("wireless.rf.power", &[level]) => {
                 let power = level as u8;
-                return power <= 2 && self.settings.command(name, &[power.into()], out);
+                return power <= 2 && self.model.settings.command(name, &[power.into()], out);
             }
             ("macros.trigger", &[id]) if id < 128 => self.trigger = Some(id as u8),
             _ => {
-                if !storage::command(name, args, out) && !self.settings.command(name, args, out) {
+                if !storage::command(name, args, out)
+                    && !self.model.settings.command(name, args, out)
+                {
                     return false;
                 }
                 if !args.is_empty() {
-                    self.idle_dirty |= name.starts_with("idleleds.");
-                    self.lighting.brightness |= name.starts_with("led.brightness");
                     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                     if name.starts_with("led.brightness") {
-                        out.side_event = Some(SideEvent::Brightness(self.settings.brightness()));
+                        out.side_event =
+                            Some(SideEvent::Brightness(self.model.settings.brightness()));
                     }
-                    if name == "led.mode" {
-                        self.settings.refresh_theme(self.layer);
-                    }
-                    self.lighting.mode |= matches!(name, "led.mode" | "led.fade");
-                    if name == "superkeys.map" {
-                        self.role_map_dirty = true;
-                        self.remap_remaining = Some(Remap::Keys(self.role_end));
-                    } else if name.starts_with("superkeys.") {
-                        self.settings.check_superkeys();
-                        self.role_dirty = true;
-                    } else if name.starts_with("qukeys.") {
-                        if name == "qukeys.minimumHoldTime" {
-                            self.settings.mirror_minimum_hold();
-                        }
-                        self.role_dirty = true;
-                    }
-                    self.pointer_dirty |= name.starts_with("mouse.");
-                    self.combo_dirty |= name.starts_with("combos.");
-                    self.shift_dirty |=
-                        name.starts_with("capsword.") || name.starts_with("autoshift.");
+                    self.model.scalar_changed(name, self.layer);
                 }
             }
         }

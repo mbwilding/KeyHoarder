@@ -25,13 +25,13 @@ pub struct References {
 impl Supplied {
     pub fn references(&self, focus: &Focus) -> References {
         let mut result = References {
-            stock_cache: stock_cache(&focus.settings.macros, self.macro_bytes),
+            stock_cache: stock_cache(&focus.model.settings.macros, self.macro_bytes),
             ..Default::default()
         };
         let roles = roles(focus);
-        let macros = Dependencies::new(&focus.settings.macros, self.macro_bytes);
-        for &key in &focus.custom {
-            let code = focus.aliases.read(key);
+        let macros = Dependencies::new(&focus.model.settings.macros, self.macro_bytes);
+        for &key in &focus.model.custom {
+            let code = focus.model.aliases.read(key);
             let mut retained = false;
             let mut missing = false;
             for id in roles.binding_actions(key).into_iter().filter_map(macro_id) {
@@ -46,7 +46,8 @@ impl Supplied {
                 result.incomplete_superkeys += usize::from(end > self.superkey_words);
             }
         }
-        for id in Combos::configured_rows(&focus.settings.combos).filter_map(|row| macro_id(row[8]))
+        for id in
+            Combos::configured_rows(&focus.model.settings.combos).filter_map(|row| macro_id(row[8]))
         {
             let (retained, missing) = macros.check(id);
             result.retained_combo_macros += usize::from(retained);
@@ -58,12 +59,12 @@ impl Supplied {
 
 fn roles(focus: &Focus) -> Roles {
     let mut roles = Roles::default();
-    roles.install_map(&focus.settings.superkeys, &focus.aliases);
+    roles.install_map(&focus.model.settings.superkeys, &focus.model.aliases);
     roles
 }
 
 fn combos(focus: &Focus) -> impl Iterator<Item = [u16; 9]> + '_ {
-    Combos::configured_rows(&focus.settings.combos).map(|mut row| {
+    Combos::configured_rows(&focus.model.settings.combos).map(|mut row| {
         row[..6].sort_unstable();
         row[7] &= 1;
         row
@@ -79,17 +80,17 @@ pub struct Mixed {
 
 pub fn mixed_bindings(before: &Focus, current: &Focus, after: &Focus) -> Mixed {
     let mut mixed = Mixed::default();
-    let map = &current.settings.macros;
+    let map = &current.model.settings.macros;
     let index = Dependencies::new(map, map.len());
-    let old = index.changed(&before.settings.macros);
-    let new = index.changed(&after.settings.macros);
+    let old = index.changed(&before.model.settings.macros);
+    let new = index.changed(&after.model.settings.macros);
     let prior = roles(before);
     let active = roles(current);
     let final_roles = roles(after);
-    for (position, &key) in current.custom.iter().enumerate() {
+    for (position, &key) in current.model.custom.iter().enumerate() {
         let actions = active.binding_actions(key);
-        let original = prior.binding_actions(before.custom[position]);
-        let target = final_roles.binding_actions(after.custom[position]);
+        let original = prior.binding_actions(before.model.custom[position]);
+        let target = final_roles.binding_actions(after.model.custom[position]);
         mixed.actions += usize::from(actions != original && actions != target);
         for (slot, action) in actions.into_iter().enumerate() {
             let Some(id) = macro_id(action) else { continue };

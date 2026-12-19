@@ -270,11 +270,11 @@ impl Encoder {
         }
         self.encode(
             Fields {
-                settings: &focus.settings,
-                custom: &focus.custom,
-                default_layer: focus.default_layer,
-                only_custom: focus.only_custom,
-                keyscan: focus.keyscan,
+                settings: &focus.model.settings,
+                custom: &focus.model.custom,
+                default_layer: focus.model.default_layer,
+                only_custom: focus.model.only_custom,
+                keyscan: focus.model.keyscan,
             },
             data,
         )
@@ -448,27 +448,27 @@ fn load_fresh(focus: &mut Focus, data: &[u8], allow_legacy: bool) -> Result<(), 
         0
     };
     focus.image_state = State::Loaded;
-    focus.default_layer = default_layer.into();
-    focus.only_custom = flags & ONLY_CUSTOM != 0;
+    focus.model.default_layer = default_layer.into();
+    focus.model.only_custom = flags & ONLY_CUSTOM != 0;
     focus.active = 1 << layer;
     focus.layer = layer;
     focus.layer_edit = Some(LayerEdit::Move(layer));
-    focus.keyscan = data[KEYSCAN];
-    focus.keymap_dirty = true;
-    focus.combo_dirty = true;
-    focus.role_map_dirty = true;
-    focus.role_dirty = true;
-    focus.pointer_dirty = true;
-    focus.idle_dirty = true;
-    focus.shift_dirty = true;
-    focus.macro_dirty = true;
-    focus.lighting = LightingEdits {
+    focus.model.keyscan = data[KEYSCAN];
+    focus.model.keymap_dirty = true;
+    focus.model.combo_dirty = true;
+    focus.model.role_map_dirty = true;
+    focus.model.role_dirty = true;
+    focus.model.pointer_dirty = true;
+    focus.model.idle_dirty = true;
+    focus.model.shift_dirty = true;
+    focus.model.macro_dirty = true;
+    focus.model.lighting = LightingEdits {
         palette: true,
         colors: true,
         brightness: true,
         mode: true,
     };
-    let settings = &mut focus.settings;
+    let settings = &mut focus.model.settings;
     if data[BRIGHTNESS + 4] != 0 {
         return Err(Error::Field("led.brightness"));
     }
@@ -488,17 +488,17 @@ fn load_fresh(focus: &mut Focus, data: &[u8], allow_legacy: bool) -> Result<(), 
             return Err(Error::Field(name));
         }
     }
-    for (index, key) in focus.custom.iter_mut().enumerate() {
+    for (index, key) in focus.model.custom.iter_mut().enumerate() {
         *key = word(data, KEYMAP + index * 2).swap_bytes();
-        focus.transparency.set(index, *key);
+        focus.model.transparency.set(index, *key);
         if conversion::is_qukey(*key) || (SUPER..=54107).contains(key) {
-            focus.role_end = index + 1;
+            focus.model.role_end = index + 1;
         }
     }
     for (i, action) in settings.superkeys.iter_mut().enumerate() {
         *action = word(data, SUPERKEYS + i * 2);
     }
-    focus.aliases.rebuild(&settings.superkeys);
+    focus.model.aliases.rebuild(&settings.superkeys);
     for (component, byte) in settings.palette.iter_mut().zip(&data[PALETTE..COLOURS]) {
         *component = !byte;
     }

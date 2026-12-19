@@ -831,6 +831,8 @@ The USB runtime then moved into `usb-composite`. Boards now reach loader entry, 
 
 `split-matrix` now joins the two half bitmaps through a per board column mapping, and the Defy `Matrix` wraps it with the mirrored right half. The main task shrank by 6 bytes against an ELF built from `78086f6` and every other function matched. Nine scan, bridge, journal, alarm and DMA suites reproduced their pass lines, including the journal timing lines.
 
+**Focus removal, phase 1.** `focus_protocol::Model` now holds the configuration that `Focus` used to own: settings, keymap, transparency, aliases, keyscan and pending engine changes. It applies them to the engine and offers typed, strictly validated setters that the HID protocol will use. Host tests check that the typed setters leave the same model state as the matching Focus commands. The ordinary image grew by 18 bytes. Against `fdd0f09`, six functions changed in presence or size, mostly because `remap_step` moved onto `Model`. `Focus` grew by 8 bytes for two bookkeeping fields. Every parallel suite passed. Journal peaks moved by up to 18 guest instructions, with poll counts and peak positions unchanged.
+
 The first save build embeds the private profile pin. Its record stays under `target/xtask/image/` with `DEFY_SETTINGS_PIN` exported. It differs from the reviewed persistence image because the reviewed image also carries the patched RC clock startup from the scratch workspace.
 
 The reference run of every documented shell suite before conversion is stored under `target/xtask/reference/` with a status summary and the extracted pass lines. Each Cargo replacement must reproduce those pass lines and case counts.

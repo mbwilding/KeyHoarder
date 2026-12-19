@@ -1,6 +1,7 @@
 //! Application state. Views read it; handlers call its methods, which talk to the keyboard
 //! through the [`Port`] and update the state when replies arrive.
 
+mod backup;
 mod edit;
 mod keyboard;
 mod session;

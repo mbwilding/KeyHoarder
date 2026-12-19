@@ -13,12 +13,12 @@ It talks only the [HID configuration protocol](../../docs/config-protocol.md). T
 | Macro Editor | Step timeline, typed text, delays, picked keys, move, change and delete steps, memory meter, run on the keyboard |
 | Superkeys Editor | Five actions per Superkey, up to 70 |
 | Combo Editor | Two to six keys on a layer that produce another key, up to 32 |
-| Settings | Every scalar the firmware reports, default layer, LED effect, battery and radio, key scan interval |
+| Settings | Every scalar the firmware reports, default layer, LED effect, battery and radio, key scan interval, backup and restore |
 | Firmware Update | The running version and the command line steps. It sends nothing to the keyboard |
 
 The key picker has tabs for keys and shortcuts, layers and modifiers (layer shift, move, one shot, dual function), macros, Superkeys, media and LED, mouse and wireless. Tabs follow the `[features]` of the keyboard manifest.
 
-Per key LED colours are not edited. The stored colours stay as they are. Backup and restore still use [`neuron-flash`](../../docs/neuron-flash.md). Flashing from the app is not implemented.
+Per key LED colours are not edited. The stored colours stay as they are. A backup is the firmware settings record, the same file [`neuron-flash --backup`](../../docs/neuron-flash.md) writes. Restoring applies it as live edits and reads everything back; nothing reaches flash until it is saved. Flashing from the app is not implemented.
 
 ## Structure
 

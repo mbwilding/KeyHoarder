@@ -222,7 +222,35 @@ fn advanced(p: &Palette, kb: &Keyboard) -> El {
             ));
         }
     }
-    surface::card(p, "Advanced", rows)
+    let button = |key: &str, label: &str, action: fn(&mut State, &mut rune::Tx)| {
+        el().key(key.to_string())
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .px(16.0)
+            .py(8.0)
+            .radius(theme::RADIUS)
+            .border(1.0, p.faint)
+            .hover_fill(p.chip)
+            .on_press(action)
+            .child(text(label).font(theme::STRONG).color(p.soft))
+    };
+    let backup = col()
+        .gap(12.0)
+        .child(surface::note(
+            p,
+            "A backup holds every setting, including the stored colours. Restoring applies it live; save to keep it.",
+        ))
+        .child(
+            row()
+                .gap(10.0)
+                .child(button("backup-save", "Save a backup", State::save_backup))
+                .child(button("backup-restore", "Restore a backup", State::open_backup)),
+        );
+    col()
+        .gap(16.0)
+        .child(surface::card(p, "Advanced", rows))
+        .child(surface::card(p, "Backup", backup))
 }
 
 pub fn view(s: &State, p: &Palette) -> El {

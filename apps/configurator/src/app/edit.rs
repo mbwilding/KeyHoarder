@@ -17,7 +17,7 @@ fn bytes(words: &[u16]) -> Vec<u8> {
 
 impl State {
     /// Replaces a whole table on the keyboard and in the raw copy.
-    fn write_table(&mut self, table: Table, data: Vec<u8>) {
+    pub(super) fn write_table(&mut self, table: Table, data: Vec<u8>) {
         for (i, chunk) in data.chunks(MAX_CHUNK).enumerate() {
             self.write(&Request::WriteTable {
                 table,

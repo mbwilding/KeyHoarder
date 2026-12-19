@@ -1,0 +1,192 @@
+//! Settings backups in the firmware's record format, the same file `neuron-flash --backup`
+//! writes.
+
+use super::{State, Tone};
+use crate::model::words;
+use config_protocol::{Request, Table};
+use keyboard_settings::{MAX_RECORD, Model};
+use rune::{FileDialogOptions, FileHandle, Tx};
+
+const TABLES: [Table; 6] = [
+    Table::Superkeys,
+    Table::Keys,
+    Table::Combos,
+    Table::Macros,
+    Table::Palette,
+    Table::Colors,
+];
+
+fn options(title: &str) -> FileDialogOptions {
+    let mut options = FileDialogOptions::new().filter("Settings backup", &["record"]);
+    options.title = title.into();
+    options.file_name = Some("keyboard.record".into());
+    options
+}
+
+impl State {
+    /// The loaded settings as a record.
+    pub fn record(&self) -> Result<Vec<u8>, String> {
+        let kb = self.ready().ok_or("No keyboard is connected.")?;
+        let mut model = Model::default();
+        let reject = |what: &str| format!("The keyboard's {what} do not fit this backup format.");
+        for table in TABLES {
+            let data = &kb.tables[table as usize];
+            match table {
+                Table::Superkeys => model.set_superkeys(0, &words(data)),
+                Table::Keys => model.set_keys(0, &words(data)),
+                Table::Combos => model.set_combo_words(0, &words(data)),
+                Table::Macros => model.set_macros(0, data),
+                Table::Palette => model.set_palette(0, data),
+                Table::Colors => model.set_colors(0, data),
+            }
+            .map_err(|_| reject("tables"))?;
+        }
+        if kb.scalars.len() != Model::scalar_count() {
+            return Err(reject("settings"));
+        }
+        for (index, scalar) in kb.scalars.iter().enumerate() {
+            model
+                .set_scalar(index, scalar.value)
+                .map_err(|_| reject("settings"))?;
+        }
+        model.set_mode(kb.mode).map_err(|_| reject("lighting"))?;
+        for (layer, name) in kb.layer_names.iter().enumerate() {
+            model
+                .set_layer_name(layer, name)
+                .map_err(|_| reject("layer names"))?;
+        }
+        model.set_layout(kb.only_custom, kb.default_layer.into());
+        model.set_keyscan(kb.keyscan);
+        while model.remap_step() {}
+        let mut out = vec![0; MAX_RECORD];
+        let len = model
+            .encode_record(&mut out)
+            .map_err(|_| reject("settings"))?;
+        out.truncate(len);
+        Ok(out)
+    }
+
+    /// Writes a record to the keyboard as live edits, then reads everything back. Nothing
+    /// reaches flash until it is saved.
+    pub fn restore(&mut self, record: &[u8]) {
+        let Ok(model) = Model::decode_record(record) else {
+            return self.notify(
+                Tone::Bad,
+                "That file is not a settings backup for this firmware.",
+            );
+        };
+        let Some(kb) = self.ready() else {
+            return self.notify(Tone::Bad, "Connect a keyboard first.");
+        };
+        if self.loading || kb.scalars.len() != Model::scalar_count() {
+            return self.notify(Tone::Bad, "This keyboard cannot take that backup.");
+        }
+        let layers = kb.layer_names.len();
+        let positions = kb.keys.len();
+        let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
+        let keys: Vec<u16> = (0..positions).map(|i| model.key(i).unwrap_or(0)).collect();
+        for table in TABLES {
+            let data = match table {
+                Table::Superkeys => bytes(model.superkeys()),
+                Table::Keys => bytes(&keys),
+                Table::Combos => bytes(model.combos()),
+                Table::Macros => model.macros().to_vec(),
+                Table::Palette => model.palette().to_vec(),
+                Table::Colors => model.colors().to_vec(),
+            };
+            self.write_table(table, data);
+        }
+        for index in 0..Model::scalar_count() {
+            self.write(&Request::WriteScalar {
+                index: index as u16,
+                value: model.scalar(index).unwrap_or(0),
+            });
+        }
+        self.write(&Request::WriteMode { mode: model.mode() });
+        for layer in 0..layers {
+            self.write(&Request::WriteLayerName {
+                layer: layer as u8,
+                name: model.layer_name(layer).unwrap_or(""),
+            });
+        }
+        let (only_custom, default_layer) = model.layout();
+        self.write(&Request::WriteLayout {
+            only_custom,
+            default_layer: default_layer.min(u16::from(u8::MAX)) as u8,
+        });
+        self.write(&Request::WriteKeyscan {
+            interval: model.keyscan(),
+        });
+        self.reload();
+        self.notify(
+            Tone::Good,
+            "Backup restored and live. Save to keyboard to keep it.",
+        );
+    }
+
+    fn wrote(&mut self, result: std::io::Result<()>) {
+        match result {
+            Ok(()) => self.notify(Tone::Good, "Backup written."),
+            Err(e) => self.notify(Tone::Bad, format!("The backup was not written: {e}")),
+        }
+    }
+
+    fn read(&mut self, result: std::io::Result<Vec<u8>>) {
+        match result {
+            Ok(bytes) => self.restore(&bytes),
+            Err(e) => self.notify(Tone::Bad, format!("The backup was not read: {e}")),
+        }
+    }
+
+    fn write_backup(&mut self, file: FileHandle, record: Vec<u8>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.wrote(file.write_bytes(&record));
+        #[cfg(target_arch = "wasm32")]
+        if let Some(handle) = self.handle.clone() {
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = file.write(&record).await;
+                handle.update(move |s, _| s.wrote(result));
+            });
+        }
+    }
+
+    fn read_backup(&mut self, file: FileHandle) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.read(file.read_bytes());
+        #[cfg(target_arch = "wasm32")]
+        if let Some(handle) = self.handle.clone() {
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = file.read().await;
+                handle.update(move |s, _| s.read(result));
+            });
+        }
+    }
+
+    /// Asks where to write a backup of the loaded settings.
+    pub fn save_backup(&mut self, tx: &mut Tx) {
+        let record = match self.record() {
+            Ok(record) => record,
+            Err(why) => return self.notify(Tone::Bad, why),
+        };
+        tx.pick_save_file(
+            options("Save a settings backup"),
+            move |s: &mut State, file, _| match file {
+                Ok(Some(file)) => s.write_backup(file, record),
+                Ok(None) => {}
+                Err(e) => s.notify(Tone::Bad, format!("No file dialog: {e}")),
+            },
+        );
+    }
+
+    /// Asks for a backup to restore.
+    pub fn open_backup(&mut self, tx: &mut Tx) {
+        tx.pick_file(
+            options("Restore a settings backup"),
+            |s: &mut State, file, _| match file {
+                Ok(Some(file)) => s.read_backup(file),
+                Ok(None) => {}
+                Err(e) => s.notify(Tone::Bad, format!("No file dialog: {e}")),
+            },
+        );
+    }
+}

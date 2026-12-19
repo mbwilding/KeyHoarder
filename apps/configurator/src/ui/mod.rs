@@ -30,8 +30,10 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
             ("Saving", p.warn)
         } else if kb.dirty {
             ("Live, not saved", p.warn)
-        } else {
+        } else if kb.save == Some(config_protocol::SaveState::Saved) {
             ("Saved", p.good)
+        } else {
+            ("No changes", p.muted)
         };
         right = right
             .child(

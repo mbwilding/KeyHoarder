@@ -143,7 +143,7 @@ impl State {
         self.port = port;
         self.link = Link::Connecting;
         self.note(format!("Opened {name}"));
-        self.load(name);
+        self.load(name, false);
     }
 
     pub fn connect_failed(&mut self, why: String) {
@@ -186,7 +186,8 @@ impl State {
         }
     }
 
-    fn load(&mut self, name: String) {
+    /// `unsaved` carries over live edits the keyboard cannot report itself.
+    fn load(&mut self, name: String, unsaved: bool) {
         self.loading = true;
         self.kb = None;
         self.send(&Request::Describe, move |s, response| {
@@ -276,7 +277,7 @@ impl State {
                 if let (Response::Save(state), Some(kb)) = (r, &mut s.kb) {
                     kb.save = Some(state);
                 }
-                s.loaded(name);
+                s.loaded(name, unsaved);
             });
         });
     }
@@ -284,13 +285,15 @@ impl State {
     /// Reads every setting again, dropping the local copy.
     pub fn reload(&mut self) {
         if self.port.is_open() && !self.loading {
-            self.load("reloaded".into());
+            let unsaved = self.kb.as_ref().is_some_and(|kb| kb.dirty);
+            self.load("reloaded".into(), unsaved);
         }
     }
 
-    fn loaded(&mut self, name: String) {
+    fn loaded(&mut self, name: String, unsaved: bool) {
         let Some(kb) = &mut self.kb else { return };
         kb.decode();
+        kb.dirty = unsaved;
         let title = kb.layout.map_or_else(
             || format!("{} {}", kb.device.vendor, kb.device.model),
             |l| l.name.to_string(),

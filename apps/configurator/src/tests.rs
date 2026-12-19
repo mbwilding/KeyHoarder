@@ -338,6 +338,49 @@ fn settings_write_scalars_layout_and_mode() {
 }
 
 #[test]
+fn a_backup_restores_every_setting() {
+    let mut s = connected();
+    s.set_key(0, 17, 4);
+    s.add_macro();
+    s.ui.macro_text = rune::TextEdit::new("ok");
+    s.add_text();
+    s.add_superkey();
+    s.set_super_action(5);
+    s.ui.layer = 3;
+    s.ui.layer_name = rune::TextEdit::new("Games");
+    s.rename_layer();
+    s.set_mode(3);
+    s.set_layout(true, 2);
+    s.set_keyscan(20);
+    let (index, _) = s.ready().unwrap().scalar("qukeys.holdTimeout").unwrap();
+    s.set_scalar(index, 321);
+    let record = s.record().unwrap();
+    assert!(record.len() < keyboard_settings::MAX_RECORD);
+    assert!(keyboard_settings::Model::decode_record(&record).is_ok());
+
+    let mut other = connected();
+    other.restore(b"not a backup");
+    assert_eq!(other.notice.as_ref().unwrap().0, Tone::Bad);
+    assert!(!other.ready().unwrap().dirty);
+
+    other.restore(&record);
+    assert_eq!(other.notice.as_ref().unwrap().0, Tone::Good);
+    assert_eq!(other.pending, 0);
+    let (a, b) = (s.ready().unwrap(), other.ready().unwrap());
+    assert_eq!(a.tables, b.tables);
+    assert_eq!((&a.macros, &a.superkeys), (&b.macros, &b.superkeys));
+    assert_eq!(a.layer_names, b.layer_names);
+    assert_eq!(
+        (a.mode, a.only_custom, a.default_layer, a.keyscan),
+        (b.mode, b.only_custom, b.default_layer, b.keyscan)
+    );
+    assert_eq!(b.scalar("qukeys.holdTimeout").unwrap().1.value, 321);
+    assert_eq!(b.key(0, 17), 4);
+    assert_eq!(other.record().unwrap(), record);
+    assert!(b.dirty);
+}
+
+#[test]
 fn a_rejected_change_is_reported() {
     let mut s = connected();
     s.set_mode(99);
@@ -405,6 +448,8 @@ fn an_attached_keyboard_loads() {
     );
     assert_eq!(kb.keys.len(), kb.positions() * usize::from(kb.layers()));
     assert!(!kb.scalars.is_empty() && !kb.dirty);
+    let record = s.record().expect("a backup record");
+    assert!(keyboard_settings::Model::decode_record(&record).is_ok());
     for scalar in &kb.scalars {
         assert!(
             (scalar.min..=scalar.max).contains(&scalar.value),

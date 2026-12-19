@@ -2,19 +2,53 @@
 
 use crate::app::{Link, Page, State};
 use crate::ui::theme::{self, Palette};
-use rune::{El, col, el, row, text};
+use rune::{Color, El, col, el, row, text};
 
 pub const WIDTH: f32 = 120.0;
 
-fn glyph(page: Page) -> &'static str {
+/// Icons are drawn from boxes, so they need no symbol font in the browser.
+fn icon(page: Page, color: Color) -> El {
+    let bit = |w: f32, h: f32| el().size(w, h).radius(1.5).fill(color);
+    let outline = |w: f32, h: f32| el().size(w, h).radius(4.0).border(2.0, color).center();
+    let frame = col().size(28.0, 26.0).center().gap(3.0);
     match page {
-        Page::Layout => "⌨",
-        Page::Macros => "▶",
-        Page::Superkeys => "⚡",
-        Page::Combos => "✚",
-        Page::Firmware => "⬆",
-        Page::Devices => "⌂",
-        Page::Preferences => "⚙",
+        Page::Layout => {
+            let keys = || {
+                row()
+                    .gap(3.0)
+                    .child(bit(6.0, 6.0))
+                    .child(bit(6.0, 6.0))
+                    .child(bit(6.0, 6.0))
+            };
+            frame.child(keys()).child(keys()).child(bit(24.0, 5.0))
+        }
+        Page::Macros => frame
+            .items_start()
+            .px(3.0)
+            .child(bit(22.0, 4.0))
+            .child(bit(13.0, 4.0))
+            .child(bit(18.0, 4.0)),
+        Page::Superkeys => frame.child(outline(22.0, 22.0).child(outline(11.0, 11.0))),
+        Page::Combos => frame
+            .child(row().gap(4.0).child(bit(9.0, 9.0)).child(bit(9.0, 9.0)))
+            .child(bit(22.0, 6.0)),
+        Page::Firmware => frame
+            .gap(0.0)
+            .child(bit(12.0, 4.0))
+            .child(bit(4.0, 10.0))
+            .child(el().h(3.0))
+            .child(bit(22.0, 4.0)),
+        Page::Devices => frame.child(outline(26.0, 18.0).child(bit(12.0, 3.0))),
+        Page::Preferences => {
+            let line = |left: f32| {
+                row()
+                    .items_center()
+                    .child(bit(left, 2.0))
+                    .child(el().size(6.0, 6.0).radius(3.0).fill(color))
+                    .child(bit(16.0 - left, 2.0))
+            };
+            frame.child(line(4.0)).child(line(11.0)).child(line(7.0))
+        }
     }
 }
 
@@ -43,7 +77,7 @@ fn item(s: &State, p: &Palette, page: Page) -> El {
         .gap(4.0)
         .items_center()
         .radius(theme::RADIUS)
-        .child(text(glyph(page)).font(theme::TITLE).color(color))
+        .child(icon(page, color))
         .child(words);
     let tile = if enabled {
         tile.hover_fill(p.chip)

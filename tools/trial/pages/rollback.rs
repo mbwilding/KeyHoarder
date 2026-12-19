@@ -12,17 +12,19 @@ const BEFORE: usize = 0x380000;
 const ACTIVE: usize = BASE + 0xe0;
 const ERASES: usize = BASE + 0xe4;
 const CEILING: usize = BASE + 0xe8;
+const STOP: usize = BASE + 0xec;
 pub(super) const PRIOR: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.bin"));
+const FOURTH_TRIAL: bool = PRIOR.len() == 99_248;
 
 pub(super) fn seed_prior() {
     if PRIOR.is_empty() {
         return;
     }
-    assert_eq!(PRIOR.len(), 98104);
+    assert!(PRIOR.len() == 98_104 || FOURTH_TRIAL);
     for (i, word) in PRIOR.as_chunks::<4>().0.iter().enumerate() {
         write(APP + i * 4, u32::from_le_bytes(*word));
     }
-    for addr in (APP + PRIOR.len()..0x46000).step_by(4) {
+    for addr in (APP + PRIOR.len()..(APP + PRIOR.len()).next_multiple_of(PAGE)).step_by(4) {
         write(addr, u32::MAX);
     }
 }
@@ -69,6 +71,9 @@ pub fn program(addr: usize, src: usize, words: usize) {
         return;
     }
     assert!(addr >= APP && addr + 4 * words <= read(CEILING) as usize);
+    if addr >= read(STOP) as usize {
+        return;
+    }
     for i in (0..4 * words).step_by(4) {
         let word = read(src + i);
         assert_eq!(read(addr + i) & word, word);
@@ -90,21 +95,22 @@ fn verify_crc(image: usize, end: usize) {
     }
 }
 
-fn transfer(image: usize, end: usize, cut: usize) {
+fn transfer(image: usize, end: usize, erased_pages: usize, written: usize) {
     let ceiling = end.next_multiple_of(PAGE);
-    let pages = (ceiling - APP) / PAGE;
+    let erased = APP + erased_pages * PAGE;
+    assert!(APP <= written && written <= erased && erased <= ceiling);
     assert!(end + 4 <= ceiling && end % 4 == 0);
     copy(BEFORE + APP, APP, TOP - APP);
     write(CEILING, ceiling as u32);
-    write(ERASES, cut.min(pages) as u32);
+    write(ERASES, erased_pages as u32);
+    write(STOP, written as u32);
     run(APP, Some(ceiling - APP), ceiling);
-    for start in (APP..end).step_by(PAGE).take(cut.saturating_sub(pages)) {
+    for start in (APP..written).step_by(PAGE) {
         let last = (start + PAGE).min(end);
         copy(SOURCE, image + start, last - start);
         block(start, last);
     }
-    let written = (APP + cut.saturating_sub(pages).min(pages) * PAGE).min(end);
-    let erased = APP + cut.min(pages) * PAGE;
+    write(STOP, u32::MAX);
     check(APP, written, image);
     for addr in (written..erased).step_by(4) {
         assert_eq!(read(addr), u32::MAX);
@@ -115,7 +121,7 @@ fn transfer(image: usize, end: usize, cut: usize) {
 }
 
 fn complete(image: usize, end: usize) {
-    transfer(image, end, usize::MAX);
+    transfer(image, end, (end - APP).div_ceil(PAGE), end);
     if image == STOCK {
         check(APP, TOP, ORIGINAL);
     }
@@ -136,9 +142,30 @@ fn replay(stream: &[u8], combined: &[u8; 28], image: usize, end: usize) {
     verify_crc(image, end);
 }
 
+fn settings(limit: usize, saved: bool) {
+    if !FOURTH_TRIAL {
+        return;
+    }
+    let fixture = 0x3e0000;
+    assert_ne!(read(fixture), 0);
+    assert_ne!(read(fixture), u32::MAX);
+    for offset in (0..2 * PAGE).step_by(4) {
+        let addr = limit - 2 * PAGE + offset;
+        let word = if saved {
+            read(fixture + offset)
+        } else {
+            u32::MAX
+        };
+        write(addr, word);
+        write(ORIGINAL + addr, word);
+    }
+}
+
 pub fn exercise(limit: usize) {
     super::wire::controls(limit, RUST_END, STOCK_END);
+    settings(limit, false);
     seed_prior();
+    write(STOP, u32::MAX);
     write(ACTIVE, 1);
     replay(
         super::wire::RUST,
@@ -152,17 +179,48 @@ pub fn exercise(limit: usize) {
         STOCK,
         STOCK_END,
     );
-    for (image, end) in [(RUST, RUST_END), (STOCK, STOCK_END)] {
+    let mut recovered = 0;
+    for (image, end, saved) in [
+        (RUST, RUST_END, false),
+        (STOCK, STOCK_END, false),
+        (STOCK, STOCK_END, true),
+    ] {
+        if saved && !FOURTH_TRIAL {
+            continue;
+        }
+        settings(limit, saved);
         let pages = (end - APP).div_ceil(PAGE);
-        for cut in 1..=2 * pages {
+        let chunk = if FOURTH_TRIAL { 128 } else { PAGE };
+        let erases = (1..=pages).map(|count| (count, APP));
+        let writes = (APP..end)
+            .step_by(chunk)
+            .map(|start| (pages, (start + chunk).min(end)));
+        for (erased, written) in erases.chain(writes) {
             if image == STOCK {
                 complete(RUST, RUST_END);
             } else {
                 seed_prior();
             }
-            transfer(image, end, cut);
-            complete(STOCK, STOCK_END);
+            transfer(image, end, erased, written);
+            if FOURTH_TRIAL {
+                let stream = if image == STOCK {
+                    super::wire::STOCK
+                } else {
+                    super::wire::RUST
+                };
+                super::wire::check_interrupted(stream, written == end);
+                write(CEILING, TOP as u32);
+                write(ERASES, u32::MAX);
+                super::wire::replay(super::wire::STOCK, STOCK_END);
+                check(4, FLASH, ORIGINAL);
+                recovered += 1;
+            } else {
+                complete(STOCK, STOCK_END);
+            }
         }
+    }
+    if FOURTH_TRIAL {
+        assert_eq!(recovered, 3287);
     }
     write(ACTIVE, 0);
 }

@@ -357,6 +357,10 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     let stock = fs::read(dir.join("stock.bin"))?;
     let mode = if file == "stock" {
         Mode::Rollback
+    } else if env::var("FIRST_SAVE").as_deref() == Ok("1") {
+        static REVIEW: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let digest = env::var("REVIEW_SHA256")?;
+        Mode::Persistence(REVIEW.get_or_init(|| digest))
     } else if env::var("SETTINGS_DIAGNOSTICS").as_deref() == Ok("1") {
         Mode::Settings
     } else {
@@ -376,10 +380,24 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         prefix.sent.len(),
         if mode == Mode::Rollback { 140 } else { 168 }
     );
-    if mode == Mode::Settings {
+    if matches!(mode, Mode::Settings | Mode::Persistence(_)) {
         let bytes = fs::read(dir.join("prior.bin"))?;
         let prior = Plan::new(APP, &bytes)?;
-        assert_eq!(prior.digest(), Mode::Trial.digest());
+        let installed = if mode == Mode::Settings {
+            Mode::Trial
+        } else {
+            Mode::Settings
+        };
+        assert_eq!(prior.digest(), installed.digest());
+        if let Mode::Persistence(_) = mode {
+            assert_eq!(plan.erase_end, 0x49000);
+            assert_eq!(plan.data.len(), 0x489b8 - APP);
+            assert!(
+                Guard::new(Mode::Settings, &stock)?
+                    .execute(&mut Mock::default(), plan, mode.digest(), || Ok(()))
+                    .is_err()
+            );
+        }
         assert!(prefix.sent.ends_with(prior.crc_request().as_bytes()));
         let mut wrong = ready();
         assert!(

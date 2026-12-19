@@ -4,8 +4,20 @@ out=${1:?Run via tools/trial/run.sh}
 source tools/trial/historical.sh
 export TRIAL_DIR="$PWD/$out"
 : >"$out/prior.bin"
+profile=()
 if [[ ${SETTINGS_DIAGNOSTICS:-0} == 1 ]]; then
     prior=90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5
+    if [[ ${FIRST_SAVE:-0} == 1 ]]; then
+        prior=b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a
+        umask 077
+        pins=$(mktemp -d /dev/shm/defy-trial.XXXXXXXX)
+        trap 'rm -rf "$pins"' EXIT
+        cargo run --offline --locked -p neuron-inspect --features recovery --example settings-pin -- --qemu "$DYGMA_BACKUP" "$pins/profile.pin"
+        cmp "$pins/profile.pin" "$DEFY_SETTINGS_PIN"
+        head -c 8192 "$pins/profile.fixture" >"$pins/pages.bin"
+        test "$(wc -c <"$pins/pages.bin")" -eq 8192
+        profile=(-device loader,file="$pins/pages.bin",addr=0x3e0000,force-raw=on)
+    fi
     objcopy -I elf32-little -O binary "target/trial-candidate/$prior/neuron-wireless.elf" "$out/prior.bin"
     echo "$prior  $out/prior.bin" | sha256sum -c -
 fi
@@ -112,8 +124,8 @@ fi
 if [[ ${BOUNDED_CLOCKS:-0} == 1 ]]; then
     source tools/trial/bounded/run.sh
 fi
-timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
-    -d in_asm -D "$out/loader.trace" \
+timeout 180s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+    -d in_asm -D "$out/loader.trace" "${profile[@]}" \
     -kernel "$out/loader.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \
     -device loader,file="$out/n2.bin",addr=0x77000,force-raw=on \
     -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
@@ -125,7 +137,11 @@ for pc in 7bbce 7c1ae 7c1ce 7c1dc 7ae2c 7ae60 77ab0 780d0 79f7c 7bbba 7bf10 79a9
 done
 echo "N2 matched all 93 USB bytes with both erase limits. Unsized erase requested 80 historical pages and 78 with the simulated lower limit."
 pages=$(( ($(wc -c <"$out/application.bin") + 4095) / 4096 ))
-echo "Application only install and stock rollback passed at both limits, including CRC and $((2 * pages)) install and 74 rollback interruptions per limit."
+if [[ ${FIRST_SAVE:-0} != 1 ]]; then
+    echo "Application only install and stock rollback passed at both limits, including CRC and $((2 * pages)) install and 74 rollback interruptions per limit."
+else
+    echo "Per limit, 879 upgrade states with blank settings and 1204 rollback states each with blank and saved settings. Replayed stock over all 3287 states and checked flash from address 4."
+fi
 echo "Historical parser accepted both application streams at each limit. All 72 split erase requests waited for completion. Empty lengths selected unsized erase."
 echo "Historical CRC32 parser accepted both application and combined checks at both limits. All 108 split requests and 40 payload boundary checks passed."
 echo "Historical button selection passed 27 cases. Erase and write requests matched the page model including the trailing word."

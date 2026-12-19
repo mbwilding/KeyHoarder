@@ -181,6 +181,17 @@ pub fn replay(mut stream: &[u8], end: usize) {
     write(BASE, 0);
 }
 
+pub fn check_interrupted(stream: &[u8], complete: bool) {
+    let payload = stream.strip_suffix(b"S#").unwrap();
+    reset();
+    send(
+        &payload[payload.len() - CRC_FRAME..],
+        if complete { ACK } else { ERR },
+    );
+    pages(APP, APP);
+    assert_ne!(read(BASE) & 255, 4);
+}
+
 pub fn crc_controls(stream: &[u8], combined: &[u8; CRC_FRAME], end: usize) {
     let before_start = stream.strip_suffix(b"S#").unwrap();
     let crc = &before_start[before_start.len() - CRC_FRAME..];

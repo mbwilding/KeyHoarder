@@ -10,6 +10,10 @@ fi
 target=thumbv7em-none-eabihf
 umask 077
 : "${DYGMA_BACKUP:?Set DYGMA_BACKUP to the local Bazecor export}"
+if [[ ${FIRST_SAVE:-0} == 1 ]]; then
+    : "${REVIEW_SHA256:?Supply the independently reviewed persistence application SHA256}"
+    [[ ${RC_TRIAL:-0} == 1 && ${SETTINGS_DIAGNOSTICS:-0} == 1 ]] || exit 2
+fi
 if [[ ${N2_REBOOT:-0} == 1 && ${CANDIDATE:-0} != 1 ]]; then
     echo "N2_REBOOT requires CANDIDATE=1" >&2
     exit 1
@@ -33,6 +37,10 @@ objcopy -I ihex -O binary "$release" "$out/stock.bin"
 head -c $((0x2e000-0x27000)) "$out/stock.bin" >"$out/rf.bin"
 objcopy -I elf32-little -O binary "$elf" "$out/application.bin"
 digest=$(sed -n 's/^Application SHA256 //p' "$out/inspection")
+if [[ ${FIRST_SAVE:-0} == 1 && $digest != "$REVIEW_SHA256" ]]; then
+    echo "Persistence build differs from review image" >&2
+    exit 1
+fi
 echo "$digest  $out/application.bin" | sha256sum -c -
 combined=$(awk '/^Simulated combined bytes / {print $NF}' "$out/inspection")
 [[ $(cat "$out/rf.bin" "$out/application.bin" | sha256sum) == "$combined  -" ]]
@@ -72,6 +80,7 @@ if [[ ${CANDIDATE:-0} == 1 ]]; then
         echo "Internal RC trial (1 enabled, 0 disabled) ${RC_TRIAL:-0}"
         echo "SPI diagnostics feature (1 enabled, 0 disabled) $SPI_DIAGNOSTICS"
         echo "Settings diagnostics feature (1 enabled, 0 disabled) ${SETTINGS_DIAGNOSTICS:-0}"
+        echo "First save and key confirmation (1 enabled, 0 disabled) ${FIRST_SAVE:-0}"
         cat "$out/inspection"
         for plan in candidate stock; do
             echo "$plan application"

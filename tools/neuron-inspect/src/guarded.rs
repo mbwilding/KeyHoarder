@@ -14,6 +14,8 @@ const STOCK: &str = "03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c53
 pub(super) enum Mode {
     Trial,
     Settings,
+    #[cfg(test)]
+    Persistence(&'static str),
     Rollback,
 }
 
@@ -22,6 +24,8 @@ impl Mode {
         match self {
             Self::Trial => TRIAL,
             Self::Settings => SETTINGS,
+            #[cfg(test)]
+            Self::Persistence(digest) => digest,
             Self::Rollback => STOCK,
         }
     }
@@ -112,6 +116,9 @@ impl<'a> Guard<'a> {
                 .map_err(|e| format!("stock application not confirmed ({e})"))?,
             Mode::Settings => command(port, INSTALLED, 2)
                 .map_err(|e| format!("installed Rust RC application not confirmed ({e})"))?,
+            #[cfg(test)]
+            Mode::Persistence(_) => command(port, "C0002e000,000183b0,0c985ff7#", 2)
+                .map_err(|e| format!("fourth trial application not confirmed ({e})"))?,
             Mode::Rollback => (),
         }
         Ok(())

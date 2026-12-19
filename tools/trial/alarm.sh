@@ -21,12 +21,14 @@ sed '/^    include_housekeeping!();/ {
  r '"$out"'/housekeeping
  d
 }' tools/trial/alarm.rs >"$src/examples/alarm.rs"
+sed -i 's/^mod usb;/pub(super) mod usb;/;s/^mod traffic;/pub(super) mod traffic;/' "$src/examples/rearm/burst.rs"
+sed -i '/^ *#\[cfg(any(feature = "rf-replay", feature = "settings-replay"))\]/d' "$src/examples/spis-replay/usb.rs"
 target=thumbv7em-none-eabihf
 RUSTFLAGS="-L $PWD/tools/rearm" cargo build --manifest-path "$out/Cargo.toml" --offline --locked --release --target "$target" --target-dir "$out/build" \
     --config "paths=['$out/nrf-pac-0.4.0','$out/embassy-nrf-0.11.0']" -p neuron-wireless --example rearm --features registration-replay,spi-diagnostics
 elf="$out/build/$target/release/examples/rearm"
 objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
-for case_id in {0..33}; do
+for case_id in {0..37}; do
     log="$out/$case_id.log"
     timeout 8s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
         -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
@@ -34,4 +36,4 @@ for case_id in {0..33}; do
         -semihosting-config enable=on,target=native 2>"$log" || { cat "$log"; exit 1; }
     grep "^alarm $case_id passed" "$log" || { cat "$log"; exit 1; }
 done
-echo "34 RTC1 alarm cases passed."
+echo "38 RTC1 alarm cases passed."

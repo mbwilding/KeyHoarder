@@ -18,15 +18,70 @@ const CC0: u32 = 1 << 16;
 const SET: usize = RTC + 0x304;
 const CLEAR: usize = RTC + 0x308;
 
+use burst::{traffic as power, usb};
+use embassy_sync::waitqueue::AtomicWaker;
+static USB_WAKE: AtomicWaker = AtomicWaker::new();
+const REPLY: usize = 0x2000a000;
+
+fn capture(offset: usize, bytes: &[u8]) {
+    assert!(offset + bytes.len() <= 512);
+    unsafe {
+        core::ptr::copy_nonoverlapping(bytes.as_ptr(), (REPLY + offset) as *mut u8, bytes.len())
+    };
+}
+
+fn query(thread: &'static Executor, bus: &usb::Traffic) -> [u16; 80] {
+    bus.output_len.set(0);
+    bus.input.set(b"hardware.spi\n");
+    for _ in 0..16 {
+        USB_WAKE.wake();
+        service(thread, false);
+        let bytes =
+            unsafe { core::slice::from_raw_parts(REPLY as *const u8, bus.output_len.get()) };
+        if let Some(line) = bytes.strip_suffix(b"\r\n.\r\n") {
+            let mut words = core::str::from_utf8(line).unwrap().split_ascii_whitespace();
+            let result = core::array::from_fn(|_| words.next().unwrap().parse().unwrap());
+            assert!(words.next().is_none());
+            assert_eq!(result[0], 2);
+            assert_eq!(
+                u32::from(result[28]) | (u32::from(result[29]) << 16),
+                live().counter
+            );
+            assert_eq!(
+                u32::from(result[40]) | (u32::from(result[41]) << 16),
+                live().passes
+            );
+            return result;
+        }
+    }
+    panic!("missing diagnostic response")
+}
+
 #[embassy_executor::task]
-async fn wired() {
+async fn wired(bus: Option<&'static usb::Traffic>) {
     let p = unsafe { embassy_nrf::Peripherals::steal() };
     let events = Events::new();
     events.set_configured(true);
     include_housekeeping!();
-    bridge
-        .run_with_housekeeping(one, two, now_ms, housekeeping)
-        .await
+    let sockets = bridge.run_with_housekeeping(one, two, now_ms, housekeeping);
+    if let Some(bus) = bus {
+        let mut device = neuron_wireless::Usb::new([0; 2], &events, &power::Power);
+        core::future::poll_fn(|cx| {
+            USB_WAKE.register(cx.waker());
+            core::task::Poll::Ready(())
+        })
+        .await;
+        embassy_futures::join::join(
+            sockets,
+            device.run(usb::DriverMock {
+                traffic: bus,
+                next_in: 0,
+            }),
+        )
+        .await;
+    } else {
+        sockets.await;
+    }
 }
 
 fn service(thread: &'static Executor, traffic: bool) {
@@ -155,6 +210,7 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     let case = match id {
         30 | 31 => 10,
         32 | 33 => 0,
+        34..=37 => 1,
         _ => id % 15,
     };
     let traffic = id >= 15 && id != 30;
@@ -195,7 +251,10 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     put(CLEAR, 0);
     put(SET, 0);
     put(COUNTER, 1);
-    thread.spawner().spawn(wired().unwrap());
+    if id >= 34 {
+        silence(thread, id);
+    }
+    thread.spawner().spawn(wired(None).unwrap());
     service(thread, false);
     assert_eq!(live().passes, 1);
     assert_eq!(live().last_tick, 1);
@@ -314,5 +373,79 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     print(format_args!(
         "alarm {id} passed first {first} passes {passes} packets {packets}"
     ));
+    passed()
+}
+
+fn silence(thread: &'static Executor, id: u32) -> ! {
+    let bus = cortex_m::singleton!(: usb::Traffic = usb::Traffic {
+        verify_cdc: Some(capture), ..Default::default()
+    })
+    .unwrap();
+    bus.configurations.set(1);
+    thread.spawner().spawn(wired(Some(bus)).unwrap());
+    service(thread, false);
+    for n in 1u32..=33 {
+        put(COUNTER, 3 + n.div_ceil(2));
+        put(BASE[0] + 0x400, 1);
+        handoff::receive(0, &[255, 255], false);
+        if n <= 32 {
+            put(BASE[1] + 0x400, 1);
+            handoff::receive(1, &[], false);
+        }
+        put(PEND, if n <= 32 { MASK[0] | MASK[1] } else { MASK[0] });
+        service(thread, false);
+    }
+    let before = query(thread, bus);
+    assert_eq!(
+        [before[7], before[18], before[48], before[62]],
+        [33, 32, 33, 32]
+    );
+    assert_eq!(live().passes, 1);
+    let frozen = id == 35;
+    let delayed = id == 36;
+    if !frozen {
+        put(COUNTER, 34);
+        put(EVENT, 1);
+        if id == 34 {
+            fire();
+            service(thread, false);
+        }
+    }
+    for seconds in [2, 48] {
+        if !frozen {
+            put(COUNTER, 20 + seconds * 32768);
+        }
+        if id == 34 {
+            fire();
+            service(thread, false);
+        }
+        let snapshot = query(thread, bus);
+        assert_eq!([snapshot[7], snapshot[18]], [33, 32]);
+        assert_eq!([snapshot[14], snapshot[25]], [u16::from(!frozen); 2]);
+        let expected = if frozen {
+            1
+        } else {
+            2 + u32::from(seconds == 48) + u32::from(id == 34)
+        };
+        assert_eq!(live().passes, expected);
+        assert_eq!(
+            live().last_tick,
+            if frozen { 1 } else { 20 + seconds * 32768 }
+        );
+        print(format_args!(
+            "silence {id} s {seconds} passes {} tick {} timeouts {} {}",
+            live().passes,
+            live().last_tick,
+            snapshot[14],
+            snapshot[25]
+        ));
+        if delayed && seconds == 2 {
+            fire();
+            service(thread, false);
+            assert_eq!(get(CC), live().counter + 33);
+            assert_eq!(get(SET), CC0);
+        }
+    }
+    print(format_args!("alarm {id} passed USB silence"));
     passed()
 }

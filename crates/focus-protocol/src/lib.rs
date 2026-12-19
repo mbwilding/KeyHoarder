@@ -19,7 +19,7 @@ pub mod boot_key;
 #[cfg(any(feature = "host-model", feature = "settings-replay"))]
 pub mod image;
 mod model;
-pub use model::{Model, Rejected};
+pub use model::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD, Model, Rejected};
 mod settings;
 mod storage;
 mod upgrade;

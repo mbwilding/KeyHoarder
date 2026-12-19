@@ -1,0 +1,12 @@
+[package]
+name = "settings-store"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Power-loss safe storage of one settings record in two alternating flash slots."
+
+[dependencies]
+embedded-storage-async.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true

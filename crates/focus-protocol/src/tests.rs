@@ -724,6 +724,116 @@ mod typed {
         assert_eq!(typed.set_keys(799, &[1, 2]), Err(Rejected));
     }
 
+    fn configured() -> Focus {
+        let mut focus = Focus::default();
+        send(
+            &mut focus,
+            &line("superkeys.map", &[8, 224, 1, 1, 1, 1, 5, 225, 1, 1, 1, 1]),
+        );
+        let keys: Vec<u16> = (0..800u16)
+            .map(|i| match i % 11 {
+                0 => roles::SUPER + i % 5,
+                3 => 53980,
+                7 => 65535,
+                _ => 4 + i % 60,
+            })
+            .collect();
+        send(&mut focus, &line("keymap.custom", &keys));
+        let macros: Vec<u16> = (0..2048).map(|i| (i * 7) % 256).collect();
+        send(&mut focus, &line("macros.map", &macros));
+        send(
+            &mut focus,
+            &line("palette", &(0..64).map(|i| i * 3).collect::<Vec<_>>()),
+        );
+        send(
+            &mut focus,
+            &line(
+                "colormap.map",
+                &(0..1780).map(|i| i % 16).collect::<Vec<_>>(),
+            ),
+        );
+        send(
+            &mut focus,
+            &line("combos.map", &[0, 1, 2, 255, 255, 255, 255, 4, 5]),
+        );
+        send(&mut focus, b"led.mode 4");
+        send(&mut focus, b"mouse.speedLimit 90");
+        send(&mut focus, b"keymap.onlyCustom 1");
+        send(&mut focus, b"hardware.keyscanInterval 9");
+        while focus.remap_step() {}
+        focus.model.set_layer_name(2, "Gaming").unwrap();
+        focus
+    }
+
+    #[test]
+    fn records_round_trip_the_configured_model() {
+        let focus = configured();
+        let mut record = std::vec![0u8; MAX_RECORD];
+        let len = focus.model.encode_record(&mut record).unwrap();
+        assert!(len <= MAX_RECORD && len % 4 == 0, "{len}");
+        let mut loaded = Model::decode_record(&record[..len]).unwrap();
+        while loaded.remap_step() {}
+        assert_eq!(loaded.custom, focus.model.custom);
+        assert_eq!(loaded.transparency, focus.model.transparency);
+        assert_eq!(loaded.settings.superkeys, focus.model.settings.superkeys);
+        assert_eq!(loaded.settings.macros, focus.model.settings.macros);
+        assert_eq!(loaded.settings.palette, focus.model.settings.palette);
+        assert_eq!(loaded.settings.colors, focus.model.settings.colors);
+        assert_eq!(loaded.settings.combos, focus.model.settings.combos);
+        assert_eq!(loaded.settings.mode, 4);
+        assert_eq!(loaded.only_custom, focus.model.only_custom);
+        assert_eq!(loaded.keyscan, 9);
+        assert_eq!(loaded.layer_name(2), Some("Gaming"));
+        assert_eq!(loaded.layer_name(0), Some(""));
+        for i in 0..Model::scalar_count() {
+            assert_eq!(loaded.scalar(i), focus.model.scalar(i));
+        }
+        let mut again = std::vec![0u8; MAX_RECORD];
+        let len2 = loaded.encode_record(&mut again).unwrap();
+        assert_eq!(&again[..len2], &record[..len]);
+    }
+
+    #[test]
+    fn records_skip_unknown_sections_and_keep_defaults_for_bad_values() {
+        let focus = configured();
+        let mut record = std::vec![0u8; MAX_RECORD + 16];
+        let len = focus.model.encode_record(&mut record[8..]).unwrap();
+        record[..8].copy_from_slice(&[0x99, 0x7f, 3, 0, 1, 2, 3, 0]);
+        let loaded = Model::decode_record(&record[..len + 8]).unwrap();
+        assert_eq!(loaded.settings.macros, focus.model.settings.macros);
+        let limit = Model::scalar_count();
+        let mut bad = std::vec![0u8; 4 + limit * 2];
+        bad[..2].copy_from_slice(&7u16.to_le_bytes());
+        bad[2..4].copy_from_slice(&((limit * 2) as u16).to_le_bytes());
+        bad[4..].fill(0xff);
+        let loaded = Model::decode_record(&bad).unwrap();
+        for i in 0..limit {
+            let (_, _, max) = Model::scalar_info(i).unwrap();
+            let expected = if max == u16::MAX {
+                u16::MAX
+            } else {
+                Model::default().scalar(i).unwrap()
+            };
+            assert_eq!(
+                loaded.scalar(i),
+                Some(expected),
+                "{:?}",
+                Model::scalar_info(i)
+            );
+        }
+        assert!(Model::decode_record(&record[..len + 8 - 2]).is_err());
+    }
+
+    #[test]
+    fn layer_names_are_bounded_utf8() {
+        let mut model = Model::default();
+        assert!(model.set_layer_name(0, "Ångström layer").is_ok());
+        assert_eq!(model.layer_name(0), Some("Ångström layer"));
+        assert_eq!(model.set_layer_name(0, &"x".repeat(25)), Err(Rejected));
+        assert_eq!(model.set_layer_name(10, "x"), Err(Rejected));
+        assert_eq!(model.set_layer_name(1, "a\0b"), Err(Rejected));
+    }
+
     #[test]
     fn tables_match_focus_writes() {
         let mut focus = Focus::default();

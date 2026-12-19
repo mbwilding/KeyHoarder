@@ -1,5 +1,8 @@
 use super::*;
 
+mod record;
+pub use record::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD};
+
 pub struct Model {
     pub(crate) settings: Settings,
     pub(crate) lighting: LightingEdits,
@@ -22,6 +25,7 @@ pub struct Model {
     pub(crate) keyscan: u8,
     pub(crate) keyscan_pending: bool,
     pub(crate) alias_rewrites: bool,
+    pub(crate) layer_names: [[u8; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT],
 }
 
 impl Default for Model {
@@ -48,6 +52,7 @@ impl Default for Model {
             keyscan: 15,
             keyscan_pending: false,
             alias_rewrites: false,
+            layer_names: [[0; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT],
         }
     }
 }

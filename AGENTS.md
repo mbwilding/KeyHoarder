@@ -68,7 +68,7 @@ cargo clippy --locked -p neuron-wireless --features device --target thumbv7em-no
 cargo neuron
 cargo inspect-neuron --elf target/thumbv7em-none-eabihf/release/neuron-wireless
 cargo xtask image compare target/thumbv7em-none-eabihf/release/neuron-wireless tools/xtask/baseline/neuron.txt
-cargo xtask image functions target/xtask/image/neuron-7eb96b2.elf target/thumbv7em-none-eabihf/release/neuron-wireless
+cargo xtask image functions target/xtask/image/neuron-62af5a0.elf target/thumbv7em-none-eabihf/release/neuron-wireless
 cargo xtask links
 nix flake check
 ```

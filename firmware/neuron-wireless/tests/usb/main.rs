@@ -425,7 +425,16 @@ fn restore_private<'a>(
         assert!(data.split(' ').all(|token| token.parse::<u16>().is_ok()));
         backup.push((name, data));
     }
-    assert_eq!(backup.len(), 35);
+    let legacy = backup.len() == 35;
+    let expected = defy_core::focus::image::backup_commands()
+        .filter(|name| {
+            !legacy
+                || !["combos.", "capsword.", "autoshift."]
+                    .iter()
+                    .any(|prefix| name.starts_with(prefix))
+        })
+        .collect::<std::collections::HashSet<_>>();
+    assert!(seen == expected, "unexpected private backup command set");
     let index = |name| backup.iter().position(|(cmd, _)| *cmd == name).unwrap();
     let (keys, supers) = (index("keymap.custom"), index("superkeys.map"));
     if supers > keys {

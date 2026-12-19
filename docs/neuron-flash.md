@@ -116,7 +116,7 @@ For each plan the simulated peer starts with stock 2.6.0 in guarded RAM. It inte
 
 The model assumes exact sized erase, successful bootloader re-entry and no independent storage changes. It leaves old stock bytes from `0x45000` to `0x52758` during the trial. It cannot test interrupted operations within a page, boot validation, actual erase behaviour or recovery after losing the RF entry point.
 
-The private export check replays 35 settings through emulated CDC, omits pairing and sends Superkeys before the keymap. After a simulated USB bus reset the [volatile test](../firmware/neuron-wireless/tests/usb/sockets/trial.rs) checks readback and plays a two letter chord from the custom map across both simulated halves. Both press orders and both release orders passed with 16 exact keyboard reports. The separate RAM persistence test includes a cold start. The volatile build requires reloading settings after power loss. Live Bazecor and the stock halves remain untested.
+The private export check replays the original 35 settings or the full 43 settings captured over USB through emulated CDC, checks the complete command set for each format, omits pairing and sends Superkeys before the keymap. After a simulated USB bus reset the [volatile test](../firmware/neuron-wireless/tests/usb/sockets/trial.rs) checks readback and plays a two letter chord from the custom map across both simulated halves. Both press orders and both release orders passed with 16 exact keyboard reports. The separate RAM persistence test includes a cold start. The volatile build requires reloading settings after power loss. Live Bazecor and the stock halves remain untested.
 
 ## Native trial candidate
 
@@ -151,6 +151,8 @@ Both uninterrupted round trips passed. At each limit the loader's CRC comparison
 The RAM model applies the loader's page and word requests, including the trailing word, and rejects programming that would set a cleared bit. For an erase interruption it applies only the requested prefix of the page callbacks while letting the dispatcher finish. For a write interruption it stops after the selected upload block. It checks programmed bytes, erased padding, untouched pages, the RF host and storage before retrying. Stock restoration begins from a fresh sized erase. All 240 interruption cases restored the stock application and erased tail exactly. The final historical startup test uses a fresh loader installation of Rust before instrumenting its entry point.
 
 These are flash content tests. They assume renewed access to the dispatcher. They do not simulate a power cut inside a word or page, USB delivery, independent entry writes, installed boot validation or a physical boot of restored stock.
+
+The separate [software reboot candidate](n2-reboot.md#offline-candidate-with-software-reboot) passed the rehearsal with the 43 setting USB backup. Its 96,096 byte payload requests 24 pages through `0x46000` exclusive. Each limit passed 48 install interruptions and 74 rollback interruptions, giving 244 across both limits. The ARM Focus guest verified the backup. Both export formats also passed the host typing and emulated CDC tests. Hardware recovery still depends on reaching a responsive loader after failure. The existing write path requires a measured pointer file for both installation and stock rollback. The [USB CRC results](physical-recovery.md#live-crc-identification) do not provide that file.
 
 ## Historical command replay
 

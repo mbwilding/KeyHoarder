@@ -25,9 +25,16 @@ trace_stack() {
 }
 
 unset DEFY_SETTINGS_VOLUME
-unset DEFY_VOLUME_TRACE DEFY_VOLUME_BYTES
+unset DEFY_VOLUME_TRACE DEFY_VOLUME_BYTES DEFY_VOLUME_STAGGER
 if [[ ${VOLUME:-0} == 1 ]]; then
     export DEFY_SETTINGS_VOLUME=1
+    volume_mode=--settings-volume
+    if [[ ${STAGGER:-0} == 1 ]]; then
+        [[ ${COMPARE:-0} == 0 ]] || { echo "Choose either STAGGER or COMPARE" >&2; exit 2; }
+        export DEFY_VOLUME_STAGGER=1
+        volume_mode=--stagger-volume
+        TRACE=1
+    fi
     if [[ ${TRACE:-0} == 1 ]]; then export DEFY_VOLUME_TRACE=1; fi
     if [[ ${COMPARE:-0} == 1 ]]; then
         export DEFY_VOLUME_TRACE=1
@@ -43,10 +50,10 @@ if [[ ${VOLUME:-0} == 1 ]]; then
     timeout 15s "${guest[@]}" 2>"$out/volume.log"
     cat "$out/volume.log"
     if [[ ${TRACE:-0} == 1 ]]; then
-        grep -q "^matched volume timing " "$out/volume.log"
+        grep -Eq "^matched (staggered )?volume timing " "$out/volume.log"
         cargo build --offline --locked --release -p neuron-inspect --example focus-trace
         timeout 240s "${guest[@]}" -accel tcg,one-insn-per-tb=on -D /dev/stdout -d exec,nochain |
-            target/release/examples/focus-trace --settings-volume
+            target/release/examples/focus-trace "$volume_mode"
     else
         grep -qx "volume cold read complete" "$out/volume.log"
     fi

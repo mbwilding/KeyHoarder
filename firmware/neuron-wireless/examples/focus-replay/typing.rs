@@ -12,7 +12,11 @@ pub(super) struct Half<'a> {
 impl Socket for Half<'_> {
     async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
         black_box(tx);
-        armed();
+        if option_env!("DEFY_VOLUME_STAGGER").is_some() && core::ptr::eq(self.ready, &TWO) {
+            armed_two();
+        } else {
+            armed();
+        }
         poll_fn(|_| {
             if !self.ready.swap(false, Ordering::Relaxed) {
                 return Poll::Pending;

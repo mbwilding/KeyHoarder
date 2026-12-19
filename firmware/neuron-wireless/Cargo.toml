@@ -38,6 +38,7 @@ heapless = "0.9"
 embassy-futures.workspace = true
 
 [dev-dependencies]
+embedded-storage-async.workspace = true
 embedded-storage.workspace = true
 sha2.workspace = true
 

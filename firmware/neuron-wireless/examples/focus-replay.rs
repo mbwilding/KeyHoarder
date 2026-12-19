@@ -59,6 +59,14 @@ fn inject() {
     black_box(2);
 }
 #[inline(never)]
+fn armed_two() {
+    black_box(83);
+}
+#[inline(never)]
+fn volume_late() {
+    black_box(84);
+}
+#[inline(never)]
 fn armed() {
     black_box(3);
 }

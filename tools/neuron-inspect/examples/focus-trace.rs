@@ -4,6 +4,8 @@ mod settings;
 mod superkeys;
 #[path = "trace/timeline.rs"]
 mod timeline;
+#[path = "trace/volume.rs"]
+mod volume;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
@@ -23,6 +25,8 @@ enum Marker {
     One,
     Two,
     Armed,
+    ArmedTwo,
+    VolumeLate,
     TurnDone,
     TapPress,
     TapRelease,
@@ -83,6 +87,8 @@ fn markers(
             _ if name.ends_with(b"focus_replay5begin") => Some(Begin),
             _ if name.ends_with(b"focus_replay6inject") => Some(Inject),
             _ if name.ends_with(b"focus_replay5armed") => Some(Armed),
+            _ if name.ends_with(b"focus_replay9armed_two") => Some(ArmedTwo),
+            _ if name.ends_with(b"focus_replay11volume_late") => Some(VolumeLate),
             _ if name.ends_with(b"9turn_done") => Some(TurnDone),
             _ if name.ends_with(b"6typing9tap_press") => Some(TapPress),
             _ if name.ends_with(b"6typing11tap_release") => Some(TapRelease),
@@ -106,7 +112,7 @@ fn markers(
                     poll += 1;
                     arms = 0;
                 }
-                Armed => {
+                Armed | ArmedTwo => {
                     arms += 1;
                     complete |= profile == Some((case, poll)) && arms == 2;
                 }
@@ -273,6 +279,10 @@ fn main() -> io::Result<()> {
             );
             return Ok(());
         }
+        [flag] if flag == "--stagger-volume" => {
+            volume::analyse(markers(io::stdin().lock(), None, false, None)?);
+            return Ok(());
+        }
         [flag] if flag == "--settings-volume" || flag == "--compare-volume" => {
             settings::volume(
                 markers(io::stdin().lock(), None, false, None)?,
@@ -333,7 +343,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             panic!(
-                "usage: focus-trace [--combos | --settings | --settings-usb | --settings-stall | --settings-journal | --settings-volume | --compare-volume | --settings-wired [--later] | --settings-split [--later] | --settings-stack HEX_FLOOR | --rf-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
+                "usage: focus-trace [--combos | --settings | --settings-usb | --settings-stall | --settings-journal | --settings-volume | --stagger-volume | --compare-volume | --settings-wired [--later] | --settings-split [--later] | --settings-stack HEX_FLOOR | --rf-stack HEX_FLOOR | --profile CASE POLL | --timeline CASE POLL | --superkeys | --receive RETURN_PC | --dma POLLS FIRST_SOCKET]"
             )
         }
     };

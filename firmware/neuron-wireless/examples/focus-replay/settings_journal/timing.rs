@@ -1,9 +1,42 @@
+#[path = "stagger.rs"]
+mod stagger;
 use super::*;
 use image::volume::Pump;
+use stagger::{Arrival, Schedule};
 
 pub(super) fn run(media: &mut Ram, runtime: &mut Runtime) {
+    if stagger::ENABLED {
+        let mut count = None;
+        for arrival in [
+            Arrival::Paired,
+            Arrival::Before(false),
+            Arrival::Before(true),
+            Arrival::After(false),
+            Arrival::After(true),
+        ] {
+            let turns = session(media, runtime, None, arrival);
+            assert_eq!(*count.get_or_insert(turns), turns);
+            cold_read(media, runtime);
+            reset(media, runtime);
+        }
+        crate::memory::print(format_args!(
+            "matched staggered volume timing for {} turns",
+            count.unwrap()
+        ));
+        return;
+    }
     let initial = media.0[1896];
-    let turns = session(media, runtime, None);
+    let turns = session(media, runtime, None, Arrival::Paired);
+    cold_read(media, runtime);
+    reset(media, runtime);
+    assert_eq!(session(media, runtime, Some(turns), Arrival::Paired), turns);
+    assert_eq!(media.0[1896], initial);
+    crate::memory::print(format_args!(
+        "matched volume timing for {turns} paired turns"
+    ));
+}
+
+fn cold_read(media: &mut Ram, runtime: &mut Runtime) {
     assert_eq!(media.0[1896], 42);
     *runtime = Runtime::default();
     let (cold, _) = block_on(Volume::open(&mut *media, runtime)).unwrap();
@@ -14,23 +47,44 @@ pub(super) fn run(media: &mut Ram, runtime: &mut Runtime) {
         cold.push_stream(b'\n').unwrap().next_packet(64),
         b"42 \r\n.\r\n"
     );
+}
+
+fn reset(media: &mut Ram, runtime: &mut Runtime) {
     media.0.fill(255);
     setup(&mut media.0);
     *runtime = Runtime::default();
-    assert_eq!(session(media, runtime, Some(turns)), turns);
-    assert_eq!(media.0[1896], initial);
-    crate::memory::print(format_args!(
-        "matched volume timing for {turns} paired turns"
-    ));
 }
 
 #[inline(never)]
-fn session(media: &mut Ram, runtime: &mut Runtime, baseline: Option<usize>) -> usize {
-    let (focus, volume) = block_on(Volume::open(media, runtime)).unwrap();
+fn session(
+    media: &mut Ram,
+    runtime: &mut Runtime,
+    baseline: Option<usize>,
+    arrival: Arrival,
+) -> usize {
+    let schedule = Schedule {
+        arrival,
+        pending: Cell::new(false),
+    };
     let clock = Cell::new(0);
+    if stagger::ENABLED {
+        let (focus, volume) = block_on(Volume::open(
+            stagger::Media {
+                ram: media,
+                schedule: &schedule,
+            },
+            runtime,
+        ))
+        .unwrap();
+        return block_on(volume.drive(
+            || clock.get(),
+            async |pump| measure(focus, pump, &clock, baseline, &schedule),
+        ));
+    }
+    let (focus, volume) = block_on(Volume::open(media, runtime)).unwrap();
     block_on(volume.drive(
         || clock.get(),
-        async |pump| measure(focus, pump, &clock, baseline),
+        async |pump| measure(focus, pump, &clock, baseline, &schedule),
     ))
 }
 
@@ -40,11 +94,16 @@ fn measure(
     pump: &Pump<'_>,
     clock: &Cell<u32>,
     baseline: Option<usize>,
+    schedule: &Schedule,
 ) -> usize {
     let ticket = Cell::new(0);
     let idle = Cell::new(false);
     let mut session = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
+        let reading = stagger::ENABLED && schedule.pending.get();
         let progress = pump(input, cx);
+        if reading {
+            schedule.end();
+        }
         idle.set(progress == Progress::Idle);
         match progress {
             Progress::Submitted(id) => {
@@ -114,7 +173,11 @@ fn measure(
         bridge.tick(now.get(), [true; 2]);
         traffic.pause.set(true);
         let before = ticket.get();
-        arrive();
+        if stagger::ENABLED {
+            schedule.start();
+        } else {
+            arrive();
+        }
         assert!(transport.as_mut().poll(&mut cx).is_pending());
         assert!(sockets.as_mut().poll(&mut cx).is_pending());
         assert!(!ONE.load(Ordering::Relaxed) && !TWO.load(Ordering::Relaxed));

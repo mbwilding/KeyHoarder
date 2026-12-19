@@ -1280,3 +1280,27 @@ The selected path uses the writer's 16 byte comparison for the 252 and 256 byte 
 N2 added eight guest instructions to each table entry. For each build and socket, 129 turns improved, 2,152 were unchanged and 101 took up to two additional instructions. The sum of the 2,382 rearming delays fell by 182,900 instructions per socket. Both sockets share the same injection point, so these sums overlap. The simulated page fill still determines the maximum. Physical flash timing remains unknown.
 
 Both stack traces retained 23,644 bytes of spare stack with the selected path. Both paths drained 152 queued keyboard reports and the CDC acknowledgement, ended with no held keys and returned brightness 42 on cold mount. [Host tests](../crates/defy-core/src/focus/image/volume/tests.rs) flipped each byte in the three readback sizes at an unaligned buffer offset and rejected unequal lengths. They injected erase, body and header corruption and checked all 2,050 interruption points. Run `cargo test --locked -p defy-core --features settings-replay image::volume::` with and without `DEFY_VOLUME_BYTES=1`.
+
+### Staggered SPI arrivals during readback
+
+Run `VOLUME=1 STAGGER=1 tools/rearm/journal.sh` and repeat with `N2=1`. The [guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/stagger.rs) wraps the disposable RAM driver using the existing workspace dependency `embedded-storage-async` as a development dependency. The normal firmware, storage algorithm and socket scheduling are unchanged.
+
+Each build runs five complete saves with identical traffic. On the paired run both sockets signal completion before USB processing. On the other runs one signals before USB and the second either signals as the asynchronous read returns, immediately before verification, or when the storage poll returns. Both orders run at both points. Other turns keep paired arrivals. The [trace analyser](../tools/neuron-inspect/examples/trace/volume.rs) checks both interrupt entries, separate rearm markers, the 34 submission turns and matching read completion turns. Each delay starts at that socket's injection marker. The first socket to rearm remains socket one even when socket two arrives first.
+
+Each schedule covers 2,390 turns with 129 read completions during the blocked save. These comprise 32 erased chunks, 32 body writes, 32 checks before the header, one header write and 32 final checks. All five runs per build drained the CDC acknowledgement and 152 queued keyboard reports with no stuck key. A fresh mount returned brightness 42 each time.
+
+The table gives peak guest instructions from arrival to rearm across those 129 turns, in socket one / socket two order. The paired control uses the same instrumentation as the staggered runs. The earlier whole save peaks also include the simulated erase, which is outside this measurement.
+
+| First arrival | Second arrival | Standard | N2 |
+| --- | --- | ---: | ---: |
+| Both together | | 2,076 / 2,810 | 2,084 / 2,818 |
+| Socket one | Socket two before comparison | 2,091 / 2,520 | 2,099 / 2,526 |
+| Socket two | Socket one before comparison | 1,798 / 2,825 | 1,804 / 2,833 |
+| Socket one | Socket two after storage poll | 2,091 / 1,674 | 2,099 / 1,680 |
+| Socket two | Socket one after storage poll | 913 / 2,825 | 919 / 2,833 |
+
+The early socket took 15 extra instructions on every matched read in both builds. That includes the extra injection marker and scheduling branches. The later socket starts its wait further into the same work. A shorter wait for it does not demonstrate faster service of the earlier arrival. The largest delay occurred on turn 2,310 during the full check before committing the header, coinciding with both halves reporting releases. The largest early socket one delay occurred on turn 2,259 at the last body write readback.
+
+The N2 function profile for turn 2,310 counted 985 instructions in `memcpy` and 370 in `equal_blocks` for both the paired and socket two first schedules. The totals were 2,818 and 2,833 respectively. These counters cover the entire interval through the second rearm, including socket work. They do not isolate the RAM driver copy. Turn 2,259 in the paired run spent 719 instructions in `equal_blocks` as the writer progressed from programming into checking the body. To reproduce these counts use `focus-trace --profile 1 2310`, `--profile 3 2310` and `--profile 1 2259` on the same staggered QEMU trace.
+
+These results measure the two software boundaries around the comparison. They do not establish physical nRF interrupt latency, flash behaviour or the available time before a stock half's next transfer.

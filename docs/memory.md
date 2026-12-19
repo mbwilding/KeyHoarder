@@ -814,10 +814,10 @@ Neither image contains `crates/`, `firmware/`, `/home/` or `.rs`. Panic location
 Crate names do change it. Renaming `defy-protocol` to `dygma-protocol` kept every size but changed the `.text` and `.rodata` digests, because symbol hashes and function order follow crate names. Image identity is therefore checked at function level against an ELF built from `2b83ed7`, the last commit before any crate moved:
 
 ```sh
-git worktree add target/wt-base 2b83ed7
+git worktree add target/wt-base 91200e4
 (cd target/wt-base && cargo build --locked --release --target thumbv7em-none-eabihf \
   --target-dir ../xtask/base-build -p neuron-wireless --features neuron-wireless/device)
-cp target/xtask/base-build/thumbv7em-none-eabihf/release/neuron-wireless target/xtask/image/neuron-2b83ed7.elf
+cp target/xtask/base-build/thumbv7em-none-eabihf/release/neuron-wireless target/xtask/image/neuron-91200e4.elf
 cargo xtask image functions target/xtask/image/neuron-91200e4.elf target/thumbv7em-none-eabihf/release/neuron-wireless
 ```
 

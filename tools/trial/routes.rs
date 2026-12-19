@@ -2,7 +2,7 @@
 #![no_main]
 
 use core::arch::asm;
-#[path = "../connection/interrupts.rs"]
+#[path = "../../qemu/connection-guest/src/interrupts.rs"]
 mod interrupts;
 
 #[unsafe(no_mangle)]

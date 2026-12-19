@@ -65,14 +65,14 @@ pub fn cache_name(cache: &mut [u8; NAME_LEN], response: &[u8]) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct Pending {
+pub struct Pending {
     channel: Option<u8>,
     force: Option<bool>,
     records: [Option<[u8; PEER]>; CHANNELS],
 }
 
 impl Pending {
-    pub(super) fn queue(&mut self, buffer: &[u8; SIZE], edit: Edit<'_>) -> Result<bool, Error> {
+    pub fn queue(&mut self, buffer: &[u8; SIZE], edit: Edit<'_>) -> Result<bool, Error> {
         if buffer[CHANNEL] != 0xff {
             inspect(buffer, false)?;
         }
@@ -124,7 +124,7 @@ impl Pending {
         true
     }
 
-    pub(super) fn apply(&mut self, buffer: &mut [u8; SIZE]) {
+    pub fn apply(&mut self, buffer: &mut [u8; SIZE]) {
         if self.channel.is_none()
             && self.force.is_none()
             && self.records.iter().all(Option::is_none)

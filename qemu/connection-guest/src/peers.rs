@@ -5,9 +5,7 @@ use super::{
 };
 use core::ptr::{read_volatile, write_volatile};
 
-#[path = "../../../crates/focus-protocol/src/image/ble.rs"]
-#[rustfmt::skip]
-mod ble;
+use focus_protocol::image::ble;
 
 const SIZE: usize = 8192;
 const START: usize = 1661;
@@ -17,15 +15,6 @@ pub(super) const RECORDS: usize = MANAGER + 0x5a;
 const MASK: usize = IO + 64;
 const COUNT: usize = IO + 65;
 const IDS: usize = IO + 66;
-
-const fn offset(slice: usize) -> usize {
-    assert!(slice == 7);
-    START
-}
-
-fn word(data: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([data[at], data[at + 1]])
-}
 
 extern "C" fn allocate(bytes: u32) -> u32 {
     if bytes != 234 {

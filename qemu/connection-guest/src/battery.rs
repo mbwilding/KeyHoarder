@@ -1,9 +1,6 @@
 use super::{IO, Packet, fail, get, print, put, redirect, word};
 use dygma_protocol::Side;
-#[path = "../../../crates/dygma-split-link/src/battery.rs"]
-#[rustfmt::skip]
-mod model;
-use model::Battery;
+use dygma_split_link::battery::Battery;
 
 const NOW: usize = 0x20011eb0;
 const STATUS: usize = 0x20009b90;

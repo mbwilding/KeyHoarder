@@ -8,15 +8,35 @@ use image::volume::{Ram, Runtime, Volume};
 pub(crate) fn run() {
     let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
     let media = cortex_m::singleton!(: Ram = Ram::seeded(&[255; image::SIZE])).unwrap();
-    setup(&mut media.0);
     if option_env!("DEFY_VOLUME_TRACE").is_some() {
+        setup(&mut media.0);
         return timing::run(media, runtime);
     }
+    first_save(media);
     session(media, runtime, false);
     assert_eq!(media.0[1896], 42);
     *runtime = Runtime::default();
     session(media, runtime, true);
     crate::memory::print(format_args!("volume cold read complete"));
+}
+
+#[inline(never)]
+fn first_save(media: &mut Ram) {
+    use image::volume::{Provision, provision};
+    let mut target = [255; image::SIZE];
+    setup(&mut target);
+    let result = block_on(provision(media, &target)).unwrap();
+    assert!(matches!(result, Provision::Written { .. }));
+    assert!(media.0 == target);
+    assert_eq!(
+        block_on(provision(media, &target)).unwrap(),
+        Provision::Unchanged
+    );
+    let pin = image::volume::fingerprint(&target);
+    target.fill(0);
+    assert!(block_on(image::volume::read_profile(media, &mut target, &pin)).is_ok());
+    assert!(target == media.0);
+    crate::memory::print(format_args!("first save and pinned cold read passed"));
 }
 
 #[inline(never)]

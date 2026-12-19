@@ -4,13 +4,13 @@ use core::{
     task::{Context, Poll, Waker},
 };
 use image::{
-    volume::{Progress, Ram, Runtime, Volume},
+    volume::{Progress, Provision, Ram, Runtime, Volume, provision},
     writer::Input,
 };
 
 fn finish<F: Future>(task: F) -> F::Output {
     let mut task = pin!(task);
-    for _ in 0..64 {
+    for _ in 0..(image::SIZE / 4 + 128) {
         if let Poll::Ready(value) = task.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
             return value;
         }
@@ -56,7 +56,23 @@ fn session(media: &mut Ram, save: bool) {
 
 #[inline(never)]
 pub(super) fn exercise(before: &[u8; image::SIZE], after: &[u8; image::SIZE]) {
-    let mut media = Ram::seeded(before);
+    let mut media = Ram::seeded(&[255; image::SIZE]);
+    assert!(matches!(
+        finish(provision(&mut media, after)),
+        Ok(Provision::Written { .. })
+    ));
+    assert_eq!(&media.0, after);
+    assert_eq!(
+        finish(provision(&mut media, after)),
+        Ok(Provision::Unchanged)
+    );
+    load(&media.0);
+    let pin = image::volume::fingerprint(after);
+    let mut snapshot = [0; image::SIZE];
+    let mut cold = finish(image::volume::read_profile(&mut media, &mut snapshot, &pin)).unwrap();
+    readback(&mut cold);
+    print(b"first save matched stock pages and cold reads\n\0");
+    media.0.copy_from_slice(before);
     session(&mut media, true);
     assert_eq!(&media.0, after);
     load(after);

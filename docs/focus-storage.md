@@ -1205,10 +1205,29 @@ The private export passed from factory defaults and over itself. The public wire
 | --- | --- |
 | Numeric restore, serial framing, release image and readback comparison | Passed offline for the documented inputs. Keep the intentional rejection of malformed lines. |
 | Asynchronous two page saves, interruption detection and cold remount | Passed offline, including both wired ARM builds and the export checker |
-| Installed bootloader, storage allocation and safe erase behaviour | Blocked. Both candidate EEPROM ranges are outside the vendor sized erase. The lower layout exposes two FDS pages. Installed erase behaviour remains unknown. |
+| First save without erase | Passed on blank simulated pages. Existing different data blocks the save. |
+| Installed bootloader, storage allocation and safe erase behaviour | USB CRC comparisons strongly support historical N2 at `0x77000`. Actual page contents and erase limits remain unverified. |
 | Real device saves, recovery, update and rollback | Unverified. No device backend is connected. The default firmware remains volatile. |
 
 The remaining dependency is [installed storage and recovery evidence](recovery.md#evidence-still-needed-from-dygma). Do not assign the replay offsets to device flash. A hardware backend must preserve stock settings and bonds, handle actual completion events and power cuts, and pass a cold readback and rollback trial before claiming device persistence.
+
+### First save to blank stock pages
+
+The [first save](../crates/defy-core/src/focus/image/volume/provision.rs) runs only in tests and replay builds. It requires exclusive access to two 4096 byte pages. Validate the intended image and read both pages before programming. An exact match needs no writes. Any other nonblank content, including a previous interrupted save, stops the operation. Never assume that bootloader entry cleared the pages.
+
+On blank media, skip erased words, write the body in four byte words, verify it with the header still blank, write the header once and compare all 8192 bytes. This path never erases. The storage driver must yield between writes. The async interface alone cannot guarantee that.
+
+The private backup from the third wired trial passed `cargo check-recovery --replay <backup.json>`. The host model placed the pages at `0x75000..0x77000` for the historical N2 layout. The save programmed 748 words including the header. Neighbouring bytes were unchanged and a repeat wrote nothing. Cold readback covered all 43 entries. The 42 persistent settings matched and `wireless.rf.channelHop` reset to zero as expected.
+
+* Strict restore rejected all 747 incomplete body snapshots. After resealing those snapshots, the stock startup model returned a different image at 745 cuts.
+* With the rest of the header correct, the model left subsets of the intended flag bits unprogrammed. Strict restore accepted 11 incorrect flag values. This is a simulated failure mode. It gives no probability for real hardware.
+* Checking SHA256 over both pages against a reference calculated from the intended image rejected every alternative. The reference must survive independently of the pages. Calculating it from the pages at boot would defeat the check.
+
+The reference covers one fixed profile. It detects a mismatch but cannot recover lost data or accept later edits automatically. Keep the external backup. On mismatch boot with usable defaults and report the failure without modifying the pages. Stock firmware does not perform this extra check.
+
+Run `bash tools/connection/run.sh` with and without `TEMPLATE=1` to compare the saved bytes and cold reads with stock 2.6.0 in QEMU. Run `VOLUME=1 bash tools/rearm/journal.sh` with and without `N2=1` for the wired ARM replay. These use simulated storage and public fixtures. The private backup stays on the host.
+
+Before device writes, verify the live layout and page state through a read only diagnostic. Establish an independent profile reference and coordinate NVMC ownership with the boot request path. Test bounded word programming with USB and both SPI sockets active. Keep the first save explicit. Updating occupied pages still requires a separate recovery strategy.
 
 ### Stock pages versus the journal
 

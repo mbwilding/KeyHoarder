@@ -55,6 +55,7 @@ if [[ ${VOLUME:-0} == 1 ]]; then
         timeout 240s "${guest[@]}" -accel tcg,one-insn-per-tb=on -D /dev/stdout -d exec,nochain |
             target/release/examples/focus-trace "$volume_mode"
     else
+        grep -qx "first save and pinned cold read passed" "$out/volume.log"
         grep -qx "volume cold read complete" "$out/volume.log"
     fi
     if [[ ${STACK:-0} == 1 ]]; then

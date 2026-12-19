@@ -5,15 +5,17 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
-settings-replay = ["dep:embedded-storage-async"]
+settings-replay = ["dep:embedded-storage-async", "dep:sha2"]
 rf-replay = []
 compact-focus = []
 spi-diagnostics = []
 
 [dependencies]
+sha2 = { workspace = true, optional = true }
 embedded-storage-async = { workspace = true, optional = true }
 defy-protocol.workspace = true
 
 [dev-dependencies]
+sha2.workspace = true
 embedded-storage-async.workspace = true
 serde_json.workspace = true

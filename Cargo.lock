@@ -221,6 +221,7 @@ dependencies = [
  "defy-protocol",
  "embedded-storage-async",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -706,6 +707,7 @@ version = "0.1.0"
 dependencies = [
  "defy-core",
  "embassy-futures",
+ "embedded-storage-async",
  "ihex",
  "object",
  "serde_json",

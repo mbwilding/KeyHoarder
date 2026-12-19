@@ -7,7 +7,7 @@ use core::{
 
 fn finish<F: Future>(future: F) -> F::Output {
     let mut task = pin!(future);
-    for _ in 0..256 {
+    for _ in 0..(SIZE / WORD + 128) {
         if let Poll::Ready(value) = task.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
             return value;
         }
@@ -249,4 +249,105 @@ fn readback_checks_every_byte_including_short_tails() {
             read[i] ^= 0x80;
         }
     }
+}
+
+#[test]
+fn first_save_refuses_nonblank_or_invalid_images_without_writing() {
+    let target = initial();
+    let mut blank = Ram::seeded(&[255; SIZE]);
+    assert!(matches!(
+        finish(provision(&mut blank, &[255; SIZE])),
+        Err(Failure::Image(_))
+    ));
+    assert!(blank.0 == [255; SIZE]);
+    let mut tiny = ram::Memory([255; PAGE]);
+    assert_eq!(
+        finish(provision(&mut tiny, &target)),
+        Err(Failure::Rejected)
+    );
+    for offset in [0, WORD, PAGE - 1, PAGE, SIZE - 1] {
+        let mut old = [255; SIZE];
+        old[offset] = 0;
+        let mut media = Ram::seeded(&old);
+        assert_eq!(
+            finish(provision(&mut media, &target)),
+            Err(Failure::Rejected)
+        );
+        assert!(media.0 == old);
+    }
+    let mut media = Ram::seeded(&target);
+    let mut changed = target;
+    changed[SIZE - 1] ^= 1;
+    assert_eq!(
+        finish(provision(&mut media, &changed)),
+        Err(Failure::Rejected)
+    );
+    assert!(media.0 == target);
+}
+
+#[test]
+fn initial_save_cancellation_never_resumes_an_unsealed_body() {
+    let target = initial();
+    let mut media = Ram::seeded(&[255; SIZE]);
+    {
+        let mut task = pin!(provision(&mut media, &target));
+        for _ in 0..=SIZE / CHUNK {
+            assert!(
+                task.as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending()
+            );
+        }
+    }
+    assert!(media.0 != [255; SIZE]);
+    assert_eq!(&media.0[..WORD], &[255; WORD]);
+    assert!(image::restore(&media.0).is_err());
+    let torn = media.0;
+    assert_eq!(
+        finish(provision(&mut media, &target)),
+        Err(Failure::Rejected)
+    );
+    assert!(media.0 == torn);
+}
+
+#[test]
+fn initial_save_verifies_both_sides_of_publication() {
+    let target = initial();
+    let last = SIZE - WORD;
+    for (at, byte) in [(last, WORD), (last, last), (last, 0), (0, WORD), (0, 0)] {
+        let mut media = Damaged {
+            ram: Ram::seeded(&[255; SIZE]),
+            corrupt: Damage::Program(at, byte),
+        };
+        assert_eq!(
+            finish(provision(&mut media, &target)),
+            Err(Failure::WriteMismatch)
+        );
+        if at != 0 {
+            assert!(image::restore(&media.ram.0).is_err());
+        }
+    }
+}
+
+#[test]
+fn pinned_profile_checks_body_tail_and_header_before_loading() {
+    let target = initial();
+    let pin = fingerprint(&target);
+    let mut media = Ram::seeded(&target);
+    let mut buf = [0; SIZE];
+    assert!(finish(read_profile(&mut media, &mut buf, &pin)).is_ok());
+    for at in [0, 1, 2, 1896, PAGE, SIZE - 1] {
+        media.0[at] ^= 1;
+        assert!(matches!(
+            finish(read_profile(&mut media, &mut buf, &pin)),
+            Err(MountError::Fingerprint)
+        ));
+        media.0[at] ^= 1;
+    }
+    media.0.fill(255);
+    let invalid = fingerprint(&media.0);
+    assert!(matches!(
+        finish(read_profile(&mut media, &mut buf, &invalid)),
+        Err(MountError::Image(_))
+    ));
 }

@@ -8,6 +8,8 @@ pub use driver::Pump;
 use embedded_storage_async::nor_flash::NorFlash;
 
 pub(super) mod driver;
+mod provision;
+pub use provision::{Provision, fingerprint, provision, read_profile};
 pub mod ram;
 #[cfg(test)]
 mod tests;
@@ -28,6 +30,7 @@ pub type Ram = ram::Memory<SIZE>;
 #[derive(Debug, PartialEq, Eq)]
 pub enum MountError<E> {
     Geometry,
+    Fingerprint,
     Image(Error),
     Read(E),
 }
@@ -54,16 +57,19 @@ pub struct Volume<'a, N> {
     fault: Option<Failure>,
 }
 
+fn geometry<N: NorFlash>(media: &N) -> bool {
+    media.capacity() == SIZE
+        && N::ERASE_SIZE == PAGE
+        && N::WRITE_SIZE == WORD
+        && matches!(N::READ_SIZE, 1 | 2 | 4)
+}
+
 impl<'a, N: NorFlash> Volume<'a, N> {
     pub async fn open(
         mut media: N,
         runtime: &'a mut Runtime,
     ) -> Result<(&'a mut Focus, Self), MountError<N::Error>> {
-        if media.capacity() != SIZE
-            || N::ERASE_SIZE != PAGE
-            || N::WRITE_SIZE != WORD
-            || !matches!(N::READ_SIZE, 1 | 2 | 4)
-        {
+        if !geometry(&media) {
             return Err(MountError::Geometry);
         }
         let pages = &mut runtime.pages;

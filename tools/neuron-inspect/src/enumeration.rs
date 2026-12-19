@@ -46,6 +46,31 @@ impl Watch {
             .as_deref()
             .ok_or_else(|| "missing USB serial".into())
     }
+    pub fn guarded(path: &str) -> Result<Self> {
+        let index = path
+            .strip_prefix("/dev/ttyACM")
+            .ok_or("expected a CDC ACM port")?;
+        if index.is_empty() || !index.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("invalid CDC ACM index".into());
+        }
+        let tty = &path[5..];
+        let iface = fs::canonicalize(Path::new("/sys/class/tty").join(tty).join("device"))?;
+        Self::guarded_interface(&iface, tty)
+    }
+
+    fn guarded_interface(iface: &Path, tty: &str) -> Result<Self> {
+        let watch = Self::from_interface(iface)?;
+        if attribute(&watch.port, "serial")? != usb::N2_PLACEHOLDER
+            || attribute(iface, "bInterfaceNumber")? != "00"
+            || !usb::acm(iface)?
+            || !iface.join("tty").join(tty).is_dir()
+            || number(&watch.port)? != watch.number
+        {
+            return Err("expected the captured N2 bootloader and its CDC interface".into());
+        }
+        Ok(watch)
+    }
+
     pub fn capture(path: &str) -> Result<Self> {
         let name = Path::new(path).file_name().ok_or("missing tty name")?;
         Self::from_interface(&Path::new("/sys/class/tty").join(name).join("device"))

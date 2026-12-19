@@ -39,6 +39,7 @@ TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target thumbv7em-non
 test "$(wc -c <"$out/stock.bin")" -eq $((0x52758-0x27000))
 timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -D "$out/identity.trace" -kernel "$out/loader.elf" \
+    -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
     -device loader,file="$out/n2.bin",addr=0x77000,force-raw=on \
     -device loader,addr=0x20040000,data=1,data-len=4 \
     -semihosting-config enable=on,target=native
@@ -49,6 +50,7 @@ if grep -Eiq '^0x000(78640|78650|78680|79c22|79c3c|79c4a|79c64|79c7a|79e1e|7c074
     echo "Unexpected flash or start path during loader identification" >&2
     exit 1
 fi
+echo "Guarded trial and rollback CRC prefixes passed with stock, damaged application, damaged RF and mismatched loader controls."
 echo "Five Rust CRC identification streams passed with matching snapshots and no observed NVMC calls. These simulations do not identify the installed device."
 timeout 30s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm,guest_errors -D "$out/entry.trace" -kernel "$out/loader.elf" \

@@ -242,6 +242,7 @@ fn capture_application_streams() -> Result<()> {
         let plan = Plan::new(APP, &image[skip..])?;
         let mut link = Mock::default();
         program(&mut link, &plan)?;
+        capture_guard(&dir, file, &plan, &link.sent)?;
         fs::write(dir.join(format!("{file}.stream")), link.sent)?;
         let mut combined = fs::read(dir.join("rf.bin"))?;
         combined.extend_from_slice(plan.data);
@@ -349,4 +350,77 @@ fn identification_aborts_on_incomplete_or_unexpected_input() {
         assert!(identify::compare(&mut link).is_err());
         assert_eq!(link.sent, &IDENTIFICATION[..28 * n]);
     }
+}
+
+fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Result<()> {
+    use guarded::{Guard, Mode};
+    let stock = fs::read(dir.join("stock.bin"))?;
+    let mode = if file == "application" {
+        Mode::Trial
+    } else {
+        Mode::Rollback
+    };
+    let guard = Guard::new(mode, &stock)?;
+    let ready = || {
+        let mut link = Mock::default();
+        link.fragments
+            .extend([&b"ACK\r\n"[..], b"ERR\r\n", b"ACK\r\n", b"ERR\r\n"]);
+        link
+    };
+    let mut prefix = ready();
+    guard.preflight(&mut prefix)?;
+    assert!(prefix.sent.starts_with(IDENTIFICATION));
+    assert_eq!(
+        prefix.sent.len(),
+        if mode == Mode::Trial { 168 } else { 140 }
+    );
+    fs::write(dir.join(format!("{file}.guard")), &prefix.sent)?;
+    let attempt = |link: &mut Mock| guard.execute(link, plan, mode.digest(), || Ok(()));
+    let mut link = ready();
+    if plan.digest() != mode.digest() {
+        assert!(attempt(&mut link).is_err() && link.sent.is_empty());
+        assert!(mode == Mode::Trial && env::var("N2_REBOOT").as_deref() != Ok("1"));
+        return Ok(());
+    }
+    attempt(&mut link)?;
+    assert_eq!(
+        link.sent.strip_prefix(prefix.sent.as_slice()),
+        Some(transfer)
+    );
+    let mut stale = ready();
+    stale.pending_after = Some(prefix.reads.len());
+    assert!(attempt(&mut stale).is_err());
+    assert_eq!(stale.sent, prefix.sent);
+    let mut corrupt = ready();
+    corrupt.fault = Some((link.reads.len() - 1, b"ERR\r\n"));
+    assert!(attempt(&mut corrupt).is_err());
+    assert_eq!(corrupt.sent, link.sent.strip_suffix(b"S#").unwrap());
+    let mut swapped = ready();
+    assert!(
+        guard
+            .execute(&mut swapped, plan, mode.digest(), || Err(
+                "reconnected".into()
+            ))
+            .is_err()
+    );
+    assert_eq!(swapped.sent, prefix.sent);
+    for i in 0..prefix.reads.len() {
+        for bad in [&b""[..], b"ACK\r", b"ACK\r\n!", b"ERR\r\n", b"ACK\r\n"] {
+            let mut failed = ready();
+            failed.fragments.resize(prefix.reads.len(), b"ACK\r\n");
+            if failed.fragments[i] == bad {
+                continue;
+            }
+            failed.fragments.truncate(i);
+            failed.fragments.push_back(bad);
+            failed.fragments.push_back(b"");
+            assert!(attempt(&mut failed).is_err());
+            assert!(prefix.sent.starts_with(&failed.sent));
+        }
+    }
+    let mut second = ready();
+    second.fragments[0] = b"ERR\r\n";
+    assert!(attempt(&mut second).is_err());
+    assert_eq!(second.sent, IDENTIFICATION);
+    Ok(())
 }

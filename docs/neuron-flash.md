@@ -66,6 +66,32 @@ The only permitted requests are four fixed CRC32 comparisons in this order.
 
 Each comparison requires a complete `ACK\r\n` or `ERR\r\n` within two seconds. An error reply leaves that match unconfirmed. Unexpected data, missing replies and contradictory pointer matches stop the session. A live run succeeds only if both the code and the unique upper pointer match. An erased MBR word leaves UICR unresolved. [Historical replay](n2-bootloader.md#identifying-historical-code-by-crc32) demonstrates why neither result authenticates the installed loader. No result grants write approval.
 
+## Guarded trial and stock rollback
+
+The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. Both commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.
+
+```sh
+trial=42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5
+cargo flash-neuron --guarded-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
+cargo flash-neuron --guarded-rollback "$release" "$radio"
+```
+
+| Direction | Application SHA256 | Requested erase | CRC32 before start |
+| --- | --- | --- | --- |
+| Wired trial with software reboot | `42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5` | `0x2E000..0x46000` | `6E0FB349` |
+| Stock 2.6.0 | `03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746` | `0x2E000..0x53000` | `EA0A24E6` |
+
+**A live operation is destructive and still needs separate approval.** The optional suffix `--write <bootloader-port> <application-sha256>` selects the already enumerated loader. Neither command enters the loader, restores settings or retries. The client verifies the pinned source files and selected payload before opening a port. Combined images and pointer files are excluded from these two modes.
+
+1. Match the captured N2 descriptors, placeholder serial and CDC interface. Check the same physical USB path and device number after opening and again immediately before erase.
+2. On this open port, repeat the four [CRC comparisons](#crc-identification). Require historical code and the unique MBR pointer at `0x77000`. Saved results cannot satisfy this check.
+3. Require a matching CRC32 for the entire preserved RF prefix including padding at `0x27000..0x2E000`. For installation also require the intact stock 2.6.0 application. Rollback accepts a damaged application so an interrupted install can still be replaced.
+4. Only after all checks pass, send the sized erase and application blocks on that same connection. Require [payload CRC32](#crc32-before-start) before start. Follow the [lost reply procedure](#automatic-usb-check-after-a-lost-start-reply) if needed.
+
+The [capture test](../tools/neuron-inspect/src/flash_tests.rs) checks that each guarded transfer begins with fresh requests and continues with the exact [historical replay](#historical-command-replay) bytes. It injects missing, truncated, contradictory and extra replies, a changed connection, pending input and a failed final CRC. The [QEMU guest](../tools/trial/pages/wire/identity.rs) replays the captured prefixes against the original N2 parser with intact stock, damaged application and damaged RF bytes. It checks memory snapshots around every comparison. The upload sequences run separately with simulated flash. This separation keeps the loader code intact for its own CRC.
+
+CRC32 cannot authenticate a device, establish physical erase behaviour or guarantee a working recovery path. The placeholder serial is shared. Check the intended physical port separately. If the loader cannot enumerate or the RF prefix fails verification, guarded rollback cannot proceed. Keep the [recovery checklist](recovery.md#approval-and-rollback-checklist) open.
+
 ## Offline plans
 
 Run from the repository root with the [local 2.6.0 files](defy-2.6.0.md#repeat-the-release-check).
@@ -152,7 +178,7 @@ The RAM model applies the loader's page and word requests, including the trailin
 
 These are flash content tests. They assume renewed access to the dispatcher. They do not simulate a power cut inside a word or page, USB delivery, independent entry writes, installed boot validation or a physical boot of restored stock.
 
-The separate [software reboot candidate](n2-reboot.md#offline-candidate-with-software-reboot) passed the rehearsal with the 43 setting USB backup. Its 96,096 byte payload requests 24 pages through `0x46000` exclusive. Each limit passed 48 install interruptions and 74 rollback interruptions, giving 244 across both limits. The ARM Focus guest verified the backup. Both export formats also passed the host typing and emulated CDC tests. Hardware recovery still depends on reaching a responsive loader after failure. The existing write path requires a measured pointer file for both installation and stock rollback. The [USB CRC results](physical-recovery.md#live-crc-identification) do not provide that file.
+The separate [software reboot candidate](n2-reboot.md#offline-candidate-with-software-reboot) passed the rehearsal with the 43 setting USB backup. Its 96,096 byte payload requests 24 pages through `0x46000` exclusive. Each limit passed 48 install interruptions and 74 rollback interruptions, giving 244 across both limits. The ARM Focus guest verified the backup. Both export formats also passed the host typing and emulated CDC tests. Hardware recovery still depends on reaching a responsive loader after failure. The original write path requires a measured pointer file for both installation and stock rollback. The [guarded modes](#guarded-trial-and-stock-rollback) instead repeat live comparisons. The [USB CRC results](physical-recovery.md#live-crc-identification) do not provide that file.
 
 ## Historical command replay
 
@@ -197,13 +223,13 @@ cargo inspect-neuron --layout "$mbr_word" "$uicr_word"
 
 The inspector applies Nordic pointer precedence, rejects missing or invalid addresses and reports potential overlap with the vendor sized erase. It reads files only. A pointer can establish the configured base. It cannot establish the bootloader version, code integrity or behaviour. Do not infer a pointer from the release, USB product ID, Bazecor export or EEPROM capacity. Do not substitute synthetic data for measurements. Stop if read protection blocks access.
 
-The [vendor correction](https://github.com/Dygmalab/NeuronWirelessLibs/commit/93fc02a81200489063f5d7311ac461f6e6e148bd) supports `0x75000` as a real N-2 layout. This unit's base remains unknown. The stock Focus implementation supplies no documented address query. `hardware.chip_info` reports FICR information, `eeprom.free` [negates the allocated count](recovery.md#why-settings-cannot-distinguish-the-layouts) and `upgrade.keyscanner` concerns the halves. The [standalone flasher](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L54-L105) enters the [destructive update path](recovery.md#software-entry-can-erase-settings) before opening its image. Its [CRC comment](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L182-L194) does not specify a readback interface. The [installed Bazecor uploader](installed-uploader.md) supplies no independent address evidence either.
+The [vendor correction](https://github.com/Dygmalab/NeuronWirelessLibs/commit/93fc02a81200489063f5d7311ac461f6e6e148bd) supports `0x75000` as a real N-2 layout. The [live CRC results](physical-recovery.md#live-crc-identification) support the upper layout on this unit. The stock Focus implementation supplies no documented address query. `hardware.chip_info` reports FICR information, `eeprom.free` [negates the allocated count](recovery.md#why-settings-cannot-distinguish-the-layouts) and `upgrade.keyscanner` concerns the halves. The [standalone flasher](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/main.js#L54-L105) enters the [destructive update path](recovery.md#software-entry-can-erase-settings) before opening its image. Its [CRC comment](https://github.com/Dygmalab/firmware-flasher/blob/49663279932689d35e94dd66560ae9e68790c9e3/src/nRF-flasher.js#L182-L194) does not specify a readback interface. The [installed Bazecor uploader](installed-uploader.md) supplies no independent address evidence either.
 
 ## Serial implementation and limits
 
-The optional `flash` feature adds the Rust `serialport` crate to the host tool. `cargo flash-neuron --help` describes its argument order. The explicit `--write` path requires a port, the exact planned SHA256 and the measured pointer files. It accepts only the two modelled bases and reserves at least seven pages below the bootloader. The files are operator supplied. The tool cannot bind those measurements to the connected hardware or certify the erase implementation.
+The optional `flash` feature adds the Rust `serialport` crate to the host tool. `cargo flash-neuron --help` describes its argument order. The original positional `--write` path requires a port, the exact planned SHA256 and the measured pointer files. It accepts only the two modelled bases and reserves at least seven pages below the bootloader. The files are operator supplied. The tool cannot bind those measurements to the connected hardware or certify the erase implementation.
 
-For writing and CRC identification, the port must already enumerate as Defy Wireless bootloader `35ef:0013`. The tool checks the named port before and after opening at 115200 baud and rejects pending input. Only the separate entry mode sends Focus commands. Opening a serial port can still assert DTR on Linux. USB metadata alone cannot rule out swapping devices.
+For writing and CRC identification, the port must already enumerate as Defy Wireless bootloader `35ef:0013`. The tool checks the named port before and after opening at 115200 baud and rejects pending input. Only the separate entry and settings modes send Focus commands. Opening a serial port can still assert DTR on Linux. USB metadata alone cannot rule out swapping devices.
 
 The [Rust implementation](../tools/neuron-inspect/src/flash.rs) requests a sized erase only. It follows [Bazecor 1.13.0](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/flash/defyFlasher/NRf52833-flasher.ts#L89-L175) for sequencing and follows the standalone uploader's 200 byte transmission chunks within each block of up to 4096 bytes. The [Bazecor serial handler](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/flash/serialConnection.ts#L83-L106) returns short data events intact. Bazecor checks only the first byte of the last write reply after requesting start. That check cannot establish the reply length.
 

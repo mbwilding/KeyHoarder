@@ -54,6 +54,32 @@ pub fn exercise() {
     write(SPAN, 0x74000);
     session(0x77000, false);
     write(SPAN, original);
+    guarded();
     write(MBR, saved);
     compare(code, true);
+}
+
+fn guarded() {
+    const TRIAL: &[u8; 168] = include_bytes!(concat!(env!("TRIAL_DIR"), "/application.guard"));
+    const ROLLBACK: &[u8; 140] = include_bytes!(concat!(env!("TRIAL_DIR"), "/stock.guard"));
+    assert!(TRIAL.starts_with(ROLLBACK) && ROLLBACK.starts_with(STREAM));
+    let app = read(crate::APP);
+    let rf = read(crate::RF);
+    write(MBR, 0x77000);
+    for (damage_rf, damage_app) in [(false, false), (false, true), (true, false)] {
+        write(crate::APP, app ^ damage_app as u32);
+        write(crate::RF, rf ^ damage_rf as u32);
+        for stream in [TRIAL.as_slice(), ROLLBACK.as_slice()] {
+            reset();
+            let expected = [true, false, true, false, !damage_rf, !damage_app];
+            for (i, request) in stream.as_chunks::<28>().0.iter().enumerate() {
+                compare(request, expected[i]);
+                if i >= 4 && !expected[i] {
+                    break;
+                }
+            }
+        }
+    }
+    write(crate::APP, app);
+    write(crate::RF, rf);
 }

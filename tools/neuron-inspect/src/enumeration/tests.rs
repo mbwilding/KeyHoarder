@@ -184,3 +184,29 @@ fn entry_requires_matching_application_and_fresh_bound_loader() -> Result<()> {
     assert!(watch.loader()?.is_none());
     Ok(())
 }
+
+#[test]
+fn guard_requires_the_exact_loader_and_bound_tty() -> Result<()> {
+    let fixture = Fixture::new("guard")?;
+    let port = fixture.0.join("1-2");
+    let iface = port.join("1-2:1.0");
+    let capture = || Watch::guarded_interface(&iface, "ttyACM0");
+    assert!(capture().is_err());
+    for (name, value) in [
+        ("bInterfaceNumber", "00"),
+        ("bInterfaceClass", "02"),
+        ("bInterfaceSubClass", "02"),
+    ] {
+        fs::write(iface.join(name), value)?;
+    }
+    let before = capture()?;
+    assert!(Watch::guarded_interface(&iface, "ttyACM9").is_err());
+    fs::write(port.join("devnum"), "4")?;
+    assert!(capture()? != before);
+    fs::write(port.join("serial"), "other")?;
+    assert!(capture().is_err());
+    fs::write(port.join("serial"), usb::N2_PLACEHOLDER)?;
+    fs::write(port.join("descriptors"), usb::DEVICE)?;
+    assert!(capture().is_err());
+    Ok(())
+}

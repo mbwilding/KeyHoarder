@@ -2,7 +2,7 @@
 
 **[USB entry and return](physical-recovery.md#observed-usb-cycle) passed with stock firmware intact. Restoring a failed upload remains untested.** The connected Defy still runs stock firmware. This [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery) assessment uses passive USB observations and offline simulation. Do not use the everyday keyboard to discover the erase boundary.
 
-The [historical N2 binary](n2-bootloader.md) can program erased MBR words on startup and rewrite the final page when entering update mode. Its unsized erase reaches `0x77000`. [Historical command replay](neuron-flash.md#historical-command-replay) accepted both Rust flasher streams with sized application erases. A terminated empty length selected unsized erase and returned success. No installed build match exists.
+The [historical N2 binary](n2-bootloader.md) can program erased MBR words on startup and rewrite the final page when entering update mode. Its unsized erase reaches `0x77000`. [Historical command replay](neuron-flash.md#historical-command-replay) accepted both Rust flasher streams with sized application erases. A terminated empty length selected unsized erase and returned success. [CRC32 identification in QEMU](n2-bootloader.md#identifying-historical-code-by-crc32) distinguished the historical code and synthetic MBR values independently. No installed build match exists.
 
 For an offline [backup rehearsal](focus-storage.md#interrupted-export-repair), run `CARGO_NET_OFFLINE=true cargo check-recovery --replay <export.json> --repeat-cuts`. This tests interrupted saves and repairs in RAM without opening USB.
 

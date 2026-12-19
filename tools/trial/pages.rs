@@ -2,6 +2,7 @@ use super::{APP, RF, read, write};
 
 mod rollback;
 mod wire;
+pub use wire::identity::exercise as identify;
 
 const BASE: usize = 0x20031000;
 const REGION: usize = BASE + 0x400;

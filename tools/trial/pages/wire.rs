@@ -1,3 +1,4 @@
+pub(in crate::pages) mod identity;
 mod start;
 use super::{APP, BASE, BATCHES, COUNT, END, LIMIT, LOG, NEXT, PAGE, queue, read, write};
 use core::{
@@ -30,7 +31,7 @@ unsafe extern "C" fn poll(state: usize) {
     )
 }
 
-pub fn prepare() {
+fn setup() {
     assert_eq!(read(0x7879c) as usize, STATE);
     write(STATE + 4, PARSER as u32);
     write(STATE + 8, PORT as u32);
@@ -40,18 +41,30 @@ pub fn prepare() {
     write(PORT + 4, METHODS as u32);
     write(METHODS + 4, rx as *const () as u32);
     write(METHODS + 24, tx as *const () as u32);
-    // Stop at the next poll and skip the start timer.
+}
+
+fn poll_return(enable: bool) {
     for (addr, old, new) in [
         (0x7bbce, 0x692f, 0xb009),
         (0x7bbd0, 0x783b, 0xe8bd),
         (0x7bbd2, 0x3b01, 0x8ff0),
-        (0x78b5c, 0xb570, 0x4770),
     ] {
+        let (old, new) = if enable { (old, new) } else { (new, old) };
         let ptr = addr as *mut u16;
         unsafe {
             assert_eq!(read_volatile(ptr), old);
             write_volatile(ptr, new);
         }
+    }
+}
+
+pub fn prepare() {
+    setup();
+    poll_return(true);
+    let timer = 0x78b5c as *mut u16;
+    unsafe {
+        assert_eq!(read_volatile(timer), 0xb570);
+        write_volatile(timer, 0x4770);
     }
 }
 

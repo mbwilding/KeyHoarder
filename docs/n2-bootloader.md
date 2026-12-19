@@ -78,6 +78,18 @@ The CDC path at `0x7A19C..0x7A1E6` handles line coding and control line state. T
 
 The table at `0x7DCC8` connects the producer at `0x77716` to the transmit poll at `0x7AB70`. Queue advancement at `0x773D8` accounts for the full length. The path through `0x7996C` submits the contiguous pending bytes to `0x78F80`. Completion at `0x7A508` advances the queue and services any remainder. No truncation to A was found. [Timed start tests](#start-acknowledgement-in-qemu) confirm that shutdown can cancel a pending reply. Physical delivery remains unknown. The [Rust client](neuron-flash.md#serial-implementation-and-limits) now checks full replies.
 
+## Identifying historical code by CRC32
+
+Both pinned vendor images have CRC32 `080F9450` over the 28,500 bytes in `0x77000..0x7DF54`. The offline inspector calculates this only after checking the reviewed SHA256 and UICR pair. The range excludes absent HEX bytes, MBR parameters and the final request page. The two vendor packages have identical loader code, so this comparison cannot distinguish their release labels.
+
+The [identity guest](../tools/trial/pages/wire/identity.rs) runs separately under `HISTORICAL=1`. It loads the original N2 binary before any startup instrumentation and supplies the command parser with RAM queues. The first request is a code comparison. It requires no prior erase, upload or start. The transmit callback installs a temporary return instruction only after the comparison and restores the original instructions after the reply. The guest compares memory from `0x4` to `0x80000` exclusive before and after every request. The separate trace checks both reply paths and rejects the known NVMC, erase, write and start entries.
+
+All 21 comparisons passed. The historical loader acknowledged its own code and rejected an expected CRC differing by one bit. Separate four byte comparisons at the MBR bootloader word `0xFF8` distinguished synthetic values `0x75000`, `0x77000` and `0xFFFFFFFF`. A fourth value, `0x76000`, matched none. The full code comparison passed for all four pointer values. Changing only the erase span literal at `0x7B8E8` in guest memory caused the code comparison to fail while the upper pointer still matched. Restoring the original bytes restored the match.
+
+A code match would support the presence of the historical bytes at that address. A pointer match would support a configured base. Neither alone establishes which binary executed. CRC32 is a checksum and cannot authenticate a build. An erased MBR word requires independent UICR evidence. A negative result cannot identify the undocumented lower loader. Do not treat missing replies, unsupported comparisons or unknown values as a vote for either layout.
+
+**The physical unit remains unidentified.** This experiment starts at command processing and skips loader entry. Entry itself can write MBR words or erase the request page. The offline checks add no device command, perform no serial access and leave the flash authorisation requirements unchanged.
+
 ## Start acknowledgement in QEMU
 
 **The historical loader can hand off with an incomplete start reply.** The [start guest](../tools/trial/pages/wire/start.rs) restores the timer and polling code after command replay. It feeds `S#` through the original queue pair and enters the main loop at `0x7BBA8`. The start handler at `0x79E1E` arms a 3,277 tick timer (about 100 ms at 32,768 Hz) before the reply is queued. Transmit polling runs before the next state check. At tick 3,276 the loader remained in state 4. At 3,277 it selected state 5. The next poll began USB shutdown. The interval between these polls depends on scheduling.

@@ -97,6 +97,12 @@ pub fn inspect(hex: &str) -> Result<()> {
     }
     check_vectors(&code, CODE.start, 0x20020000)?;
     println!("N2 historical code SHA256 {digest}");
+    println!(
+        "N2 historical code CRC32 {:08x} over {} bytes at {:#x}",
+        crate::crc32(&code),
+        code.len(),
+        CODE.start
+    );
     if image.bytes(0x7dd64..0x7dd76)? != N2_USB {
         return Err("unexpected device descriptor".into());
     }

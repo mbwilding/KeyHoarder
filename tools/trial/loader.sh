@@ -7,6 +7,11 @@ echo "aa8117e2818ca8f5bbcf2972287621440eea54e2bb0dbf9443981a25c2cd76f5  $history
 echo "c52b61a6ceeb58438dbef075abfc5f6812718dda78630b39e82a20829f09c125  $sdk" | sha256sum -c -
 echo "b3f862a25e5033d17f2eb87f33e6c3fcadeb36c131296064d2cba41794828b7d  fixtures/defy-usb/bootloader-descriptors.bin" | sha256sum -c -
 cargo inspect-neuron --bootloader "$history"
+standalone=official/boot-audit/releases/n2_bootloader_1.0.0.hex
+if [[ -f "$standalone" ]]; then
+    echo "3eb6cf6880cd8160e866e967ed353df3675c10d886a69776e726f263d11198a2  $standalone" | sha256sum -c -
+    cargo inspect-neuron --bootloader "$standalone"
+fi
 sed '/^:020000041000/,$d' "$history" >"$out/reference.hex"
 echo :00000001FF >>"$out/reference.hex"
 objcopy -I ihex -O binary "$out/reference.hex" "$out/reference.bin"
@@ -20,6 +25,19 @@ cargo test --locked -p neuron-inspect --features flash --bin neuron-flash -- --i
 TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
     -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/loader.elf"
 test "$(wc -c <"$out/stock.bin")" -eq $((0x52758-0x27000))
+timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+    -d in_asm -D "$out/identity.trace" -kernel "$out/loader.elf" \
+    -device loader,file="$out/n2.bin",addr=0x77000,force-raw=on \
+    -device loader,addr=0x20040000,data=1,data-len=4 \
+    -semihosting-config enable=on,target=native
+for pc in 79b02 7c094 79dee 79e0c 79eb4 79ed4; do
+    grep -qi "^0x000$pc:" "$out/identity.trace"
+done
+if grep -Eiq '^0x000(78640|78650|78680|79c22|79c3c|79c7a|79e1e):' "$out/identity.trace"; then
+    echo "Unexpected flash or start path during loader identification" >&2
+    exit 1
+fi
+echo "Historical CRC32 identity checks passed with matching snapshots and no observed NVMC calls. Installed identity unknown."
 timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -D "$out/loader.trace" \
     -kernel "$out/loader.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \

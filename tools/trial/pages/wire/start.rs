@@ -137,9 +137,7 @@ fn complete(pos: usize) -> usize {
 
 pub(in crate::pages) fn exercise() {
     // Restore the parser loop and timer, then stop after USB teardown.
-    patch(0x7bbce, 0xb009, 0x692f);
-    patch(0x7bbd0, 0xe8bd, 0x783b);
-    patch(0x7bbd2, 0x8ff0, 0x3b01);
+    super::poll_return(false);
     patch(0x78b5c, 0x4770, 0xb570);
     patch(0x7c1f2, 0x4b18, 0x2001);
     patch(0x7c1f4, 0xf04f, 0xbde0);

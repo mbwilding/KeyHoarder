@@ -1,7 +1,7 @@
 //! One stock ComSide turn followed by its ComN2Side transport decision.
-pub(super) const IS_ALIVE: u8 = 1;
-pub(super) const CONNECTED: u8 = 2;
-pub(super) const DISCONNECTED: u8 = 3;
+pub const IS_ALIVE: u8 = 1;
+pub const CONNECTED: u8 = 2;
+pub const DISCONNECTED: u8 = 3;
 const PROBE_US: u64 = 100_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,9 +54,9 @@ pub struct Link {
     pub state: State,
     pub mode: Option<Backend>,
     pub handshake: Handshake,
-    pub(crate) reconnect: bool,
-    pub(crate) disconnect: bool,
-    pub(crate) mismatch: bool,
+    pub reconnect: bool,
+    pub disconnect: bool,
+    pub mismatch: bool,
     backend: Backend,
 }
 

@@ -5,7 +5,10 @@
 mod bootloader;
 mod cdc;
 #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
-pub mod connection;
+pub mod connection {
+    pub use dygma_connection::*;
+    pub mod rf;
+}
 #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
 pub mod diagnostics;
 mod ep0;

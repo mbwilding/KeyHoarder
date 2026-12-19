@@ -81,6 +81,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "connection-guest"
 version = "0.1.0"
 dependencies = [
+ "dygma-connection",
  "dygma-device",
  "dygma-protocol",
  "dygma-split-link",
@@ -246,6 +247,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dygma-connection"
+version = "0.1.0"
+dependencies = [
+ "dygma-protocol",
+ "dygma-split-link",
+ "focus-protocol",
+ "heapless",
+ "keyboard-engine",
+]
+
+[[package]]
 name = "dygma-device"
 version = "0.1.0"
 
@@ -255,6 +267,7 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
+ "dygma-connection",
  "dygma-device",
  "dygma-protocol",
  "dygma-split-link",

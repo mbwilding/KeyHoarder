@@ -1,16 +1,13 @@
 //! Offline replay of the 2.6.0 CommunicationsN2 connection selector.
 
-#[path = "connection/channel.rs"]
+#![no_std]
+
 pub mod channel;
-#[path = "connection/hands.rs"]
 pub mod hands;
-#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
-#[path = "connection/inputs.rs"]
-pub(crate) mod inputs;
-#[path = "connection/link.rs"]
+#[cfg(any(feature = "host-model", feature = "rf-replay"))]
+pub mod inputs;
 pub mod link;
-#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
-pub mod rf;
+pub mod samples;
 
 const CHECK_MS: u32 = 250;
 const USB_TIMEOUT_MS: u32 = 500;
@@ -88,13 +85,13 @@ pub enum Phase {
 
 pub struct Selector {
     phase: Phase,
-    pub(crate) force: bool,
-    pub(crate) denied: bool,
-    pub(crate) last_check: u32,
-    pub(crate) host: bool,
-    pub(crate) notified: bool,
-    pub(crate) host_requested: bool,
-    pub(crate) mode_requested: bool,
+    pub force: bool,
+    pub denied: bool,
+    pub last_check: u32,
+    pub host: bool,
+    pub notified: bool,
+    pub host_requested: bool,
+    pub mode_requested: bool,
 }
 
 impl Selector {
@@ -245,7 +242,7 @@ pub fn connection_frames(status: &[u8; 4]) -> [dygma_protocol::Packet<'_>; 2] {
     [configuration, host_frame(status)]
 }
 
-fn host_frame(status: &[u8; 4]) -> dygma_protocol::Packet<'_> {
+pub fn host_frame(status: &[u8; 4]) -> dygma_protocol::Packet<'_> {
     dygma_protocol::Packet {
         command: 52,
         device: 0,
@@ -254,5 +251,5 @@ fn host_frame(status: &[u8; 4]) -> dygma_protocol::Packet<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host-model"))]
 mod tests;

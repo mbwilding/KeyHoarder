@@ -6,9 +6,6 @@ mod brightness;
 mod broadcast;
 mod callbacks;
 mod channels;
-#[path = "../../../keyboards/dygma/defy/neuron-wireless/src/connection.rs"]
-#[rustfmt::skip]
-mod connection;
 mod eeprom;
 mod gateway;
 mod hands;
@@ -24,6 +21,7 @@ mod timings;
 use connection::{Action, Ble, Phase, Selector, Signals};
 use core::arch::asm;
 use core::ptr::{read_volatile, write_volatile};
+use dygma_connection as connection;
 
 const PHASE: usize = 0x20009bf8;
 const HOST: usize = 0x200163de;

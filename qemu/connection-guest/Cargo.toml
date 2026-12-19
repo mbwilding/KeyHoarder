@@ -16,15 +16,13 @@ bazecor-template = []
 historical = []
 
 [dependencies]
+dygma-connection.workspace = true
 dygma-device.workspace = true
 dygma-protocol.workspace = true
 dygma-split-link.workspace = true
 focus-protocol = { workspace = true, features = ["settings-replay", "compact-focus", "host-model"] }
 hid-reports.workspace = true
 keyboard-engine.workspace = true
-
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("rf-replay"))'] }
 
 [lints.clippy]
 needless_range_loop = "allow"

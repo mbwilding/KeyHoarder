@@ -1,10 +1,10 @@
 //! Host replay of two RF links, from gateway queues to keyboard callbacks.
-mod samples;
 use super::{
     hands::Hands,
     link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
 };
 use core::cell::{Cell, RefCell};
+use dygma_connection::samples;
 use dygma_protocol::{
     Error, HAS_KEYS, OwnedPacket, Packet, Side,
     rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},

@@ -3,8 +3,8 @@ use dygma_protocol::{Error, Packet, ROWS, Side};
 
 #[derive(Default)]
 pub struct Hands {
-    pub(crate) connections: [[u8; 3]; 2],
-    pub(crate) rows: [[u8; ROWS]; 2],
+    pub connections: [[u8; 3]; 2],
+    pub rows: [[u8; ROWS]; 2],
 }
 
 fn index(side: Side) -> usize {
@@ -28,7 +28,7 @@ fn route(device: u8) -> Option<(usize, usize)> {
 }
 
 impl Hands {
-    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn matrix(&self) -> dygma_split_link::Matrix {
         let mut matrix = dygma_split_link::Matrix::default();
         for side in [Side::Left, Side::Right] {
@@ -72,7 +72,7 @@ impl Hands {
         true
     }
 
-    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn detach_rf(&mut self, side: Side) -> bool {
         let hand = index(side);
         if self.connections[hand][RF] == 0 {

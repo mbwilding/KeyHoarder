@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 exclude = ["official"]
-members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "keyboards/dygma/defy/neuron-wireless", "qemu/connection-guest", "qemu/trial-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
-default-members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "keyboards/dygma/defy/neuron-wireless", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
+members = ["crates/dygma-connection", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "keyboards/dygma/defy/neuron-wireless", "qemu/connection-guest", "qemu/trial-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
+default-members = ["crates/dygma-connection", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "keyboards/dygma/defy/neuron-wireless", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 dygma-device = { path = "crates/dygma-device" }
 dygma-protocol = { path = "crates/dygma-protocol" }
+dygma-connection = { path = "crates/dygma-connection" }
 dygma-split-link = { path = "crates/dygma-split-link" }
 focus-protocol = { path = "crates/focus-protocol" }
 hid-reports = { path = "crates/hid-reports" }

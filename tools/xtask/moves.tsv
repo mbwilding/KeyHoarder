@@ -59,3 +59,10 @@ tools/trial/bounded/rc_cases.sh	tools/xtask/src/trial.rs
 tools/trial/alarm.sh	tools/xtask/src/alarm.rs
 tools/trial/	qemu/trial-guest/src/bin/startup/
 firmware/neuron-wireless/	keyboards/dygma/defy/neuron-wireless/
+keyboards/dygma/defy/neuron-wireless/src/connection.rs	crates/dygma-connection/src/lib.rs
+keyboards/dygma/defy/neuron-wireless/src/connection/rf/samples.rs	crates/dygma-connection/src/samples.rs
+keyboards/dygma/defy/neuron-wireless/src/connection/channel.rs	crates/dygma-connection/src/channel.rs
+keyboards/dygma/defy/neuron-wireless/src/connection/hands.rs	crates/dygma-connection/src/hands.rs
+keyboards/dygma/defy/neuron-wireless/src/connection/inputs.rs	crates/dygma-connection/src/inputs.rs
+keyboards/dygma/defy/neuron-wireless/src/connection/link.rs	crates/dygma-connection/src/link.rs
+keyboards/dygma/defy/neuron-wireless/src/connection/tests.rs	crates/dygma-connection/src/tests.rs

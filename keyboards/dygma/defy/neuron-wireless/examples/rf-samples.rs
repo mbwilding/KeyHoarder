@@ -1,13 +1,12 @@
 #![no_std]
 #![no_main]
 
-#[path = "../src/connection/rf/samples.rs"]
-mod samples;
 #[path = "common/semihost.rs"]
 mod semihost;
 
 use core::hint::black_box;
 use cortex_m::peripheral::{SYST, syst::SystClkSource};
+use dygma_connection::samples;
 use dygma_protocol::{
     Packet, Side,
     rf::{QUEUE_CAPACITY, side_device},

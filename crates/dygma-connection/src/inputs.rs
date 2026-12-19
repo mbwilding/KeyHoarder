@@ -7,7 +7,7 @@ use dygma_split_link::{
 };
 
 #[derive(Default)]
-pub(crate) struct Inputs {
+pub struct Inputs {
     cable: Telemetry,
     radio: Option<[Option<u8>; 2]>,
     connected: [bool; 2],

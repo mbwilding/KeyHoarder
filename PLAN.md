@@ -13,6 +13,7 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 | `crates/keyboard-engine` | Vendor neutral key processing, layers, roles, macros, combos, lighting state and delivery queues. Pass timestamps and events in, return actions for the board to perform. |
 | `crates/dygma-device` | Defy Neuron facts: USB identity and descriptors, memory map, CRC32, N2 request record and the stock Focus help. |
 | `crates/dygma-split-link` | Defy split link: matrix halves, wired handshake, battery filters, lighting packets for the stock halves and RF delivery. |
+| `crates/dygma-connection` | Offline model of the stock CommunicationsN2 connection selector: channels, hands, wired and RF link handshakes, input merge and battery samples. |
 | `crates/focus-protocol` | Focus text protocol, settings table and the 2.6.0 settings image, journal and volume. |
 | `keyboards/dygma/defy/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, USB, SPIS, radio and storage adapters. Keep each peripheral under one owner. |
 | `tools/neuron-inspect` | Offline checks of the HEX, ARM ELF and captured pointers. The separate `neuron-flash` binary shares the validated image builder and defaults to an offline plan. Keep serial dependencies on the host. |

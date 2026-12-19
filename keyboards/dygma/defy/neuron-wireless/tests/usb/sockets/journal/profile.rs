@@ -286,7 +286,7 @@ fn stalled_table_packets_keep_the_next_query_and_save_while_replies_are_blocked(
 #[ignore = "cargo xtask connection --template generates the pinned public data"]
 fn bundled_wireless_template_after_each_acknowledgement() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/connection/public-template.txt");
+        .join("../../../../target/connection/public-template.txt");
     let text = std::fs::read_to_string(path).unwrap();
     let mut lines: Vec<_> = text.split_inclusive('\n').map(String::from).collect();
     assert_eq!(lines.len(), 30);

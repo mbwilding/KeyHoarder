@@ -8,7 +8,7 @@ use dygma_split_link::{
 };
 use heapless::Deque;
 
-pub(super) fn apply(side: Side, battery: &mut Battery, packet: Packet<'_>) -> Result<(), Error> {
+pub fn apply(side: Side, battery: &mut Battery, packet: Packet<'_>) -> Result<(), Error> {
     match (packet.command, packet.payload) {
         (BATTERY_LEVEL, [level] | [level, _, _]) => battery.level_sample(*level),
         (BATTERY_STATUS, [status]) => battery.status_sample(side, *status),
@@ -17,7 +17,7 @@ pub(super) fn apply(side: Side, battery: &mut Battery, packet: Packet<'_>) -> Re
     Ok(())
 }
 
-pub(super) fn drain(
+pub fn drain(
     rx: &mut Deque<OwnedPacket, QUEUE_CAPACITY>,
     side: Side,
     battery: &mut Battery,

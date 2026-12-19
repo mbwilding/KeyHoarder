@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export CARGO_NET_OFFLINE=true
+out="$PWD/target/alarm"
+mkdir -p "$out/tools/trial/bounded"
+cp tools/trial/bounded/selector.rs "$out/tools/trial/bounded/"
+hal=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/embassy-nrf-0.11.0)
+pac=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/nrf-pac-0.4.0)
+echo "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a177d9fadc67314  $hal/src/lib.rs" | sha256sum -c -
+echo "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f  $hal/src/time_driver.rs" | sha256sum -c -
+cp -R --remove-destination Cargo.toml Cargo.lock firmware crates fixtures "$hal" "$pac" "$out/"
+cp -R tools/neuron-inspect "$out/tools/"
+echo '#[doc(hidden)] pub fn alarm_init() { time_driver::init(interrupt::Priority::P6); }' >>"$out/embassy-nrf-0.11.0/src/lib.rs"
+sed -i '/pub const RTC1:/s/4001_1000/2000_4000/; /pub const P[01]:/s/5000_/2010_/; /pub const SPIS1:/s/4000_4000/2000_2000/; /pub const SPIS2:/s/4002_3000/2000_3000/; /pub const CLOCK:/s/4000_0000/2000_6000/; /pub const POWER:/s/4000_0000/2000_7000/' "$out/nrf-pac-0.4.0/src/chips/nrf52833/pac.rs"
+src="$out/firmware/neuron-wireless"
+sed -i '/^#!\[no_main\]/a mod alarm;
+ /registration::run(config);/c\        if config < 0x4100 { alarm::run(thread, config \& 0x3fff); } registration::run(config);
+' "$src/examples/rearm.rs"
+sed -n '/^    let bridge = Bridge::new/,/^    join(/ { /^    join(/!p; }' "$src/src/main.rs" >"$out/housekeeping"
+sed '/^    include_housekeeping!();/ {
+ r '"$out"'/housekeeping
+ d
+}' tools/trial/alarm.rs >"$src/examples/alarm.rs"
+target=thumbv7em-none-eabihf
+RUSTFLAGS="-L $PWD/tools/rearm" cargo build --manifest-path "$out/Cargo.toml" --offline --locked --release --target "$target" --target-dir "$out/build" \
+    --config "paths=['$out/nrf-pac-0.4.0','$out/embassy-nrf-0.11.0']" -p neuron-wireless --example rearm --features registration-replay,spi-diagnostics
+elf="$out/build/$target/release/examples/rearm"
+objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
+for case_id in {0..33}; do
+    log="$out/$case_id.log"
+    timeout 8s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+        -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
+        -device loader,addr=0x20001000,data="$((0x4000 + 4 * case_id + 1))",data-len=4 \
+        -semihosting-config enable=on,target=native 2>"$log" || { cat "$log"; exit 1; }
+    grep "^alarm $case_id passed" "$log" || { cat "$log"; exit 1; }
+done
+echo "34 RTC1 alarm cases passed."

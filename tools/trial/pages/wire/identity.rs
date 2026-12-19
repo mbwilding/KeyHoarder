@@ -63,9 +63,14 @@ fn guarded() {
     const TRIAL: &[u8; 168] = include_bytes!(concat!(env!("TRIAL_DIR"), "/application.guard"));
     const ROLLBACK: &[u8; 140] = include_bytes!(concat!(env!("TRIAL_DIR"), "/stock.guard"));
     assert!(TRIAL.starts_with(ROLLBACK) && ROLLBACK.starts_with(STREAM));
-    let app = read(crate::APP);
     let rf = read(crate::RF);
     write(MBR, 0x77000);
+    if !crate::pages::rollback::PRIOR.is_empty() {
+        reset();
+        compare(TRIAL[140..].try_into().unwrap(), false);
+        crate::pages::rollback::seed_prior();
+    }
+    let app = read(crate::APP);
     for (damage_rf, damage_app) in [(false, false), (false, true), (true, false)] {
         write(crate::APP, app ^ damage_app as u32);
         write(crate::RF, rf ^ damage_rf as u32);

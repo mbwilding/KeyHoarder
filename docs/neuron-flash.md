@@ -139,32 +139,35 @@ Before any live operation, obtain fresh approval for installation, physical reco
 
 Run `cargo flash-neuron --diagnose-settings` for an offline preview. The optional `--port <Rust-application-port>` selects a live read on a separately authorised diagnostic build. The reader checks USB identity and the Rust prototype version before requesting `hardware.settingsPages`. Missing, malformed, unknown or failed responses are inconclusive. An occupied page is a valid observation and blocks first provisioning.
 
-The [snapshot](focus-storage.md#read-only-settings-page-diagnostic) reports the state at boot. Bootloader entry or an intervening update could already have changed the pages. The installed third trial cannot answer this command. The offline diagnostic candidate is outside the guarded installer allowlist.
+The [snapshot](focus-storage.md#read-only-settings-page-diagnostic) reports the state at boot. Bootloader entry or an intervening update could already have changed the pages. The installed third trial cannot answer this command. Only the dedicated guarded settings upgrade accepts this candidate.
 
 To rehearse the diagnostic candidate offline, add `SETTINGS_DIAGNOSTICS=1` to the RC trial command above. Keep the existing clock and SPI options. Run `bash tools/trial/alarm.sh` separately to test diagnostic replies.
 
-The offline RC build `b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a` occupies 99,248 bytes through `0x463b0` exclusive. The requested 25 pages end at `0x47000`. QEMU passed 288 RC cases and simulated installation and rollback at both limits, including 50 install interruptions and 74 rollback interruptions per limit. The test harness checks that the guarded installer rejects this digest before sending any bytes. Only the simulation uses the separate application stream.
+The offline RC build `b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a` occupies 99,248 bytes through `0x463b0` exclusive. The requested 25 pages end at `0x47000`. QEMU passed 288 RC cases and simulated installation and rollback at both limits, including 50 install interruptions and 74 rollback interruptions per limit. The rehearsal requires the archived third trial ELF in its original candidate directory. It verifies the extracted SHA256 and checks the installed application CRC request against those bytes. QEMU seeds that image before the upgrade and each interrupted installation. The host rollback model separately starts from stock.
 
 ## Guarded trial and stock rollback
 
-The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. Both commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `RC_TRIAL=1 N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.
+The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. All three commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `RC_TRIAL=1 N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.
 
 ```sh
 trial=90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5
 cargo flash-neuron --guarded-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
+settings=b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a
+cargo flash-neuron --guarded-settings "$release" "$radio" "target/trial-candidate/$settings/neuron-wireless.elf"
 cargo flash-neuron --guarded-rollback "$release" "$radio"
 ```
 
 | Direction | Application SHA256 | Requested erase | CRC32 before start |
 | --- | --- | --- | --- |
 | Wired diagnostic trial | `90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5` | `0x2E000..0x46000` | `0986121D` |
+| Settings diagnostic from wired RC | `b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a` | `0x2E000..0x47000` | `0C985FF7` |
 | Stock 2.6.0 | `03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746` | `0x2E000..0x53000` | `EA0A24E6` |
 
-**A live operation is destructive and still needs separate approval.** The optional suffix `--write <bootloader-port> <application-sha256>` selects the already enumerated loader. Neither command enters the loader, restores settings or retries. The client verifies the pinned source files and selected payload before opening a port. Combined images and pointer files are excluded from these two modes.
+**A live operation is destructive and still needs separate approval.** The optional suffix `--write <bootloader-port> <application-sha256>` selects the already enumerated loader. No guarded command enters the loader, restores settings or retries. The client verifies the pinned source files and selected payload before opening a port. Combined images and pointer files are excluded from these two modes.
 
 1. Match the captured N2 descriptors, placeholder serial and CDC interface. Check the same physical USB path and device number after opening and again immediately before erase.
 2. On this open port, repeat the four [CRC comparisons](#crc-identification). Require historical code and the unique MBR pointer at `0x77000`. Saved results cannot satisfy this check.
-3. Require a matching CRC32 for the entire preserved RF prefix including padding at `0x27000..0x2E000`. For installation also require the intact stock 2.6.0 application. Rollback accepts a damaged application so an interrupted install can still be replaced.
+3. Require a matching CRC32 for the entire preserved RF prefix including padding at `0x27000..0x2E000`. The first trial requires stock 2.6.0. The settings upgrade requires the installed 98,104 byte RC image CRC32 `0986121D`. Rollback accepts a damaged application so an interrupted install can still be replaced.
 4. Only after all checks pass, send the sized erase and application blocks on that same connection. Require [payload CRC32](#crc32-before-start) before start. Follow the [lost reply procedure](#automatic-usb-check-after-a-lost-start-reply) if needed.
 
 The [capture test](../tools/neuron-inspect/src/flash_tests.rs) checks that each guarded transfer begins with fresh requests and continues with the exact [historical replay](#historical-command-replay) bytes. It injects missing, truncated, contradictory and extra replies, a changed connection, pending input and a failed final CRC. The [QEMU guest](../tools/trial/pages/wire/identity.rs) replays the captured prefixes against the original N2 parser with intact stock, damaged application and damaged RF bytes. It checks memory snapshots around every comparison. The upload sequences run separately with simulated flash. This separation keeps the loader code intact for its own CRC.

@@ -3,6 +3,12 @@ set -euo pipefail
 out=${1:?Run via tools/trial/run.sh}
 source tools/trial/historical.sh
 export TRIAL_DIR="$PWD/$out"
+: >"$out/prior.bin"
+if [[ ${SETTINGS_DIAGNOSTICS:-0} == 1 ]]; then
+    prior=90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5
+    objcopy -I elf32-little -O binary "target/trial-candidate/$prior/neuron-wireless.elf" "$out/prior.bin"
+    echo "$prior  $out/prior.bin" | sha256sum -c -
+fi
 cargo test --locked -p neuron-wireless --lib -- --ignored --exact bootloader::tests::capture_historical_request
 test "$(wc -c <"$out/request.bin")" -eq 4096
 cargo test --locked -p neuron-inspect --features flash --bin neuron-flash -- --ignored --exact flash_tests::capture_application_streams
@@ -32,7 +38,7 @@ if grep -Eiq '^0x000(78640|78650|78680|79c22|79c3c|79c4a|79c64|79c7a|79e1e|7c074
     echo "Unexpected flash or start path during loader identification" >&2
     exit 1
 fi
-echo "Guarded trial and rollback CRC prefixes passed with stock, damaged application, damaged RF and mismatched loader controls."
+echo "Guarded install and rollback CRC prefixes passed with the expected source, damaged application, damaged RF and mismatched loader controls."
 echo "Five Rust CRC identification streams passed with matching snapshots and no observed NVMC calls. These simulations do not identify the installed device."
 timeout 30s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm,guest_errors -D "$out/entry.trace" -kernel "$out/loader.elf" \

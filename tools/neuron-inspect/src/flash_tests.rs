@@ -355,10 +355,12 @@ fn identification_aborts_on_incomplete_or_unexpected_input() {
 fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Result<()> {
     use guarded::{Guard, Mode};
     let stock = fs::read(dir.join("stock.bin"))?;
-    let mode = if file == "application" {
-        Mode::Trial
-    } else {
+    let mode = if file == "stock" {
         Mode::Rollback
+    } else if env::var("SETTINGS_DIAGNOSTICS").as_deref() == Ok("1") {
+        Mode::Settings
+    } else {
+        Mode::Trial
     };
     let guard = Guard::new(mode, &stock)?;
     let ready = || {
@@ -372,22 +374,28 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     assert!(prefix.sent.starts_with(IDENTIFICATION));
     assert_eq!(
         prefix.sent.len(),
-        if mode == Mode::Trial { 168 } else { 140 }
+        if mode == Mode::Rollback { 140 } else { 168 }
     );
+    if mode == Mode::Settings {
+        let bytes = fs::read(dir.join("prior.bin"))?;
+        let prior = Plan::new(APP, &bytes)?;
+        assert_eq!(prior.digest(), Mode::Trial.digest());
+        assert!(prefix.sent.ends_with(prior.crc_request().as_bytes()));
+        let mut wrong = ready();
+        assert!(
+            guard
+                .execute(&mut wrong, &prior, mode.digest(), || Ok(()))
+                .is_err()
+        );
+        assert!(wrong.sent.is_empty());
+    }
     fs::write(dir.join(format!("{file}.guard")), &prefix.sent)?;
     let attempt = |link: &mut Mock| guard.execute(link, plan, mode.digest(), || Ok(()));
     let mut link = ready();
     if plan.digest() != mode.digest() {
         assert!(attempt(&mut link).is_err() && link.sent.is_empty());
         assert!(mode == Mode::Trial);
-        if env::var("SETTINGS_DIAGNOSTICS").as_deref() == Ok("1") {
-            assert_eq!(
-                plan.digest(),
-                "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a"
-            );
-        } else {
-            assert_ne!(env::var("N2_REBOOT").as_deref(), Ok("1"));
-        }
+        assert_ne!(env::var("N2_REBOOT").as_deref(), Ok("1"));
         return Ok(());
     }
     attempt(&mut link)?;

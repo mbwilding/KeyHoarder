@@ -28,6 +28,7 @@ use std::{
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
 cargo flash-neuron --check-stock-crc <release.hex> <radio.hex> [--port <bootloader-port>]
 cargo flash-neuron --guarded-trial <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <trial-sha256>]
+cargo flash-neuron --guarded-settings <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <settings-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --diagnose-spi [--port <Rust-application-port>]
 cargo flash-neuron --diagnose-settings [--port <Rust-application-port>]
@@ -229,10 +230,9 @@ fn main() -> Result<()> {
     if args.iter().any(|arg| arg == "--check-stock-crc") {
         return guarded::check_stock(&args);
     }
-    if args
-        .iter()
-        .any(|arg| arg == "--guarded-trial" || arg == "--guarded-rollback")
-    {
+    if args.iter().any(|arg| {
+        arg == "--guarded-trial" || arg == "--guarded-settings" || arg == "--guarded-rollback"
+    }) {
         return guarded::run(&args);
     }
     if args

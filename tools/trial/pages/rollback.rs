@@ -12,6 +12,20 @@ const BEFORE: usize = 0x380000;
 const ACTIVE: usize = BASE + 0xe0;
 const ERASES: usize = BASE + 0xe4;
 const CEILING: usize = BASE + 0xe8;
+pub(super) const PRIOR: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.bin"));
+
+pub(super) fn seed_prior() {
+    if PRIOR.is_empty() {
+        return;
+    }
+    assert_eq!(PRIOR.len(), 98104);
+    for (i, word) in PRIOR.as_chunks::<4>().0.iter().enumerate() {
+        write(APP + i * 4, u32::from_le_bytes(*word));
+    }
+    for addr in (APP + PRIOR.len()..0x46000).step_by(4) {
+        write(addr, u32::MAX);
+    }
+}
 
 fn copy(dst: usize, src: usize, len: usize) {
     for i in (0..len).step_by(4) {
@@ -124,6 +138,7 @@ fn replay(stream: &[u8], combined: &[u8; 28], image: usize, end: usize) {
 
 pub fn exercise(limit: usize) {
     super::wire::controls(limit, RUST_END, STOCK_END);
+    seed_prior();
     write(ACTIVE, 1);
     replay(
         super::wire::RUST,
@@ -142,6 +157,8 @@ pub fn exercise(limit: usize) {
         for cut in 1..=2 * pages {
             if image == STOCK {
                 complete(RUST, RUST_END);
+            } else {
+                seed_prior();
             }
             transfer(image, end, cut);
             complete(STOCK, STOCK_END);

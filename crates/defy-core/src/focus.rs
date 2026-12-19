@@ -3,11 +3,15 @@ use crate::roles::{
     aliases::{self, Aliases},
     conversion,
 };
+#[cfg(feature = "key-confirm")]
+pub mod boot_key;
 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 pub mod image;
 mod settings;
 mod storage;
 mod upgrade;
+#[cfg(feature = "key-confirm")]
+type KeyContext<'a> = Option<(&'a boot_key::BootKey, u64)>;
 
 use crate::{
     delivery::Display,
@@ -652,6 +656,29 @@ impl Focus {
 
     #[inline]
     pub fn push_stream(&mut self, byte: u8) -> Option<Response<'_>> {
+        self.push_inner(
+            byte,
+            #[cfg(feature = "key-confirm")]
+            None,
+        )
+    }
+
+    #[cfg(feature = "key-confirm")]
+    pub fn push_keyed(
+        &mut self,
+        byte: u8,
+        gate: &boot_key::BootKey,
+        clock: impl FnOnce() -> u64,
+    ) -> Option<Response<'_>> {
+        self.push_inner(byte, (byte == b'\n').then(|| (gate, clock())))
+    }
+
+    #[inline]
+    fn push_inner(
+        &mut self,
+        byte: u8,
+        #[cfg(feature = "key-confirm")] gate: KeyContext<'_>,
+    ) -> Option<Response<'_>> {
         if !matches!(self.discard, upgrade::Discard::Idle) {
             if !self.discard.push(byte) {
                 return None;
@@ -669,7 +696,10 @@ impl Focus {
             });
         }
         if byte == b'\n' {
-            return Some(self.finish_line());
+            return Some(self.finish_line(
+                #[cfg(feature = "key-confirm")]
+                gate,
+            ));
         }
         if self.line.cr || self.line.invalid {
             self.line.invalid = true;
@@ -730,7 +760,10 @@ impl Focus {
         true
     }
 
-    fn finish_line(&mut self) -> Response<'_> {
+    fn finish_line(
+        &mut self,
+        #[cfg(feature = "key-confirm")] gate: KeyContext<'_>,
+    ) -> Response<'_> {
         while self.remap_step() {}
         if let Parse::Effect(direction) = self.line.parse {
             self.line.number = Some(direction.select(self.settings.mode).into());
@@ -754,7 +787,10 @@ impl Focus {
             b"led.theme" => Values::Theme(self.settings.theme()),
             _ => {
                 if !self.line.invalid {
-                    let accepted = self.command();
+                    let accepted = self.command(
+                        #[cfg(feature = "key-confirm")]
+                        gate,
+                    );
                     if !accepted {
                         self.reply.len = 0;
                     }
@@ -822,7 +858,7 @@ impl Focus {
         }
     }
 
-    fn command(&mut self) -> bool {
+    fn command(&mut self, #[cfg(feature = "key-confirm")] gate: KeyContext<'_>) -> bool {
         let Ok(name) = core::str::from_utf8(&self.line.head[..self.line.len]) else {
             return false;
         };
@@ -963,6 +999,18 @@ impl Focus {
                     self.save_state = SaveState::Pending;
                 }
                 out.write_str(self.save_state.reply()).unwrap();
+            }
+            #[cfg(feature = "key-confirm")]
+            ("bootloader.reboot" | "bootloader.reboot arm" | "bootloader.reboot confirm", [])
+                if let Some((key, now)) = gate =>
+            {
+                let result = if self.reboot_available {
+                    key.command(name, now, &mut self.reboot)
+                } else {
+                    key.cancel();
+                    "unavailable "
+                };
+                out.write_str(result).unwrap();
             }
             ("bootloader.reboot confirm", []) if self.reboot_available => self.reboot = true,
             ("bootloader.reboot confirm", []) => out.write_str("unavailable ").unwrap(),

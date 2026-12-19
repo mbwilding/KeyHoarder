@@ -39,7 +39,8 @@ cargo flash-neuron --first-save <input.json> [--port <Rust-application-port> --c
 Settings modes preview offline by default. Live restore writes settings and checks direct readback.
 cargo flash-neuron --enter-bootloader stock [--port <application-port> --confirm-settings-erase]
 cargo flash-neuron --enter-bootloader rust [--port <application-port> --confirm-request-page]
-Entry previews offline. Stock resets both halves and can erase settings. Both modes can change flash.
+cargo flash-neuron --enter-bootloader rust-key [--port <application-port> --confirm-request-page]
+Entry previews offline. Stock resets both halves and can erase settings. All entry modes can change flash.
 cargo flash-neuron --identify-crc [--port <bootloader-port>]
 Identification previews four fixed comparisons offline unless --port is supplied.
 Defaults to an offline application plan. --combined includes the RF host.

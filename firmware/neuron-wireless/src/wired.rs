@@ -48,7 +48,19 @@ impl<'a> Bridge<'a> {
     fn rows(&self, controller: &mut Controller) -> [u16; defy_protocol::ROWS] {
         #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
         {
-            controller.matrix().rows()
+            let rows = controller.matrix().rows();
+            #[cfg(feature = "key-confirm")]
+            let rows = {
+                let mut rows = rows;
+                let left = [Port::One, Port::Two]
+                    .into_iter()
+                    .find(|&port| controller.connected(port) == Some(Side::Left));
+                self.events.boot_key.sample(left, &mut rows[0], || {
+                    embassy_time::Instant::now().as_millis()
+                });
+                rows
+            };
+            rows
         }
         #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
         {

@@ -23,7 +23,7 @@ fn mock(replies: &[&'static [u8]]) -> Mock {
 
 fn exchange(profile: Profile, replies: &[&'static [u8]], seen: bool) -> (Result<()>, Vec<u8>) {
     let mut port = mock(replies);
-    let result = enter(&mut port, profile, || seen);
+    let result = enter(&mut port, profile, false, || seen);
     (result, port.sent)
 }
 
@@ -53,6 +53,12 @@ pub(super) fn capture(dir: &Path) -> Result<()> {
 fn separate_confirmations_and_no_mixed_modes() {
     let args = |s: &str| s.split_whitespace().map(OsString::from).collect::<Vec<_>>();
     for (name, ack, other, profile) in [
+        (
+            "rust-key",
+            "--confirm-request-page",
+            "--confirm-settings-erase",
+            Embassy,
+        ),
         (
             "stock",
             "--confirm-settings-erase",
@@ -125,16 +131,16 @@ fn invalid_preconditions_stop_before_reset() {
         (Embassy, &[PRODUCT, RUST, &[b'a'; 64]]),
     ] {
         let mut port = mock(replies);
-        assert!(enter(&mut port, profile, || panic!("no reset expected")).is_err());
+        assert!(enter(&mut port, profile, false, || panic!("no reset expected")).is_err());
         assert!(!port.sent.ends_with(b"confirm\n") && !port.sent.ends_with(b"upgrade.neuron\n"));
     }
     let mut port = mock(&[PRODUCT, STOCK, FIRMWARE, EMPTY]);
     port.fragments.extend([NO; 100]);
-    assert!(enter(&mut port, Stock, || panic!()).is_err());
+    assert!(enter(&mut port, Stock, false, || panic!()).is_err());
     assert_eq!(port.reads.len(), 104);
     let mut port = mock(&[PRODUCT, RUST, READY]);
     port.pending_after = Some(3);
-    assert!(enter(&mut port, Embassy, || panic!()).is_err());
+    assert!(enter(&mut port, Embassy, false, || panic!()).is_err());
     assert!(!port.sent.ends_with(b"confirm\n"));
 }
 
@@ -145,4 +151,30 @@ fn lost_or_rejected_rust_reply_is_not_success_even_if_usb_returns() {
         assert!(result.is_err());
         assert!(sent.ends_with(b"bootloader.reboot confirm\n"));
     }
+}
+
+const KEY: &[u8] = b"key-required \r\n.\r\n";
+const WAIT: &[u8] = b"waiting \r\n.\r\n";
+const PRESSED: &[u8] = b"confirmed \r\n.\r\n";
+
+#[test]
+fn keyed_entry_never_falls_back_or_retries() {
+    let mut port = mock(&[PRODUCT, RUST, KEY, WAIT, WAIT, PRESSED, EMPTY]);
+    enter(&mut port, Embassy, true, || true).unwrap();
+    assert_eq!(port.sent, b"hardware.version\nversion\nbootloader.reboot\nbootloader.reboot arm\nbootloader.reboot\nbootloader.reboot\nbootloader.reboot confirm\n");
+    for replies in [
+        &[PRODUCT, RUST, READY][..],
+        &[PRODUCT, RUST, KEY, PRESSED],
+        &[PRODUCT, RUST, KEY, WAIT, KEY],
+        &[PRODUCT, RUST, KEY, WAIT, READY],
+        &[PRODUCT, RUST, KEY, WAIT, EMPTY],
+    ] {
+        let mut port = mock(replies);
+        assert!(enter(&mut port, Embassy, true, || panic!()).is_err());
+        assert!(!port.sent.ends_with(b"confirm\n"));
+    }
+    let mut port = mock(&[PRODUCT, RUST, KEY, WAIT]);
+    port.fragments.extend([WAIT; 100]);
+    assert!(enter(&mut port, Embassy, true, || panic!()).is_err());
+    assert_eq!(port.reads.len(), 104);
 }

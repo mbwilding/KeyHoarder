@@ -560,3 +560,61 @@ fn first_save_requires_an_exact_confirmation_and_never_resumes_on_reset() {
     f.reset_line();
     assert_eq!(send(&mut f, b"settings.save confirm"), b"failed \r\n.\r\n");
 }
+
+#[cfg(feature = "key-confirm")]
+#[test]
+fn reboot_requires_one_fresh_press_in_the_same_window_and_session() {
+    use crate::wired::Port;
+    let gate = boot_key::BootKey::default();
+    let mut focus = Focus::default();
+    let send = |focus: &mut Focus, line: &str, now| {
+        for byte in line.bytes() {
+            assert!(focus.push_keyed(byte, &gate, || now).is_none());
+        }
+        focus
+            .push_keyed(b'\n', &gate, || now)
+            .unwrap()
+            .next_packet(64)
+            .to_vec()
+    };
+    let sample = |port, mut bits, now| {
+        gate.sample(port, &mut bits, || now);
+        bits
+    };
+    let left = Some(Port::Two);
+    let arm = "bootloader.reboot arm";
+    let confirm = "bootloader.reboot confirm";
+    assert!(send(&mut focus, arm, 0).starts_with(b"unavailable "));
+    focus.set_bootloader_available(true);
+    assert!(send(&mut focus, arm, 0).starts_with(b"unavailable "));
+    assert_eq!(sample(left, 3, 1), 3);
+    assert!(send(&mut focus, arm, 2).starts_with(b"unavailable "));
+    sample(left, 0, 3);
+    for reason in 0..5 {
+        assert!(send(&mut focus, arm, 4).starts_with(b"waiting "));
+        assert_eq!(sample(left, 3, 5), 2);
+        match reason {
+            0 => gate.cancel(),
+            1 => {
+                sample(None, 0, 6);
+                sample(left, 0, 7);
+            }
+            2 => assert!(send(&mut focus, arm, 6).starts_with(b"unavailable ")),
+            3 => {
+                send(&mut focus, confirm, 30004);
+            }
+            _ => {
+                send(&mut focus, "bootloader.reboot confirm ", 6);
+                assert!(!focus.take_bootloader_request());
+                assert_eq!(send(&mut focus, confirm, 30003), END);
+                assert!(focus.take_bootloader_request());
+            }
+        }
+        assert!(send(&mut focus, confirm, 30005).starts_with(b"unavailable "));
+        assert!(!focus.take_bootloader_request());
+        if reason != 1 {
+            assert_eq!(sample(left, 3, 30006), 2);
+        }
+        sample(left, 0, 30007);
+    }
+}

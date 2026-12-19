@@ -20,7 +20,7 @@ pub(super) fn parse(args: &[OsString]) -> Result<(Profile, Option<&str>)> {
     }
     let (profile, confirm) = match target.to_str() {
         Some("stock") => (Profile::Stock, "--confirm-settings-erase"),
-        Some("rust") => (Profile::Embassy, "--confirm-request-page"),
+        Some("rust" | "rust-key") => (Profile::Embassy, "--confirm-request-page"),
         _ => return Err(USAGE.into()),
     };
     let path = match rest {
@@ -37,7 +37,11 @@ pub(super) fn parse(args: &[OsString]) -> Result<(Profile, Option<&str>)> {
     Ok((profile, path))
 }
 
-fn prepare(port: &mut (impl Link + ?Sized), profile: Profile) -> Result<&'static [u8]> {
+fn prepare(
+    port: &mut (impl Link + ?Sized),
+    profile: Profile,
+    keyed: bool,
+) -> Result<&'static [u8]> {
     identify(port, profile)?;
     match profile {
         Profile::Stock => {
@@ -67,6 +71,32 @@ fn prepare(port: &mut (impl Link + ?Sized), profile: Profile) -> Result<&'static
             }
             Err("stock activation timed out. No reboot requested. Half reset or upgrade mode may persist.".into())
         }
+        Profile::Embassy if keyed => {
+            if query(port, b"bootloader.reboot\n")? != "key-required"
+                || query(port, b"bootloader.reboot arm\n")? != "waiting"
+            {
+                return Err("key confirmation unavailable. Check the firmware and release the top left key.".into());
+            }
+            eprintln!("Tap the physical top left key on the left half within 30 seconds.");
+            let deadline = Instant::now() + Duration::from_secs(30);
+            for _ in 0..POLLS {
+                if Instant::now() >= deadline {
+                    break;
+                }
+                match query(port, b"bootloader.reboot\n")?.as_str() {
+                    "waiting" => port.settle(),
+                    "confirmed" if Instant::now() < deadline => {
+                        return Ok(b"bootloader.reboot confirm\n");
+                    }
+                    _ => {
+                        return Err(
+                            "key confirmation cancelled or expired. No reboot requested.".into(),
+                        );
+                    }
+                }
+            }
+            Err("key confirmation timed out. No reboot requested.".into())
+        }
         Profile::Embassy => {
             if query(port, b"bootloader.reboot\n")? != "ready" {
                 return Err(
@@ -81,9 +111,10 @@ fn prepare(port: &mut (impl Link + ?Sized), profile: Profile) -> Result<&'static
 pub(super) fn enter(
     port: &mut (impl Link + ?Sized),
     profile: Profile,
+    keyed: bool,
     observe: impl FnOnce() -> bool,
 ) -> Result<()> {
-    let line = prepare(port, profile)?;
+    let line = prepare(port, profile, keyed)?;
     let result = send(port, line).and_then(|()| {
         if profile == Profile::Embassy && !reply(port, Duration::from_secs(2))?.is_empty() {
             return Err("Rust reboot request rejected".into());
@@ -105,9 +136,13 @@ pub(super) fn enter(
 
 pub fn run(args: &[OsString]) -> Result<()> {
     let (profile, path) = parse(args)?;
+    let keyed = args[1] == "rust-key";
     match profile {
         Profile::Stock => println!(
             "Stock 2.6.0. Check product and versions, upgrade.start, poll upgrade.isReady, then upgrade.neuron. Both halves reset. Settings can be erased even without a key press."
+        ),
+        Profile::Embassy if keyed => println!(
+            "Rust {RUST_VERSION}. Require a fresh physical top left press after arming. No fallback to direct entry. The final flash page can be erased and rewritten."
         ),
         Profile::Embassy => println!(
             "Rust {RUST_VERSION}. Check product, version and bootloader.reboot readiness, then request a guarded reboot. The final flash page can be erased and rewritten."
@@ -123,7 +158,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
         return Err("application changed while opening its port".into());
     }
     port.settle();
-    enter(port.as_mut(), profile, || watch.wait_for_loader())?;
+    enter(port.as_mut(), profile, keyed, || watch.wait_for_loader())?;
     println!("N2 USB 35ef:0013 and CDC observed on the original port. No loader commands sent.");
     Ok(())
 }

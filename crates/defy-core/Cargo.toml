@@ -11,6 +11,7 @@ compact-focus = []
 spi-diagnostics = []
 settings-diagnostics = []
 first-save = ["settings-replay"]
+key-confirm = []
 
 [dependencies]
 sha2 = { workspace = true, optional = true }

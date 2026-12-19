@@ -186,6 +186,8 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
         let (focus, poll) = replay.split();
         focus.reset_line();
+        #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
+        events.boot_key.cancel();
         #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
         focus.set_spi_sampler(crate::diagnostics::live);
         while focus.remap_step() {
@@ -218,7 +220,13 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         focus.sync_display(&mut events.change_display());
                         focus.update_keyboard(&events.keyboard.borrow());
                     }
-                    if let Some(reply) = focus.push_stream(byte) {
+                    #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
+                    let reply = focus.push_keyed(byte, &events.boot_key, || {
+                        embassy_time::Instant::now().as_millis()
+                    });
+                    #[cfg(not(all(feature = "key-confirm", target_arch = "arm")))]
+                    let reply = focus.push_stream(byte);
+                    if let Some(reply) = reply {
                         #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
                         if let Some(event) = &reply.side_event {
                             events.rf.record(event, &mut events.inputs.borrow_mut());

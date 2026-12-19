@@ -58,6 +58,8 @@ pub struct Events {
     #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
     rf: connection::rf::FocusEvents,
     keyscan: Cell<Option<u8>>,
+    #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
+    boot_key: defy_core::focus::boot_key::BootKey,
     telemetry: Cell<defy_core::wired::Telemetry>,
     configured: Cell<bool>,
     suspended: Cell<bool>,
@@ -84,6 +86,8 @@ impl Default for Events {
     fn default() -> Self {
         Self {
             keyscan: Cell::default(),
+            #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
+            boot_key: Default::default(),
             #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
             rf: Default::default(),
             #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
@@ -315,6 +319,8 @@ impl Events {
     }
 
     fn transition(&self) {
+        #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
+        self.boot_key.cancel();
         wired::invalidate_polls();
         #[cfg(feature = "hid-tracking")]
         self.tracked.borrow_mut().reset();

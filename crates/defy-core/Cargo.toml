@@ -17,7 +17,7 @@ key-confirm = []
 [dependencies]
 sha2 = { workspace = true, optional = true }
 embedded-storage-async = { workspace = true, optional = true }
-defy-protocol.workspace = true
+dygma-protocol.workspace = true
 
 [dev-dependencies]
 sha2.workspace = true

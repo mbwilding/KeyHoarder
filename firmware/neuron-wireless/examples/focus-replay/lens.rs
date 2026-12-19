@@ -1,6 +1,6 @@
 use super::*;
 use core::cell::Cell;
-use defy_protocol::HAS_KEYS;
+use dygma_protocol::HAS_KEYS;
 use typing::Half;
 
 #[inline(never)]

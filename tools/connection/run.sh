@@ -8,9 +8,9 @@ echo "786e733734d1680d2929b780a0007c140bf91345a5ca5a790627b90125c19678  $hex" | 
 objcopy -I ihex -O binary "$hex" "$out/stock.bin"
 target=thumbv7em-none-eabihf
 CARGO_PROFILE_RELEASE_LTO=false cargo build --offline --locked --release --target "$target" \
-    --target-dir "$out/build" -p defy-core -p defy-protocol --features defy-core/settings-replay,defy-core/compact-focus
+    --target-dir "$out/build" -p defy-core -p dygma-protocol --features defy-core/settings-replay,defy-core/compact-focus
 libs="$out/build/$target/release"
-deps=(-L "dependency=$libs/deps" --extern defy_protocol="$libs/libdefy_protocol.rlib" --extern defy_core="$libs/libdefy_core.rlib")
+deps=(-L "dependency=$libs/deps" --extern dygma_protocol="$libs/libdygma_protocol.rlib" --extern defy_core="$libs/libdefy_core.rlib")
 for dir in "$libs"/build/*/*/out; do
     if [[ -d "$dir" ]]; then deps+=(-L "dependency=$dir"); fi
 done

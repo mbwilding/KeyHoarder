@@ -1,7 +1,7 @@
 use super::{Bridge, Half, Master, POLL, typing};
 use crate::{Event, Events, MockDriver, Usb, configure, drain, released};
 use defy_core::wired::Port;
-use defy_protocol::{HAS_KEYS, Side};
+use dygma_protocol::{HAS_KEYS, Side};
 use embassy_futures::join::join;
 use std::{cell::Cell, pin::pin};
 

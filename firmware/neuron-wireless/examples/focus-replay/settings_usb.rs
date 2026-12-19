@@ -161,7 +161,7 @@ pub(super) fn run(
         next_in: 0
     }));
     let matrices = [1, 2].map(|id| {
-        [0, 0x0f, 0xff].map(|bits| frames::frame(id, defy_protocol::HAS_KEYS, &[bits; 5], 1))
+        [0, 0x0f, 0xff].map(|bits| frames::frame(id, dygma_protocol::HAS_KEYS, &[bits; 5], 1))
     });
     let left = Cell::new(&[2, 1][..]);
     let right = Cell::new(&[2, 1][..]);

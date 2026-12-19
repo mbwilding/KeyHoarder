@@ -1,5 +1,5 @@
 use super::{IO, Packet, fail, get, print, put, redirect, word};
-use defy_protocol::Side;
+use dygma_protocol::Side;
 #[path = "../../crates/defy-core/src/battery.rs"]
 mod model;
 use model::Battery;

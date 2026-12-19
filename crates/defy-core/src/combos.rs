@@ -1,4 +1,4 @@
-use defy_protocol::ROWS;
+use dygma_protocol::ROWS;
 
 type Rows = [u16; ROWS];
 type State = (Rows, Option<u16>);

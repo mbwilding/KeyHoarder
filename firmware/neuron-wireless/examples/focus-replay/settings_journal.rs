@@ -184,11 +184,11 @@ pub(crate) fn wired(
         next_in: 0
     }));
     let mut matrices = [1, 2].map(|id| {
-        [0, 0x0f, 0xff].map(|bits| frames::frame(id, defy_protocol::HAS_KEYS, &[bits; 5], 1))
+        [0, 0x0f, 0xff].map(|bits| frames::frame(id, dygma_protocol::HAS_KEYS, &[bits; 5], 1))
     });
     if matches!(work, Work::Repair { .. }) {
         for (index, keys) in [[0, 0, 0, 0, 1], [0, 4, 0, 0, 0]].iter().enumerate() {
-            matrices[index][1] = frames::frame(index as u8 + 1, defy_protocol::HAS_KEYS, keys, 1);
+            matrices[index][1] = frames::frame(index as u8 + 1, dygma_protocol::HAS_KEYS, keys, 1);
         }
     }
     let left = Cell::new(&[2, 1][..]);

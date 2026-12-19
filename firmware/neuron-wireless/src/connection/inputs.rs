@@ -4,7 +4,7 @@ use defy_core::{
     controller::Controller,
     wired::{Info, Port, Sample, Telemetry},
 };
-use defy_protocol::{ROWS, Side};
+use dygma_protocol::{ROWS, Side};
 
 #[derive(Default)]
 pub(crate) struct Inputs {

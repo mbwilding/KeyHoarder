@@ -1,6 +1,6 @@
 use crate::{diagnostic_wire::LENGTHS, wired::Port};
 use core::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
-use defy_protocol::Side;
+use dygma_protocol::Side;
 
 static CLOCK: [AtomicU16; 5] = [const { AtomicU16::new(0) }; 5];
 static PORTS: [Trace; 2] = [const { Trace::new() }; 2];

@@ -1,7 +1,7 @@
 mod lighting;
 mod mixed;
 use super::{Events, session, typing::reports};
-use defy_protocol::{
+use dygma_protocol::{
     Error, HAS_KEYS, MAX_RF_SIZE, Packet,
     Side::{self, Left, Right},
     rf::{self, Receive, Transmit},

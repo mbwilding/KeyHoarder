@@ -2,7 +2,7 @@ use defy_core::{
     battery::Battery,
     wired::{BATTERY_LEVEL, BATTERY_STATUS},
 };
-use defy_protocol::{
+use dygma_protocol::{
     Error, OwnedPacket, Packet, Side,
     rf::{self, Incoming, QUEUE_CAPACITY},
 };

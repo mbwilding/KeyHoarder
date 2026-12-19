@@ -80,8 +80,8 @@ pub(crate) fn first_column(bits: u16) -> usize {
 }
 
 pub(crate) fn first_change(
-    previous: &[u16; defy_protocol::ROWS],
-    rows: &[u16; defy_protocol::ROWS],
+    previous: &[u16; dygma_protocol::ROWS],
+    rows: &[u16; dygma_protocol::ROWS],
 ) -> Option<usize> {
     let row = (0..rows.len()).find(|&i| previous[i] != rows[i])?;
     let col = first_column(previous[row] ^ rows[row]);
@@ -337,8 +337,8 @@ impl Roles {
     fn scan(
         &mut self,
         now: u32,
-        rows: &[u16; defy_protocol::ROWS],
-        previous: &[u16; defy_protocol::ROWS],
+        rows: &[u16; dygma_protocol::ROWS],
+        previous: &[u16; dygma_protocol::ROWS],
     ) {
         self.scan_mapped(now, rows, || first_change(previous, rows), |_| 0);
     }
@@ -346,7 +346,7 @@ impl Roles {
     pub(crate) fn scan_mapped(
         &mut self,
         now: u32,
-        rows: &[u16; defy_protocol::ROWS],
+        rows: &[u16; dygma_protocol::ROWS],
         first: impl FnOnce() -> Option<usize>,
         lookup: impl FnOnce(usize) -> u16,
     ) {

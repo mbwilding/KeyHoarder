@@ -203,7 +203,7 @@ pub(crate) fn run() {
     for swapped in [false, true] {
         for release_first in [false, true] {
             let rebuild_polls = if release_first {
-                defy_protocol::ROWS
+                dygma_protocol::ROWS
             } else {
                 0
             };

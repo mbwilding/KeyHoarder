@@ -1,5 +1,5 @@
 use crate::hid::{Key as KeyCode, Key::*};
-use defy_protocol::ROWS;
+use dygma_protocol::ROWS;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]

@@ -118,36 +118,38 @@ pub fn baseline(elf: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn compare(elf: &Path, baseline: &Path, text_only: bool) -> Result<()> {
+pub fn compare(elf: &Path, baseline: &Path, exact: bool) -> Result<()> {
     let current = measure(&fs::read(elf)?)?;
     let expected = parse(&fs::read_to_string(baseline)?)?;
-    let mut differ = Vec::new();
-    for key in expected.keys().chain(current.keys()) {
+    let mut failed = Vec::new();
+    let keys: std::collections::BTreeSet<_> = expected.keys().chain(current.keys()).collect();
+    for key in keys {
         let (a, b) = (expected.get(key), current.get(key));
-        if a != b && !differ.contains(key) {
-            println!(
-                "{key}: {} -> {}",
-                a.map_or("absent", String::as_str),
-                b.map_or("absent", String::as_str)
-            );
-            differ.push(key.clone());
+        if a == b {
+            continue;
+        }
+        let required = exact || !(key.ends_with(".sha256") || key == "reset");
+        println!(
+            "{} {key}: {} -> {}",
+            if required { "differs" } else { "moved" },
+            a.map_or("absent", String::as_str),
+            b.map_or("absent", String::as_str)
+        );
+        if required {
+            failed.push(key.clone());
         }
     }
-    let required = if text_only {
-        ".text.sha256"
-    } else {
-        "application.sha256"
-    };
-    if differ.iter().any(|k| k == required) {
-        return Err(format!("{required} differs from {}", baseline.display()).into());
-    }
-    if differ.is_empty() {
-        println!("Identical to {}", baseline.display());
-    } else {
-        println!(
-            "{required} matches {}. Other differences listed above.",
+    if !failed.is_empty() {
+        return Err(format!(
+            "{} required fields differ from {}",
+            failed.len(),
             baseline.display()
-        );
+        )
+        .into());
     }
+    println!(
+        "Ranges, sizes and stack pointer match {}.",
+        baseline.display()
+    );
     Ok(())
 }

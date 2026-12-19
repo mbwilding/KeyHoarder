@@ -218,15 +218,11 @@ dependencies = [
 name = "defy-core"
 version = "0.1.0"
 dependencies = [
- "defy-protocol",
+ "dygma-protocol",
  "embedded-storage-async",
  "serde_json",
  "sha2",
 ]
-
-[[package]]
-name = "defy-protocol"
-version = "0.1.0"
 
 [[package]]
 name = "digest"
@@ -246,6 +242,10 @@ checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
 ]
+
+[[package]]
+name = "dygma-protocol"
+version = "0.1.0"
 
 [[package]]
 name = "embassy-embedded-hal"
@@ -722,7 +722,7 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "defy-core",
- "defy-protocol",
+ "dygma-protocol",
  "embassy-executor",
  "embassy-futures",
  "embassy-nrf",

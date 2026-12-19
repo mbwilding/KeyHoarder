@@ -37,7 +37,7 @@ const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype")
 #[derive(Clone, Copy)]
 pub enum SideEvent {
     Brightness([[u8; 2]; 2]),
-    BatteryStatus(defy_protocol::Side),
+    BatteryStatus(dygma_protocol::Side),
     BatterySaving(u8),
     Keyscan(u8),
 }
@@ -925,14 +925,14 @@ impl Focus {
             ("wireless.battery.left.status", []) => {
                 #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 {
-                    out.side_event = Some(SideEvent::BatteryStatus(defy_protocol::Side::Left));
+                    out.side_event = Some(SideEvent::BatteryStatus(dygma_protocol::Side::Left));
                 }
                 out.values(self.telemetry.left.status)
             }
             ("wireless.battery.right.status", []) => {
                 #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 {
-                    out.side_event = Some(SideEvent::BatteryStatus(defy_protocol::Side::Right));
+                    out.side_event = Some(SideEvent::BatteryStatus(dygma_protocol::Side::Right));
                 }
                 out.values(self.telemetry.right.status)
             }

@@ -1,5 +1,5 @@
 use super::{IO, fail, get, print, put, radio::TABLE, word};
-use defy_protocol::{
+use dygma_protocol::{
     MAX_PAYLOAD, MAX_RF_SIZE, Packet,
     rf::{self, QUEUE_CAPACITY, Receive},
 };
@@ -223,7 +223,7 @@ extern "C" fn reconnect(instance: usize, event: u32) {
 }
 
 fn routing() {
-    use defy_protocol::{Side, rf::Incoming};
+    use dygma_protocol::{Side, rf::Incoming};
     let attach: extern "C" fn(usize, usize) = unsafe { core::mem::transmute(0x4b3edusize) };
     let send: extern "C" fn(usize, *mut u8) -> u32 = unsafe { core::mem::transmute(0x4b3ffusize) };
     let receive: extern "C" fn(usize, *mut u8) -> u32 =
@@ -385,7 +385,7 @@ fn bursts() {
                     {
                         fail(b"burst ring cursor\0");
                     }
-                    let mut slot = [0u8; defy_protocol::SLOT_SIZE];
+                    let mut slot = [0u8; dygma_protocol::SLOT_SIZE];
                     let got = pop(pipe, slot.as_mut_ptr()) != 0;
                     let prior = delay * QUEUE_CAPACITY;
                     if t < prior && slot[..5] != filler[..5] {

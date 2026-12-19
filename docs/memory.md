@@ -809,7 +809,19 @@ cargo xtask image compare target/thumbv7em-none-eabihf/release/neuron-wireless t
 | `cargo neuron` | `0x2E000..0x44D88` | `0x20009400..0x20012D84` | 86,080 | `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e` |
 | `first-save`, SPI and settings diagnostics, N2 reboot, ordinary workspace | `0x2E000..0x48668` | private | private | private |
 
-Neither image contains `crates/`, `firmware/`, `/home/` or `.rs`. Panic locations are not retained, so moving a source file cannot change the image through embedded paths. Phases that only move code must reproduce the application SHA256. Phases that introduce generic seams must at least reproduce the `.text` digest or explain each changed function.
+Neither image contains `crates/`, `firmware/`, `/home/` or `.rs`. Panic locations are not retained, and a build from a separate worktree reproduced the record exactly, so source paths cannot change the image.
+
+Crate names do change it. Renaming `defy-protocol` to `dygma-protocol` kept every size but changed the `.text` and `.rodata` digests, because symbol hashes and function order follow crate names. Image identity is therefore checked at function level against an ELF built from `2b83ed7`, the last commit before any crate moved:
+
+```sh
+git worktree add target/wt-base 2b83ed7
+(cd target/wt-base && cargo build --locked --release --target thumbv7em-none-eabihf \
+  --target-dir ../xtask/base-build -p neuron-wireless --features neuron-wireless/device)
+cp target/xtask/base-build/thumbv7em-none-eabihf/release/neuron-wireless target/xtask/image/neuron-2b83ed7.elf
+cargo xtask image functions target/xtask/image/neuron-2b83ed7.elf target/thumbv7em-none-eabihf/release/neuron-wireless
+```
+
+The [function comparison](../tools/xtask/src/functions.rs) normalises legacy and v0 mangled names, strips crate hashes and back references and applies [the rename table](../tools/xtask/renames.tsv). It requires every function to exist with the same size and the same bytes after masking Thumb call offsets and literal words holding flash or RAM addresses. ARM mapping symbols separate code from literal pools. A first save build compared against the ordinary baseline reported 25 added, 2 removed, 12 resized and 41 changed functions, so the check discriminates. `cargo xtask image compare` against the record now requires matching ranges, sizes and stack pointer, and reports digest changes. `--exact` restores full digest identity.
 
 The first save build embeds the private profile pin. Its record stays under `target/xtask/image/` with `DEFY_SETTINGS_PIN` exported. It differs from the reviewed persistence image because the reviewed image also carries the patched RC clock startup from the scratch workspace.
 

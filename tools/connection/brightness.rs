@@ -1,5 +1,5 @@
 use super::{IO, Packet, fail, get, ignore, print, put, redirect, word};
-use defy_protocol::{MAX_PAYLOAD, Side};
+use dygma_protocol::{MAX_PAYLOAD, Side};
 #[allow(dead_code)]
 #[path = "../../crates/defy-core/src/lighting.rs"]
 mod model;

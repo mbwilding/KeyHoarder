@@ -226,7 +226,7 @@ fn suspend_and_unplug_drop_stale_input_and_partial_focus_commands() {
 fn saturated_queue_releases_before_resending_held_volume() {
     session(|io, events, poll| {
         let mut matrix = defy_core::Matrix::default();
-        matrix.update(defy_protocol::Side::Left, [0, 64, 0, 0, 0]);
+        matrix.update(dygma_protocol::Side::Left, [0, 64, 0, 0, 0]);
         for _ in 0..8000 / 7 {
             assert!(events.mouse(1, 0, 0, 0, 0));
         }
@@ -238,7 +238,7 @@ fn saturated_queue_releases_before_resending_held_volume() {
         assert_eq!(io.recv(0x83).unwrap(), [2, 0, 0, 0, 0, 0]);
         assert_eq!(io.recv(0x83).unwrap(), [4, 0]);
         assert_eq!(io.recv(0x83).unwrap(), [3, 0xe9, 0, 0, 0, 0, 0, 0, 0]);
-        matrix.release(defy_protocol::Side::Left);
+        matrix.release(dygma_protocol::Side::Left);
         events.scan(&matrix);
         poll();
         assert_eq!(io.recv(0x83).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -315,7 +315,7 @@ fn focus_transfers_full_tables_and_drives_the_keyboard_across_resets() {
         assert_eq!(request(io, poll, "keymap.onlyCustom\n"), b"1 ");
         assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
         let mut matrix = defy_core::Matrix::default();
-        matrix.update(defy_protocol::Side::Left, [1, 0, 0, 0, 0]);
+        matrix.update(dygma_protocol::Side::Left, [1, 0, 0, 0, 0]);
         events.scan(&matrix);
         poll();
         let mut expected = [0; 30];
@@ -367,7 +367,7 @@ fn cdc_mapped_macro_stops_on_usb_reset_and_requires_another_press() {
         request(io, poll, &format!("keymap.custom {keys}\n"));
         request(io, poll, "keymap.onlyCustom 1\n");
         let mut matrix = defy_core::Matrix::default();
-        matrix.update(defy_protocol::Side::Left, [1, 0, 0, 0, 0]);
+        matrix.update(dygma_protocol::Side::Left, [1, 0, 0, 0, 0]);
         events.scan(&matrix);
         macro_scan(io, events, poll, 1, Some(1 << 4));
         io.event(Event::Reset);
@@ -480,7 +480,7 @@ fn cdc_pointer_bindings_drag_repeat_and_release() {
         request(io, poll, "mouse.speed 112\n");
         request(io, poll, "mouse.speedDelay 4\n");
         let mut matrix = defy_core::Matrix::default();
-        matrix.update(defy_protocol::Side::Left, [3, 0, 0, 0, 0]);
+        matrix.update(dygma_protocol::Side::Left, [3, 0, 0, 0, 0]);
         events.scan(&matrix);
         poll();
         assert_eq!(io.recv(0x83).unwrap(), [2, 1, 0, 0, 0, 0]);

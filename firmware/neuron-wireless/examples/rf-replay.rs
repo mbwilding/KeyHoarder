@@ -11,7 +11,7 @@ use core::{
     pin::pin,
     task::{Context, Waker},
 };
-use defy_protocol::{
+use dygma_protocol::{
     HAS_KEYS, MAX_RF_SIZE, Packet, Side,
     rf::{QUEUE_CAPACITY, Receive, Transmit, side_device},
 };

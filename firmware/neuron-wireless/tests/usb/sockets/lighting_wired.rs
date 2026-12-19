@@ -5,7 +5,7 @@ pub(super) mod template;
 use super::{Bridge, Half, Master, POLL, typing};
 use crate::{Events, Io, MockDriver, Usb, configure, drain, request};
 use defy_core::wired::Port;
-use defy_protocol::{HAS_KEYS, Packet};
+use dygma_protocol::{HAS_KEYS, Packet};
 use embassy_futures::join::join;
 use std::{cell::Cell, pin::pin};
 

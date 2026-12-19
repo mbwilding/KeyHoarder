@@ -1,6 +1,6 @@
 use super::*;
 use defy_core::lighting::{Lighting, Update};
-use defy_protocol::{MAX_PAYLOAD, Side};
+use dygma_protocol::{MAX_PAYLOAD, Side};
 
 const CPACR: usize = 0xe000ed88;
 const FPU_ACCESS: u32 = 0xf << 20;

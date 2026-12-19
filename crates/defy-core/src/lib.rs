@@ -1,7 +1,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use defy_protocol::{ROWS, Side};
+use dygma_protocol::{ROWS, Side};
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Matrix {

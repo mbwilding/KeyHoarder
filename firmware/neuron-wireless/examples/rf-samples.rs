@@ -12,7 +12,7 @@ use defy_core::{
     battery::Battery,
     wired::{BATTERY_LEVEL, BATTERY_STATUS},
 };
-use defy_protocol::{
+use dygma_protocol::{
     Packet, Side,
     rf::{QUEUE_CAPACITY, side_device},
 };
@@ -36,7 +36,7 @@ fn main() -> ! {
                 let mut batteries = [Battery::default(), Battery::default()];
                 let mut queues = sides.map(|side| {
                     let mut queue = Deque::<_, QUEUE_CAPACITY>::new();
-                    let slot = defy_protocol::OwnedPacket::try_from(Packet {
+                    let slot = dygma_protocol::OwnedPacket::try_from(Packet {
                         command,
                         device: side_device(side),
                         more: false,

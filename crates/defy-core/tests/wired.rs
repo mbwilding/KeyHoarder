@@ -2,7 +2,7 @@ use defy_core::wired::{
     Port::{self, One, Two},
     Wired,
 };
-use defy_protocol::{Error, Packet, Side};
+use dygma_protocol::{Error, Packet, Side};
 
 fn packet(device: u8, command: u8, payload: &[u8]) -> Packet<'_> {
     Packet {

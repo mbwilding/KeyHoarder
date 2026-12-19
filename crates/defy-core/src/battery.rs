@@ -1,5 +1,5 @@
 //! Battery callbacks and Focus refresh timing from the wireless Neuron.
-use defy_protocol::Side;
+use dygma_protocol::Side;
 
 const DISCONNECTED: u8 = 4;
 const GRACE_MS: u32 = 3000;

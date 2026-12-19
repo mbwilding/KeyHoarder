@@ -1,5 +1,5 @@
 use super::{IO, connection::hands::Hands, fail, get, ignore, print, put, redirect};
-use defy_protocol::{HAS_KEYS, Packet, Side};
+use dygma_protocol::{HAS_KEYS, Packet, Side};
 const CONNECTIONS: usize = 0x20010270;
 const HAND: [usize; 2] = [0x2000ff80, 0x200100f8];
 const ROWS: usize = 0x168;

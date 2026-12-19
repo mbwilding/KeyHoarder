@@ -4,7 +4,7 @@ use defy_core::{
     layout::Layer,
     lighting::Direction::{Next, Previous},
 };
-use defy_protocol::Side::{Left, Right};
+use dygma_protocol::Side::{Left, Right};
 
 fn scan(k: &mut Keyboard, m: &Matrix) -> Vec<Output> {
     let mut reports = Vec::new();

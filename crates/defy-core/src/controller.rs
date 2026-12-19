@@ -3,7 +3,7 @@ use crate::{
     delivery::Display,
     wired::{Port, Telemetry, Wired},
 };
-use defy_protocol::{Error, Packet, Side, spi::Link};
+use dygma_protocol::{Error, Packet, Side, spi::Link};
 
 #[derive(Default)]
 pub struct Controller {
@@ -60,7 +60,7 @@ impl Controller {
         }
     }
 
-    pub fn rearm(&self, port: Port) -> Option<(defy_protocol::spi::Rearm, u32)> {
+    pub fn rearm(&self, port: Port) -> Option<(dygma_protocol::spi::Rearm, u32)> {
         let last = self.wired.last_activity(port)?;
         let plan = self.links[port.index()].rearm();
         Some((plan, last))

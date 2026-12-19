@@ -1,4 +1,4 @@
-use defy_protocol::{
+use dygma_protocol::{
     Error, MAX_PAYLOAD, MAX_RF_SIZE, Packet, Side,
     rf::{Receive::*, receive},
 };
@@ -91,7 +91,7 @@ fn header_length_is_checked_before_waiting_for_the_body() {
 
 #[test]
 fn transmit_pressure_wrap_and_disconnect_preserve_stock_order() {
-    use defy_protocol::rf::{QUEUE_CAPACITY, Transmit::*, Transmitter};
+    use dygma_protocol::rf::{QUEUE_CAPACITY, Transmit::*, Transmitter};
     let mut tx = Transmitter::default();
     let (packet, _) = Packet::from_rf(KEYS).unwrap();
     assert_eq!(tx.enqueue(packet), Ok(false));
@@ -143,7 +143,7 @@ fn transmit_pressure_wrap_and_disconnect_preserve_stock_order() {
 
 #[test]
 fn side_routing_rewrites_each_broadcast_copy_without_changing_the_original() {
-    use defy_protocol::rf::{Incoming, incoming, outgoing};
+    use dygma_protocol::rf::{Incoming, incoming, outgoing};
     let (packet, _) = Packet::from_rf(KEYS).unwrap();
     let broadcast = Packet {
         device: 0,
@@ -162,7 +162,7 @@ fn side_routing_rewrites_each_broadcast_copy_without_changing_the_original() {
 
 #[test]
 fn confirmed_rejection_retains_only_the_unsent_head_until_retry_or_disconnect() {
-    use defy_protocol::rf::{Transmit::*, Transmitter};
+    use dygma_protocol::rf::{Transmit::*, Transmitter};
     let mut tx = Transmitter::default();
     let (packet, _) = Packet::from_rf(KEYS).unwrap();
     tx.set_connected(true);
@@ -201,7 +201,7 @@ fn confirmed_rejection_retains_only_the_unsent_head_until_retry_or_disconnect() 
 
 #[test]
 fn cancelling_a_blocked_head_never_skips_or_reorders_a_wrapped_tail() {
-    use defy_protocol::rf::{QUEUE_CAPACITY, Transmit, Transmitter};
+    use dygma_protocol::rf::{QUEUE_CAPACITY, Transmit, Transmitter};
     let mut tx = Transmitter::default();
     tx.set_connected(true);
     let (packet, _) = Packet::from_rf(KEYS).unwrap();
@@ -234,7 +234,7 @@ fn cancelling_a_blocked_head_never_skips_or_reorders_a_wrapped_tail() {
 
 #[test]
 fn queued_decoded_frames_preserve_all_lengths_flags_and_wire_checksums() {
-    use defy_protocol::{OwnedPacket, SLOT_SIZE};
+    use dygma_protocol::{OwnedPacket, SLOT_SIZE};
     assert_eq!(size_of::<OwnedPacket>(), SLOT_SIZE - 1);
     let payload = core::array::from_fn::<_, { MAX_PAYLOAD + 1 }, _>(|i| i as u8);
     for len in 0..=MAX_PAYLOAD + 1 {

@@ -1,5 +1,5 @@
 use super::{Delivery, Display, Update};
-use defy_protocol::{MAX_PAYLOAD, Packet, Side, rf};
+use dygma_protocol::{MAX_PAYLOAD, Packet, Side, rf};
 
 #[derive(Default)]
 pub struct RadioLighting([Delivery; 2]);

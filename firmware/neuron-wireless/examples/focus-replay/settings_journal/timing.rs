@@ -129,7 +129,7 @@ fn measure(
         next_in: 0
     }));
     let keys = [1, 2].map(|id| {
-        [1, 0].map(|bit| frames::frame(id, defy_protocol::HAS_KEYS, &[0, bit * 4, 0, 0, 0], 1))
+        [1, 0].map(|bit| frames::frame(id, dygma_protocol::HAS_KEYS, &[0, bit * 4, 0, 0, 0], 1))
     });
     let left = Cell::new(&[2, 1][..]);
     let right = Cell::new(&[2, 1][..]);

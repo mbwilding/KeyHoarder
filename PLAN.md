@@ -8,7 +8,7 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 
 | Location | Responsibility |
 | --- | --- |
-| `crates/defy-protocol` | Shared `no_std` packet formats, CRC, SPI link messages, RF framing and versioned payloads. No hardware dependencies. |
+| `crates/dygma-protocol` | Shared `no_std` packet formats, CRC, SPI link messages, RF framing and versioned payloads. No hardware dependencies. |
 | `crates/defy-core` | Shared `no_std` connection state, matrix, key processing and report generation. Pass timestamps and events in, return actions for the board to perform. |
 | `firmware/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, USB, SPIS, radio and storage adapters. Keep each peripheral under one owner. |
 | `tools/neuron-inspect` | Offline checks of the HEX, ARM ELF and captured pointers. The separate `neuron-flash` binary shares the validated image builder and defaults to an offline plan. Keep serial dependencies on the host. |
@@ -405,7 +405,7 @@ The ARM application now connects both SPIS peripherals to composite USB. Physica
 
 ## 1. Reproduce the half protocol on the host
 
-1. Model one SPIS port in `defy-protocol` from `Spi_slave/link/spi_link_def.h` and `spi_link_slave.c`. Start with the READY response. Model the response already queued when a transaction starts, send and receive requests, DATA, empty replies, busy states and errors. Bound transfers to four slots plus the two byte header.
+1. Model one SPIS port in `dygma-protocol` from `Spi_slave/link/spi_link_def.h` and `spi_link_slave.c`. Start with the READY response. Model the response already queued when a transaction starts, send and receive requests, DATA, empty replies, busy states and errors. Bound transfers to four slots plus the two byte header.
 2. In `defy-core`, bind ports to logical sides by device ID. Reproduce the handshake, 100 ms retry, configuration request, host status and 1 s SPI disconnect. Use a simulated clock. Keep transport selection separate from key handling.
 3. Replay each side independently, swapped sockets, simultaneous presses, held modifiers, duplicate frames, bad lengths, CRC errors, queue saturation and reconnects. Release only the affected side on loss. Capture real traffic when available and label it separately from synthetic cases.
 

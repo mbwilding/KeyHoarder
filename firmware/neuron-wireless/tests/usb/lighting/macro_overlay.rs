@@ -353,12 +353,12 @@ fn filling_the_qukey_queue_starts_playback_before_the_overlay_timer_check() {
                 request(io, poll, "macros.map 5 211 96 0 0\n");
                 let mut matrix = defy_core::Matrix::default();
                 for (time, down) in [(100, 1), (110, 0)] {
-                    matrix.update(defy_protocol::Side::Left, [0, down, 0, 0, 0]);
+                    matrix.update(dygma_protocol::Side::Left, [0, down, 0, 0, 0]);
                     events.tick(time);
                     events.scan(&matrix);
                 }
                 matrix.update(
-                    defy_protocol::Side::Left,
+                    dygma_protocol::Side::Left,
                     [127, if extra == 0 { 0 } else { 2 }, 0, 0, 0],
                 );
                 let mut overlay = Vec::new();

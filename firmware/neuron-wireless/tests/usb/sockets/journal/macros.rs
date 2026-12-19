@@ -1,7 +1,7 @@
 use super::*;
 use crate::macro_scan;
 use defy_core::{focus::image, hid::Key, wired::Port};
-use defy_protocol::HAS_KEYS;
+use dygma_protocol::HAS_KEYS;
 
 fn send(halves: &[super::super::Half; 2], port: Port, down: u8, turn: &mut dyn FnMut() -> bool) {
     let half = &halves[port.index()];

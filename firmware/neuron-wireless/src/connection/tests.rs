@@ -457,7 +457,7 @@ fn a_reply_at_the_probe_deadline_waits_until_after_the_next_successful_send() {
 fn losing_one_of_two_paths_preserves_the_chord_until_the_last_path_drops() {
     extern crate std;
     use defy_core::keyboard::{Keyboard, Output};
-    use defy_protocol::{HAS_KEYS, Packet};
+    use dygma_protocol::{HAS_KEYS, Packet};
     for cable_first in [false, true] {
         for relay in [false, true] {
             for modifier_first in [false, true] {
@@ -518,13 +518,13 @@ fn losing_one_of_two_paths_preserves_the_chord_until_the_last_path_drops() {
 
 #[test]
 fn rf_detach_preserves_an_alternate_path_and_never_touches_the_other_hand() {
-    use defy_protocol::{HAS_KEYS, Packet, Side};
+    use dygma_protocol::{HAS_KEYS, Packet, Side};
     for side in [Side::Left, Side::Right] {
         let right = side == Side::Right;
         let other = if right { Side::Left } else { Side::Right };
         for path in [None, Some(1), Some(9)] {
             let mut hands = hands::Hands::default();
-            let id = defy_protocol::rf::side_device(side);
+            let id = dygma_protocol::rf::side_device(side);
             hands.connected(id, false);
             let alternate = path.map(|device| device + u8::from(right));
             if let Some(device) = alternate {

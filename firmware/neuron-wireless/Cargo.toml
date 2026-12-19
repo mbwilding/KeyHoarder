@@ -36,7 +36,7 @@ embassy-nrf = { workspace = true, features = ["nrf52833", "reset-pin-as-gpio", "
 embedded-storage-async = { workspace = true, optional = true }
 embedded-storage = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
-defy-protocol.workspace = true
+dygma-protocol.workspace = true
 defy-core.workspace = true
 embassy-usb.workspace = true
 embassy-sync.workspace = true

@@ -19,7 +19,7 @@ use core::{
 mod irq;
 #[path = "spis-replay/traffic.rs"]
 mod traffic;
-use defy_protocol::HAS_KEYS;
+use dygma_protocol::HAS_KEYS;
 use embassy_nrf::interrupt::{self, InterruptExt};
 use irq::{LATE_ONE, ONE, TWO};
 use neuron_wireless::{

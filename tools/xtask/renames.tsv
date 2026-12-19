@@ -1,0 +1,3 @@
+# Symbol renames since the function baseline built from 2b83ed7, as old<TAB>new.
+# Identifiers match length prefixed v0 segments. Other text replaces the normalised symbol.
+defy_protocol	dygma_protocol

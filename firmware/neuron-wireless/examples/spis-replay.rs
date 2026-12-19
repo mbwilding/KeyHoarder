@@ -17,7 +17,7 @@ use core::{
     task::{Context, Poll, Waker},
 };
 use defy_core::wired::Port;
-use defy_protocol::{HAS_KEYS, SLOT_SIZE, spi::MAX_TRANSFER};
+use dygma_protocol::{HAS_KEYS, SLOT_SIZE, spi::MAX_TRANSFER};
 use embassy_nrf as _;
 use neuron_wireless::{
     Events,

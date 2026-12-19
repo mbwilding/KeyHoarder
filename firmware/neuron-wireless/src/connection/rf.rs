@@ -12,7 +12,7 @@ use defy_core::{
     lighting::{BRIGHTNESS, DEFAULT_LEVELS, Lighting, RETRY_LAYERS, SLEEP, Update},
     wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
 };
-use defy_protocol::{
+use dygma_protocol::{
     Error, HAS_KEYS, OwnedPacket, Packet, Side,
     rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},
 };

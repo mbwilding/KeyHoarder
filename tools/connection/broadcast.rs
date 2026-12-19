@@ -3,7 +3,7 @@ use super::{
     connection::{Ble, Signals, connection_frames},
     fail, get, print, put, word,
 };
-use defy_protocol::{MAX_RF_SIZE, Side, rf};
+use dygma_protocol::{MAX_RF_SIZE, Side, rf};
 const SIDES: [usize; 2] = [0x20011ee0, 0x20014160];
 const PIPES: [usize; 2] = [0x20036000, 0x20039000];
 

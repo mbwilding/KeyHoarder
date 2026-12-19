@@ -2,7 +2,7 @@ mod bindings;
 use super::*;
 use bindings::Bindings;
 use core::cell::Cell;
-use defy_protocol::HAS_KEYS;
+use dygma_protocol::HAS_KEYS;
 
 pub(super) struct Half<'a> {
     pub(super) ready: &'static AtomicBool,

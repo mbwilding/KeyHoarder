@@ -70,7 +70,7 @@ pub struct Events {
     keyboard: RefCell<Keyboard>,
     display: RefCell<Display>,
     lens: lens::Lens,
-    scanned: [Cell<u16>; defy_protocol::ROWS],
+    scanned: [Cell<u16>; dygma_protocol::ROWS],
     overflow: Cell<bool>,
     rescan: Cell<bool>,
     reports: Reports,
@@ -259,7 +259,7 @@ impl Events {
         self.scan_rows(matrix.rows(), &mut || {});
     }
 
-    fn scan_rows(&self, rows: [u16; defy_protocol::ROWS], service: &mut dyn FnMut()) {
+    fn scan_rows(&self, rows: [u16; dygma_protocol::ROWS], service: &mut dyn FnMut()) {
         let mut changed = false;
         let mut pressed = false;
         for (saved, &now) in self.scanned.iter().zip(&rows) {

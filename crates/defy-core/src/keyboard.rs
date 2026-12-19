@@ -17,7 +17,7 @@ use crate::{
     macros::Control,
     roles::{RoleEvent, Roles, first_column},
 };
-use defy_protocol::ROWS;
+use dygma_protocol::ROWS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {

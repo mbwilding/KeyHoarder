@@ -1,4 +1,4 @@
-use defy_protocol::Packet;
+use dygma_protocol::Packet;
 
 #[derive(Clone, Copy)]
 pub enum Phase {

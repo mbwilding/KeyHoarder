@@ -5,7 +5,7 @@ use core::{
 };
 use cortex_m::interrupt::{Mutex, free};
 use defy_core::wired::{DISCONNECT_MS, Port};
-use defy_protocol::{
+use dygma_protocol::{
     SLOT_SIZE,
     spi::{MAX_TRANSFER, Rearm},
 };

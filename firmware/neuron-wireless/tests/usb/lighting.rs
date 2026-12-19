@@ -13,7 +13,7 @@ mod super_overlay;
 
 use super::{Event, Events, Io, address_and_configure, request, session};
 use defy_core::{Matrix, hid::Key};
-use defy_protocol::{Packet, SLOT_SIZE};
+use dygma_protocol::{Packet, SLOT_SIZE};
 
 fn stock_slot(command: u8, payload: &[u8]) -> [u8; SLOT_SIZE] {
     Packet {
@@ -115,7 +115,7 @@ pub(super) fn map_keys(io: &Io, poll: &mut dyn FnMut(), keys: &[u16]) {
 
 fn scan(events: &Events, now: u32, bits: u8) {
     let mut matrix = Matrix::default();
-    matrix.update(defy_protocol::Side::Left, [bits, 0, 0, 0, 0]);
+    matrix.update(dygma_protocol::Side::Left, [bits, 0, 0, 0, 0]);
     events.tick(now);
     events.scan(&matrix);
 }
@@ -378,7 +378,7 @@ fn reset_replays_a_missed_layer_and_half_timeout_releases_it() {
         connect(&bridge, left, 0);
         io.limit_in(0x83, 0);
         bridge.transfer(left, 1, &[2, 1]).unwrap();
-        let keys = frame(left, defy_protocol::HAS_KEYS, &[&[1, 0, 0, 0, 0]]);
+        let keys = frame(left, dygma_protocol::HAS_KEYS, &[&[1, 0, 0, 0, 0]]);
         bridge.transfer(left, 1, &keys).unwrap();
         poll();
         assert_eq!(io.recv(0x83), None);

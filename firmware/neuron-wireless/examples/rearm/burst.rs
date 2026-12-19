@@ -148,7 +148,7 @@ pub(super) fn run(stress: bool) -> ! {
         assert_eq!(get(base + 0x548), 34);
         let tx = get(base + 0x544) as *const u8;
         let slot = unsafe { &*tx.add(2).cast::<[u8; 32]>() };
-        let packet = defy_protocol::Packet::from_spi_slot(slot).unwrap();
+        let packet = dygma_protocol::Packet::from_spi_slot(slot).unwrap();
         assert_eq!(packet.device, 5);
         assert!(matches!(packet.command, 20 | 21 | 23..=25));
     }

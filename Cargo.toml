@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 exclude = ["official"]
-members = ["crates/defy-core", "crates/defy-protocol", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
-default-members = ["crates/defy-core", "crates/defy-protocol", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
+members = ["crates/defy-core", "crates/dygma-protocol", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
+default-members = ["crates/defy-core", "crates/dygma-protocol", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,7 +11,7 @@ publish = false
 
 [workspace.dependencies]
 defy-core = { path = "crates/defy-core" }
-defy-protocol = { path = "crates/defy-protocol" }
+dygma-protocol = { path = "crates/dygma-protocol" }
 embassy-executor = "0.10"
 embassy-futures = "0.1"
 embassy-nrf = "0.11"

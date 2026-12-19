@@ -42,7 +42,7 @@ use core::{
     ptr::{read_volatile, write_volatile},
 };
 use defy_core::wired::Port;
-use defy_protocol::{HAS_KEYS, SLOT_SIZE, spi::MAX_TRANSFER};
+use dygma_protocol::{HAS_KEYS, SLOT_SIZE, spi::MAX_TRANSFER};
 #[cfg(feature = "rearm-interrupt")]
 use embassy_executor::InterruptExecutor;
 use embassy_executor::raw::Executor;

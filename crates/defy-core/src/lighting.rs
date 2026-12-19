@@ -1,4 +1,4 @@
-use defy_protocol::{MAX_PAYLOAD, Packet, Side};
+use dygma_protocol::{MAX_PAYLOAD, Packet, Side};
 
 const NEURON: u8 = 5;
 pub(crate) const EFFECT_BOUNDARY: u8 = 11 - 3;

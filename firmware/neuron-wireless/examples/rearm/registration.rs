@@ -7,7 +7,7 @@ use core::{
     pin::pin,
     task::{Context, Waker},
 };
-use defy_protocol::Packet;
+use dygma_protocol::Packet;
 
 const HALF: usize = 0x180000;
 const GPIO: usize = 0x20000000;

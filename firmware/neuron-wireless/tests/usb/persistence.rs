@@ -65,7 +65,7 @@ fn cold_boot_applies_a_cdc_keymap_and_discards_an_unfinished_replacement() {
         assert_eq!(request(io, poll, "led.brightness\n"), b"70 ");
         let mut matrix = defy_core::Matrix::default();
         for pressed in [true, false] {
-            matrix.update(defy_protocol::Side::Left, [u8::from(pressed), 0, 0, 0, 0]);
+            matrix.update(dygma_protocol::Side::Left, [u8::from(pressed), 0, 0, 0, 0]);
             events.scan(&matrix);
             poll();
             let mut report = [0; 30];

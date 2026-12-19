@@ -1,5 +1,5 @@
 use super::{IO, fail, get, print, put, redirect, word};
-use defy_protocol::{
+use dygma_protocol::{
     MAX_PAYLOAD, Packet,
     rf::{Transmit, Transmitter},
 };
@@ -85,7 +85,7 @@ pub fn exercise() {
                     more: len % 2 == 0,
                     payload: &payload[..len],
                 };
-                let mut frame = [0; defy_protocol::MAX_RF_SIZE];
+                let mut frame = [0; dygma_protocol::MAX_RF_SIZE];
                 let expected = packet.write_rf(&mut frame).unwrap();
                 if !queue.enqueue(packet).unwrap() {
                     fail(b"gateway enqueue\0")

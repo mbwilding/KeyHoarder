@@ -496,7 +496,7 @@ fn spi_snapshot_is_read_only_and_retains_first_contact() {
     trace.end(Some(2), 1);
     trace.end(None, 65538);
     trace.slot(true, None, false);
-    trace.slot(false, Some(defy_protocol::Side::Left), true);
+    trace.slot(false, Some(dygma_protocol::Side::Left), true);
     trace.expired();
     trace.sample(16);
     let expected = b"1 1 1 256 1 3 2 2 2 65535 1 1 1 1 1 2 16 0 0 0 0 0 0 0 0 0 0 0 \r\n.\r\n";

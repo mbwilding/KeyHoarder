@@ -4,7 +4,7 @@ use crate::{
     delivery::Delivery,
     lighting::{Lighting, RETRY_LAYERS},
 };
-use defy_protocol::{Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
+use dygma_protocol::{Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
 
 const PROBE_MS: u32 = 100;
 pub const DISCONNECT_MS: u32 = 1000;

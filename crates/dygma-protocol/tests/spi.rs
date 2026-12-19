@@ -1,4 +1,4 @@
-use defy_protocol::{
+use dygma_protocol::{
     SLOT_SIZE,
     spi::{Link, MAX_TRANSFER},
 };

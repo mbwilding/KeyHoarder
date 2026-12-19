@@ -21,7 +21,7 @@ use core::{
     sync::atomic::Ordering::Relaxed,
     task::{Context, Poll, Waker},
 };
-use defy_protocol::HAS_KEYS;
+use dygma_protocol::HAS_KEYS;
 use embassy_nrf::interrupt::{self, InterruptExt};
 use irq::{LATE_ONE, ONE, TWO};
 use lighting::Phase;

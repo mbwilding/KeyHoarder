@@ -1,5 +1,5 @@
 use defy_core::{controller::Controller, wired::Port};
-use defy_protocol::{Error, Packet, SLOT_SIZE, Side};
+use dygma_protocol::{Error, Packet, SLOT_SIZE, Side};
 
 const POLL: &[u8] = &[0xff; 2];
 const SEND: &[u8] = &[2, 1];

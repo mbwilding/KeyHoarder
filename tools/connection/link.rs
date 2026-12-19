@@ -166,7 +166,7 @@ pub fn exercise() {
 
 fn restart_loss() {
     use super::hands;
-    use defy_protocol::Side;
+    use dygma_protocol::Side;
     redirect(0x492a4, super::ignore as *const ());
     unsafe { core::arch::asm!("dsb", "isb") };
     let init: extern "C" fn(usize, u32) = unsafe { core::mem::transmute(0x4bf55usize) };

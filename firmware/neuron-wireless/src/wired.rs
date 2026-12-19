@@ -7,7 +7,7 @@ use core::{
     task::{Context, Poll},
 };
 use defy_core::{controller::Controller, wired::Port};
-use defy_protocol::{
+use dygma_protocol::{
     Error, Side,
     spi::{MAX_TRANSFER, Rearm, SLOTS},
 };
@@ -45,7 +45,7 @@ pub struct Bridge<'a> {
 
 impl<'a> Bridge<'a> {
     #[inline(always)]
-    fn rows(&self, controller: &mut Controller) -> [u16; defy_protocol::ROWS] {
+    fn rows(&self, controller: &mut Controller) -> [u16; dygma_protocol::ROWS] {
         #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
         {
             let rows = controller.matrix().rows();

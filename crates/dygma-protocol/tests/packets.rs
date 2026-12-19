@@ -1,4 +1,4 @@
-use defy_protocol::{Error, HAS_KEYS, MAX_PAYLOAD, MAX_RF_SIZE, Packet, SLOT_SIZE, Side};
+use dygma_protocol::{Error, HAS_KEYS, MAX_PAYLOAD, MAX_RF_SIZE, Packet, SLOT_SIZE, Side};
 
 const RF_KEYS: &[u8] = &[0x44, 0x50, 10, 4, 5, 0x12, 1, 2, 0, 0, 128];
 

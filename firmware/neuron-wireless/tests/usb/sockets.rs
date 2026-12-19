@@ -12,7 +12,7 @@ mod wake;
 
 use super::typing;
 use defy_core::wired::Port;
-use defy_protocol::{HAS_KEYS, Side};
+use dygma_protocol::{HAS_KEYS, Side};
 use neuron_wireless::wired::{Bridge, Socket};
 use std::{
     cell::{Cell, RefCell},
@@ -142,7 +142,7 @@ impl Master<'_> {
         self.request();
         let data = self.clock(&[0xff; 34]);
         assert_eq!(&data[..2], [34, 3]);
-        let packet = defy_protocol::Packet::from_spi_slot(data[2..].try_into().unwrap()).unwrap();
+        let packet = dygma_protocol::Packet::from_spi_slot(data[2..].try_into().unwrap()).unwrap();
         assert_eq!(
             (packet.device, packet.command, packet.more),
             (5, command, more)
@@ -193,7 +193,7 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
             }
             master.read(21, false);
             let held = [0, 4, 0, 0, 0];
-            master.send(defy_protocol::HAS_KEYS, &held);
+            master.send(dygma_protocol::HAS_KEYS, &held);
             usb();
             let pressed = io.recv(0x83).unwrap();
             assert_eq!(pressed[4], 8);
@@ -222,7 +222,7 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
             bridge.tick(1400, [true; 2]);
             assert_eq!(master.clock(&POLL), stale);
             master.handshake();
-            master.send(defy_protocol::HAS_KEYS, &held);
+            master.send(dygma_protocol::HAS_KEYS, &held);
             usb();
             assert_eq!(io.recv(0x83).unwrap(), pressed);
             assert_eq!(io.recv(0x83), None);

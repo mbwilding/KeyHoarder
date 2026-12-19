@@ -1,6 +1,6 @@
 use super::Io;
 use defy_core::wired::Port;
-use defy_protocol::{HAS_KEYS, Packet, SLOT_SIZE, Side, spi::MAX_TRANSFER};
+use dygma_protocol::{HAS_KEYS, Packet, SLOT_SIZE, Side, spi::MAX_TRANSFER};
 use embassy_usb::driver::Event;
 use neuron_wireless::wired::Bridge;
 

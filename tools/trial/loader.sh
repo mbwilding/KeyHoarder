@@ -26,7 +26,7 @@ test "$(wc -c <"$out/request.bin")" -eq 4096
 cargo test --locked -p neuron-inspect --features flash --bin neuron-flash -- --ignored --exact flash_tests::capture_application_streams
 core_target=target/trial-core
 CARGO_PROFILE_RELEASE_LTO=false cargo build --locked --offline --release --target thumbv7em-none-eabihf \
-    --target-dir "$core_target" -p defy-core -p defy-protocol --features defy-core/compact-focus
+    --target-dir "$core_target" -p defy-core -p dygma-protocol --features defy-core/compact-focus
 libs="$core_target/thumbv7em-none-eabihf/release"
 rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O \
     -L "dependency=$libs" --extern defy_core="$libs/libdefy_core.rlib" \

@@ -1,6 +1,6 @@
 use super::*;
 use defy_core::lighting::{Lighting, RETRY_LAYERS, Update};
-use defy_protocol::{MAX_PAYLOAD, Side};
+use dygma_protocol::{MAX_PAYLOAD, Side};
 use usb::Traffic;
 
 const RTC_COUNTER: usize = 0x20004504;

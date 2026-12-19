@@ -1,5 +1,5 @@
 //! Offline KeyboardHands callbacks, after the transport has accepted a packet.
-use defy_protocol::{Error, Packet, ROWS, Side};
+use dygma_protocol::{Error, Packet, ROWS, Side};
 
 #[derive(Default)]
 pub struct Hands {

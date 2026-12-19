@@ -87,6 +87,21 @@ Of 7,296 cases, only the 1,568 unmasked cases with a higher priority incoming IR
 
 The [offline trial rehearsal](neuron-flash.md#offline-trial-rehearsal) checks the extracted application and combined hashes, then loads the pinned RF prefix and linked application into QEMU on the MPS2 AN386. The [guest](../tools/trial/startup.rs) starts at the final RF function at `0x28590` with the RF stack and vector table. It replaces the first instructions at Rust `main` in guest memory with a jump to a register recorder. The RF function, application vectors and Reset handler execute unchanged.
 
-All eight combinations of two RAM fills, PRIMASK 0 or 1 and BASEPRI 0 or `0x80` reached the recorder. The RF push left its saved r3 at `0x200093F8` and the preceding 24 guard bytes intact. Reset selected MSP `0x20020000`, initialised data, cleared BSS and enabled FPU access. Thread mode remained privileged with RF VTOR and both interrupt masks unchanged.
+All 32 combinations of two RAM fills, PRIMASK 0 or 1 and BASEPRI `0x00` through `0xE0` in steps of `0x20` reached the recorder. The RF push left its saved r3 at `0x200093F8` and the preceding 24 guard bytes intact. Reset selected MSP `0x20020000`, initialised data, cleared BSS and enabled FPU access. Thread mode remained privileged with RF VTOR and both interrupt masks unchanged.
 
-This test stops before Embassy starts. The MBR, S140, earlier RF initialisation, nRF peripherals and installed loader are outside the simulation. Masked entry remains a USB startup risk. Establish actual interrupt state and ownership before changing it.
+## Interrupt masks from RF reset
+
+The same script runs the [RF startup model](../tools/trial/rf.rs) from the pinned reset vector at `0x287F4`. Each of the 32 initial states runs with ten register combinations. The first 320 runs retain the original RF calls. Another 320 runs redirect four BL instructions to probes that record PRIMASK and BASEPRI, restore the scratch registers and branch to the original targets with the original return addresses.
+
+| Call site | State sampled | Destination |
+| --- | --- | --- |
+| `0x28806` | After copying RF data | System initialisation at `0x28468` |
+| `0x2880A` | After system initialisation | Runtime entry at `0x27258` |
+| `0x2729A` | After clearing RF BSS | Constructors at `0x272F4` |
+| `0x272A2` | After constructors | Application handoff at `0x28590` |
+
+All 1,280 samples and all 672 Rust entry records retained the incoming pair. The script checks QEMU translated RF blocks for expected paths and rejects MSR, CPSID, CPSIE or SVC instructions. Separate disposable probes briefly set PRIMASK or BASEPRI and restored it before returning. Each failed its corresponding sample assertion despite the restored final value.
+
+AN386 lacks the nRF register map. In both groups starting at RF reset the guest checks and redirects seven address loads and one literal to RAM. It tests factory word `0x10000130` unequal to 13 and equal to 13 with `0x10000134` set to 0, 1, 2 and 3. Each runs with reset reason bit zero clear and set. Checks cover the 17 trim copies, clock register writes, conditional UICR read and POWER write, reset reason write, RF data, BSS and final return address. The RAM records the value written to RESETREAS without emulating write semantics. The register inputs are synthetic.
+
+These runs stop before Embassy starts and assume privileged Thread mode, RF VTOR and no incoming interrupts. The installed loader, MBR, S140 and physical peripheral effects remain outside the model. With the [tested priorities](#rf-vector-replay), PRIMASK 1 blocks all tested external lines. BASEPRI `0x80` alone allows P2 USBD while blocking P6 CLOCK_POWER, RTC1 and both SPI lines. Verify the upstream handoff before changing interrupt ownership or enabling interrupts.

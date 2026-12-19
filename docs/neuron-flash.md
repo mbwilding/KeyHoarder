@@ -40,7 +40,7 @@ Run [the trial script](../tools/trial/run.sh) from the repository root with cach
 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
 ```
 
-The ordinary wired build leaves the half reset pins as inputs, N2 reboot disabled and settings volatile. It has 53,884 bytes between static RAM and the initial stack pointer. The script checks the [RF handoff](startup.md#executing-the-final-rf-call) and both simulated upload plans. It leaves the release ELF under `target/thumbv7em-none-eabihf/release/neuron-wireless`. It removes temporary raw images on exit. It never supplies a serial port or enables writing.
+The ordinary wired build leaves the half reset pins as inputs, N2 reboot disabled and settings volatile. It has 53,884 bytes between static RAM and the initial stack pointer. The script checks the [RF handoff](startup.md#executing-the-final-rf-call) and [interrupt masks from RF reset](startup.md#interrupt-masks-from-rf-reset) before both simulated upload plans. It leaves the release ELF under `target/thumbv7em-none-eabihf/release/neuron-wireless`. It removes temporary raw images on exit. It never supplies a serial port or enables writing.
 
 The measured application SHA256 was `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e`. Including the RF prefix gave `d2f6c62548fa51c72f0a9d9c66e785c176e47945285ba696b5be0a2ee25568d5`. Recheck after each build.
 

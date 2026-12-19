@@ -181,3 +181,12 @@ After reassembly and a power cycle the halves were connected while a restore was
 The first save wrote the 43 settings to `0x75000..0x77000`. The firmware verified both pages and live readback still matched. After an unplugged power cycle with no restore, the boot snapshot reported both pages occupied, all 43 settings matched the backup from flash and both halves registered. The owner confirmed persistence independently. Settings on this unit are no longer volatile.
 
 The owner reported two gaps. The Neuron green status LED stays off on the Rust build but lights under stock in normal operation. Flashing still required the internal button, because the installed fourth trial only supported host confirmation. The new build carries [top left key entry](n2-reboot.md#key-confirmation-in-qemu), which has not run on hardware. Physical interruption during NVMC programming, loader re-entry without a write and the stock update path remain unverified.
+
+## Top left key entry and verified start
+
+On 19 December 2026 the owner approved software loader entry and a verified start on the persistence build, with no new firmware. Before entry the boot snapshot reported loader `0x77000` and both settings pages occupied, both halves registered and a fresh export of all 43 settings matched the saved profile byte for byte.
+
+`cargo flash-neuron --enter-bootloader rust-key` armed the request and the owner tapped the top left key on the left half within the 30 second window. The application reset and N2 enumerated as `35ef:0013` with the placeholder serial on the same physical port. The internal button was not used. `--guarded-start` then confirmed historical N2, the upper MBR pointer, the RF prefix and the installed persistence payload CRC32 `483F2822`, sent start and received a full acknowledgement. No erase, upload or write command was sent.
+
+The application returned on its usual port with a new device number. Both settings pages were still occupied, all 43 settings matched the pre-entry export by direct readback and both halves registered as IDs 1 and 2 with zero invalid DMA, rejected slots or idle timeouts. Software entry and return without opening the Neuron now work on this unit. Recovery after an interrupted erase or programming step remains untested on hardware.
+

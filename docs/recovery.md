@@ -140,4 +140,10 @@ The tagged [SDK configuration](https://github.com/Dygmalab/NeuronWireless_defy/b
 
 Use the user supplied Bazecor JSON in the workspace as the settings restore source after an approved rollback. It parsed successfully. Its Neuron ID matched the connected USB serial. The export contained 36 command entries including 800 custom keymap values, macros, superkeys, lighting and wireless preferences. A separate copy was verified outside Git with owner access only. The read only Focus query `eeprom.contents` returned an empty payload and supplied no usable raw backup. Keep arguments out of this query. The [compiled handler](#why-settings-cannot-distinguish-the-layouts) omits both loops, but the source includes a write path for builds with nonzero storage length.
 
-The export has not been restored. No pairing database, Bluetooth bonds or complete device image have been verified. Keep settings files and device identifiers out of commits.
+No pairing database, Bluetooth bonds or complete device image have been verified. Keep settings files and device identifiers out of commits.
+
+## Live settings restore on 19 December 2026
+
+After [stock software entry](physical-recovery.md#stock-software-entry-over-usb) and a power cycle, the owner reported QWERTY and no lights. Direct Focus reads found 26 of 35 numeric settings differed from the private export. Nine already matched. This comparison is against the saved export. No live snapshot was taken before entry.
+
+With separate approval, a temporary Rust client verified the USB identity, stock versions and matching backup copies, then restored the 26 changed settings over CDC. It sent Superkeys before the keymap, skipped the pairing action and finished with `led.mode 0` as Bazecor does. A fresh serial connection read all 35 settings directly and matched every numeric value. Lighting mode read back as zero. The owner confirmed the custom layout and lights returned and declined a further power cycle. Cold persistence, RF pairing and Bluetooth bonds remain unverified. No firmware upload was performed.

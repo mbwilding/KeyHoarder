@@ -31,21 +31,23 @@ The [offline rehearsal](#offline-trial-rehearsal) with `HISTORICAL=1` runs the f
 
 ## Software bootloader entry
 
-Preview either [entry sequence](../tools/neuron-inspect/src/entry.rs) offline. Neither preview enumerates devices or opens a port.
+Preview any [entry sequence](../tools/neuron-inspect/src/entry.rs) offline. Previews do not enumerate devices or open ports.
 
 ```sh
 cargo flash-neuron --enter-bootloader stock
 cargo flash-neuron --enter-bootloader rust
+cargo flash-neuron --enter-bootloader rust-key
 ```
 
-**Live entry can change flash even without an upload.** Keep Bazecor and other serial clients closed. Live use requires the selected profile, `--port` with an explicit Linux application tty and the matching confirmation flag in the order shown by `--help`. Both paths require separate approval. Back up settings before stock entry. The export excludes pairing.
+**Live entry can change flash even without an upload.** Keep Bazecor and other serial clients closed. Live use requires the selected profile, `--port` with an explicit Linux application tty and the matching confirmation flag in the order shown by `--help`. All paths require separate approval. Back up settings before stock entry. The export excludes pairing.
 
 | Profile | Required acknowledgement | Behaviour |
 | --- | --- | --- |
 | Stock | `--confirm-settings-erase` | Checks Defy Wireless, package 2.6.0 and Neuron 2.2.1. Sends `upgrade.start` once, resetting both halves. Waits for an empty response, then polls `upgrade.isReady` up to 100 times within a 30 second window. Press the top left key when prompted. A true reply can occur without a key. `upgrade.neuron` then requests erasure of both settings pages before reboot. |
 | Rust | `--confirm-request-page` | Checks Defy Wireless and the matching Rust prototype version. Requires `bootloader.reboot` to return `ready` before sending the [guarded confirmation](n2-reboot.md#focus-extension). Requires an empty Focus acknowledgement. The final request page can be erased and rewritten. The default build reports unavailable. |
+| Rust with `key-confirm` (`rust-key`) | `--confirm-request-page` | Requires `key-required`, arms a 30 second window and polls for a [fresh physical press](n2-reboot.md#key-confirmation-in-qemu) before sending the final confirmation. The final page can change. There is no fallback to direct entry. |
 
-The Linux checks require `35ef:0012`, the chosen USB descriptor profile, HID report descriptor, CDC interface and a consistent application identity before and after opening the port. Replies must have complete Focus framing. The stock final request can detach before a reply. Both modes require two stable observations of a fresh `35ef:0013` device with the 93 captured descriptor bytes and CDC binding on the same physical port within ten seconds. The serial must match the application or the known N2 placeholder. A placeholder provides port correlation only.
+The Linux checks require `35ef:0012`, the chosen USB descriptor profile, HID report descriptor, CDC interface and a consistent application identity before and after opening the port. Replies must have complete Focus framing. The stock final request can detach before a reply. All modes require two stable observations of a fresh `35ef:0013` device with the 93 captured descriptor bytes and CDC binding on the same physical port within ten seconds. The serial must match the application or the known N2 placeholder. A placeholder provides port correlation only.
 
 A failed final transmission or missing Rust acknowledgement reports the USB observation and still exits unsuccessfully. No automatic retry, loader command, upload or exit follows. A failure after stock activation can leave the halves reset or the updater active. Avoid repeating commands on a guess. Software entry depends on working application USB and cannot replace [physical recovery](physical-recovery.md).
 

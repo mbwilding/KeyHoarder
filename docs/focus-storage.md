@@ -1266,7 +1266,7 @@ The [QEMU guest](../tools/trial/save.rs) uses the historical N2 bytes, simulated
 
 The synthetic and private profiles each passed 14 cases. With the private backup the save programmed 748 words in 1,323 executor turns with paired SPI traffic. No turn added more than one programmed word. No adjacent guard changed. The simulated USB reset and regulator loss cases stopped after 16 words. Corruption before header publication left it erased. Corruption after publication failed final verification. Further cases covered wrong profiles, unexpected layouts, changed loader code, occupied pages and an altered header at boot.
 
-Stack watermarks below guest case entry were 8,232 bytes during the private save and 27,200 during cold loading. The separate internal RC release build ends at `0x48470` and leaves 44,840 bytes above static RAM. The guest watermarks exclude the surrounding startup stack and do not prove a hardware margin.
+Stack watermarks below guest case entry were 8,232 bytes during the private save and 27,200 during cold loading. The separate internal RC release build with [key confirmation](n2-reboot.md#key-confirmation-in-qemu) ends at `0x489b8` and leaves 44,808 bytes above static RAM. The guest watermarks exclude the surrounding startup stack and do not prove a hardware margin.
 
 For an offline personalised build use a new private pin path. The guarded installer does not accept this application.
 

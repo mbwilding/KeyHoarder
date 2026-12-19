@@ -4,13 +4,17 @@
 
 ## Focus extension
 
-The top left key on the left half can serve as confirmation while a working application is listening. The stock path below uses the physical position independently of the mapped key. Rust currently accepts a host confirmation only. The first trial code used a 100 ms Embassy timer before writing the request. Later clock fixes restored timed housekeeping. A stalled timer is plausible but unproven. Test the current request and reset sequence in QEMU before another live attempt. For key confirmation, arm a short window from the host, accept only a new physical press at row zero and column zero, and expire it on timeout or USB reset. Keep the internal button available for recovery when the application cannot run.
+The fourth wired trial uses host confirmation only. New `first-save` builds include `key-confirm`, which requires a physical press before the host can request entry. The key alone does nothing special. Keep the internal button accessible if the application, USB or left half fails.
 
 The [Rust flasher entry mode](neuron-flash.md#software-bootloader-entry) checks availability and watches the USB transition. Use its offline preview during development.
 
-`bootloader.reboot` queries availability. It returns `unavailable` in the default build and on an unrecognised device. The opt-in build can return `ready` after the startup checks below. This status cannot prove successful recovery.
+`bootloader.reboot` queries availability. It returns `unavailable` in the default build and on an unrecognised device. After the startup checks below, plain `n2-reboot` returns `ready`. The keyed build returns `key-required`.
 
-Only the exact line `bootloader.reboot confirm` with LF or CRLF requests a reset. **Confirmation can erase and rewrite the final flash page.** It is a separate Rust extension. Neither a CDC baud change nor the Bazecor update sequence substitutes for confirmation. Any host able to send Focus commands can send this line. The confirmation text prevents accidental activation and provides no authentication.
+1. The flasher sends `bootloader.reboot arm` once. The registered left half must have its top left key released. The reply is `waiting`.
+2. The [key handler](../crates/defy-core/src/focus/boot_key.rs) consumes a new press at physical row zero, column zero before mapping, regardless of socket. The device clock must have advanced since arming. The press stays hidden from HID through release.
+3. The host polls `bootloader.reboot` for `confirmed`. Both press and final command must arrive within the original 30 seconds. The device uses RTC1 and the host independently limits polling. A USB transition, CDC restart, left disconnect or socket change cancels the window. Confirmation is single use.
+
+Only the exact line `bootloader.reboot confirm` with LF or CRLF requests a reset. **Confirmation can erase and rewrite the final flash page.** This Rust extension is separate from the Bazecor update sequence. The key checks physical input and provides no host authentication.
 
 After a complete command, the [CDC task](../firmware/neuron-wireless/src/cdc.rs) submits the Focus reply and waits 100 ms. A failed reply stops the request. Reset, suspend, deconfiguration and detected USB power loss cancel the session, including a queued delay. A new session clears the partial line and request. The response confirms parsing only. USB delivery, entry into update mode and rollback still require hardware verification.
 
@@ -39,6 +43,27 @@ cargo neuron
 ```
 
 The last command restores the default build artifact. All commands above run without a keyboard. Synthetic flash tests cover conflicting pointers, unknown code, CRC values, stale requests, unexpected page contents, erase bounds and readback failure. On 18 December 2026 an additional in-memory check with the extracted historical release accepted the exact code for both populated MBR and erased MBR with matching UICR. This exercised Rust record generation in simulated storage only.
+
+## Key confirmation in QEMU
+
+```sh
+ENTRY=legacy bash tools/trial/alarm.sh
+ENTRY=key bash tools/trial/alarm.sh
+```
+
+The [ARM guest](../tools/trial/entry.rs) exercises the Embassy timer, both wired sockets, mock USB, CDC parser and N2 guard. The harness redirects peripheral registers to RAM and records the final system reset call. All 24 cases passed on 19 December 2026.
+
+| After acknowledgement | Time to reset call at 32,768 Hz |
+| --- | --- |
+| Normal RTC1 interrupts, either protocol | 3,277 ticks, about 100 ms |
+| RTC1 interrupt withheld, SPI every 33 or 100 ticks | 3,300 ticks |
+| RTC1 interrupt withheld, SPI every 1,024 ticks | 4,096 ticks |
+| RTC1 interrupt withheld and no SPI wake | No request within 4,096 ticks |
+| Frozen counter with both sockets active | No housekeeping or request in 4,096 simulated steps |
+
+A stopped counter reproduces the first trial symptom. The original failure remains unproven. A USB reset cancelled entry while waiting, after the press and one tick before the scheduled write. Cases also covered swapped sockets, held and unrelated keys, disconnect, timeout, power, USB reset flags and watchdog checks.
+
+Successful runs matched all 4,096 request page bytes from the historical replay. Only the idle record case requested an erase at `0x7f000`. Every case preserved both settings pages. The [separate historical replay](#software-entry-in-qemu) accepted the same record without a button. RAM models cannot verify physical erase timing, reset or USB enumeration.
 
 ## Software entry in QEMU
 

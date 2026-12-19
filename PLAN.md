@@ -284,7 +284,8 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Confirm [both settings pages blank on hardware](docs/physical-recovery.md#fourth-wired-rust-trial) on two boots, then restore and verify all 43 settings in RAM.
 * [x] Verify an [explicit first save](docs/focus-storage.md#first-save-with-embassy-nvmc) with independent profile fingerprint, fresh blank check and all 43 cold replies in QEMU.
 * [ ] Review the personalised RC upgrade and stock rollback. Verify hardware persistence only in a separately authorised trial.
-* [ ] Rehearse Rust software entry after the clock fixes and investigate host armed confirmation with the physical top left key without erasing settings.
+* [x] Rehearse [Rust software entry and top left confirmation](docs/n2-reboot.md#key-confirmation-in-qemu) with both sockets in QEMU. Verify the request against historical N2 and preserve both settings pages.
+* [ ] Check software entry on hardware with separate approval and physical recovery available. The fourth trial supports host confirmation only.
 * [x] Measure [paired SPI rearming during two page saves](docs/focus-storage.md#spi-rearming-during-two-page-saves) with blocked CDC and HID writes, matching control traffic and both ARM builds.
 * [x] Compare [block and byte readback verification](docs/focus-storage.md#block-and-byte-readback-verification) on both QEMU builds with matched arrivals, blocked USB writes, corruption tests and header verification.
 * [x] Profile [staggered SPI arrivals during readback](docs/focus-storage.md#staggered-spi-arrivals-during-readback) at all 129 verification reads, with both arrival orders, both USB writes blocked and a matched paired control on both ARM builds.

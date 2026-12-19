@@ -29,6 +29,7 @@ cargo flash-neuron --guarded-trial <release.hex> <radio.hex> <candidate.elf> [--
 cargo flash-neuron --guarded-settings <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <settings-sha256>]
 cargo flash-neuron --guarded-persistence <release.hex> <radio.hex> <candidate.elf> <review.pin> [--write <bootloader-port> <persistence-sha256>]
 cargo flash-neuron --guarded-reinstall <release.hex> <radio.hex> <candidate.elf> <review.pin> [--write <bootloader-port> <persistence-sha256>]
+cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <upgrade-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-start <release.hex> <radio.hex> [--port <bootloader-port>]
 Guarded modes preview offline by default. The persistence pin must hold the privately reviewed application SHA256.
@@ -234,6 +235,7 @@ fn main() -> Result<()> {
             || arg == "--guarded-settings"
             || arg == "--guarded-persistence"
             || arg == "--guarded-reinstall"
+            || arg == "--guarded-upgrade"
             || arg == "--guarded-rollback"
     }) {
         return guarded::run(&args);
@@ -243,11 +245,13 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let first = args.first().and_then(|a| a.to_str());
-    let stock = args.get(1).is_some_and(|a| a == "stock");
+    let text = args
+        .get(1)
+        .is_some_and(|a| a == "stock" || a == "persistence");
     if matches!(
         first,
         Some("--identify" | "--backup" | "--restore" | "--save")
-    ) || (first == Some("--enter-bootloader") && !stock)
+    ) || (first == Some("--enter-bootloader") && !text)
     {
         return hid::run(&args);
     }

@@ -20,13 +20,14 @@ const ERASES: usize = BASE + 0xe4;
 const CEILING: usize = BASE + 0xe8;
 const STOP: usize = BASE + 0xec;
 pub(super) const PRIOR: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.bin"));
-const FOURTH_TRIAL: bool = PRIOR.len() == 99_248;
+/// The fourth trial or the persistence build is installed, so the stock pages hold settings.
+const OCCUPIED: bool = PRIOR.len() == 99_248 || PRIOR.len() == 108_984;
 
 pub(super) fn seed_prior() {
     if PRIOR.is_empty() {
         return;
     }
-    assert!(PRIOR.len() == 98_104 || FOURTH_TRIAL);
+    assert!(PRIOR.len() == 98_104 || OCCUPIED);
     for (i, word) in PRIOR.as_chunks::<4>().0.iter().enumerate() {
         write(APP + i * 4, u32::from_le_bytes(*word));
     }
@@ -135,6 +136,7 @@ fn complete(image: usize, end: usize) {
 
 fn replay(stream: &[u8], combined: &[u8; 28], image: usize, end: usize) {
     let ceiling = end.next_multiple_of(PAGE);
+    copy(BEFORE + APP, APP, TOP - APP);
     write(CEILING, ceiling as u32);
     write(ERASES, u32::MAX);
     super::wire::replay(stream, end);
@@ -143,13 +145,14 @@ fn replay(stream: &[u8], combined: &[u8; 28], image: usize, end: usize) {
     for addr in (end..ceiling).step_by(4) {
         assert_eq!(read(addr), u32::MAX);
     }
-    check(ceiling, FLASH, ORIGINAL);
+    check(ceiling, TOP, BEFORE);
+    check(TOP, FLASH, ORIGINAL);
     check(4, APP, ORIGINAL);
     verify_crc(image, end);
 }
 
 fn settings(limit: usize, saved: bool) {
-    if !FOURTH_TRIAL {
+    if !OCCUPIED {
         return;
     }
     // Occupied pages get a synthetic pattern; any content must survive install and rollback.
@@ -189,12 +192,12 @@ pub fn exercise(limit: usize) {
         (STOCK, STOCK_END, false),
         (STOCK, STOCK_END, true),
     ] {
-        if saved && !FOURTH_TRIAL {
+        if saved && !OCCUPIED {
             continue;
         }
         settings(limit, saved);
         let pages = (end - APP).div_ceil(PAGE);
-        let chunk = if FOURTH_TRIAL { 128 } else { PAGE };
+        let chunk = if OCCUPIED { 128 } else { PAGE };
         let erases = (1..=pages).map(|count| (count, APP));
         let writes = (APP..end)
             .step_by(chunk)
@@ -206,7 +209,7 @@ pub fn exercise(limit: usize) {
                 seed_prior();
             }
             transfer(image, end, erased, written);
-            if FOURTH_TRIAL {
+            if OCCUPIED {
                 let stream = if image == STOCK {
                     super::wire::STOCK
                 } else {
@@ -223,8 +226,9 @@ pub fn exercise(limit: usize) {
             }
         }
     }
-    if FOURTH_TRIAL {
-        assert_eq!(recovered, 3287);
+    if OCCUPIED {
+        let cuts = |end: usize| (end - APP).div_ceil(PAGE) + (end - APP).div_ceil(128);
+        assert_eq!(recovered, cuts(RUST_END) + 2 * cuts(STOCK_END));
     }
     write(ACTIVE, 0);
 }

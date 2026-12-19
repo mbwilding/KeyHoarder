@@ -172,6 +172,40 @@ The historical limit uses `0x75000..0x77000` for settings. The lower simulation 
 
 **Recovery assumes the loader can be entered again.** The guest resets the parser and replays commands. Physical interruption within an NVMC operation, USB reattachment and stock behaviour after boot remain unverified. The [guarded persistence installer](#guarded-persistence-installer) now carries the same guard in production. The guarded settings installer still rejects this image.
 
+## Guarded HID upgrade
+
+`--guarded-upgrade` replaces the installed persistence build with the HID only firmware. The candidate holds no private data, so its digest is pinned in the [installer](../tools/neuron-inspect/src/guarded.rs) instead of a review commitment.
+
+| Item | Value |
+| --- | --- |
+| Source required before erase | persistence `C0002e000,0001a9b8,483f2822#` |
+| Candidate | `0x2E000..0x45468`, 95,336 bytes, CRC32 `20e99ef4` |
+| Candidate SHA256 | `ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef` |
+| Erase | `0x2E000..0x46000`, refused above `0x49000` |
+| Features | first save, key confirmation, N2 reboot, SPI and settings diagnostics, patched internal RC startup |
+
+Build and rehearse it with the private persistence review as the installed image:
+
+```sh
+cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
+  --settings-diagnostics --first-save --upgrade --review-sha256 "$(cat target/persistence-review.pin)"
+```
+
+The rehearsal seeds the persistence image and occupied stock pages, checks the guard prefix with damaged application and RF controls, installs the candidate through historical N2 at both erase limits and interrupts it at 769 install states, then replays stock rollback over 1,204 states with blank and saved settings, 3,177 in all. The persistence image is longer than the candidate, so its bytes above `0x46000` remain until stock or a longer image overwrites them; the rehearsal requires them unchanged. The candidate is archived under `target/trial-candidate/<sha256>/`.
+
+The installed persistence build only speaks Focus, so enter its loader with the restored keyed client, then install, start and identify:
+
+```sh
+cargo flash-neuron --enter-bootloader persistence --port <application-tty> --confirm-request-page
+cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> target/trial-candidate/<sha256>/neuron-wireless.elf \
+  --write <bootloader-port> ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef
+cargo flash-neuron --identify --device /dev/hidrawN
+cargo flash-neuron --restore <private.record> --device /dev/hidrawN --confirm-restore
+cargo flash-neuron --save --device /dev/hidrawN --confirm-save
+```
+
+The new firmware ignores the stock pages and starts from defaults until the record is restored and saved. `--guarded-start` accepts the HID build as a known application. Every step needs separate approval on hardware.
+
 ## Guarded persistence installer
 
 **Installed on 19 December 2026 in the [fifth wired trial](physical-recovery.md#fifth-wired-rust-trial).** The production client exposes `--guarded-persistence`. It defaults to an offline preview and follows the same [guarded sequence](#guarded-trial-and-stock-rollback) as the other directions. Its source is the [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial), so it cannot reinstall or replace the build it installed. The [verified start and reinstall](#leaving-the-loader-after-software-entry) directions take the persistence build as source. The live run confirmed every comparison on the first attempt and N2 acknowledged the payload CRC and start.

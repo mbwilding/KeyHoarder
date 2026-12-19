@@ -358,6 +358,8 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     let stock = fs::read(dir.join("stock.bin"))?;
     let mode = if file == "stock" {
         Mode::Rollback
+    } else if env::var("UPGRADE").as_deref() == Ok("1") {
+        Mode::Upgrade
     } else if env::var("FIRST_SAVE").as_deref() == Ok("1") {
         Mode::Persistence(guarded::review_digest(&env::var("REVIEW_SHA256")?)?)
     } else if env::var("SETTINGS_DIAGNOSTICS").as_deref() == Ok("1") {
@@ -379,15 +381,23 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         prefix.sent.len(),
         if mode == Mode::Rollback { 140 } else { 168 }
     );
-    if matches!(mode, Mode::Settings | Mode::Persistence(_)) {
+    if matches!(mode, Mode::Settings | Mode::Persistence(_) | Mode::Upgrade) {
         let bytes = fs::read(dir.join("prior.bin"))?;
         let prior = Plan::new(APP, &bytes)?;
-        let installed = if mode == Mode::Settings {
-            Mode::Trial
-        } else {
-            Mode::Settings
+        let installed = match mode {
+            Mode::Settings => Mode::Trial.digest(),
+            Mode::Persistence(_) => Mode::Settings.digest(),
+            _ => guarded::review_digest(&env::var("REVIEW_SHA256")?)?,
         };
-        assert_eq!(prior.digest(), installed.digest());
+        assert_eq!(prior.digest(), installed);
+        if mode == Mode::Upgrade {
+            assert!(plan.erase_end <= 0x49000);
+            assert!(
+                Guard::new(Mode::Reinstall(installed), &stock)?
+                    .execute(&mut Mock::default(), plan, mode.digest(), || Ok(()))
+                    .is_err()
+            );
+        }
         if let Mode::Persistence(digest) = mode {
             assert_eq!(plan.erase_end, 0x49000);
             assert_eq!(plan.data.len(), 0x489b8 - APP);
@@ -697,10 +707,34 @@ fn reinstall_requires_the_same_persistence_build_installed() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn upgrade_requires_the_persistence_build_installed_and_the_pinned_image() -> Result<()> {
+    use guarded::{Guard, Mode};
+    let stock = synthetic_stock();
+    let guard = Guard::synthetic(Mode::Upgrade, &stock)?;
+    let mut prefix = guard_replies();
+    guard.preflight(&mut prefix)?;
+    let mut expected = IDENTIFICATION.to_vec();
+    expected.extend_from_slice(rf_request(&stock).as_bytes());
+    expected.extend_from_slice(PERSISTENCE_CRC);
+    assert_eq!(prefix.sent, expected);
+    for image in [persistence_image(), vec![0x5a; 0x17468]] {
+        let plan = Plan::new(APP, &image)?;
+        let mut link = guard_replies();
+        assert!(
+            guard
+                .execute(&mut link, &plan, Mode::Upgrade.digest(), || Ok(()))
+                .is_err()
+        );
+        assert!(link.sent.is_empty());
+    }
+    Ok(())
+}
+
 fn start_replies(installed: usize) -> Mock {
     let mut link = guard_replies();
     link.fragments.extend([&b"ACK\r\n"[..]; 1]);
-    for i in 0..3 {
+    for i in 0..4 {
         if i == installed {
             link.fragments.push_back(b"ACK\r\n");
             break;
@@ -717,11 +751,13 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
     let guard = Guard::synthetic(Mode::Rollback, &stock)?;
     let stock_plan = Plan::new(APP, &stock[APP - RF..])?;
     let known = known_applications(&stock_plan);
-    assert_eq!(known[0].0.as_bytes(), PERSISTENCE_CRC);
-    assert_eq!(known[1].0, "C0002e000,000183b0,0c985ff7#");
+    assert_eq!(known[0].0, "C0002e000,00017468,20e99ef4#");
+    assert_eq!(known[0].2, enumeration::Profile::Hid);
+    assert_eq!(known[1].0.as_bytes(), PERSISTENCE_CRC);
+    assert_eq!(known[2].0, "C0002e000,000183b0,0c985ff7#");
     let mut prefix = IDENTIFICATION.to_vec();
     prefix.extend_from_slice(rf_request(&stock).as_bytes());
-    for installed in 0..3 {
+    for installed in 0..4 {
         let mut link = start_replies(installed);
         let profile = verified_start(&guard, &mut link, || Ok(()))?;
         let mut expected = prefix.clone();
@@ -732,13 +768,13 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
         assert_eq!(link.sent, expected);
         assert_eq!(profile, known[installed].2);
     }
-    let mut unknown = start_replies(3);
+    let mut unknown = start_replies(4);
     let error = verified_start(&guard, &mut unknown, || Ok(()))
         .unwrap_err()
         .to_string();
     assert!(error.contains("matches no reviewed image"), "{error}");
     assert!(!unknown.sent.ends_with(b"S#"));
-    assert_eq!(unknown.sent.len(), prefix.len() + 3 * 28);
+    assert_eq!(unknown.sent.len(), prefix.len() + 4 * 28);
     let mut moved = start_replies(0);
     assert!(verified_start(&guard, &mut moved, || Err("reconnected".into())).is_err());
     assert_eq!(moved.sent.len(), prefix.len() + 28);

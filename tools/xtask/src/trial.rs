@@ -44,6 +44,7 @@ pub struct Options {
     pub spi_diagnostics: Option<bool>,
     pub settings_diagnostics: bool,
     pub first_save: bool,
+    pub upgrade: bool,
     pub review: Option<String>,
 }
 
@@ -61,6 +62,7 @@ impl Options {
                 "--spi-diagnostics" => o.spi_diagnostics = Some(true),
                 "--settings-diagnostics" => o.settings_diagnostics = true,
                 "--first-save" => o.first_save = true,
+                "--upgrade" => o.upgrade = true,
                 "--review-sha256" => {
                     o.review = Some(
                         iter.next()
@@ -258,6 +260,7 @@ impl Trial {
         let mut env = vec![
             ("TRIAL_DIR", dir.as_os_str()),
             ("FIRST_SAVE", bit(self.o.first_save)),
+            ("UPGRADE", bit(self.o.upgrade)),
             ("SETTINGS_DIAGNOSTICS", bit(self.o.settings_diagnostics)),
             ("N2_REBOOT", bit(self.o.n2_reboot)),
             ("SPI_DIAGNOSTICS", bit(self.o.spi())),
@@ -412,10 +415,10 @@ impl Trial {
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
         if self.o.settings_diagnostics {
-            let prior = if self.o.first_save {
-                TRIAL_SETTINGS
-            } else {
-                TRIAL_RC
+            let prior = match &self.o.review {
+                Some(review) if self.o.upgrade => review.as_str(),
+                _ if self.o.first_save => TRIAL_SETTINGS,
+                _ => TRIAL_RC,
             };
             let elf = root.join(format!(
                 "target/trial-candidate/{prior}/neuron-wireless.elf"
@@ -701,8 +704,12 @@ impl Trial {
             .len()
             .div_ceil(4096);
         if self.o.first_save {
+            let len = fs::metadata(self.p("application.bin"))?.len() as usize;
+            let cuts = |len: usize| len.div_ceil(4096) + len.div_ceil(128);
+            let (install, rollback) = (cuts(len), cuts(0x52758 - 0x2e000));
             println!(
-                "Per limit, 879 upgrade states with blank settings and 1204 rollback states each with blank and saved settings. Replayed stock over all 3287 states and checked flash from address 4."
+                "Per limit, {install} install states with blank settings and {rollback} rollback states each with blank and saved settings. Replayed stock over all {} states and checked flash from address 4.",
+                install + 2 * rollback
             );
         } else {
             println!(
@@ -967,6 +974,9 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "--first-save requires --review-sha256, --rc-trial and --settings-diagnostics".into(),
         );
     }
+    if o.upgrade && !o.first_save {
+        return Err("--upgrade requires --first-save and the installed persistence review".into());
+    }
     if o.n2_reboot && !o.candidate {
         return Err("--n2-reboot requires --candidate".into());
     }
@@ -1040,6 +1050,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         .to_string();
     if let Some(review) = &trial.o.review
         && trial.o.first_save
+        && !trial.o.upgrade
         && *review != digest
     {
         return Err("Persistence build differs from review image".into());

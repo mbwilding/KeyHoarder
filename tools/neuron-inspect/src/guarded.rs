@@ -15,6 +15,9 @@ const STOCK: &str = "03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c53
 const REVIEW_COMMITMENT: &str = "c64c25f3eb16e603630e61c251cc4d2fc4976c20bd77c5188cd779023ae7d5fe";
 const PERSISTENCE_END: usize = 0x489b8;
 const PERSISTENCE_ERASE_END: usize = 0x49000;
+/// The HID only build that replaces the installed persistence build. It holds no private data.
+const UPGRADE: &str = "ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef";
+const UPGRADED: &str = "C0002e000,00017468,20e99ef4#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Mode {
@@ -22,6 +25,7 @@ pub(super) enum Mode {
     Settings,
     Persistence(&'static str),
     Reinstall(&'static str),
+    Upgrade,
     Rollback,
 }
 
@@ -31,6 +35,7 @@ impl Mode {
             Self::Trial => TRIAL,
             Self::Settings => SETTINGS,
             Self::Persistence(digest) | Self::Reinstall(digest) => digest,
+            Self::Upgrade => UPGRADE,
             Self::Rollback => STOCK,
         }
     }
@@ -100,6 +105,9 @@ fn parse<'a>(
                 Mode::Persistence(digest)
             };
             (mode, Some(elf), rest)
+        }
+        (Some("--guarded-upgrade"), [elf, rest @ ..]) => {
+            (Mode::Upgrade, Some(Path::new(elf)), rest)
         }
         (Some("--guarded-rollback"), rest) => (Mode::Rollback, None, rest),
         _ => return Err(USAGE.into()),
@@ -186,7 +194,7 @@ impl<'a> Guard<'a> {
             Mode::Trial => Some((self.stock.crc_request(), "stock application")),
             Mode::Settings => Some((INSTALLED.into(), "installed Rust RC application")),
             Mode::Persistence(_) => Some((FOURTH_TRIAL.into(), "fourth trial application")),
-            Mode::Reinstall(_) => Some((
+            Mode::Reinstall(_) | Mode::Upgrade => Some((
                 PERSISTENCE_SOURCE.into(),
                 "installed persistence application",
             )),
@@ -206,6 +214,11 @@ impl<'a> Guard<'a> {
         }
         if matches!(self.mode, Mode::Reinstall(_)) && plan.crc_request() != PERSISTENCE_SOURCE {
             return Err("reinstall image differs from the installed persistence CRC".into());
+        }
+        if self.mode == Mode::Upgrade
+            && (plan.erase_end > PERSISTENCE_ERASE_END || plan.crc_request() != UPGRADED)
+        {
+            return Err("upgrade image differs from the pinned HID build".into());
         }
         plan.authorise(digest, 0x77000)
     }
@@ -281,8 +294,9 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 /// Installed applications a CRC verified start may hand off to.
-pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 3] {
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 4] {
     [
+        (UPGRADED.into(), "HID", Profile::Hid),
         (PERSISTENCE_SOURCE.into(), "persistence", Profile::Embassy),
         (FOURTH_TRIAL.into(), "fourth trial", Profile::Embassy),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
@@ -407,6 +421,9 @@ pub fn run(args: &[OsString]) -> Result<()> {
         Mode::Reinstall(_) => println!(
             "Also require the same persistence application already installed via {PERSISTENCE_SOURCE} and the private review pin."
         ),
+        Mode::Upgrade => println!(
+            "Also require the persistence application installed via {PERSISTENCE_SOURCE}. Erase stays below {PERSISTENCE_ERASE_END:#07x}."
+        ),
         Mode::Rollback => (),
     }
     if args.mode != Mode::Rollback {
@@ -428,10 +445,10 @@ pub fn run(args: &[OsString]) -> Result<()> {
     same_device()?;
     let result = guard.execute(port.as_mut(), &plan, digest, same_device);
     drop(port);
-    let profile = if args.mode != Mode::Rollback {
-        Profile::Embassy
-    } else {
-        Profile::Stock
+    let profile = match args.mode {
+        Mode::Rollback => Profile::Stock,
+        Mode::Upgrade => Profile::Hid,
+        _ => Profile::Embassy,
     };
     check_start(result, || watch.report(profile))?;
     println!("Application CRC32 and start acknowledged. Boot remains unverified.");

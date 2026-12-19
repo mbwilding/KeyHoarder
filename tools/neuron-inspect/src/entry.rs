@@ -1,5 +1,6 @@
-//! Loader entry from stock 2.6.0 firmware over its CDC text protocol. The Rust firmware enters
-//! the loader over the HID configuration interface instead (`--enter-bootloader` without `stock`).
+//! Loader entry over the CDC text protocol, from stock 2.6.0 or from the installed Rust persistence
+//! build that predates HID configuration. Current Rust firmware enters the loader over HID instead
+//! (`--enter-bootloader` without a target).
 
 use super::{
     Link, Result, USAGE,
@@ -13,7 +14,8 @@ use std::{
 
 const POLLS: usize = 100;
 const END: &[u8] = b"\r\n.\r\n";
-const CONFIRM: &str = "--confirm-settings-erase";
+/// The version the installed persistence build reports.
+const PERSISTENCE: &str = "v0.1.0-rust-prototype";
 
 fn send(port: &mut (impl Link + ?Sized), line: &[u8]) -> Result<()> {
     port.ensure_idle()?;
@@ -56,38 +58,74 @@ fn query(port: &mut (impl Link + ?Sized), line: &[u8]) -> Result<String> {
     reply(port, Duration::from_secs(2))
 }
 
-fn identify(port: &mut (impl Link + ?Sized)) -> Result<()> {
+fn identify(port: &mut (impl Link + ?Sized), profile: Profile) -> Result<()> {
     if query(port, b"hardware.version\n")? != "Defy-wireless" {
         return Err("expected a wireless Defy".into());
     }
-    if query(port, b"version\n")? != "v2.6.0" || query(port, b"hardware.firmware\n")? != "v2.2.1" {
-        return Err("unexpected Defy firmware version".into());
+    let version = query(port, b"version\n")?;
+    match profile {
+        Profile::Stock
+            if version == "v2.6.0" && query(port, b"hardware.firmware\n")? == "v2.2.1" =>
+        {
+            Ok(())
+        }
+        Profile::Embassy if version == PERSISTENCE => Ok(()),
+        _ => Err("unexpected Defy firmware version".into()),
     }
-    Ok(())
 }
 
-pub(super) fn parse(args: &[OsString]) -> Result<Option<&str>> {
+pub(super) fn parse(args: &[OsString]) -> Result<(Profile, Option<&str>)> {
     let [mode, target, rest @ ..] = args else {
         return Err(USAGE.into());
     };
-    if mode != "--enter-bootloader" || target != "stock" {
+    let (profile, confirm) = match target.to_str() {
+        Some("stock") => (Profile::Stock, "--confirm-settings-erase"),
+        Some("persistence") => (Profile::Embassy, "--confirm-request-page"),
+        _ => return Err(USAGE.into()),
+    };
+    if mode != "--enter-bootloader" {
         return Err(USAGE.into());
     }
     match rest {
-        [] => Ok(None),
-        [flag, path, ack] if flag == "--port" && ack == CONFIRM => {
+        [] => Ok((profile, None)),
+        [flag, path, ack] if flag == "--port" && ack == confirm => {
             let path = path.to_str().ok_or(USAGE)?;
             if path.is_empty() || path.starts_with('-') {
                 return Err(USAGE.into());
             }
-            Ok(Some(path))
+            Ok((profile, Some(path)))
         }
         _ => Err(USAGE.into()),
     }
 }
 
+/// Arms key confirmation in the persistence build and waits for a fresh top left press.
+fn prepare_persistence(port: &mut (impl Link + ?Sized)) -> Result<()> {
+    identify(port, Profile::Embassy)?;
+    if query(port, b"bootloader.reboot\n")? != "key-required"
+        || query(port, b"bootloader.reboot arm\n")? != "waiting"
+    {
+        return Err(
+            "key confirmation unavailable. Check the firmware and release the top left key.".into(),
+        );
+    }
+    eprintln!("Tap the physical top left key on the left half within 30 seconds.");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    for _ in 0..POLLS {
+        if Instant::now() >= deadline {
+            break;
+        }
+        match query(port, b"bootloader.reboot\n")?.as_str() {
+            "waiting" => port.settle(),
+            "confirmed" if Instant::now() < deadline => return Ok(()),
+            _ => return Err("key confirmation cancelled or expired. No reboot requested.".into()),
+        }
+    }
+    Err("key confirmation timed out. No reboot requested.".into())
+}
+
 fn prepare(port: &mut (impl Link + ?Sized)) -> Result<()> {
-    identify(port)?;
+    identify(port, Profile::Stock)?;
     send(port, b"upgrade.start\n")?;
     if !reply(port, Duration::from_secs(10))?.is_empty() {
         return Err("unexpected stock activation reply".into());
@@ -118,9 +156,23 @@ fn prepare(port: &mut (impl Link + ?Sized)) -> Result<()> {
     )
 }
 
-pub(super) fn enter(port: &mut (impl Link + ?Sized), observe: impl FnOnce() -> bool) -> Result<()> {
-    prepare(port)?;
-    let result = send(port, b"upgrade.neuron\n");
+pub(super) fn enter(
+    port: &mut (impl Link + ?Sized),
+    profile: Profile,
+    observe: impl FnOnce() -> bool,
+) -> Result<()> {
+    let result = if profile == Profile::Stock {
+        prepare(port)?;
+        send(port, b"upgrade.neuron\n")
+    } else {
+        prepare_persistence(port)?;
+        send(port, b"bootloader.reboot confirm\n").and_then(|()| {
+            if !reply(port, Duration::from_secs(2))?.is_empty() {
+                return Err("persistence reboot request rejected".into());
+            }
+            Ok(())
+        })
+    };
     let seen = observe();
     if let Err(error) = result {
         return Err(format!(
@@ -135,21 +187,27 @@ pub(super) fn enter(port: &mut (impl Link + ?Sized), observe: impl FnOnce() -> b
 }
 
 pub fn run(args: &[OsString]) -> Result<()> {
-    let path = parse(args)?;
-    println!(
-        "Stock 2.6.0. Check product and versions, upgrade.start, poll upgrade.isReady, then upgrade.neuron. Both halves reset. Settings can be erased even without a key press."
-    );
+    let (profile, path) = parse(args)?;
+    if profile == Profile::Stock {
+        println!(
+            "Stock 2.6.0. Check product and versions, upgrade.start, poll upgrade.isReady, then upgrade.neuron. Both halves reset. Settings can be erased even without a key press."
+        );
+    } else {
+        println!(
+            "Persistence build {PERSISTENCE}. Require a fresh physical top left press after arming. No fallback to direct entry. The final flash page can be erased and rewritten."
+        );
+    }
     let Some(path) = path else {
         println!("Offline entry preview. No device access.");
         return Ok(());
     };
-    let watch = Watch::application(path, Profile::Stock)?;
+    let watch = Watch::application(path, profile)?;
     let mut port = transport::application(path)?;
-    if Watch::application(path, Profile::Stock)? != watch {
+    if Watch::application(path, profile)? != watch {
         return Err("application changed while opening its port".into());
     }
     port.settle();
-    enter(port.as_mut(), || watch.wait_for_loader())?;
+    enter(port.as_mut(), profile, || watch.wait_for_loader())?;
     println!("N2 USB 35ef:0013 and CDC observed on the original port. No loader commands sent.");
     Ok(())
 }

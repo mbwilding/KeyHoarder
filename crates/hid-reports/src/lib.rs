@@ -1,3 +1,6 @@
+#![no_std]
+#![forbid(unsafe_code)]
+
 mod key;
 pub use key::Key;
 

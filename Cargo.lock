@@ -220,6 +220,7 @@ version = "0.1.0"
 dependencies = [
  "dygma-protocol",
  "embedded-storage-async",
+ "hid-reports",
  "serde_json",
  "sha2",
 ]
@@ -587,6 +588,10 @@ dependencies = [
  "hash32",
  "stable_deref_trait",
 ]
+
+[[package]]
+name = "hid-reports"
+version = "0.1.0"
 
 [[package]]
 name = "hybrid-array"

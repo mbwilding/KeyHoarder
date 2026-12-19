@@ -41,6 +41,7 @@ name = "defy-core"
 version = "0.1.0"
 dependencies = [
  "dygma-protocol",
+ "hid-reports",
 ]
 
 [[package]]
@@ -54,6 +55,10 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "hid-reports"
+version = "0.1.0"
 
 [[package]]
 name = "io-kit-sys"

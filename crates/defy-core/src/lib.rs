@@ -34,7 +34,7 @@ pub mod diagnostic_wire;
 #[cfg(feature = "spi-diagnostics")]
 pub mod diagnostics;
 pub mod focus;
-pub mod hid;
+pub use hid_reports as hid;
 pub mod keyboard;
 pub mod layout;
 pub mod lighting;

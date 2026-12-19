@@ -16,7 +16,7 @@ The [captured HID descriptor](../fixtures/defy-usb/report_descriptor.bin) at off
 | 3 | Gesture or layer value |
 | 4 through 63 | 60 zero bytes |
 
-The descriptor builder in `2fa34ea:src/hid_report_descriptor.cpp` replaces the BLE tail with the USB version. In `libraries` at `10edd2a`, `KeyboardioHID/src/hidDefy.h` lines 80 to 107 select usage 1. The layout specific usage 3 is inside disabled code. `KeyboardioHID/src/HID-Settings.h` selects report ID 5. The plugin passes the ID separately to the HID driver. The [Rust report helper](../crates/defy-core/src/hid.rs) takes just the three payload bytes, prepends the ID and pads to 64 bytes.
+The descriptor builder in `2fa34ea:src/hid_report_descriptor.cpp` replaces the BLE tail with the USB version. In `libraries` at `10edd2a`, `KeyboardioHID/src/hidDefy.h` lines 80 to 107 select usage 1. The layout specific usage 3 is inside disabled code. `KeyboardioHID/src/HID-Settings.h` selects report ID 5. The plugin passes the ID separately to the HID driver. The [Rust report helper](../crates/hid-reports/src/lib.rs) takes just the three payload bytes, prepends the ID and pads to 64 bytes.
 
 ## Plugin behaviour
 

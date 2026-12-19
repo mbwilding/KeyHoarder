@@ -340,7 +340,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
-* [ ] Only after stage 6 passes on hardware, build the [shared configurator and device support](#shared-configurator-and-device-support). Require browser and desktop parity before retiring Focus.
+* [ ] Only after stage 6 passes on hardware, build the [shared configurator and device support](#shared-configurator-and-device-support). Use Bazecor as the visual reference and implement all Rune application logic independently in Rust. Require browser and desktop parity before retiring Focus.
 
 The ARM application now connects both SPIS peripherals to composite USB. Physical timing and reset sequencing remain unverified. No prototype has run on the keyboard.
 
@@ -403,6 +403,8 @@ Use the [improvements list](IMPROVEMENTS.md) in a later session for immediate li
 ### Shared configurator and device support
 
 Start only once the Defy works on hardware and passes [stage 6](#6-reach-replacement-parity). Keep Focus and Bazecor working throughout the Defy port.
+
+Use Bazecor as the visual reference for navigation, screen organisation, keyboard visualisation and editor layouts. Implement all application logic independently in Rust, including state management, validation, configuration and device communication.
 
 1. **Prove browser access first.** Build a small Rune Rust GUI for hosted WebAssembly and native desktop. Test direct device discovery, permission grants, reads, writes and reconnects from the browser without a local helper. Evaluate WebHID and WebUSB with a separate configuration interface. Record results by browser and operating system before choosing a transport.
 2. **Replace the Focus serial API.** Define a versioned protocol with framed messages, request IDs and device events. Allow independent requests to complete out of order. Order conflicting writes and bound queues and work per poll. Test a settings transfer alongside battery queries, live layer events and typing. Check timeouts, backpressure and reconnects for stale replies, partial edits and lost releases.

@@ -23,7 +23,7 @@ sed -i '211c\            crate::trial_clock::wait(crate::trial_clock::Fault::Rtc
 ' "$work/hal/src/time_driver.rs"
 cp -R Cargo.toml Cargo.lock firmware crates fixtures "$work/"
 mkdir "$work/tools"
-cp -R tools/neuron-inspect "$work/tools/"
+cp -R tools/neuron-inspect tools/xtask "$work/tools/"
 printf '\n[patch.crates-io]\nembassy-nrf = { path = "hal" }\n' >>"$work/Cargo.toml"
 sed -i '/let p = embassy_nrf::init(config);/i\    embassy_nrf::trial_clock::prepare();' "$work/firmware/neuron-wireless/src/main.rs"
 target=thumbv7em-none-eabihf

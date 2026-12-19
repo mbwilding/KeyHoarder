@@ -813,4 +813,16 @@ Neither image contains `crates/`, `firmware/`, `/home/` or `.rs`. Panic location
 
 The first save build embeds the private profile pin. Its record stays under `target/xtask/image/` with `DEFY_SETTINGS_PIN` exported. It differs from the reviewed persistence image because the reviewed image also carries the patched RC clock startup from the scratch workspace.
 
-The reference run of every shell suite before conversion is stored under `target/xtask/reference/`. Each Cargo replacement must reproduce its pass lines and case counts.
+The reference run of every documented shell suite before conversion is stored under `target/xtask/reference/` with a status summary and the extracted pass lines. Each Cargo replacement must reproduce those pass lines and case counts.
+
+| Suites | Invocations | Result |
+| --- | ---: | --- |
+| Connection run, template, five replay modes and samples | 9 | passed |
+| Rearm registration, with and without SPI diagnostics | 2 | passed |
+| Rearm plain, stack trace and expiry trace | 3 | failed at `examples/rearm/retry.rs:325`, also at `61efd15` before the refactor |
+| Journal and volume variants | 14 | passed |
+| Trial plain, historical, candidate, RC reboot and persistence | 5 | passed, the persistence rebuild matched the reviewed digest |
+| RC startup, four alarm variants | 5 | passed, 288 RC cases, 42, 14 and 22 alarm cases |
+| CDC DMA at 8 and 64 failed reads, both sockets first | 4 | passed |
+
+The first attempt at the candidate, RC and alarm suites failed because their scratch copy lists omitted the new `tools/xtask` member. Both copy lists now include it. The rearm retry failure predates this work and needs a separate bisect before its harness is converted.

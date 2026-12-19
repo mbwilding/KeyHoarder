@@ -1,8 +1,8 @@
 use super::*;
 
-type Values = std::collections::HashMap<&'static str, (Vec<u16>, bool)>;
+pub type Values = std::collections::HashMap<&'static str, (Vec<u16>, bool)>;
 
-pub(crate) fn validated_export(mut json: Value) -> Result<Values> {
+pub fn validated_export(mut json: Value) -> Result<Values> {
     adapt_tables(&mut json)?;
     let commands = entries(&json, Format::Export)?;
     let initial = Journal::factory();
@@ -44,7 +44,7 @@ fn differences(first: &[u8], second: &[u8]) -> Result<(usize, Vec<&'static str>)
     Ok((compared, changed))
 }
 
-pub(crate) fn compare(first: &[u8], second: &[u8]) -> Result<()> {
+pub fn compare(first: &[u8], second: &[u8]) -> Result<()> {
     let (compared, changed) = differences(first, second)?;
     println!(
         "Compared {compared} numeric settings offline. Pairing, device identity and metadata excluded."

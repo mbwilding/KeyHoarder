@@ -17,7 +17,7 @@ required-features = ["recovery"]
 
 [features]
 recovery = ["dep:defy-core", "defy-core/settings-replay", "dep:serde_json", "dep:embassy-futures"]
-flash = ["dep:serialport"]
+flash = ["dep:serialport", "recovery"]
 
 [dependencies]
 embassy-futures = { workspace = true, optional = true }

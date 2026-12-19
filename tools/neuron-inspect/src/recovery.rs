@@ -4,8 +4,7 @@
 mod history;
 #[path = "recovery/identity.rs"]
 mod identity;
-#[path = "recovery/replay.rs"]
-mod replay;
+use neuron_inspect::replay::{self, backup};
 mod usb;
 #[cfg(test)]
 use usb::HID;
@@ -14,7 +13,6 @@ use usb::{DEVICE, attribute};
 use neuron_inspect::{APP, RF, Result, build_image};
 use serde_json::Value;
 use std::{
-    collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -51,60 +49,6 @@ fn release_evidence(app: &[u8]) -> Result<()> {
     }
     println!("Pinned application matches the USB device template and {count} cached Focus names.");
     Ok(())
-}
-
-fn backup(data: &[u8], serial: &str) -> Result<()> {
-    let json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
-    if serial.is_empty()
-        || !json["neuronID"]
-            .as_str()
-            .is_some_and(|id| id.eq_ignore_ascii_case(serial))
-    {
-        return Err("backup identity differs from connected application".into());
-    }
-    let count = replay::validated_export(json)?.len();
-    println!(
-        "Backup matches the USB identity. Verified {count} numeric settings in RAM. Pairing excluded."
-    );
-    Ok(())
-}
-
-fn bazecor_trim(value: &str) -> &str {
-    value.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
-}
-
-fn checked_entries(json: &Value, format: replay::Format) -> Result<Vec<(&str, &str)>> {
-    let mut entries = HashMap::new();
-    let mut ordered = Vec::new();
-    for item in json["backup"].as_array().ok_or("missing command list")? {
-        let name = item["command"].as_str().ok_or("missing command name")?;
-        let value = bazecor_trim(item["data"].as_str().ok_or("missing command data")?);
-        if name.is_empty() || entries.insert(name, value).is_some() {
-            return Err("empty or duplicate backup command".into());
-        }
-        ordered.push((name, value));
-    }
-    for (name, count) in [
-        ("keymap.custom", 800),
-        ("macros.map", 2048),
-        ("superkeys.map", 774),
-        ("palette", 64),
-        ("colormap.map", 1780),
-        ("settings.defaultLayer", 1),
-    ] {
-        let mut fields = entries
-            .get(name)
-            .ok_or_else(|| format!("missing {name}"))?
-            .split_whitespace();
-        let n = fields.clone().count();
-        let partial = format == replay::Format::Template
-            && matches!(name, "macros.map" | "superkeys.map")
-            && (1..count).contains(&n);
-        if (n != count && !partial) || !fields.all(|v| v.parse::<u16>().is_ok()) {
-            return Err(format!("unexpected {name} format for the captured Defy export").into());
-        }
-    }
-    Ok(ordered)
 }
 
 fn copies(original: &Path, copy: &Path) -> Result<Vec<u8>> {

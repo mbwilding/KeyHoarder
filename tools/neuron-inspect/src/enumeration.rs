@@ -41,6 +41,11 @@ fn number(port: &Path) -> Result<u8> {
 }
 
 impl Watch {
+    pub fn serial(&self) -> Result<&str> {
+        self.serial
+            .as_deref()
+            .ok_or_else(|| "missing USB serial".into())
+    }
     pub fn capture(path: &str) -> Result<Self> {
         let name = Path::new(path).file_name().ok_or("missing tty name")?;
         Self::from_interface(&Path::new("/sys/class/tty").join(name).join("device"))

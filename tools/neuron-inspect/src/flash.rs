@@ -4,8 +4,10 @@ mod entry;
 mod enumeration;
 #[cfg(test)]
 mod flash_tests;
+mod focus;
 mod identify;
 mod rehearsal;
+mod settings;
 mod transport;
 mod usb;
 
@@ -22,6 +24,10 @@ use std::{
 };
 
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
+cargo flash-neuron --backup <output.json> [--port <application-port>]
+cargo flash-neuron --restore <input.json> [--port <application-port> --confirm-restore]
+cargo flash-neuron --verify-backup <input.json> [--port <application-port>]
+Settings modes preview offline by default. Live restore writes settings and checks direct readback.
 cargo flash-neuron --enter-bootloader stock [--port <application-port> --confirm-settings-erase]
 cargo flash-neuron --enter-bootloader rust [--port <application-port> --confirm-request-page]
 Entry previews offline. Stock resets both halves and can erase settings. Both modes can change flash.
@@ -216,6 +222,12 @@ fn main() -> Result<()> {
     if args.is_empty() || (args.len() == 1 && args[0] == "--help") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if args
+        .iter()
+        .any(|a| a == "--backup" || a == "--restore" || a == "--verify-backup")
+    {
+        return settings::run(&args);
     }
     if args.iter().any(|a| a == "--enter-bootloader") {
         return entry::run(&args);

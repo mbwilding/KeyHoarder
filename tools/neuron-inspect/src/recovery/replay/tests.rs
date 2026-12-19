@@ -608,7 +608,7 @@ fn template_does_not_accept_peer_operations_or_malformed_tables() {
 fn recovery_rejects_malformed_rows_after_valid_settings() {
     let mut profile = export();
     profile["neuronID"] = json!("abc");
-    let check = |v: &Value| crate::backup(v.to_string().as_bytes(), "abc");
+    let check = |v: &Value| backup(v.to_string().as_bytes(), "abc");
     assert!(check(&profile).is_ok());
     for replacement in [
         json!(null),

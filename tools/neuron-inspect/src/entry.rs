@@ -1,6 +1,7 @@
 use super::{
     Link, Result, USAGE,
     enumeration::{Profile, Watch},
+    focus::{RUST_VERSION, identify, query, reply, send},
     transport,
 };
 use std::{
@@ -8,9 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const END: &[u8] = b"\r\n.\r\n";
 const POLLS: usize = 100;
-const RUST_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
 
 pub(super) fn parse(args: &[OsString]) -> Result<(Profile, Option<&str>)> {
     let [mode, target, rest @ ..] = args else {
@@ -38,58 +37,10 @@ pub(super) fn parse(args: &[OsString]) -> Result<(Profile, Option<&str>)> {
     Ok((profile, path))
 }
 
-fn send(port: &mut (impl Link + ?Sized), line: &[u8]) -> Result<()> {
-    port.ensure_idle()?;
-    port.timeout(Duration::from_secs(2))?;
-    port.write_all(line)?;
-    port.flush()?;
-    Ok(())
-}
-
-fn reply(port: &mut (impl Link + ?Sized), budget: Duration) -> Result<String> {
-    let deadline = Instant::now() + budget;
-    let mut buffer = [0; 64];
-    let mut used = 0;
-    loop {
-        port.timeout(
-            deadline
-                .checked_duration_since(Instant::now())
-                .ok_or("late Focus reply")?,
-        )?;
-        let n = port.read(&mut buffer[used..])?;
-        if n == 0 || Instant::now() >= deadline {
-            return Err("missing or late Focus reply".into());
-        }
-        used += n;
-        if let Some(value) = buffer[..used].strip_suffix(END) {
-            if !value.iter().all(|b| b.is_ascii_graphic() || *b == b' ') {
-                return Err("invalid Focus framing".into());
-            }
-            port.ensure_idle()?;
-            return Ok(std::str::from_utf8(value)?.trim_end_matches(' ').to_owned());
-        }
-        if used == buffer.len() {
-            return Err("oversized Focus reply".into());
-        }
-    }
-}
-
-fn query(port: &mut (impl Link + ?Sized), line: &[u8]) -> Result<String> {
-    send(port, line)?;
-    reply(port, Duration::from_secs(2))
-}
-
 fn prepare(port: &mut (impl Link + ?Sized), profile: Profile) -> Result<&'static [u8]> {
-    if query(port, b"hardware.version\n")? != "Defy-wireless" {
-        return Err("expected a wireless Defy".into());
-    }
+    identify(port, profile)?;
     match profile {
         Profile::Stock => {
-            if query(port, b"version\n")? != "v2.6.0"
-                || query(port, b"hardware.firmware\n")? != "v2.2.1"
-            {
-                return Err("stock entry requires package 2.6.0 and Neuron 2.2.1".into());
-            }
             send(port, b"upgrade.start\n")?;
             if !reply(port, Duration::from_secs(10))?.is_empty() {
                 return Err("unexpected stock activation reply".into());
@@ -117,9 +68,7 @@ fn prepare(port: &mut (impl Link + ?Sized), profile: Profile) -> Result<&'static
             Err("stock activation timed out. No reboot requested. Half reset or upgrade mode may persist.".into())
         }
         Profile::Embassy => {
-            if query(port, b"version\n")? != RUST_VERSION
-                || query(port, b"bootloader.reboot\n")? != "ready"
-            {
+            if query(port, b"bootloader.reboot\n")? != "ready" {
                 return Err(
                     "Rust firmware version or guarded reboot capability unavailable".into(),
                 );

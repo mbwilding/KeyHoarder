@@ -4,6 +4,27 @@
 
 **Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed loader matched historical code and MBR comparisons. Only CRC replies have been verified on hardware.
 
+## Bazecor backup and restore
+
+The [settings client](../tools/neuron-inspect/src/settings.rs) uses the running application’s Focus interface. These previews stay offline. Backup checks the destination without creating a file. Restore and verify validate the export in RAM.
+
+```sh
+cargo flash-neuron --backup new-backup.json
+cargo flash-neuron --restore saved-backup.json
+cargo flash-neuron --verify-backup saved-backup.json
+```
+
+With separate approval, close Bazecor and other serial clients and append `--port <application-port>` to use the keyboard. Restore also requires `--confirm-restore` after the port. **Restore changes settings and can leave them partially applied if interrupted.** Keep a verified copy before any change. These modes cannot invoke bootloader entry or upload firmware.
+
+* Backup reads the [43 numeric settings](bazecor-focus.md), validates the generated Bazecor JSON and reads every value again before saving. It creates a new file with owner access only on Unix, syncs it and checks the bytes on disk.
+* Restore and verify require matching wireless Defy metadata and USB identity. The client checks the application descriptors and firmware version. It accepts all 43 settings or the older 35 setting set without combos, Caps Word and Auto Shift. It excludes pairing even when listed.
+* Restore reads all 43 first. It sends changed values, reapplies dependent keymap settings after Superkey changes, splits long stock timing values into bytes and finishes with `led.mode 0`. After four seconds it reopens the port, rechecks identity and compares all 43 settings and lighting mode directly. Any omitted settings must retain their previous values. A mismatch reports command names and stops without retrying.
+* Verify only reads and compares the supplied numeric settings. It can check a later connection independently. Successful readback alone cannot confirm persistence after power loss. The Rust device build still uses volatile settings.
+
+Keep files private. They contain the device identity and may contain sensitive macros. Preserve a separate Bazecor export for desktop names. The flasher cannot retrieve these names from the keyboard. Importing its empty name lists through Bazecor can replace local labels.
+
+The [offline rehearsal](#offline-trial-rehearsal) with `HISTORICAL=1` runs the flasher against a [compact ARM Focus guest](../tools/trial/settings.rs) through QEMU semihosting. It exercises both stock and Rust command formats, the private export, a setting changing between backup reads and an acknowledged setter that did nothing. Both formats use the Rust parser. The guest keeps the same pipes open for verification. This test does not exercise physical USB reconnection, the Bazecor GUI or stock storage.
+
 ## Software bootloader entry
 
 Preview either [entry sequence](../tools/neuron-inspect/src/entry.rs) offline. Neither preview enumerates devices or opens a port.

@@ -1,4 +1,4 @@
-use super::{Result, checked_entries};
+use crate::Result;
 use defy_core::focus::{
     Focus,
     image::{
@@ -8,12 +8,67 @@ use defy_core::focus::{
     },
 };
 use serde_json::Value;
+use std::collections::HashMap;
+
+pub fn backup(data: &[u8], serial: &str) -> Result<()> {
+    let json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
+    if serial.is_empty()
+        || !json["neuronID"]
+            .as_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(serial))
+    {
+        return Err("backup identity differs from connected application".into());
+    }
+    let count = validated_export(json)?.len();
+    println!(
+        "Backup matches the USB identity. Verified {count} numeric settings in RAM. Pairing excluded."
+    );
+    Ok(())
+}
+
+fn bazecor_trim(value: &str) -> &str {
+    value.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+}
+
+fn checked_entries(json: &Value, format: Format) -> Result<Vec<(&str, &str)>> {
+    let mut entries = HashMap::new();
+    let mut ordered = Vec::new();
+    for item in json["backup"].as_array().ok_or("missing command list")? {
+        let name = item["command"].as_str().ok_or("missing command name")?;
+        let value = bazecor_trim(item["data"].as_str().ok_or("missing command data")?);
+        if name.is_empty() || entries.insert(name, value).is_some() {
+            return Err("empty or duplicate backup command".into());
+        }
+        ordered.push((name, value));
+    }
+    for (name, count) in [
+        ("keymap.custom", 800),
+        ("macros.map", 2048),
+        ("superkeys.map", 774),
+        ("palette", 64),
+        ("colormap.map", 1780),
+        ("settings.defaultLayer", 1),
+    ] {
+        let mut fields = entries
+            .get(name)
+            .ok_or_else(|| format!("missing {name}"))?
+            .split_whitespace();
+        let n = fields.clone().count();
+        let partial = format == Format::Template
+            && matches!(name, "macros.map" | "superkeys.map")
+            && (1..count).contains(&n);
+        if (n != count && !partial) || !fields.all(|v| v.parse::<u16>().is_ok()) {
+            return Err(format!("unexpected {name} format for the captured Defy export").into());
+        }
+    }
+    Ok(ordered)
+}
 
 const PAIRING: &str = "wireless.rf.syncPairing";
 const VOLATILE: &str = "wireless.rf.channelHop";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Format {
+pub enum Format {
     Export,
     Template,
 }
@@ -67,7 +122,7 @@ fn adapt_tables(json: &mut Value) -> Result<()> {
             continue;
         };
         let raw = item["data"].as_str().ok_or("missing table data")?;
-        let data = super::bazecor_trim(raw);
+        let data = bazecor_trim(raw);
         let values = decimal(data).map_err(|_| format!("invalid decimal data for {name}"))?;
         let mut converted = Vec::new();
         match (name, values.len()) {
@@ -691,12 +746,7 @@ fn apply(
     Ok(refs)
 }
 
-pub(super) fn run(
-    data: &[u8],
-    previous: Option<&[u8]>,
-    repeat: bool,
-    format: Format,
-) -> Result<()> {
+pub fn run(data: &[u8], previous: Option<&[u8]>, repeat: bool, format: Format) -> Result<()> {
     let mut journal = Journal::factory();
     if let Some(previous) = previous {
         println!("Checking previous profile.");
@@ -720,4 +770,4 @@ mod integrity;
 mod compare;
 #[path = "replay/volume.rs"]
 mod volume;
-pub(super) use compare::{compare, validated_export};
+pub use compare::{Values, compare, validated_export};

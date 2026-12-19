@@ -60,7 +60,7 @@ The following observations come from static Thumb disassembly. Addresses are fla
 
 | Address | Behaviour in this build |
 | --- | --- |
-| `0x7B584` | Main entry. Watchdog configuration at `0x7B5BE..0x7B602` includes CRV `0x10000` and reload channel selection. Reload paths include `0x7BB98`. This does not establish RUNSTATUS at handoff. |
+| `0x7B584` | Main entry. Watchdog configuration at `0x7B5BE..0x7B602` includes CRV `0x10000` and reload channel selection. Reload paths include `0x7BB98`. See the [watchdog trace](startup.md#watchdog-trace-in-qemu) for configuration and reloads through Rust entry. |
 | `0x7B6D8` | Reads a 16 byte record at `0x7F000`. Checks version 1, length 16 and CRC32 with the checksum word zeroed at offset 8 via `0x775C8`. Invalid data defaults to words `[1,16,0,0]` in RAM. |
 | `0x7B70E..0x7B76C` | Can program erased MBR words at `0xFF8` and `0xFFC` with `0x77000` and `0x7E000` before button selection. |
 | `0x7BDE8`, `0x7BE18`, `0x77634` | Active low P0.18 with pull up. Nominal 50 ms debounce at `0x7BD4A` and 100 ms initial window at `0x7C16C`. Tagged [common.h](https://github.com/Dygmalab/NeuronWireless_defy/blob/Defy_v2.6.0/src/common.h) distinguishes BTN_RESET from BTN_BOOT on P0.15. Physical mapping requires confirmation. |

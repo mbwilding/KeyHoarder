@@ -1,4 +1,5 @@
 pub mod flash;
+pub mod watchdog;
 use super::{APP, RF, read, write};
 use core::{
     arch::naked_asm,
@@ -73,7 +74,7 @@ fn init(request: u32) {
     assert_eq!(read(WINDOW), 3277);
 }
 
-fn prepare() {
+fn redirect() {
     assert_eq!(read(0x7c250), (RECORD + 8) as u32);
     for at in [0x7751c, 0x78bb0, 0x78bf0] {
         assert_eq!(read(at), 0x40011000);
@@ -81,6 +82,10 @@ fn prepare() {
     }
     patch(0x7762a, 0xf04f, 0xf44f);
     patch(0x7762c, 0x40a0, 0x1000);
+}
+
+fn prepare() {
+    redirect();
     patch(0x78a38, 0xe92d, 0x4770);
     patch(0x7c17e, 0x2210, 0x2000);
     patch(0x7c180, 0x2100, 0xbde0);

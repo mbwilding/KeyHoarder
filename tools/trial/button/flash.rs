@@ -47,12 +47,12 @@ unsafe extern "C" fn resume() {
     )
 }
 
-fn replace(at: usize, old: u32, new: u32) {
+pub(super) fn replace(at: usize, old: u32, new: u32) {
     assert_eq!(read(at), old);
     write(at, new);
 }
 
-fn reset_paths() {
+pub(super) fn redirect_reset() {
     // Redirect UICR, NVMC, FICR, watchdog, interrupts and RTC into RAM.
     replace(0x41c, 0x2610f04f, 0x1600f44f);
     patch(0x11a, 0xf04f, 0xf44f);
@@ -62,8 +62,6 @@ fn reset_paths() {
     replace(0x5ec, 0x4001e400, (NVMC + 0x400) as u32);
     replace(0x5f0, 0x4001e504, CONFIG as u32);
     write(NVMC + 0x400, 1);
-    replace(0x4f0, 0x8f4ff3bf, 0xf000f8df);
-    write(0x4f4, resume as *const () as u32);
     for at in [0x77340, 0x7b53c] {
         replace(at, 0x5380f04f, 0x1300f44f);
     }
@@ -71,6 +69,12 @@ fn reset_paths() {
     replace(0x7b88c, 0xe000e100, 0x241000);
     replace(0x78774, 0x40011000, 0x220000);
     replace(0x7b690, 0x4180f101, 0x1100f44f);
+}
+
+fn reset_paths() {
+    redirect_reset();
+    replace(0x4f0, 0x8f4ff3bf, 0xf000f8df);
+    write(0x4f4, resume as *const () as u32);
     replace(0x7b76c, 0x4d586823, 0xf000f8df);
     write(0x7b770, resume as *const () as u32);
     for at in (PARAMS..PAGE + 4096).step_by(4) {

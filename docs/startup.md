@@ -47,13 +47,34 @@ Keep `set-vtor` disabled. Pointing VTOR or the SoftDevice forwarding address dir
 
 ### Watchdog and clock handoff
 
-The [historical N2 startup path](n2-bootloader.md#startup-and-recovery) configures watchdog reload channels and contains refresh code. Its handoff goes through S140. The installed loader and watchdog state remain unknown.
+Keep the Rust watchdog untouched for the [historical N2 startup path](n2-bootloader.md#startup-and-recovery) with a stopped watchdog. The [QEMU trace](#watchdog-trace-in-qemu) found no start request. A running watchdog at application entry would require a separate plan for the enabled channels. The installed loader and watchdog state remain unknown.
 
 The tagged build disables the application watchdog by default. `Defy_v2.6.0:src/mainDefy.cpp` lines 400 to 401 call the wrapper. Both initialisation and feeding in `10edd2a:Watchdog_timer/Watchdog_timer.cpp` lines 42 to 68 require `NRFX_WDT_ENABLED`. The application `src/sdk_config.h` lines 2134 to 2153 set this to zero and define an inactive 2,000 ms reload value. The local SDK 17.1.0 `integration/nrfx/legacy/apply_old_config.h` overrides the flag only when `WDT_ENABLED` is defined. The tagged build files, pinned Arduino build definitions and application configuration supply no such override or `USE_APP_CONFIG`.
 
 In the released HEX, the WDT vector at `0x2E080` points to a loop at `0x4C96E`. The two literal references to WDT base `0x40010000` at `0x3B9A8` and `0x3BA50` lead to RUNSTATUS reads at `0x3B98C` and `0x3BA32`. This matches the LF clock checks in the local SDK `integration/nrfx/legacy/nrf_drv_clock.c` lines 129 and 197. A running watchdog can keep LFCLK active. A scan of the 178,008 decoded release bytes found no little endian reload literal `0x6E524635`. Code can construct a value without a literal. The release omits the installed bootloader.
 
 Embassy nRF 0.11.0 waits in `src/lib.rs` lines 1161 to 1258 for HFCLKSTARTED and LFCLKSTARTED without a timeout before housekeeping can run. The wired prototype leaves the watchdog untouched. Before a trial establish RUNSTATUS, enabled reload channels (RREN), their owners, timeout (CRV), sleep behaviour and LF clock state at handoff. If running, verify the remaining time through clock startup and the longest executor stall. The requested 1 ms housekeeping delay does not bound service latency. Feeding unknown channels could hide a failed owner.
+
+### Watchdog trace in QEMU
+
+Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `HISTORICAL=1`. The [watchdog guest](../tools/trial/button/watchdog.rs) starts at the MBR reset handler and runs historical N2, S140 7.2.0, the stock RF host and the Rust Reset handler up to the first instruction of `main`. It uses the historical upper pointer, populated MBR words, an idle request record and synthetic peripheral inputs. Each case starts in a fresh emulator.
+
+| N2 path | Initial RUNSTATUS and RREN pairs | RR0 observations per case |
+| --- | --- | --- |
+| Normal boot without USB power | (0, 0), (1, 1), (1, 4) | 3 |
+| Normal boot with USB power and regulator ready | Same three | 3 |
+| Button entry, release, wait in update mode and simulated CDC `S#` | Same three | 23 |
+
+All nine paths reached Rust with the following observations.
+
+* At `0x7B5C0` and `0x7B5C8`, N2 requested CONFIG 0 and CRV `0x10000`. This corresponds to pausing during sleep and debug halt and a nominal two seconds at 32,768 Hz. The store at `0x7B5D4` targets NVIC ISER0 through the literal at `0x7B88C`. It enables interrupt 16. At `0x7B5FE` N2 added channel zero to the supplied RREN mask.
+* The RUNSTATUS read at `0x78958` affected LF clock setup. A stopped input reached LFCLKSTART at `0x7BAC8`. A running input took the already active path via `0x78960`. The guest supplied LFCLKSTAT ready in both cases.
+* N2 wrote `0x6E524635` to RR0 at `0x7BBA4` even with RUNSTATUS clear. The guest checked and cleared the RAM capture at each idle wait and at S140 entry. All 87 samples matched. Channels 1 through 7 remained untouched, including channel 2 with initial mask 4.
+* Neither S140 nor RF nor Rust Reset produced a further observed reload. The guest sampled again at RF entry and Rust main entry. The S140 and RF probes restored their original reset vectors and stack pointers before continuing.
+
+Two read-only MPU regions cover the original TASKS_START address `0x40010000` and its redirected RAM address `0x210000`. Separate deliberate guest stores faulted at the expected addresses. No boot path triggered either guard. RUNSTATUS is an input, so its unchanged value alone would prove nothing about a start request.
+
+The RAM model records attempted configuration writes. It does not enforce configuration locks, count watchdog ticks, expire, simulate reset retention or establish whether an inherited watchdog accepts a reload. The guest advances the RTC at idle waits and supplies CDC input directly. USB signalling, interrupts during the wait and Embassy clock startup are outside this test. An inherited watchdog on another channel could expire even while N2 writes RR0. Keep installed RUNSTATUS, ownership and available startup time open for hardware acceptance.
 
 ## RF and BLE ownership
 

@@ -53,6 +53,34 @@ if grep -Eiq 'invalid (read|write)|^0x000(005d8|79c00|7c094):' "$out/entry.trace
     exit 1
 fi
 echo "12 MBR parameter cases, 198 N2 entry pairs and both S140 exits matched flash expectations."
+for scenario in 13 14 {4..12}; do
+    trace="$out/watchdog-$scenario.trace"
+    timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+        -d in_asm,guest_errors,unimp -D "$trace" -kernel "$out/loader.elf" \
+        -device loader,file="$out/vectors.bin",addr=8,force-raw=on \
+        -device loader,file="$out/n2.bin",addr=0x77000,force-raw=on \
+        -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
+        -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
+        -device loader,addr=0x20040000,data="$scenario",data-len=4 \
+        -semihosting-config enable=on,target=native
+    if (( scenario >= 13 )); then continue; fi
+    pcs=(00a80 7ca8c 7b5c0 7b5c8 7b5d4 7b5fe 78958 7bba4 7c1dc 7c1ea 775c2 002d4 25fe0 25fd8 287f4 28598 2e100)
+    if (( (scenario - 4) % 3 == 0 )); then
+        pcs+=(7bac8)
+    else
+        pcs+=(78960)
+    fi
+    if (( scenario >= 7 )); then pcs+=(794fc 78f60); fi
+    if (( scenario >= 10 )); then pcs+=(7c1ce 79e1e); fi
+    for pc in "${pcs[@]}"; do
+        grep -qi "^0x000$pc:" "$trace"
+    done
+    if grep -Eiq 'invalid (read|write)|bad offset|unimplemented|^0x000(78650|78680|7ca50):' "$trace"; then
+        echo "Unexpected peripheral access, flash routine or timeout handler in watchdog case $scenario" >&2
+        exit 1
+    fi
+done
+echo "Both MPU controls and nine MBR to Rust watchdog paths passed. N2 wrote RR0 without starting WDT. No reload observed from S140 through Rust main entry."
 timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -D "$out/loader.trace" \
     -kernel "$out/loader.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \

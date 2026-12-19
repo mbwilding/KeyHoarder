@@ -43,6 +43,10 @@ pub extern "C" fn start() -> ! {
     if read(STATE) == 2 {
         button::flash::exercise();
     }
+    #[cfg(historical)]
+    if matches!(read(STATE), 13 | 14) {
+        button::watchdog::test_guard();
+    }
     let entry = MAIN & !1;
     let literal = (entry + 7) & !3;
     assert!((APP + 256..SIDATA - 8).contains(&entry));
@@ -54,8 +58,10 @@ pub extern "C" fn start() -> ! {
     #[cfg(historical)]
     {
         loader::prepare();
-        button::exercise();
-        pages::exercise();
+        if !button::watchdog::selected() {
+            button::exercise();
+            pages::exercise();
+        }
         rf::redirect();
     }
     unsafe {
@@ -67,7 +73,11 @@ pub extern "C" fn start() -> ! {
     }
     write(literal, record as *const () as u32);
     #[cfg(historical)]
-    enter(TRACED);
+    if button::watchdog::selected() {
+        button::watchdog::exercise();
+    } else {
+        enter(TRACED);
+    }
     #[cfg(not(historical))]
     {
         write(VTOR, RF as u32);
@@ -156,6 +166,10 @@ extern "C" fn check(stack: u32, mask: u32, priority: u32, control: u32) -> ! {
     #[cfg(not(historical))]
     assert_eq!(read(VTOR), RF as u32);
     assert_eq!(read(CPACR) & 0xf00000, 0xf00000);
+    #[cfg(historical)]
+    if button::watchdog::selected() {
+        button::watchdog::finish();
+    }
     if case >= TRACED {
         rf::check_samples(mask, priority);
     }

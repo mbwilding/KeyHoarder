@@ -1,6 +1,7 @@
 use super::*;
 
 pub(super) const HEADER: usize = 0x20011dc2;
+pub(super) const USED: usize = 6856;
 const LAYERS: usize = 0x20009b06;
 pub(super) const MOVED: usize = SPACE + 12;
 
@@ -140,8 +141,8 @@ pub(super) fn seal() {
         used += n;
         assert_eq!(half(CRC), partial);
     }
-    assert_eq!(used, 6856);
-    assert_eq!(half(NEXT), 6856);
+    assert_eq!(used as usize, USED);
+    assert_eq!(half(NEXT) as usize, USED);
     let mut pages = [0xff; image::SIZE];
     image::save(&mut Focus::default(), &mut pages).unwrap();
     let saved = serial::install();
@@ -222,7 +223,7 @@ pub(super) fn seal() {
     print(b"seal matched 624 serial replies\n\0");
     assert_eq!(regular(1), 0);
     assert_eq!(append(1), 0);
-    assert_eq!(half(NEXT), 6856);
+    assert_eq!(half(NEXT) as usize, USED);
     assert_eq!(accepted, 104);
     assert_eq!(blocked_moves, 920);
     print(b"seal matched 196608 header cases\n\0");

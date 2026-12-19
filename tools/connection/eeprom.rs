@@ -144,7 +144,20 @@ fn commit(model: &mut Eeprom, now: u32) {
     check(model);
 }
 
+fn layout() {
+    const MBR_WORD: usize = 0xff8;
+    let saved = unsafe { core::ptr::read_volatile(MBR_WORD as *const u32) };
+    let start: extern "C" fn() -> u32 = unsafe { core::mem::transmute(0x3f447usize) };
+    for (loader, base) in [(0x75000, 0x73000), (0x77000, 0x75000)] {
+        word(MBR_WORD, loader);
+        assert_eq!(start(), base);
+    }
+    word(MBR_WORD, saved);
+    print(b"eeprom matched two release MBR layouts\n\0");
+}
+
 pub fn exercise() {
+    layout();
     services::run(|| {
         for flags in 0..8 {
             schedules(flags);

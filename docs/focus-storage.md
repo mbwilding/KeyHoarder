@@ -1205,3 +1205,34 @@ The private export passed from factory defaults and over itself. The public wire
 | Real device saves, recovery, update and rollback | Unverified. No device backend is connected. The default firmware remains volatile. |
 
 The remaining dependency is [installed storage and recovery evidence](recovery.md#evidence-still-needed-from-dygma). Do not assign the replay offsets to device flash. A hardware backend must preserve stock settings and bonds, handle actual completion events and power cuts, and pass a cold readback and rollback trial before claiming device persistence.
+
+### Stock pages versus the journal
+
+Use the existing two page format as the baseline for a future device backend. The journal already stores exactly that format in its primary copy. It needs three additional isolated pages for recovery. Neither [candidate layout](recovery.md#why-the-updater-is-still-blocked) establishes that those pages are available across an update.
+
+Before substituting the RAM storage services, [the QEMU guest](../tools/connection/eeprom.rs) calls the 2.6.0 address routine at `0x3f446` with two synthetic MBR words at `0xff8`. It restores the original guest word afterwards.
+
+| Simulated bootloader base | Release EEPROM range, end excluded |
+| --- | --- |
+| `0x75000` | `0x73000..0x75000` |
+| `0x77000` | `0x75000..0x77000` |
+
+Both ranges lie beyond the vendor sized erase ending at `0x72000`. The lower layout still exposes two adjacent FDS pages to that erase. This test identifies neither the installed bootloader nor its actual erase policy.
+
+Run `tools/connection/run.sh` and `TEMPLATE=1 tools/connection/run.sh` offline. The [comparison](../tools/connection/tables/in_place.rs) uses the same 43 commands in reverse order on the same starting image. A sentinel in the final word makes loss of the unused tail observable. The release Focus handlers and timed saver run with mocked storage. Both Rust paths match all 8,192 saved bytes and 42 persistent cold replies. Channel hopping is volatile.
+
+The template guest originally overwrote the mock serial callback at `0x2003f20c` with `0x00ff00ff`. The comparison keeps several complete images on the guest stack. Moving the initial stack pointer to `0x200c0000` in the QEMU linker script separates those frames from mock storage. The harness checks the serial object and callback before dispatch. This does not change device RAM allocation.
+
+| Save path | Reserved pages | Storage requests | Page erases | Words programmed |
+| --- | ---: | ---: | ---: | ---: |
+| Release 2.6.0 | 2 | 2 | 2 | 2,048 |
+| Rust direct writer | 2 | 34 | 2 | 2,048 |
+| Rust journal | 5 | 70 | 5 | 4,097 |
+
+The release requests one erase and one contiguous write. We model ascending page and word order inside those requests. Rust supplies the actual chunk order, with the header word last. Request counts describe batching. They do not measure flash latency or endurance.
+
+* Both direct paths expose 2,049 incomplete images at page and word boundaries. Strict Rust restore accepted 334 in the ascending model. All 6,856 allocated bytes were already correct in each of those cases. Only the unused tail was incomplete. Writing the header last rejected all 2,049 partial images in this fixture. Neither direct path can restore the previous copy after erasure.
+* The Rust model of stock header initialisation and plugin startup returned a buffer for 2,047 partial images per path. Only 334 ascending images and zero header last images matched the target across the allocated region after startup. Initialising an erased header can conceal an interrupted save. The layout CRC does not cover the payload. These are model results, not 2,049 physical boots.
+* Rust selected the complete old journal copy for the first 2,050 boundaries and the complete replacement for the remaining 2,052. A stock reader ignores the marker and sees the same 2,049 partial primary images during repair as with the direct writer. Finish repair before rollback.
+
+Keep both writers in RAM. Before using the stock pages, verify the installed boundaries and recovery path and decide whether losing a save and the previous settings together is acceptable. If atomic recovery is required, retain the journal until an isolated allocation is proven. Interruptions inside an erase or word program remain untested.

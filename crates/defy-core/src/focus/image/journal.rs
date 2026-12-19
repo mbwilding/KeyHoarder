@@ -92,6 +92,12 @@ impl Journal {
         self.marker == STAGED
     }
 
+    /// The two pages a stock reader sees even when staging is selected.
+    #[cfg(feature = "settings-replay")]
+    pub fn primary(&self) -> &[u8; SIZE] {
+        &self.primary
+    }
+
     pub fn selected(&self) -> &[u8; SIZE] {
         Self::select(&self.primary, &self.staged, self.marker).unwrap()
     }

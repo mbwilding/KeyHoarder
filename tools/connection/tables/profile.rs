@@ -1,3 +1,5 @@
+#[path = "in_place.rs"]
+mod in_place;
 #[path = "malformed.rs"]
 mod malformed;
 #[path = "volume.rs"]
@@ -10,9 +12,13 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     ];
     crate::with_hooks(hooks.map(|at| (at, no as *const ())), || {
         replay_profile(pages, false, None);
-        let previous = replay_profile(pages, true, None);
-        assert_ne!(pages, &previous);
-        volume::exercise(pages, &previous);
+        let mut before = *pages;
+        before[image::SIZE - 4..].copy_from_slice(b"tail");
+        let previous = replay_profile(&before, true, None);
+        assert_ne!(before, previous);
+        assert_eq!(&previous[image::SIZE - 4..], b"tail");
+        in_place::exercise(&before, &previous);
+        volume::exercise(&before, &previous);
         malformed::exercise(&previous);
         #[cfg(bazecor_template)]
         {

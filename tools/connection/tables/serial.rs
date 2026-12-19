@@ -156,6 +156,8 @@ fn compare(rust: &mut Focus, name: &core::ffi::CStr, args: &[u8]) -> usize {
 }
 
 fn cycle() {
+    assert_eq!(read(STREAM), METHODS);
+    assert_eq!(read(METHODS + 12), available as *const () as usize);
     let run: extern "C" fn() -> u32 = unsafe { core::mem::transmute(0x48615usize) };
     assert_eq!(run(), 0);
 }

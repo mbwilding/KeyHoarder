@@ -28,40 +28,14 @@ fn session(media: &mut Ram, save: bool) {
     let mut slot = MaybeUninit::uninit();
     let (focus, mut volume) = finish(Volume::open(media, &mut runtime, &mut slot)).unwrap();
     if save {
-        let mut args = [0; CAPACITY];
-        for index in (0..43).rev() {
-            let name = image::backup_commands().nth(index).unwrap();
-            let len = fixture::input(name, &mut args);
-            feed(focus, name.as_bytes());
-            feed(focus, b" ");
-            feed(focus, &args[..len]);
-            ack(focus);
+        upload(focus, |focus| {
             assert!(!matches!(
                 volume.poll(&mut Input::Live(focus), 1),
                 Progress::Fault(_)
-            ));
-        }
+            ))
+        });
     } else {
-        for name in image::backup_commands() {
-            if name == "wireless.rf.channelHop" {
-                continue;
-            }
-            let mut buf = [0; 32];
-            buf[..name.len()].copy_from_slice(name.as_bytes());
-            let end = name.len() + 1;
-            for (i, b) in name.bytes().chain([b'\n']).enumerate() {
-                put(RX + i, b);
-            }
-            word(INDEX, 0);
-            word(LENGTH, end as u32);
-            word(OUTPUT, 0);
-            feed(focus, name.as_bytes());
-            frame(
-                focus,
-                core::ffi::CStr::from_bytes_until_nul(&buf).unwrap(),
-                end,
-            );
-        }
+        readback(focus);
     }
     volume.request_reset();
     finish(volume.drive(
@@ -95,4 +69,41 @@ pub(super) fn exercise(before: &[u8; image::SIZE], after: &[u8; image::SIZE]) {
     load(after);
     session(&mut media, false);
     print(b"seal matched async volume after 70 requests and 42 cold reads\n\0");
+}
+
+#[inline(never)]
+pub(super) fn upload(focus: &mut Focus, mut poll: impl FnMut(&mut Focus)) {
+    let mut args = [0; CAPACITY];
+    for index in (0..43).rev() {
+        let name = image::backup_commands().nth(index).unwrap();
+        let len = fixture::input(name, &mut args);
+        feed(focus, name.as_bytes());
+        feed(focus, b" ");
+        feed(focus, &args[..len]);
+        ack(focus);
+        poll(focus);
+    }
+}
+
+pub(super) fn readback(focus: &mut Focus) {
+    for name in image::backup_commands() {
+        if name == "wireless.rf.channelHop" {
+            continue;
+        }
+        let mut buf = [0; 32];
+        buf[..name.len()].copy_from_slice(name.as_bytes());
+        let end = name.len() + 1;
+        for (i, b) in name.bytes().chain([b'\n']).enumerate() {
+            put(RX + i, b);
+        }
+        word(INDEX, 0);
+        word(LENGTH, end as u32);
+        word(OUTPUT, 0);
+        feed(focus, name.as_bytes());
+        frame(
+            focus,
+            core::ffi::CStr::from_bytes_until_nul(&buf).unwrap(),
+            end,
+        );
+    }
 }

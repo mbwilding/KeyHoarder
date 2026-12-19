@@ -246,7 +246,10 @@ fn run(
     for (i, &b) in stock.buffer().iter().enumerate() {
         assert_eq!(get(IMAGE + i), b);
     }
-    assert_eq!(stock.buffer() == rust.buffer(), accepted || args.is_empty());
+    assert_eq!(
+        stock.buffer() == rust.buffer(),
+        (accepted && !consumed) || args.is_empty()
+    );
     eeprom::check(&stock);
     query(&mut reference, name);
     query(&mut reference, c"led.brightness");
@@ -395,6 +398,7 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     assert_eq!(swallowed, 42);
     assert_eq!(different, 94);
     print(b"seal checked 148 malformed and partial restores with 42 consumed commands and 94 differences\n\0");
+    separators(pages);
     delayed(pages);
     queries(pages);
     word(STREAM + 8, timeout as u32);
@@ -489,4 +493,67 @@ fn queries(pages: &[u8; image::SIZE]) {
     }
     assert_eq!(count, 8);
     print(b"seal confirmed 16 readbacks consumed across 8 stalled setters\n\0");
+}
+
+fn separators(pages: &[u8; image::SIZE]) {
+    let mut count = 0;
+    for (name, fields, _) in TABLES {
+        let mut full = [b' '; 2 * SIZE];
+        full[..7].copy_from_slice(b"3 7 8 9");
+        for byte in full[8..].iter_mut().step_by(2) {
+            *byte = b'0';
+        }
+        let expected = core::str::from_utf8(&full[..fields * 2 - 1]).unwrap();
+        let mut input = [0; 2 * SIZE + 4];
+        for separator in [
+            " ", "  ", "\t", ",", ";", "\r", "\u{a0}", "\u{feff}", "\u{85}",
+        ] {
+            let mut len = 0;
+            for part in ["3", separator, &expected[2..]] {
+                input[len..len + part.len()].copy_from_slice(part.as_bytes());
+                len += part.len();
+            }
+            let args = core::str::from_utf8(&input[..len]).unwrap();
+            let accepted = matches!(separator, " " | "  ");
+            assert_eq!(
+                run(pages, name, args, expected, accepted, 0, Mode(5)),
+                (0, usize::from(!accepted))
+            );
+            count += 1;
+        }
+        let (after, width) = match name.to_bytes() {
+            b"palette" => ("3 7 8 9 5 0 0 0", 4),
+            b"colormap.map" => ("3 7 8 9 5 0", 2),
+            _ => ("3 7 8 9 5", 1),
+        };
+        for suffix in [" ", "\t", "\r", "\u{85}"] {
+            let mut raw = [0; 12];
+            raw[..7].copy_from_slice(b"3 7 8 9");
+            raw[7..7 + suffix.len()].copy_from_slice(suffix.as_bytes());
+            let args = core::str::from_utf8(&raw[..7 + suffix.len()]).unwrap();
+            assert_eq!(
+                run(
+                    pages,
+                    name,
+                    args,
+                    after,
+                    matches!(suffix, " " | "\r"),
+                    width,
+                    Mode(5)
+                ),
+                (1, 1)
+            );
+            count += 1;
+        }
+    }
+    for (values, fields) in [(b"3 7 8 ".as_slice(), 16), (b"0 4 5 3 ".as_slice(), 16)] {
+        let mut data = [0; 128];
+        for chunk in data.chunks_exact_mut(values.len()).take(fields) {
+            chunk.copy_from_slice(values);
+        }
+        let args = core::str::from_utf8(&data[..fields * values.len() - 1]).unwrap();
+        assert_eq!(run(pages, c"palette", args, args, true, 0, Mode(5)), (0, 0));
+    }
+    assert_eq!(count, 78);
+    print(b"seal checked 54 numeric separators, 24 untrimmed suffixes and 2 palette formats\n\0");
 }

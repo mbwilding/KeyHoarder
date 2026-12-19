@@ -66,11 +66,15 @@ fn adapt_tables(json: &mut Value) -> Result<()> {
         let Some(name @ ("palette" | "combos.map")) = item["command"].as_str() else {
             continue;
         };
-        let data = item["data"].as_str().ok_or("missing table data")?.trim();
+        let raw = item["data"].as_str().ok_or("missing table data")?;
+        let data = super::bazecor_trim(raw);
         let values = decimal(data).map_err(|_| format!("invalid decimal data for {name}"))?;
         let mut converted = Vec::new();
         match (name, values.len()) {
             ("palette", 48) => {
+                if raw.split(' ').filter(|v| !v.is_empty()).count() != 48 {
+                    return Err("Bazecor would skip RGB palette conversion".into());
+                }
                 if values.iter().any(|&v| v > 255) {
                     return Err("invalid RGB intensity".into());
                 }
@@ -108,7 +112,7 @@ fn entries(json: &Value, format: Format) -> Result<Vec<Entry<'_>>> {
     let mut result = Vec::new();
     for (command, value) in checked_entries(json, format)? {
         if format == Format::Template
-            && value.trim().is_empty()
+            && value.is_empty()
             && matches!(
                 command,
                 "wireless.bluetooth.macs"
@@ -126,7 +130,7 @@ fn entries(json: &Value, format: Format) -> Result<Vec<Entry<'_>>> {
         let name = image::backup_commands()
             .find(|&name| name == command)
             .ok_or("unsupported backup command")?;
-        result.push(Entry::new(name, value.trim())?);
+        result.push(Entry::new(name, value)?);
     }
     let position = |name| {
         result

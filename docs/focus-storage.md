@@ -1157,3 +1157,19 @@ In eight more [QEMU trials](../tools/connection/tables/malformed.rs), the guest 
 All 16 requests disappeared into the original stock setter. Neither request contains digits. The numeric reader skipped the command names and both line endings. The guest let lighting run to the table limit. It supplied a final newline at the twelfth timeout for the other four tables to bound those runs. That test delimiter is not a recovery procedure. The release produced just one setter acknowledgement. Rust returned the setter acknowledgement and answered both queries separately.
 
 Once the stock handler returned, fresh queries matched Rust at `7418/7418` and brightness 17 in all eight cases. **All eight saved images still differed.** The guest verified the affected table after reload. This tests serial framing in the handler. Bazecor [callback alignment](bazecor-focus.md#serial-callbacks-after-a-timeout) is a separate risk. A successful CRC and an unrelated preference read cannot verify the table or confirm a complete restore.
+
+### Numeric separators and export padding
+
+The local Bazecor `9ec3931` experiment used the [restore and device methods](bazecor-focus.md#what-bazecor-checks-before-restore), including the serial request formatter, a cache miss and a mock port. Node stripped types from the pinned TypeScript. It checked 120 serial writes using full length synthetic tables. For each of six tables, ten characters or sequences appeared between the first two numbers or around the whole value. Bazecor preserved internal bytes, trimmed the edges with JavaScript `String.trim()` and appended a newline. An embedded LF therefore introduces another line. The inspector rejects embedded line endings.
+
+The [QEMU comparisons](../tools/connection/tables/malformed.rs) used the 2.6.0 serial dispatcher, a queued mode 5, a complete save and cold readback. They tested the nine separators that kept each input on one line. All other fields used single spaces.
+
+| Internal separator | Stock | Rust | Offline export check |
+| --- | --- | --- | --- |
+| One ASCII space | Accepted | Accepted | Accepted |
+| Two spaces | Accepted | Accepted | Rejected |
+| Tab, comma, semicolon, CR, U+00A0, U+FEFF or U+0085 | Accepted | Preserved the previous table | Rejected |
+
+All 54 trials kept the following mode line separate. In 24 additional controls the guest sent four fields followed by an untrimmed space, tab, CR or U+0085 and a newline. Stock consumed the following mode 5 in every case. The bounded lighting trials supplied a final delimiter as in the [malformed restore checks](#malformed-table-restores-in-qemu). Rust accepted the space and CR suffixes and rejected the other two. Bazecor normally removes the first three suffixes. The [inspector](../tools/neuron-inspect/src/recovery.rs) now strips U+FEFF and leaves U+0085 for rejection, matching JavaScript.
+
+Bazecor counts nonempty space separated palette tokens **before** trimming. A legacy RGB value ending in a space then a tab counted as 49 tokens and went out as 48 unconverted numbers. A tab then a space counted as 48 and went out as 64 RGBW numbers. The two QEMU controls verified that both receivers accepted either length, leaving 16 previous components after the shorter write. [Offline validation](../tools/neuron-inspect/src/recovery/replay.rs) now rejects a legacy conversion that Bazecor would skip. These findings use synthetic values only.

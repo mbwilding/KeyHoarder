@@ -273,6 +273,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [malformed table restores](docs/focus-storage.md#malformed-table-restores-in-qemu) across 148 QEMU trials, including 42 consumed mode commands, silent lighting timeouts and 94 different saved images.
 * [x] Check [delayed mode commands](docs/focus-storage.md#a-following-request-at-the-client-timeout) around the Bazecor timeout. Stock consumed all 42 follow ups and Rust kept them separate.
 * [x] Compare [readback during stalled setters](docs/focus-storage.md#readback-while-a-setter-is-waiting). All 16 stock reads were consumed and eight later CRC checks matched despite changed storage.
+* [x] Check [numeric separators and export padding](docs/focus-storage.md#numeric-separators-and-export-padding) across 120 mock serial writes and 80 QEMU trials. Check the legacy palette token count before trimming.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

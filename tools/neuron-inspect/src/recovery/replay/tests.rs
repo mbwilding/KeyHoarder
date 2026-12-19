@@ -647,3 +647,61 @@ fn recovery_rejects_malformed_rows_after_valid_settings() {
         assert!(!error.contains("private"));
     }
 }
+
+#[test]
+fn export_padding_matches_bazecor_before_numeric_validation() {
+    let original = export();
+    for pad in [" ", "  ", "\t", "\r\n", "\u{a0}", "\u{feff}", " \t\r\n"] {
+        let mut padded = original.clone();
+        for row in padded["backup"].as_array_mut().unwrap() {
+            row["data"] = json!(format!("{pad}{}{pad}", row["data"].as_str().unwrap()));
+        }
+        assert_eq!(
+            validated_export(padded).unwrap(),
+            validated_export(original.clone()).unwrap()
+        );
+    }
+    for sep in [
+        "  ", "\t", ",", ";", "\r", "\n", "\u{a0}", "\u{feff}", "\u{85}",
+    ] {
+        let mut invalid = original.clone();
+        replace(
+            &mut invalid,
+            "macros.map",
+            &format!("3{sep}7{}", " 0".repeat(2046)),
+        );
+        assert!(validated_export(invalid).is_err());
+    }
+    for pad in ["\u{85}", ",", ";"] {
+        let mut invalid = original.clone();
+        replace(&mut invalid, "led.brightness", &format!("17{pad}"));
+        assert!(validated_export(invalid).is_err());
+    }
+}
+
+#[test]
+fn legacy_palette_count_precedes_trimming() {
+    let rgb = "3 7 8 ".repeat(16);
+    for pad in [" ", "\t ", "\r\n", "\u{feff}"] {
+        let mut json = export();
+        replace(&mut json, "palette", &format!("{}{pad}", rgb.trim_end()));
+        adapt_tables(&mut json).unwrap();
+        assert_eq!(
+            entries(&json, Format::Export)
+                .unwrap()
+                .iter()
+                .find(|entry| entry.name == "palette")
+                .unwrap()
+                .data,
+            "0 4 5 3 ".repeat(16).trim_end()
+        );
+    }
+    for pad in [" \t", " \r\n", " \u{feff}", " \u{a0}"] {
+        let mut json = export();
+        replace(&mut json, "palette", &format!("{}{pad}", rgb.trim_end()));
+        assert_eq!(
+            validated_export(json).unwrap_err().to_string(),
+            "Bazecor would skip RGB palette conversion"
+        );
+    }
+}

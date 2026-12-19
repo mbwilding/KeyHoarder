@@ -67,12 +67,16 @@ fn backup(data: &[u8], serial: &str) -> Result<()> {
     Ok(())
 }
 
+fn bazecor_trim(value: &str) -> &str {
+    value.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+}
+
 fn checked_entries(json: &Value, format: replay::Format) -> Result<Vec<(&str, &str)>> {
     let mut entries = HashMap::new();
     let mut ordered = Vec::new();
     for item in json["backup"].as_array().ok_or("missing command list")? {
         let name = item["command"].as_str().ok_or("missing command name")?;
-        let value = item["data"].as_str().ok_or("missing command data")?;
+        let value = bazecor_trim(item["data"].as_str().ok_or("missing command data")?);
         if name.is_empty() || entries.insert(name, value).is_some() {
             return Err("empty or duplicate backup command".into());
         }

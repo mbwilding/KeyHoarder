@@ -50,7 +50,6 @@ usb-composite.workspace = true
 embassy-futures.workspace = true
 
 [dev-dependencies]
-dygma-connection.workspace = true
 embedded-storage-async.workspace = true
 embedded-storage.workspace = true
 sha2.workspace = true
@@ -64,31 +63,3 @@ usb-composite = { workspace = true, features = ["host-model"] }
 usb-sim.workspace = true
 focus-protocol = { workspace = true, features = ["settings-replay"] }
 serde_json.workspace = true
-
-[[example]]
-name = "spis-replay"
-required-features = ["device"]
-
-[[example]]
-name = "focus-replay"
-required-features = ["device"]
-
-[[example]]
-name = "lens-replay"
-required-features = ["device"]
-
-[[example]]
-name = "mixed-replay"
-required-features = ["device"]
-
-[[example]]
-name = "rearm"
-required-features = ["device"]
-
-[[example]]
-name = "rf-samples"
-required-features = ["device"]
-
-[[example]]
-name = "rf-replay"
-required-features = ["rf-replay"]

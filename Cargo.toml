@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 exclude = ["official"]
-members = ["crates/dygma-connection", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "crates/usb-sim", "keyboards/dygma/defy/neuron-wireless", "qemu/connection-guest", "qemu/trial-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
+members = ["crates/dygma-connection", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "crates/usb-sim", "keyboards/dygma/defy/neuron-wireless", "qemu/connection-guest", "qemu/replay-guests", "qemu/trial-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
 default-members = ["crates/dygma-connection", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "crates/split-matrix", "crates/usb-composite", "keyboards/dygma/defy/neuron-wireless", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
 
 [workspace.package]
@@ -15,6 +15,7 @@ dygma-protocol = { path = "crates/dygma-protocol" }
 dygma-connection = { path = "crates/dygma-connection" }
 dygma-split-link = { path = "crates/dygma-split-link" }
 focus-protocol = { path = "crates/focus-protocol" }
+dygma-neuron-wireless = { path = "keyboards/dygma/defy/neuron-wireless" }
 split-matrix = { path = "crates/split-matrix" }
 usb-composite = { path = "crates/usb-composite" }
 usb-sim = { path = "crates/usb-sim" }

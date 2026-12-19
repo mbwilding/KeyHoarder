@@ -1,0 +1,69 @@
+[package]
+name = "replay-guests"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+autoexamples = false
+
+[features]
+device = ["dygma-neuron-wireless/device"]
+settings-replay = ["device", "dygma-neuron-wireless/settings-replay"]
+rf-replay = ["device", "dygma-neuron-wireless/rf-replay"]
+registration-replay = ["device", "dygma-neuron-wireless/registration-replay"]
+spi-diagnostics = ["device", "dygma-neuron-wireless/spi-diagnostics"]
+settings-diagnostics = ["device", "dygma-neuron-wireless/settings-diagnostics"]
+first-save = ["device", "dygma-neuron-wireless/first-save"]
+rearm-recovery = ["device", "dygma-neuron-wireless/rearm-recovery"]
+hid-tracking = ["device", "dygma-neuron-wireless/hid-tracking"]
+rearm-tracked = ["device", "dygma-neuron-wireless/rearm-tracked"]
+rearm-interrupt = ["device", "dygma-neuron-wireless/rearm-interrupt"]
+n2-reboot = ["device", "dygma-neuron-wireless/n2-reboot"]
+key-confirm = ["device", "dygma-neuron-wireless/key-confirm"]
+
+[dependencies]
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = { version = "0.7", features = ["set-sp"] }
+dygma-connection.workspace = true
+dygma-device.workspace = true
+dygma-neuron-wireless.workspace = true
+dygma-protocol.workspace = true
+dygma-split-link.workspace = true
+embassy-executor = { workspace = true, features = ["platform-cortex-m", "executor-thread"] }
+embassy-futures.workspace = true
+embassy-nrf = { workspace = true, features = ["nrf52833", "reset-pin-as-gpio", "unstable-pac", "time-driver-rtc1"] }
+embassy-sync.workspace = true
+embassy-time.workspace = true
+embassy-usb.workspace = true
+embedded-storage-async.workspace = true
+focus-protocol.workspace = true
+heapless = "0.9"
+hid-reports.workspace = true
+keyboard-engine.workspace = true
+
+[[example]]
+name = "spis-replay"
+required-features = ["device"]
+
+[[example]]
+name = "focus-replay"
+required-features = ["device"]
+
+[[example]]
+name = "lens-replay"
+required-features = ["device"]
+
+[[example]]
+name = "mixed-replay"
+required-features = ["device"]
+
+[[example]]
+name = "rearm"
+required-features = ["device"]
+
+[[example]]
+name = "rf-samples"
+required-features = ["device"]
+
+[[example]]
+name = "rf-replay"
+required-features = ["rf-replay"]

@@ -17,6 +17,9 @@ pub fn check(root: &Path) -> Result<()> {
             "-p",
             package,
         ];
+        if package == "replay-guests" {
+            args.push("--examples");
+        }
         if !features.is_empty() {
             args.extend(["--features", features]);
         }
@@ -25,6 +28,9 @@ pub fn check(root: &Path) -> Result<()> {
     };
     for features in ["", "irq-replay", "bazecor-template", "historical"] {
         lint("connection-guest", features, &[])?;
+    }
+    for features in ["settings-replay", "rf-replay,settings-replay"] {
+        lint("replay-guests", features, &[])?;
     }
     let trial = root.join("target/scratch/trial");
     let symbols = trial.join("symbols.rs");

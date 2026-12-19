@@ -652,7 +652,7 @@ At `2a93973` the [timing setter](focus-storage.md#split-timing-setters-and-reset
 
 ### Settings startup in reserved RAM
 
-The [ARM memory replay](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/memory.rs) at `de15c3a` measures Rust types compiled for the nRF52833. It uses the Embassy nRF USB driver type with the same zero sized power callback representation as the application. It never constructs the driver. QEMU runs the settings initialisation with disposable memory.
+The [ARM memory replay](../qemu/replay-guests/examples/focus-replay/memory.rs) at `de15c3a` measures Rust types compiled for the nRF52833. It uses the Embassy nRF USB driver type with the same zero sized power callback representation as the application. It never constructs the driver. QEMU runs the settings initialisation with disposable memory.
 
 | Bytes | Default | Default with replay | N2 | N2 with replay |
 | --- | ---: | ---: | ---: | ---: |

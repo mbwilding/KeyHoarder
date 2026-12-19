@@ -146,7 +146,7 @@ When the halves connected before USB configuration the original replay sent a bl
 
 ## ARM settings replay
 
-The [QEMU example](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/settings.rs) runs against disposable RAM under the `settings-replay` feature. Ordinary firmware builds exclude the image module. The replay pends two interrupts, polls one writer step and services both SPI status polls. The measurements count guest instructions from injection to each socket rearm. The simulated erase, program copy and completion callback run after both rearms. This does not measure NVMC stalls, radio contention, time in microseconds or simultaneous CDC traffic.
+The [QEMU example](../qemu/replay-guests/examples/focus-replay/settings.rs) runs against disposable RAM under the `settings-replay` feature. Ordinary firmware builds exclude the image module. The replay pends two interrupts, polls one writer step and services both SPI status polls. The measurements count guest instructions from injection to each socket rearm. The simulated erase, program copy and completion callback run after both rearms. This does not measure NVMC stalls, radio contention, time in microseconds or simultaneous CDC traffic.
 
 | Workload | Before alias batching at `67dc9ab` | After batching at `98f9285` | After scalar indexing at `a675157` | Final polls |
 | --- | ---: | ---: | ---: | ---: |
@@ -229,7 +229,7 @@ The standalone ARM trace at `dd96eac` kept the same 899 paired polls, 66,704 sta
 
 ## ARM USB and settings together
 
-The [combined example](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/settings_usb.rs) uses the Embassy transport, mock endpoints, one parser, two status interrupts and a RAM image. At `3eac1b8` the USB future also reserved a default parser. The trace used 88,480 stack bytes and left 4,676 spare. Sharing the writer parser at `ea5fe07` used 66,856 bytes and left 26,300 spare. The matched comparison at `060dbff` used 66,912 bytes and left 26,244 spare. These figures include replay infrastructure and do not estimate the running firmware stack.
+The [combined example](../qemu/replay-guests/examples/focus-replay/settings_usb.rs) uses the Embassy transport, mock endpoints, one parser, two status interrupts and a RAM image. At `3eac1b8` the USB future also reserved a default parser. The trace used 88,480 stack bytes and left 4,676 spare. Sharing the writer parser at `ea5fe07` used 66,856 bytes and left 26,300 spare. The matched comparison at `060dbff` used 66,912 bytes and left 26,244 spare. These figures include replay infrastructure and do not estimate the running firmware stack.
 
 The host sends a brightness edit and waits through preparation and simulated erase. Each measured turn then runs one USB poll and at most one storage step. The measurement includes RAM program copies, verification and callbacks. It excludes the simulated erase and physical flash latency. Each run checks all 33 program requests, the original brightness snapshot, unchanged saved colours and the CDC byte count. The colour upload changes live settings while the first snapshot remains frozen.
 
@@ -250,7 +250,7 @@ To repeat the combined check, set `export DEFY_SETTINGS_USB=1` before the [ARM c
 
 ## Dense typing during ARM saves
 
-The [USB replay](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/settings_usb.rs) alternates paired grants with 278 paired key transfers. Both matrices switch between 40 and 80 held positions in total. Each data turn advances the keyboard by one millisecond, with a 140 tap macro on usage 100. The storage clock advances independently before each save. Setup, erase and final drain are outside the timing window.
+The [USB replay](../qemu/replay-guests/examples/focus-replay/settings_usb.rs) alternates paired grants with 278 paired key transfers. Both matrices switch between 40 and 80 held positions in total. Each data turn advances the keyboard by one millisecond, with a 140 tap macro on usage 100. The storage clock advances independently before each save. Setup, erase and final drain are outside the timing window.
 
 Peak guest instructions to rearm the second socket follow. At each turn the comparison takes the slower split result for each socket separately. Both sockets improved on all 557 turns with and without the stall. Only two arrival points were sampled. The upload includes turns after storage finishes, when the combined path still checks for work. Guest instruction counts do not establish physical latency.
 
@@ -298,7 +298,7 @@ These simulations assume immediate successful RAM callbacks and one erase reques
 
 ## ARM journal replay
 
-The [journal workload](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/settings_journal.rs) at `0277f40` saves brightness 42, interrupts the primary replacement after 64 turns following its erase, discards the volatile writer and reopens the selected staged image. The model requires a verified primary and retired marker before reset. Both independent traces matched across 412 paired status polls. The values below count guest instructions from arrival injection to rearm.
+The [journal workload](../qemu/replay-guests/examples/focus-replay/settings_journal.rs) at `0277f40` saves brightness 42, interrupts the primary replacement after 64 turns following its erase, discards the volatile writer and reopens the selected staged image. The model requires a verified primary and retired marker before reset. Both independent traces matched across 412 paired status polls. The values below count guest instructions from arrival injection to rearm.
 
 | Phase | Paired polls | Socket one peak | Socket two peak |
 | --- | ---: | ---: | ---: |
@@ -421,7 +421,7 @@ The [RF replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) interru
 
 ## ARM startup repairs
 
-Run `cargo xtask connection --replay startup` in the development shell. The [Cortex M4 guest](../keyboards/dygma/defy/neuron-wireless/examples/rf-replay/startup.rs) creates the selected staging image through three Focus setters and the ordinary cooperative RAM writer. Both simulated halves connect on each restart. The guest checks exactly one zero battery mode frame per side, no pending interval notification and the interval response over emulated CDC. It delays CDC writes for the first eight turns while both RF queues deliver battery samples.
+Run `cargo xtask connection --replay startup` in the development shell. The [Cortex M4 guest](../qemu/replay-guests/examples/rf-replay/startup.rs) creates the selected staging image through three Focus setters and the ordinary cooperative RAM writer. Both simulated halves connect on each restart. The guest checks exactly one zero battery mode frame per side, no pending interval notification and the interval response over emulated CDC. It delays CDC writes for the first eight turns while both RF queues deliver battery samples.
 
 All 204 interruptions passed. With brightness zero and one, cuts 1 through 34 interrupted the prior copy and 35 through 68 interrupted staging the corrections. Those cuts kept the old selected fields. Cuts 69 through 102 selected the corrected fields while the primary copy was incomplete. Another boot finished each repair. The ARM assertions cover the affected fields. The host test above compares the whole image. Use `TRACE_STACK=1` for the six boundary cuts per brightness or `TRACE_STACK=all` for all cuts.
 
@@ -443,7 +443,7 @@ The [offline replay](#offline-export-replay) now checks split timing arguments a
 
 ## Interrupted ARM timing edits
 
-Run `cargo xtask connection --replay timings --trace-stack all` to exercise [170 interruption points](../keyboards/dygma/defy/neuron-wireless/examples/rf-replay/startup.rs). The Cortex M4 guest starts with an unfinished primary copy. Battery mode and keyscan require repair. Two mouse delays and the Qukey hold timeout start at 65535. After the next staging erase the guest submits two edits and blocks the first CDC acknowledgement until the staging writes finish. Both simulated RF pipes deliver battery frames on each turn.
+Run `cargo xtask connection --replay timings --trace-stack all` to exercise [170 interruption points](../qemu/replay-guests/examples/rf-replay/startup.rs). The Cortex M4 guest starts with an unfinished primary copy. Battery mode and keyscan require repair. Two mouse delays and the Qukey hold timeout start at 65535. After the next staging erase the guest submits two edits and blocks the first CDC acknowledgement until the staging writes finish. Both simulated RF pipes deliver battery frames on each turn.
 
 | Cut | Selected data | Cold CDC speed delay, hold timeout, acceleration delay in ms |
 | --- | --- | --- |
@@ -533,7 +533,7 @@ The dual socket replay holds each of 70 requests for 499 milliseconds. It accept
 
 ## Wired journal under USB traffic
 
-Run `cargo xtask journal` in the development shell. Repeat with `--n2`. Set `--trace` for the 490 paired arrivals and `--trace-stack` for the stack sample. The [wired guest](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/settings_journal.rs) and RF guest share the same split request scheduler. The mock USB driver reads the macro table during a brightness save. Both sockets alternate status requests with dense matrix frames. The final release also needs a status request before each half sends its empty matrix. A bare data frame outside the grant left held keys in this replay.
+Run `cargo xtask journal` in the development shell. Repeat with `--n2`. Set `--trace` for the 490 paired arrivals and `--trace-stack` for the stack sample. The [wired guest](../qemu/replay-guests/examples/focus-replay/settings_journal.rs) and RF guest share the same split request scheduler. The mock USB driver reads the macro table during a brightness save. Both sockets alternate status requests with dense matrix frames. The final release also needs a status request before each half sends its empty matrix. A bare data frame outside the grant left held keys in this replay.
 
 Both ARM builds matched all 452 keyboard reports byte for byte with and without 48 blocked HID polls. The last release moved from drain poll 49 to 97. The guest also checked 4,106 CDC bytes by length including the setter acknowledgement, 142 journal boundaries and verified primary brightness. The guest keeps events on the stack and the settings runtime and journal in static RAM.
 
@@ -596,7 +596,7 @@ The host requests brightness during startup. CDC remains blocked for 16 turns. D
 
 ## Power cuts during cold repair
 
-Use `cargo xtask journal --split --cuts repeat` and repeat with `--n2`. The [recovery guest](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/settings_journal/recovery.rs) interrupts each of the two original saves after publication, after one primary page erase, midway through programming, after writing the header or before retirement. In the first three cases it interrupts each of 71 recovery boundaries. In the other two, primary already matches staging and only the two retirement boundaries remain.
+Use `cargo xtask journal --split --cuts repeat` and repeat with `--n2`. The [recovery guest](../qemu/replay-guests/examples/focus-replay/settings_journal/recovery.rs) interrupts each of the two original saves after publication, after one primary page erase, midway through programming, after writing the header or before retirement. In the first three cases it interrupts each of 71 recovery boundaries. In the other two, primary already matches staging and only the two retirement boundaries remain.
 
 Each build passed 2,604 double interruptions across the three arrival schedules and both final key release orders. Each restart recreates the volatile state and checks the selected 8,192 bytes. Only the retirement effect may switch selection back to primary during repair. A final uninterrupted repair must restore the full primary, send the expected brightness and release both keys. Both single interruption suites still passed 1,704 cases each.
 
@@ -1189,7 +1189,7 @@ The USB turn polls the storage future and the caller schedules timer wakes. A ti
 * [Host tests](../crates/focus-protocol/src/image/volume/tests.rs) cancelled the storage future after each of 2,050 page or word changes. Strict mount rejected all 2,049 incomplete images. The last word allowed cold readback and an unchanged retry issued no writes. Damage before the header blocked its write. Damage caused by the header write blocked reset.
 * [Embassy USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile/volume.rs) restored 43 commands and accepted another edit while programming with CDC replies blocked. It completed 68 requests across two saves and checked both sockets and cold replies.
 * Both [connection runs](../qemu/connection-guest/src/tables/volume.rs) compared all 8,192 bytes with the release and matched 42 persistent cold replies. Channel hopping resets on boot.
-* Run `cargo xtask journal --volume --stack` and repeat with `--n2`. Both [wired guests](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/settings_journal/volume.rs) withheld the CDC acknowledgement for 2,391 paired turns and read brightness 42 after remount. The runtime occupied 30,720 bytes including the parser, snapshot and readback buffer. The simulated media occupied 8,192 bytes separately. Both traces reached SP `0x20018888` with 30,584 bytes used and 23,644 spare. The earlier journal guest took 4,674 turns and left 2,844 bytes spare. These figures describe the replay guests. They do not measure physical flash latency or shipping RAM use.
+* Run `cargo xtask journal --volume --stack` and repeat with `--n2`. Both [wired guests](../qemu/replay-guests/examples/focus-replay/settings_journal/volume.rs) withheld the CDC acknowledgement for 2,391 paired turns and read brightness 42 after remount. The runtime occupied 30,720 bytes including the parser, snapshot and readback buffer. The simulated media occupied 8,192 bytes separately. Both traces reached SP `0x20018888` with 30,584 bytes used and 23,644 spare. The earlier journal guest took 4,674 turns and left 2,844 bytes spare. These figures describe the replay guests. They do not measure physical flash latency or shipping RAM use.
 
 Device acceptance requires the [installed layout and erase checks](recovery.md#why-the-updater-is-still-blocked) and a backend compatible with radio and USB timing. Physical power cuts during an erase or program, write endurance, upgrade survival and rollback remain unverified. The normal firmware still uses volatile settings.
 
@@ -1312,7 +1312,7 @@ Keep both writers in RAM until the installed boundaries and recovery path are ve
 
 ### SPI rearming during two page saves
 
-Run `cargo xtask journal --volume --trace` and repeat with `--n2`. The [timing guest](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/settings_journal/timing.rs) uses the asynchronous volume above. The [trace reader](../tools/neuron-inspect/examples/trace/settings.rs) counts ARM guest instructions from the common injection marker to each socket entering its next exchange. It requires both interrupt entries and both rearm markers on every turn. USB runs before socket service. The two completions are pended together in a fixed order. This measures software scheduling under contention. It does not simulate EasyDMA timing, physical flash stalls or the available margin before a real half starts its next transfer.
+Run `cargo xtask journal --volume --trace` and repeat with `--n2`. The [timing guest](../qemu/replay-guests/examples/focus-replay/settings_journal/timing.rs) uses the asynchronous volume above. The [trace reader](../tools/neuron-inspect/examples/trace/settings.rs) counts ARM guest instructions from the common injection marker to each socket entering its next exchange. It requires both interrupt entries and both rearm markers on every turn. USB runs before socket service. The two completions are pended together in a fixed order. This measures software scheduling under contention. It does not simulate EasyDMA timing, physical flash stalls or the available margin before a real half starts its next transfer.
 
 Both runs send `led.brightness 42` and hold the CDC acknowledgement and HID write pending. Both halves send a key press on turn 2 and release on turn 6 of each 64 turn group, with status polls otherwise. The first eight turns establish the blocked writes. The storage clock then stays at 1,001 ms for the save and 1,000 ms for the control. The control accepts the same edit but never crosses the save threshold. The socket clock advances identically in both runs. Each run covers 2,390 paired arrivals including setup. Every measured turn retries both blocked writes. After unblocking, the five byte acknowledgement and 152 keyboard reports drain with no keys held. A fresh mount reads brightness 42 after 34 requests. The control submits none.
 
@@ -1352,7 +1352,7 @@ Both stack traces retained 23,644 bytes of spare stack with the selected path. B
 
 ### Staggered SPI arrivals during readback
 
-Run `cargo xtask journal --volume --stagger` and repeat with `--n2`. The [guest](../keyboards/dygma/defy/neuron-wireless/examples/focus-replay/settings_journal/stagger.rs) wraps the disposable RAM driver using the existing workspace dependency `embedded-storage-async` as a development dependency. The normal firmware, storage algorithm and socket scheduling are unchanged.
+Run `cargo xtask journal --volume --stagger` and repeat with `--n2`. The [guest](../qemu/replay-guests/examples/focus-replay/settings_journal/stagger.rs) wraps the disposable RAM driver using the existing workspace dependency `embedded-storage-async` as a development dependency. The normal firmware, storage algorithm and socket scheduling are unchanged.
 
 Each build runs five complete saves with identical traffic. On the paired run both sockets signal completion before USB processing. On the other runs one signals before USB and the second either signals as the asynchronous read returns, immediately before verification, or when the storage poll returns. Both orders run at both points. Other turns keep paired arrivals. The [trace analyser](../tools/neuron-inspect/examples/trace/volume.rs) checks both interrupt entries, separate rearm markers, the 34 submission turns and matching read completion turns. Each delay starts at that socket's injection marker. The first socket to rearm remains socket one even when socket two arrives first.
 

@@ -67,7 +67,7 @@ pub fn run(root: &Path, polls: &str, first: &str) -> Result<()> {
         )?;
         Ok(t + &fs::read_to_string(fixtures.join("out.rs"))?)
     })?;
-    let examples = dir.join("keyboards/dygma/defy/neuron-wireless/examples");
+    let examples = dir.join("qemu/replay-guests/examples");
     edit(&examples.join("focus-replay.rs"), |t| {
         sed(
             t,
@@ -126,7 +126,7 @@ pub fn run(root: &Path, polls: &str, first: &str) -> Result<()> {
             "--offline",
             "--release",
             "-p",
-            "dygma-neuron-wireless",
+            "replay-guests",
             "--target",
             TARGET,
             "--features",

@@ -90,7 +90,7 @@ impl Journal<'_> {
                 "build",
                 "--release",
                 "-p",
-                "dygma-neuron-wireless",
+                "replay-guests",
                 "--features",
                 self.features,
                 "--target",

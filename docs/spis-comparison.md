@@ -2,7 +2,7 @@
 
 ## Embassy executor wake delivery
 
-The [executor replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/executor.rs) uses an Embassy task on its Cortex M thread executor. It drains the initial event with SEV and WFE. The first read either precedes the next WFE or comes from a one shot SysTick with reload 512. The other socket interrupts while that task is running, after the bridge sees no pending completion and before USB. Each group covers both socket orders and both initial wake timings.
+The [executor replay](../qemu/replay-guests/examples/rearm/executor.rs) uses an Embassy task on its Cortex M thread executor. It drains the initial event with SEV and WFE. The first read either precedes the next WFE or comes from a one shot SysTick with reload 512. The other socket interrupts while that task is running, after the bridge sees no pending completion and before USB. Each group covers both socket orders and both initial wake timings.
 
 | Cases | Socket waker | Worst first wait | Worst second wait | Latest USB start | Longest span |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -10,7 +10,7 @@ The [executor replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/exe
 | 446 to 449 | Record and forward | 1,101 | 4,871 | 2,603 | 8,293 |
 | 450 to 453 | Record, forward and poll again before USB | 1,101 | 1,029 | 4,437 | 8,943 |
 
-The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) measures QEMU guest instructions from each interrupt entry to its release store. USB start and total span are relative to the first interrupt entry. They exclude time asleep. The [recording waker](../keyboards/dygma/defy/neuron-wireless/examples/rearm/profile.rs) forwards through Embassy's AtomicWaker. Each case advanced a mocked Focus colour table read by 64 bytes.
+The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) measures QEMU guest instructions from each interrupt entry to its release store. USB start and total span are relative to the first interrupt entry. They exclude time asleep. The [recording waker](../qemu/replay-guests/examples/rearm/profile.rs) forwards through Embassy's AtomicWaker. Each case advanced a mocked Focus colour table read by 64 bytes.
 
 All 12 cases repeated identically. Each scheduled the task once for setup and twice for incoming reads. No wait returned without a task poll. A final executor poll found no further queued task. Immediate service moved the second release ahead of USB, delaying USB by 1,834 instructions compared with forwarding alone. The second interrupt had already queued another task poll, which now found no socket completion. The longer overall span and redundant poll are reasons to keep this experimental.
 
@@ -18,9 +18,9 @@ Run `cargo xtask rearm --trace-expiry --trace-stack`. This isolates socket sched
 
 ## Interrupts during the completion scan
 
-The [replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs) injects the second read before each of the eight Embassy signal checks and immediately after the last check. Each boundary runs with both socket orders and both replacement write states. The first socket has already rearmed. The [probe](../keyboards/dygma/defy/neuron-wireless/examples/rearm.rs) checks four completion signals per socket, left first. These reads use the first signal of each socket. An arrival after its signal has been checked can therefore leave work pending even when the scan returns false.
+The [replay](../qemu/replay-guests/examples/rearm/retry.rs) injects the second read before each of the eight Embassy signal checks and immediately after the last check. Each boundary runs with both socket orders and both replacement write states. The first socket has already rearmed. The [probe](../qemu/replay-guests/examples/rearm.rs) checks four completion signals per socket, left first. These reads use the first signal of each socket. An arrival after its signal has been checked can therefore leave work pending even when the scan returns false.
 
-Cases 362 to 397 rely on the scan alone. Cases 398 to 433 check the [socket wake flag](../keyboards/dygma/defy/neuron-wireless/examples/rearm/profile.rs) once if the scan finds nothing. Both clear the earlier wake before scanning, leave completion signals intact and allow at most one extra bridge poll before USB. All 36 pairs inject at matching offsets.
+Cases 362 to 397 rely on the scan alone. Cases 398 to 433 check the [socket wake flag](../qemu/replay-guests/examples/rearm/profile.rs) once if the scan finds nothing. Both clear the earlier wake before scanning, leave completion signals intact and allow at most one extra bridge poll before USB. All 36 pairs inject at matching offsets.
 
 | Policy | Reads serviced before USB | Worst late wait | Mean service span | Maximum service span |
 | --- | ---: | ---: | ---: | ---: |
@@ -39,9 +39,9 @@ Run `cargo xtask rearm --trace-expiry --trace-stack`. Pair each case from 362 to
 
 ## Conditional SPI polling on recovery commit
 
-At `3d6f9e4`, the [replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm.rs) checks the existing Embassy completion signals on both sockets with `Signal::signaled()`. This leaves each completion queued for its waiter. A pending signal triggers at most one more bridge poll before USB. The bridge still runs after USB. Production scheduling is unchanged.
+At `3d6f9e4`, the [replay](../qemu/replay-guests/examples/rearm.rs) checks the existing Embassy completion signals on both sockets with `Signal::signaled()`. This leaves each completion queued for its waiter. A pending signal triggers at most one more bridge poll before USB. The bridge still runs after USB. Production scheduling is unchanged.
 
-The [comparison](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs) uses the same recording waker for all three policies. Each group covers five matched arrival offsets, both socket orders and both replacement write states. The offsets were 1,449, 1,874, 1,901, 1,939 and 1,987 guest instructions from the service marker in this build.
+The [comparison](../qemu/replay-guests/examples/rearm/retry.rs) uses the same recording waker for all three policies. Each group covers five matched arrival offsets, both socket orders and both replacement write states. The offsets were 1,449, 1,874, 1,901, 1,939 and 1,987 guest instructions from the service marker in this build.
 
 | Policy | Cases | Second polls | Reads delayed through USB | Worst late read wait | Mean service span | Maximum service span |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -51,7 +51,7 @@ The [comparison](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs
 
 Waits and service spans count QEMU guest instructions. The span measures the work between the two markers before USB. Checking all eight signals added 121 instructions to a single poll when no work remained. Conditional polling saved 500.2 instructions on average against always polling twice, but increased the worst late read wait by 84. The overall measured peak stayed at 11,268 for all policies. These averages weight each synthetic case equally.
 
-Cases 354 to 361 clear the [recording waker](../keyboards/dygma/defy/neuron-wireless/examples/rearm/profile.rs) after a negative check. They inject a read immediately afterwards or during USB. All eight observed a wake and a pending completion before the regular post USB poll, then an empty signal queue. Late reads waited up to 4,734 or 3,137 instructions respectively. This checks wake delivery in the replay. It does not exercise a sleeping executor or every interrupt point inside the signal scan.
+Cases 354 to 361 clear the [recording waker](../qemu/replay-guests/examples/rearm/profile.rs) after a negative check. They inject a read immediately afterwards or during USB. All eight observed a wake and a pending completion before the regular post USB poll, then an empty signal queue. Late reads waited up to 4,734 or 3,137 instructions respectively. This checks wake delivery in the replay. It does not exercise a sleeping executor or every interrupt point inside the signal scan.
 
 Each case delivered 38 keyboard reports in order and completed two colour table reads. First chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,556 bytes. The 28 new traces repeated with identical commit waits and peaks. Case 349 varied by one instruction on the first left poll. Three isolated repeats matched its second run.
 
@@ -77,7 +77,7 @@ The second poll recovered all eight missed reads across the 20 matched pairs. Th
 
 Each case checked all 38 keyboard reports and completed two colour table reads. The first original chord release took 12 simulated ms pending or 11 ms accepted. Focus advanced 64 bytes per measured turn. Events occupied 22,816 bytes and painted traffic stack reached 8,532 bytes.
 
-Run `cargo xtask rearm --trace-expiry --trace-stack`. The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) checks interrupt and release order and whether the late socket rearmed before USB. If code generation shifts the window, recalibrate the [timer reloads](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs) against the observed offsets.
+Run `cargo xtask rearm --trace-expiry --trace-stack`. The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) checks interrupt and release order and whether the late socket rearmed before USB. If code generation shifts the window, recalibrate the [timer reloads](../qemu/replay-guests/examples/rearm/retry.rs) against the observed offsets.
 
 ## Staggered arrivals around SPI service on commit
 
@@ -95,17 +95,17 @@ The table shows **first arrival / later arrival** in guest instructions on the c
 
 The worst commit wait fell from 12,802 to 9,094 instructions. Across all measured turns the peak fell to 11,251 instructions. A request arriving just after service still waited up to 4,624 instructions. The extra poll changes when work runs, so these results establish neither total CPU savings nor physical timing margins.
 
-The [guest](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs) injects boundary reads directly and uses a one shot SysTick with reload 320 for arrivals during USB. It checks socket state before and after the USB poll. All cases delivered 38 keyboard reports in order and completed two colour table reads. Focus advanced 64 bytes per measured turn. The first original chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,516 bytes.
+The [guest](../qemu/replay-guests/examples/rearm/retry.rs) injects boundary reads directly and uses a one shot SysTick with reload 320 for arrivals during USB. It checks socket state before and after the USB poll. All cases delivered 38 keyboard reports in order and completed two colour table reads. Focus advanced 64 bytes per measured turn. The first original chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,516 bytes.
 
 All 20 cases reproduced the same commit waits and peaks. Case 286 varied by one instruction on the fifteenth measured poll before commit. Three isolated repeats matched its first run.
 
-Run `cargo xtask rearm --trace-expiry --trace-stack` in the cached development shell. The `split` lines report zero based socket indices and waits in left then right order. Cases 56 to 153 retain their three percentage point arrival tolerance. Their [timer calibration](../keyboards/dygma/defy/neuron-wireless/examples/rearm/chord.rs) uses simultaneous commit spans measured in this build.
+Run `cargo xtask rearm --trace-expiry --trace-stack` in the cached development shell. The `split` lines report zero based socket indices and waits in left then right order. Cases 56 to 153 retain their three percentage point arrival tolerance. Their [timer calibration](../qemu/replay-guests/examples/rearm/chord.rs) uses simultaneous commit spans measured in this build.
 
 ## Restarting an interrupted recovery scan
 
 Keep the original input capture open while restarting the scan. Dropping it and starting a new capture moves the cutoff past any taps that arrived during the first attempt. The [host comparison](../crates/usb-composite/src/tracked.rs) cancelled a partially scanned future, repeated the suppressed key and supplied a second tap across the restart. Recapture lost the first tap in both write states. Retaining the capture delivered both taps in order and cleared the suppression filter on commit.
 
-The [QEMU replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs) compares a fresh tap, an overlapping hold and a repeated key with both sockets reading during Focus transfers. It interrupts the second attempt and either drains or retries once. When USB blocks the projected release, the replay gives the writer one turn to complete before starting the new scan. The scan processes up to 171 entries per turn and stages eight release groups at a time.
+The [QEMU replay](../qemu/replay-guests/examples/rearm/retry.rs) compares a fresh tap, an overlapping hold and a repeated key with both sockets reading during Focus transfers. It interrupts the second attempt and either drains or retries once. When USB blocks the projected release, the replay gives the writer one turn to complete before starting the new scan. The scan processes up to 171 entries per turn and stages eight release groups at a time.
 
 | Policy | Cases | First chord release pending / accepted (ms) | Peak SPI wait pending / accepted (instructions) |
 | --- | --- | ---: | ---: |
@@ -174,7 +174,7 @@ Cases 208 to 231 compare three policies on the same binary. All start with a pen
 | 171 | AfterService | 12,593 | 11 ms | 14 ms | 2 |
 | 171 | ReleaseOnly | 12,467 | 11 ms | 13 ms | 1 |
 
-The [replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs) advances one simulated millisecond per turn. Each timed turn issues simultaneous foreground reads on both sockets, advances a Focus read by 64 bytes and services both sockets. With immediate resumption, commit and the next HID write share a turn. The other two policies keep the [capture guard](../crates/usb-composite/src/tracked.rs) through SPI service and drop it before the next USB turn. That turn peaked at 7,375 instructions. The 256 entry scan then became the slowest part of the deferred cases at that budget.
+The [replay](../qemu/replay-guests/examples/rearm/retry.rs) advances one simulated millisecond per turn. Each timed turn issues simultaneous foreground reads on both sockets, advances a Focus read by 64 bytes and services both sockets. With immediate resumption, commit and the next HID write share a turn. The other two policies keep the [capture guard](../crates/usb-composite/src/tracked.rs) through SPI service and drop it before the next USB turn. That turn peaked at 7,375 instructions. The 256 entry scan then became the slowest part of the deferred cases at that budget.
 
 The [writer](../crates/usb-composite/src/lib.rs) in ReleaseOnly accepts a second keyboard bitmap only if it removes at least one bit and adds none. Otherwise it waits with the report pending. Cancellation before commit leaves the original write available. Commit invalidates it and installs the reconstructed reports. Reset clears the queue and ends the pause. The guard has no independent timeout, so callers must drop it on every exit.
 
@@ -190,7 +190,7 @@ The [experimental tracker](../crates/usb-composite/src/tracked.rs) follows a lim
 
 ### Results with 32 accepted keys
 
-The [guest](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs) starts with 511 release entries. A fresh tap fills the last slot during reconstruction. USB resumes on the retry and accepts one or two old snapshots. The guest then restarts from that accepted state. Each measured turn advances simulated time by 1 ms, processes a Focus packet and services simultaneous foreground reads on both SPI sockets. The table shows the first original release relative to USB resumption and the largest second socket wait in guest instructions. Retention controls use the fresh tap scenario.
+The [guest](../qemu/replay-guests/examples/rearm/retry.rs) starts with 511 release entries. A fresh tap fills the last slot during reconstruction. USB resumes on the retry and accepts one or two old snapshots. The guest then restarts from that accepted state. Each measured turn advances simulated time by 1 ms, processes a Focus packet and services simultaneous foreground reads on both SPI sockets. The table shows the first original release relative to USB resumption and the largest second socket wait in guest instructions. Retention controls use the fresh tap scenario.
 
 | Cases | Scan budget | Writes before pause | First release | Tap or repeated key peak | Overlapping hold peak |
 | --- | ---: | --- | ---: | ---: | ---: |
@@ -215,7 +215,7 @@ The [tracker](../crates/usb-composite/src/tracked.rs) takes a snapshot of the ke
 
 ### Results with both sockets and Focus active
 
-The [guest](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs) uses the [same timing model](#scan-budgets-and-first-accepted-release) as the earlier scan comparison. Each recovery turn includes paired foreground reads and a 64 byte Focus packet. A new tap during reconstruction brings the release log to 512 entries. The first attempt stops, and a single retry starts with capture still active. Peak waits count guest instructions through the second SPI release store. Times measure simulated milliseconds from the first poll until the mock writer accepts the first original chord release.
+The [guest](../qemu/replay-guests/examples/rearm/retry.rs) uses the [same timing model](#scan-budgets-and-first-accepted-release) as the earlier scan comparison. Each recovery turn includes paired foreground reads and a 64 byte Focus packet. A new tap during reconstruction brings the release log to 512 entries. The first attempt stops, and a single retry starts with capture still active. Peak waits count guest instructions through the second SPI release store. Times measure simulated milliseconds from the first poll until the mock writer accepts the first original chord release.
 
 | Cases | Scenario | 256 peak | 171 peak | First at 256 | First at 171 | Keyboard reports |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -236,7 +236,7 @@ Reproduce with `cargo xtask rearm --trace-expiry --trace-stack` and `cargo test 
 
 At `230ab19`, **171 entries per scan** gave the lowest scan peak among the schedules that avoided stale replay when USB resumed at 7 simulated ms. It took one extra turn compared with 256 entries. Both 171 and 192 took three scans, but 171 distributed the work more evenly. Use 171 as the next experimental comparison point. Keep production retention unchanged because retrying expiry can discard a fresh tap.
 
-The [retry replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs) starts with 32 accepted keys including usages 220 and 221, 511 release entries and a blocked HID write. After a simulated second of blockage, each turn advances the clock by 1 ms. Both sockets request foreground reads together before each recovery poll. The guest polls recovery, then USB, then services the sockets. Each recovery turn sends 64 bytes of a Focus read. The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) counts guest instructions from the leading handler to each release store. Scan peaks below use the quiet run. Overall peaks include all six scenarios per budget and exclude the subsequent drain.
+The [retry replay](../qemu/replay-guests/examples/rearm/retry.rs) starts with 32 accepted keys including usages 220 and 221, 511 release entries and a blocked HID write. After a simulated second of blockage, each turn advances the clock by 1 ms. Both sockets request foreground reads together before each recovery poll. The guest polls recovery, then USB, then services the sockets. Each recovery turn sends 64 bytes of a Focus read. The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) counts guest instructions from the leading handler to each release store. Scan peaks below use the quiet run. Overall peaks include all six scenarios per budget and exclude the subsequent drain.
 
 | Cases | Entries | Scan peak | Overall peak | Quiet first release | USB resumes at 7 ms | Retry first release |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -302,7 +302,7 @@ Reproduce with `cargo xtask rearm --trace-expiry --trace-stack`. Use the `rebuil
 
 At `54e61c5`, the slowest request waited **64,807 guest instructions** for SPI rearming. The slowest scan of the release log took 13,626. The remaining delay came mainly from rebuilding ordered keyboard reports in the final poll. Keep tracked expiry experimental and test yielding between complete reports. Combining distinct releases would change what the host sees.
 
-The [chord replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/chord.rs) splits the accepted keys evenly across both sockets, blocks HID and fills the log to 511 entries with stale taps followed by releases of the accepted keys. Individual releases alternate between halves starting on the left. The grouped control releases the entire left half and then the entire right half. Both 32 key cases retain the same 32 release entries. Only the grouping differs.
+The [chord replay](../qemu/replay-guests/examples/rearm/chord.rs) splits the accepted keys evenly across both sockets, blocks HID and fills the log to 511 entries with stale taps followed by releases of the accepted keys. Individual releases alternate between halves starting on the left. The grouped control releases the entire left half and then the entire right half. Both 32 key cases retain the same 32 release entries. Only the grouping differs.
 
 After a simulated second the guest scans at most 256 entries per poll and finalises on the third poll. Each poll advances a `colormap.map` read by 64 bytes before servicing foreground SPI reads. The guest checks the final length of 3,565 bytes and 56 packets, compares every recovered keyboard report byte for byte and requires an empty release log and no held keys. The largest painted traffic stack was 5,084 bytes.
 
@@ -334,7 +334,7 @@ At `ca218aa`, **two batches of 256 entries with a separate final poll** gave the
 
 ### Measurement
 
-Run `cargo xtask rearm --trace-expiry --trace-stack` offline. The [guest](../keyboards/dygma/defy/neuron-wireless/examples/rearm/expiry.rs) first delivers Escape and Backspace, blocks HID IN and alternates groups of up to six letters on both sockets. Each released bit occupies one log entry. Escape and Backspace release last. After one simulated second the guest polls the expiry future once per turn. Each turn also sends a 64 byte Focus packet from a `colormap.map` read and services both sockets. Every read finished with 3,565 bytes across 56 packets.
+Run `cargo xtask rearm --trace-expiry --trace-stack` offline. The [guest](../qemu/replay-guests/examples/rearm/expiry.rs) first delivers Escape and Backspace, blocks HID IN and alternates groups of up to six letters on both sockets. Each released bit occupies one log entry. Escape and Backspace release last. After one simulated second the guest polls the expiry future once per turn. Each turn also sends a 64 byte Focus packet from a `colormap.map` read and services both sockets. Every read finished with 3,565 bytes across 56 packets.
 
 The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) starts at entry to the first SPI handler for simultaneous requests and counts through each store to TASKS_RELEASE. A pair of warm status polls took 182 and 400 instructions in the interrupt handlers. The matched foreground control uses paired read requests immediately before a Focus poll with no expiry. These took 4,880 and 5,701 instructions. For the timed requests the guest runs one expiry step before that Focus poll, then services the waiting sockets. The table shows the peak cumulative counts for the two sockets at 511 entries. Turns exclude the controls.
 
@@ -361,7 +361,7 @@ The tracked guest used 22,556 bytes for Events and up to 5,076 bytes of painted 
 
 ## Tracking accepted key releases
 
-At `0f3a711` the [tracker](../crates/usb-composite/src/tracked.rs) fixed the repeated Backspace and merged releases seen with [timed recovery](#timed-hid-recovery) in the tested cases. The one second deadline still belongs to the [QEMU replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/profile.rs). Both normal firmware images keep the [previous hashes](memory.md#focus-candidate) and retain the backlog.
+At `0f3a711` the [tracker](../crates/usb-composite/src/tracked.rs) fixed the repeated Backspace and merged releases seen with [timed recovery](#timed-hid-recovery) in the tested cases. The one second deadline still belongs to the [QEMU replay](../qemu/replay-guests/examples/rearm/profile.rs). Both normal firmware images keep the [previous hashes](memory.md#focus-candidate) and retain the backlog.
 
 The tracker records each falling keyboard bit with the sequence number of its snapshot. The [HID sender](../crates/usb-composite/src/lib.rs) advances the accepted keyboard state only after a successful keyboard write. The pending write stays in that history. Multiple bits released in one snapshot stay together.
 
@@ -369,7 +369,7 @@ At expiry the prototype cancels the pending write, cancels macro playback and re
 
 ### Comparison on both SPI sockets
 
-The [14 ten second stalls](../keyboards/dygma/defy/neuron-wireless/examples/rearm/stall.rs) and [17 shorter cases](../keyboards/dygma/defy/neuron-wireless/examples/rearm/policy.rs) run under all three policies. Latency is from a fresh physical key edge to mock USB acceptance in simulated milliseconds.
+The [14 ten second stalls](../qemu/replay-guests/examples/rearm/stall.rs) and [17 shorter cases](../qemu/replay-guests/examples/rearm/policy.rs) run under all three policies. Latency is from a fresh physical key edge to mock USB acceptance in simulated milliseconds.
 
 | Observation | Retention | Timed recovery | Tracked recovery |
 | --- | --- | --- | --- |
@@ -390,7 +390,7 @@ Run `cargo xtask rearm --trace-stack` and `cargo test --locked -p dygma-neuron-w
 
 ## Timed HID recovery
 
-Keep backlog retention in production. In the [QEMU comparison](../keyboards/dygma/defy/neuron-wireless/examples/rearm/policy.rs) at `c4fb4b5`, expiry reduced the worst fresh key wait from 306 to 5 simulated ms but could generate a second Backspace press. Both release firmware images retained their [previous hashes](memory.md#focus-candidate).
+Keep backlog retention in production. In the [QEMU comparison](../qemu/replay-guests/examples/rearm/policy.rs) at `c4fb4b5`, expiry reduced the worst fresh key wait from 306 to 5 simulated ms but could generate a second Backspace press. Both release firmware images retained their [previous hashes](memory.md#focus-candidate).
 
 The [experimental build](../tools/xtask/src/rearm.rs) uses `rearm-recovery`. Only the replay calls the [expiry hook](../crates/usb-composite/src/lib.rs). The mock records the last keyboard snapshot accepted by USB and the currently blocked write. The first blocked poll starts the clock. On the first USB poll at least 1,000 ms later, expiry takes priority over accepting that write. A replacement write starts its own clock. The timeout is a trial value. A sparse polling schedule can delay expiry.
 
@@ -426,7 +426,7 @@ Run `cargo xtask rearm --trace-stack` in the cached shell. The 14 mixed width pr
 
 ## Prolonged HID stalls
 
-At `543cb0b` the [stall replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/stall.rs) blocks HID IN for ten simulated seconds while USB stays configured. Both SPI sockets stay active. The host first sees keypad usages 220 and 221 held together. During the block the halves release both, alternate Escape and Backspace taps, press both high usages again and continue tapping. Each tap creates two snapshots, 16 bytes each without the high usages and 30 each with them. Unchanged key frames every 200 ms during pauses keep both links alive. The final two releases occur at guest offsets 8,000 and 8,010 ms. Both release orders run separately.
+At `543cb0b` the [stall replay](../qemu/replay-guests/examples/rearm/stall.rs) blocks HID IN for ten simulated seconds while USB stays configured. Both SPI sockets stay active. The host first sees keypad usages 220 and 221 held together. During the block the halves release both, alternate Escape and Backspace taps, press both high usages again and continue tapping. Each tap creates two snapshots, 16 bytes each without the high usages and 30 each with them. Unchanged key frames every 200 ms during pauses keep both links alive. The final two releases occur at guest offsets 8,000 and 8,010 ms. Both release orders run separately.
 
 The mock accepts one HID write per millisecond after the stall. Arrival is the turn when a new Escape press reaches SPI before USB runs, starting at zero. Escape releases on the next turn. Wait measures from that press to the accepted keyboard report. Every keyboard bitmap and its delivery turn are checked, including the final all clear.
 
@@ -452,7 +452,7 @@ Run `cargo xtask rearm --trace-stack` offline. The 14 stall cases use 4,308 byte
 
 At `abc3f44`, the [8,000 byte pipe](../crates/usb-composite/src/reports.rs) uses the constant keyboard ID slot for a private length tag. Each snapshot takes 16 bytes when usages 112 and above in the bitmap are clear, otherwise 30. Both widths preserve the modifier byte. The reader restores the ID and any omitted zeros before USB sees the 30 byte report. No snapshot depends on a previous write. Other HID records retain their existing format.
 
-The [drain replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/profile.rs) starts with one blocked write and 247 queued reports. Both SPI sockets alternate through 320 more transitions at one per simulated millisecond while Focus reads colour tables. USB accepts one HID write per turn. The scheduler still offers Lens a turn after four ordinary writes.
+The [drain replay](../qemu/replay-guests/examples/rearm/profile.rs) starts with one blocked write and 247 queued reports. Both SPI sockets alternate through 320 more transitions at one per simulated millisecond while Focus reads colour tables. USB accepts one HID write per turn. The scheduler still offers Lens a turn after four ordinary writes.
 
 | Storage in bytes | Binding | Lens events | Longest Lens wait (ms) | Key mean (ms) | Key p95 and max (ms) | Last key (ms) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -474,7 +474,7 @@ The [host tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/typing.rs) ch
 
 At `95937d1`, the [HID sender](../crates/usb-composite/src/lib.rs) offers a waiting Lens event a turn after four successful ordinary writes. When the report pipe is empty, Lens can go immediately. A pending USB write always keeps its place. The [queue guards](lighting-hid.md#rust-usb-delivery) defer Lens for older macro notifications and low space. Actual latency also depends on USB availability.
 
-Run `cargo xtask rearm --trace-stack` offline. The [ten cases](../keyboards/dygma/defy/neuron-wireless/examples/rearm/profile.rs) delivered all 4,648 keyboard reports and 96 Lens notifications per run. All 107 Focus colour reads completed within 57 turns. The first six cases match the [keyboard priority baseline](#draining-hid-during-active-typing). Times are simulated milliseconds, with one HID write available per turn. Key latency covers the 320 new transitions per case.
+Run `cargo xtask rearm --trace-stack` offline. The [ten cases](../qemu/replay-guests/examples/rearm/profile.rs) delivered all 4,648 keyboard reports and 96 Lens notifications per run. All 107 Focus colour reads completed within 57 turns. The first six cases match the [keyboard priority baseline](#draining-hid-during-active-typing). Times are simulated milliseconds, with one HID write available per turn. Key latency covers the 320 new transitions per case.
 
 | Initial reports | Key interval | Lens events | Key p95 | Key max | Lens max | Largest press to release gap |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -499,7 +499,7 @@ Two runs matched across the ten profiles and 39 timing cases. Paired READY and D
 
 ## Draining HID during active typing
 
-At `601f1de` the [drain replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/profile.rs) delivered all 2,760 keyboard reports and 48 Layer Lens reports across six cases. **Layer Lens can starve while the keyboard queue stays nonempty.** Even with no initial backlog, one new keyboard report per USB opportunity held the first Lens notification until typing stopped. This measures raw HID delivery. It does not measure the time until the halves display new colours.
+At `601f1de` the [drain replay](../qemu/replay-guests/examples/rearm/profile.rs) delivered all 2,760 keyboard reports and 48 Layer Lens reports across six cases. **Layer Lens can starve while the keyboard queue stays nonempty.** Even with no initial backlog, one new keyboard report per USB opportunity held the first Lens notification until typing stopped. This measures raw HID delivery. It does not measure the time until the halves display new colours.
 
 | Initial reports | New key interval (ms) | Keyboard caught up (ms) | New key mean (ms) | New key p95 (ms) | New key max (ms) | Lens max (ms) | Focus reads |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -520,7 +520,7 @@ Run `cargo xtask rearm --trace-stack` in the cached shell. The [stack measuremen
 
 ## HID queue and pending writes
 
-Run `cargo xtask rearm` offline. The [stock guest](../keyboards/dygma/defy/neuron-wireless/examples/rearm/stock_hid.rs) at `95456f8` runs code from the pinned 2.6.0 HEX. The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/typing.rs) feeds equivalent key changes through the Rust bridge and Embassy USB. P is pending when Ctrl joins it on the other half. Escape taps alternate under both held keys, then either Ctrl or P releases first. Each accepted report is checked byte for byte.
+Run `cargo xtask rearm` offline. The [stock guest](../qemu/replay-guests/examples/rearm/stock_hid.rs) at `95456f8` runs code from the pinned 2.6.0 HEX. The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/typing.rs) feeds equivalent key changes through the Rust bridge and Embassy USB. P is pending when Ctrl joins it on the other half. Escape taps alternate under both held keys, then either Ctrl or P releases first. Each accepted report is checked byte for byte.
 
 | Blocked input | Stock in QEMU | Rust with mock USB |
 | --- | --- | --- |
@@ -539,7 +539,7 @@ The sustained replay below now delivers **91 of 91** long stall transitions per 
 
 ## Sustained staggered traffic
 
-At `6f6148f` the [QEMU replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/sustained.rs) alternates socket roles. One half writes 24 batches of four key slots and one batch of three. The other requests a lighting refresh and repeats the request after five reads. Both runs check all 25 packets in order against the Rust encoder, including the final effect and continuation flags. Each direction also checks the byte count of a 3,565 byte Focus colour read. The lighting fixture uses default colours.
+At `6f6148f` the [QEMU replay](../qemu/replay-guests/examples/rearm/sustained.rs) alternates socket roles. One half writes 24 batches of four key slots and one batch of three. The other requests a lighting refresh and repeats the request after five reads. Both runs check all 25 packets in order against the Rust encoder, including the final effect and continuation flags. Each direction also checks the byte count of a 3,565 byte Focus colour read. The lighting fixture uses default colours.
 
 The earlier two header slots could fill before DATA when a stock preflight preceded the request and grant poll. Even a serviced idle poll could occupy a slot until the next bank switch. Each socket now has three header slots. The task recycles them together under interrupt masking only when it has consumed every published header and the transfer is still active. It keeps waiting on the armed bank. A queued bank or unread header prevents reuse.
 
@@ -571,11 +571,11 @@ The 39 timing cases matched across two runs. Counts include the release store an
 
 At `95c4155` the [SPIS handler](../keyboards/dygma/defy/neuron-wireless/src/spis.rs) keeps up to two predictable two byte headers in separate Embassy signals. It reuses the current RX bank after saving each header. A third signal passes the completed bank to the async task. The consumer waits for each signal in order. Only bank completion advances the bank index. The ISR obtains the bank pointers and pending state in one critical section. An earlier channel experiment took 512 instructions for paired polls and 468 for paired data.
 
-[Protocol tests](../crates/dygma-protocol/tests/spi.rs) check that a pending batch still allows a grant and wait poll while deferring the DATA acknowledgement to the controller. Idle polls recheck the outbound state each time. Reads, uncertain replies, overflow, startup polls and stale activity still take the deferred path. The [handoff replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/handoff.rs) verifies that an overflow latched after a bank completion survives a stale interrupt and delayed semaphore acquisition. This remains a bounded queue. Further traffic can still outrun the foreground task.
+[Protocol tests](../crates/dygma-protocol/tests/spi.rs) check that a pending batch still allows a grant and wait poll while deferring the DATA acknowledgement to the controller. Idle polls recheck the outbound state each time. Reads, uncertain replies, overflow, startup polls and stale activity still take the deferred path. The [handoff replay](../qemu/replay-guests/examples/rearm/handoff.rs) verifies that an overflow latched after a bank completion survives a stale interrupt and delayed semaphore acquisition. This remains a bounded queue. Further traffic can still outrun the foreground task.
 
 ### USB and lighting replay
 
-The [burst replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/burst.rs) invalidates an armed READY poll through USB session changes. Both ports wait for controller service and return DATA_READY. It then polls a Focus colour table read between paired write requests, wait polls and four slot key payloads, withholding socket task service until all three transfers finish. It checks four Escape edges, four Backspace edges, an empty final report and a valid lighting slot on each socket.
+The [burst replay](../qemu/replay-guests/examples/rearm/burst.rs) invalidates an armed READY poll through USB session changes. Both ports wait for controller service and return DATA_READY. It then polls a Focus colour table read between paired write requests, wait polls and four slot key payloads, withholding socket task service until all three transfers finish. It checks four Escape edges, four Backspace edges, an empty final report and a valid lighting slot on each socket.
 
 With manual polling and a no-op waker the two bank releases occurred at 169 and 367 guest instructions. The eight keyboard IN writes occurred at 30,689, 41,884, 46,622, 51,233, 56,148, 60,880, 65,618 and 70,229 from the first DATA interrupt. These counts include the test loop and USB work. This replay uses a mock USB endpoint and does not measure physical host delivery or include an executor wake. Both builds repeated the same trace twice.
 
@@ -596,7 +596,7 @@ For paired full transfers the second release took 51% fewer guest instructions t
 * Embassy configures the peripherals and pins. Its handler masks END before the board handler runs. The board handler uses the nRF registers directly for DMA and waits for CPU semaphore ownership. At that revision it accepted at most one completion before the async task takes it via an Embassy signal.
 * Each port has two static RX banks and one TX buffer. The ISR can publish a two byte reply and release the spare bank immediately. The task copies the previous bank, completes the ordinary controller transaction and enables END again. A second transfer may finish meanwhile. Its END stays latched until the task can handle it. A third arrival can still miss a rearm under sustained load.
 * [Reply selection](../crates/dygma-protocol/src/spi.rs) allows write grants, valid DATA with a grant and an empty input batch, polls preserving a grant and unchanged connected READY polls. The async path handles reads, invalid frames, overflow, startup polls, saturation and uncertain state. Changes to display, USB session, reset state, keyscan settings and slot dispatch invalidate cached idle polls. After 500 ms of inactivity the ISR defers to the task to leave half the disconnect interval for handoff. This margin is an assumption. A prolonged stall across a disconnect could still lose acknowledged input.
-* Two repetitions matched across all 39 timing cases. Both builds passed the [handoff replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/handoff.rs) on both ports, including delayed acquisition, a second END before consumption, a stale interrupt, all four slots, overflow, readback and the inactivity guard. The model explicitly pends an interrupt for a latched event. Confirm this behaviour on Nordic hardware. [Host tests](../crates/dygma-protocol/tests/spi.rs) compare immediate replies with ordinary link processing over 76,800 combinations of link state, command, length and clock count.
+* Two repetitions matched across all 39 timing cases. Both builds passed the [handoff replay](../qemu/replay-guests/examples/rearm/handoff.rs) on both ports, including delayed acquisition, a second END before consumption, a stale interrupt, all four slots, overflow, readback and the inactivity guard. The model explicitly pends an interrupt for a latched event. Confirm this behaviour on Nordic hardware. [Host tests](../crates/dygma-protocol/tests/spi.rs) compare immediate replies with ordinary link processing over 76,800 combinations of link state, command, length and clock count.
 * These measurements cover the first release after an eligible completion. The fallback paths and the full cost to deliver HID reports remain separate. Next exercise three consecutive arrivals per socket during USB and lighting work, including invalidated READY polls and missed grants.
 
 ## Baseline before immediate rearming
@@ -637,9 +637,9 @@ With paired full transfers the interrupt executor saves 510 instructions to the 
 
 Run `cargo xtask rearm` from the repository root in the cached development shell with QEMU available. The [runner](../tools/xtask/src/rearm.rs) needs the pinned local HEX, cached Cargo dependencies and the ARM target. The recorded runs used Rust 1.100.1, QEMU 11.1.2, MPS2 AN386 and the release profile. All 39 cases repeated with identical counts.
 
-* The [guest](../keyboards/dygma/defy/neuron-wireless/examples/rearm.rs) occupies a separate QEMU memory region above the Neuron flash. The runner verifies the HEX digest, converts it with objcopy and redirects only the two SPIS base addresses in a temporary binary at `0x3C05C` and `0x3C074`. It reconstructs the link, HAL and nrfx objects and runs the released buffer, mutex and listening routines. It skips board startup. No vendor code is committed.
+* The [guest](../qemu/replay-guests/examples/rearm.rs) occupies a separate QEMU memory region above the Neuron flash. The runner verifies the HEX digest, converts it with objcopy and redirects only the two SPIS base addresses in a temporary binary at `0x3C05C` and `0x3C074`. It reconstructs the link, HAL and nrfx objects and runs the released buffer, mutex and listening routines. It skips board startup. No vendor code is committed.
 * A private Cargo path override redirects SPIS, GPIO and RTC1 in nrf-pac under `target/rearm`. Both Rust builds use the [board adapter](../keyboards/dygma/defy/neuron-wireless/src/spis.rs), Embassy nRF driver, clock read and connected bridge with outbound traffic drained. One uses the raw thread poll with Embassy's SEV wake context. The other uses InterruptExecutor on EGU0_SWI0. They exclude the production USB and housekeeping futures. The thread count includes returning from the stimulus and entering the poll. It omits WFE.
-* Before timing, both drivers expose READY with RX capacity 130. A poll clocks two FF bytes. Data follows a separate successful SEND_START grant. The same [frames](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/frames.rs) clock 34 or 130 bytes with alternating press and release slots. The guest writes directly to the armed RX pointers, sets DMA amounts and END, models automatic acquisition for Embassy and pends IRQ 4 and substitute IRQ 6 together for paired transfers. It checks END clear, RELEASE, RX capacity, TX length and READY or OK. Stock data must also reach the input buffer and set the callback flag.
+* Before timing, both drivers expose READY with RX capacity 130. A poll clocks two FF bytes. Data follows a separate successful SEND_START grant. The same [frames](../qemu/replay-guests/examples/spis-replay/frames.rs) clock 34 or 130 bytes with alternating press and release slots. The guest writes directly to the armed RX pointers, sets DMA amounts and END, models automatic acquisition for Embassy and pends IRQ 4 and substitute IRQ 6 together for paired transfers. It checks END clear, RELEASE, RX capacity, TX length and READY or OK. Stock data must also reach the input buffer and set the callback flag.
 * The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) uses one guest instruction per translation block. It checks handler order, release count, the software interrupt and the guest success marker. Stock counts include both passes through `0x3C058` or `0x3C068` to the store at `0x3C020`, excluding the emulator glue outside the application. For Rust it identifies the release store at offset `0x28` immediately after clearing END at `0x104` on the same register base. The current counter also requires the last release before foreground execution resumes. The resume column counts to the first return to interrupted foreground code. For the thread build that happens before the executor poll.
 
 These counts measure guest instruction paths. QEMU does not reproduce Nordic bus timing, exception cycle costs, EasyDMA arbitration, flash waits or the radio. The [earlier replay](spis-timing.md) uses different boundaries and mock transfers. Neither establishes a physical margin in microseconds.

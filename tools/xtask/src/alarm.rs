@@ -102,7 +102,8 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
         Ok(t)
     })?;
     let src = out.join("keyboards/dygma/defy/neuron-wireless");
-    edit(&src.join("examples/rearm.rs"), |t| {
+    let guests = out.join("qemu/replay-guests");
+    edit(&guests.join("examples/rearm.rs"), |t| {
         let t = crate::harness::append_after(t, "#![no_main]", "mod alarm;")?;
         let mut done = false;
         let replaced: String = t
@@ -154,13 +155,13 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
     if !found {
         return Err("include_housekeeping anchor not found".into());
     }
-    let alarm = src.join("examples/alarm.rs");
+    let alarm = guests.join("examples/alarm.rs");
     fs::write(&alarm, spliced)?;
-    edit(&src.join("examples/rearm/burst.rs"), |t| {
+    edit(&guests.join("examples/rearm/burst.rs"), |t| {
         let t = sed(t, "mod usb;", "pub(super) mod usb;", None)?;
         sed(&t, "mod traffic;", "pub(super) mod traffic;", None)
     })?;
-    let usb = src.join("examples/spis-replay/usb.rs");
+    let usb = guests.join("examples/spis-replay/usb.rs");
     edit(&usb, |t| {
         delete_lines(
             t,
@@ -311,7 +312,7 @@ fn build_and_run(
             "--config",
             &paths,
             "-p",
-            "dygma-neuron-wireless",
+            "replay-guests",
             "--example",
             "rearm",
             "--features",

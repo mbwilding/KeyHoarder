@@ -6,7 +6,7 @@ See the [matched stock and Embassy comparison](spis-comparison.md) for interrupt
 
 ## Registration after the first hardware trial
 
-The [December trial](physical-recovery.md#first-wired-rust-trial) returned two zero side IDs on both warm and cold startup. The previous rearming benchmark seeded connected peers. The [registration replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/registration.rs) starts both ports without peers.
+The [December trial](physical-recovery.md#first-wired-rust-trial) returned two zero side IDs on both warm and cold startup. The previous rearming benchmark seeded connected peers. The [registration replay](../qemu/replay-guests/examples/rearm/registration.rs) starts both ports without peers.
 
 Run offline in the development shell with both pinned release files present.
 
@@ -39,7 +39,7 @@ The [diagnostic build](neuron-flash.md#second-wired-trial-with-spi-diagnostics) 
 
 ### Internal RC and reset experiment
 
-The registration command above runs the original 273 cases plus 144 startup variants. The [clock experiment](../keyboards/dygma/defy/neuron-wireless/examples/rearm/startup.rs) uses the nRF52833 PAC with a RAM register bank. The [reset experiment](../keyboards/dygma/defy/neuron-wireless/examples/rearm/registration.rs) uses Embassy Flex on redirected GPIO. Neither changes the application or the reviewed trial build.
+The registration command above runs the original 273 cases plus 144 startup variants. The [clock experiment](../qemu/replay-guests/examples/rearm/startup.rs) uses the nRF52833 PAC with a RAM register bank. The [reset experiment](../qemu/replay-guests/examples/rearm/registration.rs) uses Embassy Flex on redirected GPIO. Neither changes the application or the reviewed trial build.
 
 | Additional QEMU cases | Signal model | Result |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ Use [the pinned half image and file offset convention](stock-half.md#reproduce-t
 
 ## Coincident completions
 
-The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay.rs) runs the Rust bridge in QEMU with synthetic sockets and a configured USB event sink. Both requests complete on the same poll. Each marker counts **executed guest instructions**, including mock copies and marker overhead. Arm means entering the next mock exchange. Finish includes the buffered report work. The longest gap compares successive pending checks on the same mock within this poll. It omits the time after the last check until the executor returns.
+The [ARM replay](../qemu/replay-guests/examples/spis-replay.rs) runs the Rust bridge in QEMU with synthetic sockets and a configured USB event sink. Both requests complete on the same poll. Each marker counts **executed guest instructions**, including mock copies and marker overhead. Arm means entering the next mock exchange. Finish includes the buffered report work. The longest gap compares successive pending checks on the same mock within this poll. It omits the time after the last check until the executor returns.
 
 | Input per half | First arm | Second arm | Finish | Longest gap | Checks per port |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -112,9 +112,9 @@ At `4e4543a`, [Bridge::run](../keyboards/dygma/defy/neuron-wireless/src/bridge.r
 
 ## Staggered arrivals and USB contention
 
-The [staggered replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/contention.rs) runs the real bridge and Embassy USB futures in order on one simulated executor. Both halves have a send grant. The leading half sends four alternating press and release slots. A second half with a single key slot becomes ready immediately after one of its checks. Count from the arrival marker before returning Pending to the next exchange on that socket. This includes the remainder of the scan or USB turn, unlike measuring from the time software notices completion. The timestamps are synthetic and the executor is manually polled.
+The [staggered replay](../qemu/replay-guests/examples/spis-replay/contention.rs) runs the real bridge and Embassy USB futures in order on one simulated executor. Both halves have a send grant. The leading half sends four alternating press and release slots. A second half with a single key slot becomes ready immediately after one of its checks. Count from the arrival marker before returning Pending to the next exchange on that socket. This includes the remainder of the scan or USB turn, unlike measuring from the time software notices completion. The timestamps are synthetic and the executor is manually polled.
 
-Each socket leads in turn. Sweep all five checks for one bit pressed or all nine for a full half matrix. At the last check repeat with a burst of 64 newline commands in one CDC packet and with the same burst while HID IN cannot accept reports. The [mock endpoints](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/usb.rs) accept other transfers immediately. The mock starts with the application configured. At `43ce5ba` two more cases combine CDC and writable HID with one or eight immediately ready HID report descriptor reads on endpoint zero (EP0).
+Each socket leads in turn. Sweep all five checks for one bit pressed or all nine for a full half matrix. At the last check repeat with a burst of 64 newline commands in one CDC packet and with the same burst while HID IN cannot accept reports. The [mock endpoints](../qemu/replay-guests/examples/spis-replay/usb.rs) accept other transfers immediately. The mock starts with the application configured. At `43ce5ba` two more cases combine CDC and writable HID with one or eight immediately ready HID report descriptor reads on endpoint zero (EP0).
 
 | Leading socket | Matrix | Largest wait during scanning | HID only | CDC and HID | CDC with HID blocked | CDC and HID plus one read | CDC and HID plus eight reads |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -186,7 +186,7 @@ These tests assume a powered MCU and halves. They do not exercise the physical i
 
 In the locked `embassy-nrf` 0.11.0 driver, `usb/mod.rs` lines 189 to 226 wait first for USBD `EVENTCAUSE.READY`, then for regulator readiness. Only a successful regulator wait enables the pullup. The [interrupt handler](../keyboards/dygma/defy/neuron-wireless/src/power.rs) records removal before acknowledging the observed flags. The [shared power logic](../crates/usb-composite/src/vbus.rs) uses the subsequent VBUSDETECT and OUTPUTRDY levels. A stale USBPWRRDY flag alone cannot authorise connection.
 
-The [ARM power replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/power.rs) crosses all eight combinations of USBDETECTED, USBREMOVED and USBPWRRDY with four level combinations. It uses the real `SoftwareVbusDetect` and a registered waker. No flags leave the waiter asleep. Every nonempty combination wakes it. Absent VBUS returns an error even if OUTPUTRDY is high. Present VBUS without regulator readiness stays pending. Both high complete the wait. The replay also repeats the rapid reconnect sequence twice. These assertions run before the QEMU success marker and add no timing rows.
+The [ARM power replay](../qemu/replay-guests/examples/spis-replay/power.rs) crosses all eight combinations of USBDETECTED, USBREMOVED and USBPWRRDY with four level combinations. It uses the real `SoftwareVbusDetect` and a registered waker. No flags leave the waiter asleep. Every nonempty combination wakes it. Absent VBUS returns an error even if OUTPUTRDY is high. Present VBUS without regulator readiness stays pending. Both high complete the wait. The replay also repeats the rapid reconnect sequence twice. These assertions run before the QEMU success marker and add no timing rows.
 
 The [host startup tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/startup.rs) run Embassy USB with a simulated bus and both SPI sockets. Both halves initially receive host status `[0, 0, 1, 0]`. Each run alternates the leading socket during startup. No HID input appears before configuration. The mock records one pullup write with stable power. After reset and configuration, the four release reports precede held Ctrl. Earlier P taps disappear. Descriptor reads, LED writes, Focus and the final release succeed.
 
@@ -218,7 +218,7 @@ At `3f60241` the mock injected removal after regulator success in the same poll 
 
 In the release ELF at `d843e30`, the driver path checks USBREGSTATUS at `0x2E70A`, pending USBREMOVED at `0x2E70E` and the latch at `0x2E718`. The conditional pullup write follows at `0x2E75C`. The first subsequent bus level check repeats those reads at `0x2F5A6`, `0x2F5AA` and `0x2F5B6`. The checks cannot make the write atomic. The mock distinguishes write attempts from writes with stable power. Physical line state remains unknown.
 
-The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/power.rs) also checks stale software readiness, a low level after success, a latched removal with power already back and a clean retry. The host tests verify enumeration and typing after recovery. Neither replay exercises physical USB registers.
+The [ARM replay](../qemu/replay-guests/examples/spis-replay/power.rs) also checks stale software readiness, a low level after success, a latched removal with power already back and a clean retry. The host tests verify enumeration and typing after recovery. Neither replay exercises physical USB registers.
 
 ### Repeated outages and delayed CLOCK_POWER
 
@@ -258,7 +258,7 @@ At `bc4592e` the simulated pending flag increased the largest staggered wait by 
 
 Embassy USB 0.6.0 calls `configured(true)` for each accepted SET_CONFIGURATION(1), even when already configured. The [host replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/removal.rs) ran 32 bursts of eight requests per condition. At `e669135` one session had no pending power events. The other had removal, detection and regulator readiness before every request with live power restored. All 512 requests succeeded. Both sockets rearmed with alternating arrival order. Each burst produced one set of release reports followed by successful Focus and Ctrl+P checks. Each session enabled USB and connected the pullup once.
 
-The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/configuration.rs) compares the previous global mask with the [new CLOCK_POWER mask](../keyboards/dygma/defy/neuron-wireless/src/power/mask.rs). It pends two completion interrupts in sequence inside the first configuration callback. Both handlers set flags consumed by the real bridge on its next poll. The pending case also pends CLOCK_POWER on every callback and publishes synthetic power through SoftwareVbusDetect. The trace checks one POWER delivery per pending request and none otherwise. The model uses priority 6 for all three lines. QEMU did not deliver SPI2 vector 35 on this machine, so IRQ 6 (GPIOTE) represents the second socket alongside IRQ 4 (TWISPI1). Production bindings are unchanged.
+The [ARM replay](../qemu/replay-guests/examples/spis-replay/configuration.rs) compares the previous global mask with the [new CLOCK_POWER mask](../keyboards/dygma/defy/neuron-wireless/src/power/mask.rs). It pends two completion interrupts in sequence inside the first configuration callback. Both handlers set flags consumed by the real bridge on its next poll. The pending case also pends CLOCK_POWER on every callback and publishes synthetic power through SoftwareVbusDetect. The trace checks one POWER delivery per pending request and none otherwise. The model uses priority 6 for all three lines. QEMU did not deliver SPI2 vector 35 on this machine, so IRQ 6 (GPIOTE) represents the second socket alongside IRQ 4 (TWISPI1). Production bindings are unchanged.
 
 At `7ed01c5` each pair gives socket 1 then socket 2 in guest instructions from the injection marker. Entry is the first handler instruction. Rearm is entry into the next mock exchange after a two byte status response. The total includes injection and mock overhead. The numbers exclude physical USB spacing, DMA, real SPIS handlers, executor wake scheduling and peripheral access latency.
 
@@ -368,7 +368,7 @@ At `d8e89b0` two runs produced identical counts for five paired cases, 12 config
 
 ## Staggered case 48
 
-In [contention.rs](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/contention.rs), case 48 has socket two deliver 40 key presses. Socket one finishes just after its first poll. Its next chance to rearm comes after dispatch and the first eight positions. Case 10 swaps the sockets. Neither case has competing USB commands, descriptors or blocked endpoints. The default combo table is empty.
+In [contention.rs](../qemu/replay-guests/examples/spis-replay/contention.rs), case 48 has socket two deliver 40 key presses. Socket one finishes just after its first poll. Its next chance to rearm comes after dispatch and the first eight positions. Case 10 swaps the sockets. Neither case has competing USB commands, descriptors or blocked endpoints. The default combo table is empty.
 
 | Cumulative change | Case 10 | Case 48 |
 | --- | ---: | ---: |
@@ -392,7 +392,7 @@ At `69cf5ce` the [mixed burst changes](lighting-stock.md#mixed-bursts-duplicate-
 
 ## Mixed Superkey interruptions
 
-At `c2c8a08` two [ARM replays](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/superkeys.rs) matched across 30 cases. The map is loaded through simulated Focus before measuring. With a P Superkey and Shift held, both halves send a single slot together. The left half releases Shift and presses R while the right half presses Q. Changing the two left positions changes which event reaches the timeline first. Each socket then completes a two byte confirmation poll. The test repeats with the halves swapped.
+At `c2c8a08` two [ARM replays](../qemu/replay-guests/examples/spis-replay/superkeys.rs) matched across 30 cases. The map is loaded through simulated Focus before measuring. With a P Superkey and Shift held, both halves send a single slot together. The left half releases Shift and presses R while the right half presses Q. Changing the two left positions changes which event reaches the timeline first. Each socket then completes a two byte confirmation poll. The test repeats with the halves swapped.
 
 All values in the next two tables count **guest instructions**. Data rearm runs from the paired data marker to entry into each socket's next mock exchange. Socket one took 690 and socket two took 1,368 to 1,371. Confirmation rearm starts at the shared arrival marker just before the second mock returns pending. Each row gives the maximum wait for each socket across both assignments. The swap changed waits by at most three instructions.
 
@@ -521,7 +521,7 @@ All 178 Focus cases retained poll counts, first IN turns and packet counts. The 
 
 Run the [offline clock and socket commands](startup.md#rtc1-and-internal-rc-after-the-second-trial). The diagnostics suite includes 449 earlier cases and 176 new variants across eleven groups. These runs vary scheduling and inputs. They do not represent independent hardware measurements.
 
-The [observed traffic replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/registration/observed.rs) starts both ports with CPU semaphore ownership, as indicated by arm 1. It injects 33 two byte transactions on socket 1 and 32 zero byte END events on socket 2, using both orders for tied arrivals. Unlike the previous missing SCK control, socket 2 receives real guest interrupts. Only first and latest lengths were measured. The intervening lengths, repeated FF FF polls and missing write requests are hypotheses. The guest interpolates timestamps between the [hardware samples](physical-recovery.md#second-wired-rust-trial), writes counter ticks to the redirected RTC1, and reads time through Embassy. The recorded timestamps are inputs, not predictions.
+The [observed traffic replay](../qemu/replay-guests/examples/rearm/registration/observed.rs) starts both ports with CPU semaphore ownership, as indicated by arm 1. It injects 33 two byte transactions on socket 1 and 32 zero byte END events on socket 2, using both orders for tied arrivals. Unlike the previous missing SCK control, socket 2 receives real guest interrupts. Only first and latest lengths were measured. The intervening lengths, repeated FF FF polls and missing write requests are hypotheses. The guest interpolates timestamps between the [hardware samples](physical-recovery.md#second-wired-rust-trial), writes counter ticks to the redirected RTC1, and reads time through Embassy. The recorded timestamps are inputs, not predictions.
 
 Both IRQ paths rearm. Zero length completions produce SPI error status 0x81 before slot parsing, so both invalid DMA and rejected slot counts can remain zero. Neither side binds. The replay matches arm, counts, lengths, zero error counters, absent IDs, reset levels and last completion timestamps of 946 and 931 ms. This explains why zero slot errors cannot establish a working bus.
 
@@ -537,7 +537,7 @@ The artificial divider of 46 uses PRESCALER 45 and advances about 87 ms per four
 
 ### Live clock and transfer diagnostics
 
-Run `cargo xtask rearm --registration --spi-diagnostics` offline. All 626 cases passed. The [observed traffic replay](../keyboards/dygma/defy/neuron-wireless/examples/rearm/registration/observed.rs) checks 33 two byte completions on socket 1 and 32 empty completions on socket 2. It distinguishes an advancing counter with no housekeeping from forced housekeeping polls against a frozen counter. Production uses the RTC for scheduling, so both may stop together. A stationary pair alone cannot identify the cause.
+Run `cargo xtask rearm --registration --spi-diagnostics` offline. All 626 cases passed. The [observed traffic replay](../qemu/replay-guests/examples/rearm/registration/observed.rs) checks 33 two byte completions on socket 1 and 32 empty completions on socket 2. It distinguishes an advancing counter with no housekeeping from forced housekeeping polls against a frozen counter. Production uses the RTC for scheduling, so both may stop together. A stationary pair alone cannot identify the cause.
 
 Case 2497 exercises every length bucket on both sockets, including overflow. It reads [format 2](neuron-flash.md#reading-the-snapshot) twice through the Focus packet formatter without a housekeeping poll between reads. The scripted active source changes from RC to crystal while the requested source remains crystal. RTC1 moves from 0xFFFFF0 to 48 with PRESCALER 45. The flasher decodes the captured responses in a mock serial link, reporting 64 ticks across wrap and zero completed passes. The next poll updates both the pass count and last tick. The test skips the reader's two second wait. Neither the synthetic interval nor the injected transfer lengths measure hardware timing.
 

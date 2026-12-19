@@ -73,7 +73,7 @@ impl Rearm {
                 "--config",
                 &paths,
                 "-p",
-                "dygma-neuron-wireless",
+                "replay-guests",
                 "--example",
                 "rearm",
                 "--features",

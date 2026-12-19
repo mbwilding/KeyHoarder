@@ -1,6 +1,6 @@
 # CDC receive with both SPI sockets active
 
-**Keep the 32 byte input budget and the readback yield.** The [mock endpoint](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/usb.rs) copies each new CDC packet on the CPU. The default Neuron application gives EasyDMA the caller's buffer and polls for completion. The cost depends on when the event arrives. Neither the mock copy time nor the shortest possible DMA loop establishes physical SPI slack.
+**Keep the 32 byte input budget and the readback yield.** The [mock endpoint](../qemu/replay-guests/examples/spis-replay/usb.rs) copies each new CDC packet on the CPU. The default Neuron application gives EasyDMA the caller's buffer and polls for completion. The cost depends on when the event arrives. Neither the mock copy time nor the shortest possible DMA loop establishes physical SPI slack.
 
 ## Packet readiness and completion
 

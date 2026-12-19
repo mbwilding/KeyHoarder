@@ -14,7 +14,7 @@ mod registration;
 #[path = "rearm/startup.rs"]
 mod startup;
 mod spis {
-    include!("../src/spis.rs");
+    include!("../../../keyboards/dygma/defy/neuron-wireless/src/spis.rs");
 
     #[cfg(feature = "rearm-tracked")]
     pub fn completion_pending() -> bool {

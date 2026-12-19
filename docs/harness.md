@@ -21,4 +21,4 @@ All offline replays run through `cargo xtask` from the repository root inside `n
 
 **Example switches.** The firmware examples still read `DEFY_*` build variables through `option_env!`. The xtask sets them exactly as the scripts did. They become guest features when the examples move into `qemu/` in Phase 6.
 
-**Known failure.** The plain, stack and expiry rearm modes stop at `keyboards/dygma/defy/neuron-wireless/examples/rearm/retry.rs:325`, as they did before the conversion at `61efd15`. Bisect separately.
+**Known failure.** The plain, stack and expiry rearm modes stop at `qemu/replay-guests/examples/rearm/retry.rs:325`, as they did before the conversion at `61efd15`. Bisect separately.

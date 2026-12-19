@@ -2,6 +2,8 @@ use super::{Mode, Result, attribute, detect};
 use neuron_inspect::{bootloader::N2_USB, sha256_hex};
 use std::{fs, path::Path};
 
+pub(super) const N2_CAPTURE: &[u8; 93] =
+    include_bytes!("../../../../fixtures/defy-usb/bootloader-descriptors.bin");
 pub(super) const N2_PLACEHOLDER: &str = "000000000000";
 
 fn revision(bytes: &[u8], mode: Mode) -> Result<u16> {
@@ -75,13 +77,17 @@ pub(super) fn describe(port: &Path, mode: Mode) -> Result<bool> {
         u16::from_le_bytes([bytes[10], bytes[11]]),
         sha256_hex(&bytes)
     );
-    let historical = bytes.starts_with(&N2_USB);
-    if historical {
+    let matched = bytes == N2_CAPTURE;
+    if matched {
         println!(
-            "The 18 byte device descriptor matches the historical N2 image. This cannot identify the build."
+            "All 93 descriptor bytes match the historical N2 USB output. The build and erase limit remain unknown."
+        );
+    } else if bytes.starts_with(&N2_USB) {
+        println!(
+            "Only the 18 byte device descriptor matches historical N2. The configuration differs."
         );
     }
-    Ok(historical)
+    Ok(matched)
 }
 
 pub(super) fn identify(root: &Path) -> Result<()> {

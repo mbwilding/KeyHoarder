@@ -16,7 +16,7 @@ Bazecor 1.14.0 was closed before disconnection. Both private backup copies match
 
 The owner confirmed the keyboard worked as before after reconnecting. No live configuration comparison, bond check or firmware restoration was performed.
 
-The intervals include manual handling. The kernel history independently recorded one same port cycle and 39 matching application sightings. The [93 byte bootloader descriptor fixture](../fixtures/defy-usb/bootloader-descriptors.bin) contains no USB string values. Its SHA256 is `b3f862a25e5033d17f2eb87f33e6c3fcadeb36c131296064d2cba41794828b7d`. The device descriptor matches the historical N2 first 18 bytes. The loader presented a placeholder serial. Neither this match nor revision `0100` identifies the installed build or erase range. Internal flash writes during entry cannot be ruled out.
+The intervals include manual handling. The kernel history independently recorded one same port cycle and 39 matching application sightings. The [93 byte bootloader descriptor fixture](../fixtures/defy-usb/bootloader-descriptors.bin) contains no USB string values. Its SHA256 is `b3f862a25e5033d17f2eb87f33e6c3fcadeb36c131296064d2cba41794828b7d`. [All 93 bytes match the historical N2 output in QEMU](n2-bootloader.md#captured-usb-descriptors-in-qemu) at both tested erase limits. The loader presented a placeholder serial. Neither this match nor revision `0100` identifies the installed build or erase range. Internal flash writes during entry cannot be ruled out.
 
 ## What the evidence supports
 

@@ -423,21 +423,21 @@ mod tests {
         identity::identify(&root)?;
         replay(&[absent, loader, absent, app])?;
         identity::identify(&root)?;
-        let mut historical = boot.clone();
-        historical[..18].copy_from_slice(&neuron_inspect::bootloader::N2_USB);
         let placeholder = identity::N2_PLACEHOLDER;
-        let observed = include_bytes!("../../../fixtures/defy-usb/bootloader-descriptors.bin");
+        let observed = identity::N2_CAPTURE;
+        let mut changed = *observed;
+        changed[69] += 1;
         replay(&[absent, ("0013", observed, placeholder), absent, app])?;
         assert!(replay(&[("0013", &boot, placeholder), app]).is_err());
-        assert!(replay(&[("0013", &historical, "different"), app]).is_err());
+        assert!(replay(&[("0013", &changed, placeholder), app]).is_err());
+        assert!(replay(&[("0013", observed, "different"), app]).is_err());
         assert!(
             replay(&[
-                ("0013", &historical, placeholder),
+                ("0013", observed, placeholder),
                 ("0012", DEVICE, "different")
             ])
             .is_err()
         );
-        replay(&[("0013", &historical, placeholder), app])?;
         assert!(replay(&[("0013", DEVICE, "synthetic"), app]).is_err());
         assert!(replay(&[("0013", &boot, "different"), app]).is_err());
         assert!(replay(&[loader, ("0012", DEVICE, "different")]).is_err());

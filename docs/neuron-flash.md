@@ -185,7 +185,7 @@ The historical limit uses `0x75000..0x77000` for settings. The lower simulation 
 
 ## Guarded persistence installer
 
-**Implemented offline. No hardware approval exists.** The production client now exposes `--guarded-persistence`. It defaults to an offline preview and follows the same [guarded sequence](#guarded-trial-and-stock-rollback) as the other directions. The source for this upgrade is the installed [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial). No fresh CRC has been read from the physical device since that trial.
+**Installed on 19 December 2026 in the [fifth wired trial](physical-recovery.md#fifth-wired-rust-trial).** The production client exposes `--guarded-persistence`. It defaults to an offline preview and follows the same [guarded sequence](#guarded-trial-and-stock-rollback) as the other directions. Its source is the [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial), so it cannot reinstall or replace the build it installed. A later direction must take the persistence build as source with its own fresh CRC check. The live run confirmed every comparison on the first attempt and N2 acknowledged the payload CRC and start.
 
 ```sh
 cargo flash-neuron --guarded-persistence "$release" "$radio" \
@@ -206,7 +206,7 @@ The host tests cover the production path with mock transports. The synthetic cas
 
 Offline previews on this machine accepted the reviewed image and rejected the settings diagnostic ELF on bounds, the persistence ELF under `--guarded-settings` on digest, a non pin file and a `--write` suffix with another digest. The private rehearsal below was rerun after the change. See the [progress list](../PLAN.md#checklist) for the outcome.
 
-**Still unverified.** Physical erase behaviour, recovery after an interrupted NVMC operation, loader re-entry on this unit and the installed application since the fourth trial. The command cannot enter the loader, restore settings or retry. Hardware use needs separate written approval with the [recovery checklist](recovery.md#approval-and-rollback-checklist) open and the internal button accessible.
+**Still unverified.** Recovery after an interrupted NVMC operation, software loader entry on this unit and loader exit without a write. The command cannot enter the loader, restore settings or retry. Any further hardware use needs separate approval with the [recovery checklist](recovery.md#approval-and-rollback-checklist) open and the internal button accessible.
 
 ## Guarded trial and stock rollback
 

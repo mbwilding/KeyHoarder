@@ -9,6 +9,10 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 - [ ] Verify that switching remains immediate on both press and release under load. The [stock layer trace](docs/lighting-stock.md#momentary-layer-changes) uses preloaded maps and a mode update. Check the half’s 10 ms delay field and fade handling without assuming either causes the lag. Check queue delays, deliberate fades and refresh scheduling before changing them. Preserve user settings.
 - [ ] Test rapid taps, nested momentary layers, toggles, release in either order and reconnect while held. Both halves must settle on the actual active layer, with no stale flash, lost release or delayed typing. Compare typical and worst observed delays against stock.
 
+## Neuron status LED
+
+- [ ] Stock 2.6.0 lights the Neuron green LED in normal operation and the Rust port leaves it off, reported after the [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial). The local vendor checkout defines `LED_GREEN_PIN` as `P0.10` or `P0.28` by PCB variant and its newer main leaves the status LEDs uninitialised, so the pinned image must be traced for the actual GPIO writes. Confirm the variant on this unit before driving any pin. Match stock brightness, sleep and wireless behaviour.
+
 ## Asynchronous firmware
 
 - [ ] Review USB control, CDC, HID, both SPI sockets, lighting, storage, timers and wireless work for blocking waits or long executor turns. Prefer Embassy futures, hardware events, DMA and timers wherever practical. Keep short deterministic calculations synchronous.

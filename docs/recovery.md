@@ -148,4 +148,12 @@ After [stock software entry](physical-recovery.md#stock-software-entry-over-usb)
 
 With separate approval, a temporary Rust client verified the USB identity, stock versions and matching backup copies, then restored the 26 changed settings over CDC. It sent Superkeys before the keymap, skipped the pairing action and finished with `led.mode 0` as Bazecor does. A fresh serial connection read all 35 settings directly and matched every numeric value. Lighting mode read back as zero. The owner confirmed the custom layout and lights returned and declined a further power cycle. Cold persistence, RF pairing and Bluetooth bonds remain unverified. No firmware upload was performed.
 
-The [Rust flasher settings modes](neuron-flash.md#bazecor-backup-and-restore) now implement this workflow and check the eight omitted settings too. The new client has only run offline. The earlier live test used the temporary client.
+The [Rust flasher settings modes](neuron-flash.md#bazecor-backup-and-restore) now implement this workflow and check the eight omitted settings too. Only the temporary client has performed a live restore.
+
+## Live USB backup and verification
+
+On 19 December 2026 the owner authorised backup and readback only on the stock wireless Defy. The Rust flasher checked the application identity and versions, captured 43 numeric settings and read all 43 again before saving. It verified the saved bytes. The new private file is outside Git with permissions `0600`.
+
+Separate `--verify-backup` processes reopened the application serial port and checked identity each time. All 43 settings in the new file matched direct Focus reads. All 35 numeric settings in the original Bazecor export also matched. The new file includes the eight additional combo, Caps Word and Auto Shift settings. Keep the original for desktop labels.
+
+The cable stayed connected. No setters, pairing commands, bootloader requests or firmware uploads were sent. This verifies current settings only. It does not establish persistence after power loss or test restore with the new client.

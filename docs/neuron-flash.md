@@ -23,6 +23,8 @@ With separate approval, close Bazecor and other serial clients and append `--por
 
 Keep files private. They contain the device identity and may contain sensitive macros. Preserve a separate Bazecor export for desktop names. The flasher cannot retrieve these names from the keyboard. Importing its empty name lists through Bazecor can replace local labels.
 
+[Live USB backup and verification](recovery.md#live-usb-backup-and-verification) passed on stock with both the new 43 setting file and the original 35 setting export. Live restore with this client remains untested.
+
 The [offline rehearsal](#offline-trial-rehearsal) with `HISTORICAL=1` runs the flasher against a [compact ARM Focus guest](../tools/trial/settings.rs) through QEMU semihosting. It exercises both stock and Rust command formats, the private export, a setting changing between backup reads and an acknowledged setter that did nothing. Both formats use the Rust parser. The guest keeps the same pipes open for verification. This test does not exercise physical USB reconnection, the Bazecor GUI or stock storage.
 
 ## Software bootloader entry

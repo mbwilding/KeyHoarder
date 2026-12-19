@@ -29,7 +29,9 @@ const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <applic
 cargo flash-neuron --check-stock-crc <release.hex> <radio.hex> [--port <bootloader-port>]
 cargo flash-neuron --guarded-trial <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <trial-sha256>]
 cargo flash-neuron --guarded-settings <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <settings-sha256>]
+cargo flash-neuron --guarded-persistence <release.hex> <radio.hex> <candidate.elf> <review.pin> [--write <bootloader-port> <persistence-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
+Guarded modes preview offline by default. The persistence pin must hold the privately reviewed application SHA256.
 cargo flash-neuron --diagnose-spi [--port <Rust-application-port>]
 cargo flash-neuron --diagnose-settings [--port <Rust-application-port>]
 cargo flash-neuron --backup <output.json> [--port <application-port>]
@@ -233,7 +235,10 @@ fn main() -> Result<()> {
         return guarded::check_stock(&args);
     }
     if args.iter().any(|arg| {
-        arg == "--guarded-trial" || arg == "--guarded-settings" || arg == "--guarded-rollback"
+        arg == "--guarded-trial"
+            || arg == "--guarded-settings"
+            || arg == "--guarded-persistence"
+            || arg == "--guarded-rollback"
     }) {
         return guarded::run(&args);
     }

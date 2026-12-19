@@ -358,9 +358,7 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     let mode = if file == "stock" {
         Mode::Rollback
     } else if env::var("FIRST_SAVE").as_deref() == Ok("1") {
-        static REVIEW: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let digest = env::var("REVIEW_SHA256")?;
-        Mode::Persistence(REVIEW.get_or_init(|| digest))
+        Mode::Persistence(guarded::review_digest(&env::var("REVIEW_SHA256")?)?)
     } else if env::var("SETTINGS_DIAGNOSTICS").as_deref() == Ok("1") {
         Mode::Settings
     } else {
@@ -448,14 +446,194 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             failed.fragments.truncate(i);
             failed.fragments.push_back(bad);
             failed.fragments.push_back(b"");
-            assert!(attempt(&mut failed).is_err());
+            let error = attempt(&mut failed).unwrap_err().to_string();
+            assert!(error.starts_with("Guard failed before erase."), "{error}");
             assert!(prefix.sent.starts_with(&failed.sent));
+            if i >= 4 {
+                assert_eq!(failed.sent.len(), 28 * (i + 1), "{i} {bad:?}");
+                let name = if i == 4 { "RF prefix" } else { "application" };
+                assert!(error.contains(name), "{error}");
+            }
         }
     }
     let mut second = ready();
     second.fragments[0] = b"ERR\r\n";
     assert!(attempt(&mut second).is_err());
     assert_eq!(second.sent, IDENTIFICATION);
+    Ok(())
+}
+
+fn synthetic_stock() -> Vec<u8> {
+    let mut stock = vec![0x11; APP - RF];
+    stock.extend_from_slice(&[0x22; 8]);
+    stock
+}
+
+fn rf_request(stock: &[u8]) -> String {
+    format!("C00027000,00007000,{:08x}#", crc32(&stock[..APP - RF]))
+}
+
+fn persistence_image() -> Vec<u8> {
+    (0..0x489b8 - APP).map(|i| (i % 251) as u8).collect()
+}
+
+fn guard_replies() -> Mock {
+    let mut link = Mock::default();
+    link.fragments
+        .extend([&b"ACK\r\n"[..], b"ERR\r\n", b"ACK\r\n", b"ERR\r\n"]);
+    link
+}
+
+#[test]
+fn persistence_guard_requires_the_fourth_trial_before_erasing() -> Result<()> {
+    use guarded::{Guard, Mode};
+    let stock = synthetic_stock();
+    let image = persistence_image();
+    let plan = Plan::new(APP, &image)?;
+    let digest: &'static str = plan.digest().leak();
+    let guard = Guard::synthetic(Mode::Persistence(digest), &stock)?;
+    assert_eq!(
+        guard.source().unwrap().0.as_bytes(),
+        b"C0002e000,000183b0,0c985ff7#"
+    );
+    let mut prefix = guard_replies();
+    guard.preflight(&mut prefix)?;
+    let mut expected = IDENTIFICATION.to_vec();
+    expected.extend_from_slice(rf_request(&stock).as_bytes());
+    expected.extend_from_slice(b"C0002e000,000183b0,0c985ff7#");
+    assert_eq!(prefix.sent, expected);
+    assert_eq!(prefix.reads.len(), 6);
+
+    let mut link = guard_replies();
+    guard.execute(&mut link, &plan, digest, || Ok(()))?;
+    let transfer = link.sent.strip_prefix(expected.as_slice()).unwrap();
+    assert!(transfer.starts_with(b"E0002e000,0001b000#U00001000#"));
+    assert!(plan.crc_request().starts_with("C0002e000,0001a9b8,"));
+    assert!(transfer.ends_with(format!("{}S#", plan.crc_request()).as_bytes()));
+    assert_eq!(link.reads.len(), 6 + 1 + 2 * 27 + 2);
+    Ok(())
+}
+
+#[test]
+fn persistence_guard_stops_at_the_failing_comparison() -> Result<()> {
+    use guarded::{Guard, Mode};
+    let stock = synthetic_stock();
+    let image = persistence_image();
+    let plan = Plan::new(APP, &image)?;
+    let digest: &'static str = plan.digest().leak();
+    let guard = Guard::synthetic(Mode::Persistence(digest), &stock)?;
+    let attempt = |link: &mut Mock| guard.execute(link, &plan, digest, || Ok(()));
+    const BASE: [&[u8]; 6] = [
+        b"ACK\r\n", b"ERR\r\n", b"ACK\r\n", b"ERR\r\n", b"ACK\r\n", b"ACK\r\n",
+    ];
+    for (index, sent, name) in [
+        (0, 112, "historical N2 code and MBR pointer"),
+        (4, 140, "RF prefix not confirmed"),
+        (5, 168, "fourth trial application not confirmed"),
+    ] {
+        for bad in [
+            &b"ERR\r\n"[..],
+            b"",
+            b"ACK\n",
+            b"ACK\r\n!",
+            b"NO",
+            b"ERR\r\nA",
+        ] {
+            let mut link = Mock::default();
+            let mut replies = BASE;
+            replies[index] = bad;
+            link.fragments.extend(replies);
+            link.fragments.push_back(b"");
+            let error = attempt(&mut link).unwrap_err().to_string();
+            assert!(error.starts_with("Guard failed before erase."), "{error}");
+            let clean = bad == b"ERR\r\n";
+            if clean {
+                assert!(error.contains(name), "{index} {error}");
+            }
+            let expected = if clean || index > 0 { sent } else { 28 };
+            assert_eq!(link.sent.len(), expected, "{index} {bad:?}");
+            assert!(!link.sent.contains(&b'E'), "{index} {bad:?}");
+        }
+    }
+    let mut wrong_pointer = Mock::default();
+    wrong_pointer
+        .fragments
+        .extend([&b"ACK\r\n"[..], b"ACK\r\n", b"ERR\r\n", b"ERR\r\n"]);
+    assert!(attempt(&mut wrong_pointer).is_err());
+    assert_eq!(wrong_pointer.sent, IDENTIFICATION);
+    let mut erased = Mock::default();
+    erased
+        .fragments
+        .extend([&b"ACK\r\n"[..], b"ERR\r\n", b"ERR\r\n", b"ACK\r\n"]);
+    assert!(attempt(&mut erased).is_err());
+    assert_eq!(erased.sent, IDENTIFICATION);
+    for n in 0..=6 {
+        let mut pending = guard_replies();
+        pending.pending_after = Some(n);
+        assert!(attempt(&mut pending).is_err());
+        assert_eq!(pending.sent.len(), 28 * n);
+    }
+    let mut reconnected = guard_replies();
+    assert!(
+        guard
+            .execute(&mut reconnected, &plan, digest, || Err("changed".into()))
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
+    assert_eq!(reconnected.sent.len(), 168);
+    Ok(())
+}
+
+#[test]
+fn persistence_guard_accepts_only_the_pinned_image_and_bounds() -> Result<()> {
+    use guarded::{Guard, Mode};
+    let stock = synthetic_stock();
+    let image = persistence_image();
+    let plan = Plan::new(APP, &image)?;
+    let digest: &'static str = plan.digest().leak();
+    let guard = Guard::synthetic(Mode::Persistence(digest), &stock)?;
+    let reject = |guard: &Guard<'_>, plan: &Plan<'_>, digest: &str| {
+        let mut link = guard_replies();
+        assert!(guard.execute(&mut link, plan, digest, || Ok(())).is_err());
+        assert!(link.sent.is_empty());
+    };
+    reject(&guard, &plan, &plan.digest().to_uppercase());
+    reject(&guard, &plan, Mode::Settings.digest());
+    let settings = Guard::synthetic(Mode::Settings, &stock)?;
+    reject(&settings, &plan, digest);
+    reject(&settings, &plan, Mode::Settings.digest());
+    reject(&Guard::synthetic(Mode::Trial, &stock)?, &plan, digest);
+    reject(&Guard::synthetic(Mode::Rollback, &stock)?, &plan, digest);
+    let mut combined = vec![0x11; APP - RF];
+    combined.extend_from_slice(&image);
+    let rf_plan = Plan::new(RF, &combined)?;
+    reject(&guard, &rf_plan, &rf_plan.digest());
+    for len in [
+        0x489b8 - APP - 4,
+        0x489b8 - APP + 4,
+        0x489b8 - APP - PAGE,
+        8,
+    ] {
+        let other: Vec<u8> = (0..len).map(|i| (i % 241) as u8).collect();
+        let plan = Plan::new(APP, &other)?;
+        let digest: &'static str = plan.digest().leak();
+        let guard = Guard::synthetic(Mode::Persistence(digest), &stock)?;
+        reject(&guard, &plan, digest);
+        let mut link = guard_replies();
+        assert!(
+            Guard::synthetic(Mode::Settings, &stock)?
+                .execute(&mut link, &plan, digest, || Ok(()))
+                .is_err()
+        );
+        assert!(link.sent.is_empty());
+    }
+    let mut link = guard_replies();
+    guard.execute(&mut link, &plan, digest, || Ok(()))?;
+    assert_eq!(
+        link.sent.len(),
+        168 + plan.data.len() + 19 + 27 * 29 + 28 + 2
+    );
     Ok(())
 }
 

@@ -1,20 +1,24 @@
 use super::{
     APP, Link, Plan, RF, Result, USAGE, build_image, check_start, command, crc32,
     enumeration::{Profile, Watch},
-    identify, program, rehearsal, transport,
+    identify, program, rehearsal, sha256_hex, transport,
 };
 use std::{ffi::OsString, fs, path::Path};
 
 const TRIAL: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
 const INSTALLED: &str = "C0002e000,00017f38,0986121d#";
+const FOURTH_TRIAL: &str = "C0002e000,000183b0,0c985ff7#";
 const STOCK: &str = "03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746";
+/// SHA256 of the reviewed persistence application digest text. The digest itself stays private.
+const REVIEW_COMMITMENT: &str = "c64c25f3eb16e603630e61c251cc4d2fc4976c20bd77c5188cd779023ae7d5fe";
+const PERSISTENCE_END: usize = 0x489b8;
+const PERSISTENCE_ERASE_END: usize = 0x49000;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Mode {
     Trial,
     Settings,
-    #[cfg(test)]
     Persistence(&'static str),
     Rollback,
 }
@@ -24,11 +28,34 @@ impl Mode {
         match self {
             Self::Trial => TRIAL,
             Self::Settings => SETTINGS,
-            #[cfg(test)]
             Self::Persistence(digest) => digest,
             Self::Rollback => STOCK,
         }
     }
+}
+
+pub(super) fn review_digest(text: &str) -> Result<&'static str> {
+    review_against(text, REVIEW_COMMITMENT)
+}
+
+fn review_against(text: &str, commitment: &str) -> Result<&'static str> {
+    let digest = text.trim_end_matches(['\n', '\r']);
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("review pin must hold one lowercase SHA256 digest".into());
+    }
+    if sha256_hex(digest.as_bytes()) != commitment {
+        return Err("review pin does not match the committed persistence review".into());
+    }
+    Ok(String::from(digest).leak())
+}
+
+fn review_pin(path: &Path) -> Result<&'static str> {
+    let text = fs::read_to_string(path).map_err(|e| format!("review pin unreadable ({e})"))?;
+    review_digest(&text)
 }
 
 struct Args<'a> {
@@ -39,7 +66,14 @@ struct Args<'a> {
     write: Option<(&'a str, &'a str)>,
 }
 
-fn parse(args: &[OsString]) -> Result<Args<'_>> {
+fn plain(file: &Path) -> bool {
+    !file.as_os_str().is_empty() && !file.to_string_lossy().starts_with('-')
+}
+
+fn parse<'a>(
+    args: &'a [OsString],
+    pin: impl FnOnce(&Path) -> Result<&'static str>,
+) -> Result<Args<'a>> {
     let [flag, release, radio, tail @ ..] = args else {
         return Err(USAGE.into());
     };
@@ -48,6 +82,14 @@ fn parse(args: &[OsString]) -> Result<Args<'_>> {
         (Some("--guarded-settings"), [elf, rest @ ..]) => {
             (Mode::Settings, Some(Path::new(elf)), rest)
         }
+        (Some("--guarded-persistence"), [elf, review, rest @ ..]) => {
+            let elf = Path::new(elf);
+            let review = Path::new(review);
+            if !plain(elf) || !plain(review) {
+                return Err(USAGE.into());
+            }
+            (Mode::Persistence(pin(review)?), Some(elf), rest)
+        }
         (Some("--guarded-rollback"), rest) => (Mode::Rollback, None, rest),
         _ => return Err(USAGE.into()),
     };
@@ -55,7 +97,7 @@ fn parse(args: &[OsString]) -> Result<Args<'_>> {
         .into_iter()
         .chain(elf)
     {
-        if file.as_os_str().is_empty() || file.to_string_lossy().starts_with('-') {
+        if !plain(file) {
             return Err(USAGE.into());
         }
     }
@@ -92,11 +134,21 @@ pub(super) struct Guard<'a> {
 
 impl<'a> Guard<'a> {
     pub(super) fn new(mode: Mode, stock: &'a [u8]) -> Result<Self> {
+        Self::build(mode, stock, true)
+    }
+
+    /// Synthetic stock bytes for host tests of the command sequence only.
+    #[cfg(test)]
+    pub(super) fn synthetic(mode: Mode, stock: &'a [u8]) -> Result<Self> {
+        Self::build(mode, stock, false)
+    }
+
+    fn build(mode: Mode, stock: &'a [u8], verify_stock: bool) -> Result<Self> {
         let (prefix, app) = stock
             .split_at_checked(APP - RF)
             .ok_or("missing RF prefix")?;
         let stock = Plan::new(APP, app)?;
-        if stock.digest() != STOCK {
+        if verify_stock && stock.digest() != STOCK {
             return Err("stock rollback image mismatch".into());
         }
         Ok(Self {
@@ -111,22 +163,31 @@ impl<'a> Guard<'a> {
             return Err("historical N2 code and MBR pointer did not both match".into());
         }
         command(port, &self.rf, 2).map_err(|e| format!("RF prefix not confirmed ({e})"))?;
-        match self.mode {
-            Mode::Trial => command(port, &self.stock.crc_request(), 2)
-                .map_err(|e| format!("stock application not confirmed ({e})"))?,
-            Mode::Settings => command(port, INSTALLED, 2)
-                .map_err(|e| format!("installed Rust RC application not confirmed ({e})"))?,
-            #[cfg(test)]
-            Mode::Persistence(_) => command(port, "C0002e000,000183b0,0c985ff7#", 2)
-                .map_err(|e| format!("fourth trial application not confirmed ({e})"))?,
-            Mode::Rollback => (),
+        if let Some((request, name)) = self.source() {
+            command(port, &request, 2).map_err(|e| format!("{name} not confirmed ({e})"))?;
         }
         Ok(())
+    }
+
+    /// The installed application each upgrade direction requires before erasing.
+    pub(super) fn source(&self) -> Option<(String, &'static str)> {
+        match self.mode {
+            Mode::Trial => Some((self.stock.crc_request(), "stock application")),
+            Mode::Settings => Some((INSTALLED.into(), "installed Rust RC application")),
+            Mode::Persistence(_) => Some((FOURTH_TRIAL.into(), "fourth trial application")),
+            Mode::Rollback => None,
+        }
     }
 
     fn validate(&self, plan: &Plan<'_>, digest: &str) -> Result<()> {
         if plan.start != APP || digest != self.mode.digest() {
             return Err("expected the reviewed application only".into());
+        }
+        if matches!(self.mode, Mode::Persistence(_))
+            && (plan.start + plan.data.len() != PERSISTENCE_END
+                || plan.erase_end != PERSISTENCE_ERASE_END)
+        {
+            return Err("persistence image bounds differ from the reviewed layout".into());
         }
         plan.authorise(digest, 0x77000)
     }
@@ -202,7 +263,7 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 pub fn run(args: &[OsString]) -> Result<()> {
-    let args = parse(args)?;
+    let args = parse(args, review_pin)?;
     let release = fs::read_to_string(args.release)?;
     let radio = fs::read_to_string(args.radio)?;
     let stock = build_image(&release, &radio, None)?;
@@ -223,12 +284,17 @@ pub fn run(args: &[OsString]) -> Result<()> {
         plan.crc
     );
     println!("Require historical N2 at 0x77000, matching MBR pointer and RF prefix CRC32.");
-    if args.mode != Mode::Rollback {
-        if args.mode == Mode::Settings {
-            println!("Also require installed Rust RC application CRC32 via {INSTALLED}.");
-        } else {
-            println!("Also require stock 2.6.0 application CRC32.");
+    match args.mode {
+        Mode::Trial => println!("Also require stock 2.6.0 application CRC32."),
+        Mode::Settings => {
+            println!("Also require installed Rust RC application CRC32 via {INSTALLED}.")
         }
+        Mode::Persistence(_) => println!(
+            "Also require the installed fourth trial application CRC32 via {FOURTH_TRIAL} and the private review pin."
+        ),
+        Mode::Rollback => (),
+    }
+    if args.mode != Mode::Rollback {
         rehearsal::rollback(&stock, &plan)?;
     }
     rehearsal::rehearse(&plan)?;
@@ -260,13 +326,20 @@ pub fn run(args: &[OsString]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand in for the private reviewed digest. The real value never enters Git.
+    const REVIEWED: &str = "6a0f2f3c5b9d4e1a8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a";
+
+    fn words(line: &str) -> Vec<OsString> {
+        line.split_whitespace().map(OsString::from).collect()
+    }
+
+    fn no_pin(_: &Path) -> Result<&'static str> {
+        panic!("pin consulted outside persistence mode")
+    }
+
     #[test]
     fn comparison_only_rejects_write_and_mixed_modes() {
-        let args = |line: &str| {
-            line.split_whitespace()
-                .map(OsString::from)
-                .collect::<Vec<_>>()
-        };
         for suffix in [
             "--port",
             "--write tty hash",
@@ -278,17 +351,17 @@ mod tests {
             "--port tty --port tty",
         ] {
             assert!(
-                check_args(&args(&format!("--check-stock-crc release radio {suffix}"))).is_err()
+                check_args(&words(&format!("--check-stock-crc release radio {suffix}"))).is_err()
             );
         }
         assert!(
-            check_args(&args("--check-stock-crc release radio"))
+            check_args(&words("--check-stock-crc release radio"))
                 .unwrap()
                 .2
                 .is_none()
         );
         assert_eq!(
-            check_args(&args("--check-stock-crc release radio --port tty"))
+            check_args(&words("--check-stock-crc release radio --port tty"))
                 .unwrap()
                 .2,
             Some("tty")
@@ -301,12 +374,13 @@ mod tests {
             "--guarded-trial release radio --combined",
             "--guarded-trial release radio --write",
             "--guarded-rollback release --identify-crc",
+            "--guarded-persistence release radio candidate",
+            "--guarded-persistence release radio candidate --write",
+            "--guarded-persistence release radio --combined pin",
+            "--guarded-persistence release radio candidate -",
+            "--guarded-persistence release radio candidate pin --combined",
         ] {
-            let args = line
-                .split_whitespace()
-                .map(OsString::from)
-                .collect::<Vec<_>>();
-            assert!(parse(&args).is_err());
+            assert!(parse(&words(line), |_| Ok(REVIEWED)).is_err(), "{line}");
         }
     }
 
@@ -320,16 +394,24 @@ mod tests {
                 TRIAL,
             ),
             ("--guarded-rollback release radio", STOCK, TRIAL),
+            (
+                "--guarded-persistence release radio candidate review.pin",
+                REVIEWED,
+                SETTINGS,
+            ),
         ] {
-            let args = |suffix: &str| {
-                format!("{prefix} {suffix}")
-                    .split_whitespace()
-                    .map(OsString::from)
-                    .collect::<Vec<_>>()
+            let pin = |path: &Path| {
+                assert_eq!(path, Path::new("review.pin"));
+                Ok(REVIEWED)
             };
-            assert!(parse(&args("")).unwrap().write.is_none());
+            let args = |suffix: &str| words(&format!("{prefix} {suffix}"));
+            let bare = args("");
+            let parsed = parse(&bare, pin).unwrap();
+            assert!(parsed.write.is_none());
+            assert_eq!(parsed.mode.digest(), digest);
+            assert_eq!(parsed.elf.is_some(), !prefix.contains("rollback"));
             assert!(
-                parse(&args(&format!("--write /dev/ttyACM1 {digest}")))
+                parse(&args(&format!("--write /dev/ttyACM1 {digest}")), pin)
                     .unwrap()
                     .write
                     .is_some()
@@ -346,8 +428,57 @@ mod tests {
                 &format!("--write /dev/ttyACM0 {other}"),
                 &format!("--write /dev/ttyACM0 {digest} --combined"),
             ] {
-                assert!(parse(&args(suffix)).is_err());
+                assert!(parse(&args(suffix), pin).is_err(), "{prefix} {suffix}");
             }
         }
+        for line in [
+            "--guarded-trial release radio candidate",
+            "--guarded-settings release radio candidate",
+            "--guarded-rollback release radio",
+        ] {
+            parse(&words(line), no_pin).unwrap();
+        }
+    }
+
+    #[test]
+    fn persistence_mode_fails_closed_on_the_review_pin() {
+        let line = words("--guarded-persistence release radio candidate review.pin");
+        let error = parse(&line, |_| Err("unreadable".into()))
+            .err()
+            .expect("pin failure must stop parsing");
+        assert!(error.to_string().contains("unreadable"));
+        let commitment = sha256_hex(REVIEWED.as_bytes());
+        assert_eq!(review_against(REVIEWED, &commitment).unwrap(), REVIEWED);
+        assert_eq!(
+            review_against(&format!("{REVIEWED}\n"), &commitment).unwrap(),
+            REVIEWED
+        );
+        assert_eq!(
+            review_against(&format!("{REVIEWED}\r\n"), &commitment).unwrap(),
+            REVIEWED
+        );
+        for text in [
+            "",
+            "\n",
+            SETTINGS,
+            TRIAL,
+            STOCK,
+            REVIEW_COMMITMENT,
+            commitment.as_str(),
+            &REVIEWED.to_uppercase(),
+            &REVIEWED[..63],
+            &format!("{REVIEWED}0"),
+            &format!(" {REVIEWED}"),
+            &format!("{REVIEWED} neuron-wireless.elf"),
+            &format!("{REVIEWED}\n{REVIEWED}\n"),
+            &format!("{}g", &REVIEWED[..63]),
+        ] {
+            assert!(review_against(text, &commitment).is_err(), "{text:?}");
+        }
+        for text in [REVIEWED, SETTINGS, TRIAL, STOCK, REVIEW_COMMITMENT, ""] {
+            assert!(review_digest(text).is_err(), "{text:?}");
+        }
+        assert_eq!(REVIEW_COMMITMENT.len(), 64);
+        assert!(REVIEW_COMMITMENT.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 }

@@ -181,29 +181,43 @@ Across both limits the target CRC rejected 6,568 incomplete images and accepted 
 
 The historical limit uses `0x75000..0x77000` for settings. The lower simulation uses `0x73000..0x75000` with the same historical loader code and adjusted bounds. The persistence firmware only enables saving on the verified upper layout. The saved case seeds the profile bytes separately from the [asynchronous save tests](focus-storage.md#first-save-with-embassy-nvmc).
 
-**Recovery assumes the loader can be entered again.** The guest resets the parser and replays commands. Physical interruption within an NVMC operation, USB reattachment and stock behaviour after boot remain unverified. The persistence guard exists only in tests. The live guarded settings installer rejects this image.
+**Recovery assumes the loader can be entered again.** The guest resets the parser and replays commands. Physical interruption within an NVMC operation, USB reattachment and stock behaviour after boot remain unverified. The [guarded persistence installer](#guarded-persistence-installer) now carries the same guard in production. The guarded settings installer still rejects this image.
 
-## Guarded persistence installer handover
+## Guarded persistence installer
 
-**Next Stage 3 task, offline only.** The [rehearsal](#persistence-upgrade-in-qemu) passed at `dc59a51`. The production installer has not been implemented. The previous session stopped before editing it. No fresh CRC was read from the physical device. The last known source is the [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial).
+**Implemented offline. No hardware approval exists.** The production client now exposes `--guarded-persistence`. It defaults to an offline preview and follows the same [guarded sequence](#guarded-trial-and-stock-rollback) as the other directions. The source for this upgrade is the installed [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial). No fresh CRC has been read from the physical device since that trial.
 
-1. Read [the guard](../tools/neuron-inspect/src/guarded.rs), [CLI](../tools/neuron-inspect/src/flash.rs) and [capture tests](../tools/neuron-inspect/src/flash_tests.rs). Only tests expose `Mode::Persistence`. Keep the existing trial, settings and stock rollback paths intact. The existing `INSTALLED` constant identifies the third trial.
-2. Add a distinct persistence mode with an offline preview by default. Bind it to the independently reviewed private application digest. Keep personal data and build artefacts outside Git. A digest supplied alongside an arbitrary ELF cannot establish that it was reviewed. The profile fingerprint and ELF checksum serve different purposes from the application payload digest.
-3. Before erase, validate the exact application, address and page bounds. Require fresh historical N2 code, upper MBR pointer and RF comparisons on the same connection, then check the fourth trial payload with `C0002e000,000183b0,0c985ff7#`. Verify device continuity before the sized erase. The payload spans 99,248 bytes. Reject missing, malformed or mismatched replies and changed devices before writing. Preserve the final payload CRC check before start. Stock recovery must still accept a damaged application.
-4. Exercise the production path with mock transports and the [QEMU identity guest](../tools/trial/pages/wire/identity.rs). Check wrong images, wrong source, damaged RF, malformed replies and reconnects. Assert the last command sent when a check fails. Rerun the private rehearsal above, including interrupted stock recovery. Keep the guard active when capturing the install stream.
-5. Run formatting, inspector tests and Clippy in the cached development shell. Update this document, [PLAN.md](../PLAN.md) and [AGENTS.md](../AGENTS.md). Commit locally. Leave hardware untouched.
+```sh
+cargo flash-neuron --guarded-persistence "$release" "$radio" \
+  "target/trial-candidate/$REVIEW_SHA256/neuron-wireless.elf" target/persistence-review.pin
+```
 
-The ignored local note `target/stage3-handover.md` records the private inputs on this machine. Preserve the archived ELFs and manifests under `target/trial-candidate/`. The fourth trial uses the older host confirmation. Top left confirmation is in the new build and has only been tested offline. No prior hardware approval carries over.
+The review pin is a private one line file holding the independently reviewed application SHA256. The source binds to that digest without recording it. [The guard](../tools/neuron-inspect/src/guarded.rs) stores only the SHA256 of the digest text and rejects any pin whose own digest differs. Recompute it with `printf '%s' "$REVIEW_SHA256" | sha256sum` against the committed constant. A digest supplied beside an arbitrary ELF therefore cannot select that ELF. The pin, backup, profile pin and archived ELF stay under `target/` and outside Git. A rebuilt image with a different payload digest needs a new review and a new commitment before the installer accepts it.
+
+Before any erase the client checks, in order:
+
+1. The selected ELF rebuilds to an application starting at `0x2e000`, ending at `0x489b8` with a `0x49000` erase ceiling, and its payload SHA256 equals the pinned digest. Any other bounds or bytes stop before a port is opened. The ELF checksum and profile fingerprint are not substitutes for the payload digest.
+2. The RAM rollback and upload rehearsals pass for the selected image.
+3. With `--write`, the port argument must repeat the pinned digest. The client matches the historical N2 descriptors and placeholder serial, opens the port and checks the same physical path and device number.
+4. On that connection it repeats the four identification comparisons, requires historical code with the `0x77000` pointer, the full RF prefix CRC32 and then the fourth trial payload with `C0002e000,000183b0,0c985ff7#` over 99,248 bytes. A missing, truncated, contradictory or extra reply stops at that request.
+5. It checks device continuity again and only then sends the sized erase of 27 pages, the blocks, the payload CRC32 `483f2822` and start. Stock rollback still omits the application comparison so a damaged application can be replaced.
+
+The host tests cover the production path with mock transports. The synthetic cases check the exact 168 byte prefix, the first erase request, rejection of the settings digest, uppercase digest, combined start, four wrong lengths and every other guarded mode against the persistence image, plus the settings guard against the persistence image. They stop at each failing comparison with clean and malformed replies, the `0x75000` and erased pointers, pending input before each request and a changed connection after the prefix. The pin parser rejects empty, uppercase, truncated, extended, padded, doubled and non hex text, every other known digest and the commitment itself. The [capture test](../tools/neuron-inspect/src/flash_tests.rs) verifies the review pin through the same parser, asserts the exact request count when a check fails after identification and feeds the production prefix to the [QEMU identity guest](../tools/trial/pages/wire/identity.rs), which replays it against the historical parser with stock, fourth trial, damaged application and damaged RF contents.
+
+Offline previews on this machine accepted the reviewed image and rejected the settings diagnostic ELF on bounds, the persistence ELF under `--guarded-settings` on digest, a non pin file and a `--write` suffix with another digest. The private rehearsal below was rerun after the change. See the [progress list](../PLAN.md#checklist) for the outcome.
+
+**Still unverified.** Physical erase behaviour, recovery after an interrupted NVMC operation, loader re-entry on this unit and the installed application since the fourth trial. The command cannot enter the loader, restore settings or retry. Hardware use needs separate written approval with the [recovery checklist](recovery.md#approval-and-rollback-checklist) open and the internal button accessible.
 
 ## Guarded trial and stock rollback
 
-The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. All three commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `RC_TRIAL=1 N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.
+The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. All four commands default to offline previews. The [persistence mode](#guarded-persistence-installer) takes its digest from a private review pin. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `RC_TRIAL=1 N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.
 
 ```sh
 trial=90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5
 cargo flash-neuron --guarded-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 settings=b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a
 cargo flash-neuron --guarded-settings "$release" "$radio" "target/trial-candidate/$settings/neuron-wireless.elf"
+cargo flash-neuron --guarded-persistence "$release" "$radio" "target/trial-candidate/$REVIEW_SHA256/neuron-wireless.elf" target/persistence-review.pin
 cargo flash-neuron --guarded-rollback "$release" "$radio"
 ```
 
@@ -211,13 +225,14 @@ cargo flash-neuron --guarded-rollback "$release" "$radio"
 | --- | --- | --- | --- |
 | Wired diagnostic trial | `90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5` | `0x2E000..0x46000` | `0986121D` |
 | Settings diagnostic from wired RC | `b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a` | `0x2E000..0x47000` | `0C985FF7` |
+| Persistence from the fourth trial | private review pin | `0x2E000..0x49000` | `483F2822` |
 | Stock 2.6.0 | `03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746` | `0x2E000..0x53000` | `EA0A24E6` |
 
 **A live operation is destructive and still needs separate approval.** The optional suffix `--write <bootloader-port> <application-sha256>` selects the already enumerated loader. No guarded command enters the loader, restores settings or retries. The client verifies the pinned source files and selected payload before opening a port. Combined images and pointer files are excluded from these two modes.
 
 1. Match the captured N2 descriptors, placeholder serial and CDC interface. Check the same physical USB path and device number after opening and again immediately before erase.
 2. On this open port, repeat the four [CRC comparisons](#crc-identification). Require historical code and the unique MBR pointer at `0x77000`. Saved results cannot satisfy this check.
-3. Require a matching CRC32 for the entire preserved RF prefix including padding at `0x27000..0x2E000`. The first trial requires stock 2.6.0. The settings upgrade requires the installed 98,104 byte RC image CRC32 `0986121D`. Rollback accepts a damaged application so an interrupted install can still be replaced.
+3. Require a matching CRC32 for the entire preserved RF prefix including padding at `0x27000..0x2E000`. The first trial requires stock 2.6.0. The settings upgrade requires the installed 98,104 byte RC image CRC32 `0986121D`. The persistence upgrade requires the installed 99,248 byte fourth trial CRC32 `0C985FF7`. Rollback accepts a damaged application so an interrupted install can still be replaced.
 4. Only after all checks pass, send the sized erase and application blocks on that same connection. Require [payload CRC32](#crc32-before-start) before start. Follow the [lost reply procedure](#automatic-usb-check-after-a-lost-start-reply) if needed.
 
 The [capture test](../tools/neuron-inspect/src/flash_tests.rs) checks that each guarded transfer begins with fresh requests and continues with the exact [historical replay](#historical-command-replay) bytes. It injects missing, truncated, contradictory and extra replies, a changed connection, pending input and a failed final CRC. The [QEMU guest](../tools/trial/pages/wire/identity.rs) replays the captured prefixes against the original N2 parser with intact stock, damaged application and damaged RF bytes. It checks memory snapshots around every comparison. The upload sequences run separately with simulated flash. This separation keeps the loader code intact for its own CRC.

@@ -31,7 +31,7 @@ On 19 December 2026 the owner authorised a separate [CRC identification](neuron-
 
 The joint match strongly supports historical N2 at `0x77000`. The [two vendor images](n2-bootloader.md#provenance) contain identical loader code. CRC comparisons do not establish package provenance or supply a raw MBR dump. No UICR read, erase, upload, start or retry was requested. Loader entry can independently change flash. Sized erase and recovery after a failed application remain untested on hardware.
 
-The observer saw the loader disconnect at 181.781 s. At 226.287 s the same port returned to `35ef:0012` with the original application serial, stock USB and HID descriptors and CDC binding. The observer closed normally. Settings and pairing were not queried.
+The observer saw the loader disconnect at 181.781 s. At 226.287 s the same port returned to `35ef:0012` with the original application serial, stock USB and HID descriptors and CDC binding. The owner confirmed normal keyboard operation after reconnecting both halves. Settings and pairing were not queried.
 
 ## What the evidence supports
 

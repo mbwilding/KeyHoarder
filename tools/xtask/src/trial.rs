@@ -411,55 +411,12 @@ impl Trial {
         let root = &self.root;
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
-        let mut profile_pages: Option<PathBuf> = None;
-        let mut pins: Option<PathBuf> = None;
         if self.o.settings_diagnostics {
-            let mut prior = TRIAL_RC;
-            if self.o.first_save {
-                prior = TRIAL_SETTINGS;
-                let dir = PathBuf::from(format!("/dev/shm/defy-trial.{}", std::process::id()));
-                fs::create_dir_all(&dir)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-                }
-                pins = Some(dir.clone());
-                let backup = std::env::var_os("DYGMA_BACKUP")
-                    .ok_or("Set DYGMA_BACKUP to the local Bazecor export")?;
-                let pin = dir.join("profile.pin");
-                let status =
-                    Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-                        .current_dir(root)
-                        .args([
-                            "run",
-                            "--offline",
-                            "--locked",
-                            "-p",
-                            "neuron-inspect",
-                            "--features",
-                            "recovery",
-                            "--example",
-                            "settings-pin",
-                            "--",
-                            "--qemu",
-                        ])
-                        .arg(&backup)
-                        .arg(&pin)
-                        .status()?;
-                if !status.success() {
-                    return Err("settings pin generation failed".into());
-                }
-                let expected =
-                    std::env::var_os("DEFY_SETTINGS_PIN").ok_or("DEFY_SETTINGS_PIN is required")?;
-                if fs::read(&pin)? != fs::read(expected)? {
-                    return Err("regenerated profile pin differs from DEFY_SETTINGS_PIN".into());
-                }
-                let fixture = fs::read(dir.join("profile.fixture"))?;
-                let pages = dir.join("pages.bin");
-                fs::write(&pages, fixture.get(..8192).ok_or("short profile fixture")?)?;
-                profile_pages = Some(pages);
-            }
+            let prior = if self.o.first_save {
+                TRIAL_SETTINGS
+            } else {
+                TRIAL_RC
+            };
             let elf = root.join(format!(
                 "target/trial-candidate/{prior}/neuron-wireless.elf"
             ));
@@ -469,14 +426,10 @@ impl Trial {
             }
             fs::write(self.p("prior.bin"), bytes)?;
         }
-        let result = self.loader_inner(profile_pages.as_deref());
-        if let Some(dir) = pins {
-            let _ = fs::remove_dir_all(dir);
-        }
-        result
+        self.loader_inner()
     }
 
-    fn loader_inner(&self, profile: Option<&Path>) -> Result<()> {
+    fn loader_inner(&self) -> Result<()> {
         let root = &self.root;
         let dir: OsString = self.out.clone().into_os_string();
         cargo(
@@ -513,35 +466,6 @@ impl Trial {
             ],
             &self.flag_env(&dir),
         )?;
-        let settings = self.guest_build("settings", &[], None, "settings.elf")?;
-        let settings_env = settings.into_os_string();
-        let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .current_dir(root)
-            .env("SETTINGS_ELF", &settings_env)
-            .args([
-                "test",
-                "--locked",
-                "--offline",
-                "-p",
-                "neuron-inspect",
-                "--features",
-                "flash",
-                "--bin",
-                "neuron-flash",
-                "--",
-                "--ignored",
-                "--exact",
-                "settings::tests::qemu::verified_restore",
-            ])
-            .output()?;
-        let settings_log = String::from_utf8_lossy(&status.stdout).into_owned();
-        print!("{settings_log}");
-        if !settings_log
-            .lines()
-            .any(|l| l.starts_with("test result: ok. 1 passed;"))
-        {
-            return Err("settings restore replay failed".into());
-        }
         let symbols = self.p("symbols.rs");
         self.guest_build("startup", &["historical"], Some(&symbols), "loader.elf")?;
         if fs::metadata(self.p("stock.bin"))?.len() != (0x52758 - 0x27000) as u64 {
@@ -646,7 +570,7 @@ impl Trial {
             }
         }
         println!(
-            "Captured stock and Rust entry streams passed. Stock Focus gating, two page EEPROM erase requests and button free N2 entry matched. Rust record entry preserved both configuration pages."
+            "Captured stock entry streams passed. Stock Focus gating, two page EEPROM erase requests and button free N2 entry matched. Rust request page entry preserved both configuration pages."
         );
         println!(
             "12 MBR parameter cases, 198 N2 entry pairs and both S140 exits matched flash expectations."
@@ -732,17 +656,13 @@ impl Trial {
             }
         }
         let loader_trace = self.p("loader.trace");
-        let mut loads = Vec::new();
-        if let Some(pages) = profile {
-            loads.push(Load::Owned(pages.to_path_buf(), 0x3e_0000));
-        }
-        loads.extend([
+        let loads = vec![
             Load::Owned(self.p("vectors.bin"), 8),
             Load::Owned(self.p("n2.bin"), 0x77000),
             Load::Owned(self.p("rf.bin"), 0x27000),
             Load::Owned(self.p("stock.bin"), 0x18_0000),
             Load::Owned(self.p("application.bin"), 0x2e000),
-        ]);
+        ];
         eprint!(
             "{}",
             Guest {
@@ -970,8 +890,6 @@ impl Trial {
             features.push_str(",dygma-neuron-wireless/settings-diagnostics");
         }
         if self.o.first_save {
-            std::env::var_os("DEFY_SETTINGS_PIN")
-                .ok_or("First save requires an independent profile pin")?;
             features.push_str(",dygma-neuron-wireless/first-save");
         }
         if self.o.n2_reboot || rc {
@@ -994,8 +912,6 @@ impl Trial {
                 "dygma-neuron-wireless",
                 "--features",
                 &features,
-                "-p",
-                "focus-protocol",
             ],
             &[],
         )?;
@@ -1045,8 +961,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
     if o.rc_trial && (!o.candidate || !o.n2_reboot || !o.spi()) {
         return Err("--rc-trial requires --candidate --n2-reboot --spi-diagnostics".into());
     }
-    let backup =
-        std::env::var_os("DYGMA_BACKUP").ok_or("Set DYGMA_BACKUP to the local Bazecor export")?;
+    std::env::var_os("DYGMA_BACKUP").ok_or("Set DYGMA_BACKUP to the local Bazecor export")?;
     if o.first_save && (o.review.is_none() || !o.rc_trial || !o.settings_diagnostics) {
         return Err(
             "--first-save requires --review-sha256, --rc-trial and --settings-diagnostics".into(),
@@ -1082,8 +997,6 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
                 "dygma-neuron-wireless",
                 "--features",
                 "dygma-neuron-wireless/device",
-                "-p",
-                "focus-protocol",
             ],
             &[],
         )?;
@@ -1221,28 +1134,6 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
     }
     if trial.o.historical {
         trial.loader()?;
-    }
-    let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .current_dir(root)
-        .env("CARGO_NET_OFFLINE", "true")
-        .args([
-            "run",
-            "--locked",
-            "--offline",
-            "--quiet",
-            "-p",
-            "neuron-inspect",
-            "--features",
-            "recovery",
-            "--bin",
-            "neuron-recovery",
-            "--",
-            "--replay",
-        ])
-        .arg(&backup)
-        .status()?;
-    if !status.success() {
-        return Err("private backup replay failed".into());
     }
     let tests = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .current_dir(root)

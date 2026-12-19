@@ -47,10 +47,10 @@ fn volatile_restore_and_wired_typing() {
                         }
                     }
                     assert!(
-                        io.recv(0x83).as_deref() == Some(&expected[..]),
+                        io.recv(0x81).as_deref() == Some(&expected[..]),
                         "wrong keyboard report"
                     );
-                    assert!(io.recv(0x83).is_none());
+                    assert!(io.recv(0x81).is_none());
                 }
             }
         }

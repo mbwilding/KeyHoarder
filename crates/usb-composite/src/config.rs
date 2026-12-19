@@ -1,18 +1,21 @@
-//! The vendor HID configuration interface. Requests are handled in the same loop as the CDC
-//! Focus channel, so one task owns the model.
+//! The vendor HID configuration interface. One task owns the configuration and handles each
+//! request before reading the next.
 
 use crate::{Events, Platform};
 use config_protocol::{
     self as protocol, Assembler, Description, LoaderState, LoaderStep, MAX_CHUNK, MAX_MESSAGE,
     REPORT, Reason, Request, Response, SaveState, Table,
 };
-use embassy_futures::yield_now;
+use embassy_futures::{
+    select::{Either, select},
+    yield_now,
+};
 use embassy_usb::{
     Builder,
     class::hid::{self, HidReader, HidReaderWriter, HidWriter, ReadError},
     driver::{Driver, EndpointError},
 };
-use focus_protocol::{Focus, Model};
+use keyboard_settings::{Configuration, Model};
 
 const TABLES: [usize; 6] = [800 * 2, 774 * 2, 289 * 2, 2048, 64, 1780];
 
@@ -46,7 +49,6 @@ pub fn build<'d, D: Driver<'d>>(
 /// Work that must follow the reply.
 pub enum After {
     Nothing,
-    #[cfg_attr(not(feature = "first-save"), allow(dead_code))]
     Save,
     Loader,
 }
@@ -103,23 +105,15 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
     }
 }
 
-pub fn save_state(focus: &Focus) -> SaveState {
-    #[cfg(feature = "first-save")]
-    {
-        use focus_protocol::image::SaveState as Stored;
-        match focus.save_state {
-            Stored::Disabled => SaveState::Disabled,
-            Stored::Ready => SaveState::Ready,
-            Stored::Pending => SaveState::Pending,
-            Stored::Verified => SaveState::Saved,
-            Stored::Loaded => SaveState::Loaded,
-            Stored::Occupied | Stored::Mismatch | Stored::Failed => SaveState::Failed,
-        }
-    }
-    #[cfg(not(feature = "first-save"))]
-    {
-        let _ = focus;
-        SaveState::Disabled
+pub fn save_state(config: &Configuration) -> SaveState {
+    use keyboard_settings::SaveState as Stored;
+    match config.save_state {
+        Stored::Disabled => SaveState::Disabled,
+        Stored::Ready => SaveState::Ready,
+        Stored::Pending => SaveState::Pending,
+        Stored::Saved => SaveState::Saved,
+        Stored::Loaded => SaveState::Loaded,
+        Stored::Failed => SaveState::Failed,
     }
 }
 
@@ -151,9 +145,13 @@ fn read_table(model: &Model, table: Table, offset: usize, out: &mut [u8]) {
     }
 }
 
-fn write_table(focus: &mut Focus, table: Table, offset: usize, data: &[u8]) -> Result<(), Reason> {
-    let layer = focus.layers().0;
-    let model = focus.model_mut();
+fn write_table(
+    config: &mut Configuration,
+    table: Table,
+    offset: usize,
+    data: &[u8],
+) -> Result<(), Reason> {
+    let model = config.model_mut();
     let mut buffer = [0u16; MAX_CHUNK / 2];
     let n = words(data, &mut buffer);
     let result = match table {
@@ -161,8 +159,8 @@ fn write_table(focus: &mut Focus, table: Table, offset: usize, data: &[u8]) -> R
         Table::Superkeys => model.set_superkeys(offset / 2, &buffer[..n]),
         Table::Combos => model.set_combo_words(offset / 2, &buffer[..n]),
         Table::Macros => model.set_macros(offset, data),
-        Table::Palette => model.set_palette(offset, data, layer),
-        Table::Colors => model.set_colors(offset, data, layer),
+        Table::Palette => model.set_palette(offset, data),
+        Table::Colors => model.set_colors(offset, data),
     };
     result.map_err(|_| Reason::OutOfRange)
 }
@@ -190,7 +188,7 @@ fn bounds(table: Table, offset: u16, len: usize) -> Result<usize, Reason> {
 
 pub fn handle<'s>(
     request: Request<'_>,
-    focus: &mut Focus,
+    config: &mut Configuration,
     events: &Events,
     platform: &impl Platform,
     scratch: &'s mut [u8; MAX_CHUNK],
@@ -199,23 +197,23 @@ pub fn handle<'s>(
     let response = match request {
         Request::Describe => Response::Description(Description {
             protocol: protocol::VERSION,
-            firmware: focus_protocol::VERSION,
+            firmware: keyboard_settings::VERSION,
             keyboard: dygma_device::defy::usb::PRODUCT,
             rows: 5,
             columns: 16,
-            layers: focus.layer_limit(),
+            layers: config.layer_limit(),
             scalars: Model::scalar_count() as u16,
             tables: TABLES.map(|n| n as u16),
-            layer_name_bytes: focus_protocol::LAYER_NAME_BYTES as u8,
-            chip_id: focus.chip_id(),
-            chip_info: focus.chip_info,
+            layer_name_bytes: keyboard_settings::LAYER_NAME_BYTES as u8,
+            chip_id: config.chip_id(),
+            chip_info: config.chip_info,
         }),
         Request::ReadTable { table, offset, len } => {
             let len = usize::from(len);
             let Ok(offset) = bounds(table, offset, len) else {
                 return reject(Reason::OutOfRange);
             };
-            read_table(focus.model(), table, offset, &mut scratch[..len]);
+            read_table(config.model(), table, offset, &mut scratch[..len]);
             Response::Table(&scratch[..len])
         }
         Request::WriteTable {
@@ -226,7 +224,7 @@ pub fn handle<'s>(
             let Ok(offset) = bounds(table, offset, data.len()) else {
                 return reject(Reason::OutOfRange);
             };
-            match write_table(focus, table, offset, data) {
+            match write_table(config, table, offset, data) {
                 Ok(()) => Response::Done,
                 Err(reason) => return reject(reason),
             }
@@ -235,25 +233,21 @@ pub fn handle<'s>(
             Some((name, min, max)) => Response::ScalarInfo { name, min, max },
             None => return reject(Reason::OutOfRange),
         },
-        Request::ReadScalar { index } => match focus.model().scalar(usize::from(index)) {
+        Request::ReadScalar { index } => match config.model().scalar(usize::from(index)) {
             Some(value) => Response::Scalar(value),
             None => return reject(Reason::OutOfRange),
         },
         Request::WriteScalar { index, value } => {
-            let layer = focus.layers().0;
-            match focus
-                .model_mut()
-                .set_scalar(usize::from(index), value, layer)
-            {
+            match config.model_mut().set_scalar(usize::from(index), value) {
                 Ok(()) => {
-                    focus.scalar_written(usize::from(index));
+                    config.scalar_written(usize::from(index));
                     Response::Done
                 }
                 Err(_) => return reject(Reason::OutOfRange),
             }
         }
         Request::ReadLayerName { layer } => {
-            let Some(name) = focus.model().layer_name(usize::from(layer)) else {
+            let Some(name) = config.model().layer_name(usize::from(layer)) else {
                 return reject(Reason::OutOfRange);
             };
             let len = name.len();
@@ -264,32 +258,29 @@ pub fn handle<'s>(
             }
         }
         Request::WriteLayerName { layer, name } => {
-            match focus.model_mut().set_layer_name(usize::from(layer), name) {
+            match config.model_mut().set_layer_name(usize::from(layer), name) {
                 Ok(()) => Response::Done,
                 Err(_) => return reject(Reason::OutOfRange),
             }
         }
-        Request::ReadMode => Response::Mode(focus.model().mode()),
-        Request::WriteMode { mode } => {
-            let layer = focus.layers().0;
-            match focus.model_mut().set_mode(mode, layer) {
-                Ok(()) => Response::Done,
-                Err(_) => return reject(Reason::OutOfRange),
-            }
-        }
+        Request::ReadMode => Response::Mode(config.model().mode()),
+        Request::WriteMode { mode } => match config.model_mut().set_mode(mode) {
+            Ok(()) => Response::Done,
+            Err(_) => return reject(Reason::OutOfRange),
+        },
         Request::Layers => {
-            let (top, active) = focus.layers();
+            let (top, active) = config.layers();
             Response::Layers { active, top }
         }
         Request::MoveToLayer { layer } => {
-            if !focus.move_to_layer(layer) {
+            if !config.move_to_layer(layer) {
                 return reject(Reason::OutOfRange);
             }
             Response::Done
         }
-        Request::SaveStatus => Response::Save(save_state(focus)),
+        Request::SaveStatus => Response::Save(save_state(config)),
         Request::ReadLayout => {
-            let (only_custom, default_layer) = focus.layout();
+            let (only_custom, default_layer) = config.layout();
             Response::Layout {
                 only_custom,
                 default_layer,
@@ -299,36 +290,36 @@ pub fn handle<'s>(
             only_custom,
             default_layer,
         } => {
-            let (was_custom, was_default) = focus.layout();
+            let (was_custom, was_default) = config.layout();
             if only_custom != was_custom {
-                focus.set_only_custom(only_custom);
+                config.set_only_custom(only_custom);
             }
             if default_layer != was_default {
-                focus.set_default_layer(default_layer);
+                config.set_default_layer(default_layer);
             }
             Response::Done
         }
-        Request::ReadKeyscan => Response::Keyscan(focus.keyscan()),
+        Request::ReadKeyscan => Response::Keyscan(config.keyscan()),
         Request::WriteKeyscan { interval } => {
-            focus.set_keyscan(interval);
+            config.set_keyscan(interval);
             Response::Done
         }
-        Request::ActivateLayer { layer } if focus.activate_layer(layer) => Response::Done,
-        Request::DeactivateLayer { layer } if focus.deactivate_layer(layer) => Response::Done,
-        Request::SetLayers { mask } if focus.set_layer_mask(mask) => Response::Done,
+        Request::ActivateLayer { layer } if config.activate_layer(layer) => Response::Done,
+        Request::DeactivateLayer { layer } if config.deactivate_layer(layer) => Response::Done,
+        Request::SetLayers { mask } if config.set_layer_mask(mask) => Response::Done,
         Request::ActivateLayer { .. }
         | Request::DeactivateLayer { .. }
         | Request::SetLayers { .. } => {
             return reject(Reason::OutOfRange);
         }
         Request::StepMode { next } => {
-            focus.step_mode(next);
-            Response::Mode(focus.model().mode())
+            config.step_mode(next);
+            Response::Mode(config.model().mode())
         }
-        Request::TriggerMacro { id } if focus.trigger_macro(id) => Response::Done,
+        Request::TriggerMacro { id } if config.trigger_macro(id) => Response::Done,
         Request::TriggerMacro { .. } => return reject(Reason::OutOfRange),
         Request::Telemetry => {
-            let telemetry = focus.telemetry();
+            let telemetry = config.telemetry();
             let side = |info: &dygma_split_link::wired::Info, cable| protocol::Side {
                 connected: info.connected,
                 device: info.device(cable),
@@ -339,7 +330,7 @@ pub fn handle<'s>(
             Response::Telemetry([side(&telemetry.left, 1), side(&telemetry.right, 2)])
         }
         Request::RefreshBattery { right } => {
-            focus.battery_status_read(if right {
+            config.battery_status_read(if right {
                 dygma_protocol::Side::Right
             } else {
                 dygma_protocol::Side::Left
@@ -347,29 +338,29 @@ pub fn handle<'s>(
             Response::Done
         }
         Request::State(kind) => {
-            let words = focus.engine_state(kind as u8);
+            let words = config.engine_state(kind as u8);
             for (pair, word) in scratch.as_chunks_mut::<2>().0.iter_mut().zip(words) {
                 *pair = word.to_le_bytes();
             }
             Response::Table(&scratch[..2 * words.len()])
         }
-        Request::Diagnostics(kind) => return diagnostics(kind, focus, scratch),
-        Request::Save => return save(focus),
-        Request::Loader(step) => return loader(step, focus, events, platform),
+        Request::Diagnostics(kind) => return diagnostics(kind, config, scratch),
+        Request::Save => return save(config),
+        Request::Loader(step) => return loader(step, config, events, platform),
     };
     (response, After::Nothing)
 }
 
 fn diagnostics<'s>(
     kind: protocol::Diagnostic,
-    focus: &mut Focus,
+    config: &mut Configuration,
     scratch: &'s mut [u8; MAX_CHUNK],
 ) -> (Response<'s>, After) {
     let response = match kind {
         #[cfg(feature = "settings-diagnostics")]
         protocol::Diagnostic::SettingsPages => {
             use dygma_device::diagnostic_wire::SettingsPages;
-            Response::Pages(match focus.settings_pages {
+            Response::Pages(match config.settings_pages {
                 SettingsPages::Unknown => protocol::Pages::Unknown,
                 SettingsPages::ReadFailed => protocol::Pages::ReadFailed,
                 SettingsPages::Scanned { loader, blank } => {
@@ -379,44 +370,41 @@ fn diagnostics<'s>(
         }
         #[cfg(feature = "spi-diagnostics")]
         protocol::Diagnostic::Spi => {
-            let len = focus.spi_words(scratch);
+            let len = config.spi_words(scratch);
             Response::Table(&scratch[..len])
         }
         #[allow(unreachable_patterns)]
         _ => {
-            let _ = (focus, scratch);
+            let _ = (config, scratch);
             Response::Rejected(Reason::Unsupported)
         }
     };
     (response, After::Nothing)
 }
 
-fn save<'s>(focus: &mut Focus) -> (Response<'s>, After) {
-    #[cfg(feature = "first-save")]
-    {
-        use focus_protocol::image::SaveState as Stored;
-        if !matches!(focus.save_state, Stored::Disabled | Stored::Pending) {
-            focus.save_state = Stored::Pending;
-            return (Response::Save(SaveState::Pending), After::Save);
-        }
+fn save<'s>(config: &mut Configuration) -> (Response<'s>, After) {
+    use keyboard_settings::SaveState as Stored;
+    if !matches!(config.save_state, Stored::Disabled | Stored::Pending) {
+        config.save_state = Stored::Pending;
+        return (Response::Save(SaveState::Pending), After::Save);
     }
-    (Response::Save(save_state(focus)), After::Nothing)
+    (Response::Save(save_state(config)), After::Nothing)
 }
 
 fn loader<'s>(
     step: LoaderStep,
-    focus: &mut Focus,
+    config: &mut Configuration,
     events: &Events,
     platform: &impl Platform,
 ) -> (Response<'s>, After) {
-    if !focus.loader_available() {
+    if !config.loader_available() {
         #[cfg(feature = "key-confirm")]
         events.boot_key.cancel();
         return (Response::Loader(LoaderState::Unavailable), After::Nothing);
     }
     #[cfg(feature = "key-confirm")]
     {
-        use focus_protocol::boot_key::KeyStatus;
+        use keyboard_settings::boot_key::KeyStatus;
         let now = platform.now_ms();
         let key = &events.boot_key;
         let state = |status| match status {
@@ -429,7 +417,7 @@ fn loader<'s>(
             LoaderStep::Arm if key.arm(now) => {
                 (Response::Loader(LoaderState::Waiting), After::Nothing)
             }
-            LoaderStep::Confirm if key.confirm(now) && focus.request_loader() => {
+            LoaderStep::Confirm if key.confirm(now) && config.request_loader() => {
                 (Response::Loader(LoaderState::Entering), After::Loader)
             }
             _ => (Response::Loader(LoaderState::Unavailable), After::Nothing),
@@ -439,7 +427,7 @@ fn loader<'s>(
     {
         let _ = (events, platform);
         match step {
-            LoaderStep::Confirm if focus.request_loader() => {
+            LoaderStep::Confirm if config.request_loader() => {
                 (Response::Loader(LoaderState::Entering), After::Loader)
             }
             LoaderStep::Status | LoaderStep::Arm => {
@@ -447,5 +435,114 @@ fn loader<'s>(
             }
             LoaderStep::Confirm => (Response::Loader(LoaderState::Unavailable), After::Nothing),
         }
+    }
+}
+
+pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starting: bool) {
+    let mut keyboard = events.keyboard.borrow_mut();
+    if starting {
+        #[cfg(feature = "rf-replay")]
+        events.rf.load(config);
+        let previous = keyboard.top_layer();
+        config.apply_keyboard(&mut keyboard);
+        if keyboard.top_layer() != previous {
+            events.resync_layer(keyboard.top_layer());
+        }
+    } else {
+        config.apply_keyboard_with(&mut keyboard, |out| events.output(out));
+    }
+    let mut display = events.change_display();
+    config.apply_lighting(&mut display);
+    display.set_layer(keyboard.top_layer());
+}
+
+impl<'d, D: Driver<'d>> Config<'d, D> {
+    pub async fn run(
+        &mut self,
+        config: &mut Configuration,
+        events: &Events,
+        platform: &mut impl Platform,
+    ) -> Result<(), EndpointError> {
+        config.reset_session();
+        self.assembler = Assembler::default();
+        #[cfg(feature = "key-confirm")]
+        events.boot_key.cancel();
+        platform.session(config);
+        while config.remap_step() {
+            yield_now().await;
+        }
+        apply_settings(config, events, true);
+        if let Some(value) = config.take_keyscan_interval() {
+            events.keyscan.set(Some(value));
+        }
+        config.set_bootloader_available(platform.loader_available());
+        let mut frame = [0; REPORT];
+        loop {
+            match select(self.read(&mut frame), events.config_wake.wait()).await {
+                Either::First(n) => {
+                    let n = n?;
+                    self.request(&frame[..n], config, events, platform).await?;
+                }
+                Either::Second(()) => {
+                    while let Some(event) = events.take_config_event() {
+                        self.event(&event).await?;
+                    }
+                }
+            }
+            yield_now().await;
+        }
+    }
+
+    async fn request(
+        &mut self,
+        frame: &[u8],
+        config: &mut Configuration,
+        events: &Events,
+        platform: &mut impl Platform,
+    ) -> Result<(), EndpointError> {
+        let mut input = [0u8; MAX_MESSAGE];
+        let Some((id, len)) = self.accept(frame, &mut input) else {
+            return Ok(());
+        };
+        config.set_telemetry(events.telemetry.get());
+        config.sync_display(&events.change_display());
+        config.update_keyboard(&events.keyboard.borrow());
+        let mut scratch = [0u8; MAX_CHUNK];
+        let (response, after) = match protocol::decode::<Request<'_>>(&input[..len]) {
+            Some(request) => handle(request, config, events, platform, &mut scratch),
+            None => (Response::Rejected(Reason::Malformed), After::Nothing),
+        };
+        #[cfg(feature = "rf-replay")]
+        if let Some(event) = config.take_side_event() {
+            events.rf.record(&event, &mut events.inputs.borrow_mut());
+        }
+        if let Some(value) = config.take_keyscan_interval() {
+            events.keyscan.set(Some(value));
+        }
+        while config.remap_step() {
+            yield_now().await;
+        }
+        apply_settings(config, events, false);
+        if !matches!(after, After::Save) {
+            self.respond(id, &response).await?;
+        }
+        match after {
+            After::Nothing => {}
+            After::Save => {
+                #[cfg(feature = "first-save")]
+                {
+                    config.save_state = platform.save(config).await;
+                }
+                self.respond(id, &Response::Save(save_state(config)))
+                    .await?;
+            }
+            After::Loader => {
+                if config.take_bootloader_request() {
+                    platform.enter_loader().await;
+                    config.set_bootloader_available(false);
+                }
+            }
+        }
+        Ok(())
     }
 }

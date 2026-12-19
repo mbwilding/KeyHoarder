@@ -100,6 +100,7 @@ pub(super) fn measure(
     service: &mut impl FnMut(),
     usb: &mut impl FnMut(),
     expected: &[[u8; 2]],
+    (mut output, mut replies): (usize, usize),
 ) {
     use Arrival::*;
     use Scenario::*;
@@ -336,7 +337,7 @@ pub(super) fn measure(
             for base in BASE {
                 assert_eq!(get(base + RELEASE), 1);
             }
-            assert_eq!(traffic.output_len.get(), bytes + 64);
+            traffic::check(traffic.output_len.get() - bytes);
             if prior == release_index && traffic.keyboard_reports.get() == baseline + prior + 1 {
                 released = Some(turns);
             }
@@ -427,13 +428,15 @@ pub(super) fn measure(
     for ms in turns..turns + 270 {
         time(1010 + ms);
         service();
-        if traffic.output_len.get() == TABLE && traffic.keyboard_reports.get() - baseline < reports
+        if traffic::finished(traffic.replies.get())
+            && traffic.keyboard_reports.get() - baseline < reports
         {
-            assert_eq!(traffic.replies.get(), TABLE.div_ceil(64));
+            assert_eq!(traffic.output_len.get() - output, TABLE);
+            assert_eq!(traffic.replies.get() - replies, TABLE / 64);
             tables += 1;
-            traffic.output_len.set(0);
-            traffic.replies.set(0);
-            traffic.input.set(b"colormap.map\n");
+            output = traffic.output_len.get();
+            replies = traffic.replies.get();
+            traffic::load(traffic::Script::colors());
         }
         let index = traffic.keyboard_reports.get() - baseline;
         let timed = variant.is_some() && (ms == turns || (drain && index < 5));
@@ -446,7 +449,7 @@ pub(super) fn measure(
         if timed {
             service();
             expiry_end();
-            assert_eq!(traffic.output_len.get(), bytes + 64);
+            traffic::check(traffic.output_len.get() - bytes);
             for base in BASE {
                 assert_eq!(get(base + RELEASE), 1);
             }
@@ -483,8 +486,9 @@ pub(super) fn measure(
     assert_eq!(traffic.keyboard_reports.get() - baseline, reports);
     assert_eq!(events.release_log(), (0, false));
     assert!(!traffic.keys_down.get());
-    assert_eq!(traffic.output_len.get(), TABLE);
-    assert_eq!(traffic.replies.get(), TABLE.div_ceil(64));
+    assert!(traffic::finished(traffic.replies.get()));
+    assert_eq!(traffic.output_len.get() - output, TABLE);
+    assert_eq!(traffic.replies.get() - replies, TABLE / 64);
     assert!(traffic.input.get().is_empty());
     let first = first.unwrap();
     assert_eq!(

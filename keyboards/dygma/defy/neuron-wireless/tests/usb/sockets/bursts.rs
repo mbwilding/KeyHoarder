@@ -10,42 +10,21 @@ use std::{
 };
 
 const CONFIGURE: [u8; 8] = [0, 9, 1, 0, 0, 0, 0, 0];
-const DESCRIPTOR: [u8; 8] = [0x81, 6, 0, 0x22, 2, 0, 255, 0];
-const REPORT: &[u8] = dygma_device::defy::usb::REPORT_DESCRIPTOR;
+const DESCRIPTOR: [u8; 8] = [0x81, 6, 0, 0x22, 0, 0, 255, 0];
+const REPORT: &[u8] = dygma_device::defy::usb::REPORT_DESCRIPTOR.split_at(200).0;
 
 pub(super) fn with_turns(test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool)) {
-    with_focus_turns(None, test);
-}
-
-pub(super) fn with_focus_turns(
-    focus: Option<&mut dyn dygma_neuron_wireless::FocusReplay>,
-    test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> bool),
-) {
-    with_replay_turns(focus, None, |io, events, _, turn| test(io, events, turn));
-}
-
-pub(super) fn with_replay_turns(
-    focus: Option<&mut dyn dygma_neuron_wireless::FocusReplay>,
-    reboot_layer: Option<u8>,
-    test: impl FnOnce(&Io, &Events, &[Half; 2], &mut dyn FnMut() -> bool),
-) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0; 2], &events, &io);
-    if reboot_layer.is_some() {
-        device.enable_replay_reboot();
-    }
-    if let Some(focus) = focus {
-        device.set_replay_focus(focus);
-    }
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let mut task = pin!(join(
         bridge.run(&halves[0], &halves[1], || 1),
         device.run(driver)
     ));
-    crate::configure_layer(&io, &mut || drain(task.as_mut()), reboot_layer.unwrap_or(0));
+    crate::configure(&io, &mut || drain(task.as_mut()));
     bridge.tick(0, [true; 2]);
     for port in [Port::One, Port::Two] {
         typing::connect(&bridge, port, 0);
@@ -68,14 +47,14 @@ pub(super) fn with_replay_turns(
         }
         ready.0.swap(false, Ordering::Relaxed)
     };
-    test(&io, &events, &halves, &mut turn);
+    test(&io, &events, &mut turn);
 }
 
 #[test]
 fn both_sockets_rearm_between_complete_requests_in_ready_bursts() {
     for (request, expected) in [(CONFIGURE, &[][..]), (DESCRIPTOR, REPORT)] {
         with_turns(|io, events, turn| {
-            io.limit_in(0x83, 0);
+            io.limit_in(0x81, 0);
             for _ in 0..32 {
                 io.setup(request, &[]);
             }
@@ -88,7 +67,18 @@ fn both_sockets_rearm_between_complete_requests_in_ready_bursts() {
                     assert!(again);
                 }
             }
+            for _ in 0..16 {
+                if !turn() {
+                    break;
+                }
+            }
             assert!(!turn());
+            let resynchronised = crate::commands::incoming(io).events;
+            assert!(
+                resynchronised
+                    .iter()
+                    .all(|e| *e == crate::ConfigEvent::Layer(0))
+            );
             assert_eq!(io.control(), None);
         });
     }
@@ -97,13 +87,13 @@ fn both_sockets_rearm_between_complete_requests_in_ready_bursts() {
 #[test]
 fn bus_reset_between_requests_clears_blocked_reports_and_allows_reconfiguration() {
     with_turns(|io, events, turn| {
-        io.limit_in(0x83, 0);
+        io.limit_in(0x81, 0);
         io.setup(CONFIGURE, &[]);
         assert!(turn());
         assert!(events.online());
         assert_eq!(io.control(), Some(Ok(vec![])));
         assert_eq!(io.control(), None);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
 
         io.event(Event::Reset);
         io.setup([0, 5, 1, 0, 0, 0, 0, 0], &[]);
@@ -113,7 +103,7 @@ fn bus_reset_between_requests_clears_blocked_reports_and_allows_reconfiguration(
         assert!(!events.online());
         assert_eq!(io.control(), Some(Ok(vec![])));
         assert_eq!(io.control(), None);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         assert!(turn());
         assert!(events.online());
         assert_eq!(io.control(), Some(Ok(vec![])));

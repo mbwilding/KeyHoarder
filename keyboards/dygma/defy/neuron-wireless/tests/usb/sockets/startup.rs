@@ -54,7 +54,7 @@ fn startup(test: impl FnOnce(&Io, &mut dyn FnMut(usize))) -> usize {
             late,
         );
         assert!(!events.online());
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
     };
     test(&io, &mut input);
     assert!(io.pullup());

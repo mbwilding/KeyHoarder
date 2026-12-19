@@ -4,10 +4,11 @@
 mod history;
 #[path = "recovery/identity.rs"]
 mod identity;
-use neuron_inspect::replay::{self, backup};
 mod usb;
 #[cfg(test)]
 use usb::HID;
+#[cfg(test)]
+use usb::{CONFIGURATION, KEYBOARD};
 use usb::{DEVICE, attribute};
 
 use neuron_inspect::{APP, RF, Result, build_image};
@@ -19,9 +20,6 @@ use std::{
 };
 
 const USAGE: &str = "cargo check-recovery --identify
-cargo check-recovery --compare-exports <first.json> <second.json>
-cargo check-recovery --replay <export.json> [--over <previous.json>] [--repeat-cuts]
-cargo check-recovery --replay-template <template.json> [--over <previous.json>] [--repeat-cuts]
 cargo check-recovery --history <export.json> < journal.jsonl
 cargo check-recovery <release.hex> <radio.hex> <export.json> <private-copy.json> [--watch <seconds>]";
 const HELP: &str = dygma_device::defy::FOCUS_HELP;
@@ -98,11 +96,34 @@ fn detect(root: &Path) -> Result<Option<(PathBuf, Mode)>> {
     Ok(found)
 }
 
-fn application(dir: &Path) -> Result<String> {
-    if fs::read(dir.join("descriptors"))? != DEVICE {
-        return Err("USB descriptors differ from the stock capture".into());
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Firmware {
+    Stock,
+    Rust,
+}
+
+fn application(dir: &Path) -> Result<(String, Firmware)> {
+    let bytes = fs::read(dir.join("descriptors"))?;
+    if bytes == DEVICE {
+        Ok((usb::interfaces(dir)?, Firmware::Stock))
+    } else if bytes == usb::rust_descriptors() {
+        Ok((usb::hid_interfaces(dir)?, Firmware::Rust))
+    } else {
+        Err("USB descriptors match neither the stock capture nor the Rust application".into())
     }
-    usb::interfaces(dir)
+}
+
+fn backup(data: &[u8], serial: &str) -> Result<()> {
+    let json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
+    if serial.is_empty()
+        || !json["neuronID"]
+            .as_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(serial))
+    {
+        return Err("backup identity differs from connected application".into());
+    }
+    println!("Backup identity matches the USB serial. Contents are not checked.");
+    Ok(())
 }
 
 fn watch(root: &Path, port: &Path, serial: &str, mut poll: impl FnMut() -> bool) -> Result<()> {
@@ -149,7 +170,7 @@ fn watch(root: &Path, port: &Path, serial: &str, mut poll: impl FnMut() -> bool)
                 println!("No bootloader serial available. Port correlation only.");
             }
         } else if mode == Mode::Application {
-            let Ok(current) = application(port) else {
+            let Ok((current, _)) = application(port) else {
                 continue;
             };
             if current != serial {
@@ -175,28 +196,6 @@ fn main() -> Result<()> {
     if args.len() == 1 && args[0] == "--help" {
         println!("{USAGE}");
         return Ok(());
-    }
-    if args.first().is_some_and(|arg| arg == "--compare-exports") {
-        let [_, first, second] = args.as_slice() else {
-            return Err(USAGE.into());
-        };
-        return replay::compare(&fs::read(first)?, &fs::read(second)?);
-    }
-    if let Some(format) = args.first().and_then(|arg| match arg.to_str()? {
-        "--replay" => Some(replay::Format::Export),
-        "--replay-template" => Some(replay::Format::Template),
-        _ => None,
-    }) {
-        let (args, repeat) = match args.as_slice() {
-            [args @ .., flag] if flag == "--repeat-cuts" => (args, true),
-            args => (args, false),
-        };
-        let previous = match args {
-            [_, _] => None,
-            [_, _, flag, path] if flag == "--over" => Some(fs::read(path)?),
-            _ => return Err(USAGE.into()),
-        };
-        return replay::run(&fs::read(&args[1])?, previous.as_deref(), repeat, format);
     }
     let root = Path::new("/sys/bus/usb/devices");
     if args.len() == 1 && args[0] == "--identify" {
@@ -231,8 +230,17 @@ fn main() -> Result<()> {
     let Some((port, Mode::Application)) = detect(root)? else {
         return Err("expected one running Defy Wireless application on Linux".into());
     };
-    let serial = application(&port)?;
-    println!("Application 35ef:0012, stock USB and HID descriptors and CDC binding confirmed.");
+    let (serial, firmware) = application(&port)?;
+    match firmware {
+        Firmware::Stock => {
+            println!(
+                "Application 35ef:0012, stock USB and HID descriptors and CDC binding confirmed."
+            )
+        }
+        Firmware::Rust => println!(
+            "Application 35ef:0012, Rust keyboard and configuration HID descriptors confirmed without CDC."
+        ),
+    }
     backup(&data, &serial)?;
     println!("Private copy matches. Bootloader entry, writes and restoration remain unverified.");
     if let Some(duration) = timeout {
@@ -276,31 +284,38 @@ mod tests {
     }
 
     #[test]
-    fn checks_identity_and_rejects_duplicate_or_truncated_backup_fields() {
-        let mut data = json!({"neuronID":"abc","backup":[
-            {"command":"keymap.custom","data":"0 ".repeat(800)},
-            {"command":"settings.defaultLayer","data":"0"},
-            {"command":"macros.map","data":"1 ".repeat(2048)},
-            {"command":"superkeys.map","data":"1 ".repeat(774)},
-            {"command":"palette","data":"3 ".repeat(64)},
-            {"command":"colormap.map","data":"4 ".repeat(1780)}
-        ]});
-        let check = |v: &Value, id: &str| backup(v.to_string().as_bytes(), id);
-        assert!(check(&data, "ABC").is_ok());
-        assert!(check(&data, "other").is_err());
-        data["backup"][0]["data"] = json!("0 ".repeat(799));
-        assert!(check(&data, "abc").is_err());
-        data["backup"][0]["data"] = json!("0 ".repeat(800));
-        for (i, count) in [(0, 800), (2, 2048), (3, 774), (4, 64), (5, 1780)] {
-            for n in [1, count - 1, count + 1] {
-                let mut truncated = data.clone();
-                truncated["backup"][i]["data"] = json!("1 ".repeat(n));
-                assert!(check(&truncated, "abc").is_err(), "index {i} length {n}");
-            }
+    fn backup_identity_must_match_the_serial() {
+        let data = json!({"neuronID":"abc"}).to_string();
+        assert!(backup(data.as_bytes(), "ABC").is_ok());
+        assert!(backup(data.as_bytes(), "other").is_err());
+        assert!(backup(data.as_bytes(), "").is_err());
+        assert!(backup(b"{}", "abc").is_err());
+        assert!(backup(b"not json", "abc").is_err());
+    }
+
+    #[test]
+    fn recognises_stock_and_rust_applications() -> Result<()> {
+        let root = env::temp_dir().join(format!("neuron-apps-{}", std::process::id()));
+        let port = root.join("1-2");
+        for (iface, number, report) in [
+            ("1-2:1.0", "00", KEYBOARD),
+            ("1-2:1.1", "01", CONFIGURATION),
+        ] {
+            let dir = port.join(iface);
+            fs::create_dir_all(dir.join("hid"))?;
+            fs::write(dir.join("bInterfaceNumber"), number)?;
+            fs::write(dir.join("hid/report_descriptor"), report)?;
         }
-        let duplicate = data["backup"][1].clone();
-        data["backup"].as_array_mut().unwrap().push(duplicate);
-        assert!(check(&data, "abc").is_err());
+        fs::write(port.join("serial"), "synthetic")?;
+        fs::write(port.join("descriptors"), usb::rust_descriptors())?;
+        assert_eq!(application(&port)?, ("synthetic".into(), Firmware::Rust));
+        fs::write(port.join("descriptors"), DEVICE)?;
+        assert!(application(&port).is_err());
+        fs::write(port.join("descriptors"), usb::rust_descriptors())?;
+        fs::write(port.join("1-2:1.1/hid/report_descriptor"), HID)?;
+        assert!(application(&port).is_err());
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 
     #[test]

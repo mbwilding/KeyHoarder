@@ -28,7 +28,7 @@ fn layers(io: &Io, poll: &mut dyn FnMut(), changes: &[u8], active: &[u8]) {
     for &id in changes {
         lens(io, 2, id);
     }
-    assert_eq!(io.recv(0x83), None);
+    assert_eq!(io.recv(0x81), None);
 }
 
 fn check(program: &str, changes: &[u8], active: &[u8]) {
@@ -285,7 +285,7 @@ fn layer_notifications_precede_the_keyboard_group_forced_by_the_same_edge() {
             let mut pressed = [0; 30];
             pressed[0] = 1;
             pressed[2] = B;
-            assert_eq!(io.recv(0x83).unwrap(), pressed);
+            assert_eq!(io.recv(0x81).unwrap(), pressed);
             poll();
             lens(io, 2, 0);
             keyboard_reports(io, poll, &[(0, 0)]);
@@ -294,7 +294,7 @@ fn layer_notifications_precede_the_keyboard_group_forced_by_the_same_edge() {
 }
 
 #[test]
-fn stalled_layer_taps_resume_in_order_after_an_older_physical_notification() {
+fn stalled_layer_taps_resume_in_order_after_an_older_physical_layer_change() {
     session(|io, events, poll| {
         map_keys(io, poll, &[0x4402]);
         request(
@@ -302,7 +302,7 @@ fn stalled_layer_taps_resume_in_order_after_an_older_physical_notification() {
             poll,
             &format!("macros.map 9 {}0 0\n", "6 5 5 68 43 7 5 11 ".repeat(20)),
         );
-        io.limit_in(0x83, 0);
+        io.limit_in(0x81, 0);
         scan(events, 90, 1);
         scan(events, 91, 0);
         request(io, poll, "macros.trigger 0\n");
@@ -311,31 +311,31 @@ fn stalled_layer_taps_resume_in_order_after_an_older_physical_notification() {
             poll();
         }
         assert_eq!(request(io, poll, "macros.memory\n"), b"2048 ");
-        io.limit_in(0x83, 1);
+        io.limit_in(0x81, 1);
         let mut packets = Vec::new();
         for now in 300..600 {
             scan(events, now, 0);
             poll();
-            if let Some(bytes) = io.recv(0x83) {
+            if let Some(bytes) = io.recv(0x81) {
                 packets.push(bytes);
             }
         }
-        let layer = |id| {
-            let mut r = vec![0; 64];
-            r[..4].copy_from_slice(&[5, 0xaa, 2, id]);
-            r
-        };
         let keys = |bits| {
             let mut r = vec![0; 30];
             r[0] = 1;
             r[2] = bits;
             r
         };
-        assert_eq!(packets.len(), 81);
-        assert_eq!(packets[0], layer(2));
-        for group in packets[1..].as_chunks::<4>().0 {
-            assert_eq!(group, &[layer(1), keys(B), layer(2), keys(0)]);
+        assert_eq!(packets.len(), 40);
+        for pair in packets.as_chunks::<2>().0 {
+            assert_eq!(pair, &[keys(B), keys(0)]);
         }
+        let layer = crate::ConfigEvent::Layer;
+        let mut expected = vec![layer(2)];
+        for _ in 0..20 {
+            expected.extend([layer(1), layer(2)]);
+        }
+        assert_eq!(crate::commands::incoming(io).events, expected);
         layers(io, poll, &[], &[0, 2]);
     });
 }

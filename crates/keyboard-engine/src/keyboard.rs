@@ -417,7 +417,7 @@ impl Keyboard {
         self.map.move_to(layer, &mut emit);
     }
 
-    #[cfg(feature = "settings-replay")]
+    #[cfg(feature = "host-model")]
     pub fn replay_keymap(&self) -> [u16; 80] {
         core::array::from_fn(|position| self.map.lookup(position))
     }

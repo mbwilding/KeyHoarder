@@ -17,8 +17,6 @@ pub struct Display {
     pub state: Lighting,
     pub dirty: u32,
     pub sleep: Option<bool>,
-    pub effect_refresh: bool,
-    pub layer_refresh: bool,
 }
 
 #[cfg(any(feature = "host-model", feature = "wireless"))]
@@ -62,7 +60,6 @@ impl Display {
 
     pub fn set_enabled(&mut self, enabled: bool) {
         self.state.disabled = !enabled;
-        self.effect_refresh = true;
         self.mark(BRIGHTNESS);
         if enabled {
             self.mark(MODE);
@@ -78,13 +75,11 @@ impl Display {
     }
 
     pub fn step_effect(&mut self, direction: Direction) {
-        self.effect_refresh = true;
         self.state.mode = direction.select(self.state.mode);
         self.mark(MODE);
     }
 
     pub fn layer_changed(&mut self) {
-        self.layer_refresh = true;
         if self.state.mode == 0 {
             self.mark(MODE);
         }

@@ -24,7 +24,7 @@ fn either_socket_wakes_once_on_a_fresh_press_and_resends_held_input() {
             staggered_keys(halves, poll, &[UP], &[UP], late);
             assert_eq!(io.wake_attempts(), 0);
             assert!(!events.online());
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
 
             staggered_keys(halves, poll, &[right], &[left], late);
             assert_eq!(io.wake_attempts(), 1);
@@ -75,7 +75,7 @@ fn wake_requires_configuration_and_current_host_permission() {
             staggered_keys(halves, poll, &[P], &[CTRL], 0);
             assert_eq!(io.wake_attempts(), 0);
             assert!(!events.online());
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
         });
     }
 }
@@ -106,7 +106,7 @@ fn reset_and_power_loss_take_priority_over_a_simultaneous_wake_key() {
             send_granted_keys(halves, poll, &[P], &[CTRL], 1);
             assert_eq!(io.wake_attempts(), 0);
             assert!(!events.online());
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
         });
     }
 }
@@ -122,7 +122,7 @@ fn unsupported_remote_wake_waits_for_host_resume_without_retrying_held_keys() {
             staggered_keys(halves, poll, &[P], &[UP], late);
             assert_eq!(io.wake_attempts(), 1);
             assert!(!events.online());
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
         }
         io.event(Event::Resume);
         poll();
@@ -147,7 +147,7 @@ fn immediate_resuspend_before_the_next_scan_does_not_count_a_held_key_twice() {
         staggered_keys(halves, poll, &[P], &[UP], 1);
         assert_eq!(io.wake_attempts(), 1);
         assert!(!events.online());
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
     });
 }
 
@@ -167,14 +167,14 @@ fn pending_wake_survives_a_power_pulse_until_reset_and_requires_reconfiguration(
             staggered_keys(halves, poll, &[UP, P, UP], &[CTRL], late);
             assert!(io.wake_waiting());
             assert!(!events.online());
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
         }
         io.event(Event::Reset);
         poll();
         assert!(!io.wake_waiting());
         assert_eq!(io.wake_attempts(), 1);
         assert!(!events.online());
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         address_and_configure(io, poll);
         assert!(events.online());
         bridge.tick(1, [true; 2]);
@@ -185,7 +185,7 @@ fn pending_wake_survives_a_power_pulse_until_reset_and_requires_reconfiguration(
 }
 
 #[test]
-fn lens_hold_wakes_then_reports_once_on_the_resumed_scan() {
+fn lens_hold_wakes_then_reports_once_after_resume() {
     staggered_session(|io, events, bridge, halves, poll| {
         let keys = format!("keymap.custom 54114 {}\n", "0 ".repeat(799));
         crate::request(io, poll, &keys);
@@ -198,16 +198,16 @@ fn lens_hold_wakes_then_reports_once_on_the_resumed_scan() {
         assert_eq!(io.wake_attempts(), 1);
         assert!(events.online());
         crate::release_reports(io);
+        crate::commands::lens(io, 2, 0);
+        crate::commands::lens(io, 4, 2);
         bridge.tick(1, [true; 2]);
         poll();
-        let mut report = [0; 64];
-        report[..4].copy_from_slice(&[5, 0xaa, 4, 2]);
-        assert_eq!(io.recv(0x83).unwrap(), report);
+        crate::commands::no_events(io);
         staggered_keys(halves, poll, &[UP], &[down], 1);
-        assert_eq!(io.recv(0x83), None);
+        crate::commands::no_events(io);
         staggered_keys(halves, poll, &[UP], &[UP], 0);
-        report[3] = 0;
-        assert_eq!(io.recv(0x83).unwrap(), report);
-        assert_eq!(io.recv(0x83), None);
+        crate::commands::lens(io, 4, 0);
+        crate::commands::no_events(io);
+        assert_eq!(io.recv(0x81), None);
     });
 }

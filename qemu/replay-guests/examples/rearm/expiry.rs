@@ -1,5 +1,6 @@
 use super::*;
 use core::task::Poll;
+use traffic::Script;
 #[path = "chord.rs"]
 mod chord;
 #[path = "executor.rs"]
@@ -7,25 +8,15 @@ pub(super) mod executor;
 #[path = "retry.rs"]
 mod retry;
 
-macro_rules! keymap {
-    ($left:literal, $right:literal) => {
-        concat!(
-            "keymap.custom ",
-            $left,
-            " 4 5 6 7 8 9 0 0 15 14 13 12 11 10 ",
-            $right,
-            " 50 51 52 53 54 55 0 0 0 0 70 69 68 67 66 65",
-            " 56 57 58 59 60 61 0 0 0 0 76 75 74 73 72 71",
-            " 62 63 64 0 0 0 0 0 0 0 0 0 0 79 78 77"
-        )
-        .as_bytes()
-    };
+/// The expiry keymap: two prefix keys around six keys per row on each side.
+pub(super) fn keymap(script: Script, left: u16, right: u16) -> Script {
+    let keys: [u16; 64] = [
+        left, 4, 5, 6, 7, 8, 9, 0, 0, 15, 14, 13, 12, 11, 10, right, 50, 51, 52, 53, 54, 55, 0, 0,
+        0, 0, 70, 69, 68, 67, 66, 65, 56, 57, 58, 59, 60, 61, 0, 0, 0, 0, 76, 75, 74, 73, 72, 71,
+        62, 63, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 79, 78, 77,
+    ];
+    script.keymap(&keys, 0)
 }
-
-const PREFIX: &[u8] = keymap!(41, 42);
-const WIDE: &[u8] = keymap!(220, 221);
-pub(super) static WIDE_MAP: [u8; WIDE.len() + 736 * 2 + 1] = traffic::line(WIDE, b" 0");
-pub(super) static MAP: [u8; PREFIX.len() + 736 * 2 + 1] = traffic::line(PREFIX, b" 0");
 
 #[inline(never)]
 #[unsafe(no_mangle)]
@@ -138,13 +129,13 @@ pub(super) fn measure(
         }
         usb();
     }
-    traffic.input.set(b"colormap.map\n");
-    traffic.output_len.set(0);
-    traffic.replies.set(0);
+    let output = traffic.output_len.get();
+    let replies = traffic.replies.get();
+    traffic::load(Script::colors());
     for _ in 0..4 {
         usb();
     }
-    assert!(traffic.output_len.get() > 0);
+    assert!(traffic.output_len.get() > output);
 
     time(1009);
     service();
@@ -159,7 +150,15 @@ pub(super) fn measure(
     expiry_end();
 
     if let Some(case) = retry {
-        return retry::measure(case, events, traffic, service, usb, &expected);
+        return retry::measure(
+            case,
+            events,
+            traffic,
+            service,
+            usb,
+            &expected,
+            (output, replies),
+        );
     }
 
     let extra = chord.map_or(0, chord::Case::extra_turns);
@@ -204,7 +203,7 @@ pub(super) fn measure(
         for base in BASE {
             assert_eq!(get(base + RELEASE), 1);
         }
-        assert_eq!(traffic.output_len.get(), bytes + 64);
+        traffic::check(traffic.output_len.get() - bytes);
         if let Poll::Ready(expired) = result {
             assert_eq!(expired, !fallback);
             break;
@@ -246,7 +245,7 @@ pub(super) fn measure(
         if draining {
             service();
             expiry_end();
-            assert_eq!(traffic.output_len.get(), bytes + 64);
+            traffic::check(traffic.output_len.get() - bytes);
             for base in BASE {
                 assert_eq!(get(base + RELEASE), 1);
             }
@@ -270,15 +269,16 @@ pub(super) fn measure(
     }
     assert_eq!(keys, expected.len());
     assert_eq!(events.release_log(), (0, false));
-    assert_eq!(traffic.output_len.get(), TABLE);
-    assert_eq!(traffic.replies.get(), TABLE.div_ceil(64));
+    assert!(traffic::finished(traffic.replies.get()));
+    assert_eq!(traffic.output_len.get() - output, TABLE);
+    assert_eq!(traffic.replies.get() - replies, TABLE / 64);
     assert!(!traffic.keys_down.get());
     assert!(traffic.input.get().is_empty());
     if let Some(case) = chord {
-        print(format_args!("chord {case:?} reports={keys} focus={TABLE}"));
+        print(format_args!("chord {case:?} reports={keys} config={TABLE}"));
         return;
     }
     print(format_args!(
-        "expiry entries={entries} budget={budget} separate={separate} inject={inject} turns={turns} keys={keys} focus={TABLE}"
+        "expiry entries={entries} budget={budget} separate={separate} inject={inject} turns={turns} keys={keys} config={TABLE}"
     ));
 }

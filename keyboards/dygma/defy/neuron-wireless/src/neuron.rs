@@ -1,5 +1,5 @@
 use crate::Platform;
-use focus_protocol::Focus;
+use keyboard_settings::Configuration;
 
 #[derive(Default)]
 pub struct Neuron {
@@ -23,23 +23,23 @@ impl Neuron {
 }
 
 impl Platform for Neuron {
-    fn prepare(&mut self, _focus: &mut Focus) {
+    fn prepare(&mut self, _config: &mut Configuration) {
         #[cfg(all(feature = "first-save", target_arch = "arm"))]
         crate::nvmc::store::boot(
-            _focus,
+            _config,
             &mut self.loader,
             self.settings_pages,
             &mut self.record,
         );
         #[cfg(feature = "settings-diagnostics")]
         {
-            _focus.settings_pages = self.settings_pages;
+            _config.settings_pages = self.settings_pages;
         }
     }
 
-    fn session(&mut self, _focus: &mut Focus) {
+    fn session(&mut self, _config: &mut Configuration) {
         #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
-        _focus.set_spi_sampler(crate::diagnostics::live);
+        _config.set_spi_sampler(crate::diagnostics::live);
     }
 
     fn loader_available(&self) -> bool {
@@ -61,11 +61,11 @@ impl Platform for Neuron {
     }
 
     #[cfg(feature = "first-save")]
-    async fn save(&mut self, _focus: &mut Focus) -> focus_protocol::image::SaveState {
+    async fn save(&mut self, _config: &mut Configuration) -> keyboard_settings::SaveState {
         #[cfg(target_arch = "arm")]
-        return crate::nvmc::store::save(_focus, &mut self.loader, &mut self.record).await;
+        return crate::nvmc::store::save(_config, &mut self.loader, &mut self.record).await;
         #[cfg(not(target_arch = "arm"))]
-        focus_protocol::image::SaveState::Disabled
+        keyboard_settings::SaveState::Disabled
     }
 
     #[cfg(feature = "key-confirm")]

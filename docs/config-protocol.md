@@ -1,10 +1,10 @@
 # Configuration protocol
 
-The Rust firmware is configured over a vendor HID interface instead of Focus. Browsers reach it through WebHID and desktop tools through hidapi, with no drivers. Focus over CDC still works during the migration and shares the same model.
+The Rust firmware is configured only over a vendor HID interface. Browsers reach it through WebHID and desktop tools through hidapi, with no drivers. Focus and its CDC interface were removed on 20 December 2026.
 
 ## Interface
 
-The firmware adds interface 3 to the composite device: HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x84` IN and `0x02` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or Layer Lens reports on `0x83`. The [descriptor test](../keyboards/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
+The device has two interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../keyboards/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
 
 ## Frames and messages
 
@@ -18,23 +18,28 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `ReadLayerName`, `WriteLayerName` | Up to 24 bytes of UTF-8 per layer |
 | `ReadMode`, `WriteMode` | LED mode, 0 to 10 |
 | `Layers`, `MoveToLayer` | Displayed layer and active mask, or a move |
+| `ReadLayout`, `WriteLayout` | Only custom layers and the default layer |
+| `ReadKeyscan`, `WriteKeyscan` | Half scan interval |
+| `ActivateLayer`, `DeactivateLayer`, `SetLayers`, `StepMode`, `TriggerMacro` | Live actions |
+| `Telemetry`, `RefreshBattery`, `State` | Side connection, battery and engine state readbacks |
+| `Diagnostics` | SPI and settings page snapshots in builds with those features |
 | `Save`, `SaveStatus` | The settings store state; a save replies once it has verified or failed |
 | `Loader(Status \| Arm \| Confirm)` | N2 entry; in key confirmed builds, arm, press the top left key, then confirm |
 
-Events are frames with the event flag and ID 0. The firmware pushes layer changes and other Layer Lens events from the key engine, with a bounded queue of eight that drops the oldest.
+Events are frames with the event flag and ID 0. The firmware pushes layer changes and the gesture events Layer Lens used to receive over report 5, with a bounded queue of eight that drops the oldest. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
 
 ## Firmware
 
-The [handler](../crates/usb-composite/src/config.rs) runs in the same loop as the CDC Focus channel. That loop waits on Focus bytes, configuration frames and queued events at once, so a single task owns the model. Each request goes through the typed `Model` setters and the same post-processing as a Focus line: keyscan interval, alias rebuild, engine update, then any save or loader entry. Saves and loader entry happen after the reply, as with Focus.
+The [handler](../crates/usb-composite/src/config.rs) owns the configuration in one task. It waits on configuration frames and queued events. Each request goes through the typed `Model` setters, then the keyscan interval, alias rebuild and engine update, and only then is the reply sent, so a stalled host never delays an edit. Saves reply once they have verified or failed, and loader entry follows its reply. The frame assembler resets with each USB session, so a request cut by a reset never completes.
 
-Adding the interface cost about 8 KiB of flash and 2.5 KiB of static RAM, and the replay stack peak rose by 488 bytes. In the journal replays, peak waits rose by up to 56 guest instructions and totals by about 2.7 percent. Poll counts and peak positions were unchanged. Installer and rollback interruption counts rose because the image spans more pages. Every parallel suite passed on 20 December 2026.
+Without Focus the ordinary image is 82,776 bytes, 19,472 smaller than with both protocols.
 
 ## Tests
 
 - **Protocol crate.** Frames split and reassemble at every boundary length. Bad sequences, foreign IDs and overflow are rejected and the assembler recovers. Every request and response round trips through postcard.
 - **USB sessions.** The [`usb-sim` sessions](../keyboards/dygma/defy/neuron-wireless/tests/usb/config.rs) cover:
-  - describe, and key and macro tables written over HID and read back over both HID and Focus;
-  - scalar ranges and layer names shared with Focus;
+  - describe, and tables written and read back by offset and whole table;
+  - scalar ranges and layer names;
   - malformed, misaligned and oversized requests;
   - a layer move with its pushed event;
   - save and loader replies on a host build without storage or a loader.

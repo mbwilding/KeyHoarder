@@ -1,6 +1,6 @@
 //! Settings persistence in the versioned record format. The record lives in two slots at
 //! `0x6F000..0x75000`, below the untouched stock pages, and is only used with the loader at
-//! `0x77000`. A first boot migrates the stock pages in memory; nothing is written until a save.
+//! `0x77000`. Without a record the defaults apply until the first save.
 
 use super::powered;
 use crate::n2::N2;
@@ -14,15 +14,12 @@ use embedded_storage::nor_flash::{NorFlash as _, ReadNorFlash as _};
 use embedded_storage_async::nor_flash::{
     ErrorType, NorFlash, NorFlashErrorKind as Error, ReadNorFlash,
 };
-use focus_protocol::{
-    Focus, MAX_RECORD, Model,
-    image::{self, SIZE, SaveState},
-};
+use keyboard_settings::{Configuration, MAX_RECORD, Model, SaveState};
 use settings_store::{Found, Layout};
 
 const LOADER: u32 = 0x77000;
-const STOCK: u32 = LOADER - SIZE as u32;
 const PAGE: u32 = 4096;
+const STOCK: u32 = LOADER - 2 * PAGE;
 pub(crate) const LAYOUT: Layout = Layout {
     base: STOCK - 6 * PAGE,
     slot_size: 3 * PAGE,
@@ -126,61 +123,37 @@ impl NorFlash for Region<'_> {
     }
 }
 
-/// Loads the newest record, or migrates the stock pages into memory without writing.
+/// Loads the newest record.
 #[inline(never)]
 pub fn boot(
-    focus: &mut Focus,
+    config: &mut Configuration,
     loader: &mut Option<N2<Nvmc<'static>>>,
     pages: SettingsPages,
     current: &mut Option<Found>,
 ) {
-    let (
-        Some(loader),
-        SettingsPages::Scanned {
-            loader: LOADER,
-            blank,
-        },
-    ) = (loader, pages)
-    else {
+    let (Some(loader), SettingsPages::Scanned { loader: LOADER, .. }) = (loader, pages) else {
         return;
     };
     let mut record = [0u8; RECORD];
     let mut region = Region(loader.flash());
-    match block_on(settings_store::load(&mut region, LAYOUT, &mut record)) {
-        Ok(Some(found)) => match Model::decode_record(&record[..found.len]) {
-            Ok(model) => {
-                *focus.model_mut() = model;
-                *current = Some(found);
-                focus.save_state = SaveState::Loaded;
-                return;
+    config.save_state = match block_on(settings_store::load(&mut region, LAYOUT, &mut record)) {
+        Ok(Some(found)) => {
+            *current = Some(found);
+            match Model::decode_record(&record[..found.len]) {
+                Ok(model) => {
+                    *config.model_mut() = model;
+                    SaveState::Loaded
+                }
+                Err(_) => SaveState::Failed,
             }
-            Err(_) => {
-                *current = Some(found);
-                focus.save_state = SaveState::Failed;
-                return;
-            }
-        },
-        Ok(None) => {}
-        Err(_) => {
-            focus.save_state = SaveState::Failed;
-            return;
         }
-    }
-    if blank != [true; 2] {
-        let mut stock = [0; SIZE];
-        if loader.flash().read(STOCK, &mut stock).is_err()
-            || image::restore_at_boot(focus, &stock).is_err()
-        {
-            focus.save_state = SaveState::Failed;
-            return;
-        }
-    }
-    // The stock restore rebuilds `Focus`, so set the state afterwards.
-    focus.save_state = SaveState::Ready;
+        Ok(None) => SaveState::Ready,
+        Err(_) => SaveState::Failed,
+    };
 }
 
 pub async fn save(
-    focus: &mut Focus,
+    config: &mut Configuration,
     loader: &mut Option<N2<Nvmc<'static>>>,
     current: &mut Option<Found>,
 ) -> SaveState {
@@ -191,14 +164,14 @@ pub async fn save(
         return SaveState::Failed;
     }
     let mut record = [0u8; RECORD];
-    let Ok(len) = focus.model().encode_record(&mut record) else {
+    let Ok(len) = config.model().encode_record(&mut record) else {
         return SaveState::Failed;
     };
     let mut region = Region(loader.flash());
     match settings_store::save(&mut region, LAYOUT, *current, &record[..len]).await {
         Ok(found) => {
             *current = Some(found);
-            SaveState::Verified
+            SaveState::Saved
         }
         Err(_) => SaveState::Failed,
     }

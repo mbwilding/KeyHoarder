@@ -560,7 +560,7 @@ impl Events {
         self.output(Output::Consumer(consumer));
         self.mouse(0, 0, 0, 0, 0);
         self.system(super::SystemControl::Released);
-        self.lens.resync(keyboard.top_layer());
+        self.resync_layer(keyboard.top_layer());
     }
 }
 

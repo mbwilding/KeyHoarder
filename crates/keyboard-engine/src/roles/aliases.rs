@@ -37,7 +37,7 @@ pub fn store(code: u16, map: &[u16; 774]) -> u16 {
 }
 
 impl Aliases {
-    #[cfg(any(test, feature = "host-model", feature = "settings-replay"))]
+    #[cfg(any(test, feature = "host-model"))]
     pub fn rebuild(&mut self, map: &[u16; 774]) {
         let mut cursor = Rebuild::default();
         while self.rebuild_step(map, &mut cursor) {}

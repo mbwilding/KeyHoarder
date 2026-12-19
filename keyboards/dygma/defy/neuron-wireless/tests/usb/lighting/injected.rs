@@ -97,7 +97,7 @@ fn double_superkey_fallback_releases_the_shared_shift_flag_between_taps() {
 }
 
 #[test]
-fn macro_key_and_focus_trigger_release_flags_and_reassert_a_duplicate_usage() {
+fn macro_key_and_configuration_trigger_release_flags_and_reassert_a_duplicate_usage() {
     let cases: &[(&str, &[(u8, u8)])] = &[
         ("8 5", &[(0, A), (0, A | B), (0, A)]),
         ("9 8 5", &[(0, A), (0, A | B), (0, A)]),

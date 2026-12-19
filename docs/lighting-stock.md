@@ -24,7 +24,7 @@ The [application](https://github.com/Dygmalab/NeuronWireless_defy/blob/Defy_v2.6
 
 ## Partial edits and legacy aliases
 
-The [Rust Focus parser](../crates/focus-protocol/src/lib.rs) accepts a prefix beginning at position zero. There is no offset field. With no values the same command reads the whole table. An edit replaces only the supplied groups, subject to the legacy aliases below.
+The [Rust Focus parser](../crates/keyboard-settings/src/lib.rs) accepts a prefix beginning at position zero. There is no offset field. With no values the same command reads the whole table. An edit replaces only the supplied groups, subject to the legacy aliases below.
 
 | Command | Smallest edit | Maximum | Delivery |
 | --- | --- | --- | --- |
@@ -32,11 +32,11 @@ The [Rust Focus parser](../crates/focus-protocol/src/lib.rs) accepts a prefix be
 | `colormap.map` | Two indices from 0 to 15 | 890 pairs | Ten key rows, ten underglow rows and a mode refresh for each half |
 | `led.theme` | One RGB colour, three bytes | 178 colours | Legacy buffer only |
 
-For example, `palette 255 0 0 0` replaces the first colour and preserves colours 1 through 15. `colormap.map 2 3` replaces the first two positions of layer zero. Neither shortens the SPI packets expected by a stock half. [Bazecor](lighting-bazecor.md) normally saves complete layers and the palette.
+For example, `palette 255 0 0 0` replaces the first colour and preserves colours 1 through 15. `colormap.map 2 3` replaces the first two positions of layer zero. Neither shortens the SPI packets expected by a stock half. [Bazecor](history/lighting-bazecor.md) normally saves complete layers and the palette.
 
 The pinned loops in `LED-Palette-Theme-Defy.cpp:115..143`, `Colormap-Defy.cpp:109..148` and `LEDControlDefy.cpp:459..489` check for LF before each group. The tagged `FocusSerial.h:67..84` uses Arduino `parseInt`, which can skip line boundaries while searching for a missing field. The Rust port validates the entire line first. Incomplete groups, excess fields and out of range values leave the tables and pending lighting unchanged. An interrupted line is discarded on session reset. This deliberately avoids stream timeouts, truncation and accidental reads from the next command.
 
-The [legacy buffer](../crates/focus-protocol/src/settings/legacy.rs) exposes 178 logical RGB entries backed by 141 distinct readable colours and a separate Neuron colour. The same mapping applies to `led.at`, `led.setAll` and `led.theme`. Later writes win when two logical indices share a pixel.
+The [legacy buffer](https://github.com/mbwilding/dygma/blob/0bbc045/crates/focus-protocol/src/settings/legacy.rs) exposes 178 logical RGB entries backed by 141 distinct readable colours and a separate Neuron colour. The same mapping applies to `led.at`, `led.setAll` and `led.theme`. Later writes win when two logical indices share a pixel.
 
 | Legacy index | Read and write behaviour |
 | --- | --- |
@@ -107,7 +107,7 @@ The Rust target is the unmodified 2.6.0 half. The [codec](../crates/keyboard-eng
 * Palette sizes 25, 25 and 17 cover the offset and every RGBW channel. The last copy ends at byte 64, exclusive.
 * The released Stalker reader at half file offset `0xB7C8` uses payload offsets 10, 12, 14 and 16. A 17 byte payload puts the default RGBW values 100, 0, 0 and 100 at those offsets. Rendering remains unverified.
 
-[Focus](../crates/focus-protocol/src/lib.rs) publishes complete validated edits to one volatile display state. Each [peer](../crates/keyboard-engine/src/delivery.rs) tracks 25 lighting bits and a separate optional sleep request. A poll advertises DATA_READY. Only an accepted read request builds and consumes one pending slot. Edits can replace unsent data while an armed reply stays intact. There is no positive acknowledgement of rendering. Both ports continue to accept keys independently.
+[Focus](../crates/keyboard-settings/src/lib.rs) publishes complete validated edits to one volatile display state. Each [peer](../crates/keyboard-engine/src/delivery.rs) tracks 25 lighting bits and a separate optional sleep request. A poll advertises DATA_READY. Only an accepted read request builds and consumes one pending slot. Edits can replace unsent data while an armed reply stays intact. There is no positive acknowledgement of rendering. Both ports continue to accept keys independently.
 
 1. After connection, prioritise the handshake, host status and any pending keyscan interval. Send three palette chunks, ten key layers, ten underglow layers, brightness and finally mode. Set the more bit while another eligible reply remains. Use the announced hand for the map slice. Discard peer progress on timeout, reboot or disconnect.
 2. An empty command 28 starts a fresh transfer for the requesting half with keys before palette. Repeated requests during the retry coalesce. The half issues this request after an incomplete configuration at offsets `0x10554..0x1058A`. Command 21 with a single zero requests a mode refresh at `0x10608..0x10624`. Command 53 requests host status. Both refresh the mode for connected peers when online.
@@ -119,7 +119,7 @@ The port sends effect snapshots. Periodic animation synchronisation, idle policy
 
 ## Momentary layer changes
 
-In layer mode, both activation and release reach `Colormap-Defy.cpp:44..55,82..87`. The new top layer is serialised as a mode update. The preloaded colour maps remain on the halves. `LedModeCommunication.h:42..56` gates sending on the host connection. The [Layer Lens notification](lighting-hid.md) follows its own plugin hook and travels to the host.
+In layer mode, both activation and release reach `Colormap-Defy.cpp:44..55,82..87`. The new top layer is serialised as a mode update. The preloaded colour maps remain on the halves. `LedModeCommunication.h:42..56` gates sending on the host connection. The [Layer Lens notification](history/lighting-hid.md) follows its own plugin hook and travels to the host.
 
 In `LedModeSerializable-Layer.h` the keyscanner deserialiser sets `delay_ms` to 10. The update routine copies the selected palette colours into key and underglow outputs, marks them updated and handles a brightness fade when enabled. With fade disabled it sets the delay to zero. With fade enabled, returning to layer zero resets the fade state and delay. The field alone does not establish when the first frame is rendered. Check the scheduler, link backlog and actual refresh as part of the [later latency investigation](../IMPROVEMENTS.md#immediate-layer-lighting).
 
@@ -147,7 +147,7 @@ The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting.rs) c
 
 ## Automatic idle lighting and side sleep
 
-The [timer state](../crates/keyboard-engine/src/keyboard/idle.rs) follows Kaleidoscope `9b1fc45:src/kaleidoscope/plugin/IdleLEDsDefy.h:34..45` and `IdleLEDsDefy.cpp:53..171,182..262`. The [Bazecor preferences](lighting-bazecor.md#lighting-over-usb-serial) use integer seconds. These defaults apply to uninitialised stock settings. The Rust port keeps edits in RAM.
+The [timer state](../crates/keyboard-engine/src/keyboard/idle.rs) follows Kaleidoscope `9b1fc45:src/kaleidoscope/plugin/IdleLEDsDefy.h:34..45` and `IdleLEDsDefy.cpp:53..171,182..262`. The [Bazecor preferences](history/lighting-bazecor.md#lighting-over-usb-serial) use integer seconds. These defaults apply to uninitialised stock settings. The Rust port keeps edits in RAM.
 
 | Focus command | Default | Behaviour |
 | --- | ---: | --- |
@@ -254,7 +254,7 @@ The [Superkey timeline](../crates/keyboard-engine/src/roles/timeline.rs) keeps t
 * A fast overflow release sends Q before the older P tap because the missing address has no earlier entry. A subsequent press can enter the timeline once space is free.
 * Holding either kind sends R at 11 ms with a 10 ms threshold. Releasing clears R. A fresh Q tap then works. Reset and Superkey map reload clear overflow state.
 
-The [paired tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) exercise both assignments. The [ARM replay](spis-timing.md#mixed-superkey-interruptions) separately measures mixed interruptions. One paired frame supplies two Rust reporting passes. The model can issue intermediate HID reports during saturation. See [live remapping](bazecor-focus.md#live-remapping) for edits during gestures. Exact stock USB packet boundaries and physical timing remain unverified.
+The [paired tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) exercise both assignments. The [ARM replay](spis-timing.md#mixed-superkey-interruptions) separately measures mixed interruptions. One paired frame supplies two Rust reporting passes. The model can issue intermediate HID reports during saturation. See [live remapping](history/bazecor-focus.md#live-remapping) for edits during gestures. Exact stock USB packet boundaries and physical timing remain unverified.
 
 ## Effect identity
 
@@ -290,6 +290,6 @@ The [QEMU brightness comparison](../qemu/connection-guest/src/brightness.rs) cal
 
 ### Numeric mode narrowing
 
-The [release serial comparison](../qemu/connection-guest/src/tables/serial.rs) first disagreed on `led.mode 256`. The release loads the parsed low byte at `0x4951e` and checks that byte against the mode count at `0x490e8`. Rust now narrows before checking the range. Values 256, 257 and 266 select modes 0, 1 and 10. Values 267 and 65,535 leave the current mode and pending refresh alone.
+The [release serial comparison](https://github.com/mbwilding/dygma/blob/0bbc045/qemu/connection-guest/src/tables/serial.rs) first disagreed on `led.mode 256`. The release loads the parsed low byte at `0x4951e` and checks that byte against the mode count at `0x490e8`. Rust now narrows before checking the range. Values 256, 257 and 266 select modes 0, 1 and 10. Values 267 and 65,535 leave the current mode and pending refresh alone.
 
-The guest seeds 11 modes and three reserved effects. It substitutes the effect factory and physical refresh, preserving the parser, range check, mode index and next and previous handlers. All 514 numeric writes and 22 directional changes matched their readbacks with zero commit requests. Sending Bazecor's final `led.mode 0` also left the save deadline unchanged after each [profile](focus-storage.md#complete-serial-profiles). Standard replay now checks 9,060 queued pairs, or 9,296 with the public template. The host test covers all 65,536 decimal inputs. The dual socket test checks command 21 on both simulated halves.
+The guest seeds 11 modes and three reserved effects. It substitutes the effect factory and physical refresh, preserving the parser, range check, mode index and next and previous handlers. All 514 numeric writes and 22 directional changes matched their readbacks with zero commit requests. Sending Bazecor's final `led.mode 0` also left the save deadline unchanged after each [profile](history/focus-storage.md#complete-serial-profiles). Standard replay now checks 9,060 queued pairs, or 9,296 with the public template. The host test covers all 65,536 decimal inputs. The dual socket test checks command 21 on both simulated halves.

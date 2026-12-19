@@ -49,7 +49,7 @@ pub(crate) fn run(thread: &'static Executor, index: usize) -> ! {
         assert_eq!(get(base + RELEASE), 1);
     }
     print(format_args!(
-        "expiry wake={index} timer={timer} empty={empty} redundant={} focus=64",
+        "expiry wake={index} timer={timer} empty={empty} redundant={} config=64",
         index >= 8
     ));
     passed()
@@ -73,6 +73,7 @@ async fn traffic_task(index: usize) {
         next_in: 0
     }));
     let mut usb = || {
+        traffic::pump(&traffic.input, &traffic.replies, &traffic.event);
         assert!(
             transport
                 .as_mut()
@@ -98,8 +99,8 @@ async fn traffic_task(index: usize) {
         match POLLS.fetch_add(1, Ordering::Relaxed) {
             0 => {
                 service();
-                traffic.input.set(b"colormap.map\n");
-                for _ in 0..8 {
+                traffic::load(traffic::Script::colors());
+                for _ in 0..4 {
                     usb();
                 }
                 assert!(traffic.output_len.get() > 0);

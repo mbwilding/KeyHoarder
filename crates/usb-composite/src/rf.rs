@@ -14,25 +14,25 @@ use dygma_split_link::{
     battery::Battery,
     wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
 };
-use focus_protocol::SideEvent;
 use heapless::Deque;
 use keyboard_engine::lighting::{
     BRIGHTNESS, DEFAULT_LEVELS, Lighting, RETRY_LAYERS, SLEEP, Update,
 };
+use keyboard_settings::SideEvent;
 
 const BATTERY_SAVING: u8 = 42;
 
 #[derive(Default)]
-pub(crate) struct FocusEvents {
+pub(crate) struct SideEvents {
     mode: Cell<u8>,
     levels: Cell<Option<[[u8; 2]; 2]>>,
     edits: RefCell<Deque<SideEvent, QUEUE_CAPACITY>>,
 }
 
-impl FocusEvents {
-    pub(crate) fn load(&self, focus: &focus_protocol::Focus) {
-        self.mode.set(focus.saving_mode());
-        self.levels.set(Some(focus.brightness()));
+impl SideEvents {
+    pub(crate) fn load(&self, config: &keyboard_settings::Configuration) {
+        self.mode.set(config.saving_mode());
+        self.levels.set(Some(config.brightness()));
     }
 
     pub(crate) fn record(&self, event: &SideEvent, inputs: &mut dygma_connection::inputs::Inputs) {

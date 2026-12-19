@@ -472,7 +472,7 @@ The [host tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/typing.rs) ch
 
 ## Bounded Layer Lens scheduling
 
-At `95937d1`, the [HID sender](../crates/usb-composite/src/lib.rs) offers a waiting Lens event a turn after four successful ordinary writes. When the report pipe is empty, Lens can go immediately. A pending USB write always keeps its place. The [queue guards](lighting-hid.md#rust-usb-delivery) defer Lens for older macro notifications and low space. Actual latency also depends on USB availability.
+At `95937d1`, the [HID sender](../crates/usb-composite/src/lib.rs) offers a waiting Lens event a turn after four successful ordinary writes. When the report pipe is empty, Lens can go immediately. A pending USB write always keeps its place. The [queue guards](history/lighting-hid.md#rust-usb-delivery) defer Lens for older macro notifications and low space. Actual latency also depends on USB availability.
 
 Run `cargo xtask rearm --trace-stack` offline. The [ten cases](../qemu/replay-guests/examples/rearm/profile.rs) delivered all 4,648 keyboard reports and 96 Lens notifications per run. All 107 Focus colour reads completed within 57 turns. The first six cases match the [keyboard priority baseline](#draining-hid-during-active-typing). Times are simulated milliseconds, with one HID write available per turn. Key latency covers the 320 new transitions per case.
 
@@ -491,7 +491,7 @@ Run `cargo xtask rearm --trace-stack` offline. The [ten cases](../qemu/replay-gu
 
 Each case alternates both sockets, verifies the full bitmap and checks each notification in order. The last case uses momentary layer key `17451` with transparent upper layers. The others use overlay hold `54114`. These are raw HID notifications. The replay does not measure physical LED updates.
 
-With 240 waiting and a new transition every 2 ms, limits of four, eight and sixteen ordinary reports gave maximum Lens waits of 5, 13 and 29 ms. Keyboard p95 was 228 ms for all three and keyboard catch up took 495, 493 and 491 ms respectively. Four gave the shortest Lens wait at the same keyboard p95 and maximum. Under [keyboard priority](#draining-hid-during-active-typing) Lens waited 481 ms, keyboard p95 was 224 ms and catch up took 479 ms. To repeat the comparison change `REPORTS_BEFORE_LENS` in the [scheduler](../crates/usb-composite/src/lens.rs) and rerun the same profiles.
+With 240 waiting and a new transition every 2 ms, limits of four, eight and sixteen ordinary reports gave maximum Lens waits of 5, 13 and 29 ms. Keyboard p95 was 228 ms for all three and keyboard catch up took 495, 493 and 491 ms respectively. Four gave the shortest Lens wait at the same keyboard p95 and maximum. Under [keyboard priority](#draining-hid-during-active-typing) Lens waited 481 ms, keyboard p95 was 224 ms and catch up took 479 ms. To repeat the comparison change `REPORTS_BEFORE_LENS` in the [scheduler](https://github.com/mbwilding/dygma/blob/0bbc045/crates/usb-composite/src/lens.rs) and rerun the same profiles.
 
 With 31 byte records, 248 reports and one new transition every millisecond the pipe could not safely give up every fifth write. The first trial allowed a hold through and then delayed its release until typing stopped. Requiring space for two incoming keyboard records before the hold kept the pair within five turns of each other. Continuous saturation can still defer Lens indefinitely.
 
@@ -529,7 +529,7 @@ Run `cargo xtask rearm` offline. The [stock guest](../qemu/replay-guests/example
 | 123 taps, 250 reports | Beyond the intact FIFO limit | Delivered all 250 in order |
 | 125 taps, 254 reports | Beyond the intact FIFO limit | Recovery on report 252, then both releases in order |
 
-The stock guest calls FIFO configuration at `0x30D88`, enqueue at `0x4C754`, send at `0x4C7DC` and peek at `0x30E80`. The release sets depth 8,000 at `0x4C906` with overwrite enabled and byte elements. Buffer `0x2001B304` ends at FIFO state `0x2001D244`. Only this guest stubs the USB mounted and suspended queries, BLE connection and initialisation queries and USB report submission. USB stays active and BLE uninitialised. See the [tagged send conditions](bazecor-focus.md#macro-backpressure). No stock scanner or physical endpoint participates.
+The stock guest calls FIFO configuration at `0x30D88`, enqueue at `0x4C754`, send at `0x4C7DC` and peek at `0x30E80`. The release sets depth 8,000 at `0x4C906` with overwrite enabled and byte elements. Buffer `0x2001B304` ends at FIFO state `0x2001D244`. Only this guest stubs the USB mounted and suspended queries, BLE connection and initialisation queries and USB report submission. USB stays active and BLE uninitialised. See the [tagged send conditions](history/bazecor-focus.md#macro-backpressure). No stock scanner or physical endpoint participates.
 
 Stock stores a four byte header and 29 payload bytes. TinyUSB at Arduino `56f19f0`, submodule `492de6f`, corrects the read index on overflow in `src/common/tusb_fifo.c`. The 243rd record brings the total to 8,019 bytes. The guest verified the corrected cursor and four zero bytes where the next header should be. It stopped before sending that record. Subsequent host behaviour is unknown.
 

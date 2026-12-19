@@ -26,10 +26,10 @@ pub fn check(root: &Path) -> Result<()> {
         args.extend(["--", "-D", "warnings"]);
         cargo(root, &args, env)
     };
-    for features in ["", "irq-replay", "bazecor-template", "historical"] {
+    for features in ["", "irq-replay", "historical"] {
         lint("connection-guest", features, &[])?;
     }
-    for features in ["settings-replay", "rf-replay,settings-replay"] {
+    for features in ["device", "rf-replay"] {
         lint("replay-guests", features, &[])?;
     }
     let shared = root.join("target/scratch/trial");

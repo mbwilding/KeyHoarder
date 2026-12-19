@@ -1,10 +1,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod cdc;
 mod config;
 mod ep0;
-mod lens;
 mod platform;
 mod reports;
 #[cfg(feature = "rf-replay")]
@@ -33,12 +31,12 @@ use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_usb::{
     Builder, Config, Handler, UsbVersion, class::hid, control::OutResponse, driver::Driver,
 };
-use focus_protocol::Focus;
-use hid_reports::{OutputReport, SystemControl, mouse_report, raw_report};
+use hid_reports::{OutputReport, SystemControl, mouse_report};
 use keyboard_engine::{
     delivery::Display,
     keyboard::{Keyboard, Output},
 };
+use keyboard_settings::Configuration;
 use reports::{Report, Reports};
 
 pub trait SessionPower {
@@ -63,6 +61,8 @@ pub fn set_idle(index: usize, idle: bool) {
     IDLE[index].store(idle, Ordering::Relaxed);
 }
 
+// The stock descriptor without vendor report 5, which carried Layer Lens and raw data.
+const KEYBOARD_DESCRIPTOR: &[u8] = usb::REPORT_DESCRIPTOR.split_at(200).0;
 const SCAN_RESERVE: usize = 4;
 // A macro group can send four keyboard transitions, consumer and mouse.
 const MACRO_REPORTS: usize = 6;
@@ -71,10 +71,10 @@ pub struct Events {
     #[cfg(feature = "rf-replay")]
     pub inputs: RefCell<dygma_connection::inputs::Inputs>,
     #[cfg(feature = "rf-replay")]
-    rf: rf::FocusEvents,
+    rf: rf::SideEvents,
     pub keyscan: Cell<Option<u8>>,
     #[cfg(feature = "key-confirm")]
-    pub boot_key: focus_protocol::boot_key::BootKey,
+    pub boot_key: keyboard_settings::boot_key::BootKey,
     pub telemetry: Cell<dygma_split_link::wired::Telemetry>,
     configured: Cell<bool>,
     suspended: Cell<bool>,
@@ -84,7 +84,6 @@ pub struct Events {
     invalidate_hid: Signal<NoopRawMutex, ()>,
     pub keyboard: RefCell<Keyboard>,
     pub display: RefCell<Display>,
-    lens: lens::Lens,
     scanned: [Cell<u16>; dygma_protocol::ROWS],
     overflow: Cell<bool>,
     pub rescan: Cell<bool>,
@@ -94,7 +93,6 @@ pub struct Events {
     #[cfg(feature = "hid-tracking")]
     resume_hid: Signal<NoopRawMutex, ()>,
     leds: Cell<u8>,
-    raw: Cell<Option<[u8; 63]>>,
     config_events: RefCell<heapless::Deque<config_protocol::Event, 8>>,
     config_wake: Signal<NoopRawMutex, ()>,
 }
@@ -118,7 +116,6 @@ impl Default for Events {
             invalidate_hid: Signal::new(),
             keyboard: RefCell::default(),
             display: RefCell::default(),
-            lens: lens::Lens::new(),
             scanned: Default::default(),
             overflow: Cell::new(false),
             rescan: Cell::new(true),
@@ -128,7 +125,6 @@ impl Default for Events {
             #[cfg(feature = "hid-tracking")]
             resume_hid: Signal::new(),
             leds: Cell::new(0),
-            raw: Cell::new(None),
             config_events: RefCell::default(),
             config_wake: Signal::new(),
         }
@@ -147,10 +143,6 @@ impl Events {
         self.leds.get()
     }
 
-    pub fn take_raw(&self) -> Option<[u8; 63]> {
-        self.raw.take()
-    }
-
     fn change_display(&self) -> core::cell::RefMut<'_, Display> {
         invalidate_polls();
         self.display.borrow_mut()
@@ -166,20 +158,11 @@ impl Events {
                 self.reports.try_keyboard(data)
             }
             Output::Consumer(data) => self.reports.try_send(Report::new(&data)),
-            Output::MacroLens(event) => {
-                self.config_event(event);
+            Output::MacroLens(event) | Output::Lens(event) => {
                 if event[1] == 2 {
                     self.change_display().layer_changed();
                 }
-                self.reports
-                    .try_send(Report::lens(raw_report(&event).unwrap()))
-            }
-            Output::Lens(event) => {
-                self.config_event(event);
-                if let [0xaa, 2, _] = event {
-                    self.change_display().layer_changed();
-                }
-                return self.lens.enqueue(event);
+                return self.config_event(event);
             }
             Output::Sleep(requested) => return self.change_display().set_sleep(requested),
             Output::LightingEnabled(enabled) => {
@@ -203,6 +186,10 @@ impl Events {
         }
         let _ = queue.push_back(event);
         self.config_wake.signal(());
+    }
+
+    fn resync_layer(&self, layer: u8) {
+        self.config_event([0xaa, 2, layer]);
     }
 
     pub(crate) fn take_config_event(&self) -> Option<config_protocol::Event> {
@@ -271,7 +258,7 @@ impl Events {
         self.keyboard.borrow_mut().reconnect(|out| self.output(out));
         self.mouse(0, 0, 0, 0, 0);
         self.system(SystemControl::Released);
-        self.lens.resync(self.keyboard.borrow().top_layer());
+        self.resync_layer(self.keyboard.borrow().top_layer());
     }
 
     pub fn tick(&self, now: u32) {
@@ -279,11 +266,8 @@ impl Events {
             return;
         }
         let mut keyboard = self.keyboard.borrow_mut();
-        // A macro Lens event can also publish a full keyboard group after explicit downs.
         if keyboard.tick_with_macro_ready(now, |hidden_keys| {
-            self.lens.is_empty()
-                && self.reports.playback_space()
-                    >= MACRO_REPORTS + SCAN_RESERVE + usize::from(hidden_keys)
+            self.reports.playback_space() >= MACRO_REPORTS + SCAN_RESERVE + usize::from(hidden_keys)
         }) {
             self.rescan.set(true);
         } else if self.reports.playback_space() > 0
@@ -350,12 +334,6 @@ impl Events {
                 .is_ok()
     }
 
-    pub fn raw(&self, payload: &[u8]) -> bool {
-        self.online()
-            && raw_report(payload)
-                .is_some_and(|data| self.reports.try_send(Report::new(&data)).is_ok())
-    }
-
     fn transition(&self) {
         #[cfg(feature = "key-confirm")]
         self.boot_key.cancel();
@@ -387,7 +365,7 @@ impl Events {
         self.configured.set(configured);
         self.suspended.set(false);
         self.leds.set(0);
-        self.raw.set(None);
+        self.config_events.borrow_mut().clear();
         self.transition();
     }
 }
@@ -437,9 +415,6 @@ impl hid::RequestHandler for Outputs<'_> {
         }
         match OutputReport::parse(data) {
             Some(OutputReport::Leds(bits)) => self.0.leds.set(bits),
-            Some(OutputReport::Raw(data)) if self.0.raw.get().is_none() => {
-                self.0.raw.set(Some(*data))
-            }
             _ => return OutResponse::Rejected,
         }
         OutResponse::Accepted
@@ -451,68 +426,15 @@ fn serial(id: [u32; 2]) -> [u8; 16] {
     core::array::from_fn(|i| b"0123456789ABCDEF"[((value >> (60 - i * 4)) & 15) as usize])
 }
 
-#[cfg(feature = "settings-replay")]
-use focus_protocol::image::writer::Input;
-
-#[cfg(feature = "settings-replay")]
-type StoragePoll<'a> = dyn Fn(&mut Input<'_>, &mut core::task::Context<'_>) + 'a;
-
-#[cfg(feature = "settings-replay")]
-pub trait FocusReplay {
-    fn split(&mut self) -> (&mut Focus, &StoragePoll<'_>);
-    fn focus(&mut self) -> &mut Focus {
-        self.split().0
-    }
-}
-
-#[cfg(feature = "settings-replay")]
-impl<F: Fn(&mut Input<'_>, &mut core::task::Context<'_>)> FocusReplay for (&mut Focus, F) {
-    fn split(&mut self) -> (&mut Focus, &StoragePoll<'_>) {
-        (self.0, &self.1)
-    }
-}
-
-#[cfg(feature = "settings-replay")]
-impl FocusReplay for Focus {
-    fn split(&mut self) -> (&mut Focus, &StoragePoll<'_>) {
-        (self, &|_, _| {})
-    }
-}
-
-#[cfg(feature = "settings-replay")]
-async fn with_storage<F: Future>(replay: &mut dyn FocusReplay, wait: F) -> F::Output {
-    let (focus, poll) = replay.split();
-    poll_during(poll, &mut Input::Live(focus), wait).await
-}
-
-#[cfg(feature = "settings-replay")]
-async fn poll_during<F: Future>(
-    poll: &StoragePoll<'_>,
-    input: &mut Input<'_>,
-    wait: F,
-) -> F::Output {
-    let mut wait = pin!(wait);
-    poll_fn(|cx| {
-        poll(input, cx);
-        wait.as_mut().poll(cx)
-    })
-    .await
-}
-
 pub struct Usb<'a, P: Platform = NoPlatform> {
-    #[cfg(feature = "settings-replay")]
-    replay_focus: Option<&'a mut dyn FocusReplay>,
     device_id: [u32; 2],
     pub chip_info: Option<[u32; 5]>,
     pub platform: P,
-    #[cfg(feature = "host-model")]
-    replay_reboot: bool,
     serial: [u8; 16],
     descriptors: [u8; 256],
     bos: [u8; 64],
     buf: [u8; 128],
     bus: Session<'a>,
-    control: cdc::Control,
     handler: Outputs<'a>,
     state: hid::State<'a>,
     config_state: hid::State<'a>,
@@ -532,69 +454,27 @@ impl<'a, P: Platform> Usb<'a, P> {
         platform: P,
     ) -> Self {
         Self {
-            #[cfg(feature = "settings-replay")]
-            replay_focus: None,
             device_id: id,
             chip_info: None,
             platform,
-            #[cfg(feature = "host-model")]
-            replay_reboot: false,
             serial: serial(id),
             descriptors: [0; 256],
             bos: [0; 64],
             buf: [0; 128],
             bus: Session { events, power },
-            control: cdc::Control::default(),
             handler: Outputs(events),
             state: hid::State::new(),
             config_state: hid::State::new(),
         }
     }
 
-    #[cfg(feature = "host-model")]
-    pub fn enable_replay_reboot(&mut self) {
-        self.replay_reboot = true;
-    }
-
-    #[cfg(feature = "settings-replay")]
-    pub fn set_replay_focus(&mut self, replay: &'a mut dyn FocusReplay) {
-        cdc::apply_settings(replay.focus(), self.bus.events, true);
-        self.replay_focus = Some(replay);
-    }
-
-    #[cfg(feature = "settings-replay")]
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
-        let mut session = Focus::default();
-        let replay = self.replay_focus.take().unwrap_or(&mut session);
-        self.run_session(driver, replay).await;
-    }
-
-    #[cfg(feature = "settings-replay")]
-    pub async fn run_replay<D: Driver<'a>>(&'a mut self, driver: D) {
-        let replay = self.replay_focus.take().expect("missing replay session");
-        self.run_session(driver, replay).await;
-    }
-
-    #[cfg(not(feature = "settings-replay"))]
-    pub fn run<D: Driver<'a>>(&'a mut self, driver: D) -> impl Future<Output = ()> {
-        self.run_session(driver)
-    }
-
-    async fn run_session<D: Driver<'a>>(
-        &'a mut self,
-        driver: D,
-        #[cfg(feature = "settings-replay")] replay: &mut dyn FocusReplay,
-    ) {
         let Session { events, power } = self.bus;
-        #[cfg(not(feature = "settings-replay"))]
-        let mut session = Focus::default();
-        #[cfg(feature = "settings-replay")]
-        let focus = replay.focus();
-        #[cfg(not(feature = "settings-replay"))]
-        let focus = &mut session;
-        self.platform.prepare(focus);
-        focus.set_device_id(self.device_id);
-        focus.chip_info = self.chip_info;
+        let mut settings = Configuration::default();
+        let settings = &mut settings;
+        self.platform.prepare(settings);
+        settings.set_device_id(self.device_id);
+        settings.chip_info = self.chip_info;
         let mut config = Config::new(usb::VENDOR, usb::APPLICATION);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = usb::RELEASE;
@@ -613,12 +493,11 @@ impl<'a, P: Platform> Usb<'a, P> {
             &mut self.buf,
         );
         builder.handler(&mut self.bus);
-        let mut cdc = cdc::build(&mut builder, &mut self.control);
         let mut writer = hid::HidWriter::<_, 64>::new(
             &mut builder,
             &mut self.state,
             hid::Config {
-                report_descriptor: usb::REPORT_DESCRIPTOR,
+                report_descriptor: KEYBOARD_DESCRIPTOR,
                 request_handler: Some(&mut self.handler),
                 poll_ms: 1,
                 max_packet_size: 64,
@@ -631,9 +510,6 @@ impl<'a, P: Platform> Usb<'a, P> {
         let transport = async {
             loop {
                 if !events.online() {
-                    #[cfg(feature = "settings-replay")]
-                    with_storage(replay, events.changed.wait()).await;
-                    #[cfg(not(feature = "settings-replay"))]
                     events.changed.wait().await;
                     continue;
                 }
@@ -642,14 +518,7 @@ impl<'a, P: Platform> Usb<'a, P> {
                     loop {
                         #[cfg(feature = "hid-tracking")]
                         events.wait_for_recovery().await;
-                        let report = if let Some(event) = events.lens.interleave(&events.reports) {
-                            Report::lens(raw_report(&event).unwrap())
-                        } else {
-                            match select(events.reports.receive(), events.lens.receive()).await {
-                                Either::First(report) => report,
-                                Either::Second(event) => Report::lens(raw_report(&event).unwrap()),
-                            }
-                        };
+                        let report = events.reports.receive().await;
                         events.invalidate_hid.reset();
                         #[cfg(feature = "hid-tracking")]
                         let report = events.early_release(report.bytes()).unwrap_or(report);
@@ -667,30 +536,13 @@ impl<'a, P: Platform> Usb<'a, P> {
                         if matches!(sent, Either::Second(Ok(()))) {
                             events.accepted(report.bytes());
                         }
-                        match sent {
-                            Either::Second(Err(_)) => break,
-                            Either::First(()) => {}
-                            Either::Second(Ok(())) if report.is_lens() => {
-                                events
-                                    .lens
-                                    .delivered(report.bytes()[1..4].try_into().unwrap());
-                            }
-                            Either::Second(Ok(())) => events.lens.ordinary_delivered(),
+                        if let Either::Second(Err(_)) = sent {
+                            break;
                         }
                         yield_now().await;
                     }
                 };
-                #[cfg(feature = "settings-replay")]
-                let receive = cdc.run(
-                    replay,
-                    &mut config,
-                    events,
-                    &mut self.platform,
-                    #[cfg(feature = "host-model")]
-                    self.replay_reboot,
-                );
-                #[cfg(not(feature = "settings-replay"))]
-                let receive = cdc.run(focus, &mut config, events, &mut self.platform);
+                let receive = config.run(settings, events, &mut self.platform);
                 select(events.changed.wait(), join(receive, send)).await;
             }
         };

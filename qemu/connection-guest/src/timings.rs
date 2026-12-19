@@ -313,23 +313,3 @@ fn byte_setters(
     }
     print(b"timings matched 458752 mouse and Qukey byte edits\n\0");
 }
-
-pub(super) fn initialise_serial(pages: &[u8; 8192]) {
-    let hooks = [
-        (0x482b0, allocate as *const ()),
-        (0x4c49c, ignore as *const ()),
-    ];
-    super::with_hooks(hooks, || {
-        for entry in [0x49cb5usize, 0x4ae79] {
-            let setup: extern "C" fn(usize) -> u32 = unsafe { core::mem::transmute(entry) };
-            assert_eq!(setup(INSTANCE), 0);
-        }
-    });
-    word(0x200109cc, BASE as u32);
-    for i in 0..14 {
-        put(CONFIG + i, pages[BASE + i]);
-    }
-    for (i, index) in [8, 9, 12, 13, 11].into_iter().enumerate() {
-        put(ACTIVE + i, pages[BASE + index]);
-    }
-}

@@ -1,12 +1,23 @@
 use super::*;
 use burst::profile::print;
-use core::{pin::Pin, task::Context};
+use config_protocol::{
+    self as protocol, Assembler, Diagnostic, LAST, MAX_MESSAGE, Pages, REPORT, Request, Response,
+};
+use core::{
+    pin::Pin,
+    sync::atomic::{AtomicU16, Ordering},
+    task::Context,
+};
+use dygma_neuron_wireless::{diagnostics::live, vbus::SessionPower};
 use embassy_nrf::{
     gpio::{Input, Pull},
     pac,
 };
+use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::{Instant, Timer};
-use dygma_neuron_wireless::diagnostics::live;
+
+#[path = "../../alarm/hid.rs"]
+mod usb;
 
 const RTC: usize = 0x20004000;
 const CLOCK: usize = 0x20006000;
@@ -18,43 +29,121 @@ const CC0: u32 = 1 << 16;
 const SET: usize = RTC + 0x304;
 const CLEAR: usize = RTC + 0x308;
 
-use burst::{traffic as power, usb};
-use embassy_sync::waitqueue::AtomicWaker;
 static USB_WAKE: AtomicWaker = AtomicWaker::new();
+static NEXT_ID: AtomicU16 = AtomicU16::new(0x8000);
 const REPLY: usize = 0x2000a000;
+const REQUEST: usize = REPLY + 0x200;
+const MESSAGE: usize = REPLY + 0x400;
+const CAPTURE: usize = 0x200;
+
+struct Power;
+
+impl SessionPower for Power {
+    fn begin_session(&self) -> bool {
+        true
+    }
+    fn take_removal(&self) -> bool {
+        false
+    }
+}
 
 fn capture(offset: usize, bytes: &[u8]) {
-    assert!(offset + bytes.len() <= 512);
+    assert!(offset + bytes.len() <= CAPTURE);
     unsafe {
         core::ptr::copy_nonoverlapping(bytes.as_ptr(), (REPLY + offset) as *mut u8, bytes.len())
     };
 }
 
-fn query(thread: &'static Executor, bus: &usb::Traffic) -> [u16; 80] {
+/// Queues `message` as configuration OUT frames under a fresh request ID.
+fn send_bytes(bus: &usb::Traffic, message: &[u8]) -> u16 {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let mut len = 0;
+    for frame in protocol::frames(id, false, message) {
+        assert!(len + REPORT <= CAPTURE);
+        unsafe {
+            core::ptr::copy_nonoverlapping(frame.as_ptr(), (REQUEST + len) as *mut u8, REPORT)
+        };
+        len += REPORT;
+    }
     bus.output_len.set(0);
-    bus.input.set(b"hardware.spi\n");
-    for _ in 0..16 {
-        USB_WAKE.wake();
-        service(thread, false);
-        let bytes =
-            unsafe { core::slice::from_raw_parts(REPLY as *const u8, bus.output_len.get()) };
-        if let Some(line) = bytes.strip_suffix(b"\r\n.\r\n") {
-            let mut words = core::str::from_utf8(line).unwrap().split_ascii_whitespace();
-            let result = core::array::from_fn(|_| words.next().unwrap().parse().unwrap());
-            assert!(words.next().is_none());
-            assert_eq!(result[0], 2);
-            assert_eq!(
-                u32::from(result[28]) | (u32::from(result[29]) << 16),
-                live().counter
-            );
-            assert_eq!(
-                u32::from(result[40]) | (u32::from(result[41]) << 16),
-                live().passes
-            );
-            return result;
+    bus.input
+        .set(unsafe { core::slice::from_raw_parts(REQUEST as *const u8, len) });
+    id
+}
+
+fn send(bus: &usb::Traffic, request: &Request<'_>) -> u16 {
+    let mut buf = [0; MAX_MESSAGE];
+    send_bytes(bus, protocol::encode(request, &mut buf).unwrap())
+}
+
+/// The response to request `id` once its last frame has arrived.
+fn reply(bus: &usb::Traffic, id: u16) -> Option<Response<'static>> {
+    let len = bus.output_len.get();
+    let captured = unsafe { core::slice::from_raw_parts(REPLY as *const u8, len) };
+    if len == 0 || captured[len - REPORT] & LAST == 0 {
+        return None;
+    }
+    let mut assembler = Assembler::<MAX_MESSAGE>::default();
+    for frame in captured.chunks(REPORT) {
+        if let Some(message) = assembler.push(frame).unwrap() {
+            assert_eq!(message.id, id);
+            let n = message.bytes.len();
+            unsafe {
+                core::ptr::copy_nonoverlapping(message.bytes.as_ptr(), MESSAGE as *mut u8, n)
+            };
+            let bytes = unsafe { core::slice::from_raw_parts(MESSAGE as *const u8, n) };
+            return Some(protocol::decode(bytes).expect("undecodable response"));
         }
     }
-    panic!("missing diagnostic response")
+    unreachable!()
+}
+
+fn wait(thread: &'static Executor, bus: &usb::Traffic, id: u16) -> Response<'static> {
+    for _ in 0..64 {
+        USB_WAKE.wake();
+        service(thread, false);
+        if let Some(response) = reply(bus, id) {
+            // Let the work that follows a reply run before the caller moves time on.
+            for _ in 0..4 {
+                service(thread, false);
+            }
+            return response;
+        }
+    }
+    panic!("missing configuration reply")
+}
+
+fn ask(thread: &'static Executor, bus: &usb::Traffic, request: Request<'_>) -> Response<'static> {
+    let id = send(bus, &request);
+    wait(thread, bus, id)
+}
+
+fn expect(
+    thread: &'static Executor,
+    bus: &usb::Traffic,
+    request: Request<'_>,
+    expected: Response<'_>,
+) {
+    assert_eq!(ask(thread, bus, request), expected);
+}
+
+fn query(thread: &'static Executor, bus: &usb::Traffic) -> [u16; 80] {
+    let Response::Table(bytes) = ask(thread, bus, Request::Diagnostics(Diagnostic::Spi)) else {
+        panic!("missing diagnostic response")
+    };
+    assert_eq!(bytes.len(), 160);
+    let result: [u16; 80] =
+        core::array::from_fn(|i| u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]));
+    assert_eq!(result[0], 2);
+    assert_eq!(
+        u32::from(result[28]) | (u32::from(result[29]) << 16),
+        live().counter
+    );
+    assert_eq!(
+        u32::from(result[40]) | (u32::from(result[41]) << 16),
+        live().passes
+    );
+    result
 }
 
 #[embassy_executor::task]
@@ -67,7 +156,7 @@ async fn wired(bus: Option<&'static usb::Traffic>) {
     frames::connect_as(&bridge, if get(ENTRY_ID) == 63 { [2, 1] } else { [1, 2] });
     let sockets = bridge.run_with_housekeeping(one, two, now_ms, housekeeping);
     if let Some(bus) = bus {
-        let mut device = dygma_neuron_wireless::Usb::new([0; 2], &events, &power::Power);
+        let mut device = dygma_neuron_wireless::Usb::new([0; 2], &events, &Power);
         let mut flash = embassy_nrf::nvmc::Nvmc::new(p.NVMC);
         device.platform.inspect_settings_pages(&mut flash);
         #[cfg(feature = "n2-reboot")]
@@ -382,7 +471,10 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     assert_eq!(live().status, 65536);
     assert_eq!(live().prescaler, 0);
     for port in [Port::One, Port::Two] {
-        assert_eq!(dygma_split_link::diagnostics::port(port).lengths()[2], packets);
+        assert_eq!(
+            dygma_split_link::diagnostics::port(port).lengths()[2],
+            packets
+        );
     }
     print(format_args!(
         "alarm {id} passed first {first} passes {passes} packets {packets}"
@@ -390,31 +482,32 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     passed()
 }
 
-fn settings_fixture(id: u32) -> &'static [u8] {
-    let (loader, uicr, marker, reply): (_, _, _, &[u8]) = match id {
-        34 => (0x77000, u32::MAX, None, b"1 0x77000 blank blank "),
+fn settings_fixture(id: u32) -> Pages {
+    let scanned = |loader, blank| Pages::Scanned { loader, blank };
+    let (loader, uicr, marker, pages) = match id {
+        34 => (0x77000, u32::MAX, None, scanned(0x77000, [true, true])),
         35 => (
             0x77000,
             0x77000,
             Some(0x75000),
-            b"1 0x77000 occupied blank ",
+            scanned(0x77000, [false, true]),
         ),
         36 => (
             0x77000,
             u32::MAX,
             Some(0x76ffc),
-            b"1 0x77000 blank occupied ",
+            scanned(0x77000, [true, false]),
         ),
         37 => (
             0x75000,
             0x75000,
             Some(0x73ffc),
-            b"1 0x75000 occupied occupied ",
+            scanned(0x75000, [false, false]),
         ),
-        38 => (0x75000, u32::MAX, None, b"1 0x75000 blank blank "),
-        39 => (0x77000, 0x75000, None, b"1 unknown "),
-        40 => (u32::MAX, 0x77000, None, b"1 unknown "),
-        41 => (0x76000, u32::MAX, None, b"1 unknown "),
+        38 => (0x75000, u32::MAX, None, scanned(0x75000, [true, true])),
+        39 => (0x77000, 0x75000, None, Pages::Unknown),
+        40 => (u32::MAX, 0x77000, None, Pages::Unknown),
+        41 => (0x76000, u32::MAX, None, Pages::Unknown),
         _ => unreachable!(),
     };
     put(0xff8, loader);
@@ -430,34 +523,13 @@ fn settings_fixture(id: u32) -> &'static [u8] {
     if id == 37 {
         put(0x74000, 0xfffffffe);
     }
-    reply
-}
-
-fn check_pages(
-    thread: &'static Executor,
-    bus: &usb::Traffic,
-    command: &'static [u8],
-    expected: &[u8],
-) {
-    bus.output_len.set(0);
-    bus.input.set(command);
-    for _ in 0..16 {
-        USB_WAKE.wake();
-        service(thread, false);
-        let bytes =
-            unsafe { core::slice::from_raw_parts(REPLY as *const u8, bus.output_len.get()) };
-        if let Some(line) = bytes.strip_suffix(b"\r\n.\r\n") {
-            assert_eq!(line, expected);
-            return;
-        }
-    }
-    panic!("missing page diagnostic");
+    pages
 }
 
 fn silence(thread: &'static Executor, id: u32) -> ! {
     let expected = settings_fixture(id);
     let bus = cortex_m::singleton!(: usb::Traffic = usb::Traffic {
-        verify_cdc: Some(capture), ..Default::default()
+        verify: Some(capture), ..Default::default()
     })
     .unwrap();
     bus.configurations.set(1);
@@ -474,9 +546,14 @@ fn silence(thread: &'static Executor, id: u32) -> ! {
         put(PEND, if n <= 32 { MASK[0] | MASK[1] } else { MASK[0] });
         service(thread, false);
     }
-    check_pages(thread, bus, b"hardware.settingsPages\n", expected);
-    check_pages(thread, bus, b"hardware.settingsPages 1\n", b"");
-    check_pages(thread, bus, b"hardware.settingsPages\n", expected);
+    let pages = Request::Diagnostics(Diagnostic::SettingsPages);
+    expect(thread, bus, pages, Response::Pages(expected));
+    let malformed = send_bytes(bus, &[0xff, 0xff]);
+    assert_eq!(
+        wait(thread, bus, malformed),
+        Response::Rejected(protocol::Reason::Malformed)
+    );
+    expect(thread, bus, pages, Response::Pages(expected));
     let before = query(thread, bus);
     assert_eq!(
         [before[7], before[18], before[48], before[62]],

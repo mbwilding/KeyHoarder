@@ -7,8 +7,8 @@ use config_client::{
     model::{read_model, record, write_model},
 };
 use config_protocol::{LoaderState, LoaderStep, SaveState};
-use focus_protocol::{LAYER_NAMES_COUNT, Model, image};
-use neuron_inspect::{Result, replay};
+use keyboard_settings::{LAYER_NAMES_COUNT, Model};
+use neuron_inspect::Result;
 use std::{
     ffi::OsString,
     fs,
@@ -17,12 +17,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const USAGE: &str = "cargo flash-neuron --hid-identify [--device <hidraw>]
-cargo flash-neuron --hid-backup <output.record> [--device <hidraw>]
-cargo flash-neuron --hid-restore <input.record> [--device <hidraw> --confirm-restore]
-cargo flash-neuron --hid-save [--device <hidraw> --confirm-save]
-cargo flash-neuron --hid-enter-bootloader [--device <hidraw> --confirm-request-page]
-cargo flash-neuron --import-bazecor <export.json> <output.record>
+pub const USAGE: &str = "cargo flash-neuron --identify [--device <hidraw>]
+cargo flash-neuron --backup <output.record> [--device <hidraw>]
+cargo flash-neuron --restore <input.record> [--device <hidraw> --confirm-restore]
+cargo flash-neuron --save [--device <hidraw> --confirm-save]
+cargo flash-neuron --enter-bootloader [--device <hidraw> --confirm-request-page]
 HID modes list matching devices without --device. Restore writes live settings without saving.";
 
 fn private_file(path: &Path) -> Result<fs::File> {
@@ -102,10 +101,8 @@ pub fn run(args: &[OsString]) -> Result<()> {
         .map(|a| a.to_str().ok_or(USAGE))
         .collect::<std::result::Result<_, _>>()?;
     match args.as_slice() {
-        ["--hid-identify"] | ["--hid-backup", _] | ["--hid-save"] | ["--hid-enter-bootloader"] => {
-            list()
-        }
-        ["--hid-identify", "--device", device] => {
+        ["--identify"] | ["--backup", _] | ["--save"] | ["--enter-bootloader"] => list(),
+        ["--identify", "--device", device] => {
             let device = open(device)?.describe()?;
             println!(
                 "{} {} protocol {}, {} rows by {} columns, {} layers, {} scalars",
@@ -119,7 +116,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
             );
             Ok(())
         }
-        ["--hid-backup", output, "--device", device] => {
+        ["--backup", output, "--device", device] => {
             let model = read_model(&mut open(device)?)?;
             let bytes = record(&model)?;
             private_file(Path::new(output))?.write_all(&bytes)?;
@@ -127,19 +124,13 @@ pub fn run(args: &[OsString]) -> Result<()> {
             println!("Wrote {} byte record to {output}", bytes.len());
             Ok(())
         }
-        ["--hid-restore", input] => {
+        ["--restore", input] => {
             let model = Model::decode_record(&fs::read(input)?).map_err(|_| "invalid record")?;
             summary(&model);
             println!("Preview only. Add --device <hidraw> --confirm-restore to write it.");
             Ok(())
         }
-        [
-            "--hid-restore",
-            input,
-            "--device",
-            device,
-            "--confirm-restore",
-        ] => {
+        ["--restore", input, "--device", device, "--confirm-restore"] => {
             let mut model =
                 Model::decode_record(&fs::read(input)?).map_err(|_| "invalid record")?;
             while model.remap_step() {}
@@ -153,7 +144,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
             println!("Restored and verified by readback. Settings are live but not saved.");
             Ok(())
         }
-        ["--hid-save", "--device", device, "--confirm-save"] => {
+        ["--save", "--device", device, "--confirm-save"] => {
             let state = open(device)?.save()?;
             println!("Save: {state:?}");
             if state == SaveState::Saved {
@@ -163,21 +154,11 @@ pub fn run(args: &[OsString]) -> Result<()> {
             }
         }
         [
-            "--hid-enter-bootloader",
+            "--enter-bootloader",
             "--device",
             device,
             "--confirm-request-page",
         ] => enter(&mut open(device)?),
-        ["--import-bazecor", export, output] => {
-            let mut upload = Vec::new();
-            let pages = replay::profile_image(&fs::read(export)?, &mut upload)?;
-            let focus = image::restore(&pages).map_err(|_| "invalid profile")?;
-            let bytes = record(focus.model())?;
-            private_file(Path::new(output))?.write_all(&bytes)?;
-            summary(focus.model());
-            println!("Wrote {} byte record to {output}", bytes.len());
-            Ok(())
-        }
         _ => Err(USAGE.into()),
     }
 }

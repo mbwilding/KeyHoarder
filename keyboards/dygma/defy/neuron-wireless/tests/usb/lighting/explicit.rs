@@ -134,7 +134,7 @@ fn explicit_mode_can_press_forty_distinct_usages_at_once() {
                 expected[2 + usage / 8] |= 1 << (usage % 8);
             }
             poll();
-            assert_eq!(io.recv(0x83).unwrap(), expected);
+            assert_eq!(io.recv(0x81).unwrap(), expected);
         }
         keyboard_reports(io, poll, &[]);
     });

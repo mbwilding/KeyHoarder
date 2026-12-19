@@ -226,3 +226,52 @@ fn rust_builds_with_the_configuration_interface_match_the_embassy_profile() {
     bytes.pop();
     assert_eq!(profile(&bytes), None);
 }
+
+fn hid_application(port: &Path) -> Result<()> {
+    for (iface, number, report) in [
+        ("1-2:1.0", "00", usb::KEYBOARD),
+        ("1-2:1.1", "01", usb::CONFIGURATION),
+    ] {
+        let dir = port.join(iface);
+        fs::create_dir_all(dir.join("hid"))?;
+        fs::write(dir.join("bInterfaceNumber"), number)?;
+        fs::write(dir.join("bInterfaceClass"), "03")?;
+        fs::write(dir.join("hid/report_descriptor"), report)?;
+    }
+    fs::write(port.join("descriptors"), usb::rust_descriptors())?;
+    for (attr, value) in [
+        ("devnum", "4"),
+        ("idVendor", "35ef"),
+        ("idProduct", "0012"),
+        ("serial", "synthetic"),
+    ] {
+        fs::write(port.join(attr), value)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn the_hid_application_has_two_reports_and_no_cdc() -> Result<()> {
+    let fixture = Fixture::new("hid")?;
+    let watch = fixture.watch()?;
+    let port = &watch.port;
+    fs::remove_dir_all(port)?;
+    hid_application(port)?;
+    assert_eq!(observe(&watch), Some(Profile::Hid));
+    assert!(watch.report(Profile::Stock).contains("Unexpected"));
+    let report = port.join("1-2:1.1/hid/report_descriptor");
+    fs::write(&report, usb::HID)?;
+    assert_eq!(observe(&watch), None);
+    fs::write(&report, usb::CONFIGURATION)?;
+    fs::write(port.join("1-2:1.0/bInterfaceSubClass"), "02")?;
+    fs::write(port.join("1-2:1.0/bInterfaceClass"), "02")?;
+    fs::create_dir_all(port.join("1-2:1.0/tty/ttyACM2"))?;
+    assert_eq!(observe(&watch), None);
+    fs::remove_dir_all(port.join("1-2:1.0/tty"))?;
+    assert_eq!(observe(&watch), Some(Profile::Hid));
+    let mut bytes = usb::rust_descriptors();
+    bytes[18 + 33] = 201;
+    assert_eq!(profile(&bytes), None);
+    assert!(Watch::application("/dev/ttyACM0", Profile::Hid).is_err());
+    Ok(())
+}

@@ -6,7 +6,6 @@ publish.workspace = true
 
 [features]
 host-model = []
-settings-replay = []
 wireless = []
 
 [dependencies]

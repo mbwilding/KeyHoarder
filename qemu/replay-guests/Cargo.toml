@@ -7,7 +7,6 @@ autoexamples = false
 
 [features]
 device = ["dygma-neuron-wireless/device"]
-settings-replay = ["device", "dygma-neuron-wireless/settings-replay"]
 rf-replay = ["device", "dygma-neuron-wireless/rf-replay"]
 registration-replay = ["device", "dygma-neuron-wireless/registration-replay"]
 spi-diagnostics = ["device", "dygma-neuron-wireless/spi-diagnostics"]
@@ -23,6 +22,7 @@ key-confirm = ["device", "n2-reboot", "dygma-neuron-wireless/key-confirm"]
 [dependencies]
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = { version = "0.7", features = ["set-sp"] }
+config-protocol.workspace = true
 dygma-connection.workspace = true
 dygma-device.workspace = true
 dygma-neuron-wireless.workspace = true
@@ -35,25 +35,13 @@ embassy-sync.workspace = true
 embassy-time.workspace = true
 embassy-usb.workspace = true
 embedded-storage-async.workspace = true
-focus-protocol.workspace = true
+keyboard-settings.workspace = true
 heapless = "0.9"
 hid-reports.workspace = true
 keyboard-engine.workspace = true
 
 [[example]]
 name = "spis-replay"
-required-features = ["device"]
-
-[[example]]
-name = "focus-replay"
-required-features = ["device"]
-
-[[example]]
-name = "lens-replay"
-required-features = ["device"]
-
-[[example]]
-name = "mixed-replay"
 required-features = ["device"]
 
 [[example]]

@@ -1,4 +1,6 @@
 use super::bursts::with_turns;
+use crate::commands::{post_reads, table_reads};
+use config_protocol::Table;
 use dygma_neuron_wireless::connection::channel::{Operation::*, select};
 use std::{
     cell::Cell,
@@ -8,7 +10,7 @@ use std::{
 };
 
 #[test]
-fn channel_change_keeps_both_sockets_and_focus_running_across_clock_wrap() {
+fn channel_change_keeps_both_sockets_and_configuration_running_across_clock_wrap() {
     for (flush_ms, failure) in [(0, false), (400, false), (400, true)] {
         with_turns(|io, _, turn| {
             let start = u32::MAX - 400;
@@ -51,7 +53,8 @@ fn channel_change_keeps_both_sockets_and_focus_running_across_clock_wrap() {
                 }
             ));
             io.limit_in(0x82, 1);
-            io.send(1, b"macros.map\n");
+            let macros = [0; 2048];
+            let expected = post_reads(io, 0x7100, &table_reads(Table::Macros, &macros));
             let mut reply = Vec::new();
             let end = if failure {
                 200 + flush_ms
@@ -85,17 +88,10 @@ fn channel_change_keeps_both_sockets_and_focus_running_across_clock_wrap() {
                 if elapsed % 4 == 0
                     && let Some(packet) = io.recv(0x82)
                 {
-                    reply.extend(packet);
+                    reply.push(packet);
                 }
             }
-            let data = reply.strip_suffix(b"\r\n.\r\n").unwrap();
-            assert_eq!(
-                std::str::from_utf8(data)
-                    .unwrap()
-                    .split_ascii_whitespace()
-                    .count(),
-                2048
-            );
+            assert_eq!(reply, expected);
             assert_eq!(io.recv(0x82), None);
         });
     }

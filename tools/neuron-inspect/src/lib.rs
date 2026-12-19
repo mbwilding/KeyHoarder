@@ -5,9 +5,6 @@ mod elf;
 pub mod layout;
 mod package;
 mod radio;
-#[cfg(feature = "recovery")]
-#[path = "recovery/replay.rs"]
-pub mod replay;
 pub use elf::LIMIT;
 use ihex::Record;
 pub use package::build_image;

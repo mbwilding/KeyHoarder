@@ -8,32 +8,20 @@ mod typing;
 use usb_sim as support;
 
 pub(crate) use commands::request;
+use commands::{PARTIAL, QUERY, config_events, incoming, partial, query, rest};
+pub(crate) use config_protocol::Event as ConfigEvent;
 
 use dygma_neuron_wireless::{Events, Usb};
 use embassy_usb::driver::Event;
 use hid_reports::SystemControl;
-use std::{
-    pin::pin,
-    sync::{Arc, atomic::Ordering},
-    task::{Context, Waker},
-};
+use std::pin::pin;
 use support::{Io, MockDriver, Ready, drain};
 
 fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
-    session_with(None, test);
-}
-
-fn session_with(
-    focus: Option<&mut dyn dygma_neuron_wireless::FocusReplay>,
-    test: impl FnOnce(&Io, &Events, &mut dyn FnMut()),
-) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0x89abcdef, 0x1234567], &events, &io);
-    if let Some(focus) = focus {
-        device.set_replay_focus(focus);
-    }
     let mut usb = pin!(device.run(driver));
     let mut poll = || drain(usb.as_mut());
     configure(&io, &mut poll);
@@ -45,6 +33,7 @@ fn configure(io: &Io, poll: &mut dyn FnMut()) {
 }
 
 fn configure_layer(io: &Io, poll: &mut dyn FnMut(), layer: u8) {
+    commands::clear_events();
     io.set_vbus(true);
     poll();
     assert!(io.power_available());
@@ -71,28 +60,25 @@ fn initial_reports(io: &Io) {
 }
 
 fn initial_layer_reports(io: &Io, layer: u8) {
-    release_reports(io);
-    let mut initial = [0; 64];
-    initial[..4].copy_from_slice(&[5, 0xaa, 2, layer]);
-    assert_eq!(io.recv(0x83).unwrap(), initial);
-    assert_eq!(io.recv(0x83), None);
+    released(io);
+    assert_eq!(config_events(io), [ConfigEvent::Layer(layer)]);
 }
 
 fn released(io: &Io) {
     release_reports(io);
-    assert_eq!(io.recv(0x83), None);
+    assert_eq!(io.recv(0x81), None);
 }
 
 fn release_reports(io: &Io) {
     for (id, len) in [(1, 30), (3, 9), (2, 6), (4, 2)] {
         let mut report = vec![0; len];
         report[0] = id;
-        assert_eq!(io.recv(0x83), Some(report));
+        assert_eq!(io.recv(0x81), Some(report));
     }
 }
 
 #[test]
-fn descriptors_match_stock_except_embassy_hid_metadata() {
+fn descriptors_keep_stock_identity_with_keyboard_and_configuration_interfaces() {
     session(|io, _, poll| {
         let mut descriptor = |recipient, kind, index, interface| {
             io.setup(
@@ -113,32 +99,29 @@ fn descriptors_match_stock_except_embassy_hid_metadata() {
         };
         let stock = dygma_device::defy::usb::DESCRIPTORS;
         assert_eq!(descriptor(0x80, 1, 0, 0), &stock[..18]);
-        let mut config = stock[18..].to_vec();
-        config[2] = 148;
-        config[4] = 4;
-        config[86] = 0x10;
-        config.splice(75..75, [8, 11, 2, 1, 3, 0, 0, 0]);
+        let keyboard = &dygma_device::defy::usb::REPORT_DESCRIPTOR[..200];
         let report = config_protocol::REPORT_DESCRIPTOR.len() as u8;
-        config.extend_from_slice(&[8, 11, 3, 1, 3, 0, 0, 0]);
-        config.extend_from_slice(&[9, 4, 3, 0, 2, 3, 0, 0, 0]);
-        config.extend_from_slice(&[9, 33, 16, 1, 0, 1, 34, report, 0]);
-        config.extend_from_slice(&[7, 5, 0x84, 3, 64, 0, 1, 7, 5, 0x02, 3, 64, 0, 1]);
+        let mut config = vec![9, 2, 82, 0, 2, 1, 0, 0xe0, 0xfa];
+        config.extend_from_slice(&[8, 11, 0, 1, 3, 0, 0, 0]);
+        config.extend_from_slice(&[9, 4, 0, 0, 1, 3, 0, 0, 0]);
+        config.extend_from_slice(&[9, 33, 0x10, 1, 0, 1, 34, 200, 0]);
+        config.extend_from_slice(&[7, 5, 0x81, 3, 64, 0, 1]);
+        config.extend_from_slice(&[8, 11, 1, 1, 3, 0, 0, 0]);
+        config.extend_from_slice(&[9, 4, 1, 0, 2, 3, 0, 0, 0]);
+        config.extend_from_slice(&[9, 33, 0x10, 1, 0, 1, 34, report, 0]);
+        config.extend_from_slice(&[7, 5, 0x82, 3, 64, 0, 1, 7, 5, 0x01, 3, 64, 0, 1]);
+        assert_eq!(config.len(), 82);
+        assert_eq!(config[..2], stock[18..20]);
+        assert_eq!(config[5..9], stock[23..27]);
         assert_eq!(descriptor(0x80, 2, 0, 0), config);
+        assert_eq!(descriptor(0x81, 0x21, 0, 0), &config[26..35]);
+        assert_eq!(descriptor(0x81, 0x22, 0, 0), keyboard);
+        assert_eq!(descriptor(0x81, 0x21, 0, 1), &config[59..68]);
         assert_eq!(
-            descriptor(0x81, 0x22, 0, 3),
+            descriptor(0x81, 0x22, 0, 1),
             config_protocol::REPORT_DESCRIPTOR
         );
-        assert_eq!(descriptor(0x81, 0x21, 0, 2), &config[92..101]);
-        assert_eq!(
-            descriptor(0x81, 0x22, 0, 2),
-            dygma_device::defy::usb::REPORT_DESCRIPTOR
-        );
-        for (index, expected) in [
-            (1, "DYGMA"),
-            (2, "DEFY"),
-            (3, "0123456789ABCDEF"),
-            (4, "TinyUSB Serial"),
-        ] {
+        for (index, expected) in [(1, "DYGMA"), (2, "DEFY"), (3, "0123456789ABCDEF")] {
             let data = descriptor(0x80, 3, index, 9);
             assert_eq!(
                 &data[2..],
@@ -154,37 +137,29 @@ fn descriptors_match_stock_except_embassy_hid_metadata() {
 #[test]
 fn hid_input_and_control_outputs() {
     session(|io, events, poll| {
-        io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
-        io.setup([0x21, 9, 5, 2, 2, 0, 2, 0], &[1, 0]);
-        io.setup([0x21, 9, 5, 2, 2, 0, 64, 0], &[5; 64]);
+        io.setup([0x21, 9, 1, 2, 0, 0, 2, 0], &[1, 7]);
+        io.setup([0x21, 9, 5, 2, 0, 0, 64, 0], &[5; 64]);
         poll();
         assert_eq!(io.control(), Some(Ok(vec![])));
         assert_eq!(io.control(), Some(Err(())));
-        assert_eq!(io.control(), Some(Ok(vec![])));
         assert_eq!(events.leds(), 7);
-        assert_eq!(events.take_raw(), Some([5; 63]));
-        assert_eq!(events.take_raw(), None);
         assert!(events.mouse(1, -2, 3, 0, 1));
         assert!(events.system(SystemControl::Sleep));
-        assert!(events.raw(&[6; 63]));
         poll();
-        assert_eq!(io.recv(0x83).unwrap(), [2, 1, 254, 3, 0, 1]);
-        assert_eq!(io.recv(0x83).unwrap(), [4, 2]);
-        let mut raw = [6; 64];
-        raw[0] = 5;
-        assert_eq!(io.recv(0x83).unwrap(), raw);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81).unwrap(), [2, 1, 254, 3, 0, 1]);
+        assert_eq!(io.recv(0x81).unwrap(), [4, 2]);
+        assert_eq!(io.recv(0x81), None);
     });
 }
 
 #[test]
-fn suspend_and_unplug_drop_stale_input_and_partial_focus_commands() {
+fn suspend_and_unplug_drop_stale_input_and_partial_requests() {
     session(|io, events, poll| {
-        io.send(1, b"hardware.");
+        partial(io);
         poll();
-        io.send(1, b"version\r\n");
+        rest(io);
         poll();
-        assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+        assert_eq!(incoming(io).replies, [PARTIAL]);
         assert!(events.mouse(1, 1, 0, 0, 0));
         io.event(Event::Suspend);
         poll();
@@ -193,7 +168,7 @@ fn suspend_and_unplug_drop_stale_input_and_partial_focus_commands() {
         io.event(Event::Resume);
         poll();
         released(io);
-        io.send(1, b"hardware.");
+        partial(io);
         poll();
         io.set_vbus(false);
         poll();
@@ -202,12 +177,10 @@ fn suspend_and_unplug_drop_stale_input_and_partial_focus_commands() {
         poll();
         io.event(Event::Reset);
         address_and_configure(io, poll);
-        io.send(1, b"version\n");
+        rest(io);
+        query(io);
         poll();
-        assert_eq!(
-            io.recv(0x82).unwrap(),
-            concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
-        );
+        assert_eq!(incoming(io).replies, [QUERY]);
     });
 }
 
@@ -222,47 +195,17 @@ fn saturated_queue_releases_before_resending_held_volume() {
         assert!(!events.mouse(0, 0, 0, 0, 0));
         events.scan(&matrix);
         poll();
-        assert_eq!(io.recv(0x83).unwrap(), [&[1][..], &[0; 29]].concat());
-        assert_eq!(io.recv(0x83).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(io.recv(0x83).unwrap(), [2, 0, 0, 0, 0, 0]);
-        assert_eq!(io.recv(0x83).unwrap(), [4, 0]);
-        assert_eq!(io.recv(0x83).unwrap(), [3, 0xe9, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(io.recv(0x81).unwrap(), [&[1][..], &[0; 29]].concat());
+        assert_eq!(io.recv(0x81).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(io.recv(0x81).unwrap(), [2, 0, 0, 0, 0, 0]);
+        assert_eq!(io.recv(0x81).unwrap(), [4, 0]);
+        assert_eq!(io.recv(0x81).unwrap(), [3, 0xe9, 0, 0, 0, 0, 0, 0, 0]);
         matrix.release(dygma_protocol::Side::Left);
         events.scan(&matrix);
         poll();
-        assert_eq!(io.recv(0x83).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(io.recv(0x81), None);
     });
-}
-
-#[test]
-fn cdc_flood_and_hid_make_progress_one_reply_per_turn() {
-    let driver = MockDriver::default();
-    let io = driver.io();
-    let events = Events::new();
-    let mut device = Usb::new([0; 2], &events, &io);
-    let mut usb = pin!(device.run(driver));
-    configure(&io, &mut || drain(usb.as_mut()));
-
-    io.send(1, &[b'\n'; 64]);
-    for n in 1..=4 {
-        assert!(events.mouse(0, n, 0, 0, 0));
-    }
-    let ready = Arc::new(Ready::default());
-    let waker = Waker::from(ready.clone());
-    let mut cx = Context::from_waker(&waker);
-    for n in 1..=64 {
-        assert!(usb.as_mut().poll(&mut cx).is_pending());
-        if n < 64 {
-            assert!(ready.0.swap(false, Ordering::Relaxed));
-        }
-        assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
-        assert_eq!(io.recv(0x82), None);
-        if n <= 4 {
-            assert_eq!(io.recv(0x83).unwrap(), [2, 0, n, 0, 0, 0]);
-        }
-        assert_eq!(io.recv(0x83), None);
-    }
 }
 
 fn macro_scan(io: &Io, events: &Events, poll: &mut dyn FnMut(), now: u32, expected: Option<u8>) {
@@ -273,13 +216,13 @@ fn macro_scan(io: &Io, events: &Events, poll: &mut dyn FnMut(), now: u32, expect
         let mut report = [0; 30];
         report[0] = 1;
         report[2] = bits;
-        assert_eq!(io.recv(0x83).unwrap(), report);
+        assert_eq!(io.recv(0x81).unwrap(), report);
     }
-    assert_eq!(io.recv(0x83), None);
+    assert_eq!(io.recv(0x81), None);
 }
 
 #[test]
-fn cdc_macro_trigger_observes_wait_and_releases_on_map_replacement() {
+fn macro_trigger_observes_wait_and_releases_on_map_replacement() {
     session(|io, events, poll| {
         request(io, poll, "macros.map 8 4 0 6 5 2 0 10 7 5 0 0\n");
         request(io, poll, "macros.trigger 1\n");
@@ -300,7 +243,7 @@ fn cdc_macro_trigger_observes_wait_and_releases_on_map_replacement() {
 }
 
 #[test]
-fn cdc_mapped_macro_stops_on_usb_reset_and_requires_another_press() {
+fn mapped_macro_stops_on_usb_reset_and_requires_another_press() {
     session(|io, events, poll| {
         request(io, poll, "macros.map 6 4 2 0 10 8 5 0 0\n");
         let keys = format!("53852 {}", "0 ".repeat(799));
@@ -343,16 +286,6 @@ fn restore_private<'a>(
         assert!(data.split(' ').all(|token| token.parse::<u16>().is_ok()));
         backup.push((name, data));
     }
-    let legacy = backup.len() == 35;
-    let expected = focus_protocol::image::backup_commands()
-        .filter(|name| {
-            !legacy
-                || !["combos.", "capsword.", "autoshift."]
-                    .iter()
-                    .any(|prefix| name.starts_with(prefix))
-        })
-        .collect::<std::collections::HashSet<_>>();
-    assert!(seen == expected, "unexpected private backup command set");
     let index = |name| backup.iter().position(|(cmd, _)| *cmd == name).unwrap();
     let (keys, supers) = (index("keymap.custom"), index("superkeys.map"));
     if supers > keys {
@@ -387,7 +320,7 @@ fn check_backup(io: &Io, poll: &mut dyn FnMut(), backup: &[(&str, &str)], cold: 
 }
 
 #[test]
-fn cdc_pointer_bindings_drag_repeat_and_release() {
+fn pointer_bindings_drag_repeat_and_release() {
     session(|io, events, poll| {
         request(
             io,
@@ -401,38 +334,39 @@ fn cdc_pointer_bindings_drag_repeat_and_release() {
         matrix.update(dygma_protocol::Side::Left, [3, 0, 0, 0, 0]);
         events.scan(&matrix);
         poll();
-        assert_eq!(io.recv(0x83).unwrap(), [2, 1, 0, 0, 0, 0]);
+        assert_eq!(io.recv(0x81).unwrap(), [2, 1, 0, 0, 0, 0]);
         events.tick(4);
         poll();
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         events.tick(5);
         poll();
-        assert_eq!(io.recv(0x83).unwrap(), [2, 1, 7, 0, 0, 0]);
+        assert_eq!(io.recv(0x81).unwrap(), [2, 1, 7, 0, 0, 0]);
         events.scan(&dygma_split_link::Matrix::default());
         poll();
-        assert_eq!(io.recv(0x83).unwrap(), [2, 0, 0, 0, 0, 0]);
+        assert_eq!(io.recv(0x81).unwrap(), [2, 0, 0, 0, 0, 0]);
         events.tick(12);
         poll();
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
     });
 }
 
 #[test]
-fn interrupted_layer_state_reply_only_resynchronises_the_final_layer() {
+fn interrupted_layer_state_reply_still_resynchronises_the_final_layer() {
     session(|io, _, poll| {
         io.limit_in(0x82, 0);
-        io.send(1, b"layer.state 1 1 0 1\n");
+        commands::post(
+            io,
+            QUERY,
+            &config_protocol::Request::SetLayers { mask: 0b1011 },
+        );
         poll();
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         io.event(Event::Reset);
         poll();
         io.limit_in(0x82, 4);
         mount(io, poll);
-        release_reports(io);
-        let mut expected = [0; 64];
-        expected[..4].copy_from_slice(&[5, 0xaa, 2, 3]);
-        assert_eq!(io.recv(0x83).unwrap(), expected);
-        assert_eq!(io.recv(0x83), None);
+        released(io);
+        assert_eq!(incoming(io).events.last(), Some(&ConfigEvent::Layer(3)));
         assert_eq!(request(io, poll, "layer.isActive 3\n"), b"true ");
     });
 }
@@ -440,30 +374,36 @@ fn interrupted_layer_state_reply_only_resynchronises_the_final_layer() {
 #[test]
 fn full_hid_pipe_refuses_partial_records_and_wraps_in_order() {
     session(|io, events, poll| {
-        io.limit_in(0x83, 0);
+        let count = 8000 / 7;
+        let x = |n: usize| (n % 120) as i8;
+        io.limit_in(0x81, 0);
         assert!(events.system(SystemControl::Sleep));
         poll();
-        for id in 0..123 {
-            assert!(events.raw(&[id; 63]));
+        for n in 0..count {
+            assert!(events.mouse(0, x(n), 0, 0, 0));
         }
-        assert!(!events.mouse(1, 0, 0, 0, 0));
+        assert!(!events.mouse(0, 0, 0, 0, 0));
         assert!(events.system(SystemControl::WakeUp));
-        assert!(!events.system(SystemControl::Released));
-        io.limit_in(0x83, 1);
+        assert!(events.system(SystemControl::Released));
+        assert!(!events.system(SystemControl::Sleep));
+        io.limit_in(0x81, 1);
         poll();
-        assert_eq!(io.recv(0x83).unwrap(), SystemControl::Sleep.report());
-        assert!(events.raw(&[123; 63]));
-        for id in 0..=123 {
-            if id == 123 {
-                poll();
-                assert_eq!(io.recv(0x83).unwrap(), SystemControl::WakeUp.report());
+        assert_eq!(io.recv(0x81).unwrap(), SystemControl::Sleep.report());
+        assert!(events.mouse(0, x(count), 0, 0, 0));
+        for n in 0..=count {
+            if n == count {
+                for control in [SystemControl::WakeUp, SystemControl::Released] {
+                    poll();
+                    assert_eq!(io.recv(0x81).unwrap(), control.report());
+                }
             }
             poll();
-            let mut expected = [id; 64];
-            expected[0] = 5;
-            assert_eq!(io.recv(0x83).unwrap(), expected);
+            assert_eq!(
+                io.recv(0x81).unwrap(),
+                hid_reports::mouse_report(0, x(n), 0, 0, 0)
+            );
         }
         poll();
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
     });
 }

@@ -184,32 +184,16 @@ pub(super) fn diagnose(mut poll: impl FnMut()) {
 }
 
 fn snapshot(expected: [u32; 8]) {
-    use focus_protocol::Focus;
-    let mut focus = Focus::default();
-    focus.set_spi_sampler(live);
-    let mut output = [0u8; 512];
-    output[..9].copy_from_slice(b"snapshot ");
-    let mut used = 9;
-    for &b in b"hardware.spi\n" {
-        if let Some(mut response) = focus.push_stream(b) {
-            loop {
-                let packet = response.next_packet(64);
-                output[used..used + packet.len()].copy_from_slice(packet);
-                used += packet.len();
-                if packet.len() < 64 {
-                    break;
-                }
-            }
-        }
-    }
-    assert!(used > 73);
-    let line = core::str::from_utf8(&output[9..used])
-        .unwrap()
-        .strip_suffix("\r\n.\r\n")
-        .unwrap();
-    let mut words = line
-        .split_ascii_whitespace()
-        .map(|word| word.parse::<u16>().unwrap());
+    let mut config = keyboard_settings::Configuration::default();
+    config.set_spi_sampler(live);
+    let mut output = [0u8; 256];
+    let len = config.spi_words(&mut output);
+    assert!(len > 64);
+    let mut words = output[..len]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| u16::from_le_bytes(pair));
     assert_eq!(words.next(), Some(2));
     for _ in 1..28 {
         words.next().unwrap();
@@ -219,7 +203,4 @@ fn snapshot(expected: [u32; 8]) {
         assert_eq!(words.next(), Some((value >> 16) as u16));
     }
     assert!(words.next().is_none());
-    unsafe {
-        core::arch::asm!("bkpt 0xab", inout("r0")4u32=>_, in("r1")output.as_ptr(),options(nostack))
-    };
 }

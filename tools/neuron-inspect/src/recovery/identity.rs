@@ -75,14 +75,16 @@ pub(super) fn describe(port: &Path, mode: Mode) -> Result<bool> {
 pub(super) fn identify(root: &Path) -> Result<()> {
     let (port, mode) = detect(root)?.ok_or("no Defy Wireless USB device detected")?;
     let historical = describe(&port, mode)?;
-    if !bound(&port)? {
-        return Err("device enumerated without a confirmed CDC ACM binding".into());
-    }
-    println!("CDC ACM interface bound. USB revision does not establish bootloader version.");
     if mode == Mode::Application {
-        super::application(&port)?;
-        println!("Stock application descriptors match. No bootloader observed.");
+        let (_, firmware) = super::application(&port)?;
+        println!(
+            "{firmware:?} application descriptors and interfaces match. No bootloader observed."
+        );
     } else {
+        if !bound(&port)? {
+            return Err("device enumerated without a confirmed CDC ACM binding".into());
+        }
+        println!("CDC ACM interface bound. USB revision does not establish bootloader version.");
         if historical
             && port.join("serial").try_exists()?
             && attribute(&port, "serial")? == N2_PLACEHOLDER

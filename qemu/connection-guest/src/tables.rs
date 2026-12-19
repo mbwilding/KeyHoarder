@@ -1,18 +1,7 @@
 #[path = "tables/colour.rs"]
 mod colour;
-#[path = "tables/combos.rs"]
-mod combos;
-#[path = "tables/header.rs"]
-mod header;
 #[path = "tables/layout.rs"]
 mod layout;
-#[path = "tables/serial.rs"]
-mod serial;
-#[path = "tables/shift.rs"]
-mod shift;
-use focus_protocol::{Focus, image};
-#[path = "tables/roles.rs"]
-mod roles;
 use super::{
     fail, get, print, put,
     radio::{COMMIT, EEPROM, IMAGE, commit, no},
@@ -148,22 +137,6 @@ pub fn exercise() {
     }
     let reserve: extern "C" fn(u32) = unsafe { core::mem::transmute(0x46049usize) };
     reserve(SIZE as u32);
-    for len in 2..=SIZE {
-        if len > 2 {
-            put(INPUT + len - 3, 11);
-        }
-        put(INPUT + len - 2, 0);
-        put(INPUT + len - 1, 0);
-        compare::<1>(len, &[0, len - 1, len]);
-    }
-    put(INPUT, 8);
-    put(INPUT + 2, 0);
-    put(INPUT + 3, 0);
-    for key in 0..=255 {
-        put(INPUT + 1, key);
-        compare::<1>(4, &[0, 3, 4]);
-    }
-    print(b"macros matched 2303 uploads and readbacks\n\0");
     super::with_hooks(
         [
             (0x46068, capture_tap as *const ()),
@@ -172,12 +145,6 @@ pub fn exercise() {
         ],
         || shortened_macros(reserve),
     );
-    keymaps();
-    roles::exercise();
-    combos::exercise();
-    shift::exercise();
-    idle();
-    header::exercise();
     layout::exercise();
     colour::exercise();
 }
@@ -255,169 +222,4 @@ fn shortened_macros(reserve: extern "C" fn(u32)) {
         }
     }
     print(b"macros checked 120 shortened tables and 14640 playback comparisons\n\0");
-}
-
-fn keymaps() {
-    redirect(0x47e94, eol as *const ());
-    redirect(0x3d6d4, parse::<2> as *const ());
-    // The adjacent signed and unsigned print entries share one decimal capture.
-    unsafe {
-        core::ptr::write_volatile(0x3d5fa as *mut u16, 0xe000);
-    }
-    redirect(0x3d5fe, number::<2> as *const ());
-    unsafe {
-        core::arch::asm!("dsb", "isb");
-    }
-    let reserve: extern "C" fn(u32) = unsafe { core::mem::transmute(0x47ee1usize) };
-    reserve(10);
-    put(IMAGE + KEYMAP - 1, 0x55);
-    put(IMAGE + KEYMAP + 2 * KEYS, 0xaa);
-    for i in 0..2 * KEYS {
-        put(IMAGE + KEYMAP + i, 0xff);
-        put(EXPECTED + i, 0xff);
-    }
-    for index in 0..KEYS {
-        let codes = [0u16, 65535, 0x0104, 5, 0xe5, 0x48e9, 0x1b, 0x0404];
-        let [flags, code] = codes[index % codes.len()].to_be_bytes();
-        put(INPUT + 2 * index, flags);
-        put(INPUT + 2 * index + 1, code);
-        compare::<2>(index + 1, &[]);
-    }
-    print(b"keymaps matched 800 uploads and readbacks\n\0");
-}
-
-fn feed(focus: &mut Focus, bytes: &[u8]) {
-    for &byte in bytes {
-        assert!(focus.push_stream(byte).is_none());
-    }
-}
-
-fn arg(rust: &mut Focus, i: usize, value: u16) {
-    put(INPUT + 2 * i, (value >> 8) as u8);
-    put(INPUT + 2 * i + 1, value as u8);
-    feed(rust, b" ");
-    let mut divisor = 10000;
-    while divisor > 1 && value < divisor {
-        divisor /= 10;
-    }
-    while divisor > 0 {
-        feed(rust, &[b'0' + (value / divisor % 10) as u8]);
-        divisor /= 10;
-    }
-}
-
-fn ack(rust: &mut Focus) {
-    let mut reply = rust.push_stream(b'\n').unwrap();
-    assert_eq!(reply.next_packet(64), b"\r\n.\r\n");
-}
-
-fn expect(rust: &mut Focus, len: usize) {
-    let mut response = rust.push_stream(b'\n').unwrap();
-    let mut digits = [0; 5];
-    let mut used = 0;
-    let mut values = 0;
-    let mut end = &b"\r\n.\r\n"[..];
-    loop {
-        let packet = response.next_packet(64);
-        for &b in packet {
-            if values == len {
-                assert_eq!(end.first(), Some(&b));
-                end = &end[1..];
-            } else if b == b' ' {
-                let value = core::str::from_utf8(&digits[..used])
-                    .unwrap()
-                    .parse::<u16>()
-                    .unwrap();
-                put(EXPECTED + 2 * values, (value >> 8) as u8);
-                put(EXPECTED + 2 * values + 1, value as u8);
-                values += 1;
-                used = 0;
-            } else {
-                assert!(b.is_ascii_digit());
-                digits[used] = b;
-                used += 1;
-            }
-        }
-        if packet.len() < 64 {
-            break;
-        }
-    }
-    assert!(end.is_empty());
-    word(OUTPUT, 0);
-}
-
-fn scalar(
-    rust: &mut Focus,
-    pages: &mut [u8; image::SIZE],
-    name: &core::ffi::CStr,
-    v: u16,
-    addr: usize,
-    object: usize,
-    region: core::ops::Range<usize>,
-) {
-    let focus: extern "C" fn(usize, *const u8) -> u32 = unsafe { core::mem::transmute(addr) };
-    feed(rust, name.to_bytes());
-    arg(rust, 0, v);
-    ack(rust);
-    image::save(rust, pages).unwrap();
-    word(INDEX, 0);
-    word(LENGTH, 1);
-    put(COMMIT, 0);
-    focus(object, name.as_ptr().cast());
-    assert_eq!(get(COMMIT), 1);
-    assert_eq!(read(INDEX), 1);
-    for i in region {
-        assert_eq!(get(IMAGE + i), pages[i]);
-    }
-    feed(rust, name.to_bytes());
-    expect(rust, 1);
-    focus(object, name.as_ptr().cast());
-    assert_eq!(read(OUTPUT), 1);
-    assert_eq!(get(COMMIT), 1);
-}
-
-fn idle() {
-    const BASE: usize = 1633;
-    const CACHE: usize = 0x20011dec;
-    redirect(0x48738, eol as *const ());
-    unsafe {
-        core::arch::asm!("dsb", "isb");
-    }
-    let mut pages = [0xff; image::SIZE];
-    let mut rust = Focus::default();
-    image::save(&mut rust, &mut pages).unwrap();
-    pages[BASE + 1..BASE + 4].copy_from_slice(&[51, 102, 153]);
-    for i in 0..16 {
-        put(IMAGE + BASE + i, pages[BASE + i]);
-        put(CACHE + i, pages[BASE + i]);
-    }
-    put(0x20011e0e, BASE as u8);
-    put(0x20011e0f, (BASE >> 8) as u8);
-    for name in [
-        c"idleleds.true_sleep",
-        c"idleleds.true_sleep_time",
-        c"idleleds.time_limit",
-        c"idleleds.wireless",
-    ] {
-        for v in (0..512u16).chain([u16::MAX]) {
-            let value = if name == c"idleleds.true_sleep" || v < 256 || v == u16::MAX {
-                v
-            } else {
-                v.wrapping_mul(257)
-            };
-            scalar(
-                &mut rust,
-                &mut pages,
-                name,
-                value,
-                0x48975,
-                0,
-                BASE..BASE + 16,
-            );
-        }
-    }
-    print(b"idle matched 2052 timer and sleep edits\n\0");
-}
-pub(super) fn seal() {
-    header::seal();
 }

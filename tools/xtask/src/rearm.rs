@@ -298,27 +298,6 @@ pub fn run(root: &Path, o: &Options) -> Result<()> {
                 return Err(format!("registration {case} did not pass").into());
             }
         }
-        if o.spi_diagnostics {
-            let capture = out.join("startup-2497.log").into_os_string();
-            cargo(
-                root,
-                &[
-                    "test",
-                    "-p",
-                    "neuron-inspect",
-                    "--features",
-                    "flash",
-                    "--bin",
-                    "neuron-flash",
-                    "--",
-                    "--ignored",
-                    "--exact",
-                    "flash_tests::qemu_spi_diagnostics",
-                    "--nocapture",
-                ],
-                &[("SPI_CAPTURE", &capture)],
-            )?;
-        }
         return Ok(());
     }
     println!("driver slots sockets load first second resume");

@@ -14,7 +14,6 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    process::Command,
     time::Duration,
 };
 
@@ -31,18 +30,6 @@ fn append(path: &Path, text: &str) -> Result<()> {
     let mut file = fs::OpenOptions::new().append(true).open(path)?;
     file.write_all(text.as_bytes())?;
     Ok(())
-}
-
-/// Deletes whole lines equal to `pattern` apart from surrounding spaces, like `sed '/^ *pattern/d'`.
-fn delete_lines(text: &str, pattern: &str) -> Result<String> {
-    let kept: String = text
-        .split_inclusive('\n')
-        .filter(|line| line.trim() != pattern)
-        .collect();
-    if kept.len() == text.len() {
-        return Err(format!("no line matched {pattern}").into());
-    }
-    Ok(kept)
 }
 
 pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
@@ -158,21 +145,9 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
     }
     let alarm = guests.join("examples/alarm.rs");
     fs::write(&alarm, spliced)?;
-    edit(&guests.join("examples/rearm/burst.rs"), |t| {
-        let t = sed(t, "mod usb;", "pub(super) mod usb;", None)?;
-        sed(&t, "mod traffic;", "pub(super) mod traffic;", None)
-    })?;
-    let usb = guests.join("examples/spis-replay/usb.rs");
-    edit(&usb, |t| {
-        delete_lines(
-            t,
-            "#[cfg(any(feature = \"rf-replay\", feature = \"settings-replay\"))]",
-        )
-    })?;
     let mut features = String::from("registration-replay,spi-diagnostics,settings-diagnostics");
     let mut cases: Vec<u32> = (0..=41).collect();
     let mut devices: Vec<(PathBuf, u32)> = Vec::new();
-    let mut pin_dir = None;
     let env: Vec<(&str, OsString)> = Vec::new();
     if first_save || entry.is_some() {
         trial::historical_into(root, &out)?;
@@ -222,60 +197,29 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
                 None,
             )
         })?;
-        edit(&usb, |t| {
-            let t = sed(t, "future::pending, ", "", None)?;
-            sed(
-                &t,
-                "pending().await",
-                "core::future::poll_fn(|_| crate::alarm::poll_reset()).await",
-                None,
-            )
-        })?;
         append(&alarm, &fs::read_to_string(alarm_dir.join("entry.rs"))?)?;
     } else if first_save {
         features.push_str(",first-save");
         cases = (42..=55).collect();
-        let dir = PathBuf::from(format!("/dev/shm/defy-pin.{}", std::process::id()));
-        fs::create_dir_all(&dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-        }
-        let pin = dir.join("test.pin");
-        let source = std::env::var_os("DYGMA_BACKUP").unwrap_or_else(|| "--fixture".into());
-        let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .current_dir(root)
-            .env("CARGO_NET_OFFLINE", "true")
-            .args([
+        let fixture = out.join("alarm.fixture");
+        let path = fixture.display().to_string();
+        cargo(
+            root,
+            &[
                 "run",
-                "--offline",
-                "--locked",
                 "-p",
                 "neuron-inspect",
-                "--features",
-                "recovery",
                 "--example",
                 "settings-pin",
                 "--",
-                "--qemu",
-            ])
-            .arg(&source)
-            .arg(&pin)
-            .status()?;
-        if !status.success() {
-            let _ = fs::remove_dir_all(&dir);
-            return Err("test pin generation failed".into());
-        }
-        devices.push((dir.join("test.fixture"), 0x15_0000));
+                &path,
+            ],
+            &[],
+        )?;
+        devices.push((fixture, 0x15_0000));
         append(&alarm, &fs::read_to_string(alarm_dir.join("save.rs"))?)?;
-        pin_dir = Some(dir);
     }
-    let result = build_and_run(root, &out, &features, &cases, &devices, &env);
-    if let Some(dir) = pin_dir {
-        let _ = fs::remove_dir_all(dir);
-    }
-    result
+    build_and_run(root, &out, &features, &cases, &devices, &env)
 }
 
 fn build_and_run(

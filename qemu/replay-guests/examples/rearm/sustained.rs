@@ -106,7 +106,6 @@ fn resume(traffic: &Traffic, usb: &mut impl FnMut(), port: usize, held: bool) ->
     for _ in 0..100 {
         let before = traffic.keyboard_reports.get();
         usb();
-        traffic.lens.take();
         let now = traffic.keys_down.get();
         if before != traffic.keyboard_reports.get() {
             assert_ne!(now, down);
@@ -132,8 +131,8 @@ pub(super) fn run(traffic: &Traffic, service: &mut impl FnMut(), usb: &mut impl 
     for (keys, base) in BASE.into_iter().enumerate() {
         let led = keys ^ 1;
         write(led, RETRY_LAYERS, &[], service);
-        traffic.input.set(b"colormap.map\n");
-        traffic.output_len.set(0);
+        let output = traffic.output_len.get();
+        traffic::load(traffic::Script::colors());
         let mut reports = traffic.reports.get();
         let mut blocked = traffic.blocked_polls.get();
         traffic.blocked.set(true);
@@ -195,7 +194,11 @@ pub(super) fn run(traffic: &Traffic, service: &mut impl FnMut(), usb: &mut impl 
         check(BASE[led], 0x82);
         assert!(traffic.blocked_polls.get() > blocked);
         assert!(traffic.input.get().is_empty());
-        assert_eq!(traffic.output_len.get(), 1780 * 2 + 5);
+        assert!(traffic::finished(traffic.replies.get()));
+        assert_eq!(
+            traffic.output_len.get() - output,
+            traffic::Script::colors().output()
+        );
         let retained = resume(traffic, usb, keys, true);
         assert_eq!(retained, 91);
         write(keys, HAS_KEYS, &[0; 5], service);

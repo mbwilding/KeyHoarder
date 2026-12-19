@@ -1,8 +1,7 @@
 use super::*;
 use hid_reports::Key;
 
-#[path = "traffic.rs"]
-mod traffic;
+use super::traffic::{self, Script};
 
 macro_rules! marker {
     ($name:ident, $value:literal) => {
@@ -89,13 +88,7 @@ fn expected(shift: u8, keys: u8) -> [u8; 30] {
 }
 
 #[inline(never)]
-fn scenario(swapped: bool, release_first: bool, phase: usize) {
-    const EARLY: &[u8] = b"keymap.custom 225 21 53980 0 0 0 0 0 0 0 0 0 0 0 0 20";
-    const LATE: &[u8] = b"keymap.custom 21 225 53980 0 0 0 0 0 0 0 0 0 0 0 0 20";
-    const LEN: usize = EARLY.len() + 784 * 2 + 1;
-    static FIRST: [u8; LEN] = traffic::line(EARLY, b" 0");
-    static LAST: [u8; LEN] = traffic::line(LATE, b" 0");
-
+fn scenario(swapped: bool, release_first: bool, phase: usize, setup: Script) {
     let events = Events::new();
     events.set_configured(true);
     let bridge = Bridge::new(&events);
@@ -114,20 +107,17 @@ fn scenario(swapped: bool, release_first: bool, phase: usize) {
             poll();
         }
         assert_eq!(traffic.reports.take(), 4);
-        let mut setup = |input: &'static [u8]| {
-            traffic.input.set(input);
-            for _ in 0..80 {
-                poll();
-                if traffic.replies.take() == 1 {
-                    assert!(traffic.input.get().is_empty());
-                    return;
-                }
+        traffic::load(setup);
+        for _ in 0..40 * setup.requests() {
+            traffic::pump(&traffic.input, &traffic.replies, &traffic.event);
+            poll();
+            if traffic::finished(traffic.replies.get()) {
+                break;
             }
-            panic!();
-        };
-        setup(b"superkeys.map 19 21 22 23 24 1\n");
-        setup(if release_first { &FIRST } else { &LAST });
-        setup(b"keymap.onlyCustom 1\n");
+        }
+        assert!(traffic::finished(traffic.replies.get()));
+        assert_eq!(traffic.replies.take(), setup.replies());
+        assert!(traffic.input.get().is_empty());
         let left = if swapped { Port::Two } else { Port::One };
         for keys in [4, if release_first { 5 } else { 6 }] {
             bridge.transfer(left, 0, &[2, 1]).unwrap();
@@ -200,6 +190,16 @@ fn scenario(swapped: bool, release_first: bool, phase: usize) {
 }
 
 pub(crate) fn run() {
+    let setup = |first: u16, second: u16| {
+        let mut keys = [0; 16];
+        keys[..3].copy_from_slice(&[first, second, 53980]);
+        keys[15] = 20;
+        Script::default()
+            .words(config_protocol::Table::Superkeys, &[19, 21, 22, 23, 24, 1])
+            .keymap(&keys, 0)
+            .only_custom()
+    };
+    let scripts = [setup(21, 225), setup(225, 21)];
     for swapped in [false, true] {
         for release_first in [false, true] {
             let rebuild_polls = if release_first {
@@ -208,7 +208,12 @@ pub(crate) fn run() {
                 0
             };
             for phase in 1..=5 + rebuild_polls {
-                scenario(swapped, release_first, phase);
+                scenario(
+                    swapped,
+                    release_first,
+                    phase,
+                    scripts[usize::from(release_first)],
+                );
             }
         }
     }

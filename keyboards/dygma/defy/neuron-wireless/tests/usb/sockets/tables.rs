@@ -1,8 +1,11 @@
-use super::{bursts::with_turns, staggered_keys, staggered_session, typing};
+use super::{staggered_keys, staggered_session, typing};
+use crate::commands::{
+    frames, incoming, post_reads, reply, table_bytes, table_reads, table_writes,
+};
 use crate::{Event, address_and_configure, request};
+use config_protocol::{Request, Table};
 use std::fmt::Write;
 
-const END: &[u8] = b"\r\n.\r\n";
 const P: &[u8] = &[0, 4, 0, 0, 0];
 const CTRL: &[u8] = &[0, 0, 0, 0, 1];
 const UP: &[u8] = &[0; 5];
@@ -13,7 +16,6 @@ fn table(name: &str) -> String {
         "keymap.custom" => (800, 10000, 55536),
         "superkeys.map" => (774, 10000, 55536),
         "colormap.map" => (1780, 10, 6),
-        "led.theme" => (178 * 3, 100, 156),
         "palette" => return "99 ".repeat(5) + &"255 ".repeat(59),
         "combos.map" => {
             let mut values = "32 ".to_owned();
@@ -39,181 +41,46 @@ fn table(name: &str) -> String {
 }
 
 #[test]
-fn sockets_rearm_every_32_bytes_in_ready_table_bursts() {
-    with_turns(|io, _, turn| {
-        for name in [
-            "macros.map",
-            "keymap.custom",
-            "superkeys.map",
-            "colormap.map",
-            "combos.map",
-            "palette",
-            "led.theme",
-        ] {
-            let values = table(name);
-            let write = format!("{name} {values}\n");
-            for packet in write.as_bytes().chunks(64) {
-                io.send(1, packet);
-            }
-            io.send(1, format!("{name}\n").as_bytes());
-            let before_newline = (write.len() - 1).div_ceil(32);
-            for _ in 0..=before_newline {
-                assert!(turn());
-                assert_eq!(io.recv(0x82), None, "early {name} acknowledgement");
-            }
-            let expected = if name == "led.theme" {
-                let mut theme = values.into_bytes();
-                theme.copy_within(69 * 12..103 * 12, 35 * 12);
-                theme.copy_within(177 * 12..178 * 12, 0);
-                theme.copy_within(0..12, 176 * 12);
-                theme.splice(175 * 12..176 * 12, b"0 0 0 ".iter().copied());
-                theme
-            } else {
-                values.into_bytes()
-            };
-            let response = [expected.as_slice(), END].concat();
-            let zlp = response.len().is_multiple_of(64).then_some(&[][..]);
-            assert!(turn());
-            assert_eq!(io.recv(0x82).as_deref(), Some(END), "{name}");
-            if name == "superkeys.map" {
-                // The last role in the generated keymap is at position 634.
-                for _ in 1..635usize.div_ceil(8) {
-                    assert!(turn());
-                    assert_eq!(io.recv(0x82), None, "readback during remap");
-                }
-            }
-            assert!(turn());
-            assert_eq!(io.recv(0x82), None, "early {name} readback");
-            for expected in response.chunks(64).chain(zlp) {
-                assert!(turn());
-                assert_eq!(io.recv(0x82).as_deref(), Some(expected), "{name}");
-                assert_eq!(io.recv(0x82), None, "multiple {name} packets in one poll");
-            }
-            assert!(!turn());
-            assert_eq!(io.recv(0x82), None);
-        }
-    });
-}
-
-#[test]
-fn reset_before_the_first_table_packet_drops_the_reply_and_trailing_command() {
-    with_turns(|io, _, turn| {
-        io.send(1, b"keymap.default\nmouse.speed 3\n");
-        assert!(turn());
-        assert_eq!(io.recv(0x82), None);
-        io.event(Event::Reset);
-        address_and_configure(io, &mut || assert!((0..32).any(|_| !turn())));
-        assert_eq!(io.recv(0x82), None);
-        io.send(1, b"mouse.speed\n");
-        assert!(turn());
-        assert_eq!(io.recv(0x82).unwrap(), b"1 \r\n.\r\n");
-        assert!(!turn());
-        assert_eq!(io.recv(0x82), None);
-    });
-}
-
-#[test]
-fn split_number_and_following_command_only_finish_in_the_same_usb_session() {
-    for reset in [false, true] {
-        with_turns(|io, _, turn| {
-            let values = "10 111 101 100 123 111 101 10 11 22 33 4 ";
-            let packet = format!("palette {values}\nmouse.speed 3\n");
-            assert_eq!(packet.len(), 64);
-            assert_eq!(&packet[31..34], "101");
-            io.send(1, packet.as_bytes());
-            assert!(turn());
-            assert_eq!(io.recv(0x82), None);
-            if !reset {
-                for _ in 0..2 {
-                    assert!(turn());
-                    assert_eq!(io.recv(0x82).as_deref(), Some(END));
-                    assert_eq!(io.recv(0x82), None);
-                }
-            }
-            let mut poll = || assert!((0..32).any(|_| !turn()));
-            if reset {
-                io.event(Event::Reset);
-                address_and_configure(io, &mut poll);
-                assert_eq!(io.recv(0x82), None);
-            }
-            let expected = if reset {
-                "0 ".repeat(64)
-            } else {
-                format!("{values}{}", "0 ".repeat(52))
-            };
-            assert_eq!(request(io, &mut poll, "palette\n"), expected.as_bytes());
-            assert_eq!(
-                request(io, &mut poll, "mouse.speed\n"),
-                if reset { b"1 " } else { b"3 " }
-            );
-        });
-    }
-}
-
-#[test]
-fn rejected_binary_upload_yields_without_treating_payload_as_commands() {
-    with_turns(|io, _, turn| {
-        let mut upload = b"upgrade.keyscanner.sendWrite ".to_vec();
-        upload.extend_from_slice(&0x2000u32.to_le_bytes());
-        upload.extend_from_slice(&256u32.to_le_bytes());
-        let end = upload.len() + 256 + 4;
-        upload.extend_from_slice(&b"\nmouse.speed 99\n".repeat(16));
-        upload.resize(end, b'\n');
-        upload.extend_from_slice(b"mouse.speed\n");
-        for packet in upload.chunks(64) {
-            io.send(1, packet);
-        }
-        for _ in 1..end.div_ceil(32) {
-            assert!(turn());
-            assert_eq!(io.recv(0x82), None);
-        }
-        assert!(turn());
-        assert_eq!(io.recv(0x82).unwrap(), b"false \r\n.\r\n");
-        assert_eq!(io.recv(0x82), None);
-        assert!(turn());
-        assert_eq!(io.recv(0x82).unwrap(), b"1 \r\n.\r\n");
-        assert!(!turn());
-        assert_eq!(io.recv(0x82), None);
-    });
-}
-
-#[test]
 fn staggered_chords_survive_backpressure_during_maximum_table_readback() {
     staggered_session(|io, _, _, halves, poll| {
-        let values = table("macros.map");
-        let write = format!("macros.map {values}\n");
-        for (i, chunk) in write.as_bytes().chunks(64).enumerate() {
-            io.send(1, chunk);
-            if i % 2 == 0 {
-                staggered_keys(halves, poll, &[P], &[CTRL], 0);
-                typing::reports(io, poll, &[(1, 0), (1, 8)]);
-            } else {
-                staggered_keys(halves, poll, &[UP], &[UP], 1);
-                typing::reports(io, poll, &[(1, 0), (0, 0)]);
+        let (table, data) = table_bytes("macros.map", &table("macros.map"));
+        let mut ids = Vec::new();
+        let mut i = 0;
+        for (n, write) in table_writes(table, &data).iter().enumerate() {
+            let id = 0x7100 + n as u16;
+            ids.push(id);
+            for frame in frames(id, write) {
+                io.send(0x01, &frame);
+                if i % 2 == 0 {
+                    staggered_keys(halves, poll, &[P], &[CTRL], 0);
+                    typing::reports(io, poll, &[(1, 0), (1, 8)]);
+                } else {
+                    staggered_keys(halves, poll, &[UP], &[UP], 1);
+                    typing::reports(io, poll, &[(1, 0), (0, 0)]);
+                }
+                i += 1;
             }
         }
-        assert_eq!(io.recv(0x82).unwrap(), END);
-        assert_eq!(io.recv(0x82), None);
+        assert_eq!(incoming(io).replies, ids);
         io.limit_in(0x82, 1);
-        io.send(1, b"macros.map\n");
+        let expected = post_reads(io, 0x7200, &table_reads(table, &data));
         poll();
-        let expected = [values.as_bytes(), END].concat();
-        for (i, chunk) in expected.chunks(64).enumerate() {
-            io.limit_in(0x83, 0);
+        for (i, frame) in expected.iter().enumerate() {
+            io.limit_in(0x81, 0);
             if i % 2 == 0 {
                 staggered_keys(halves, poll, &[UP], &[UP], 1);
             } else {
                 staggered_keys(halves, poll, &[P], &[CTRL], 0);
             }
-            assert_eq!(io.recv(0x83), None);
-            io.limit_in(0x83, 2);
+            assert_eq!(io.recv(0x81), None);
+            io.limit_in(0x81, 2);
             let state = if i % 2 == 0 { (0, 0) } else { (1, 8) };
             typing::reports(io, poll, &[(1, 0), state]);
-            assert_eq!(io.recv(0x82).unwrap(), chunk);
+            assert_eq!(io.recv(0x82).unwrap(), frame);
             poll();
         }
         assert_eq!(io.recv(0x82), None);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
     });
 }
 
@@ -222,17 +89,25 @@ fn interrupted_table_io_leaves_no_partial_edits_or_stale_replies() {
     staggered_session(|io, _, _, halves, poll| {
         let values = table("keymap.custom");
         request(io, poll, &format!("keymap.custom {values}\n"));
+        let (_, current) = table_bytes("keymap.custom", &values);
         for reading in [false, true] {
             if reading {
                 io.limit_in(0x82, 1);
-                io.send(1, b"keymap.custom\n");
+                let reads = table_reads(Table::Keys, &current);
+                let expected = post_reads(io, 0x7100, &reads[..1]);
                 poll();
-                assert_eq!(io.recv(0x82).unwrap(), values.as_bytes()[..64]);
+                assert_eq!(io.recv(0x82).unwrap(), expected[0]);
                 io.limit_in(0x82, 0);
             } else {
-                let incomplete = format!("keymap.custom {}", "12345 ".repeat(799));
-                for chunk in incomplete.as_bytes().chunks(64) {
-                    io.send(1, chunk);
+                let incomplete = [12345u16.to_le_bytes(); 224].concat();
+                let write = Request::WriteTable {
+                    table: Table::Keys,
+                    offset: 0,
+                    data: &incomplete,
+                };
+                let frames = frames(0x7100, &write);
+                for frame in &frames[..frames.len() - 1] {
+                    io.send(0x01, frame);
                     poll();
                 }
             }
@@ -261,7 +136,7 @@ fn dense_report(io: &crate::Io, left: bool, right: bool, tap: bool) {
     if tap {
         expected[2 + 100 / 8] |= 1 << (100 % 8);
     }
-    assert_eq!(io.recv(0x83).unwrap(), expected);
+    assert_eq!(io.recv(0x81).unwrap(), expected);
 }
 
 fn dense_layout(io: &crate::Io, poll: &mut dyn FnMut()) {
@@ -274,104 +149,41 @@ fn dense_layout(io: &crate::Io, poll: &mut dyn FnMut()) {
     request(io, poll, "keymap.onlyCustom 1\n");
 }
 
-fn transfer_colours(io: &crate::Io, write: &str, response: &[u8], mut type_packet: impl FnMut()) {
-    for chunk in write.as_bytes().chunks(64) {
-        io.send(1, chunk);
-        type_packet();
+/// Writes and reads back the colour map one frame per typing turn, returning the turn count.
+fn transfer_colours(io: &crate::Io, values: &str, mut type_packet: impl FnMut()) -> usize {
+    let (table, data) = table_bytes("colormap.map", values);
+    let mut turns = 0;
+    for (n, write) in table_writes(table, &data).iter().enumerate() {
+        let id = 0x7100 + n as u16;
+        for frame in frames(id, write) {
+            io.send(0x01, &frame);
+            type_packet();
+            turns += 1;
+        }
+        assert_eq!(incoming(io).replies, [id]);
     }
-    assert_eq!(io.recv(0x82).unwrap(), END);
     io.limit_in(0x82, 1);
-    io.send(1, b"colormap.map\n");
-    for chunk in response.chunks(64) {
+    for frame in post_reads(io, 0x7200, &table_reads(table, &data)) {
         type_packet();
-        assert_eq!(io.recv(0x82).unwrap(), chunk);
+        turns += 1;
+        assert_eq!(io.recv(0x82).unwrap(), frame);
     }
     assert_eq!(io.recv(0x82), None);
+    turns
 }
 
-fn lens_transfer(bursts_per_drain: usize) {
-    use crate::lighting::{lens, map_keys};
-
-    let [layer, base] = [(2, 1), (2, 0)];
-    let [hold, release] = [(4, 2), (4, 0)];
-    let [tap, up] = [(3, 1), (3, 0)];
-    let left_first = [layer, base, hold, layer, release, base, tap, up];
-    let right_first = [hold, release, layer, tap, base, up, layer, base];
-    staggered_session(|io, _, _, halves, poll| {
-        let mut keys = [u16::MAX; 160];
-        keys[0] = 17451;
-        keys[14] = 54113;
-        keys[15] = 54114;
-        map_keys(io, poll, &keys);
-        let values = table("colormap.map");
-        let write = format!("colormap.map {values}\n");
-        let response = [values.as_bytes(), END].concat();
-        let grant = |poll: &mut dyn FnMut()| {
-            for half in halves {
-                half.request.set(Some(vec![2, 1]));
-            }
-            poll();
-        };
-        grant(poll);
-        let mut count = 0;
-        let mut expected = Vec::new();
-        transfer_colours(io, &write, &response, || {
-            let late = count % 2;
-            let down = &[1, 0, 0, 0, 0];
-            let second = &[2, 0, 0, 0, 0];
-            if bursts_per_drain > 1 {
-                io.limit_in(0x83, 0);
-            }
-            super::send_granted_keys(
-                halves,
-                poll,
-                &[down, UP, second, UP],
-                &[down, UP, down, UP],
-                late,
-            );
-            let burst = [left_first, right_first][late];
-            if expected.len() == 16 {
-                // Keep the pending report and the last event per kind at overflow.
-                expected.truncate(1);
-                expected.extend([[release, up, base], [base, up, release]][late]);
-                expected.extend_from_slice(&burst[2..]);
-            } else {
-                expected.extend(burst);
-            }
-            count += 1;
-            if bursts_per_drain > 1 {
-                assert_eq!(io.recv(0x83), None);
-                if count.is_multiple_of(bursts_per_drain) {
-                    io.limit_in(0x83, 1);
-                }
-            }
-            if count.is_multiple_of(bursts_per_drain) {
-                for (kind, value) in expected.drain(..) {
-                    poll();
-                    lens(io, kind, value);
-                }
-                poll();
-            }
-            assert_eq!(io.recv(0x83), None);
-            if count < 168 {
-                grant(poll);
-            }
-        });
-        assert_eq!(count, 168);
-        assert!(expected.is_empty());
-        assert_eq!(io.recv(0x83), None);
-    });
-}
-
-#[test]
-fn lens_bursts_survive_staggered_keys_and_colour_table_traffic() {
-    lens_transfer(1);
-    lens_transfer(2);
-}
-
-#[test]
-fn lens_overflow_coalesces_queued_edges_without_stalling_colour_tables() {
-    lens_transfer(3);
+/// The number of typing turns [`transfer_colours`] takes.
+fn colour_turns(values: &str) -> usize {
+    let (table, data) = table_bytes("colormap.map", values);
+    let writes: usize = table_writes(table, &data)
+        .iter()
+        .map(|write| frames(0, write).len())
+        .sum();
+    let reads: usize = table_reads(table, &data)
+        .iter()
+        .map(|(_, response)| reply(0, response).len())
+        .sum();
+    writes + reads
 }
 
 fn dense_transfer(
@@ -383,9 +195,7 @@ fn dense_transfer(
 ) -> u32 {
     dense_layout(io, poll);
     let values = table("colormap.map");
-    let write = format!("colormap.map {values}\n");
-    let response = [values.as_bytes(), END].concat();
-    let packets = write.as_bytes().chunks(64).len() + response.chunks(64).len();
+    let packets = colour_turns(&values);
     assert!(packets.is_multiple_of(2));
     let taps = "8 100 ".repeat(packets / 2);
     request(io, poll, &format!("macros.map {taps}6 100 2 255 255 0 0\n"));
@@ -393,7 +203,7 @@ fn dense_transfer(
 
     let mut down = false;
     let mut now = 0;
-    transfer_colours(io, &write, &response, || {
+    transfer_colours(io, &values, || {
         now += 1;
         service(now);
         events.tick(now);
@@ -403,7 +213,7 @@ fn dense_transfer(
         dense_report(io, true, false, !down);
         down = !down;
         dense_report(io, down, down, down);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
     });
     now
 }
@@ -417,25 +227,31 @@ fn dense_typing_and_macro_taps_survive_large_table_transfers() {
         dense_report(io, false, false, true);
         dense_report(io, true, false, true);
         dense_report(io, true, true, true);
-        let replace = format!("macros.map {}\n", table("macros.map"));
-        let chunks = replace.as_bytes().chunks(64);
-        let count = chunks.len();
-        for (index, chunk) in chunks.enumerate() {
-            io.send(1, chunk);
-            poll();
-            events.tick(now + 2 + index as u32);
-            staggered_keys(halves, poll, &[&[255; 5]], &[&[255; 5]], index % 2);
-            if index + 1 == count {
-                dense_report(io, true, true, false);
-                assert_eq!(io.recv(0x82).unwrap(), END);
+        let (table, data) = table_bytes("macros.map", &table("macros.map"));
+        let mut index = 0;
+        for (n, write) in table_writes(table, &data).iter().enumerate() {
+            let id = 0x7100 + n as u16;
+            let frames = frames(id, write);
+            for (i, frame) in frames.iter().enumerate() {
+                io.send(0x01, frame);
+                poll();
+                events.tick(now + 2 + index as u32);
+                staggered_keys(halves, poll, &[&[255; 5]], &[&[255; 5]], index % 2);
+                index += 1;
+                if i + 1 == frames.len() {
+                    if n == 0 {
+                        dense_report(io, true, true, false);
+                    }
+                    assert_eq!(incoming(io).replies, [id]);
+                }
+                assert_eq!(io.recv(0x82), None);
+                assert_eq!(io.recv(0x81), None);
             }
-            assert_eq!(io.recv(0x82), None);
-            assert_eq!(io.recv(0x83), None);
         }
         staggered_keys(halves, poll, &[UP], &[UP], 1);
         dense_report(io, true, false, false);
         dense_report(io, false, false, false);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
     });
 }
 
@@ -453,14 +269,15 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
         dense_layout(io, usb);
         let values = table("colormap.map");
         request(io, usb, &format!("colormap.map {values}\n"));
-        let response = [values.as_bytes(), END].concat();
-        let packets = response.chunks(64);
-        assert!(packets.len().is_multiple_of(4));
-        let taps = "8 100 ".repeat(packets.len() / 4);
+        let (table, data) = table_bytes("colormap.map", &values);
+        let reads = table_reads(table, &data);
+        let count: usize = reads.iter().map(|(_, r)| reply(0, r).len()).sum();
+        assert!(count.is_multiple_of(4));
+        let taps = "8 100 ".repeat(count / 4);
         request(io, usb, &format!("macros.map {taps}0\n"));
         request(io, usb, "macros.trigger 0\n");
         io.limit_in(0x82, 1);
-        io.send(1, b"colormap.map\n");
+        let packets = post_reads(io, 0x7100, &reads);
 
         let halves = [Half::default(), Half::default()];
         let ready = Arc::new(crate::Ready::default());
@@ -510,7 +327,7 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
         };
         let mut sockets =
             pin!(bridge.run_with_housekeeping(&halves[0], &halves[1], || now.get(), housekeeping));
-        for (index, packet) in packets.enumerate() {
+        for (index, packet) in packets.iter().enumerate() {
             turn.set(Some(index));
             assert!(sockets.as_mut().poll(&mut cx).is_pending());
             assert!(turn.get().is_none());
@@ -520,7 +337,7 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
                 assert_eq!(*half.armed.borrow(), [2, 0x80]);
             }
             usb();
-            assert_eq!(io.recv(0x82).unwrap(), packet);
+            assert_eq!(io.recv(0x82).as_deref(), Some(&packet[..]));
             if index % 2 == 1 {
                 let pressed = index % 4 == 1;
                 dense_report(io, !pressed, !pressed, pressed);
@@ -529,14 +346,14 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
                 dense_report(io, !pressed, pressed, pressed);
                 dense_report(io, pressed, pressed, pressed);
             }
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
         }
         assert!(sockets.as_mut().poll(&mut cx).is_pending());
         assert!(!ready.0.load(Ordering::Relaxed));
         usb();
         dense_report(io, true, false, false);
         dense_report(io, false, false, false);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         assert_eq!(io.recv(0x82), None);
     });
 }
@@ -555,9 +372,7 @@ fn superkey_holds_and_cross_hand_combos_survive_colour_map_transfers() {
 
         let mut now = 0;
         let values = table("colormap.map");
-        let write = format!("colormap.map {values}\n");
-        let response = [values.as_bytes(), END].concat();
-        transfer_colours(io, &write, &response, || {
+        let turns = transfer_colours(io, &values, || {
             let phase = now % 4;
             let late = (now / 4 % 2) as usize;
             now += 1;
@@ -577,10 +392,10 @@ fn superkey_holds_and_cross_hand_combos_survive_colour_map_transfers() {
             };
             for &bits in expected {
                 report[2 + 101 / 8] = bits;
-                assert_eq!(io.recv(0x83).unwrap(), report);
+                assert_eq!(io.recv(0x81).unwrap(), report);
             }
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
         });
-        assert_eq!(now, 168);
+        assert_eq!(now as usize, turns);
     });
 }

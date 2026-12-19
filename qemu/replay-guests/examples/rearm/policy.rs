@@ -30,12 +30,11 @@ fn check(index: usize, timed: bool, packets: &[Packet]) {
     let expected: &[Packet] = match (index, timed) {
         (0 | 1, false) => &[HOLD, K(A), K(A | BACKSPACE), K(A), UP, RELEASE, K(B), UP],
         (2 | 3, false) => &[HOLD, K(BACKSPACE), UP, RELEASE],
-        (4 | 5, false) => &[LAYER_ON, LAYER_OFF],
+        (4 | 5, _) => &[LAYER_ON, LAYER_OFF],
         (6, _) | (7, false) => &[K(ESC), K(BOTH), K(ESC), UP],
-        (0 | 2 | 4 | 7, true) => &[UP, Aux, Aux, Aux],
+        (0 | 2 | 7, true) => &[UP, Aux, Aux, Aux],
         (1, true) => &[HOLD, K(A), UP, Aux, Aux, Aux, RELEASE],
         (3, true) => &[HOLD, UP, Aux, Aux, Aux, RELEASE],
-        (5, true) => &[LAYER_ON, UP, Aux, Aux, Aux, LAYER_OFF],
         (8 | 10 | 11, false) => &[K(ESC), K(BOTH), K(BOTH | A), K(BOTH), K(BACKSPACE), UP],
         (9, false) => &[K(ESC), K(BOTH), K(BOTH | A), K(BOTH), K(ESC), UP],
         (12 | 13, false) => &[
@@ -106,7 +105,30 @@ fn check(index: usize, timed: bool, packets: &[Packet]) {
         (12 | 13, true) => &[K(ESC), K(BOTH), UP, Aux, Aux, Aux],
         _ => unreachable!(),
     };
-    assert_eq!(packets, expected);
+    // Lens events travel on the configuration interface, so only their order among
+    // themselves and the order of keyboard reports can be compared. A timed recovery no longer
+    // holds them back. It resynchronises the layer, and resetting the Lens state there drops
+    // the release of a held gesture.
+    let lens = |p: &&Packet| matches!(p, Packet::Lens(..));
+    let timed_lens: &[Packet] = match index {
+        0 | 1 => &[HOLD, LAYER_OFF],
+        2 | 3 => &[HOLD, RELEASE, LAYER_OFF],
+        4 | 5 => &[LAYER_ON, LAYER_OFF],
+        6 => &[],
+        16 => &[LAYER_OFF; 3],
+        _ => &[LAYER_OFF],
+    };
+    if timed {
+        assert!(packets.iter().filter(lens).eq(timed_lens));
+    } else {
+        assert!(packets.iter().filter(lens).eq(expected.iter().filter(lens)));
+    }
+    assert!(
+        packets
+            .iter()
+            .filter(|p| !lens(p))
+            .eq(expected.iter().filter(|p| !lens(p)))
+    );
 }
 
 #[inline(never)]
@@ -178,14 +200,17 @@ pub(super) fn measure(
         usb();
         if traffic.blocked.get() {
             assert_eq!(before, traffic.reports.get());
-            assert!(traffic.lens.get().is_none());
         }
-        if let Some(bytes) = traffic.lens.take() {
-            assert_eq!(before, traffic.reports.get());
-            assert_eq!(bytes[..2], [5, 0xaa]);
-            assert!(bytes[4..].iter().all(|b| *b == 0));
-            packets.push(Packet::Lens(bytes[2], bytes[3])).unwrap();
-        } else if traffic.reports.get() != before {
+        if let Some(event) = traffic::take_event(&traffic.event) {
+            packets
+                .push(match event {
+                    Event::Layer(layer) => Packet::Lens(2, layer),
+                    Event::Lens { kind, value } => Packet::Lens(kind, value),
+                    Event::Save(_) => unreachable!(),
+                })
+                .unwrap();
+        }
+        if traffic.reports.get() != before {
             assert_eq!(traffic.reports.get(), before + 1);
             if traffic.keyboard_reports.get() != keys {
                 let data = traffic.keyboard.get();
@@ -201,12 +226,14 @@ pub(super) fn measure(
             }
         }
     }
-    assert!(traffic.blocked_polls.get() > 0);
+    assert!(
+        traffic.blocked_polls.get() > 0 || packets.iter().all(|p| matches!(p, Packet::Lens(..)))
+    );
     assert!(!traffic.keys_down.get());
-    check(index, cfg!(feature = "rearm-recovery"), &packets);
     print(format_args!(
         "policy timed={} tracked={} case={index} {packets:?}",
         cfg!(feature = "rearm-recovery"),
         cfg!(feature = "rearm-tracked")
     ));
+    check(index, cfg!(feature = "rearm-recovery"), &packets);
 }

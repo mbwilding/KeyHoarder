@@ -1,5 +1,7 @@
 use super::{HAS_KEYS, Io, LEFT, RIGHT, UP, master, request, startup_both, typing, with_halves};
+use crate::commands::{frames, incoming, post, table_writes};
 use crate::lighting::{lens, map_keys};
+use config_protocol::{Request, Table};
 use hid_reports::Key;
 use keyboard_engine::layout::{Action, Layer};
 
@@ -208,7 +210,7 @@ fn switching_to_factory_layers_preserves_held_keys_and_resolves_the_pending_quke
 }
 
 #[test]
-fn held_macro_key_requires_a_fresh_press_while_cdc_is_blocked() {
+fn held_macro_key_requires_a_fresh_press_after_a_replacement_with_a_blocked_reply() {
     for (held, other) in [(LEFT, RIGHT), (RIGHT, LEFT)] {
         for len in [4, 32, 2048] {
             with_halves(|io, bridge, halves, ms, poll| {
@@ -227,17 +229,29 @@ fn held_macro_key_requires_a_fresh_press_while_cdc_is_blocked() {
                 tick(poll);
                 typing::reports(io, poll, &[(0, P)]);
                 io.limit_in(0x82, 0);
-                let command = format!("macros.map 8 20 0 0{}", " 0".repeat(len - 4));
-                for packet in command.as_bytes().chunks(64) {
-                    io.send(1, packet);
-                    tick(poll);
+                let mut map = vec![0; len];
+                map[..2].copy_from_slice(&[8, 20]);
+                let mut ids = Vec::new();
+                for (n, write) in table_writes(Table::Macros, &map).iter().enumerate() {
+                    ids.push(0x7100 + n as u16);
+                    for frame in frames(0x7100 + n as u16, write) {
+                        io.send(0x01, &frame);
+                        tick(poll);
+                    }
                 }
-                typing::reports(io, poll, &[]);
-                io.send(1, b"\nmacros.trigger 0\n");
+                ids.push(0x7200);
+                post(io, 0x7200, &Request::TriggerMacro { id: 0 });
                 for _ in 0..5 {
                     tick(poll);
                 }
                 typing::reports(io, poll, &[(0, 0)]);
+                assert_eq!(io.recv(0x82), None);
+                io.limit_in(0x82, 64);
+                for _ in 0..6 {
+                    tick(poll);
+                }
+                assert_eq!(incoming(io).replies, ids);
+                typing::reports(io, poll, &[(0, Q), (0, 0)]);
                 for hand in [other, held] {
                     if hand == held {
                         master(halves, hand, poll).send(HAS_KEYS, UP);
@@ -249,14 +263,6 @@ fn held_macro_key_requires_a_fresh_press_while_cdc_is_blocked() {
                     typing::reports(io, poll, &[(0, Q), (0, 0)]);
                     assert_eq!(io.recv(0x82), None);
                 }
-                io.limit_in(0x82, 2);
-                for _ in 0..6 {
-                    tick(poll);
-                }
-                for _ in 0..2 {
-                    assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
-                }
-                typing::reports(io, poll, &[(0, Q), (0, 0)]);
             });
         }
     }

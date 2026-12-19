@@ -202,34 +202,6 @@ fn stock_stream(connected: bool) {
     assert_eq!(stage, 4);
 }
 
-#[cfg(not(feature = "bounded"))]
-fn rust_stream() {
-    let stream = include_bytes!(concat!(env!("TRIAL_DIR"), "/rust.entry"));
-    for enabled in [false, true] {
-        let mut parser = focus_protocol::Focus::default();
-        parser.set_bootloader_available(enabled);
-        let mut count = 0;
-        for &byte in stream {
-            if let Some(mut reply) = parser.push_stream(byte) {
-                let expected: &[u8] = match count {
-                    0 => b"Defy-wireless \r\n.\r\n",
-                    1 => include_bytes!(concat!(env!("TRIAL_DIR"), "/rust-version.reply")),
-                    2 if enabled => b"ready \r\n.\r\n",
-                    3 if enabled => b"\r\n.\r\n",
-                    2 | 3 => b"unavailable \r\n.\r\n",
-                    _ => panic!(),
-                };
-                assert_eq!(reply.next_packet(64), expected);
-                assert!(reply.next_packet(64).is_empty());
-                count += 1;
-            }
-            assert_eq!(parser.take_bootloader_request(), enabled && count == 4);
-        }
-        assert_eq!(count, 4);
-        assert!(!parser.take_bootloader_request());
-    }
-}
-
 pub fn exercise() {
     prepare();
     write(0xff8, 0x77000);
@@ -260,8 +232,6 @@ pub fn exercise() {
     for at in (SETTINGS..SETTINGS + 8192).step_by(4) {
         write(at, MARK);
     }
-    #[cfg(not(feature = "bounded"))]
-    rust_stream();
     for offset in (0..4096).step_by(4) {
         write(PAGE + offset, read(RUST_PAGE + offset));
     }

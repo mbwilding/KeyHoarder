@@ -146,7 +146,7 @@ fn startup_busy_recovers_a_lost_grant_without_disturbing_the_other_socket() {
         half.send(HAS_KEYS, KEYS[waiting.index()]);
         half.read(1, false);
         half.send(1, &[]);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         ms.set(100);
         half.clock(&POLL);
         half.read(1, false);

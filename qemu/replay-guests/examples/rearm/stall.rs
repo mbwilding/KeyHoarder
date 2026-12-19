@@ -187,7 +187,9 @@ pub(super) fn measure(
     assert_eq!(live + arrival, cancellation + backlog + other_reports);
     assert_eq!(traffic.reports.get() - baseline, keys + other_reports);
     assert!(!traffic.keys_down.get());
-    assert!(traffic.lens.take().is_none());
+    assert!(traffic::take_event(&traffic.event).is_none());
+    // Only layer resynchronisation after recovery may follow the initial layer event.
+    assert_eq!(traffic::events().1, Some(Event::Layer(0)));
     print(format_args!(
         "stall ms={STALL_MS} first={first} short={short} wide={wide} blocked={blocked} recovery={recovery:?} snapshots={backlog} arrival={arrival} live_wait={live}"
     ));

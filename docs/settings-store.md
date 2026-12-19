@@ -1,14 +1,14 @@
 # Settings store
 
-The Rust firmware stores settings in its own versioned record. Focus and Bazecor no longer constrain the format, as decided on 20 December 2026. The stock 2.6.0 pages stay untouched, so rolling back to stock still finds the last stock-format settings.
+The Rust firmware stores settings in its own versioned record. The stock 2.6.0 pages stay untouched, so rolling back to stock still finds the last stock-format settings.
 
 ## Record
 
-`focus_protocol::Model::encode_record` writes a sequence of tagged sections ([record](../crates/focus-protocol/src/model/record.rs)). Each section has a 16 bit identifier, a 16 bit length and data padded to four bytes. The sections are Superkeys, keys as user-facing key codes, macros, palette, colours, combos, LED mode, scalar settings in table order, layout (only custom, keyscan interval and default layer) and layer names. Superkeys come first so keys decode against their aliases.
+`keyboard_settings::Model::encode_record` writes a sequence of tagged sections ([record](../crates/keyboard-settings/src/model/record.rs)). Each section has a 16 bit identifier, a 16 bit length and data padded to four bytes. The sections are Superkeys, keys as user-facing key codes, macros, palette, colours, combos, LED mode, scalar settings in table order, layout (only custom, keyscan interval and default layer) and layer names. Superkeys come first so keys decode against their aliases.
 
 `Model::decode_record` starts from defaults, skips unknown sections and keeps the default for any value outside its range. A newer firmware can therefore add sections without a migration. Layer names are up to 24 bytes of UTF-8 for each of the ten custom layers. The largest record is `MAX_RECORD`, under 8 KiB.
 
-Host tests check that the typed setters match the Focus commands. A configured model round trips, and a decoded record re-encodes to identical bytes.
+Host tests check range rejection, chunked key writes and table bounds. A configured model round trips, and a decoded record re-encodes to identical bytes.
 
 ## Slots
 
@@ -37,19 +37,19 @@ A stock update's sized erase reaches `0x72000` and clears slot A. That loses Rus
 
 ## Boot and save
 
-At boot the firmware loads the newest valid record. If there is none and the stock pages hold a valid stock image, it restores that image into memory and reports `ready`. Nothing is written until a confirmed save. A reboot without saving migrates again from the unchanged stock pages.
+At boot the firmware loads the newest valid record. Without one it starts from defaults and reports `ready`; the stock pages are never read for settings. Nothing is written until a save. Restore earlier settings with `cargo flash-neuron --restore` and `--save`.
 
-The Focus command `settings.save` reports the state: `ready`, `loaded`, `verified`, `failed` or `disabled`. `settings.save confirm` saves from any state except `disabled` and `pending`. The private profile pin used by the first persistence build is no longer needed.
+`SaveStatus` reports `ready`, `loaded`, `saved`, `failed`, `pending` or `disabled`. `Save` works from any state except `disabled` and `pending`, and replies once the record has verified or failed.
 
 ## QEMU evidence
 
-`cargo xtask alarm --first-save` runs 14 cases in the alarm guest with the real adapter. The guest maps flash as RAM and emulates partial page erase between executor turns. The profile is the private Bazecor export when `DYGMA_BACKUP` is set, or a public fixture otherwise. The fixture generator also writes a two-slot region built on the host with the same record and store code.
+`cargo xtask alarm --first-save` runs 14 cases in the alarm guest with the real adapter. The guest maps flash as RAM and emulates partial page erase between executor turns. The profile is a synthetic fixture uploaded over the configuration interface. The fixture generator also writes a two-slot region built on the host with the same record and store code.
 
 | Case | Setup | Result |
 | --- | --- | --- |
 | 42 | Blank store and stock pages, profile uploaded | Two saves verified, in slots A then B |
 | 43 | Blank, defaults | First record verified |
-| 44 | Profile in the stock pages | Migrated readback matches the profile; save verified; stock pages unchanged |
+| 44 | Profile in the stock pages | Defaults served, nothing migrated; save verified; stock pages unchanged |
 | 45 | Preloaded record | `loaded`; readback matches; next save goes to slot B; slot A unchanged |
 | 46 | VBUS lost during a save | `failed`; no header in slot A |
 | 47 | A written word changed during a save | `failed` by read-back verification |

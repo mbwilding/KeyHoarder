@@ -6,7 +6,6 @@ mod brightness;
 mod broadcast;
 mod callbacks;
 mod channels;
-mod eeprom;
 mod gateway;
 mod hands;
 mod hardware;
@@ -210,13 +209,11 @@ pub extern "C" fn start() -> ! {
         interrupts::exercise();
         exit(0);
     }
-    eeprom::exercise();
     callbacks::exercise();
     getters();
     broadcast::exercise();
     link::exercise();
-    tables::seal();
-    peers::exercise();
+    peers::install();
     install();
     radio::exercise();
     peers::pairing_key();

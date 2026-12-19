@@ -8,9 +8,7 @@ fn main() {
         .replace(".text 0x1000 ", ".text 0x400000 ");
     fs::write(out.join("routes.x"), routes).unwrap();
     let link = root.join("link.x");
-    for bin in ["startup", "settings"] {
-        println!("cargo::rustc-link-arg-bin={bin}=-T{}", link.display());
-    }
+    println!("cargo::rustc-link-arg-bin=startup=-T{}", link.display());
     println!(
         "cargo::rustc-link-arg-bin=routes=-T{}",
         out.join("routes.x").display()

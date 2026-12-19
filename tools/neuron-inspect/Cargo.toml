@@ -16,14 +16,11 @@ path = "src/recovery.rs"
 required-features = ["recovery"]
 
 [features]
-recovery = ["dep:embedded-storage-async", "dep:focus-protocol", "focus-protocol/settings-replay", "focus-protocol/host-model", "dep:keyboard-engine", "dep:serde_json", "dep:embassy-futures", "dep:settings-store"]
-flash = ["dep:serialport", "recovery", "dep:config-client"]
+recovery = ["dep:serde_json"]
+flash = ["dep:serialport", "dep:config-client", "dep:keyboard-settings"]
 
 [dependencies]
-embedded-storage-async = { workspace = true, optional = true }
-embassy-futures = { workspace = true, optional = true }
-focus-protocol = { workspace = true, optional = true }
-keyboard-engine = { workspace = true, optional = true }
+keyboard-settings = { workspace = true, optional = true }
 ihex = "3"
 config-protocol.workspace = true
 config-client = { workspace = true, optional = true, features = ["model"] }
@@ -32,12 +29,9 @@ object = { version = "0.41", default-features = false, features = ["read_core", 
 sha2.workspace = true
 serialport = { version = "4.10.1", default-features = false, optional = true }
 serde_json = { workspace = true, optional = true }
-settings-store = { workspace = true, optional = true }
 
-[[example]]
-name = "bazecor-template"
-required-features = ["recovery"]
-
-[[example]]
-name = "settings-pin"
-required-features = ["recovery"]
+[dev-dependencies]
+keyboard-settings.workspace = true
+settings-store.workspace = true
+embassy-futures.workspace = true
+embedded-storage-async.workspace = true

@@ -128,7 +128,9 @@ fn replay(global: bool, pending: bool, count: usize) {
             next_in: 0
         })
     ));
+    let seen = traffic::events().0;
     let mut poll = || {
+        traffic::pump(&traffic.input, &traffic.replies, &traffic.event);
         assert!(
             runtime
                 .as_mut()
@@ -139,7 +141,9 @@ fn replay(global: bool, pending: bool, count: usize) {
     for _ in 0..6 {
         poll();
     }
-    assert!(traffic.initial_layer.get());
+    poll();
+    assert_eq!(traffic::events(), (seen + 1, Some(Event::Layer(0))));
+
     traffic.configurations.set(count);
     poll();
     assert_eq!(traffic.accepted.get(), 1);

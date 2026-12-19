@@ -17,9 +17,10 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 
 ## Asynchronous firmware
 
-- [ ] Review USB control, CDC, HID, both SPI sockets, lighting, storage, timers and wireless work for blocking waits or long executor turns. Prefer Embassy futures, hardware events, DMA and timers wherever practical. Keep short deterministic calculations synchronous.
+- [ ] Push a release for any held Lens gesture in `Keyboard::reconnect`, so a timed HID recovery cannot drop the release event, and decide whether the eight entry configuration event queue should coalesce rather than drop the oldest.
+- [ ] Review USB control, both HID interfaces, both SPI sockets, lighting, storage, timers and wireless work for blocking waits or long executor turns. Prefer Embassy futures, hardware events, DMA and timers wherever practical. Keep short deterministic calculations synchronous.
 - [ ] Bound work per poll and queue sizes. Preserve key transitions and protocol ordering. Coalesce superseded lighting updates only when the receiver can still reconstruct the final state. Keep DMA buffers owned until completion.
-- [ ] Repeat the [contention replays](docs/focus-timing.md) with lighting updates, blocked USB endpoints, power changes and both sockets active. Compare rearming delays, input and release ordering, USB progress, queue pressure and idle power before and after. Keep simulated counts separate from physical time.
+- [ ] Repeat the [contention replays](docs/history/focus-timing.md) with lighting updates, blocked USB endpoints, power changes and both sockets active. Compare rearming delays, input and release ordering, USB progress, queue pressure and idle power before and after. Keep simulated counts separate from physical time.
 
 ## Superkey modifier handling
 
@@ -31,15 +32,15 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 
 ## Superkey edits
 
-- [ ] After parity, evaluate clearing stale [numeric Qukey aliases](docs/bazecor-focus.md#numeric-qukey-collisions) when the list shrinks. Check existing backups and both editor save orders before changing readback or modifier flags. See the [cold comparison](docs/focus-storage.md#cold-role-readback).
+- [ ] After parity, evaluate clearing stale [numeric Qukey aliases](docs/history/bazecor-focus.md#numeric-qukey-collisions) when the list shrinks. Check existing backups and both editor save orders before changing readback or modifier flags. See the [cold comparison](docs/history/focus-storage.md#cold-role-readback).
 
 ## BLE peer reconciliation
 
-- [ ] Check [name suffix retention](docs/focus-storage.md#shorter-cached-device-names) before enabling Bluetooth. Compare clearing the cache on disconnect and clearing the unused suffix after a shorter response.
+- [ ] Check [name suffix retention](docs/history/focus-storage.md#shorter-cached-device-names) before enabling Bluetooth. Compare clearing the cache on disconnect and clearing the unused suffix after a shorter response.
 
-- [ ] Compare cancelling delayed metadata on a channel switch with binding each update to a verified connection and channel. Cover [stale cached fields](docs/focus-storage.md#channel-changes-before-metadata-expiry), disconnect, reconnect and partial name updates. Preserve bond references and keep stock behaviour as the offline baseline.
+- [ ] Compare cancelling delayed metadata on a channel switch with binding each update to a verified connection and channel. Cover [stale cached fields](docs/history/focus-storage.md#channel-changes-before-metadata-expiry), disconnect, reconnect and partial name updates. Preserve bond references and keep stock behaviour as the offline baseline.
 
-- [ ] After parity, compare [stock insertion order](docs/focus-storage.md#ble-peer-reconciliation) with removing stale references before assigning new ones. Preserve retained channel positions and require successful Peer Manager enumeration before considering removals. Test a full table with a single replacement and a restart during the save.
+- [ ] After parity, compare [stock insertion order](docs/history/focus-storage.md#ble-peer-reconciliation) with removing stale references before assigning new ones. Preserve retained channel positions and require successful Peer Manager enumeration before considering removals. Test a full table with a single replacement and a restart during the save.
 
 ## Wireless mode selection
 
@@ -65,4 +66,4 @@ Check how the stock halves handle an unexpected continuation flag on the final b
 
 ## Independent hold and overlap preferences
 
-- [ ] Evaluate removing the [stock link between minimum hold and Superkey overlap](docs/focus-storage.md#byte-setters-and-coupled-overlap) after compatibility work. First check older clients and partial restores that may depend on setting both together.
+- [ ] Evaluate removing the [stock link between minimum hold and Superkey overlap](docs/history/focus-storage.md#byte-setters-and-coupled-overlap) after compatibility work. First check older clients and partial restores that may depend on setting both together.

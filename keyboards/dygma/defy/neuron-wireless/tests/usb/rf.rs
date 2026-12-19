@@ -1,6 +1,8 @@
 mod lighting;
 mod mixed;
 use super::{Events, session, typing::reports};
+use crate::commands::{PARTIAL, QUERY, incoming, post, scalar};
+use config_protocol::Request;
 use dygma_neuron_wireless::connection::{
     link::State,
     rf::{Pair, Release},
@@ -120,7 +122,7 @@ fn simultaneous_rf_chord_and_both_disconnect_orders_drain_through_blocked_usb() 
         session(|io, events, poll| {
             let mut pair = Pair::default();
             connect(&mut pair, events);
-            io.limit_in(0x83, 0);
+            io.limit_in(0x81, 0);
             for (side, rows) in [(Left, CTRL), (Right, P)] {
                 gateway(&mut pair, side, &frame(side, HAS_KEYS, rows), None);
             }
@@ -134,8 +136,8 @@ fn simultaneous_rf_chord_and_both_disconnect_orders_drain_through_blocked_usb() 
                 assert_eq!(released[usize::from(side == Right)], Some(3));
                 poll();
             }
-            assert_eq!(io.recv(0x83), None);
-            io.limit_in(0x83, 4);
+            assert_eq!(io.recv(0x81), None);
+            io.limit_in(0x81, 4);
             let remaining = if first == Left { (0, 8) } else { (1, 0) };
             reports(io, poll, &[(1, 0), (1, 8), remaining, (0, 0)]);
         });
@@ -239,7 +241,7 @@ fn a_brief_loss_between_dispatches_requires_a_fresh_handshake_only_when_latched(
                     gateway(&mut pair, Right, &frame(Right, HAS_KEYS, P), None);
                     turn(&mut pair, events, 6);
                     reports(io, poll, &[(1, 0), (1, 8)]);
-                    io.limit_in(0x83, 0);
+                    io.limit_in(0x81, 0);
                     for _ in 0..outages {
                         pair.pipe(lost).set_online(false);
                         pair.pipe(lost).set_online(true);
@@ -260,8 +262,8 @@ fn a_brief_loss_between_dispatches_requires_a_fresh_handshake_only_when_latched(
                         turn(&mut pair, events, 13);
                     }
                     assert_eq!(pair.pipe(lost).state(), State::Connected);
-                    assert_eq!(io.recv(0x83), None);
-                    io.limit_in(0x83, 4);
+                    assert_eq!(io.recv(0x81), None);
+                    io.limit_in(0x81, 4);
                     if release == Release::LatchedLoss {
                         let remaining = if lost == Left { (0, 8) } else { (1, 0) };
                         reports(io, poll, &[remaining, (1, 8)]);
@@ -368,7 +370,7 @@ fn requests_from_both_halves_are_seen_after_dispatch_and_share_one_status_broadc
 }
 
 #[test]
-fn focus_sees_rf_identity_samples_and_independent_disconnect_grace() {
+fn configuration_sees_rf_identity_samples_and_independent_disconnect_grace() {
     session(|io, events, poll| {
         let mut pair = Pair::default();
         connect(&mut pair, events);
@@ -408,7 +410,7 @@ fn focus_sees_rf_identity_samples_and_independent_disconnect_grace() {
 }
 
 #[test]
-fn blocked_focus_reply_starts_refresh_and_keeps_the_original_sample() {
+fn blocked_refresh_reply_still_starts_the_refresh() {
     session(|io, events, poll| {
         let mut pair = Pair::default();
         connect(&mut pair, events);
@@ -421,7 +423,7 @@ fn blocked_focus_reply_starts_refresh_and_keeps_the_original_sample() {
             gateway(&mut pair, side, &[], None);
         }
         io.limit_in(0x82, 0);
-        io.send(1, b"wireless.battery.left.status\n");
+        post(io, QUERY, &Request::RefreshBattery { right: false });
         poll();
         turn(&mut pair, events, 2_999_999);
         for side in SIDES {
@@ -437,7 +439,7 @@ fn blocked_focus_reply_starts_refresh_and_keeps_the_original_sample() {
         }
         io.limit_in(0x82, 10);
         poll();
-        assert_eq!(io.recv(0x82).unwrap(), b"4 \r\n.\r\n");
+        assert_eq!(incoming(io).replies, [QUERY]);
         assert_eq!(
             super::request(io, poll, "wireless.battery.left.status\n"),
             b"2 "
@@ -623,7 +625,13 @@ fn blocked_brightness_edits_select_the_pair_at_each_write_and_reach_the_survivor
                 assert!(super::request(io, poll, line).is_empty());
             }
             io.limit_in(0x82, 0);
-            io.send(1, b"led.brightnessUG.wireless 29\nled.brightness 99\n");
+            for (id, name, value) in [
+                (QUERY, "led.brightnessUG.wireless", 29),
+                (PARTIAL, "led.brightness", 99),
+            ] {
+                let index = scalar(name).unwrap();
+                post(io, id, &Request::WriteScalar { index, value });
+            }
             poll();
             turn(&mut pair, events, 6);
             let levels = if bits == 3 {
@@ -671,7 +679,7 @@ fn queued_battery_samples_delay_only_their_own_hands_release() {
                 });
                 let mut expected = [0; 2];
                 let mut drained = 0;
-                io.limit_in(0x83, 0);
+                io.limit_in(0x81, 0);
                 for t in 0..rf::QUEUE_CAPACITY + 11 {
                     for (side, bytes) in SIDES.into_iter().zip(&mut bursts) {
                         let split = bytes.len().min(3);
@@ -724,8 +732,8 @@ fn queued_battery_samples_delay_only_their_own_hands_release() {
                     expected,
                     SIDES.map(|s| if s == blocked { last } else { 11 })
                 );
-                assert_eq!(io.recv(0x83), None);
-                io.limit_in(0x83, 2);
+                assert_eq!(io.recv(0x81), None);
+                io.limit_in(0x81, 2);
                 let remaining = if blocked == Left { (1, 0) } else { (0, 8) };
                 reports(io, poll, &[remaining, (0, 0)]);
             });

@@ -8,6 +8,7 @@ mod tables;
 mod trial;
 mod wake;
 
+use super::commands::{PARTIAL, QUERY, incoming, partial, query, rest};
 use super::typing;
 use dygma_neuron_wireless::bridge::{Bridge, Socket};
 use dygma_protocol::{HAS_KEYS, Side};
@@ -83,7 +84,7 @@ fn concurrent_sockets_rearm_independently_after_short_and_overflowed_requests() 
         check(0x80, 0x82);
         assert!(events.mouse(0, 1, 0, 0, 0));
         usb();
-        assert_eq!(io.recv(0x83).unwrap()[0], 2);
+        assert_eq!(io.recv(0x81).unwrap()[0], 2);
 
         one.request.set(Some(vec![0, 0]));
         two.request.set(Some(vec![2, 1]));
@@ -193,7 +194,7 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
             let held = [0, 4, 0, 0, 0];
             master.send(dygma_protocol::HAS_KEYS, &held);
             usb();
-            let pressed = io.recv(0x83).unwrap();
+            let pressed = io.recv(0x81).unwrap();
             assert_eq!(pressed[4], 8);
             match stale[1] {
                 0x80 => {
@@ -214,7 +215,7 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
             usb();
             let mut release = [0; 30];
             release[0] = 1;
-            assert_eq!(io.recv(0x83).unwrap(), release);
+            assert_eq!(io.recv(0x81).unwrap(), release);
             assert_eq!(bridge.connected(Port::One), None);
             ms.set(1400);
             bridge.tick(1400, [true; 2]);
@@ -222,8 +223,8 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
             master.handshake();
             master.send(dygma_protocol::HAS_KEYS, &held);
             usb();
-            assert_eq!(io.recv(0x83).unwrap(), pressed);
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81).unwrap(), pressed);
+            assert_eq!(io.recv(0x81), None);
         });
     }
 }
@@ -321,7 +322,7 @@ fn coincident_batches_preserve_both_hands_and_service_the_next_poll_between_slot
 }
 
 #[test]
-fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
+fn staggered_batches_keep_configuration_live_and_release_keys_after_hid_backpressure() {
     use super::{Events, MockDriver, Usb};
     use embassy_futures::join::join;
 
@@ -342,14 +343,13 @@ fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
     typing::connect(&bridge, Port::One, 0);
     typing::connect(&bridge, Port::Two, 0);
 
-    io.limit_in(0x83, 0);
-    let mut step = |query: &[u8]| {
+    io.limit_in(0x81, 0);
+    let mut step = |send: &dyn Fn(), reply: u16| {
         ms.set(ms.get() + 1);
-        io.send(1, query);
+        send();
         poll();
-        assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
-        assert_eq!(io.recv(0x82), None);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(incoming(&io).replies, [reply]);
+        assert_eq!(io.recv(0x81), None);
         for half in &halves {
             assert!(half.request.take().is_none());
             assert_eq!(*half.armed.borrow(), [2, 0x80]);
@@ -360,7 +360,13 @@ fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
         for half in &halves {
             half.request.set(Some(vec![2, 1]));
         }
-        step(b"hardware.version\nhardware.");
+        step(
+            &|| {
+                query(&io);
+                partial(&io);
+            },
+            QUERY,
+        );
         for (i, port, down) in [
             (0, Port::One, [0, 4, 0, 0, 0]),
             (1, Port::Two, [0, 0, 0, 0, 1]),
@@ -372,14 +378,14 @@ fn staggered_batches_keep_focus_live_and_release_keys_after_hid_backpressure() {
                 .set(Some(typing::frame(port, HAS_KEYS, &taps[..count])));
         }
         halves[1 - round % 2].delay.set(1 + (round % 3) as u8);
-        step(b"version\n");
+        step(&|| rest(&io), PARTIAL);
     }
-    io.limit_in(0x83, 1);
+    io.limit_in(0x81, 1);
     let mut keys = Vec::new();
     for _ in 0..51 {
         poll();
-        let Some(packet) = io.recv(0x83) else { break };
-        assert_eq!(io.recv(0x83), None);
+        let Some(packet) = io.recv(0x81) else { break };
+        assert_eq!(io.recv(0x81), None);
         if packet[0] == 1 {
             keys.push((packet[1], packet[4]));
         }
@@ -437,13 +443,6 @@ fn late_status_after_eighth_slot_is_serviced_before_usb_gets_a_turn() {
 fn staggered_session(
     test: impl FnOnce(&super::Io, &super::Events, &Bridge, &[Half; 2], &mut dyn FnMut()),
 ) {
-    staggered_with_focus(None, test);
-}
-
-fn staggered_with_focus(
-    focus: Option<&mut focus_protocol::Focus>,
-    test: impl FnOnce(&super::Io, &super::Events, &Bridge, &[Half; 2], &mut dyn FnMut()),
-) {
     use super::{Events, MockDriver, Usb};
     use embassy_futures::join::join;
 
@@ -451,9 +450,6 @@ fn staggered_with_focus(
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0; 2], &events, &io);
-    if let Some(focus) = focus {
-        device.set_replay_focus(focus);
-    }
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let mut task = pin!(join(
@@ -506,26 +502,26 @@ fn send_granted_keys(
 }
 
 #[test]
-fn paused_control_read_allows_staggered_keys_and_focus() {
+fn paused_control_read_allows_staggered_keys_and_configuration() {
     staggered_session(|io, events, _, halves, poll| {
         io.allow_control_packets(1);
-        io.setup([0x81, 6, 0, 0x22, 2, 0, 255, 0], &[]);
+        io.setup([0x81, 6, 0, 0x22, 0, 0, 255, 0], &[]);
         poll();
-        io.send(1, b"hardware.version\n");
+        query(io);
         staggered_keys(halves, poll, &[&[0, 4, 0, 0, 0]], &[&[0, 0, 0, 0, 1]], 0);
         typing::reports(io, poll, &[(1, 0), (1, 8)]);
-        assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+        assert_eq!(incoming(io).replies, [QUERY]);
         assert_eq!(io.control(), None);
         assert_eq!(events.leds(), 0);
         io.allow_control_packets(2);
         poll();
         assert_eq!(io.control(), None);
         io.allow_control_packets(2);
-        io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
+        io.setup([0x21, 9, 1, 2, 0, 0, 2, 0], &[1, 7]);
         poll();
         assert_eq!(
             io.control().unwrap().unwrap(),
-            dygma_device::defy::usb::REPORT_DESCRIPTOR
+            &dygma_device::defy::usb::REPORT_DESCRIPTOR[..200]
         );
         assert_eq!(io.control(), Some(Ok(vec![])));
         assert_eq!(events.leds(), 7);
@@ -536,8 +532,8 @@ fn paused_control_read_allows_staggered_keys_and_focus() {
 fn suspend_drops_blocked_hid_and_resumes_only_still_held_keys() {
     use super::Event;
     staggered_session(|io, events, bridge, halves, poll| {
-        io.limit_in(0x83, 0);
-        io.send(1, b"hardware.");
+        io.limit_in(0x81, 0);
+        partial(io);
         let p = &[0, 4, 0, 0, 0];
         let ctrl = &[0, 0, 0, 0, 1];
         let up = &[0; 5];
@@ -545,20 +541,17 @@ fn suspend_drops_blocked_hid_and_resumes_only_still_held_keys() {
         io.event(Event::Suspend);
         poll();
         assert!(!events.online());
-        io.limit_in(0x83, 16);
+        io.limit_in(0x81, 16);
         staggered_keys(halves, poll, &[up, p, up], &[ctrl], 0);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         io.event(Event::Resume);
         poll();
         assert!(events.online());
         super::released(io);
         bridge.tick(2, [true; 2]);
-        io.send(1, b"version\n");
+        query(io);
         typing::reports(io, poll, &[(1, 0)]);
-        assert_eq!(
-            io.recv(0x82).unwrap(),
-            concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
-        );
+        assert_eq!(incoming(io).replies, [QUERY]);
         staggered_keys(halves, poll, &[up], &[up], 1);
         typing::reports(io, poll, &[(0, 0)]);
     });
@@ -568,8 +561,8 @@ fn suspend_drops_blocked_hid_and_resumes_only_still_held_keys() {
 enum Interrupted {
     Descriptor(usize),
     Leds,
-    Raw,
-    OversizedRaw,
+    UnknownReport,
+    OversizedReport,
 }
 
 impl Interrupted {
@@ -578,27 +571,27 @@ impl Interrupted {
         Self::Descriptor(2),
         Self::Descriptor(3),
         Self::Leds,
-        Self::Raw,
-        Self::OversizedRaw,
+        Self::UnknownReport,
+        Self::OversizedReport,
     ];
 
     fn pause(self, io: &super::Io, poll: &mut dyn FnMut()) {
         match self {
             Self::Descriptor(count) => {
                 io.allow_control_packets(count);
-                io.setup([0x81, 6, 0, 0x22, 2, 0, 255, 0], &[]);
+                io.setup([0x81, 6, 0, 0x22, 0, 0, 255, 0], &[]);
             }
             Self::Leds => {
                 io.allow_control_packets(0);
-                io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
+                io.setup([0x21, 9, 1, 2, 0, 0, 2, 0], &[1, 7]);
             }
-            Self::Raw => {
+            Self::UnknownReport => {
                 io.allow_control_packets(0);
-                io.setup([0x21, 9, 5, 2, 2, 0, 64, 0], &[5; 64]);
+                io.setup([0x21, 9, 5, 2, 0, 0, 64, 0], &[5; 64]);
             }
-            Self::OversizedRaw => {
+            Self::OversizedReport => {
                 io.allow_control_packets(1);
-                io.setup([0x21, 9, 5, 2, 2, 0, 65, 0], &[5; 65]);
+                io.setup([0x21, 9, 5, 2, 0, 0, 65, 0], &[5; 65]);
             }
         }
         poll();
@@ -611,12 +604,12 @@ impl Interrupted {
 fn new_setup_replaces_partial_control_without_resetting_transport() {
     for interrupted in Interrupted::CASES {
         staggered_session(|io, events, _, halves, poll| {
-            io.send(1, b"hardware.");
+            partial(io);
             interrupted.pause(io, poll);
             staggered_keys(halves, poll, &[&[0, 4, 0, 0, 0]], &[&[0, 0, 0, 0, 1]], 0);
             typing::reports(io, poll, &[(1, 0), (1, 8)]);
             io.setup([0x80, 6, 0, 1, 0, 0, 18, 0], &[]);
-            io.send(1, b"version\n");
+            rest(io);
             staggered_keys(halves, poll, &[&[0; 5]], &[&[0; 5]], 1);
             assert_eq!(
                 io.control().unwrap().unwrap(),
@@ -625,10 +618,9 @@ fn new_setup_replaces_partial_control_without_resetting_transport() {
             assert_eq!(io.control(), None);
             assert!(events.online());
             assert_eq!(events.leds(), 0);
-            assert_eq!(events.take_raw(), None);
-            assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+            assert_eq!(incoming(io).replies, [PARTIAL]);
             typing::reports(io, poll, &[(1, 0), (0, 0)]);
-            io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 3]);
+            io.setup([0x21, 9, 1, 2, 0, 0, 2, 0], &[1, 3]);
             poll();
             assert_eq!(io.control(), Some(Ok(vec![])));
             assert_eq!(events.leds(), 3);
@@ -640,15 +632,12 @@ fn new_setup_replaces_partial_control_without_resetting_transport() {
 fn usb_reset_aborts_control_and_reconfigures_with_both_sockets_live() {
     for interrupted in Interrupted::CASES {
         staggered_session(|io, events, bridge, halves, poll| {
-            io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 3]);
-            io.setup([0x21, 9, 5, 2, 2, 0, 64, 0], &[5; 64]);
+            io.setup([0x21, 9, 1, 2, 0, 0, 2, 0], &[1, 3]);
             poll();
-            for _ in 0..2 {
-                assert_eq!(io.control(), Some(Ok(vec![])));
-            }
+            assert_eq!(io.control(), Some(Ok(vec![])));
             assert_eq!(events.leds(), 3);
-            io.limit_in(0x83, 0);
-            io.send(1, b"hardware.");
+            io.limit_in(0x81, 0);
+            partial(io);
             interrupted.pause(io, poll);
             let p = &[0, 4, 0, 0, 0];
             let ctrl = &[0, 0, 0, 0, 1];
@@ -658,21 +647,17 @@ fn usb_reset_aborts_control_and_reconfigures_with_both_sockets_live() {
             staggered_keys(halves, poll, &[up], &[ctrl], 0);
             assert!(!events.online());
             assert_eq!(events.leds(), 0);
-            assert_eq!(events.take_raw(), None);
             assert_eq!(io.control(), None);
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
             assert_eq!(bridge.connected(Port::One), Some(Side::Right));
             assert_eq!(bridge.connected(Port::Two), Some(Side::Left));
             super::address_and_configure(io, poll);
             assert!(events.online());
             assert_eq!(io.control(), None);
             bridge.tick(2, [true; 2]);
-            io.send(1, b"version\n");
+            query(io);
             typing::reports(io, poll, &[(1, 0)]);
-            assert_eq!(
-                io.recv(0x82).unwrap(),
-                concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
-            );
+            assert_eq!(incoming(io).replies, [QUERY]);
             staggered_keys(halves, poll, &[up], &[up], 1);
             typing::reports(io, poll, &[(0, 0)]);
         });
@@ -682,14 +667,14 @@ fn usb_reset_aborts_control_and_reconfigures_with_both_sockets_live() {
 #[test]
 fn immediate_reconfiguration_invalidates_blocked_writes_on_both_interfaces() {
     staggered_session(|io, events, bridge, halves, poll| {
-        io.limit_in(0x83, 0);
+        io.limit_in(0x81, 0);
         io.limit_in(0x82, 0);
-        io.send(1, b"hardware.version\n");
+        query(io);
         Interrupted::Descriptor(3).pause(io, poll);
         let up = &[0; 5];
         staggered_keys(halves, poll, &[&[0, 4, 0, 0, 0]], &[&[0, 0, 0, 0, 1]], 0);
         assert_eq!(io.recv(0x82), None);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
 
         io.event(super::Event::Reset);
         for half in halves {
@@ -698,17 +683,13 @@ fn immediate_reconfiguration_invalidates_blocked_writes_on_both_interfaces() {
         super::address_and_configure(io, poll);
         assert!(events.online());
         assert_eq!(io.control(), None);
-        assert_eq!(io.recv(0x82), None);
+        assert!(incoming(io).replies.is_empty());
         bridge.tick(1, [true; 2]);
         typing::reports(io, poll, &[(1, 0), (1, 8)]);
-        io.send(1, b"version\n");
+        query(io);
         send_granted_keys(halves, poll, &[up], &[up], 1);
         typing::reports(io, poll, &[(1, 0), (0, 0)]);
-        assert_eq!(
-            io.recv(0x82).unwrap(),
-            concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
-        );
-        assert_eq!(io.recv(0x82), None);
+        assert_eq!(incoming(io).replies, [QUERY]);
     });
 }
 
@@ -721,26 +702,21 @@ fn verify_reconnected(
 ) {
     assert!(events.online());
     assert_eq!(events.leds(), 0);
-    assert_eq!(events.take_raw(), None);
     assert_eq!(bridge.connected(Port::One), Some(Side::Right));
     assert_eq!(bridge.connected(Port::Two), Some(Side::Left));
-    io.setup([0x81, 6, 0, 0x22, 2, 0, 255, 0], &[]);
-    io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 3]);
-    io.send(1, b"version\n");
+    io.setup([0x81, 6, 0, 0x22, 0, 0, 255, 0], &[]);
+    io.setup([0x21, 9, 1, 2, 0, 0, 2, 0], &[1, 3]);
+    query(io);
     bridge.tick(1, [true; 2]);
     typing::reports(io, poll, &[(1, 0)]);
     assert_eq!(
         io.control().unwrap().unwrap(),
-        dygma_device::defy::usb::REPORT_DESCRIPTOR
+        &dygma_device::defy::usb::REPORT_DESCRIPTOR[..200]
     );
     assert_eq!(io.control(), Some(Ok(vec![])));
     assert_eq!(io.control(), None);
     assert_eq!(events.leds(), 3);
-    assert_eq!(
-        io.recv(0x82).unwrap(),
-        concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
-    );
-    assert_eq!(io.recv(0x82), None);
+    assert_eq!(incoming(io).replies, [QUERY]);
     staggered_keys(halves, poll, &[&[0; 5]], &[&[0; 5]], 1);
     typing::reports(io, poll, &[(0, 0)]);
 }
@@ -748,7 +724,7 @@ fn verify_reconnected(
 #[test]
 fn power_loss_between_requests_disables_usb_until_reenumeration() {
     staggered_session(|io, events, bridge, halves, poll| {
-        io.send(1, b"hardware.");
+        partial(io);
         poll();
         io.set_vbus(false);
         poll();
@@ -775,8 +751,8 @@ fn power_loss_between_requests_disables_usb_until_reenumeration() {
 fn without_sampling_pending_packet_masks_vbus_loss_until_host_reset() {
     for interrupted in Interrupted::CASES {
         staggered_session(|io, events, bridge, halves, poll| {
-            io.limit_in(0x83, 0);
-            io.send(1, b"hardware.");
+            io.limit_in(0x81, 0);
+            partial(io);
             interrupted.pause(io, poll);
             io.set_vbus(false);
             poll();
@@ -791,7 +767,7 @@ fn without_sampling_pending_packet_masks_vbus_loss_until_host_reset() {
                 assert!(events.online());
                 assert!(io.control_paused());
                 assert_eq!(io.control(), None);
-                assert_eq!(io.recv(0x83), None);
+                assert_eq!(io.recv(0x81), None);
             }
             io.set_vbus(true);
             poll();
@@ -811,8 +787,8 @@ fn without_sampling_pending_packet_masks_vbus_loss_until_host_reset() {
 #[test]
 fn setup_without_reset_after_missed_power_loss_preserves_old_session() {
     staggered_session(|io, events, bridge, halves, poll| {
-        io.limit_in(0x83, 0);
-        io.send(1, b"hardware.");
+        io.limit_in(0x81, 0);
+        partial(io);
         Interrupted::Descriptor(1).pause(io, poll);
         io.set_vbus(false);
         staggered_keys(
@@ -833,10 +809,10 @@ fn setup_without_reset_after_missed_power_loss_preserves_old_session() {
         assert_eq!(io.control(), None);
         assert!(!io.control_paused());
         assert!(events.online());
-        io.send(1, b"version\n");
-        io.limit_in(0x83, 16);
+        rest(io);
+        io.limit_in(0x81, 16);
         typing::reports(io, poll, &[(1, 0), (1, 8), (1, 0)]);
-        assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+        assert_eq!(incoming(io).replies, [PARTIAL]);
 
         io.event(super::Event::Reset);
         super::address_and_configure(io, poll);
@@ -849,17 +825,14 @@ fn sampled_power_loss_invalidates_transport_while_control_is_pending() {
     for interrupted in Interrupted::CASES {
         for reset in [false, true] {
             staggered_session(|io, events, bridge, halves, poll| {
-                io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
-                io.setup([0x21, 9, 5, 2, 2, 0, 64, 0], &[5; 64]);
-                io.limit_in(0x83, 0);
-                io.send(1, b"hardware.");
+                io.setup([0x21, 9, 1, 2, 0, 0, 2, 0], &[1, 7]);
+                io.limit_in(0x81, 0);
+                partial(io);
                 let p = &[0, 4, 0, 0, 0];
                 let ctrl = &[0, 0, 0, 0, 1];
                 let up = &[0; 5];
                 staggered_keys(halves, poll, &[p], &[ctrl], 1);
-                for _ in 0..2 {
-                    assert_eq!(io.control(), Some(Ok(vec![])));
-                }
+                assert_eq!(io.control(), Some(Ok(vec![])));
                 assert_eq!(events.leds(), 7);
                 interrupted.pause(io, poll);
                 io.set_vbus(false);
@@ -871,13 +844,12 @@ fn sampled_power_loss_invalidates_transport_while_control_is_pending() {
                     assert!(io.power_available());
                     assert!(!events.online());
                     assert_eq!(events.leds(), 0);
-                    assert_eq!(events.take_raw(), None);
                 }
                 io.set_vbus(true);
                 events.sample_vbus(io.vbus());
-                io.limit_in(0x83, 16);
+                io.limit_in(0x81, 16);
                 poll();
-                assert_eq!(io.recv(0x83), None);
+                assert_eq!(io.recv(0x81), None);
                 assert!(!events.online());
                 assert!(io.control_paused());
                 if reset {
@@ -905,8 +877,8 @@ fn sampled_power_loss_invalidates_transport_while_control_is_pending() {
 fn latched_removal_drops_stale_keys_before_replacement_setup() {
     for interrupted in Interrupted::CASES {
         staggered_session(|io, events, bridge, halves, poll| {
-            io.limit_in(0x83, 0);
-            io.send(1, b"hardware.");
+            io.limit_in(0x81, 0);
+            partial(io);
             interrupted.pause(io, poll);
             let up = &[0; 5];
             let p = &[0, 4, 0, 0, 0];
@@ -915,14 +887,14 @@ fn latched_removal_drops_stale_keys_before_replacement_setup() {
             events.sample_vbus(io.vbus());
             io.pulse();
             io.pulse();
-            io.limit_in(0x83, 16);
-            io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 7]);
+            io.limit_in(0x81, 16);
+            io.setup([0x21, 9, 1, 2, 0, 0, 2, 0], &[1, 7]);
             staggered_keys(halves, poll, &[up], &[ctrl], 1);
             assert_eq!(io.control(), Some(Err(())));
             assert_eq!(io.control(), None);
             assert_eq!(events.leds(), 0);
             assert!(!events.online());
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
             events.sample_vbus(io.vbus());
             assert!(!events.online());
             super::address_and_configure(io, poll);
@@ -932,11 +904,11 @@ fn latched_removal_drops_stale_keys_before_replacement_setup() {
 }
 
 #[test]
-fn removal_during_bus_poll_precedes_blocked_hid_and_cdc_writes() {
+fn removal_during_bus_poll_precedes_blocked_hid_and_configuration_writes() {
     staggered_session(|io, events, bridge, halves, poll| {
-        io.limit_in(0x83, 0);
+        io.limit_in(0x81, 0);
         io.limit_in(0x82, 0);
-        io.send(1, b"hardware.version\n");
+        query(io);
         staggered_keys(
             halves,
             poll,
@@ -944,12 +916,12 @@ fn removal_during_bus_poll_precedes_blocked_hid_and_cdc_writes() {
             &[&[0, 0, 0, 0, 1]],
             0,
         );
-        io.limit_in(0x83, 16);
+        io.limit_in(0x81, 16);
         io.limit_in(0x82, 16);
         io.pulse_on_poll();
         poll();
         assert!(!events.online());
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         assert_eq!(io.recv(0x82), None);
         io.event(super::Event::Reset);
         super::address_and_configure(io, poll);
@@ -963,7 +935,7 @@ fn immediate_configuration_supersedes_only_earlier_removals() {
         let ctrl = &[0, 0, 0, 0, 1];
         let up = &[0; 5];
         for late in [0, 1] {
-            io.limit_in(0x83, 0);
+            io.limit_in(0x81, 0);
             staggered_keys(halves, poll, &[up], &[ctrl], late);
             io.pulse_on_poll();
             io.event(super::Event::Reset);
@@ -983,7 +955,7 @@ fn immediate_configuration_supersedes_only_earlier_removals() {
 fn brief_outage_invalidates_session_even_when_ep0_stays_pending() {
     for interrupted in Interrupted::CASES {
         staggered_session(|io, events, bridge, halves, poll| {
-            io.send(1, b"hardware.");
+            partial(io);
             interrupted.pause(io, poll);
             events.sample_vbus(io.vbus());
             io.pulse();
@@ -994,7 +966,7 @@ fn brief_outage_invalidates_session_even_when_ep0_stays_pending() {
                 assert!(io.control_paused());
                 assert!(io.power_available());
                 assert!(!events.online());
-                assert_eq!(io.recv(0x83), None);
+                assert_eq!(io.recv(0x81), None);
             }
             events.sample_vbus(io.vbus());
             assert!(!events.online());

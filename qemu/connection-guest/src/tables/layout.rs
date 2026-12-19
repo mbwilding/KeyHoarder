@@ -1,10 +1,14 @@
 use super::*;
-use keyboard_engine::keyboard::Keyboard;
+use keyboard_engine::{keyboard::Keyboard, layout::default_code};
+use keyboard_settings::Configuration;
 
 const COUNT: usize = 0x20009bbf;
 const STATE: usize = 0x20010644;
 const ORDER: usize = 0x20010648;
 const LIVE: usize = 0x200106b7;
+const HEADER: usize = 0x20011dc2;
+const FACTORY_LAYERS: usize = 0x20011dbc;
+const SEALED: [u8; 4] = [0, 1, 0xfa, 0x1c];
 
 fn compare(keyboard: &Keyboard) {
     let refresh: extern "C" fn(u32) = unsafe { core::mem::transmute(0x44691usize) };
@@ -19,53 +23,63 @@ fn compare(keyboard: &Keyboard) {
     }
 }
 
+fn install() {
+    redirect(0x47e94, eol as *const ());
+    redirect(0x3d6d4, parse::<2> as *const ());
+    // The adjacent signed and unsigned print entries share one decimal capture.
+    unsafe {
+        core::ptr::write_volatile(0x3d5fa as *mut u16, 0xe000);
+    }
+    redirect(0x3d5fe, number::<2> as *const ());
+    unsafe {
+        core::arch::asm!("dsb", "isb");
+    }
+    let reserve: extern "C" fn(u32) = unsafe { core::mem::transmute(0x47ee1usize) };
+    reserve(10);
+    put(FACTORY_LAYERS, 2);
+    put(IMAGE + KEYMAP - 1, 0x55);
+    put(IMAGE + KEYMAP + 2 * KEYS, 0xaa);
+}
+
+fn upload(rust: &mut Configuration, keyboard: &mut Keyboard, keys: &[u16; KEYS]) {
+    for (i, key) in keys.iter().enumerate() {
+        let [high, low] = key.to_be_bytes();
+        put(INPUT + 2 * i, high);
+        put(INPUT + 2 * i + 1, low);
+    }
+    super::compare::<2>(KEYS, &[]);
+    rust.model_mut().set_keys(0, keys).unwrap();
+    rust.apply_keyboard(keyboard);
+}
+
 pub(super) fn exercise() {
-    let focus: extern "C" fn(usize, *const u8) -> u32 =
-        unsafe { core::mem::transmute(0x48025usize) };
-    let mut pages = [0xff; image::SIZE];
-    image::save(&mut Focus::default(), &mut pages).unwrap();
-    let mut custom = [0u16; KEYS];
-    for (i, code) in custom.iter_mut().enumerate() {
-        *code = match (i + i / 80) % 8 {
-            0 => 0,
-            1 => 0x48e9,
-            2 => 0x104,
-            3 => 4 + i as u16 % 22,
-            _ => 65535,
-        };
-        for (k, b) in code.to_be_bytes().into_iter().enumerate() {
-            pages[KEYMAP + 2 * i + k] = b;
-            put(IMAGE + KEYMAP + 2 * i + k, b);
+    install();
+    for i in 0..160 {
+        let at = 0x502ad + i * 2;
+        if u16::from_le_bytes([get(at), get(at + 1)]) != default_code(i) {
+            fail(b"factory word\0");
         }
     }
-    for i in 0..4 {
-        put(0x20011dc2 + i, pages[i]);
-        put(IMAGE + i, pages[i]);
+    let custom: [u16; KEYS] = core::array::from_fn(|i| match (i + i / 80) % 8 {
+        0 => 0,
+        1 => 0x48e9,
+        2 => 0x104,
+        3 => 4 + i as u16 % 22,
+        _ => 65535,
+    });
+    for (i, &b) in SEALED.iter().enumerate() {
+        put(HEADER + i, b);
+        put(IMAGE + i, b);
     }
-    let mut rust = image::restore(&pages).unwrap();
+    for i in 0..2 * KEYS {
+        put(IMAGE + KEYMAP + i, 0);
+        put(EXPECTED + i, 0);
+    }
+    let mut rust = Configuration::default();
     let mut keyboard = Keyboard::default();
+    upload(&mut rust, &mut keyboard, &custom);
     for only in [0, 1] {
-        scalar(
-            &mut rust,
-            &mut pages,
-            c"keymap.onlyCustom",
-            only,
-            0x48025,
-            0,
-            0..4,
-        );
-        rust.apply_keyboard(&mut keyboard);
-        feed(&mut rust, b"keymap.default");
-        expect(&mut rust, 160);
-        focus(0, c"keymap.default".as_ptr().cast());
-        assert_eq!(read(OUTPUT), 160);
-        for i in 0..160 {
-            let at = 0x502ad + i * 2;
-            assert_eq!(
-                field::<2>(EXPECTED, i) as u16,
-                u16::from_le_bytes([get(at), get(at + 1)])
-            );
-        }
+        toggle(&mut rust, &mut keyboard, only);
         let limit = if only == 0 { 12 } else { 10 };
         for descending in [false, true] {
             for mask in 0..1u32 << limit {
@@ -91,27 +105,16 @@ pub(super) fn exercise() {
                 let mask = (1 << a) | (1 << b);
                 select(&mut keyboard, limit, mask, a > b);
                 for phase in [a, b] {
-                    feed(&mut rust, b"keymap.custom");
-                    for i in 0..KEYS {
-                        let value = match (i + i / 80 + phase) % 5 {
-                            0 => 0,
-                            1 => 4 + (i % 22) as u16,
-                            2 => 0x104,
-                            _ => u16::MAX,
-                        };
-                        arg(&mut rust, i, value);
-                    }
-                    ack(&mut rust);
-                    word(INDEX, 0);
-                    word(LENGTH, KEYS as u32);
-                    put(COMMIT, 0);
-                    focus(0, c"keymap.custom".as_ptr().cast());
-                    assert_eq!(get(COMMIT), 1);
-                    rust.apply_keyboard(&mut keyboard);
+                    let keys = core::array::from_fn(|i| match (i + i / 80 + phase) % 5 {
+                        0 => 0,
+                        1 => 4 + (i % 22) as u16,
+                        2 => 0x104,
+                        _ => u16::MAX,
+                    });
+                    upload(&mut rust, &mut keyboard, &keys);
                     compare(&keyboard);
                 }
-                image::save(&mut rust, &mut pages).unwrap();
-                cold(&pages, limit, mask, a > b);
+                cold(&rust, limit, mask, a > b);
                 select(&mut keyboard, limit, mask, a > b);
                 compare(&keyboard);
             }
@@ -140,26 +143,30 @@ fn select(keyboard: &mut Keyboard, limit: usize, mask: u32, descending: bool) {
     put(COUNT, used as u8);
     recompute();
 }
+
 #[inline(never)]
-fn cold(pages: &[u8; image::SIZE], limit: usize, mask: u32, descending: bool) {
-    let mut rust = image::restore(pages).unwrap();
+fn cold(live: &Configuration, limit: usize, mask: u32, descending: bool) {
+    let mut rust = Configuration::default();
+    let keys: [u16; KEYS] = core::array::from_fn(|i| live.model().key(i).unwrap());
+    rust.model_mut().set_keys(0, &keys).unwrap();
+    rust.set_only_custom(live.layer_limit() == 10);
     let mut keyboard = Keyboard::default();
     rust.apply_keyboard(&mut keyboard);
     select(&mut keyboard, limit, mask, descending);
     compare(&keyboard);
 }
 
-fn toggle(rust: &mut Focus, keyboard: &mut Keyboard, only: u16) {
+fn toggle(rust: &mut Configuration, keyboard: &mut Keyboard, only: u16) {
     let focus: extern "C" fn(usize, *const u8) -> u32 =
         unsafe { core::mem::transmute(0x48025usize) };
-    feed(rust, b"keymap.onlyCustom");
-    arg(rust, 0, only);
-    ack(rust);
+    put(INPUT, 0);
+    put(INPUT + 1, only as u8);
     word(INDEX, 0);
     word(LENGTH, 1);
     put(COMMIT, 0);
     focus(0, c"keymap.onlyCustom".as_ptr().cast());
     assert_eq!(get(COMMIT), 1);
     assert_eq!(get(IMAGE) >> 7, only as u8);
+    rust.set_only_custom(only == 1);
     rust.apply_keyboard(keyboard);
 }

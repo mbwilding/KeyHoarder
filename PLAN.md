@@ -11,11 +11,14 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 | `crates/dygma-protocol` | Shared `no_std` packet formats, CRC, SPI link messages, RF framing and versioned payloads. No hardware dependencies. |
 | `crates/hid-reports` | Vendor neutral HID usages and report builders. |
 | `crates/keyboard-engine` | Vendor neutral key processing, layers, roles, macros, combos, lighting state and delivery queues. Pass timestamps and events in, return actions for the board to perform. |
-| `crates/dygma-device` | Defy Neuron facts: USB identity and descriptors, memory map, CRC32, N2 request record and the stock Focus help. |
+| `crates/dygma-device` | Defy Neuron facts: USB identity, stock descriptors, memory map, CRC32, N2 request record and the stock Focus help used to identify stock firmware. |
 | `crates/dygma-split-link` | Defy split link: matrix halves, wired handshake, battery filters, lighting packets for the stock halves and RF delivery. |
 | `crates/dygma-connection` | Offline model of the stock CommunicationsN2 connection selector: channels, hands, wired and RF link handshakes, input merge and battery samples. |
-| `crates/focus-protocol` | Focus text protocol, settings table and the 2.6.0 settings image, journal and volume. |
-| `crates/usb-composite` | USB keyboard runtime: `Events`, the composite HID and CDC device, Focus channel, report and Lens queues, HID tracking and the RF pair replay. Boards supply a `Platform` for loader entry, saved settings and diagnostics. |
+| `crates/keyboard-settings` | The configuration `Model`, its versioned record, scalar table, session state (`Configuration`) and the boot key confirmation. |
+| `crates/settings-store` | Two slot, power cut safe storage for the settings record over any `NorFlash`. |
+| `crates/config-protocol` | Vendor HID configuration protocol: framing, postcard messages, requests, responses and events. |
+| `crates/config-client` | Host side of the configuration protocol, a Linux hidraw transport and whole model backup and restore. |
+| `crates/usb-composite` | USB keyboard runtime: `Events`, the keyboard and configuration HID interfaces, the report queue, HID tracking and the RF pair replay. Boards supply a `Platform` for loader entry, saved settings and diagnostics. |
 | `crates/split-matrix` | Vendor neutral split composition: two half row bitmaps joined by a per board column mapping, with release on disconnect. |
 | `crates/usb-sim` | Host `embassy-usb` driver mock with scripted control, endpoint and VBUS events, plus a polling executor for tests. |
 | `keyboards/dygma/defy/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, VBUS, SPIS bridge, radio resources and the `Neuron` platform with the N2 loader request, first save and settings page scan. Keep each peripheral under one owner. |
@@ -27,9 +30,11 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ### Replacement readiness
 
+**Focus removed, 20 December 2026.** The firmware no longer has Focus, the CDC interface, Layer Lens report 5, the stock page migration or the stock image codec. Every configuration and loader operation runs over the [HID configuration protocol](docs/config-protocol.md), and settings live in the [versioned store](docs/settings-store.md). The ordinary image shrank by 19,472 bytes. Bazecor no longer works with the Rust firmware; it still works after a stock rollback. The Focus era records are in [docs/history](docs/history/README.md). Next: a guarded upgrade direction from the installed persistence build, rehearsed in QEMU, then the hardware install with approval and a settings restore from the private record.
+
 The [fourth wired trial](docs/physical-recovery.md#fourth-wired-rust-trial) passed typing on both stock halves, custom layers, lighting and restore of 43 settings into RAM. The [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial) installed the persistence build through the [guarded installer](docs/neuron-flash.md#guarded-persistence-installer). All 43 settings survived an unplugged power cycle from flash with both halves typing. The [Stage 3](#3-establish-safe-startup-and-recovery) priority is now software bootloader entry and return without the internal button, then the Neuron status LED. Recovery after interrupted programming remains open.
 
-The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. [Offline persistence checks](docs/focus-storage.md#persistence-acceptance) passed. The [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial) saved all 43 settings to flash on hardware. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. The [historical handoff](docs/startup.md#historical-n2-through-s140) cleared both masks and kept VTOR zero. Keep the [installed loader evidence](docs/recovery.md#evidence-still-needed-from-dygma) separate from the RAM rollback model. Leave further experimental HID scheduling changes for evidence of a specific problem.
+The [Focus inventory](docs/history/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. [Offline persistence checks](docs/history/focus-storage.md#persistence-acceptance) passed. The [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial) saved all 43 settings to flash on hardware. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. The [historical handoff](docs/startup.md#historical-n2-through-s140) cleared both masks and kept VTOR zero. Keep the [installed loader evidence](docs/recovery.md#evidence-still-needed-from-dygma) separate from the RAM rollback model. Leave further experimental HID scheduling changes for evidence of a specific problem.
 
 ### Checklist
 
@@ -93,44 +98,44 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] [Compare conditional SPI polling](docs/spis-comparison.md#conditional-spi-polling-on-recovery-commit) with a single poll and an unconditional second poll. Check wake delivery after the decision and during USB.
 * [x] [Inject reads during the completion scan](docs/spis-comparison.md#interrupts-during-the-completion-scan) at all nine signal boundaries and compare a bounded wake check. Verify later wake delivery through USB.
 * [x] [Exercise a real Embassy task waker](docs/spis-comparison.md#embassy-executor-wake-delivery) across WFE and resume in QEMU. Check task scheduling, redundant polls and USB delay.
-* [x] Build a [host settings image](docs/focus-storage.md#host-settings-images). Test header validity, CRC sealing, invalid images and restoration across simulated resets without device writes.
-* [x] Simulate [interrupted settings rewrites](docs/focus-storage.md#interrupted-rewrites) after both pages are erased. Require explicit legacy import when appended records are missing.
-* [x] Model [deferred commits](docs/focus-storage.md#deferred-commits-and-reset), repeated edits, timer wraparound and reset flushing against the stock EEPROM backend. Test failed writes and retry handling on disposable RAM buffers.
-* [x] Trace [stock Focus commit requests](docs/focus-storage.md#focus-commit-requests). Replay the Bazecor save order with pauses, incomplete commands and simulated resets between settings.
-* [x] Prototype [bounded asynchronous storage failure handling](docs/focus-storage.md#cooperative-settings-writer) in RAM. Test rejected erases, callback timeouts, verification failures and reset requests during pending writes.
-* [x] Check [emulated CDC cold starts](docs/focus-storage.md#cold-starts-over-emulated-usb), blocked acknowledgements, private backup readbacks and both wired lighting streams and release orders.
+* [x] Build a [host settings image](docs/history/focus-storage.md#host-settings-images). Test header validity, CRC sealing, invalid images and restoration across simulated resets without device writes.
+* [x] Simulate [interrupted settings rewrites](docs/history/focus-storage.md#interrupted-rewrites) after both pages are erased. Require explicit legacy import when appended records are missing.
+* [x] Model [deferred commits](docs/history/focus-storage.md#deferred-commits-and-reset), repeated edits, timer wraparound and reset flushing against the stock EEPROM backend. Test failed writes and retry handling on disposable RAM buffers.
+* [x] Trace [stock Focus commit requests](docs/history/focus-storage.md#focus-commit-requests). Replay the Bazecor save order with pauses, incomplete commands and simulated resets between settings.
+* [x] Prototype [bounded asynchronous storage failure handling](docs/history/focus-storage.md#cooperative-settings-writer) in RAM. Test rejected erases, callback timeouts, verification failures and reset requests during pending writes.
+* [x] Check [emulated CDC cold starts](docs/history/focus-storage.md#cold-starts-over-emulated-usb), blocked acknowledgements, private backup readbacks and both wired lighting streams and release orders.
 * [x] Check restored default layers, Layer Lens and wired startup before USB configuration and after reconnect.
-* [x] Measure [settings preparation and verification](docs/focus-storage.md#arm-settings-replay) with paired SPI interrupts. Check stack bounds, dense aliases and matched macro playback.
-* [x] Exercise [saves during active emulated USB](docs/focus-storage.md#concurrent-usb-and-storage) with CDC, HID and both socket transfers. Verify in-flight edits and reconnect before considering a device storage backend.
-* [x] Check [torn headers and staged recovery](docs/focus-storage.md#torn-headers-and-staged-recovery) with a second interruption and both Bazecor fixtures.
-* [x] Compare [stock boot repairs](docs/focus-storage.md#stock-startup-repairs) with strict settings restoration through two starts and interrupted writes.
-* [x] Verify [timing setters and saved key bytes](docs/focus-storage.md#split-timing-setters-and-reset-during-remapping) after interrupted alias rebuilds on both sockets.
-* [x] Exercise [live preparation and blocked replies](docs/focus-storage.md#live-preparation-and-blocked-replies) through USB reset, suspend and VBUS loss with both sockets.
-* [x] Measure [ARM USB and settings together](docs/focus-storage.md#arm-usb-and-settings-together), stack and rearm cost. Compare split service and verification block sizes.
-* [x] Compare [dense typing during ARM saves](docs/focus-storage.md#dense-typing-during-arm-saves) with macro playback, blocked HID and both sockets.
-* [x] Allow [saving during blocked reads](docs/focus-storage.md#saving-during-blocked-reads). Check reset, exact replies, timer wrap, callback loss and retry on both sockets.
+* [x] Measure [settings preparation and verification](docs/history/focus-storage.md#arm-settings-replay) with paired SPI interrupts. Check stack bounds, dense aliases and matched macro playback.
+* [x] Exercise [saves during active emulated USB](docs/history/focus-storage.md#concurrent-usb-and-storage) with CDC, HID and both socket transfers. Verify in-flight edits and reconnect before considering a device storage backend.
+* [x] Check [torn headers and staged recovery](docs/history/focus-storage.md#torn-headers-and-staged-recovery) with a second interruption and both Bazecor fixtures.
+* [x] Compare [stock boot repairs](docs/history/focus-storage.md#stock-startup-repairs) with strict settings restoration through two starts and interrupted writes.
+* [x] Verify [timing setters and saved key bytes](docs/history/focus-storage.md#split-timing-setters-and-reset-during-remapping) after interrupted alias rebuilds on both sockets.
+* [x] Exercise [live preparation and blocked replies](docs/history/focus-storage.md#live-preparation-and-blocked-replies) through USB reset, suspend and VBUS loss with both sockets.
+* [x] Measure [ARM USB and settings together](docs/history/focus-storage.md#arm-usb-and-settings-together), stack and rearm cost. Compare split service and verification block sizes.
+* [x] Compare [dense typing during ARM saves](docs/history/focus-storage.md#dense-typing-during-arm-saves) with macro playback, blocked HID and both sockets.
+* [x] Allow [saving during blocked reads](docs/history/focus-storage.md#saving-during-blocked-reads). Check reset, exact replies, timer wrap, callback loss and retry on both sockets.
 * [x] Measure [ARM startup and USB memory](docs/memory.md#settings-startup-in-reserved-ram) with shared parser and reserved writer storage.
-* [x] Connect the [cooperative journal](docs/focus-storage.md#cooperative-journal-recovery) to USB and test reset, interrupted recovery, queued edits and staged validation.
-* [x] Measure [ARM journal recovery](docs/focus-storage.md#arm-journal-replay) with both SPI sockets and isolate RAM erase emulation.
-* [x] Test [journal callbacks and updater overlap](docs/focus-storage.md#journal-callbacks-and-updater-overlap), including loss of staging during rollback.
-* [x] Make [offline Bazecor export replay](docs/focus-storage.md#offline-export-replay) available without a device or separate private test harness.
-* [x] Exercise [simulated reboot during a save](docs/focus-storage.md#simulated-reboot-during-a-save) with blocked acknowledgements, timeouts, repair and USB cancellation.
-* [x] Check omitted settings and opaque device data when [restoring over an existing profile](docs/focus-storage.md#restore-over-an-existing-profile).
-* [x] Compare [legacy palette and combo conversions](docs/focus-storage.md#legacy-bazecor-tables) with pinned Bazecor before offline replay.
-* [x] Verify [interrupted export replay](docs/focus-storage.md#interrupted-export-replay) and full retry at each saved command and staged publication.
-* [x] Restart [USB restores](docs/focus-storage.md#interrupted-usb-restores) at each missing newline and blocked acknowledgement with both sockets active.
-* [x] Trace [BLE metadata at startup](docs/focus-storage.md#ble-metadata-at-startup) and test loss of staging during primary recovery.
-* [x] Compare [BLE peer reconciliation](docs/focus-storage.md#ble-peer-reconciliation) with the release for occupied, retained and new reference combinations.
+* [x] Connect the [cooperative journal](docs/history/focus-storage.md#cooperative-journal-recovery) to USB and test reset, interrupted recovery, queued edits and staged validation.
+* [x] Measure [ARM journal recovery](docs/history/focus-storage.md#arm-journal-replay) with both SPI sockets and isolate RAM erase emulation.
+* [x] Test [journal callbacks and updater overlap](docs/history/focus-storage.md#journal-callbacks-and-updater-overlap), including loss of staging during rollback.
+* [x] Make [offline Bazecor export replay](docs/history/focus-storage.md#offline-export-replay) available without a device or separate private test harness.
+* [x] Exercise [simulated reboot during a save](docs/history/focus-storage.md#simulated-reboot-during-a-save) with blocked acknowledgements, timeouts, repair and USB cancellation.
+* [x] Check omitted settings and opaque device data when [restoring over an existing profile](docs/history/focus-storage.md#restore-over-an-existing-profile).
+* [x] Compare [legacy palette and combo conversions](docs/history/focus-storage.md#legacy-bazecor-tables) with pinned Bazecor before offline replay.
+* [x] Verify [interrupted export replay](docs/history/focus-storage.md#interrupted-export-replay) and full retry at each saved command and staged publication.
+* [x] Restart [USB restores](docs/history/focus-storage.md#interrupted-usb-restores) at each missing newline and blocked acknowledgement with both sockets active.
+* [x] Trace [BLE metadata at startup](docs/history/focus-storage.md#ble-metadata-at-startup) and test loss of staging during primary recovery.
+* [x] Compare [BLE peer reconciliation](docs/history/focus-storage.md#ble-peer-reconciliation) with the release for occupied, retained and new reference combinations.
 * [x] Compare the [wireless mode selector](docs/connection.md) and host status packet against the published ARM application in QEMU. Keep both radio backends disabled.
 * [x] Pin [RF table markers and declared function addresses](docs/connection.md#rf-table-layout) in offline package verification.
 * [x] Replay [RF startup and Focus setters](docs/connection.md#rf-startup-and-focus-power) against the release with the gateway replaced by simulated calls.
 * [x] Compare [BLE metadata, pairing key and force flag](docs/connection.md#ble-startup-and-pairing-key) with the released ARM routines on synthetic peers.
 * [x] Compare [BLE channel changes](docs/connection.md#ble-channel-selection) and exercise asynchronous waits during Focus readback and dual socket polling.
 * [x] Replay [pairing hold timing](docs/connection.md#pairing-hold-timing) with a recorder in place of removal. Keep early requests out of the device.
-* [x] Queue [BLE metadata edits](docs/focus-storage.md#ble-edits-during-focus-saves) through the RAM journal during blocked CDC replies and either copy.
+* [x] Queue [BLE metadata edits](docs/history/focus-storage.md#ble-edits-during-focus-saves) through the RAM journal during blocked CDC replies and either copy.
 * [x] Exercise [channel switch interruption](docs/connection.md#channel-switch-interruption) with delayed, missing, rejected and failed journal callbacks.
 * [x] Restart the [mode selector](docs/connection.md#forced-startup-across-publication) before every callback during both force flag transitions.
-* [x] Preserve [queued peer reconciliation](docs/focus-storage.md#peer-lists-during-an-active-save) and reject incomplete synthetic enumerations.
+* [x] Preserve [queued peer reconciliation](docs/history/focus-storage.md#peer-lists-during-an-active-save) and reject incomplete synthetic enumerations.
 * [x] Compare [RF receive turns](docs/connection.md#rf-receive-turns) including partial frames, queue backpressure and ring wrap against the release.
 * [x] Compare [RF transmission and routing](docs/connection.md#rf-transmission-and-routing) with queue wrap, limited space, disconnect and gateway errors.
 * [x] Check [confirmed gateway rejections](docs/connection.md#confirmed-gateway-rejections) and prototype retaining the unsent head without automatic retries.
@@ -142,10 +147,10 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [battery callbacks and Focus reads](docs/connection.md#battery-callbacks-and-focus-reads) at disconnect, refresh and clock wrap.
 * [x] Check [RF telemetry over CDC](docs/connection.md#rf-telemetry-over-cdc) with a blocked reply and asymmetric disconnect.
 * [x] Compare [battery saving mode](docs/connection.md#battery-saving-mode) across edits, reconnects and startup repairs.
-* [x] Compare [side versions and scan intervals](docs/focus-hardware.md#released-hardware-handler) and mixed RF broadcasts.
-* [x] Interrupt [RF settings delivery](docs/focus-storage.md#interrupted-rf-settings-delivery) at every journal submission during two saves.
+* [x] Compare [side versions and scan intervals](docs/history/focus-hardware.md#released-hardware-handler) and mixed RF broadcasts.
+* [x] Interrupt [RF settings delivery](docs/history/focus-storage.md#interrupted-rf-settings-delivery) at every journal submission during two saves.
 * [x] Check [RF deadline ordering](docs/connection.md#rf-deadline-ordering) before both side callbacks and connector selection.
-* [x] Verify [side defaults during journal recovery](docs/focus-storage.md#side-defaults-during-journal-recovery) and inspect RF startup after cuts.
+* [x] Verify [side defaults during journal recovery](docs/history/focus-storage.md#side-defaults-during-journal-recovery) and inspect RF startup after cuts.
 * [x] Check the [brightness continuation bit](docs/lighting-stock.md#brightness-continuation-bit) with opposite stack seeds.
 * [x] Replay [RF brightness delivery](docs/connection.md#rf-brightness-delivery) across both halves with blocked CDC and full queues.
 * [x] Replay [bounded RF lighting delivery](docs/connection.md#bounded-rf-lighting-delivery) during retries and independent wired reads.
@@ -166,131 +171,131 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Measure [ARM RF with a RAM journal](docs/connection.md#arm-rf-with-a-ram-journal) while saving the complete macro table.
 * [x] Interrupt [ARM RF saves](docs/connection.md#interrupted-arm-rf-saves) before every completion and trace all 68 restarts.
 * [x] Enable [compact Focus replies](docs/connection.md#compact-focus-replay) and check cancellation, RAM and recovery.
-* [x] Interrupt [ARM startup repairs](docs/focus-storage.md#arm-startup-repairs) while CDC is delayed and both RF halves reconnect.
-* [x] Verify [timing repairs over successive starts](docs/focus-storage.md#timing-repairs-over-successive-starts) and preserve high bytes until an accepted edit.
-* [x] Compare [stock timing writes](docs/focus-storage.md#stock-timing-writes-and-backup-replay) and warn on truncation during export replay.
-* [x] Replay [interrupted ARM timing edits](docs/focus-storage.md#interrupted-arm-timing-edits) with both RF queues active and the first setter acknowledgement blocked.
-* [x] Match [Superkey timing setters](docs/focus-storage.md#superkey-timing-setters) across volatile sessions, save and reboot.
-* [x] Verify [byte setters and coupled overlap](docs/focus-storage.md#byte-setters-and-coupled-overlap) with QEMU and both CDC restore orders.
-* [x] Check [interrupted minimum hold changes](docs/focus-storage.md#interrupted-minimum-hold-changes) during dual socket USB replay.
-* [x] Separate [simulated submission and mutation](docs/focus-storage.md#staged-ram-operations) and restart after every erase page and program word in both directions.
-* [x] Compare [partial operations with two sockets](docs/focus-storage.md#partial-operations-with-two-sockets) including failed writes, false success and stalled CDC.
-* [x] Verify [journal marker callbacks](docs/focus-storage.md#journal-marker-callbacks) through publication and retirement under USB pressure.
-* [x] Check [RF traffic across marker changes](docs/focus-storage.md#rf-traffic-across-marker-changes) at 142 interruption points with blocked HID.
-* [x] Validate [raw journal restart](docs/focus-storage.md#raw-journal-restart) with torn images and all single bit marker faults.
-* [x] Cold start the [complete backup transaction](docs/focus-storage.md#complete-backup-transaction-cuts) after each request and mutation in offline replay.
-* [x] Exercise [pending callbacks during later edits](docs/focus-storage.md#pending-callbacks-during-later-edits) with normal debounce and simulated reboot across both sockets.
+* [x] Interrupt [ARM startup repairs](docs/history/focus-storage.md#arm-startup-repairs) while CDC is delayed and both RF halves reconnect.
+* [x] Verify [timing repairs over successive starts](docs/history/focus-storage.md#timing-repairs-over-successive-starts) and preserve high bytes until an accepted edit.
+* [x] Compare [stock timing writes](docs/history/focus-storage.md#stock-timing-writes-and-backup-replay) and warn on truncation during export replay.
+* [x] Replay [interrupted ARM timing edits](docs/history/focus-storage.md#interrupted-arm-timing-edits) with both RF queues active and the first setter acknowledgement blocked.
+* [x] Match [Superkey timing setters](docs/history/focus-storage.md#superkey-timing-setters) across volatile sessions, save and reboot.
+* [x] Verify [byte setters and coupled overlap](docs/history/focus-storage.md#byte-setters-and-coupled-overlap) with QEMU and both CDC restore orders.
+* [x] Check [interrupted minimum hold changes](docs/history/focus-storage.md#interrupted-minimum-hold-changes) during dual socket USB replay.
+* [x] Separate [simulated submission and mutation](docs/history/focus-storage.md#staged-ram-operations) and restart after every erase page and program word in both directions.
+* [x] Compare [partial operations with two sockets](docs/history/focus-storage.md#partial-operations-with-two-sockets) including failed writes, false success and stalled CDC.
+* [x] Verify [journal marker callbacks](docs/history/focus-storage.md#journal-marker-callbacks) through publication and retirement under USB pressure.
+* [x] Check [RF traffic across marker changes](docs/history/focus-storage.md#rf-traffic-across-marker-changes) at 142 interruption points with blocked HID.
+* [x] Validate [raw journal restart](docs/history/focus-storage.md#raw-journal-restart) with torn images and all single bit marker faults.
+* [x] Cold start the [complete backup transaction](docs/history/focus-storage.md#complete-backup-transaction-cuts) after each request and mutation in offline replay.
+* [x] Exercise [pending callbacks during later edits](docs/history/focus-storage.md#pending-callbacks-during-later-edits) with normal debounce and simulated reboot across both sockets.
 * [x] Measure [reserved journal startup](docs/memory.md#reserved-journal-with-the-compact-parser) and compact parser RAM with both ARM build options.
-* [x] Compare [wired journal under USB traffic](docs/focus-storage.md#wired-journal-under-usb-traffic) across both build options, including full keyboard release order and stack use.
-* [x] Compare [macro snapshot copies](docs/focus-storage.md#macro-snapshot-copy-experiments) and test cold readback at each word alignment.
-* [x] Verify [direct decimal replies](docs/focus-timing.md#direct-decimal-replies) for all 16 bit values and compare four builds across 178 ARM cases.
-* [x] Compare [SPI service before pending journal work](docs/focus-storage.md#spi-service-before-pending-journal-work) with paired arrivals on either side of USB.
-* [x] Verify [queued edits after blocked CDC](docs/focus-storage.md#queued-edit-after-blocked-cdc) on ARM and across USB disruptions during each marker wait.
-* [x] Resolve [fixed setting names](docs/focus-timing.md#fixed-setting-lookups) at compile time and compare both ARM builds under blocked CDC.
-* [x] Verify [two interrupted ARM saves](docs/focus-storage.md#two-interrupted-saves-on-arm) at 284 boundaries across three arrival schedules per build.
-* [x] Restart [USB and SPI during cold repair](docs/focus-storage.md#usb-and-spi-during-cold-repair) and verify both keyboard release orders.
-* [x] Restart after [power cuts during cold repair](docs/focus-storage.md#power-cuts-during-cold-repair) for partial and complete primary images.
-* [x] Check [interrupted export repair](docs/focus-storage.md#interrupted-export-repair) at every simulated repair boundary with the private backup.
-* [x] Check [edits during cold repair](docs/focus-storage.md#edits-during-cold-repair) before and after publication with both release orders.
-* [x] Reject single bit faults and every partial transition of the [redundant marker](docs/focus-storage.md#redundant-marker) in RAM.
-* [x] Check [opening raw buffers on ARM](docs/focus-storage.md#opening-raw-buffers-on-arm) in reserved RAM and measure stack use.
-* [x] Compare [released EEPROM timing](docs/focus-storage.md#released-eeprom-timing) with the shared Rust model in QEMU across 256 schedules.
-* [x] Trace [stock yield during EEPROM updates](docs/focus-storage.md#stock-yield-during-eeprom-updates) with simulated busy delays and callback waits.
-* [x] Compare [BLE metadata deadlines](docs/focus-storage.md#ble-metadata-deadlines) and pending Focus saves across 128 stock timer schedules.
-* [x] Check [cooperative metadata waits](docs/focus-storage.md#cooperative-metadata-waits) across 68 pending requests, USB reset and both explicit flush paths.
-* [x] Compare [peer record saves](docs/focus-storage.md#peer-record-saves) against 820 stock calls and 68 blocked callback cases.
-* [x] Trace [channel changes before metadata expiry](docs/focus-storage.md#channel-changes-before-metadata-expiry) across 480 synthetic cases.
-* [x] Compare [shorter cached device names](docs/focus-storage.md#shorter-cached-device-names) across 1,089 pairs of bounded lengths and a simulated disconnect.
-* [x] Verify [interrupted channel and record saves](docs/focus-storage.md#interrupted-channel-and-record-saves) through 560 restarts with blocked CDC.
-* [x] Check [macro prefix uploads](docs/focus-storage.md#macro-prefix-uploads) with stock and Rust across 2,303 saved tables.
-* [x] Check [custom keymap prefix uploads](docs/focus-storage.md#custom-keymap-prefix-uploads) across all 800 positions and cold readbacks.
-* [x] Compare [keymap role conversion](docs/focus-storage.md#keymap-role-conversion) on ARM for 32 Superkey tables across 25,600 positions.
-* [x] Compare [live role replacements](docs/focus-storage.md#live-role-replacements) through both Focus handlers on ARM.
-* [x] Compare [cold role readback](docs/focus-storage.md#cold-role-readback) with stale numeric aliases across 192 ARM rebuilds.
-* [x] Check [interrupted role publication](docs/focus-storage.md#interrupted-role-publication) at 280 cuts with both sockets active.
-* [x] Match [combo uploads](docs/focus-storage.md#combo-uploads) at all 289 lengths and 22 timing boundaries with strict cold validation.
-* [x] Compare [combo startup](docs/focus-storage.md#combo-startup) with the release across all 256 versions and 4,096 configurations.
-* [x] Check [Auto Shift and Caps Word](docs/focus-storage.md#auto-shift-and-caps-word) across 1,558 live edits and 1,024 paired starts.
-* [x] Compare [colour prefixes and half payloads](docs/focus-storage.md#colour-prefixes-and-half-payloads) across 906 uploads and 35,648 captured packets.
-* [x] Check [interrupted lighting publication](docs/focus-storage.md#interrupted-lighting-publication) at 840 cuts and both socket assignments.
-* [x] Match [idle timer uploads](docs/focus-storage.md#idle-timer-uploads) across 2,052 edits and preserve padding through cold starts.
-* [x] Profile [combo normalisation](docs/focus-timing.md#combo-upload-normalisation) and restore the populated upload peaks across 178 ARM cases.
-* [x] Check [default layer headers](docs/focus-storage.md#default-layer-header) across 6,144 edits, 30 mode switches, two unsafe transitions and 280 cuts.
-* [x] Measure [combo prefix timing](docs/focus-timing.md#combo-prefix-timing) for every length in both CDC schedules.
-* [x] Compare [factory layouts and transparent layers](docs/focus-storage.md#factory-layouts-and-transparent-layers) for 10,240 stacks and 222 double edits.
-* [x] Compare [live layer mode switches](docs/focus-storage.md#factory-layouts-and-transparent-layers) across 8,184 changes with the original source cache.
-* [x] Compare both release allocators and [196,608 header cases](docs/focus-storage.md#release-header-sealing) in QEMU. Keep strict rejection for 920 unavailable layer requests.
-* [x] Match [624 storage replies](docs/focus-storage.md#serial-storage-replies) using stock serial formatting and all accepted headers.
-* [x] Compare [1,034 decimal edits and 3,102 readbacks](docs/focus-storage.md#decimal-header-writes) through the original integer parser in both layer modes.
-* [x] Match [40 serial table uploads and 80 readbacks](docs/focus-storage.md#serial-table-transfers) across exact packet boundaries and Rust restores.
+* [x] Compare [wired journal under USB traffic](docs/history/focus-storage.md#wired-journal-under-usb-traffic) across both build options, including full keyboard release order and stack use.
+* [x] Compare [macro snapshot copies](docs/history/focus-storage.md#macro-snapshot-copy-experiments) and test cold readback at each word alignment.
+* [x] Verify [direct decimal replies](docs/history/focus-timing.md#direct-decimal-replies) for all 16 bit values and compare four builds across 178 ARM cases.
+* [x] Compare [SPI service before pending journal work](docs/history/focus-storage.md#spi-service-before-pending-journal-work) with paired arrivals on either side of USB.
+* [x] Verify [queued edits after blocked CDC](docs/history/focus-storage.md#queued-edit-after-blocked-cdc) on ARM and across USB disruptions during each marker wait.
+* [x] Resolve [fixed setting names](docs/history/focus-timing.md#fixed-setting-lookups) at compile time and compare both ARM builds under blocked CDC.
+* [x] Verify [two interrupted ARM saves](docs/history/focus-storage.md#two-interrupted-saves-on-arm) at 284 boundaries across three arrival schedules per build.
+* [x] Restart [USB and SPI during cold repair](docs/history/focus-storage.md#usb-and-spi-during-cold-repair) and verify both keyboard release orders.
+* [x] Restart after [power cuts during cold repair](docs/history/focus-storage.md#power-cuts-during-cold-repair) for partial and complete primary images.
+* [x] Check [interrupted export repair](docs/history/focus-storage.md#interrupted-export-repair) at every simulated repair boundary with the private backup.
+* [x] Check [edits during cold repair](docs/history/focus-storage.md#edits-during-cold-repair) before and after publication with both release orders.
+* [x] Reject single bit faults and every partial transition of the [redundant marker](docs/history/focus-storage.md#redundant-marker) in RAM.
+* [x] Check [opening raw buffers on ARM](docs/history/focus-storage.md#opening-raw-buffers-on-arm) in reserved RAM and measure stack use.
+* [x] Compare [released EEPROM timing](docs/history/focus-storage.md#released-eeprom-timing) with the shared Rust model in QEMU across 256 schedules.
+* [x] Trace [stock yield during EEPROM updates](docs/history/focus-storage.md#stock-yield-during-eeprom-updates) with simulated busy delays and callback waits.
+* [x] Compare [BLE metadata deadlines](docs/history/focus-storage.md#ble-metadata-deadlines) and pending Focus saves across 128 stock timer schedules.
+* [x] Check [cooperative metadata waits](docs/history/focus-storage.md#cooperative-metadata-waits) across 68 pending requests, USB reset and both explicit flush paths.
+* [x] Compare [peer record saves](docs/history/focus-storage.md#peer-record-saves) against 820 stock calls and 68 blocked callback cases.
+* [x] Trace [channel changes before metadata expiry](docs/history/focus-storage.md#channel-changes-before-metadata-expiry) across 480 synthetic cases.
+* [x] Compare [shorter cached device names](docs/history/focus-storage.md#shorter-cached-device-names) across 1,089 pairs of bounded lengths and a simulated disconnect.
+* [x] Verify [interrupted channel and record saves](docs/history/focus-storage.md#interrupted-channel-and-record-saves) through 560 restarts with blocked CDC.
+* [x] Check [macro prefix uploads](docs/history/focus-storage.md#macro-prefix-uploads) with stock and Rust across 2,303 saved tables.
+* [x] Check [custom keymap prefix uploads](docs/history/focus-storage.md#custom-keymap-prefix-uploads) across all 800 positions and cold readbacks.
+* [x] Compare [keymap role conversion](docs/history/focus-storage.md#keymap-role-conversion) on ARM for 32 Superkey tables across 25,600 positions.
+* [x] Compare [live role replacements](docs/history/focus-storage.md#live-role-replacements) through both Focus handlers on ARM.
+* [x] Compare [cold role readback](docs/history/focus-storage.md#cold-role-readback) with stale numeric aliases across 192 ARM rebuilds.
+* [x] Check [interrupted role publication](docs/history/focus-storage.md#interrupted-role-publication) at 280 cuts with both sockets active.
+* [x] Match [combo uploads](docs/history/focus-storage.md#combo-uploads) at all 289 lengths and 22 timing boundaries with strict cold validation.
+* [x] Compare [combo startup](docs/history/focus-storage.md#combo-startup) with the release across all 256 versions and 4,096 configurations.
+* [x] Check [Auto Shift and Caps Word](docs/history/focus-storage.md#auto-shift-and-caps-word) across 1,558 live edits and 1,024 paired starts.
+* [x] Compare [colour prefixes and half payloads](docs/history/focus-storage.md#colour-prefixes-and-half-payloads) across 906 uploads and 35,648 captured packets.
+* [x] Check [interrupted lighting publication](docs/history/focus-storage.md#interrupted-lighting-publication) at 840 cuts and both socket assignments.
+* [x] Match [idle timer uploads](docs/history/focus-storage.md#idle-timer-uploads) across 2,052 edits and preserve padding through cold starts.
+* [x] Profile [combo normalisation](docs/history/focus-timing.md#combo-upload-normalisation) and restore the populated upload peaks across 178 ARM cases.
+* [x] Check [default layer headers](docs/history/focus-storage.md#default-layer-header) across 6,144 edits, 30 mode switches, two unsafe transitions and 280 cuts.
+* [x] Measure [combo prefix timing](docs/history/focus-timing.md#combo-prefix-timing) for every length in both CDC schedules.
+* [x] Compare [factory layouts and transparent layers](docs/history/focus-storage.md#factory-layouts-and-transparent-layers) for 10,240 stacks and 222 double edits.
+* [x] Compare [live layer mode switches](docs/history/focus-storage.md#factory-layouts-and-transparent-layers) across 8,184 changes with the original source cache.
+* [x] Compare both release allocators and [196,608 header cases](docs/history/focus-storage.md#release-header-sealing) in QEMU. Keep strict rejection for 920 unavailable layer requests.
+* [x] Match [624 storage replies](docs/history/focus-storage.md#serial-storage-replies) using stock serial formatting and all accepted headers.
+* [x] Compare [1,034 decimal edits and 3,102 readbacks](docs/history/focus-storage.md#decimal-header-writes) through the original integer parser in both layer modes.
+* [x] Match [40 serial table uploads and 80 readbacks](docs/history/focus-storage.md#serial-table-transfers) across exact packet boundaries and Rust restores.
 * [x] Run the release guest with the compact Focus window and compare streamed table checks with the full reply build.
-* [x] Compare [six table uploads in 12 orders](docs/focus-storage.md#combined-serial-save) with release commit counts and 72 complete buffers.
-* [x] Drive [stock commit and polling](docs/focus-storage.md#combined-serial-save) from 72 serial uploads including late polling, clock wrap and 12 delayed saves.
-* [x] Match [144 repeated uploads](docs/focus-storage.md#identical-uploads-and-temporary-writes) including temporary alias writes. Keep unchanged snapshots free of Rust erase requests.
-* [x] Verify [49,224 journal boundaries](docs/focus-storage.md#publication-against-release-pages) against complete release buffers and no submissions on 12 unchanged retries.
-* [x] Replay [280 complete USB retries](docs/focus-storage.md#complete-usb-retry-during-publication) while a prior save is pending across bus reset or simulated VBUS loss.
-* [x] Check [280 callbacks at 499 ms and 560 timeouts](docs/focus-storage.md#retry-at-the-callback-deadline) with partial and complete effects. Keep simulated reboot blocked after timeout.
-* [x] Check [280 superseding restores](docs/focus-storage.md#superseding-a-pending-profile) across all first save requests and both sides of the later publication marker.
-* [x] Check [320 serial timing edits and 44 single decimal truncations](docs/focus-storage.md#timing-preferences-through-the-serial-parser) against the pinned release.
-* [x] Require [serial read and write coverage](docs/focus-storage.md#serial-backup-coverage) for all 43 backup settings and check 400 further preference edits.
-* [x] Run the [stock outer command loop](docs/focus-storage.md#serial-storage-replies) and compare complete Focus frames including terminators and input consumption.
-* [x] Compare [7,512 queued pairs and 38 interrupted command names](docs/focus-storage.md#queued-and-interrupted-command-names). Preserve the Rust parser across partial input.
-* [x] Verify [732 delayed queries, 2,196 interrupted queries and 852 interrupted table writes](docs/focus-storage.md#embassy-cdc-fragments) with both sockets polling.
-* [x] Compare [160 decimal stalls](docs/focus-storage.md#decimal-input-pauses) in the release parser and Embassy CDC with an earlier save pending.
+* [x] Compare [six table uploads in 12 orders](docs/history/focus-storage.md#combined-serial-save) with release commit counts and 72 complete buffers.
+* [x] Drive [stock commit and polling](docs/history/focus-storage.md#combined-serial-save) from 72 serial uploads including late polling, clock wrap and 12 delayed saves.
+* [x] Match [144 repeated uploads](docs/history/focus-storage.md#identical-uploads-and-temporary-writes) including temporary alias writes. Keep unchanged snapshots free of Rust erase requests.
+* [x] Verify [49,224 journal boundaries](docs/history/focus-storage.md#publication-against-release-pages) against complete release buffers and no submissions on 12 unchanged retries.
+* [x] Replay [280 complete USB retries](docs/history/focus-storage.md#complete-usb-retry-during-publication) while a prior save is pending across bus reset or simulated VBUS loss.
+* [x] Check [280 callbacks at 499 ms and 560 timeouts](docs/history/focus-storage.md#retry-at-the-callback-deadline) with partial and complete effects. Keep simulated reboot blocked after timeout.
+* [x] Check [280 superseding restores](docs/history/focus-storage.md#superseding-a-pending-profile) across all first save requests and both sides of the later publication marker.
+* [x] Check [320 serial timing edits and 44 single decimal truncations](docs/history/focus-storage.md#timing-preferences-through-the-serial-parser) against the pinned release.
+* [x] Require [serial read and write coverage](docs/history/focus-storage.md#serial-backup-coverage) for all 43 backup settings and check 400 further preference edits.
+* [x] Run the [stock outer command loop](docs/history/focus-storage.md#serial-storage-replies) and compare complete Focus frames including terminators and input consumption.
+* [x] Compare [7,512 queued pairs and 38 interrupted command names](docs/history/focus-storage.md#queued-and-interrupted-command-names). Preserve the Rust parser across partial input.
+* [x] Verify [732 delayed queries, 2,196 interrupted queries and 852 interrupted table writes](docs/history/focus-storage.md#embassy-cdc-fragments) with both sockets polling.
+* [x] Compare [160 decimal stalls](docs/history/focus-storage.md#decimal-input-pauses) in the release parser and Embassy CDC with an earlier save pending.
 * [x] Check 256 additional split timing stalls and all 416 simulated stops before the remaining digits arrive.
-* [x] Compare [complete serial profiles](docs/focus-storage.md#complete-serial-profiles) across 86 release edits and 172 USB save boundaries.
-* [x] Compare [172 full retries and 172 suffix retries](docs/focus-storage.md#restart-after-acknowledgement) after acknowledged writes with both sockets active.
-* [x] Check [665 combinations of acknowledged and saved commands](docs/focus-storage.md#resume-risk-in-an-export) per private restore from factory and over an identical profile.
-* [x] Rehearse [split timing arguments](docs/focus-storage.md#split-timing-setters-and-reset-during-remapping) automatically for affected exports and compare the full saved images.
-* [x] Compare [160 stalled table writes](docs/focus-storage.md#pauses-inside-table-values) and 160 early stops with an earlier edit pending.
+* [x] Compare [complete serial profiles](docs/history/focus-storage.md#complete-serial-profiles) across 86 release edits and 172 USB save boundaries.
+* [x] Compare [172 full retries and 172 suffix retries](docs/history/focus-storage.md#restart-after-acknowledgement) after acknowledged writes with both sockets active.
+* [x] Check [665 combinations of acknowledged and saved commands](docs/history/focus-storage.md#resume-risk-in-an-export) per private restore from factory and over an identical profile.
+* [x] Rehearse [split timing arguments](docs/history/focus-storage.md#split-timing-setters-and-reset-during-remapping) automatically for affected exports and compare the full saved images.
+* [x] Compare [160 stalled table writes](docs/history/focus-storage.md#pauses-inside-table-values) and 160 early stops with an earlier edit pending.
 * [x] Compare the short retry and full table repair for all 48 shifted macro and keymap edits.
-* [x] Check [256 boundary delays and 512 dual socket runs](docs/focus-storage.md#cdc-packet-boundary-pauses) with a queued CRC reply and blocked CDC IN.
-* [x] Rehearse [Bazecor wireless templates](docs/focus-storage.md#bazecor-wireless-template) with preserved table tails over factory and prior settings.
-* [x] Check the [pinned public template](docs/focus-storage.md#public-template-in-qemu-and-embassy) through 60 original firmware edits, 172 readbacks and 124 CDC restarts.
-* [x] Verify [wired lighting and HID actions](docs/focus-storage.md#restored-template-on-both-halves) after loading the public template on both socket assignments.
+* [x] Check [256 boundary delays and 512 dual socket runs](docs/history/focus-storage.md#cdc-packet-boundary-pauses) with a queued CRC reply and blocked CDC IN.
+* [x] Rehearse [Bazecor wireless templates](docs/history/focus-storage.md#bazecor-wireless-template) with preserved table tails over factory and prior settings.
+* [x] Check the [pinned public template](docs/history/focus-storage.md#public-template-in-qemu-and-embassy) through 60 original firmware edits, 172 readbacks and 124 CDC restarts.
+* [x] Verify [wired lighting and HID actions](docs/history/focus-storage.md#restored-template-on-both-halves) after loading the public template on both socket assignments.
 * [x] Match [numeric LED modes](docs/lighting-stock.md#numeric-mode-narrowing) across all 65,536 inputs and verify that the final mode selection preserves the save deadline.
-* [x] Verify [volatile modes during all 70 storage requests](docs/focus-storage.md#lighting-modes-during-pending-writes) with three USB disruptions.
-* [x] Measure [mode changes during queued saves](docs/focus-storage.md#mode-changes-during-queued-saves) on both ARM builds with split and combined SPI service.
-* [x] Check [volatile mode recovery](docs/focus-storage.md#volatile-modes-during-arm-repair) through 6,060 simulated ARM interruptions per build.
-* [x] Check [partial template bindings](docs/focus-storage.md#bindings-in-partial-templates) across two prior profiles and both socket assignments after restart.
-* [x] Compare [shortened macro playback](docs/focus-storage.md#playback-after-shortening-a-macro-table) over 14,640 release and Rust cases. Reject missing bindings in Rust.
-* [x] Check [interrupted macro replacement](docs/focus-storage.md#macro-replacement-during-blocked-saves) with both SPI sockets polling and stalled CDC and HID writes.
-* [x] Install [accepted macro edits before acknowledgement](docs/focus-storage.md#macro-installation-before-acknowledgement) and verify cancellation, physical holds, invalid edits and USB reset.
-* [x] Check [layer restoration](docs/focus-storage.md#layer-restoration-while-cdc-is-stalled) on both wired hands during macro cancellation with stalled CDC and HID.
-* [x] Verify [OneShots and held triggers](docs/focus-storage.md#oneshots-and-held-triggers-during-replacement) during replacement and require a fresh physical press.
-* [x] Verify [mixed HID recovery](docs/focus-storage.md#other-hid-outputs-during-replacement) and [178 timing cases](docs/focus-timing.md#macro-cancellation-and-early-installation) with early macro installation.
-* [x] Detect [mixed macro bindings during restore](docs/focus-storage.md#mixed-macro-bindings-during-restore) across nested calls, gestures and combos. Check both upload orders through 1,400 interruptions and both starting programs across 18 public template stops.
-* [x] Check [completed suffix retries](docs/focus-storage.md#completed-suffix-retries) across 990 public template schedules. Confirm the macro readback exposes all 396 mixed outcomes missed by layout CRC and keymap readback.
-* [x] Compare [Superkey actions after a suffix retry](docs/focus-storage.md#superkey-actions-after-a-suffix-retry) including flagged aliases and both binding orders. Verify the public left thumb tap and hold after losing the first command.
-* [x] Verify [full replay after a failed resume](docs/focus-storage.md#full-replay-after-a-failed-resume) repairs all 1,496 saved image differences across the three distinct starting profile and restore combinations.
-* [x] Compare all 43 settings [during stalled saves](docs/focus-storage.md#live-readback-during-a-stalled-save), at timeout and after cold start. Verify 280 interruptions across timer wrap and reversed command order.
-* [x] Measure [damage after verification](docs/focus-storage.md#damage-after-verification) across all 65,536 individual bit changes. Confirm a changed key can survive staging repair and both cold starts.
-* [x] Test [independent integrity records](docs/focus-storage.md#independent-integrity-records) in RAM across three successive saves, 14,709 repair cuts, single bit changes and incomplete records.
-* [x] Simulate [retirement with a missing staged reference](docs/focus-storage.md#retirement-with-a-missing-staged-reference) for 255 partial records. Require identical independently verified bytes and a valid marker.
-* [x] Compare [publication marker loss](docs/focus-storage.md#losing-the-publication-marker) with one and two decision words. Confirm both rollback after total loss and blocked startup during disagreement.
-* [x] Compare [accepting either published word](docs/focus-storage.md#accepting-either-published-word) and expose rollback with stale identical copies. Keep the retirement shortcut out of both decision rules.
-* [x] Compare [cached restore retries](docs/focus-storage.md#cached-restore-retries) against uncached full replay. Verify 60 public USB cases and check the active layout after interrupted keymap uploads.
-* [x] Compare [serial callbacks after a timeout](docs/bazecor-focus.md#serial-callbacks-after-a-timeout) across all 43 setters with a late acknowledgement or USB reset and a fresh client.
-* [x] Exercise [overlapping replies](docs/bazecor-focus.md#overlapping-replies) across 172 simulated backup and battery query pairs. Test the verifier with a plausible scalar and six truncated tables.
-* [x] Add [offline export comparison](docs/focus-storage.md#comparing-independent-exports) with private diagnostics. Cover changed, missing and reordered settings plus stock timing truncation.
-* [x] Verify [export comparison](docs/focus-storage.md#comparing-independent-exports) checks both modelled stock starts and distinguishes the last stable timing and fade values from repaired values.
-* [x] Exercise [partial help responses](docs/bazecor-focus.md#partial-help-responses) at all 1,346 incomplete prefixes and 21 USB packet boundaries. Distinguish parser reuse from stale firmware replies.
-* [x] Test [partial numeric replies](docs/bazecor-focus.md#partial-numeric-replies) across all 264 packet boundaries with delayed completion and reset. Check exact responses and unchanged storage.
-* [x] Compare [independent reads after overlap](docs/bazecor-focus.md#independent-reads-after-overlap) across 688 USB reply pairs and 172 synthetic export substitutions. Identify all 116 changed but valid exports.
-* [x] Trace [Bazecor import validation](docs/bazecor-focus.md#what-bazecor-checks-before-restore) with 21 mocked TypeScript cases and seven simulated cold starts. Require complete Superkey exports and verify supplied numeric settings during recovery checks.
-* [x] Compare [malformed table restores](docs/focus-storage.md#malformed-table-restores-in-qemu) across 148 QEMU trials, including 42 consumed mode commands, silent lighting timeouts and 94 different saved images.
-* [x] Check [delayed mode commands](docs/focus-storage.md#a-following-request-at-the-client-timeout) around the Bazecor timeout. Stock consumed all 42 follow ups and Rust kept them separate.
-* [x] Compare [readback during stalled setters](docs/focus-storage.md#readback-while-a-setter-is-waiting). All 16 stock reads were consumed and eight later CRC checks matched despite changed storage.
-* [x] Check [numeric separators and export padding](docs/focus-storage.md#numeric-separators-and-export-padding) across 120 mock serial writes and 80 QEMU trials. Check the legacy palette token count before trimming.
-* [x] Connect the [asynchronous storage volume](docs/focus-storage.md#asynchronous-storage-volume) to disposable NOR pages. Verify all 4,102 interrupted page and word changes, two saves during USB traffic and both ARM stack traces.
-* [x] Verify [complete exports and templates](docs/focus-storage.md#export-verification-through-the-volume) through the asynchronous RAM volume with fresh cold mounts. [Hardware persistence](docs/focus-storage.md#persistence-acceptance) remains blocked by storage allocation and recovery evidence.
-* [x] Compare [stock pages and the journal](docs/focus-storage.md#stock-pages-versus-the-journal) in QEMU for both candidate bootloader addresses, direct writes, interrupted saves and rollback visibility.
-* [x] Select the [asynchronous two page volume](docs/focus-storage.md#asynchronous-storage-volume) for wired replay, release comparison and export checks. Verify header ordering, all 2,050 interruption points, a concurrent edit and both ARM stack traces. Retain the journal for comparison only.
-* [x] Verify a [first save without erase](docs/focus-storage.md#first-save-to-blank-stock-pages) with the private backup offline and public ARM fixtures. Check partial header detection against an independent profile fingerprint.
-* [x] Implement the [read only settings diagnostic](docs/focus-storage.md#read-only-settings-page-diagnostic) and verify eight QEMU scenarios, bounded reads, failure reporting and the offline flasher preview.
+* [x] Verify [volatile modes during all 70 storage requests](docs/history/focus-storage.md#lighting-modes-during-pending-writes) with three USB disruptions.
+* [x] Measure [mode changes during queued saves](docs/history/focus-storage.md#mode-changes-during-queued-saves) on both ARM builds with split and combined SPI service.
+* [x] Check [volatile mode recovery](docs/history/focus-storage.md#volatile-modes-during-arm-repair) through 6,060 simulated ARM interruptions per build.
+* [x] Check [partial template bindings](docs/history/focus-storage.md#bindings-in-partial-templates) across two prior profiles and both socket assignments after restart.
+* [x] Compare [shortened macro playback](docs/history/focus-storage.md#playback-after-shortening-a-macro-table) over 14,640 release and Rust cases. Reject missing bindings in Rust.
+* [x] Check [interrupted macro replacement](docs/history/focus-storage.md#macro-replacement-during-blocked-saves) with both SPI sockets polling and stalled CDC and HID writes.
+* [x] Install [accepted macro edits before acknowledgement](docs/history/focus-storage.md#macro-installation-before-acknowledgement) and verify cancellation, physical holds, invalid edits and USB reset.
+* [x] Check [layer restoration](docs/history/focus-storage.md#layer-restoration-while-cdc-is-stalled) on both wired hands during macro cancellation with stalled CDC and HID.
+* [x] Verify [OneShots and held triggers](docs/history/focus-storage.md#oneshots-and-held-triggers-during-replacement) during replacement and require a fresh physical press.
+* [x] Verify [mixed HID recovery](docs/history/focus-storage.md#other-hid-outputs-during-replacement) and [178 timing cases](docs/history/focus-timing.md#macro-cancellation-and-early-installation) with early macro installation.
+* [x] Detect [mixed macro bindings during restore](docs/history/focus-storage.md#mixed-macro-bindings-during-restore) across nested calls, gestures and combos. Check both upload orders through 1,400 interruptions and both starting programs across 18 public template stops.
+* [x] Check [completed suffix retries](docs/history/focus-storage.md#completed-suffix-retries) across 990 public template schedules. Confirm the macro readback exposes all 396 mixed outcomes missed by layout CRC and keymap readback.
+* [x] Compare [Superkey actions after a suffix retry](docs/history/focus-storage.md#superkey-actions-after-a-suffix-retry) including flagged aliases and both binding orders. Verify the public left thumb tap and hold after losing the first command.
+* [x] Verify [full replay after a failed resume](docs/history/focus-storage.md#full-replay-after-a-failed-resume) repairs all 1,496 saved image differences across the three distinct starting profile and restore combinations.
+* [x] Compare all 43 settings [during stalled saves](docs/history/focus-storage.md#live-readback-during-a-stalled-save), at timeout and after cold start. Verify 280 interruptions across timer wrap and reversed command order.
+* [x] Measure [damage after verification](docs/history/focus-storage.md#damage-after-verification) across all 65,536 individual bit changes. Confirm a changed key can survive staging repair and both cold starts.
+* [x] Test [independent integrity records](docs/history/focus-storage.md#independent-integrity-records) in RAM across three successive saves, 14,709 repair cuts, single bit changes and incomplete records.
+* [x] Simulate [retirement with a missing staged reference](docs/history/focus-storage.md#retirement-with-a-missing-staged-reference) for 255 partial records. Require identical independently verified bytes and a valid marker.
+* [x] Compare [publication marker loss](docs/history/focus-storage.md#losing-the-publication-marker) with one and two decision words. Confirm both rollback after total loss and blocked startup during disagreement.
+* [x] Compare [accepting either published word](docs/history/focus-storage.md#accepting-either-published-word) and expose rollback with stale identical copies. Keep the retirement shortcut out of both decision rules.
+* [x] Compare [cached restore retries](docs/history/focus-storage.md#cached-restore-retries) against uncached full replay. Verify 60 public USB cases and check the active layout after interrupted keymap uploads.
+* [x] Compare [serial callbacks after a timeout](docs/history/bazecor-focus.md#serial-callbacks-after-a-timeout) across all 43 setters with a late acknowledgement or USB reset and a fresh client.
+* [x] Exercise [overlapping replies](docs/history/bazecor-focus.md#overlapping-replies) across 172 simulated backup and battery query pairs. Test the verifier with a plausible scalar and six truncated tables.
+* [x] Add [offline export comparison](docs/history/focus-storage.md#comparing-independent-exports) with private diagnostics. Cover changed, missing and reordered settings plus stock timing truncation.
+* [x] Verify [export comparison](docs/history/focus-storage.md#comparing-independent-exports) checks both modelled stock starts and distinguishes the last stable timing and fade values from repaired values.
+* [x] Exercise [partial help responses](docs/history/bazecor-focus.md#partial-help-responses) at all 1,346 incomplete prefixes and 21 USB packet boundaries. Distinguish parser reuse from stale firmware replies.
+* [x] Test [partial numeric replies](docs/history/bazecor-focus.md#partial-numeric-replies) across all 264 packet boundaries with delayed completion and reset. Check exact responses and unchanged storage.
+* [x] Compare [independent reads after overlap](docs/history/bazecor-focus.md#independent-reads-after-overlap) across 688 USB reply pairs and 172 synthetic export substitutions. Identify all 116 changed but valid exports.
+* [x] Trace [Bazecor import validation](docs/history/bazecor-focus.md#what-bazecor-checks-before-restore) with 21 mocked TypeScript cases and seven simulated cold starts. Require complete Superkey exports and verify supplied numeric settings during recovery checks.
+* [x] Compare [malformed table restores](docs/history/focus-storage.md#malformed-table-restores-in-qemu) across 148 QEMU trials, including 42 consumed mode commands, silent lighting timeouts and 94 different saved images.
+* [x] Check [delayed mode commands](docs/history/focus-storage.md#a-following-request-at-the-client-timeout) around the Bazecor timeout. Stock consumed all 42 follow ups and Rust kept them separate.
+* [x] Compare [readback during stalled setters](docs/history/focus-storage.md#readback-while-a-setter-is-waiting). All 16 stock reads were consumed and eight later CRC checks matched despite changed storage.
+* [x] Check [numeric separators and export padding](docs/history/focus-storage.md#numeric-separators-and-export-padding) across 120 mock serial writes and 80 QEMU trials. Check the legacy palette token count before trimming.
+* [x] Connect the [asynchronous storage volume](docs/history/focus-storage.md#asynchronous-storage-volume) to disposable NOR pages. Verify all 4,102 interrupted page and word changes, two saves during USB traffic and both ARM stack traces.
+* [x] Verify [complete exports and templates](docs/history/focus-storage.md#export-verification-through-the-volume) through the asynchronous RAM volume with fresh cold mounts. [Hardware persistence](docs/history/focus-storage.md#persistence-acceptance) remains blocked by storage allocation and recovery evidence.
+* [x] Compare [stock pages and the journal](docs/history/focus-storage.md#stock-pages-versus-the-journal) in QEMU for both candidate bootloader addresses, direct writes, interrupted saves and rollback visibility.
+* [x] Select the [asynchronous two page volume](docs/history/focus-storage.md#asynchronous-storage-volume) for wired replay, release comparison and export checks. Verify header ordering, all 2,050 interruption points, a concurrent edit and both ARM stack traces. Retain the journal for comparison only.
+* [x] Verify a [first save without erase](docs/history/focus-storage.md#first-save-to-blank-stock-pages) with the private backup offline and public ARM fixtures. Check partial header detection against an independent profile fingerprint.
+* [x] Implement the [read only settings diagnostic](docs/history/focus-storage.md#read-only-settings-page-diagnostic) and verify eight QEMU scenarios, bounded reads, failure reporting and the offline flasher preview.
 * [x] Rehearse the [direct upgrade from the wired RC application](docs/neuron-flash.md#guarded-trial-and-stock-rollback) with the archived source image, fresh CRC preflight and interrupted stock rollback in QEMU.
 * [x] Confirm [both settings pages blank on hardware](docs/physical-recovery.md#fourth-wired-rust-trial) on two boots, then restore and verify all 43 settings in RAM.
-* [x] Verify an [explicit first save](docs/focus-storage.md#first-save-with-embassy-nvmc) with independent profile fingerprint, fresh blank check and all 43 cold replies in QEMU.
+* [x] Verify an [explicit first save](docs/history/focus-storage.md#first-save-with-embassy-nvmc) with independent profile fingerprint, fresh blank check and all 43 cold replies in QEMU.
 * [x] Rehearse the [private persistence upgrade and interrupted rollback](docs/neuron-flash.md#persistence-upgrade-in-qemu) from the archived fourth trial. Check stock recovery after each page erase and each programming chunk with blank and saved settings.
 * [x] Implement the [guarded persistence installer](docs/neuron-flash.md#guarded-persistence-installer) with a private review pin bound by a committed digest of the digest and a fresh fourth trial CRC check. Rejection before erase and the production guard prefix passed with mock transports and the QEMU historical parser. The private rehearsal with interrupted stock recovery passed after the change.
 * [x] In the [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial) the guarded persistence installer ran live, both halves typed, the profile restored, the first save wrote both pages and all 43 settings matched from flash after an unplugged power cycle.
@@ -298,9 +303,9 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Add [guarded directions from the installed persistence build](docs/neuron-flash.md#leaving-the-loader-after-software-entry): a CRC verified start with no flash writes and a reinstall of the same reviewed image. Rejection paths passed with mock transports and the production prefix replayed against historical N2 with both settings pages occupied.
 * [x] [Top left key software entry and a verified start](docs/physical-recovery.md#top-left-key-entry-and-verified-start) passed on hardware. Both settings pages and all 43 settings survived entry and return without the internal button.
 * [ ] Light the Neuron green status LED in normal operation to match stock. The [released image](IMPROVEMENTS.md#neuron-status-led) drives green on `P0.10` and red on `P0.09`, active low, on the V1.1 layout this unit's resets match. Confirm UICR NFCPINS selects GPIO before driving either pin.
-* [x] Measure [paired SPI rearming during two page saves](docs/focus-storage.md#spi-rearming-during-two-page-saves) with blocked CDC and HID writes, matching control traffic and both ARM builds.
-* [x] Compare [block and byte readback verification](docs/focus-storage.md#block-and-byte-readback-verification) on both QEMU builds with matched arrivals, blocked USB writes, corruption tests and header verification.
-* [x] Profile [staggered SPI arrivals during readback](docs/focus-storage.md#staggered-spi-arrivals-during-readback) at all 129 verification reads, with both arrival orders, both USB writes blocked and a matched paired control on both ARM builds.
+* [x] Measure [paired SPI rearming during two page saves](docs/history/focus-storage.md#spi-rearming-during-two-page-saves) with blocked CDC and HID writes, matching control traffic and both ARM builds.
+* [x] Compare [block and byte readback verification](docs/history/focus-storage.md#block-and-byte-readback-verification) on both QEMU builds with matched arrivals, blocked USB writes, corruption tests and header verification.
+* [x] Profile [staggered SPI arrivals during readback](docs/history/focus-storage.md#staggered-spi-arrivals-during-readback) at all 129 verification reads, with both arrival orders, both USB writes blocked and a matched paired control on both ARM builds.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Trace [watchdog start and reloads](docs/startup.md#watchdog-trace-in-qemu) from MBR reset through N2, S140 and RF to Rust main. Nine paths and two MPU controls passed. Keep watchdog service disabled for stopped entry. Verify installed state and channel ownership separately.
@@ -342,7 +347,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Implement [software entry in the Rust flasher](docs/neuron-flash.md#software-bootloader-entry) for stock and Rust. QEMU replayed both stock readiness paths and the Rust guard states. Host tests covered malformed responses and synthetic USB transitions. Live Rust entry remains untested and needs separate approval.
 * [x] Verify [live stock software entry](docs/physical-recovery.md#stock-software-entry-over-usb) and return on the original port. The Rust flasher observed N2 after the top left key prompt and stock returned after one USB power cycle. No loader command or upload.
 * [x] [Restore the private Bazecor configuration](docs/recovery.md#live-settings-restore-on-19-december-2026) after stock software entry. All 35 numeric settings matched direct readback and the owner confirmed layout and lighting. No further power cycle or pairing test.
-* [x] Add [Bazecor backup, restore and direct verification](docs/neuron-flash.md#bazecor-backup-and-restore) to the flasher. QEMU passed both command formats with 43 synthetic settings and the private 35 setting export. It rejected inconsistent backup reads and detected an ignored setter.
+* [x] Add [Bazecor backup, restore and direct verification](docs/neuron-flash.md#settings-backup-and-restore) to the flasher. QEMU passed both command formats with 43 synthetic settings and the private 35 setting export. It rejected inconsistent backup reads and detected an ignored setter.
 * [x] Test [live USB backup and verification](docs/recovery.md#live-usb-backup-and-verification) on stock. All 43 settings matched the new backup and all 35 matched the original export on separate serial connections. No settings changes or firmware upload.
 * [x] Rehearse the [software reboot candidate and stock rollback](docs/neuron-flash.md#application-rollback-in-qemu) with the new 43 setting backup. Both modelled limits passed all 244 interruption cases in total. Live rollback after a failed upload remains unproven.
 * [x] Test [Rust flasher restore and power cycle](docs/recovery.md#rust-flasher-restore-and-power-cycle) on stock. Verified temporary brightness changes, restored the original settings and confirmed all 43 values after USB reconnection. The original 35 setting export also matched.
@@ -350,30 +355,30 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Run the [offline trial rehearsal](docs/neuron-flash.md#offline-trial-rehearsal). Check the linked Reset handler in eight startup states, rollback after 268 simulated interruptions and private profile typing across both emulated halves.
 * [x] Trace [interrupt masks from RF reset](docs/startup.md#interrupt-masks-from-rf-reset) in QEMU. All 672 Rust entries and 1,280 RF samples retained the incoming pair.
 * [x] Replay [historical N2 through S140](docs/startup.md#historical-n2-through-s140) with both handoff paths and 32,768 forwarded interrupts. Check [recovery selection and programming bounds](docs/n2-bootloader.md#recovery-selection-in-qemu) and reject a trailing word outside the requested erase.
-* [x] Check [Focus and Bazecor compatibility](docs/bazecor-focus.md) offline. Compare the legacy Rust API, all 89 help names, 43 passive settings and 35 private values after an emulated USB reset. Connect volatile keymaps, macros, combos, roles, shift settings and relative mouse reports to the keyboard.
+* [x] Check [Focus and Bazecor compatibility](docs/history/bazecor-focus.md) offline. Compare the legacy Rust API, all 89 help names, 43 passive settings and 35 private values after an emulated USB reset. Connect volatile keymaps, macros, combos, roles, shift settings and relative mouse reports to the keyboard.
 * [x] Repeat the [ARM contention measurements](docs/spis-timing.md#focus-input-processing) with role handling and both sockets polled every eight positions. Verify both image layouts.
-* [x] Audit the [remaining 18 stock commands](docs/bazecor-focus.md#coverage-and-remaining-work) against 2.6.0, Bazecor and dygma-focus. Check unsealed storage, binary write rejection, inactive updater queries, protected reset pins and interval delivery to both simulated sockets. Record 77 advertised names and 12 omissions.
-* [x] Measure [large CDC table transfers](docs/focus-timing.md) with both sockets active. Replay 34 cases, bound numeric formatting per packet and verify complete readbacks, malformed writes, resets and blocked endpoints.
-* [x] Measure [dense typing and macro playback](docs/focus-timing.md#dense-typing-and-macro-playback) with both sockets active during colour map and Superkey transfers. Check exact HID reports and macro replacement separately on the host.
-* [x] [Service both sockets after housekeeping](docs/focus-timing.md#servicing-both-sockets-before-usb) before USB. Verify deferred dispatch, executor wakes, CDC progress and arrivals just after the new poll.
-* [x] [Service arrivals during housekeeping scans](docs/focus-timing.md#arrivals-during-housekeeping-scans) and check both socket orders, simultaneous completions, queued keys and USB progress.
-* [x] Measure [Superkey holds and cross hand combos](docs/focus-timing.md#active-superkeys-and-combos) during large colour and macro transfers. Verify timed decision reports and both socket orders.
-* [x] Trace [Bazecor lighting and raw HID](docs/bazecor-focus.md#lighting-and-layer-lens) through the tagged sources and published images. Check synthetic USB notifications and half packet layouts.
+* [x] Audit the [remaining 18 stock commands](docs/history/bazecor-focus.md#coverage-and-remaining-work) against 2.6.0, Bazecor and dygma-focus. Check unsealed storage, binary write rejection, inactive updater queries, protected reset pins and interval delivery to both simulated sockets. Record 77 advertised names and 12 omissions.
+* [x] Measure [large CDC table transfers](docs/history/focus-timing.md) with both sockets active. Replay 34 cases, bound numeric formatting per packet and verify complete readbacks, malformed writes, resets and blocked endpoints.
+* [x] Measure [dense typing and macro playback](docs/history/focus-timing.md#dense-typing-and-macro-playback) with both sockets active during colour map and Superkey transfers. Check exact HID reports and macro replacement separately on the host.
+* [x] [Service both sockets after housekeeping](docs/history/focus-timing.md#servicing-both-sockets-before-usb) before USB. Verify deferred dispatch, executor wakes, CDC progress and arrivals just after the new poll.
+* [x] [Service arrivals during housekeeping scans](docs/history/focus-timing.md#arrivals-during-housekeeping-scans) and check both socket orders, simultaneous completions, queued keys and USB progress.
+* [x] Measure [Superkey holds and cross hand combos](docs/history/focus-timing.md#active-superkeys-and-combos) during large colour and macro transfers. Verify timed decision reports and both socket orders.
+* [x] Trace [Bazecor lighting and raw HID](docs/history/bazecor-focus.md#lighting-and-layer-lens) through the tagged sources and published images. Check synthetic USB notifications and half packet layouts.
 * [x] Implement [asynchronous wired lighting](docs/lighting-stock.md#asynchronous-wired-delivery), reconnect and retry handling. Test the palette length discrepancy, layer selection, brightness and stock mode behaviour offline.
-* [x] Profile the [increased rearm delay](docs/focus-timing.md#paired-lighting-reads) and add paired lighting reads during CDC traffic to the ARM replay. Separate Focus line completion and verify retries, blocked CDC and both socket orders offline.
-* [x] Generate [automatic Layer Lens notifications](docs/lighting-hid.md#rust-usb-delivery) from mapped keyboard actions and Focus layer edits. Verify gesture timing, blocked writes, wake, half timeouts and USB resets offline.
+* [x] Profile the [increased rearm delay](docs/history/focus-timing.md#paired-lighting-reads) and add paired lighting reads during CDC traffic to the ARM replay. Separate Focus line completion and verify retries, blocked CDC and both socket orders offline.
+* [x] Generate [automatic Layer Lens notifications](docs/history/lighting-hid.md#rust-usb-delivery) from mapped keyboard actions and Focus layer edits. Verify gesture timing, blocked writes, wake, half timeouts and USB resets offline.
 * [x] Implement [partial lighting edits and legacy aliases](docs/lighting-stock.md#partial-edits-and-legacy-aliases). Check all RGB prefix lengths, the published LED map, client restore order and complete delivery of palette and colour map edits to both stock half models.
 * [x] Match [next and previous effect selection](docs/lighting-stock.md#effect-selection) from all eleven modes. Verify Shift reversal on physical keys, Focus readback and mode packets on both socket assignments.
-* [x] Profile [Layer Lens bursts](docs/focus-timing.md#layer-lens-bursts) during colour map and macro transfers on both sockets. Compare rearming and full turns under HID stalls. Check staggered key input, queue overflow and exact colour readback on the host.
-* [x] Replay [staggered arrivals during Lens compaction](docs/focus-timing.md#staggered-arrivals-during-lens-compaction) with both sockets leading in turn. Compare three interrupt phases against the same traffic with queue space and verify acknowledgements, HID release order and CDC completion.
-* [x] Optimise [Lens queue compaction](docs/focus-timing.md#in-place-lens-compaction). Check the final layer, hold releases, wake handling and ordering across wraps. Compare both delayed sockets at matched interrupt timings.
-* [x] Profile [staggered key frames and lighting reads](docs/focus-timing.md#staggered-keys-and-lighting-reads) during colour and macro transfers. Check both hands and socket assignments, blocked readback and queued lighting. Separate actual key frames from status polls.
-* [x] Split [CDC uploads](docs/focus-timing.md#bounded-cdc-input) into 32 byte steps. Check reset, rejected binary input, readback and rearming on both sockets.
-* [x] Profile [final Focus acknowledgements and colour readback](docs/focus-timing.md#final-acknowledgements-and-colour-readback). Check both lighting streams across a blocked reply and USB reset. Compare matched lighting phases.
-* [x] Benchmark [aligned colour and macro copies and yielding before readback](docs/focus-timing.md#aligned-tables-and-the-readback-yield) separately and together. Verify atomic edits, reset and both socket orders.
-* [x] Explain [Superkey cases 69 and 73](docs/focus-timing.md#matched-superkey-uploads) with both sockets active. Matched phase tests isolated the fresh CDC packet overlap. Keep the readback yield.
-* [x] Compare the [mock CDC receive copy and Embassy nRF USB path](docs/cdc-receive.md). Verify OUT readiness, direct buffer use, rearming and both sockets during Superkey uploads.
-* [x] Verify [staggered SPI completions during delayed USB OUT DMA](docs/cdc-receive.md#staggered-spi-arrivals-during-usb-dma). Both IRQ orders passed without cancelling a transfer. Socket rearming waited for completion.
+* [x] Profile [Layer Lens bursts](docs/history/focus-timing.md#layer-lens-bursts) during colour map and macro transfers on both sockets. Compare rearming and full turns under HID stalls. Check staggered key input, queue overflow and exact colour readback on the host.
+* [x] Replay [staggered arrivals during Lens compaction](docs/history/focus-timing.md#staggered-arrivals-during-lens-compaction) with both sockets leading in turn. Compare three interrupt phases against the same traffic with queue space and verify acknowledgements, HID release order and CDC completion.
+* [x] Optimise [Lens queue compaction](docs/history/focus-timing.md#in-place-lens-compaction). Check the final layer, hold releases, wake handling and ordering across wraps. Compare both delayed sockets at matched interrupt timings.
+* [x] Profile [staggered key frames and lighting reads](docs/history/focus-timing.md#staggered-keys-and-lighting-reads) during colour and macro transfers. Check both hands and socket assignments, blocked readback and queued lighting. Separate actual key frames from status polls.
+* [x] Split [CDC uploads](docs/history/focus-timing.md#bounded-cdc-input) into 32 byte steps. Check reset, rejected binary input, readback and rearming on both sockets.
+* [x] Profile [final Focus acknowledgements and colour readback](docs/history/focus-timing.md#final-acknowledgements-and-colour-readback). Check both lighting streams across a blocked reply and USB reset. Compare matched lighting phases.
+* [x] Benchmark [aligned colour and macro copies and yielding before readback](docs/history/focus-timing.md#aligned-tables-and-the-readback-yield) separately and together. Verify atomic edits, reset and both socket orders.
+* [x] Explain [Superkey cases 69 and 73](docs/history/focus-timing.md#matched-superkey-uploads) with both sockets active. Matched phase tests isolated the fresh CDC packet overlap. Keep the readback yield.
+* [x] Compare the [mock CDC receive copy and Embassy nRF USB path](docs/history/cdc-receive.md). Verify OUT readiness, direct buffer use, rearming and both sockets during Superkey uploads.
+* [x] Verify [staggered SPI completions during delayed USB OUT DMA](docs/history/cdc-receive.md#staggered-spi-arrivals-during-usb-dma). Both IRQ orders passed without cancelling a transfer. Socket rearming waited for completion.
 * [x] Use [named HID keys](crates/hid-reports/src/key.rs) in the factory layouts with the shared `Layout` type and `Key(...)` constructor. All 160 Focus values and the ARM application hash matched the previous build.
 * [x] Support `Trans` in factory layouts. Kaleidoscope `9b1fc45:src/kaleidoscope/layers.cpp` checks layers in reverse activation order and defaults to layer zero. Stock Defy 2.6.0 NUMPAD uses `Key_NoKey` for its blocked positions. All 160 factory codes remain unchanged.
 * [x] Match factory layer actions to Kaleidoscope `9b1fc45:src/kaleidoscope/key_defs_keymaps.h`. Verify move, toggle and momentary codes, key release behaviour and all 160 factory positions. NUMPAD retains `MoveToLayer(Qwerty)` at index 155.
@@ -389,18 +394,18 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Measure [SPI rearming and HID report spacing](docs/spis-timing.md#mixed-superkey-interruptions) during mixed Superkey interruptions across both socket assignments. Reproduce both the immediate USB path and missed host polls.
 * [x] Implement the [Qukey backlog and Superkey overflow](docs/lighting-stock.md#qukey-backlog-and-superkey-overflow), including the single pending event release bypass, queued layer lookup, holds and fast releases after failed insertion.
 * [x] Trace the stock prior interval fallthrough and test the second flush with the old head mapping.
-* [x] Compare [live remapping](docs/bazecor-focus.md#live-remapping) during held actions, pending Qukeys and Superkey gestures. Test both Bazecor save orders and cached layer selection.
-* [x] Compare [explicit numeric Qukeys](docs/bazecor-focus.md#numeric-qukey-collisions) that share a code with a converted Superkey, including aliases, modifier flags and readback after a Superkey map change.
-* [x] Compare [overlapping flagged Qukey taps](docs/bazecor-focus.md#overlapping-flagged-taps) and ordinary presses against the stock HID modifier mask in both release orders. Check duplicate usages and queued release restoration.
-* [x] Compare [injected Superkey and macro taps](docs/bazecor-focus.md#injected-taps) during held flagged Qukeys against the stock HID mask and release handling.
-* [x] Compare [macro down and up instructions](docs/bazecor-focus.md#macro-keyboard-reports), explicit reports and overlapping physical usages during held flagged Qukeys. Include Caps Word, waits, cancelled flags and the final runtime send.
-* [x] Trace [absolute pointer actions and mixed macro reports](docs/bazecor-focus.md#mixed-macro-reports). Check the silent warp driver, mouse button overlap, consumer capacity and report order.
-* [x] Compare [stock HID buffering](docs/bazecor-focus.md#macro-backpressure) and test mixed macro groups, physical release and reset while polling stalls.
-* [x] Compare [nested macro triggers and OneShot interactions](docs/bazecor-focus.md#nested-macros-and-oneshot) with the pinned plugins and test both trigger paths.
-* [x] Compare [injected layer actions](docs/bazecor-focus.md#injected-layer-actions) against the pinned layer handler, including explicit sends and held layer keys.
-* [x] Compare [overlay gestures during macro playback](docs/lighting-hid.md#overlay-gestures-during-macro-playback) against stock, including nested waits, saturated Qukeys and USB delivery order.
-* [x] Compare [saved Superkey overlays](docs/lighting-hid.md#saved-superkey-overlays), holds and repeats with the pinned action handler. Keep matching releases for delayed taps.
-* [ ] Resolve the [remaining Focus gaps](docs/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
+* [x] Compare [live remapping](docs/history/bazecor-focus.md#live-remapping) during held actions, pending Qukeys and Superkey gestures. Test both Bazecor save orders and cached layer selection.
+* [x] Compare [explicit numeric Qukeys](docs/history/bazecor-focus.md#numeric-qukey-collisions) that share a code with a converted Superkey, including aliases, modifier flags and readback after a Superkey map change.
+* [x] Compare [overlapping flagged Qukey taps](docs/history/bazecor-focus.md#overlapping-flagged-taps) and ordinary presses against the stock HID modifier mask in both release orders. Check duplicate usages and queued release restoration.
+* [x] Compare [injected Superkey and macro taps](docs/history/bazecor-focus.md#injected-taps) during held flagged Qukeys against the stock HID mask and release handling.
+* [x] Compare [macro down and up instructions](docs/history/bazecor-focus.md#macro-keyboard-reports), explicit reports and overlapping physical usages during held flagged Qukeys. Include Caps Word, waits, cancelled flags and the final runtime send.
+* [x] Trace [absolute pointer actions and mixed macro reports](docs/history/bazecor-focus.md#mixed-macro-reports). Check the silent warp driver, mouse button overlap, consumer capacity and report order.
+* [x] Compare [stock HID buffering](docs/history/bazecor-focus.md#macro-backpressure) and test mixed macro groups, physical release and reset while polling stalls.
+* [x] Compare [nested macro triggers and OneShot interactions](docs/history/bazecor-focus.md#nested-macros-and-oneshot) with the pinned plugins and test both trigger paths.
+* [x] Compare [injected layer actions](docs/history/bazecor-focus.md#injected-layer-actions) against the pinned layer handler, including explicit sends and held layer keys.
+* [x] Compare [overlay gestures during macro playback](docs/history/lighting-hid.md#overlay-gestures-during-macro-playback) against stock, including nested waits, saturated Qukeys and USB delivery order.
+* [x] Compare [saved Superkey overlays](docs/history/lighting-hid.md#saved-superkey-overlays), holds and repeats with the pinned action handler. Keep matching releases for delayed taps.
+* [ ] Resolve the [remaining Focus gaps](docs/history/bazecor-focus.md#coverage-and-remaining-work) before declaring parity.
 * [ ] **Stage 4 hardware acceptance** Complete the [physical trial record](docs/spis.md#hardware-acceptance-record) after stage 3 and explicit approval. Leave reset pins as inputs pending PCB verification. Confirm actual rearm slack, reset timing, retry, wake and releases.
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
@@ -459,7 +464,7 @@ The ARM application now connects both SPIS peripherals to composite USB. Physica
 
 ## 6. Reach replacement parity
 
-Continue the [2.6.0 Focus inventory](docs/bazecor-focus.md) and compare Kaleidoscope plugins against actual use. Prioritise saved keymaps, layers, key roles, macros, combos, LED state, battery and power management. Implement configuration reads first. Test the storage layout and CRC on disposable images before enabling writes. Keep Focus, Bazecor and the stock update path interoperable. Document any outstanding gaps.
+Continue the [2.6.0 Focus inventory](docs/history/bazecor-focus.md) and compare Kaleidoscope plugins against actual use. Prioritise saved keymaps, layers, key roles, macros, combos, LED state, battery and power management. Implement configuration reads first. Test the storage layout and CRC on disposable images before enabling writes. Keep Focus, Bazecor and the stock update path interoperable. Document any outstanding gaps.
 
 Run a regression matrix across both sockets, single and paired halves, cable swaps, RF, BLE, host sleep, battery states and cold boots. Compare latency and reliability with stock. Verify settings and bonds survive upgrades and rollback. A working replacement requires these results and a repeatable restore procedure.
 

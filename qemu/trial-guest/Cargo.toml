@@ -16,12 +16,6 @@ path = "src/bin/routes.rs"
 test = false
 bench = false
 
-[[bin]]
-name = "settings"
-path = "src/bin/settings.rs"
-test = false
-bench = false
-
 [features]
 historical = []
 bounded = []
@@ -29,7 +23,6 @@ rc-replay = []
 
 [dependencies]
 dygma-device.workspace = true
-focus-protocol = { workspace = true, features = ["compact-focus"] }
 
 [lints.clippy]
 needless_range_loop = "allow"

@@ -1,10 +1,10 @@
-use focus_protocol::Focus;
+use keyboard_settings::Configuration;
 
-/// Board services the USB runtime reaches through Focus.
+/// Board services the USB runtime reaches through the configuration.
 pub trait Platform {
-    fn prepare(&mut self, _focus: &mut Focus) {}
+    fn prepare(&mut self, _config: &mut Configuration) {}
 
-    fn session(&mut self, _focus: &mut Focus) {}
+    fn session(&mut self, _config: &mut Configuration) {}
 
     fn loader_available(&self) -> bool {
         false
@@ -18,9 +18,9 @@ pub trait Platform {
     #[cfg(feature = "first-save")]
     fn save(
         &mut self,
-        _focus: &mut Focus,
-    ) -> impl Future<Output = focus_protocol::image::SaveState> {
-        async { focus_protocol::image::SaveState::Disabled }
+        _config: &mut Configuration,
+    ) -> impl Future<Output = keyboard_settings::SaveState> {
+        async { keyboard_settings::SaveState::Disabled }
     }
 
     #[cfg(feature = "key-confirm")]

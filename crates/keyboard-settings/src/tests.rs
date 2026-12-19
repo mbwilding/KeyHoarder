@@ -1,0 +1,218 @@
+use super::*;
+extern crate std;
+use std::vec::Vec;
+
+fn scalar(name: &str) -> usize {
+    (0..Model::scalar_count())
+        .find(|&i| Model::scalar_info(i).is_some_and(|(n, _, _)| n == name))
+        .unwrap()
+}
+
+#[test]
+fn scalars_reject_out_of_range_values() {
+    for i in 0..Model::scalar_count() {
+        let (name, min, max) = Model::scalar_info(i).unwrap();
+        let max = if name == "wireless.rf.power" { 2 } else { max };
+        for value in [min, max, min + (max - min) / 2] {
+            let mut model = Model::default();
+            model.set_scalar(i, value).unwrap();
+            let reset = name == "superkeys.holdstart" && value == u16::MAX;
+            let expected = if reset { 236 } else { value };
+            assert_eq!(model.scalar(i), Some(expected), "{name}");
+        }
+        if max < u16::MAX {
+            assert_eq!(
+                Model::default().set_scalar(i, max + 1),
+                Err(Rejected),
+                "{name}"
+            );
+        }
+    }
+    assert_eq!(
+        Model::default().set_scalar(Model::scalar_count(), 0),
+        Err(Rejected)
+    );
+}
+
+#[test]
+fn minimum_hold_mirrors_into_the_superkey_overlap() {
+    let mut model = Model::default();
+    model
+        .set_scalar(scalar("qukeys.minimumHoldTime"), 33)
+        .unwrap();
+    assert_eq!(model.scalar(scalar("superkeys.overlap")), Some(33));
+    model
+        .set_scalar(scalar("superkeys.holdstart"), u16::MAX)
+        .unwrap();
+    assert_eq!(model.scalar(scalar("superkeys.holdstart")), Some(236));
+}
+
+#[test]
+fn keys_written_in_chunks_match_one_upload() {
+    let keys: Vec<u16> = (0..120u16)
+        .map(|i| match i % 9 {
+            0 => roles::SUPER + i % 7,
+            4 => 53980,
+            _ => 4 + i % 60,
+        })
+        .collect();
+    let mut whole = Model::default();
+    whole.set_superkeys(0, &[8, 224, 1, 1, 1, 1]).unwrap();
+    whole.set_keys(0, &keys).unwrap();
+    let mut chunked = Model::default();
+    chunked.set_superkeys(0, &[8, 224, 1, 1, 1, 1]).unwrap();
+    for (n, chunk) in keys.chunks(31).enumerate() {
+        chunked.set_keys(n * 31, chunk).unwrap();
+    }
+    while whole.remap_step() {}
+    while chunked.remap_step() {}
+    assert_eq!(whole.custom, chunked.custom);
+    assert_eq!(whole.transparency, chunked.transparency);
+    assert_eq!(whole.role_end, chunked.role_end);
+    for (i, &key) in keys.iter().enumerate() {
+        assert_eq!(chunked.key(i), Some(key));
+    }
+    assert_eq!(chunked.set_keys(799, &[1, 2]), Err(Rejected));
+}
+
+fn configured() -> Model {
+    let mut model = Model::default();
+    model
+        .set_superkeys(0, &[8, 224, 1, 1, 1, 1, 5, 225, 1, 1, 1, 1])
+        .unwrap();
+    let keys: Vec<u16> = (0..800u16)
+        .map(|i| match i % 11 {
+            0 => roles::SUPER + i % 5,
+            3 => 53980,
+            7 => 65535,
+            _ => 4 + i % 60,
+        })
+        .collect();
+    model.set_keys(0, &keys).unwrap();
+    let macros: Vec<u8> = (0..2048).map(|i| ((i * 7) % 256) as u8).collect();
+    model.set_macros(0, &macros).unwrap();
+    let palette: Vec<u8> = (0..64).map(|i| (i * 3) as u8).collect();
+    model.set_palette(0, &palette).unwrap();
+    let colors: Vec<u8> = (0..1780).map(|i| (i % 16) as u8).collect();
+    model.set_colors(0, &colors).unwrap();
+    model
+        .set_combos(&[0, 1, 2, 255, 255, 255, 255, 4, 5])
+        .unwrap();
+    model.set_mode(4).unwrap();
+    model.set_scalar(scalar("mouse.speedLimit"), 90).unwrap();
+    model.only_custom = true;
+    model.keyscan = 9;
+    while model.remap_step() {}
+    model.set_layer_name(2, "Gaming").unwrap();
+    model
+}
+
+#[test]
+fn records_round_trip_the_configured_model() {
+    let model = configured();
+    let mut record = std::vec![0u8; MAX_RECORD];
+    let len = model.encode_record(&mut record).unwrap();
+    assert!(len <= MAX_RECORD && len.is_multiple_of(4), "{len}");
+    let mut loaded = Model::decode_record(&record[..len]).unwrap();
+    while loaded.remap_step() {}
+    assert_eq!(loaded.custom, model.custom);
+    assert_eq!(loaded.transparency, model.transparency);
+    assert_eq!(loaded.settings.superkeys, model.settings.superkeys);
+    assert_eq!(loaded.settings.macros, model.settings.macros);
+    assert_eq!(loaded.settings.palette, model.settings.palette);
+    assert_eq!(loaded.settings.colors, model.settings.colors);
+    assert_eq!(loaded.settings.combos, model.settings.combos);
+    assert_eq!(loaded.settings.mode, 4);
+    assert_eq!(loaded.only_custom, model.only_custom);
+    assert_eq!(loaded.keyscan, 9);
+    assert_eq!(loaded.layer_name(2), Some("Gaming"));
+    assert_eq!(loaded.layer_name(0), Some(""));
+    for i in 0..Model::scalar_count() {
+        assert_eq!(loaded.scalar(i), model.scalar(i));
+    }
+    let mut again = std::vec![0u8; MAX_RECORD];
+    let len2 = loaded.encode_record(&mut again).unwrap();
+    assert_eq!(&again[..len2], &record[..len]);
+}
+
+#[test]
+fn records_skip_unknown_sections_and_keep_defaults_for_bad_values() {
+    let model = configured();
+    let mut record = std::vec![0u8; MAX_RECORD + 16];
+    let len = model.encode_record(&mut record[8..]).unwrap();
+    record[..8].copy_from_slice(&[0x99, 0x7f, 3, 0, 1, 2, 3, 0]);
+    let loaded = Model::decode_record(&record[..len + 8]).unwrap();
+    assert_eq!(loaded.settings.macros, model.settings.macros);
+    let limit = Model::scalar_count();
+    let mut bad = std::vec![0u8; 4 + limit * 2];
+    bad[..2].copy_from_slice(&7u16.to_le_bytes());
+    bad[2..4].copy_from_slice(&((limit * 2) as u16).to_le_bytes());
+    bad[4..].fill(0xff);
+    let loaded = Model::decode_record(&bad).unwrap();
+    for i in 0..limit {
+        let (_, _, max) = Model::scalar_info(i).unwrap();
+        let expected = if max == u16::MAX {
+            u16::MAX
+        } else {
+            Model::default().scalar(i).unwrap()
+        };
+        assert_eq!(
+            loaded.scalar(i),
+            Some(expected),
+            "{:?}",
+            Model::scalar_info(i)
+        );
+    }
+    assert!(Model::decode_record(&record[..len + 8 - 2]).is_err());
+}
+
+#[test]
+fn layer_names_are_bounded_utf8() {
+    let mut model = Model::default();
+    assert!(model.set_layer_name(0, "Ångström layer").is_ok());
+    assert_eq!(model.layer_name(0), Some("Ångström layer"));
+    assert_eq!(model.set_layer_name(0, &"x".repeat(25)), Err(Rejected));
+    assert_eq!(model.set_layer_name(10, "x"), Err(Rejected));
+    assert_eq!(model.set_layer_name(1, "a\0b"), Err(Rejected));
+}
+
+#[test]
+fn tables_reject_writes_past_their_end() {
+    let mut model = Model::default();
+    assert_eq!(model.set_mode(11), Err(Rejected));
+    assert_eq!(model.set_macros(2047, &[1, 2]), Err(Rejected));
+    assert_eq!(model.set_palette(63, &[1, 2]), Err(Rejected));
+    assert_eq!(model.set_colors(1779, &[1, 2]), Err(Rejected));
+    assert_eq!(model.set_superkeys(773, &[1, 2]), Err(Rejected));
+    assert_eq!(model.set_combo_words(288, &[1, 2]), Err(Rejected));
+    assert_eq!(model.set_combos(&[]), Err(Rejected));
+}
+
+#[test]
+fn layer_edits_respect_the_layer_limit() {
+    let mut config = Configuration::default();
+    assert_eq!(config.layer_limit(), 12);
+    assert!(config.move_to_layer(11));
+    config.set_only_custom(true);
+    assert_eq!(config.layer_limit(), 10);
+    assert!(!config.move_to_layer(10));
+    assert!(!config.set_layer_mask(1 << 10));
+    assert!(config.set_layer_mask(0b101));
+    assert_eq!(config.layers().1, 0b101);
+    config.set_default_layer(0x7f);
+    assert_eq!(config.layout(), (true, 0x7e));
+}
+
+#[test]
+fn a_session_reset_fails_a_pending_save_and_drops_requests() {
+    let mut config = Configuration::default();
+    config.set_bootloader_available(true);
+    assert!(config.request_loader());
+    assert!(config.trigger_macro(3));
+    assert!(!config.trigger_macro(128));
+    config.save_state = SaveState::Pending;
+    config.reset_session();
+    assert_eq!(config.save_state, SaveState::Failed);
+    assert!(!config.take_bootloader_request());
+    assert!(config.trigger.is_none());
+}

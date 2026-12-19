@@ -4,7 +4,7 @@ The [Rust selector](../crates/dygma-connection/src/lib.rs) models one call to [C
 
 ## Startup and persistence
 
-* The selector reads [force BLE](focus-storage.md#ble-metadata-at-startup) once. When set it requests BLE before testing USB. BLE startup detaches USB, starts advertising and reconciles peer references. It then clears the stored flag and requests a commit. The cached flag remains true. This suppresses servicing some pending lighting requests until restart.
+* The selector reads [force BLE](history/focus-storage.md#ble-metadata-at-startup) once. When set it requests BLE before testing USB. BLE startup detaches USB, starts advertising and reconciles peer references. It then clears the stored flag and requests a commit. The cached flag remains true. This suppresses servicing some pending lighting requests until restart.
 * Stock samples USB readiness or BLE initialisation every 250 ms using unsigned elapsed time. It can report an available host while BLE is advertising. On a newly available USB host with neither wireless backend running it requests RF and enables both pipes. A host status request can trigger another notification.
 * On wireless boards without a host, the timeout comparison is strictly above 500 ms of uptime. The local timer is zeroed on each call at `0x4BAC8`. The earlier timer assignment never reaches the test at `0x4BC46`. Automatic BLE requires exactly one asserted side input and neither battery status equal to 1 or 2. Connector inputs are GPIO observations. A simulated SPI connection alone cannot establish their level.
 * With an active BLE connection or advertising and both side inputs low, the selector requests reset. A pending host notification can override that transition. A pairing press observed during the host check instead selects idle. A press during the separate pairing check selects reset.
@@ -42,7 +42,7 @@ The same [QEMU comparison](../qemu/connection-guest/src/radio.rs) now runs the r
 
 * Setup at `0x431A8` reads byte 1660. Only 255 requests a rewrite to zero. Zero, one and two select 0, 4 and 8 dBm. Values 3 through 254 remain readable but skip power selection.
 * Initialisation at `0x4323C` sets the running flag before gateway initialisation, accepts a suggested address, optionally sets power, enables the gateway and opens pipes one and two. Across 256 stored bytes and four simulated result codes, all 1,024 sequences followed this order. Stock continues after error, busy and incomplete results. No actual RF success can be inferred from the running flag.
-* The Focus comparison calls `0x432B0` with simulated parsed numbers, help handling and end of line checks. Stock narrows to eight bits at `0x433BC`, then accepts power through two. The channel hopping setter stores all 16 bits at `0x4340E` without a commit. The [Rust decimal parser](../crates/focus-protocol/tests/bazecor.rs) and released numeric handlers each passed every value from zero through 65,535 against these rules. The stock serial tokenizer itself was bypassed.
+* The Focus comparison calls `0x432B0` with simulated parsed numbers, help handling and end of line checks. Stock narrows to eight bits at `0x433BC`, then accepts power through two. The channel hopping setter stores all 16 bits at `0x4340E` without a commit. The [Rust decimal parser](https://github.com/mbwilding/dygma/blob/0bbc045/crates/focus-protocol/tests/bazecor.rs) and released numeric handlers each passed every value from zero through 65,535 against these rules. The stock serial tokenizer itself was bypassed.
 * The Rust USB replay accepts power 258 as two, ignores three and restores two after a RAM save. Channel hopping reads back 65,535 and resets to zero. The ordinary device build only keeps these values in RAM. Neither setter operates a physical radio.
 
 ## BLE startup and pairing key
@@ -70,7 +70,7 @@ At `0x42FCC..0x43040` the release widens a 32 bit clock to 64 bits before subtra
 
 ## Channel switch interruption
 
-The [combined simulation](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/channel.rs) steps the switch, both sockets, USB and the [journal](focus-storage.md#ble-edits-during-focus-saves) once per synthetic millisecond. The clock wraps during the switch. A brightness edit shares the channel save. All 272 runs delivered the complete macro table through a single packet buffer. These elapsed counts depend on the simulated poll rate.
+The [combined simulation](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/channel.rs) steps the switch, both sockets, USB and the [journal](history/focus-storage.md#ble-edits-during-focus-saves) once per synthetic millisecond. The clock wraps during the switch. A brightness edit shares the channel save. All 272 runs delivered the complete macro table through a single packet buffer. These elapsed counts depend on the simulated poll rate.
 
 | Result injected at each of 68 callback positions | Elapsed simulated ms | Switch outcome |
 | --- | ---: | --- |
@@ -161,7 +161,7 @@ The host replay publishes the preferred hand IDs and both battery snapshots at e
 
 The released Focus routine at 0x41D24 takes the low byte of all 65,536 synthetic numeric inputs. [QEMU](../qemu/connection-guest/src/battery.rs) substitutes numeric input, end of line, packet capture and commit. The release writes byte 1659 in the RAM image, marks it dirty only on change and requests one commit even for identical data. Each write broadcasts command 42 with the byte. A separate 3,072 calls at 0x41AAC cover every mode on six devices with both continuation flags. This callback preserves the sender and flag. The comparison checks the header fields and declared payload only.
 
-The Rust setter now narrows the same way. The [startup model](../crates/focus-protocol/src/image/boot.rs) repairs 255 to zero on restart. The host replay stages up to 127 edits between scans, including duplicates, and remembers the latest mode even if a broadcast drops. Connection sends it only to that hand after configuration and host status. This order follows [Communications initialisation before plugin setup](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/src/mainDefy.cpp#L412-L415). QEMU exercised the callbacks separately. Physical storage and packet delivery remain unverified.
+The Rust setter now narrows the same way. The [startup model](https://github.com/mbwilding/dygma/blob/0bbc045/crates/focus-protocol/src/image/boot.rs) repairs 255 to zero on restart. The host replay stages up to 127 edits between scans, including duplicates, and remembers the latest mode even if a broadcast drops. Connection sends it only to that hand after configuration and host status. This order follows [Communications initialisation before plugin setup](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/src/mainDefy.cpp#L412-L415). QEMU exercised the callbacks separately. Physical storage and packet delivery remain unverified.
 
 ## RF deadline ordering
 
@@ -277,7 +277,7 @@ The lowest sampled SP was 0x2000F920 with 67,296 bytes of stack and 25,864 bytes
 
 ## ARM RF with a RAM journal
 
-Use `cargo xtask connection --replay journal --trace-stack` to add the disposable [settings journal](focus-storage.md) and trace the stack. Each run starts with factory defaults in RAM, uses the external Focus runtime and advances the simulated storage clock past the save delay after the upload acknowledgement. Each USB poll permits at most one storage step. Both pipes receive battery samples while the last writes drain. All eight runs completed 68 simulated operations, retired staging and preserved all 2,048 uploaded bytes. The macro readback and both 30 byte HID releases are checked byte for byte.
+Use `cargo xtask connection --replay journal --trace-stack` to add the disposable [settings journal](history/focus-storage.md) and trace the stack. Each run starts with factory defaults in RAM, uses the external Focus runtime and advances the simulated storage clock past the save delay after the upload acknowledgement. Each USB poll permits at most one storage step. Both pipes receive battery samples while the last writes drain. All eight runs completed 68 simulated operations, retired staging and preserved all 2,048 uploaded bytes. The macro readback and both 30 byte HID releases are checked byte for byte.
 
 In the first combined guest the lowest sampled SP was 0x20010DD8 with 61,992 stack bytes and **2,072 bytes spare**. The static runtime includes the writer and Focus, with both simulated flash images in RAM. A live device would have different storage, executor and interrupt costs. This result does not establish safe headroom.
 

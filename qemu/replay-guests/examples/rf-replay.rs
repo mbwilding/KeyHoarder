@@ -3,10 +3,9 @@
 
 #[path = "common/semihost.rs"]
 mod semihost;
-#[path = "spis-replay/traffic.rs"]
-mod traffic;
 #[path = "spis-replay/usb.rs"]
 mod usb;
+use config_protocol::{Request, Response, Table, encode, frames};
 use core::{
     pin::pin,
     task::{Context, Waker},
@@ -18,33 +17,70 @@ use dygma_protocol::{
 };
 use embassy_nrf as _;
 use semihost::print;
-use traffic::{Power, line};
 use usb::{DriverMock, Traffic};
 
-#[cfg(feature = "settings-replay")]
-#[path = "common/storage.rs"]
-mod storage;
-#[cfg(feature = "settings-replay")]
-use focus_protocol::{
-    Focus,
-    image::{
-        journal::{Controller, Journal, Runtime},
-        writer::Input,
-    },
-};
-
-#[cfg(feature = "settings-replay")]
-#[path = "rf-replay/startup.rs"]
-mod startup;
-
-#[cfg(feature = "settings-replay")]
-const MARKERS: bool = option_env!("DEFY_RF_MARKERS").is_some();
-
-#[cfg(feature = "settings-replay")]
-type Storage<'a> = storage::Storage<'a, MARKERS>;
+struct Power;
+impl dygma_neuron_wireless::vbus::SessionPower for Power {
+    fn begin_session(&self) -> bool {
+        true
+    }
+    fn take_removal(&self) -> bool {
+        false
+    }
+}
 
 const SIDES: [Side; 2] = [Side::Left, Side::Right];
-static INPUT: [u8; 10 + 4 * 2048 + 1] = line(b"macros.map", b" 255");
+const SLICE: usize = config_protocol::MAX_CHUNK;
+const FRAME: usize = config_protocol::REPORT;
+
+/// Configuration OUT frames for a macro table write and its read back, and the expected
+/// IN frames: one acknowledgement, then the table slice.
+struct Config {
+    write: &'static [u8],
+    read: &'static [u8],
+    expected: &'static [u8],
+    acknowledged: usize,
+    total: usize,
+}
+
+fn push(id: u16, bytes: &[u8], out: &mut [u8]) -> usize {
+    let mut len = 0;
+    for frame in frames(id, false, bytes) {
+        out[len..len + FRAME].copy_from_slice(&frame);
+        len += FRAME;
+    }
+    len
+}
+
+fn config() -> Config {
+    let slice = [255; SLICE];
+    let write = cortex_m::singleton!(: [u8; 9 * FRAME] = [0; 9 * FRAME]).unwrap();
+    let read = cortex_m::singleton!(: [u8; FRAME] = [0; FRAME]).unwrap();
+    let expected = cortex_m::singleton!(: [u8; 9 * FRAME] = [0; 9 * FRAME]).unwrap();
+    let request = Request::WriteTable {
+        table: Table::Macros,
+        offset: 0,
+        data: &slice,
+    };
+    let mut buf = [0; config_protocol::MAX_MESSAGE];
+    let written = push(1, encode(&request, &mut buf).unwrap(), write);
+    let request = Request::ReadTable {
+        table: Table::Macros,
+        offset: 0,
+        len: SLICE as u16,
+    };
+    assert_eq!(push(2, encode(&request, &mut buf).unwrap(), read), FRAME);
+    let acknowledged = push(1, encode(&Response::Done, &mut buf).unwrap(), expected);
+    let table = encode(&Response::Table(&slice), &mut buf).unwrap();
+    let total = acknowledged + push(2, table, &mut expected[acknowledged..]);
+    Config {
+        write: &write[..written],
+        read,
+        expected: &expected[..total],
+        acknowledged,
+        total,
+    }
+}
 
 fn input(pair: &mut Pair, side: Side, command: u8, payload: &[u8]) -> Receive {
     let mut buf = [0; MAX_RF_SIZE];
@@ -112,25 +148,10 @@ fn connect(pair: &mut Pair, events: &Events) {
 }
 
 #[inline(never)]
-fn replay(
-    events: &Events,
-    blocked: Side,
-    extra: usize,
-    #[cfg(feature = "settings-replay")] cut: u64,
-    #[cfg(feature = "settings-replay")] (focus, controller): (&mut Focus, Controller<'_>),
-) {
+fn replay(events: &Events, blocked: Side, extra: usize, config: &Config) {
     events.set_configured(true);
     let traffic = Traffic {
-        verify_cdc: Some(|offset, bytes| {
-            for (pos, &byte) in (offset..).zip(bytes) {
-                let expected = match pos {
-                    0..5 => b"\r\n.\r\n"[pos],
-                    5..8197 => b"255 "[(pos - 5) % 4],
-                    _ => b"\r\n.\r\n"[pos - 8197],
-                };
-                assert_eq!(byte, expected);
-            }
-        }),
+        expected_config: Some(config.expected),
         ..Default::default()
     };
     let mut usb = Usb::new([0; 2], events, &Power);
@@ -138,25 +159,9 @@ fn replay(
         traffic: &traffic,
         next_in: 0,
     };
-    #[cfg(feature = "settings-replay")]
-    let storage = Storage::new(controller, cut);
-    #[cfg(feature = "settings-replay")]
-    let mut session = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
-        storage.service(input, cx)
-    });
-    #[cfg(feature = "settings-replay")]
-    usb.set_replay_focus(&mut session);
-    #[cfg(feature = "settings-replay")]
-    let mut transport = pin!(usb.run_replay(driver));
-    #[cfg(not(feature = "settings-replay"))]
     let mut transport = pin!(usb.run(driver));
     let mut cx = Context::from_waker(Waker::noop());
     let mut poll = || {
-        #[cfg(feature = "settings-replay")]
-        {
-            storage.clock.set(storage.clock.get() + 1);
-            storage.begin_turn(false);
-        }
         assert!(transport.as_mut().poll(&mut cx).is_pending());
     };
     for _ in 0..6 {
@@ -182,7 +187,7 @@ fn replay(
         assert_eq!(input(&mut pair, blocked, 40, &[75]), Receive::Accepted(7));
     }
     traffic.blocked.set(true);
-    traffic.input.set(&INPUT);
+    traffic.input.set(config.write);
     let mut queued = [false; 2];
     let mut releases = [0; 2];
     for turn in 1..=QUEUE_CAPACITY + 1 {
@@ -224,70 +229,19 @@ fn replay(
             break;
         }
     }
-    assert_eq!(traffic.output_len.get(), 5);
-    #[cfg(feature = "settings-replay")]
-    storage.clock.set(storage.clock.get() + 5000);
-    #[cfg(feature = "settings-replay")]
-    let mut now = 6_000_000;
-    #[cfg(feature = "settings-replay")]
-    let mut service = {
-        || {
-            for side in SIDES {
-                assert_eq!(input(&mut pair, side, 40, &[75]), Receive::Accepted(7));
-            }
-            assert_eq!(pair.poll_usb(events, now), [Ok(Some(40)); 2]);
-            now += 1000;
-        }
-    };
-    traffic.input.set(b"macros.map\n");
+    assert_eq!(traffic.output_len.get(), config.acknowledged);
+    traffic.input.set(config.read);
     for _ in 0..512 {
-        #[cfg(feature = "settings-replay")]
-        service();
         poll();
-        #[cfg(feature = "settings-replay")]
-        if storage.interrupted() {
-            return;
-        }
-        if traffic.output_len.get() >= 8202 {
+        if traffic.output_len.get() >= config.total {
             break;
         }
     }
-    assert_eq!(traffic.output_len.get(), 8202);
+    assert_eq!(traffic.output_len.get(), config.total);
     assert_eq!(traffic.keyboard_reports.get(), baseline);
-    #[cfg(not(feature = "settings-replay"))]
-    {
-        traffic.blocked.set(false);
-        for _ in 0..128 {
-            poll();
-        }
-    }
-    #[cfg(feature = "settings-replay")]
-    {
-        if !MARKERS {
-            traffic.blocked.set(false);
-        }
-        for _ in 0..1024 {
-            service();
-            poll();
-            if storage.interrupted() {
-                return;
-            }
-            if storage.idle.get() && storage.tickets.get() > 0 {
-                break;
-            }
-        }
-        assert_eq!(cut, 0);
-        assert_eq!(storage.tickets.get(), if MARKERS { 70 } else { 68 });
-        if MARKERS {
-            assert_eq!(storage.boundary.get(), 142);
-            assert_eq!(traffic.keyboard_reports.get(), baseline);
-            traffic.blocked.set(false);
-            for _ in 0..128 {
-                service();
-                poll();
-            }
-        }
-        assert!(!storage.controller.borrow().journal().recovering());
+    traffic.blocked.set(false);
+    for _ in 0..128 {
+        poll();
     }
     assert!(traffic.input.get().is_empty());
 
@@ -308,90 +262,6 @@ fn replay(
     ));
 }
 
-#[cfg(feature = "settings-replay")]
-#[inline(never)]
-fn recover(events: &Events, (focus, controller): (&mut Focus, Controller<'_>), new: bool) {
-    events.set_configured(true);
-    let mut pair = Pair::default();
-    connect(&mut pair, events);
-    let storage = Storage::new(controller, 0);
-    let mut cx = Context::from_waker(Waker::noop());
-    for t in 0..512 {
-        for side in SIDES {
-            assert_eq!(
-                input(&mut pair, side, HAS_KEYS, &[0; 5]),
-                Receive::Accepted(11)
-            );
-        }
-        assert_eq!(
-            pair.poll_usb(events, 1000 + t * 1000),
-            [Ok(Some(HAS_KEYS)); 2]
-        );
-        storage.clock.set(t as u32);
-        storage.begin_turn(false);
-        storage.service(&mut Input::Live(focus), &mut cx);
-        if storage.idle.get() {
-            break;
-        }
-    }
-    assert!(storage.idle.get());
-    for b in b"macros.map" {
-        assert!(focus.push_stream(*b).is_none());
-    }
-    let mut reply = focus.push_stream(b'\n').unwrap();
-    let field: &[u8] = if new { b"255 " } else { b"0 " };
-    let body = field.len() * 2048;
-    let mut sent = 0;
-    loop {
-        let packet = reply.next_packet(64);
-        for &byte in packet {
-            let expected = if sent < body {
-                field[sent % field.len()]
-            } else {
-                b"\r\n.\r\n"[sent - body]
-            };
-            assert_eq!(byte, expected);
-            sent += 1;
-        }
-        if packet.len() < 64 {
-            break;
-        }
-    }
-    assert_eq!(sent, body + 5);
-}
-
-#[cfg(feature = "settings-replay")]
-#[inline(never)]
-fn run_journal(runtime: &mut Runtime, side: Side, extra: usize, cut: u64) {
-    *runtime = Runtime::default();
-    with_journal(runtime, &mut Journal::factory(), side, extra, cut);
-}
-
-#[cfg(feature = "settings-replay")]
-#[inline(never)]
-fn with_journal(runtime: &mut Runtime, journal: &mut Journal, side: Side, extra: usize, cut: u64) {
-    replay(
-        &Events::new(),
-        side,
-        extra,
-        cut,
-        runtime.open(journal).unwrap(),
-    );
-    if cut == 0 {
-        assert!(
-            journal.selected()[4474..4474 + 2048]
-                .iter()
-                .all(|&v| v == 255)
-        );
-    } else {
-        let new = if MARKERS { cut >= 71 } else { cut > 34 };
-        assert_eq!(journal.recovering(), new && !(MARKERS && cut == 142));
-        *runtime = Runtime::default();
-        recover(&Events::new(), runtime.open(journal).unwrap(), new);
-    }
-    assert!(!journal.recovering());
-}
-
 #[cortex_m_rt::entry]
 fn main() -> ! {
     print(format_args!(
@@ -401,43 +271,11 @@ fn main() -> ! {
         size_of::<Usb>(),
         size_of::<Bridge>()
     ));
-    #[cfg(feature = "settings-replay")]
-    let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
-    #[cfg(feature = "settings-replay")]
-    let mode = unsafe { core::ptr::read_volatile(0x20001000 as *const u32) };
-    #[cfg(feature = "settings-replay")]
-    if mode >= 2 {
-        startup::run(runtime, mode);
-        success();
-        cortex_m::peripheral::SCB::sys_reset()
-    }
+    let config = config();
     for side in SIDES {
         for extra in [0, 3, 7, 15] {
-            #[cfg(not(feature = "settings-replay"))]
-            replay(&Events::new(), side, extra);
-            #[cfg(feature = "settings-replay")]
-            run_journal(runtime, side, extra, 0);
+            replay(&Events::new(), side, extra, &config);
         }
-    }
-    #[cfg(feature = "settings-replay")]
-    {
-        let exhaustive = mode == 1;
-        let mut checked = 0;
-        for cut in 1..=if MARKERS { 142 } else { 68 } {
-            let sample = if MARKERS {
-                matches!(cut, 70 | 71 | 141 | 142)
-            } else {
-                matches!(cut, 34 | 35)
-            };
-            if !exhaustive && !sample {
-                continue;
-            }
-            run_journal(runtime, SIDES[cut as usize % 2], 7, cut);
-            checked += 1;
-        }
-        print(format_args!(
-            "journal recovered {checked} interrupted uploads"
-        ));
     }
     success();
     cortex_m::peripheral::SCB::sys_reset()

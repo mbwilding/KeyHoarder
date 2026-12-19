@@ -152,13 +152,11 @@ fn settings(limit: usize, saved: bool) {
     if !FOURTH_TRIAL {
         return;
     }
-    let fixture = 0x3e0000;
-    assert_ne!(read(fixture), 0);
-    assert_ne!(read(fixture), u32::MAX);
+    // Occupied pages get a synthetic pattern; any content must survive install and rollback.
     for offset in (0..2 * PAGE).step_by(4) {
         let addr = limit - 2 * PAGE + offset;
         let word = if saved {
-            read(fixture + offset)
+            (offset as u32).wrapping_mul(0x9e37_79b9) ^ 0x5a5a_0000
         } else {
             u32::MAX
         };

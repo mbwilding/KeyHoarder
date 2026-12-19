@@ -1,4 +1,5 @@
 use super::{Events, Io, Key, keyboard_reports, lens, map_keys, request, scan, session};
+use crate::commands::{QUERY, incoming, replace_macros};
 
 const OSM_CTRL: u16 = 0xc001;
 const OSM_SHIFT: u16 = 0xc002;
@@ -282,7 +283,7 @@ fn each_layer_survives_a_long_nested_wait_and_cancels_once_the_parent_returns() 
                     let mut expected = [0; 30];
                     expected[0] = 1;
                     expected[2] = usage;
-                    assert_eq!(io.recv(0x83).unwrap(), expected);
+                    assert_eq!(io.recv(0x81).unwrap(), expected);
                     poll();
                 }
                 lens(io, 2, 0);
@@ -316,7 +317,7 @@ fn a_sticky_modifier_and_a_waiting_child_are_cleared_by_usb_reset() {
 }
 
 #[test]
-fn blocked_replacement_does_not_leave_a_released_oneshot_for_the_next_key() {
+fn replacement_does_not_leave_a_released_oneshot_for_the_next_key() {
     for focus in [false, true] {
         for program in ["2 3 232", "5 210 93 0 2 3 232", "8 5 2 3 232"] {
             session(|io, events, poll| {
@@ -336,8 +337,7 @@ fn blocked_replacement_does_not_leave_a_released_oneshot_for_the_next_key() {
                         &[]
                     },
                 );
-                io.limit_in(0x82, 0);
-                io.send(1, b"macros.map 8 6 0 0\n");
+                replace_macros(io, &[8, 6, 0, 0]);
                 poll();
                 for now in 150..155 {
                     scan(events, now, 0);
@@ -347,14 +347,14 @@ fn blocked_replacement_does_not_leave_a_released_oneshot_for_the_next_key() {
                 scan(events, 161, 0);
                 scan(events, 162, 0);
                 keyboard_reports(io, poll, &[(0, A), (0, 0)]);
-                assert_eq!(io.recv(0x82), None);
+                assert_eq!(incoming(io).replies, [QUERY]);
             });
         }
     }
 }
 
 #[test]
-fn blocked_replacement_protects_held_sticky_and_unused_oneshots() {
+fn replacement_protects_held_sticky_and_unused_oneshots() {
     for sticky in [false, true] {
         for playing in [false, true] {
             session(|io, events, poll| {
@@ -372,8 +372,7 @@ fn blocked_replacement_protects_held_sticky_and_unused_oneshots() {
                 if playing {
                     play(io, events, poll, true, u8::from(!sticky));
                 }
-                io.limit_in(0x82, 0);
-                io.send(1, b"macros.map 8 6 0 0\n");
+                replace_macros(io, &[8, 6, 0, 0]);
                 poll();
                 scan(events, 150, 0);
                 scan(events, 160, 4);
@@ -388,14 +387,14 @@ fn blocked_replacement_protects_held_sticky_and_unused_oneshots() {
                 } else {
                     keyboard_reports(io, poll, &[(SHIFT, A), (0, A), (0, 0)]);
                 }
-                assert_eq!(io.recv(0x82), None);
+                assert_eq!(incoming(io).replies, [QUERY]);
             });
         }
     }
 }
 
 #[test]
-fn blocked_replacement_clears_released_oneshot_layers_before_an_immediate_press() {
+fn replacement_clears_released_oneshot_layers_before_an_immediate_press() {
     for layer in 1..8 {
         session(|io, events, poll| {
             let mut keys = [0; 640];
@@ -409,15 +408,14 @@ fn blocked_replacement_clears_released_oneshot_layers_before_an_immediate_press(
             poll();
             lens(io, 2, layer as u8);
             play(io, events, poll, true, 0);
-            io.limit_in(0x82, 0);
-            io.send(1, b"macros.map 8 6 0 0\n");
+            replace_macros(io, &[8, 6, 0, 0]);
             poll();
             lens(io, 2, 0);
             scan(events, 150, 2);
             scan(events, 151, 0);
             scan(events, 152, 0);
             keyboard_reports(io, poll, &[(0, A), (0, 0)]);
-            assert_eq!(io.recv(0x82), None);
+            assert_eq!(incoming(io).replies, [QUERY]);
         });
     }
 }

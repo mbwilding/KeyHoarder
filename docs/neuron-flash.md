@@ -4,56 +4,47 @@
 
 **Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed loader matched historical code and MBR comparisons. The installed loader also acknowledged a sized application erase, writes, payload CRC and start during the first trial.
 
-## Bazecor backup and restore
+## Settings backup and restore
 
-The [settings client](../tools/neuron-inspect/src/settings.rs) uses the running application’s Focus interface. These previews stay offline. Backup checks the destination without creating a file. Restore and verify validate the export in RAM.
+The Rust firmware is configured over its [HID configuration interface](config-protocol.md) through [these commands](../tools/neuron-inspect/src/hid.rs). Files are versioned [settings records](settings-store.md), not Bazecor exports. Without `--device`, each command only lists matching `/dev/hidraw*` nodes.
 
 ```sh
-cargo flash-neuron --backup new-backup.json
-cargo flash-neuron --restore saved-backup.json
-cargo flash-neuron --verify-backup saved-backup.json
-cargo flash-neuron --first-save saved-backup.json
+cargo flash-neuron --identify --device /dev/hidrawN
+cargo flash-neuron --backup settings.record --device /dev/hidrawN
+cargo flash-neuron --restore settings.record
+cargo flash-neuron --restore settings.record --device /dev/hidrawN --confirm-restore
+cargo flash-neuron --save --device /dev/hidrawN --confirm-save
 ```
 
-With separate approval, close Bazecor and other serial clients and append `--port <application-port>` to use the keyboard. Restore also requires `--confirm-restore` after the port. **Restore changes settings and can leave them partially applied if interrupted.** Keep a verified copy before any change. These modes cannot invoke bootloader entry or upload firmware.
+* Identify prints the firmware version, geometry, layer count and scalar count from `Describe`.
+* Backup reads every table, scalar, the lighting mode and the layer names, and writes a new owner only file.
+* Restore without a device previews the record. With `--confirm-restore` it writes the whole model, reads it back and requires an identical record. Settings are live but not saved.
+* Save asks the keyboard to write the record to its own pages and waits for the verified result.
 
-* Backup reads the [43 numeric settings](bazecor-focus.md), validates the generated Bazecor JSON and reads every value again before saving. It creates a new file with owner access only on Unix, syncs it and checks the bytes on disk.
-* Restore and verify require matching wireless Defy metadata and USB identity. The client checks the application descriptors and firmware version. It accepts all 43 settings or the older 35 setting set without combos, Caps Word and Auto Shift. It excludes pairing even when listed.
-* Restore reads all 43 first. It sends changed values, reapplies dependent keymap settings after Superkey changes, splits long stock timing values into bytes and finishes with `led.mode 0`. After four seconds it reopens the port, rechecks identity and compares all 43 settings and lighting mode directly. Any omitted settings must retain their previous values. A mismatch reports command names and stops without retrying.
-* Verify only reads and compares the supplied numeric settings. It can check a later connection independently. Successful readback alone cannot confirm persistence after power loss. The installed diagnostic build still uses volatile settings.
-* The [first save](focus-storage.md#first-save-with-embassy-nvmc) preview requires all 43 settings. A live operation additionally requires a compatible personalised Rust build and explicit `--confirm-first-save` after the port. It checks the device identity, blank upper pages, readiness, all current values and lighting mode zero. It sends one confirmation, requires the later verified status, then repeats the live comparison. Never retry automatically after a timeout. Power cycling and comparing cold readback are separate checks.
-
-Keep files private. They contain the device identity and may contain sensitive macros. Preserve a separate Bazecor export for desktop names. The flasher cannot retrieve these names from the keyboard. Importing its empty name lists through Bazecor can replace local labels.
-
-[Live USB backup and verification](recovery.md#live-usb-backup-and-verification) passed on stock with both the new 43 setting file and the original 35 setting export. The [live brightness restore and power cycle](recovery.md#rust-flasher-restore-and-power-cycle) also passed on stock. The flasher skipped unchanged tables.
-
-The [offline rehearsal](#offline-trial-rehearsal) with `--historical` runs the flasher against a [compact ARM Focus guest](../qemu/trial-guest/src/bin/settings.rs) through QEMU semihosting. It exercises both stock and Rust command formats, the private export, a setting changing between backup reads and an acknowledged setter that did nothing. Both formats use the Rust parser. The guest keeps the same pipes open for verification. This test does not exercise physical USB reconnection, the Bazecor GUI or stock storage.
+Keep records private. They can contain sensitive macros. Restore and save need separate approval on hardware.
 
 ## Software bootloader entry
 
-Preview any [entry sequence](../tools/neuron-inspect/src/entry.rs) offline. Previews do not enumerate devices or open ports.
+The Rust firmware enters the loader over the configuration interface. The stock 2.6.0 firmware still needs the Focus [stock entry client](../tools/neuron-inspect/src/entry.rs). Previews do not open devices or ports.
 
 ```sh
+cargo flash-neuron --enter-bootloader
+cargo flash-neuron --enter-bootloader --device /dev/hidrawN --confirm-request-page
 cargo flash-neuron --enter-bootloader stock
-cargo flash-neuron --enter-bootloader rust
-cargo flash-neuron --enter-bootloader rust-key
 ```
 
-**Live entry can change flash even without an upload.** Keep Bazecor and other serial clients closed. Live use requires the selected profile, `--port` with an explicit Linux application tty and the matching confirmation flag in the order shown by `--help`. All paths require separate approval. Back up settings before stock entry. The export excludes pairing.
+**Live entry can change flash even without an upload.** All paths require separate approval.
 
 | Profile | Required acknowledgement | Behaviour |
 | --- | --- | --- |
-| Stock | `--confirm-settings-erase` | Checks Defy Wireless, package 2.6.0 and Neuron 2.2.1. Sends `upgrade.start` once, resetting both halves. Waits for an empty response, then polls `upgrade.isReady` up to 100 times within a 30 second window. Press the top left key when prompted. A true reply can occur without a key. `upgrade.neuron` then requests erasure of both settings pages before reboot. |
-| Rust | `--confirm-request-page` | Checks Defy Wireless and the matching Rust prototype version. Requires `bootloader.reboot` to return `ready` before sending the [guarded confirmation](n2-reboot.md#focus-extension). Requires an empty Focus acknowledgement. The final request page can be erased and rewritten. The default build reports unavailable. |
-| Rust with `key-confirm` (`rust-key`) | `--confirm-request-page` | Requires `key-required`, arms a 30 second window and polls for a [fresh physical press](n2-reboot.md#key-confirmation-in-qemu) before sending the final confirmation. The final page can change. There is no fallback to direct entry. |
+| Rust | `--confirm-request-page` | Sends `Loader(Arm)`, prompts for a fresh press of the top left key on the left half within 30 seconds, polls `Loader(Status)` and sends `Loader(Confirm)` once the key confirmed it. The [final request page](n2-reboot.md) can be erased and rewritten. Builds without `n2-reboot` report unavailable. |
+| Stock | `--confirm-settings-erase` | Needs `--port` with an explicit Linux application tty. Checks Defy Wireless, package 2.6.0 and Neuron 2.2.1. Sends `upgrade.start` once, resetting both halves. Waits for an empty response, then polls `upgrade.isReady` up to 100 times within a 30 second window. Press the top left key when prompted. `upgrade.neuron` then requests erasure of both settings pages before reboot. Back up settings with Bazecor first. |
 
-The Linux checks require `35ef:0012`, the chosen USB descriptor profile, HID report descriptor, CDC interface and a consistent application identity before and after opening the port. Replies must have complete Focus framing. The stock final request can detach before a reply. All modes require two stable observations of a fresh `35ef:0013` device with the 93 captured descriptor bytes and CDC binding on the same physical port within ten seconds. The serial must match the application or the known N2 placeholder. A placeholder provides port correlation only.
-
-A failed final transmission or missing Rust acknowledgement reports the USB observation and still exits unsuccessfully. No automatic retry, loader command, upload or exit follows. A failure after stock activation can leave the halves reset or the updater active. Avoid repeating commands on a guess. Software entry depends on working application USB and cannot replace [physical recovery](physical-recovery.md).
+The stock client requires `35ef:0012` with the stock descriptors and CDC interface, and two stable observations of a fresh `35ef:0013` device with the 93 captured descriptor bytes on the same physical port within ten seconds. The Rust path stops after the keyboard reports `Entering`; confirm the loader with `--identify-crc` before any other step. No automatic retry, upload or exit follows. Software entry depends on working application USB and cannot replace [physical recovery](physical-recovery.md).
 
 ### Entry replay
 
-The [extended rehearsal](#offline-trial-rehearsal) captures the actual host command bytes from simulated replies. The [QEMU guest](../qemu/trial-guest/src/bin/startup/button/software.rs) checks the three stock identification queries and dispatches the remaining lines through the pinned upgrade handler. It checks the stock readiness strings and separator with responding and missing halves. It also replays the Rust stream through the compact ARM Focus parser with reboot enabled and disabled. A separate host guard test supplies the verified request page for [N2 entry and reset](n2-reboot.md#software-entry-in-qemu). Serial fragmentation, rejected replies, timeouts and USB reattachment use host mocks and synthetic sysfs. [Stock entry and return](physical-recovery.md#stock-software-entry-over-usb) passed once on hardware. The [Rust reboot request](physical-recovery.md#first-wired-rust-trial) failed to enumerate N2.
+The [extended rehearsal](#offline-trial-rehearsal) captures the actual host command bytes from simulated replies. The [QEMU guest](../qemu/trial-guest/src/bin/startup/button/software.rs) checks the three stock identification queries and dispatches the remaining lines through the pinned upgrade handler. It checks the stock readiness strings and separator with responding and missing halves. The [alarm suite](harness.md) covers HID loader entry with and without key confirmation. A separate host guard test supplies the verified request page for [N2 entry and reset](n2-reboot.md#software-entry-in-qemu). Serial fragmentation, rejected replies, timeouts and USB reattachment use host mocks and synthetic sysfs. [Stock entry and return](physical-recovery.md#stock-software-entry-over-usb) passed once on hardware. The [Rust reboot request](physical-recovery.md#first-wired-rust-trial) failed to enumerate N2.
 
 ## CRC identification
 
@@ -99,7 +90,7 @@ The retired format 1 application occupied 97,032 bytes from `0x2E000` to `0x45B0
 ### Capturing evidence after separate authorisation
 
 1. Confirm alternate input, both wired halves, Bazecor closed, physical button access and permission for stock entry, application install and contingency recovery. Refresh and verify the stock backup before entry. Stock software entry erases settings. Pairing is outside the backup. Use the [guarded previews](#guarded-trial-and-stock-rollback) and require fresh CRC checks on the upload connection. Stop on a mismatch.
-2. Once Rust enumerates, read diagnostics **before restoring anything**. With explicit live approval, add `--port <Rust-application-port>` to the diagnostic preview above. The [reader](../tools/neuron-inspect/src/spi.rs) checks Embassy USB identity twice and queries only hardware version, firmware version, `hardware.spi` and both current side IDs. For format 2 the reader automatically repeats the snapshot after two seconds. Keep the results local. No keys or key payloads are logged.
+2. Once Rust enumerates, read diagnostics **before restoring anything**. With explicit live approval, add `--port <Rust-application-port>` to the diagnostic preview above. The [reader](https://github.com/mbwilding/dygma/blob/0bbc045/tools/neuron-inspect/src/spi.rs) checks Embassy USB identity twice and queries only hardware version, firmware version, `hardware.spi` and both current side IDs. For format 2 the reader automatically repeats the snapshot after two seconds. Keep the results local. No keys or key payloads are logged.
 3. Check for IDs 1 and 2 and typing from each half. If either fails, keep the evidence and prioritise the approved stock rollback. Restoring settings cannot correct missing SPI traffic. If both work, restore the verified backup to RAM, verify again and retest typing, lighting and layout. Rust remains wired only and loses the settings on power loss.
 4. Plan for [physical recovery](physical-recovery.md#first-physical-stock-rollback). Rust software entry stalled in the first trial. Do not depend on it. Recovery from an interrupted erase is unproven. No live authorisation carries over from a previous trial.
 
@@ -143,7 +134,7 @@ Before any live operation, obtain fresh approval for installation, physical reco
 
 Run `cargo flash-neuron --diagnose-settings` for an offline preview. The optional `--port <Rust-application-port>` selects a live read on a separately authorised diagnostic build. The reader checks USB identity and the Rust prototype version before requesting `hardware.settingsPages`. Missing, malformed, unknown or failed responses are inconclusive. An occupied page is a valid observation and blocks first provisioning.
 
-The [snapshot](focus-storage.md#read-only-settings-page-diagnostic) reports the state at boot. Bootloader entry or an intervening update could already have changed the pages. The [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial) returned two blank pages on two boots. The guarded settings upgrade requires the previous RC build as its source.
+The [snapshot](history/focus-storage.md#read-only-settings-page-diagnostic) reports the state at boot. Bootloader entry or an intervening update could already have changed the pages. The [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial) returned two blank pages on two boots. The guarded settings upgrade requires the previous RC build as its source.
 
 To rehearse the diagnostic candidate offline, add `SETTINGS_DIAGNOSTICS=1` to the RC trial command above. Keep the existing clock and SPI options. Run `cargo xtask alarm` separately to test diagnostic replies.
 
@@ -153,7 +144,7 @@ The offline RC build `b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7
 
 The rehearsal starts from the archived [fourth trial](physical-recovery.md#fourth-wired-rust-trial) application. The test reads the archived ELF, verifies the extracted payload SHA256 and checks the CRC request against its 99,248 bytes. It does not query the keyboard. The test guard requires the historical loader, upper pointer, preserved RF prefix and fourth trial application. Stock rollback omits the application comparison so it can replace a damaged application.
 
-First build and inspect the [private RC image](focus-storage.md#first-save-with-embassy-nvmc). Keep the backup, profile pin, application digest and ELF private. Set `REVIEW_SHA256` to the application SHA256 from the independent inspection. Leave `DYGMA_BACKUP` and `DEFY_SETTINGS_PIN` exported. The rehearsal rebuilds the application, checks the digest, regenerates the profile from the backup and compares the pin. It uses a private temporary directory in memory for the profile pages.
+First build and inspect the [private RC image](history/focus-storage.md#first-save-with-embassy-nvmc). Keep the backup, profile pin, application digest and ELF private. Set `REVIEW_SHA256` to the application SHA256 from the independent inspection. Leave `DYGMA_BACKUP` and `DEFY_SETTINGS_PIN` exported. The rehearsal rebuilds the application, checks the digest, regenerates the profile from the backup and compares the pin. It uses a private temporary directory in memory for the profile pages.
 
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics --settings-diagnostics --first-save --review-sha256 "$REVIEW_SHA256"
@@ -177,7 +168,7 @@ The [guest](../qemu/trial-guest/src/bin/startup/pages/rollback.rs) applies each 
 
 Across both limits the target CRC rejected 6,568 incomplete images and accepted six complete images. All 6,574 states recovered through the full stock command stream, including a fresh sized erase, CRC and start command. The guest compared every word from address 4 through the end of flash against the expected stock snapshot, including RF, padding, loader and the two settings pages. Address zero belongs to the QEMU harness.
 
-The historical limit uses `0x75000..0x77000` for settings. The lower simulation uses `0x73000..0x75000` with the same historical loader code and adjusted bounds. The persistence firmware only enables saving on the verified upper layout. The saved case seeds the profile bytes separately from the [asynchronous save tests](focus-storage.md#first-save-with-embassy-nvmc).
+The historical limit uses `0x75000..0x77000` for settings. The lower simulation uses `0x73000..0x75000` with the same historical loader code and adjusted bounds. The persistence firmware only enables saving on the verified upper layout. The saved case seeds the profile bytes separately from the [asynchronous save tests](history/focus-storage.md#first-save-with-embassy-nvmc).
 
 **Recovery assumes the loader can be entered again.** The guest resets the parser and replays commands. Physical interruption within an NVMC operation, USB reattachment and stock behaviour after boot remain unverified. The [guarded persistence installer](#guarded-persistence-installer) now carries the same guard in production. The guarded settings installer still rejects this image.
 

@@ -2,7 +2,7 @@
 
 use crate::{Client, Device, Error, Result, Transport};
 use config_protocol::Table;
-use focus_protocol::{LAYER_NAMES_COUNT, MAX_RECORD, Model};
+use keyboard_settings::{LAYER_NAMES_COUNT, MAX_RECORD, Model};
 
 const TABLES: [(Table, usize); 6] = [
     (Table::Superkeys, 774 * 2),
@@ -43,20 +43,18 @@ pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
             Table::Keys => model.set_keys(0, &words(&data)),
             Table::Combos => model.set_combo_words(0, &words(&data)),
             Table::Macros => model.set_macros(0, &data),
-            Table::Palette => model.set_palette(0, &data, 0),
-            Table::Colors => model.set_colors(0, &data, 0),
+            Table::Palette => model.set_palette(0, &data),
+            Table::Colors => model.set_colors(0, &data),
         };
         result.map_err(|_| reject("table"))?;
     }
     for scalar in client.scalars(device.scalars)?.iter().enumerate() {
         let (index, scalar) = scalar;
         model
-            .set_scalar(index, scalar.value, 0)
+            .set_scalar(index, scalar.value)
             .map_err(|_| reject(&scalar.name))?;
     }
-    model
-        .set_mode(client.mode()?, 0)
-        .map_err(|_| reject("mode"))?;
+    model.set_mode(client.mode()?).map_err(|_| reject("mode"))?;
     for layer in 0..LAYER_NAMES_COUNT {
         let name = client.layer_name(layer as u8)?;
         model

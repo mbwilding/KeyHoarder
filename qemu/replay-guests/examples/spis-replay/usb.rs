@@ -4,36 +4,40 @@ use embassy_usb::driver::{
     EndpointError, EndpointIn, EndpointInfo, EndpointOut, EndpointType, Event, Unsupported,
 };
 
+/// Endpoints in build order: keyboard HID IN 1, configuration HID IN 2 and OUT 1.
 #[derive(Default)]
 pub struct Traffic {
-    #[cfg(any(feature = "rf-replay", feature = "settings-replay"))]
-    pub expected_cdc: Option<&'static [u8]>,
-    #[cfg(any(feature = "rf-replay", feature = "settings-replay"))]
-    pub verify_cdc: Option<fn(usize, &[u8])>,
+    /// Checks configuration IN response frames at their byte offset.
+    #[cfg(feature = "rf-replay")]
+    pub expected_config: Option<&'static [u8]>,
+    #[cfg(feature = "rf-replay")]
+    pub verify_config: Option<fn(usize, &[u8])>,
     #[cfg(feature = "rf-replay")]
     pub previous: Cell<[u8; 30]>,
     pub configurations: Cell<usize>,
     pub accepted: Cell<usize>,
     pub descriptors: Cell<usize>,
     pub bytes: Cell<usize>,
+    /// Configuration OUT frames, delivered 64 bytes per read.
     pub input: Cell<&'static [u8]>,
+    /// Configuration IN response bytes and frames.
     pub output_len: Cell<usize>,
+    pub replies: Cell<usize>,
+    /// Holds the next configuration IN response frame.
     pub pause: Cell<bool>,
-    pub commands: Cell<bool>,
     pub blocked: Cell<bool>,
     #[cfg(feature = "rearm-recovery")]
     pub pending_keyboard: Cell<[u8; 30]>,
     pub blocked_polls: Cell<usize>,
-    pub replies: Cell<usize>,
     pub keyboard: Cell<[u8; 30]>,
     pub keys_down: Cell<bool>,
     pub tap_edges: Cell<usize>,
     pub keyboard_reports: Cell<usize>,
     pub reports: Cell<usize>,
-    pub initial_layer: Cell<bool>,
-    pub pause_lens: Cell<bool>,
-    pub lens: Cell<Option<[u8; 64]>>,
-    pub config_frames: Cell<usize>,
+    /// Pushed configuration event frames, the last one kept until taken.
+    pub pause_events: Cell<bool>,
+    pub event: Cell<Option<[u8; 64]>>,
+    pub events: Cell<usize>,
 }
 
 pub struct DriverMock<'a> {
@@ -117,7 +121,7 @@ impl ControlPipe for Pipe<'_> {
         core::future::poll_fn(|_| match self.0.descriptors.get().checked_sub(1) {
             Some(count) => {
                 self.0.descriptors.set(count);
-                core::task::Poll::Ready([0x81, 6, 0, 0x22, 2, 0, 255, 0])
+                core::task::Poll::Ready([0x81, 6, 0, 0x22, 0, 0, 255, 0])
             }
             None if self.0.configurations.get() > 0 => {
                 self.0.configurations.set(self.0.configurations.get() - 1);
@@ -162,30 +166,7 @@ impl EndpointIn for Ep<'_> {
     async fn write(&mut self, data: &[u8]) -> Result<(), EndpointError> {
         black_box(data);
         let sent = match self.info.addr.index() {
-            2 => {
-                core::future::poll_fn(|_| {
-                    if self.traffic.pause.take() {
-                        core::task::Poll::Pending
-                    } else {
-                        core::task::Poll::Ready(())
-                    }
-                })
-                .await;
-                #[cfg(any(feature = "rf-replay", feature = "settings-replay"))]
-                if let Some(expected) = self.traffic.expected_cdc {
-                    let offset = self.traffic.output_len.get();
-                    assert_eq!(data, &expected[offset..offset + data.len()]);
-                }
-                #[cfg(any(feature = "rf-replay", feature = "settings-replay"))]
-                if let Some(verify) = self.traffic.verify_cdc {
-                    verify(self.traffic.output_len.get(), data);
-                }
-                self.traffic
-                    .output_len
-                    .set(self.traffic.output_len.get() + data.len());
-                &self.traffic.replies
-            }
-            3 => {
+            1 => {
                 core::future::poll_fn(|_| {
                     if self.traffic.blocked.get() {
                         #[cfg(feature = "rearm-recovery")]
@@ -201,30 +182,6 @@ impl EndpointIn for Ep<'_> {
                     }
                 })
                 .await;
-                if data.first() == Some(&5) {
-                    if self.traffic.initial_layer.get() {
-                        core::future::poll_fn(|_| {
-                            if self.traffic.pause_lens.get() {
-                                core::task::Poll::Pending
-                            } else {
-                                core::task::Poll::Ready(())
-                            }
-                        })
-                        .await;
-                        assert!(
-                            self.traffic
-                                .lens
-                                .replace(Some(data.try_into().unwrap()))
-                                .is_none()
-                        );
-                        return Ok(());
-                    }
-                    let mut initial = [0; 64];
-                    initial[..4].copy_from_slice(&[5, 0xaa, 2, 0]);
-                    assert_eq!(data, initial);
-                    assert!(!self.traffic.initial_layer.replace(true));
-                    return Ok(());
-                }
                 if data.len() == 30 && data[0] == 1 {
                     if option_env!("DEFY_MIXED_SUPERKEYS").is_some() {
                         mixed_hid();
@@ -246,7 +203,49 @@ impl EndpointIn for Ep<'_> {
                 }
                 &self.traffic.reports
             }
-            4 => &self.traffic.config_frames,
+            2 if data
+                .first()
+                .is_some_and(|f| f & config_protocol::EVENT != 0) =>
+            {
+                core::future::poll_fn(|_| {
+                    if self.traffic.pause_events.get() {
+                        core::task::Poll::Pending
+                    } else {
+                        core::task::Poll::Ready(())
+                    }
+                })
+                .await;
+                assert!(
+                    self.traffic
+                        .event
+                        .replace(Some(data.try_into().unwrap()))
+                        .is_none()
+                );
+                &self.traffic.events
+            }
+            2 => {
+                core::future::poll_fn(|_| {
+                    if self.traffic.pause.take() {
+                        core::task::Poll::Pending
+                    } else {
+                        core::task::Poll::Ready(())
+                    }
+                })
+                .await;
+                #[cfg(feature = "rf-replay")]
+                if let Some(expected) = self.traffic.expected_config {
+                    let offset = self.traffic.output_len.get();
+                    assert_eq!(data, &expected[offset..offset + data.len()]);
+                }
+                #[cfg(feature = "rf-replay")]
+                if let Some(verify) = self.traffic.verify_config {
+                    verify(self.traffic.output_len.get(), data);
+                }
+                self.traffic
+                    .output_len
+                    .set(self.traffic.output_len.get() + data.len());
+                &self.traffic.replies
+            }
             _ => unreachable!(),
         };
         sent.set(sent.get() + 1);
@@ -256,25 +255,18 @@ impl EndpointIn for Ep<'_> {
 
 impl EndpointOut for Ep<'_> {
     async fn read(&mut self, buf: &mut [u8]) -> Result<usize, EndpointError> {
-        if self.info.addr.index() == 2 {
-            return core::future::poll_fn(|_| core::task::Poll::Pending).await;
-        }
         core::future::poll_fn(|_| {
-            if !self.traffic.input.get().is_empty() || self.traffic.commands.take() {
-                core::task::Poll::Ready(())
-            } else {
+            if self.traffic.input.get().is_empty() {
                 core::task::Poll::Pending
+            } else {
+                core::task::Poll::Ready(())
             }
         })
         .await;
         let input = self.traffic.input.get();
-        if !input.is_empty() {
-            let n = buf.len().min(input.len());
-            buf[..n].copy_from_slice(&input[..n]);
-            self.traffic.input.set(&input[n..]);
-            return Ok(n);
-        }
-        buf.fill(b'\n');
-        Ok(buf.len())
+        let n = buf.len().min(input.len()).min(64);
+        buf[..n].copy_from_slice(&input[..n]);
+        self.traffic.input.set(&input[n..]);
+        Ok(n)
     }
 }

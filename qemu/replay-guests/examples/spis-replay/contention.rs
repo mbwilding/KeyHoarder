@@ -1,12 +1,16 @@
 mod configuration;
 pub(super) mod superkeys;
+#[path = "traffic.rs"]
+mod traffic;
 #[path = "usb.rs"]
 mod usb;
 
 use super::*;
+use config_protocol::{Event, Table};
 use core::sync::atomic::{AtomicBool, Ordering};
 use dygma_neuron_wireless::Usb;
 use embassy_futures::join::join;
+use traffic::Script;
 use usb::{DriverMock, Traffic};
 
 #[inline(never)]
@@ -59,7 +63,7 @@ fn scenario(
     reverse: bool,
     dense: bool,
     skip: usize,
-    commands: bool,
+    commands: Option<Script>,
     blocked: bool,
     descriptors: usize,
 ) {
@@ -78,7 +82,7 @@ fn scenario(
     for _ in 0..6 {
         assert!(transport.as_mut().poll(&mut cx).is_pending());
     }
-    assert!(traffic.initial_layer.get());
+    assert_eq!(traffic::take_event(&traffic.event), Some(Event::Layer(0)));
     assert_eq!(traffic.reports.take(), 4);
     for port in [Port::One, Port::Two] {
         bridge.transfer(port, 1, &[2, 1]).unwrap();
@@ -102,7 +106,10 @@ fn scenario(
     let down = if dense { [0xff; 5] } else { [1, 0, 0, 0, 0] };
     early.send(&frame(if reverse { 2 } else { 1 }, HAS_KEYS, &down, 4));
     late.skip.set(Some(skip));
-    traffic.commands.set(commands);
+    if let Some(script) = commands {
+        traffic::load(script);
+        traffic::pump(&traffic.input, &traffic.replies, &traffic.event);
+    }
     traffic.descriptors.set(descriptors);
     traffic.blocked.set(blocked);
     poll();
@@ -116,12 +123,16 @@ fn scenario(
         after_first,
         (
             (skip == boundary(dense)).then_some(0),
-            usize::from(commands)
+            usize::from(commands.is_some())
         )
     );
     assert!(late.skip.get().is_none() && !late.received.get());
     assert_eq!(traffic.reports.get() == 0, blocked);
-    assert_eq!(traffic.replies.get(), 2 * usize::from(commands));
+    assert_eq!(traffic.replies.get(), 2 * usize::from(commands.is_some()));
+    if commands.is_some() {
+        traffic::pump(&traffic.input, &traffic.replies, &traffic.event);
+        assert!(traffic::finished(traffic.replies.get()));
+    }
     for _ in 2..descriptors {
         poll();
     }
@@ -134,16 +145,18 @@ fn scenario(
 
 pub fn run() {
     configuration::run();
+    // One request whose response spans two frames.
+    let commands = Some(Script::default().read(Table::Colors, 64));
     for reverse in [false, true] {
         for dense in [false, true] {
             let boundary = boundary(dense);
             for skip in 1..=boundary {
-                scenario(reverse, dense, skip, false, false, 0);
+                scenario(reverse, dense, skip, None, false, 0);
             }
-            scenario(reverse, dense, boundary, true, false, 0);
-            scenario(reverse, dense, boundary, true, true, 0);
+            scenario(reverse, dense, boundary, commands, false, 0);
+            scenario(reverse, dense, boundary, commands, true, 0);
             for count in [1, 8] {
-                scenario(reverse, dense, boundary, true, false, count);
+                scenario(reverse, dense, boundary, commands, false, count);
             }
         }
     }

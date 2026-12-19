@@ -1,17 +1,5 @@
 const ENTRY_ID: usize = 0x2000e000;
-const BUS_RESET: usize = ENTRY_ID + 4;
-
-pub(super) fn poll_reset() -> core::task::Poll<embassy_usb::driver::Event> {
-    if get(BUS_RESET) == 0 {
-        return core::task::Poll::Pending;
-    }
-    put(BUS_RESET, 0);
-    core::task::Poll::Ready(embassy_usb::driver::Event::Reset)
-}
 const REQUEST_PAGE: usize = 0x7f000;
-const STATUS: &[u8] = b"bootloader.reboot\n";
-const ARM: &[u8] = b"bootloader.reboot arm\n";
-const CONFIRM: &[u8] = b"bootloader.reboot confirm\n";
 
 fn key_packet(thread: &'static Executor, side: u8, command: u8, bits: u8) {
     let port = usize::from(side == 2) ^ usize::from(get(ENTRY_ID) == 63);
@@ -46,38 +34,39 @@ fn entry_test(thread: &'static Executor, id: u32) -> ! {
         }
     }
     let bus = cortex_m::singleton!(: usb::Traffic = usb::Traffic {
-        verify_cdc: Some(capture), ..Default::default()
+        verify: Some(capture), ..Default::default()
     })
     .unwrap();
     bus.configurations.set(1);
     thread.spawner().spawn(wired(Some(bus)).unwrap());
     service(thread, false);
-    let ask = |line, expected: &[u8]| check_pages(thread, bus, line, expected);
-    ask(b"hardware.version\n", b"Defy-wireless ");
-    ask(
-        b"version\n",
-        concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype").as_bytes(),
-    );
+    let Response::Description(description) = ask(thread, bus, Request::Describe) else {
+        panic!("missing description")
+    };
+    assert_eq!(description.keyboard, dygma_device::defy::usb::PRODUCT);
+    assert_eq!(description.firmware, keyboard_settings::VERSION);
+    use config_protocol::{LoaderState as State, LoaderStep as Step};
+    let ask = |step, state| expect(thread, bus, Request::Loader(step), Response::Loader(state));
     let reset_bus = || {
-        put(BUS_RESET, 1);
+        usb::BUS_RESET.store(true, Ordering::SeqCst);
         USB_WAKE.wake();
         service(thread, false);
-        assert_eq!(get(BUS_RESET), 0);
+        assert!(!usb::BUS_RESET.load(Ordering::SeqCst));
     };
     let press = |side, bits| key_packet(thread, side, HAS_KEYS, bits);
     let mut requested = true;
     if id < 58 {
-        ask(STATUS, b"ready ");
-        ask(CONFIRM, b"");
+        ask(Step::Status, State::Confirmed);
+        ask(Step::Confirm, State::Entering);
     } else {
-        ask(STATUS, b"key-required ");
-        ask(CONFIRM, b"unavailable ");
+        ask(Step::Status, State::KeyRequired);
+        ask(Step::Confirm, State::Unavailable);
         if id == 59 {
             press(1, 1);
-            ask(ARM, b"unavailable ");
+            ask(Step::Arm, State::Unavailable);
             press(1, 0);
         }
-        ask(ARM, b"waiting ");
+        ask(Step::Arm, State::Waiting);
         if id != 64 {
             put(COUNTER, 34);
             fire();
@@ -89,35 +78,35 @@ fn entry_test(thread: &'static Executor, id: u32) -> ! {
                 if id == 79 {
                     press(1, 1);
                 }
-                ask(STATUS, b"key-required ");
+                ask(Step::Status, State::KeyRequired);
                 requested = false;
             }
             62 => {
                 press(2, 1);
                 press(1, 2);
-                ask(STATUS, b"waiting ");
+                ask(Step::Status, State::Waiting);
                 requested = false;
             }
             64 => {
                 press(1, 1);
-                ask(STATUS, b"waiting ");
+                ask(Step::Status, State::Waiting);
                 requested = false;
             }
             75 | 76 => {
                 if id == 76 {
                     press(1, 1);
-                    ask(STATUS, b"confirmed ");
+                    ask(Step::Status, State::Confirmed);
                 }
                 reset_bus();
                 bus.configurations.set(1);
                 USB_WAKE.wake();
                 service(thread, false);
-                ask(STATUS, b"key-required ");
+                ask(Step::Status, State::KeyRequired);
                 requested = false;
             }
             68 => {
                 key_packet(thread, 1, 3, 0);
-                ask(STATUS, b"key-required ");
+                ask(Step::Status, State::KeyRequired);
                 requested = false;
             }
             _ => {
@@ -127,16 +116,23 @@ fn entry_test(thread: &'static Executor, id: u32) -> ! {
                 if id != 78 {
                     press(1, 0);
                 }
-                ask(STATUS, b"confirmed ");
+                ask(Step::Status, State::Confirmed);
                 assert_eq!(reports, bus.reports.get());
                 if id == 69 {
                     put(COUNTER, 30 * 32768 + 1);
-                    ask(STATUS, b"key-required ");
+                    ask(Step::Status, State::KeyRequired);
                     requested = false;
                 }
             }
         }
-        ask(CONFIRM, if requested { b"" } else { b"unavailable " });
+        ask(
+            Step::Confirm,
+            if requested {
+                State::Entering
+            } else {
+                State::Unavailable
+            },
+        );
     }
     match id {
         61 => put(0x20007438, 1),

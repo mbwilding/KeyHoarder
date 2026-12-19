@@ -1,28 +1,40 @@
-
-const PROFILE_REPLY: usize = 0x180000;
 const REGION: usize = 0x6f000;
 const SLOT: usize = 0x3000;
 const REGION_END: usize = REGION + 2 * SLOT;
 const STOCK: usize = 0x75000;
 const STOCK_END: usize = 0x77000;
-const EXPECTED: usize = 0x150000;
+const FIXTURE: usize = 0x150000;
 const MAGIC: u32 = 0x3153_424b;
 const PARTIAL: usize = 0x2000c518;
 
+const UPLOAD: usize = 0;
+const QUERIES: usize = 2;
+const PROFILE: usize = 3;
+const PROFILE_REGION: usize = 4;
+const DEFAULTS: usize = 5;
+const DEFAULT_REGION: usize = 6;
+
+static EXPECTED: [core::sync::atomic::AtomicUsize; 2] =
+    [const { core::sync::atomic::AtomicUsize::new(0) }; 2];
+
 fn profile_capture(offset: usize, bytes: &[u8]) {
-    if get(PROFILE_REPLY) == 0 {
+    let start = EXPECTED[0].load(Ordering::Relaxed);
+    if start == 0 {
         return capture(offset, bytes);
     }
-    let start = get(PROFILE_REPLY) as usize;
-    assert!(offset + bytes.len() <= get(PROFILE_REPLY + 4) as usize);
+    assert!(offset + bytes.len() <= EXPECTED[1].load(Ordering::Relaxed));
     let expected =
         unsafe { core::slice::from_raw_parts((start + offset) as *const u8, bytes.len()) };
-    assert!(bytes == expected, "profile CDC mismatch at {offset}");
+    assert!(
+        bytes == expected,
+        "configuration reply mismatch at {offset}"
+    );
 }
 
-/// The length prefixed blobs after the stock image: upload, acks, queries, replies, region.
+/// The length prefixed blobs of the generated fixture: upload frames, their replies, query
+/// frames, profile replies, profile region, default replies and default region.
 fn blob(index: usize) -> &'static [u8] {
-    let mut at = EXPECTED + 8192;
+    let mut at = FIXTURE;
     for i in 0.. {
         let length = unsafe { core::ptr::read_unaligned(at as *const u32) } as usize;
         assert!(length > 0 && length <= 32768);
@@ -35,10 +47,11 @@ fn blob(index: usize) -> &'static [u8] {
     unreachable!()
 }
 
-fn stream(thread: &'static Executor, bus: &usb::Traffic, input: usize) {
-    let (input, reply) = (blob(input), blob(input + 1));
-    put(PROFILE_REPLY, reply.as_ptr() as u32);
-    put(PROFILE_REPLY + 4, reply.len() as u32);
+/// Sends the frames in blob `input` and checks every reply frame against blob `replies`.
+fn stream(thread: &'static Executor, bus: &usb::Traffic, input: usize, replies: usize) {
+    let (input, reply) = (blob(input), blob(replies));
+    EXPECTED[0].store(reply.as_ptr() as usize, Ordering::Relaxed);
+    EXPECTED[1].store(reply.len(), Ordering::Relaxed);
     bus.output_len.set(0);
     bus.input.set(input);
     for _ in 0..8192 {
@@ -46,11 +59,11 @@ fn stream(thread: &'static Executor, bus: &usb::Traffic, input: usize) {
         service(thread, true);
         erase_requests();
         if bus.output_len.get() == reply.len() && bus.input.get().is_empty() {
-            put(PROFILE_REPLY, 0);
+            EXPECTED[0].store(0, Ordering::Relaxed);
             return;
         }
     }
-    panic!("profile stream stalled");
+    panic!("configuration stream stalled");
 }
 
 /// Applies a partial page erase the firmware requested since the last turn, returning a bit for
@@ -60,7 +73,10 @@ fn erase_requests() -> u32 {
     if page == 0 {
         return 0;
     }
-    assert!((REGION..REGION_END).contains(&page) && page % 4096 == 0, "erase {page:#x}");
+    assert!(
+        (REGION..REGION_END).contains(&page) && page % 4096 == 0,
+        "erase {page:#x}"
+    );
     for addr in (page..page + 4096).step_by(4) {
         put(addr, u32::MAX);
     }
@@ -92,8 +108,15 @@ fn slot_blank(slot: usize) -> bool {
         .all(|addr| get(addr) == u32::MAX)
 }
 
+/// Whether slot 0 holds exactly the first slot of a generated region.
+fn first_slot_is(region: usize) -> bool {
+    let expected = &blob(region)[..SLOT];
+    let flash = unsafe { core::slice::from_raw_parts(REGION as *const u8, SLOT) };
+    flash == expected
+}
+
 fn preload() {
-    let region = blob(4);
+    let region = blob(PROFILE_REGION);
     assert_eq!(region.len(), 2 * SLOT);
     for (i, word) in region.as_chunks::<4>().0.iter().enumerate() {
         put(REGION + 4 * i, u32::from_le_bytes(*word));
@@ -101,10 +124,13 @@ fn preload() {
     assert_eq!(header(0).map(|h| h.0), Some(1));
 }
 
-fn save(thread: &'static Executor, bus: &usb::Traffic, id: u32, inject: u32) -> &'static [u8] {
-    check_pages(thread, bus, b"settings.save confirm\n", b"pending ");
-    bus.output_len.set(0);
-    bus.input.set(b"settings.save\n");
+fn save(
+    thread: &'static Executor,
+    bus: &usb::Traffic,
+    id: u32,
+    inject: u32,
+) -> config_protocol::SaveState {
+    let request = send(bus, &Request::Save);
     let mut erased = 0u32;
     let mut slices = 0;
     let mut injected = false;
@@ -131,18 +157,23 @@ fn save(thread: &'static Executor, bus: &usb::Traffic, id: u32, inject: u32) -> 
             }
             injected = true;
         }
-        if bus.output_len.get() > 0 {
-            assert!(erased.count_ones() == 3 && slices >= 3, "case {id} erased {erased:#b} in {slices}");
+        if let Some(response) = reply(bus, request) {
+            assert!(
+                erased.count_ones() == 3 && slices >= 3,
+                "case {id} erased {erased:#b} in {slices}"
+            );
             assert_eq!(injected, inject != 0);
-            let bytes =
-                unsafe { core::slice::from_raw_parts(REPLY as *const u8, bus.output_len.get()) };
-            return bytes.strip_suffix(b"\r\n.\r\n").unwrap();
+            let Response::Save(state) = response else {
+                panic!("case {id} save reply {response:?}")
+            };
+            return state;
         }
     }
     panic!("save {id} did not finish");
 }
 
 fn save_test(thread: &'static Executor, id: u32) -> ! {
+    use config_protocol::SaveState as State;
     let top = cortex_m::register::msp::read() as usize;
     let floor = top - 96000;
     assert!(floor > 0x20050000);
@@ -163,8 +194,8 @@ fn save_test(thread: &'static Executor, id: u32) -> ! {
     put(REGION - 4, 0xabcddcba);
     match id {
         44 => {
-            for offset in (0..8192).step_by(4) {
-                put(STOCK + offset, get(EXPECTED + offset));
+            for addr in (STOCK..STOCK_END).step_by(4) {
+                put(addr, addr as u32 ^ 0x5a5a_a5a5);
             }
         }
         45 | 54 => preload(),
@@ -191,54 +222,63 @@ fn save_test(thread: &'static Executor, id: u32) -> ! {
     let stock: [u32; 2048] = core::array::from_fn(|i| get(STOCK + 4 * i));
     let neighbour = get(STOCK_END);
     let bus = cortex_m::singleton!(: usb::Traffic = usb::Traffic {
-        verify_cdc: Some(profile_capture), ..Default::default()
+        verify: Some(profile_capture), ..Default::default()
     })
     .unwrap();
     bus.configurations.set(1);
     thread.spawner().spawn(wired(Some(bus)).unwrap());
     service(thread, false);
-    let ask = |cmd, reply: &[u8]| check_pages(thread, bus, cmd, reply);
-    let status: &[u8] = match id {
-        45 | 48 | 54 => b"loaded ",
-        50..=52 => b"disabled ",
-        _ => b"ready ",
+    let status = |state| expect(thread, bus, Request::SaveStatus, Response::Save(state));
+    let initial = match id {
+        45 | 48 | 54 => State::Loaded,
+        50..=52 => State::Disabled,
+        _ => State::Ready,
     };
-    ask(b"settings.save\n", status);
-    ask(b"settings.save confirm 1\n", b"");
-    ask(b"settings.save\n", status);
-    if matches!(id, 44 | 45 | 48) {
-        stream(thread, bus, 2);
+    status(initial);
+    match id {
+        45 | 48 => stream(thread, bus, QUERIES, PROFILE),
+        43 | 44 | 49 => stream(thread, bus, QUERIES, DEFAULTS),
+        _ => (),
     }
+    status(initial);
     let outcome = match id {
         50..=52 => {
-            ask(b"settings.save confirm\n", b"disabled ");
+            expect(thread, bus, Request::Save, Response::Save(State::Disabled));
+            assert!(slot_blank(0) && slot_blank(1));
             "disabled"
         }
         42 => {
-            stream(thread, bus, 0);
-            assert_eq!(save(thread, bus, id, 0), b"verified ");
+            stream(thread, bus, UPLOAD, UPLOAD + 1);
+            stream(thread, bus, QUERIES, PROFILE);
+            assert_eq!(save(thread, bus, id, 0), State::Saved);
             assert_eq!(header(0).map(|h| h.0), Some(1));
+            assert!(first_slot_is(PROFILE_REGION));
             assert!(slot_blank(1));
-            assert_eq!(save(thread, bus, id, 0), b"verified ");
+            assert_eq!(save(thread, bus, id, 0), State::Saved);
             assert_eq!(header(1).map(|h| h.0), Some(2));
-            ask(b"settings.save\n", b"verified ");
+            status(State::Saved);
             "two slots"
         }
         43 | 44 => {
-            assert_eq!(save(thread, bus, id, 0), b"verified ");
+            assert_eq!(save(thread, bus, id, 0), State::Saved);
             assert_eq!(header(0).map(|h| h.0), Some(1));
-            "first record"
+            assert!(first_slot_is(DEFAULT_REGION));
+            if id == 44 {
+                "stock pages kept"
+            } else {
+                "first record"
+            }
         }
         45 => {
             let before: [u32; 64] = core::array::from_fn(|i| get(REGION + 4 * i));
-            assert_eq!(save(thread, bus, id, 0), b"verified ");
+            assert_eq!(save(thread, bus, id, 0), State::Saved);
             assert_eq!(header(1).map(|h| h.0), Some(2));
             assert!((0..64).all(|i| get(REGION + 4 * i) == before[i]));
             "second slot"
         }
         48 => "older slot",
         49 => {
-            assert_eq!(save(thread, bus, id, 0), b"verified ");
+            assert_eq!(save(thread, bus, id, 0), State::Saved);
             assert_eq!(header(0).map(|h| h.0), Some(1));
             assert!(slot_blank(1));
             "replaced corrupt"
@@ -249,7 +289,7 @@ fn save_test(thread: &'static Executor, id: u32) -> ! {
                 53 => 2,
                 _ => 3,
             };
-            assert_eq!(save(thread, bus, id, inject), b"failed ");
+            assert_eq!(save(thread, bus, id, inject), State::Failed);
             if id != 47 {
                 assert!(header(0).is_none());
             }
@@ -257,21 +297,27 @@ fn save_test(thread: &'static Executor, id: u32) -> ! {
         }
         54 => {
             let before: [u32; 3072] = core::array::from_fn(|i| get(REGION + 4 * i));
-            assert_eq!(save(thread, bus, id, 1), b"failed ");
+            assert_eq!(save(thread, bus, id, 1), State::Failed);
             assert!((0..3072).all(|i| get(REGION + 4 * i) == before[i]));
             assert!(header(1).is_none());
             "kept slot"
         }
         55 => {
             for sequence in 1..=3 {
-                assert_eq!(save(thread, bus, id, 0), b"verified ");
-                assert_eq!(header(((sequence - 1) % 2) as usize).map(|h| h.0), Some(sequence));
+                assert_eq!(save(thread, bus, id, 0), State::Saved);
+                assert_eq!(
+                    header(((sequence - 1) % 2) as usize).map(|h| h.0),
+                    Some(sequence)
+                );
             }
             "wrapped"
         }
         _ => unreachable!(),
     };
-    assert!((0..2048).all(|i| get(STOCK + 4 * i) == stock[i]), "stock pages changed");
+    assert!(
+        (0..2048).all(|i| get(STOCK + 4 * i) == stock[i]),
+        "stock pages changed"
+    );
     assert_eq!(get(STOCK_END), neighbour);
     assert_eq!(get(REGION - 4), 0xabcddcba);
     assert_eq!(get(0x2000c504), 0);

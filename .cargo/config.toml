@@ -1,5 +1,5 @@
 [alias]
-neuron = "build --locked --release --target thumbv7em-none-eabihf -p dygma-neuron-wireless --features dygma-neuron-wireless/device -p focus-protocol"
+neuron = "build --locked --release --target thumbv7em-none-eabihf -p dygma-neuron-wireless --features dygma-neuron-wireless/device"
 inspect-neuron = "run --locked --quiet -p neuron-inspect --"
 flash-neuron = "run --locked --quiet -p neuron-inspect --features flash --bin neuron-flash --"
 xtask = "run --locked --quiet -p xtask --"

@@ -630,11 +630,11 @@ At `0896be6` the default image includes volatile Focus settings, wired telemetry
 | Bytes above static RAM | 60,296 | 60,272 |
 | Application SHA256 | `5e38967e4e69b7d426297fb0f9394e6608d44bc5c475c13f26a83f423fafc26c` | `3563cde7c543d4c0f22ca39d8437c5303aebc2a57bb7cf43418697dd4a14bf8e` |
 
-The default application is 64,544 bytes. [Aligned tables and the readback yield](focus-timing.md#aligned-tables-and-the-readback-yield) saved 528 load bytes and added 24 static RAM bytes compared with `55d0501`. The simulated combined image starts at `0x27000`, spans 23 pages and hashes to `94b955b9888e27705bf7adc91c08682f763579cfe395ed08968448a581d587e8`. All four dry runs passed with the stock and default Rust images. The optional build received layout inspection only. Its [bootloader request](n2-reboot.md) can modify the last page separately. Installed erase behaviour and [physical recovery](physical-recovery.md) remain unverified.
+The default application is 64,544 bytes. [Aligned tables and the readback yield](history/focus-timing.md#aligned-tables-and-the-readback-yield) saved 528 load bytes and added 24 static RAM bytes compared with `55d0501`. The simulated combined image starts at `0x27000`, spans 23 pages and hashes to `94b955b9888e27705bf7adc91c08682f763579cfe395ed08968448a581d587e8`. All four dry runs passed with the stock and default Rust images. The optional build received layout inspection only. Its [bootloader request](n2-reboot.md) can modify the last page separately. Installed erase behaviour and [physical recovery](physical-recovery.md) remain unverified.
 
 ### Bounded alias rebuild
 
-At `98f9285` the [alias change](focus-timing.md#alias-rebuild-during-settings-saves) adds 168 application bytes to both release variants with unchanged page ceilings and static RAM. The separate [settings replay](focus-storage.md#arm-settings-replay) is excluded from these builds.
+At `98f9285` the [alias change](history/focus-timing.md#alias-rebuild-during-settings-saves) adds 168 application bytes to both release variants with unchanged page ceilings and static RAM. The separate [settings replay](history/focus-storage.md#arm-settings-replay) is excluded from these builds.
 
 | Build | Application end | Page ceiling | Space above static RAM | Application SHA256 |
 | --- | --- | --- | ---: | --- |
@@ -643,7 +643,7 @@ At `98f9285` the [alias change](focus-timing.md#alias-rebuild-during-settings-sa
 
 ### Qukey timeout byte pairs
 
-At `2a93973` the [timing setter](focus-storage.md#split-timing-setters-and-reset-during-remapping) reduces the default application by 176 bytes and optional N2 by 184 bytes relative to `98f9285`. Static RAM and page ceilings are unchanged. The QEMU block trace passed all 178 Focus cases for ordering only.
+At `2a93973` the [timing setter](history/focus-storage.md#split-timing-setters-and-reset-during-remapping) reduces the default application by 176 bytes and optional N2 by 184 bytes relative to `98f9285`. Static RAM and page ceilings are unchanged. The QEMU block trace passed all 178 Focus cases for ordering only.
 
 | Build | Application end | Page ceiling | Space above static RAM | Application SHA256 |
 | --- | --- | --- | ---: | --- |
@@ -652,7 +652,7 @@ At `2a93973` the [timing setter](focus-storage.md#split-timing-setters-and-reset
 
 ### Settings startup in reserved RAM
 
-The [ARM memory replay](../qemu/replay-guests/examples/focus-replay/memory.rs) at `de15c3a` measures Rust types compiled for the nRF52833. It uses the Embassy nRF USB driver type with the same zero sized power callback representation as the application. It never constructs the driver. QEMU runs the settings initialisation with disposable memory.
+The [ARM memory replay](https://github.com/mbwilding/dygma/blob/0bbc045/qemu/replay-guests/examples/focus-replay/memory.rs) at `de15c3a` measures Rust types compiled for the nRF52833. It uses the Embassy nRF USB driver type with the same zero sized power callback representation as the application. It never constructs the driver. QEMU runs the settings initialisation with disposable memory.
 
 | Bytes | Default | Default with replay | N2 | N2 with replay |
 | --- | ---: | ---: | ---: | ---: |
@@ -665,11 +665,11 @@ The [ARM memory replay](../qemu/replay-guests/examples/focus-replay/memory.rs) a
 
 Use the shared future when retaining a writer. Counting the USB object, shared future and writer once adds 8,412 bytes over the default USB object and run future. The N2 difference is 8,416 bytes. Using the [release budgets](#qukey-timeout-byte-pairs) leaves an estimated 38,928 and 38,892 bytes above static data respectively. Subtract another 8,192 bytes if a separate full page pair must live in RAM. The storage step runs inside the replay callback. There is no separate storage future in these figures. They exclude callback captures, driver buffers, timers, task layout changes and interrupts. Recheck the actual linked image before using a backend.
 
-A trial using `OnceLock::get_or_init` with `Writer::open(...).unwrap()` reserved two writer temporaries. The very first frame crossed the simulated static boundary, reaching `0x20011CA8` with a floor of `0x200125B0`. A single combined slot used 31,528 stack bytes. The [reserved writer](../crates/focus-protocol/src/image/writer.rs) separates parser initialisation from snapshot creation. The measured startup peak was 23,384 bytes with 32,508 spare in the memory example. A constant empty slot also put a 29,064 byte initialiser in read only data. Constructing the empty slot through Default avoided it.
+A trial using `OnceLock::get_or_init` with `Writer::open(...).unwrap()` reserved two writer temporaries. The very first frame crossed the simulated static boundary, reaching `0x20011CA8` with a floor of `0x200125B0`. A single combined slot used 31,528 stack bytes. The [reserved writer](https://github.com/mbwilding/dygma/blob/0bbc045/crates/focus-protocol/src/image/writer.rs) separates parser initialisation from snapshot creation. The measured startup peak was 23,384 bytes with 32,508 spare in the memory example. A constant empty slot also put a 29,064 byte initialiser in read only data. Constructing the empty slot through Default avoided it.
 
 With the additional 8,192 byte buffer the component estimate leaves only 7,352 bytes for other costs at startup in the default build and 7,316 in N2. The QEMU stack figure includes fixture generation, but excludes a running Embassy main task, nested interrupts and peripherals. This calculation cannot establish hardware stack safety. A failed load leaves the slot available for a fresh attempt. A second open after success returns AlreadyOpen and preserves the active save.
 
-To repeat, set `DEFY_SETTINGS_MEMORY=1` for the [ARM build](focus-storage.md#repeat-the-arm-checks) and repeat with features `device`, `settings-replay`, `device,n2-reboot` and `settings-replay,n2-reboot`. Extract fresh vectors and the stack floor after each build. Run only the stack command for this mode and add `-semihosting-config enable=on,target=native` to QEMU for the size output. Only run trusted locally built examples with semihosting. Unset the variable before running traffic cases.
+To repeat, set `DEFY_SETTINGS_MEMORY=1` for the [ARM build](history/focus-storage.md#repeat-the-arm-checks) and repeat with features `device`, `settings-replay`, `device,n2-reboot` and `settings-replay,n2-reboot`. Extract fresh vectors and the stack floor after each build. Run only the stack command for this mode and add `-semihosting-config enable=on,target=native` to QEMU for the size output. Only run trusted locally built examples with semihosting. Unset the variable before running traffic cases.
 
 ### RF Focus setters
 
@@ -700,7 +700,7 @@ The [setter correction](connection.md#battery-saving-mode) adds 64 bytes by defa
 
 ### Hardware Focus replies
 
-Matching [side versions and scan intervals](focus-hardware.md#released-hardware-handler) reduced each application by 72 bytes. The page ceilings are unchanged.
+Matching [side versions and scan intervals](history/focus-hardware.md#released-hardware-handler) reduced each application by 72 bytes. The page ceilings are unchanged.
 
 | Build | Application end | Space above static RAM | Application SHA256 |
 | --- | --- | ---: | --- |
@@ -740,7 +740,7 @@ The default hash and both RAM margins match the [packet flags build](#shared-pac
 
 ## Compact Focus replies
 
-The device feature enables a 1,655 byte window in [Focus](../crates/focus-protocol/src/lib.rs). The previous buffer held the complete 8,197 byte macro readback. Including alignment, both builds save 6,544 bytes of static RAM. Neither includes the simulated journal. The inspection checks the image extent and static allocation only.
+The device feature enables a 1,655 byte window in [Focus](../crates/keyboard-settings/src/lib.rs). The previous buffer held the complete 8,197 byte macro readback. Including alignment, both builds save 6,544 bytes of static RAM. Neither includes the simulated journal. The inspection checks the image extent and static allocation only.
 
 | Build | End | Bytes above static RAM | Application SHA256 |
 | --- | --- | ---: | --- |
@@ -773,11 +773,11 @@ Building a whole journal before placing it in a singleton used 41,440 stack byte
 
 ## Direct decimal replies
 
-Both [formatter builds](focus-timing.md#direct-decimal-replies) added 16 application bytes with unchanged page ceilings and static RAM. Default ends at `0x44B98` with SHA256 `3b81db6c11c9c16c7890d0e34800fea74e93a85048273955b035c537c4db2140`. Optional N2 ends at `0x45520` with SHA256 `64f7bc30ee268c3e048cdaff9c8155a2ccd78d66b91b301356e73ab0e68dcef6`.
+Both [formatter builds](history/focus-timing.md#direct-decimal-replies) added 16 application bytes with unchanged page ceilings and static RAM. Default ends at `0x44B98` with SHA256 `3b81db6c11c9c16c7890d0e34800fea74e93a85048273955b035c537c4db2140`. Optional N2 ends at `0x45520` with SHA256 `64f7bc30ee268c3e048cdaff9c8155a2ccd78d66b91b301356e73ab0e68dcef6`.
 
 ## Fixed setting lookups
 
-Resolving [fixed setting names](focus-timing.md#fixed-setting-lookups) at compile time saved 1,064 application bytes on both builds with no change to page ceilings or static RAM. Default ends at `0x44770` with SHA256 `15f82e96c7494cc303d30dcf4909d25cdd4ee3c77c7e27143cb045c3edc98d43`. Optional N2 ends at `0x450F8` with SHA256 `033d8fe80b826002be4528f1f158428a31d666984a804b5d1ee19876cf8f6147`.
+Resolving [fixed setting names](history/focus-timing.md#fixed-setting-lookups) at compile time saved 1,064 application bytes on both builds with no change to page ceilings or static RAM. Default ends at `0x44770` with SHA256 `15f82e96c7494cc303d30dcf4909d25cdd4ee3c77c7e27143cb045c3edc98d43`. Optional N2 ends at `0x450F8` with SHA256 `033d8fe80b826002be4528f1f158428a31d666984a804b5d1ee19876cf8f6147`.
 
 ### Numeric lighting mode guard
 
@@ -785,15 +785,15 @@ The [mode guard](lighting-stock.md#numeric-mode-narrowing) build ends at `0x449F
 
 ### Macro installation before acknowledgement
 
-The [CDC change](focus-storage.md#macro-installation-before-acknowledgement) leaves the page ceilings and static RAM unchanged. Default ends at `0x44BF0` with 53,884 bytes above static RAM and SHA256 `40cf1ca2cce65ee82871263cc83d3c1df374e97a3488d4db58e62886f6e6b056`. Optional N2 ends at `0x454E0` with 53,852 bytes and SHA256 `d52a539d601256a1cd6f106f2d4ac94877962e0f652c944955a32bd15e2147a8`.
+The [CDC change](history/focus-storage.md#macro-installation-before-acknowledgement) leaves the page ceilings and static RAM unchanged. Default ends at `0x44BF0` with 53,884 bytes above static RAM and SHA256 `40cf1ca2cce65ee82871263cc83d3c1df374e97a3488d4db58e62886f6e6b056`. Optional N2 ends at `0x454E0` with 53,852 bytes and SHA256 `d52a539d601256a1cd6f106f2d4ac94877962e0f652c944955a32bd15e2147a8`.
 
 ### Wired layer restoration during cancellation
 
-[Layer restoration](focus-storage.md#layer-restoration-while-cdc-is-stalled) leaves the previous static RAM margins and flash page ceilings unchanged. Default ends at `0x44C38` with SHA256 `b4235db4977bc59799c0693d573fc1049c4b6f81bd411d46d1610a57198e4dc8`. N2 ends at `0x45520` with SHA256 `e87e62712b3cc57e0be78b01bee01f4bdf6f44913048e519bc21f9d948cc1094`.
+[Layer restoration](history/focus-storage.md#layer-restoration-while-cdc-is-stalled) leaves the previous static RAM margins and flash page ceilings unchanged. Default ends at `0x44C38` with SHA256 `b4235db4977bc59799c0693d573fc1049c4b6f81bd411d46d1610a57198e4dc8`. N2 ends at `0x45520` with SHA256 `e87e62712b3cc57e0be78b01bee01f4bdf6f44913048e519bc21f9d948cc1094`.
 
 ### OneShot cancellation
 
-The [OneShot change](focus-storage.md#oneshots-and-held-triggers-during-replacement) leaves the static RAM margins and page ceilings unchanged. Default ends at `0x44D88` with SHA256 `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e`. N2 ends at `0x45668` with SHA256 `ca18bc1d4408c3e0c1e227fc3cae990c2079f1bd7c7824e39514c51cc62b20b1`.
+The [OneShot change](history/focus-storage.md#oneshots-and-held-triggers-during-replacement) leaves the static RAM margins and page ceilings unchanged. Default ends at `0x44D88` with SHA256 `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e`. N2 ends at `0x45668` with SHA256 `ca18bc1d4408c3e0c1e227fc3cae990c2079f1bd7c7824e39514c51cc62b20b1`.
 
 ## Refactor baseline
 
@@ -836,6 +836,8 @@ The USB runtime then moved into `usb-composite`. Boards now reach loader entry, 
 **Focus removal, phase 2.** The ordinary image gained 8 bytes of flash and 240 bytes of RAM for the layer names in `Model`. The persistence build replaces the pinned first save with the [settings store](settings-store.md) and no longer embeds a profile pin. Every parallel suite passed after the alarm first save cases were rewritten for the store.
 
 **Focus removal, phase 3.** The [configuration interface](config-protocol.md) adds about 8 KiB of flash and 2.5 KiB of RAM to the ordinary image. Journal replay peaks rose by up to 56 guest instructions with poll counts unchanged.
+
+**Focus removal, phase 5.** Focus, the CDC interface, Layer Lens report 5, the stock page migration and the stock image codec are gone. `focus-protocol` became `keyboard-settings`. The [record](../tools/xtask/baseline/neuron.txt) was refreshed on 20 December 2026 because the behaviour changed on purpose. The ordinary image fell from 102,248 to 82,776 bytes: `.text` from 94,652 to 78,504 and `.rodata` from 6,592 to 3,268. Flash now ends at `0x42358` and static RAM at `0x2001201C`, about 6 KiB less. Configuration edits now apply before their reply, a half received request no longer survives a USB reset and queued events are cleared on reconnect. The 14 remaining parallel suites passed, and plain rearm no longer fails at `retry.rs:325`. The function baseline at `3be676b` no longer applies; compare future refactors against this commit.
 
 The first save build embeds the private profile pin. Its record stays under `target/xtask/image/` with `DEFY_SETTINGS_PIN` exported. It differs from the reviewed persistence image because the reviewed image also carries the patched RC clock startup from the scratch workspace.
 

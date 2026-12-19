@@ -23,13 +23,13 @@ impl<'a> Link<'a> {
         let id = self.next;
         self.next += 1;
         for frame in protocol::frames(id, false, message) {
-            self.io.send(0x02, &frame);
+            self.io.send(0x01, &frame);
             poll();
         }
         let mut assembler = Assembler::<MAX_MESSAGE>::default();
         for _ in 0..64 {
             poll();
-            while let Some(frame) = self.io.recv(0x84) {
+            while let Some(frame) = self.io.recv(0x82) {
                 if let Some(message) = assembler.push(&frame).unwrap() {
                     if message.event {
                         self.events.push(protocol::decode(message.bytes).unwrap());
@@ -65,7 +65,7 @@ fn describe_reports_the_model_shape() {
         };
         assert_eq!(d.protocol, protocol::VERSION);
         assert_eq!(d.keyboard, "DEFY");
-        assert!(d.firmware.ends_with("-rust-prototype"));
+        assert_eq!(d.firmware, keyboard_settings::VERSION);
         assert_eq!((d.rows, d.columns, d.layers), (5, 16, 12));
         assert_eq!(d.tables, [1600, 1548, 578, 2048, 64, 1780]);
         assert_eq!(d.layer_name_bytes, 24);
@@ -74,7 +74,7 @@ fn describe_reports_the_model_shape() {
 }
 
 #[test]
-fn table_writes_read_back_over_hid_and_focus() {
+fn table_writes_read_back_by_offset_and_whole_table() {
     session(|io, _, poll| {
         let mut link = Link::new(io);
         let keys: Vec<u16> = (0..224).map(|i| 4 + i % 40).collect();
@@ -97,8 +97,8 @@ fn table_writes_read_back_over_hid_and_focus() {
             },
         );
         assert_eq!(response(&reply), Response::Table(&bytes));
-        let focus = request(io, poll, "keymap.custom\n");
-        let text = String::from_utf8(focus).unwrap();
+        let whole = request(io, poll, "keymap.custom\n");
+        let text = String::from_utf8(whole).unwrap();
         let values: Vec<u16> = text
             .split_whitespace()
             .map(|v| v.parse().unwrap())
@@ -166,7 +166,7 @@ fn out_of_range_and_malformed_requests_are_rejected() {
 }
 
 #[test]
-fn scalars_and_layer_names_share_the_focus_model() {
+fn scalars_and_layer_names_round_trip() {
     session(|io, _, poll| {
         let mut link = Link::new(io);
         let reply = link.ask(poll, &Request::ScalarInfo { index: 0 });
@@ -228,14 +228,14 @@ struct Sim<'a, 'p> {
 
 impl config_client::Transport for Sim<'_, '_> {
     fn write(&mut self, frame: &[u8; protocol::REPORT]) -> std::io::Result<()> {
-        self.io.send(0x02, frame);
+        self.io.send(0x01, frame);
         (self.poll)();
         Ok(())
     }
 
     fn read(&mut self, _: std::time::Duration) -> std::io::Result<Option<[u8; protocol::REPORT]>> {
         for _ in 0..8 {
-            if let Some(frame) = self.io.recv(0x84) {
+            if let Some(frame) = self.io.recv(0x82) {
                 return Ok(Some(frame.try_into().unwrap()));
             }
             (self.poll)();
@@ -247,7 +247,7 @@ impl config_client::Transport for Sim<'_, '_> {
 #[test]
 fn client_backup_and_restore_round_trip_the_whole_model() {
     use config_client::model::{read_model, record, write_model};
-    use focus_protocol::Model;
+    use keyboard_settings::Model;
     session(|io, _, poll| {
         let mut client = config_client::Client::new(Sim {
             io,
@@ -260,9 +260,9 @@ fn client_backup_and_restore_round_trip_the_whole_model() {
             .collect();
         model.set_keys(0, &keys).unwrap();
         model.set_macros(0, &[1, 2, 3, 4, 5]).unwrap();
-        model.set_palette(0, &[9; 64], 0).unwrap();
-        model.set_scalar(5, 1, 0).unwrap();
-        model.set_mode(2, 0).unwrap();
+        model.set_palette(0, &[9; 64]).unwrap();
+        model.set_scalar(5, 1).unwrap();
+        model.set_mode(2).unwrap();
         model.set_layer_name(4, "Symbols").unwrap();
         while model.remap_step() {}
         write_model(&mut client, &model).unwrap();

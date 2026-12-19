@@ -53,6 +53,7 @@ pub(super) fn run(stress: bool) -> ! {
         )
     };
     let mut usb = || {
+        traffic::pump(&traffic.input, &traffic.replies, &traffic.event);
         assert!(
             transport
                 .as_mut()
@@ -64,7 +65,10 @@ pub(super) fn run(stress: bool) -> ! {
         service();
         usb();
     }
-    assert!(traffic.initial_layer.get());
+    assert_eq!(
+        traffic::events(),
+        (1, Some(config_protocol::Event::Layer(0)))
+    );
     if stress {
         sustained::run(&traffic, &mut service, &mut usb);
     }
@@ -95,8 +99,7 @@ pub(super) fn run(stress: bool) -> ! {
     for _ in 0..6 {
         usb();
     }
-    static READ: [u8; 13] = traffic::line(b"colormap.map", b"");
-    traffic.input.set(&READ);
+    traffic::load(traffic::Script::colors());
     let frames = [1, 2].map(|id| frames::frame(id, HAS_KEYS, &[1, 0, 0, 0, 0], 4));
     let reports = traffic.reports.get();
     pair([&[2, 1]; 2]);

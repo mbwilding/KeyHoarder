@@ -123,7 +123,7 @@ Each socket leads in turn. Sweep all five checks for one bit pressed or all nine
 | 2 | One bit | 3,759 | 1,652 | 1,849 | 1,831 | 2,354 | 2,354 |
 | 2 | Full half | 3,991 | 1,652 | 1,849 | 1,831 | 2,354 | 2,354 |
 
-At `faeeaef` the largest wait across the USB turn was 13,572 instructions. CDC could drain a complete command burst and HID could drain the pending queue before returning. [CDC](../crates/usb-composite/src/cdc.rs) now yields after each reply and at packet boundaries. [HID](../crates/usb-composite/src/lib.rs) yields after each write. This limits immediately ready work in the application. Synchronous DMA duration remains unbounded. In the locked [nRF USB driver](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/usb/mod.rs.html) lines 500 to 596, waiting for endpoint readiness is asynchronous. Once DMA starts, the driver spins on ENDEPOUT or ENDEPIN. USB priority 2 also precedes SPIS priority 6.
+At `faeeaef` the largest wait across the USB turn was 13,572 instructions. CDC could drain a complete command burst and HID could drain the pending queue before returning. [CDC](https://github.com/mbwilding/dygma/blob/0bbc045/crates/usb-composite/src/cdc.rs) now yields after each reply and at packet boundaries. [HID](../crates/usb-composite/src/lib.rs) yields after each write. This limits immediately ready work in the application. Synchronous DMA duration remains unbounded. In the locked [nRF USB driver](https://docs.rs/embassy-nrf/0.11.0/src/embassy_nrf/usb/mod.rs.html) lines 500 to 596, waiting for endpoint readiness is asynchronous. Once DMA starts, the driver spins on ENDEPOUT or ENDEPIN. USB priority 2 also precedes SPIS priority 6.
 
 The [combined host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) blocks HID while sending 50 staggered transitions and fragmented Focus queries. Previously an obsolete P press could still be waiting outside the cleared queue. On saturation the HID sender now invalidates that pending write without discarding the CDC parser. Packets already submitted to USB cannot be withdrawn. Overflow can still lose short taps. The [larger queue](spis-comparison.md#hid-queue-and-pending-writes) now preserves all 50 transitions and independent timeout releases. A separate test forces overflow while Ctrl and P overlap.
 
@@ -364,7 +364,7 @@ The first five rows follow the coincident table. The next 12 rows follow the con
 
 On 18 December 2026, role and pointer handling added work to the matrix scan. The scan now checks both sockets every eight held or released positions. Four alternating 40 key presses and releases add 20 checks to the five slot boundaries. The contention replay injects an arrival at each of those 25 points plus four USB contention cases per socket. The sparse cases still have five boundaries and four USB cases per socket.
 
-At `d8e89b0` two runs produced identical counts for five paired cases, 12 configuration cases and 76 staggered cases. The largest staggered rearm wait was 5,429 guest instructions. Eight configurations with pending power reached 4,052 instructions for socket two. The dense paired case took 118,595 instructions with a maximum check gap of 5,726. Earlier tables describe their named revisions. These replays use default settings and short CDC commands. The [Focus table replay](focus-timing.md) measures long reads, writes and populated combo loading separately. At `7b5b7f7` both runs of the original 93 cases matched. The largest staggered wait was 5,433 instructions and eight configurations with pending power reached 4,072 for socket two. The dense paired case took 118,452 instructions with a maximum check gap of 5,729. The shared USB mock now supports table transfers, so these differences include instrumentation changes.
+At `d8e89b0` two runs produced identical counts for five paired cases, 12 configuration cases and 76 staggered cases. The largest staggered rearm wait was 5,429 guest instructions. Eight configurations with pending power reached 4,052 instructions for socket two. The dense paired case took 118,595 instructions with a maximum check gap of 5,726. Earlier tables describe their named revisions. These replays use default settings and short CDC commands. The [Focus table replay](history/focus-timing.md) measures long reads, writes and populated combo loading separately. At `7b5b7f7` both runs of the original 93 cases matched. The largest staggered wait was 5,433 instructions and eight configurations with pending power reached 4,072 for socket two. The dense paired case took 118,452 instructions with a maximum check gap of 5,729. The shared USB mock now supports table transfers, so these differences include instrumentation changes.
 
 ## Staggered case 48
 
@@ -463,7 +463,7 @@ At `b1d16eb` the prior interval change left all 93 general rows identical to `01
 
 ### Live remapping replay
 
-At `5bc2dc3` the [remapping changes](bazecor-focus.md#live-remapping) raised the case 48 peak to 5,555 guest instructions and the mixed confirmation peak to 4,595. At `49b57cc` a direct base layer lookup avoids the transparency search when no higher layer is active. Both general runs matched across 93 cases and both mixed runs matched across 30. Relative to `b1d16eb`, case 48 fell from 5,418 to 5,331 and case 10 fell from 4,410 to 4,326. Of 76 staggered waits, 56 improved and 20 increased by at most five instructions.
+At `5bc2dc3` the [remapping changes](history/bazecor-focus.md#live-remapping) raised the case 48 peak to 5,555 guest instructions and the mixed confirmation peak to 4,595. At `49b57cc` a direct base layer lookup avoids the transparency search when no higher layer is active. Both general runs matched across 93 cases and both mixed runs matched across 30. Relative to `b1d16eb`, case 48 fell from 5,418 to 5,331 and case 10 fell from 4,410 to 4,326. Of 76 staggered waits, 56 improved and 20 increased by at most five instructions.
 
 The mixed confirmation peak fell from 4,563 to 4,543 on socket two. Socket one reached 4,137. When Shift released first the peak moved to the interval between slot dispatches at 3,003 and 3,409. The first two writes were separated by 1,157 or 2,286 instructions for letters first and 1,385 or 2,514 for release first. The next gaps were 8,294 and 4,675. The 178 fast Focus cases retained poll counts, first IN turns and packet counts in both builds. These workloads measure general overhead. The separate emulated USB remapping tests check report content and deadlines during edits.
 
@@ -471,51 +471,51 @@ The mixed confirmation peak fell from 4,563 to 4,543 on socket two. Socket one r
 
 At `eb10a5c` both runs matched across 93 general cases and both runs matched across 30 mixed cases. Relative to `49b57cc`, 68 staggered waits increased and eight stayed unchanged. The largest increase was 84 guest instructions in case 14. Case 10 rose from 4,326 to 4,353 and case 48 from 5,331 to 5,358. The mixed confirmation peaks rose to 4,191 and 4,597 on sockets one and two. All 178 fast Focus cases retained their poll counts, first IN turns and packet counts.
 
-These replays measure general overhead. The separate [table burst test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) checks that both sockets rearm during the 79 additional yields between acknowledgement and readback for a keymap with its last role at index 634. A full 800 position replacement takes up to 100 slices. The [collision tests](bazecor-focus.md#numeric-qukey-collisions) check readback and HID content. Worst case lookup timing with 70 populated aliases remains unmeasured.
+These replays measure general overhead. The separate [table burst test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/tables.rs) checks that both sockets rearm during the 79 additional yields between acknowledgement and readback for a keymap with its last role at index 634. A full 800 position replacement takes up to 100 slices. The [collision tests](history/bazecor-focus.md#numeric-qukey-collisions) check readback and HID content. Worst case lookup timing with 70 populated aliases remains unmeasured.
 
 ### Modifier mask replay
 
 At `5be4ffb` the two general runs matched across 93 cases and both mixed runs matched across 30. Relative to `eb10a5c`, 52 staggered waits increased, 20 were unchanged and four improved. Case 14 had the largest increase at 175 guest instructions. Case 10 rose from 4,353 to 4,513 and case 48 from 5,358 to 5,518. Checking for matrix changes only with an active dual role and collecting flags inside the usage handler reduced the initial case 48 result from 5,608 to 5,518. The mixed confirmation peaks reached 4,235 and 4,641 on sockets one and two.
 
-All 178 Focus cases retained poll counts, first IN turns and packet counts. The binding replay also checks the extra release and press of usage 102 on turns 11 and 12 when both halves press the same usage. The [flagged tap sessions](bazecor-focus.md#overlapping-flagged-taps) check HID content separately. These timings measure general overhead in QEMU. Hardware slack remains unknown.
+All 178 Focus cases retained poll counts, first IN turns and packet counts. The binding replay also checks the extra release and press of usage 102 on turns 11 and 12 when both halves press the same usage. The [flagged tap sessions](history/bazecor-focus.md#overlapping-flagged-taps) check HID content separately. These timings measure general overhead in QEMU. Hardware slack remains unknown.
 
 ### Injected tap replay
 
 At `9fa9804` both general runs matched across 93 cases and both mixed runs matched across 30. Relative to `5be4ffb`, eight staggered waits improved, two stayed unchanged and 66 increased. The largest increase was 40 guest instructions in case 15. Case 10 fell from 4,513 to 4,507 and case 48 fell from 5,518 to 5,515. Mixed confirmation peaks rose from 4,235 and 4,641 to 4,261 and 4,670 on sockets one and two.
 
-All 178 Focus cases retained poll counts, first IN turns and packet counts. These workloads measure general overhead. The [injected tap tests](bazecor-focus.md#injected-taps) verify report order separately. They do not measure hardware timing or spacing between reports.
+All 178 Focus cases retained poll counts, first IN turns and packet counts. These workloads measure general overhead. The [injected tap tests](history/bazecor-focus.md#injected-taps) verify report order separately. They do not measure hardware timing or spacing between reports.
 
 ### Macro keyboard replay
 
 At `b579418` both general runs matched across 93 cases and both mixed runs matched across 30. Relative to `9fa9804`, 46 staggered waits improved and 30 increased. Case 10 had the largest increase from 4,507 to 4,569 guest instructions. Case 48 rose from 5,515 to 5,574. Mixed confirmation peaks rose from 4,261 and 4,670 to 4,283 and 4,689 on sockets one and two.
 
-All 178 Focus cases retained poll counts, first IN turns and packet counts. The [macro keyboard report tests](bazecor-focus.md#macro-keyboard-reports) check usage and modifier ordering separately. These replays measure general overhead. They do not establish physical timing margins or a bound on every explicit macro chord.
+All 178 Focus cases retained poll counts, first IN turns and packet counts. The [macro keyboard report tests](history/bazecor-focus.md#macro-keyboard-reports) check usage and modifier ordering separately. These replays measure general overhead. They do not establish physical timing margins or a bound on every explicit macro chord.
 
 ### Mixed macro replay
 
-At `8aae6cc` both general runs matched across 93 cases and both mixed runs matched across 30. All 76 staggered waits increased relative to `b579418`, by at most 13 guest instructions in case 21. Case 10 rose from 4,569 to 4,577 and case 48 from 5,574 to 5,585. Mixed confirmation peaks rose from 4,283 and 4,689 to 4,286 and 4,695 on sockets one and two. All 178 Focus cases retained poll counts, first IN turns and packet counts. The [mixed macro tests](bazecor-focus.md#mixed-macro-reports) check report order separately.
+At `8aae6cc` both general runs matched across 93 cases and both mixed runs matched across 30. All 76 staggered waits increased relative to `b579418`, by at most 13 guest instructions in case 21. Case 10 rose from 4,569 to 4,577 and case 48 from 5,574 to 5,585. Mixed confirmation peaks rose from 4,283 and 4,689 to 4,286 and 4,695 on sockets one and two. All 178 Focus cases retained poll counts, first IN turns and packet counts. The [mixed macro tests](history/bazecor-focus.md#mixed-macro-reports) check report order separately.
 
 ### Macro backpressure replay
 
-At `8e55683` both 93 case runs matched `8aae6cc`. Both mixed runs agreed across 30 cases. Neither socket's confirmation counts changed. The second to third HID report gap shortened by six guest instructions in 20 cases and 13 in ten. The 178 Focus scenarios retained poll counts, first IN turns and packet counts. These runs measure ordinary playback overhead. The [blocked endpoint tests](bazecor-focus.md#macro-backpressure) exercise pausing and resuming separately.
+At `8e55683` both 93 case runs matched `8aae6cc`. Both mixed runs agreed across 30 cases. Neither socket's confirmation counts changed. The second to third HID report gap shortened by six guest instructions in 20 cases and 13 in ten. The 178 Focus scenarios retained poll counts, first IN turns and packet counts. These runs measure ordinary playback overhead. The [blocked endpoint tests](history/bazecor-focus.md#macro-backpressure) exercise pausing and resuming separately.
 
 ### Nested macro replay
 
 At `39b9d53` the new playback and OneShot handling raised case 48 from 5,585 to 5,851 guest instructions. Skipping inactive OneShot handlers at `dfaff38` reduced this to 5,639 and case 10 from 4,846 to 4,634. Compared with `8e55683`, 20 staggered waits shortened and 56 grew. The largest increase was 356 instructions in case 59. Mixed confirmation peaks on sockets one and two changed from 4,286 and 4,695 to 4,314 and 4,720 via intermediate peaks of 4,384 and 4,790.
 
-Each build reproduced its counts across two runs of 93 general and 30 mixed cases. All 178 Focus cases retained poll counts, first IN turns and packet counts. This measures the cost on existing workloads. The [nested macro and OneShot tests](bazecor-focus.md#nested-macros-and-oneshot) check behaviour separately. Deep call timing on the Neuron remains unmeasured.
+Each build reproduced its counts across two runs of 93 general and 30 mixed cases. All 178 Focus cases retained poll counts, first IN turns and packet counts. This measures the cost on existing workloads. The [nested macro and OneShot tests](history/bazecor-focus.md#nested-macros-and-oneshot) check behaviour separately. Deep call timing on the Neuron remains unmeasured.
 
 ### Injected layer replay
 
 At `a803fdc` both 93 case runs matched and both 30 case mixed runs matched. Compared with `dfaff38`, eight staggered waits shortened, 24 stayed unchanged and 44 grew. The largest increase was 133 guest instructions in case 15. Case 10 rose from 4,634 to 4,662 and case 48 from 5,639 to 5,667. Mixed confirmation peaks rose from 4,314 and 4,720 to 4,375 and 4,781 on sockets one and two.
 
-All 178 Focus scenarios retained poll counts, first IN turns and packet counts. These are the existing workloads. The [layer tests](bazecor-focus.md#injected-layer-actions) check injected edges and stalled delivery separately. No hardware timing margin has been measured.
+All 178 Focus scenarios retained poll counts, first IN turns and packet counts. These are the existing workloads. The [layer tests](history/bazecor-focus.md#injected-layer-actions) check injected edges and stalled delivery separately. No hardware timing margin has been measured.
 
 ### Macro overlay replay
 
 At `770d7db` the 93 general and 30 mixed scenarios each reproduced their counts in two runs. Relative to `a803fdc`, 24 staggered waits shortened, four stayed unchanged and 48 grew. The largest increase was 35 guest instructions in case 22. Case 10 rose from 4,662 to 4,696 and case 48 from 5,667 to 5,701. Mixed confirmation peaks went from 4,375 and 4,781 to 4,473 and 4,879 on the two sockets. Before handling early Qukey flushes, `be83c75` reached 5,672 in case 48 and 4,381 and 4,787 in the mixed runs.
 
-All 178 Focus cases retained poll counts, first IN turns and packet counts. The existing replays characterise the cost on those workloads. The [overlay tests](lighting-hid.md#overlay-gestures-during-macro-playback) exercise waiting child macros and stalled delivery separately. Physical timing remains unmeasured.
+All 178 Focus cases retained poll counts, first IN turns and packet counts. The existing replays characterise the cost on those workloads. The [overlay tests](history/lighting-hid.md#overlay-gestures-during-macro-playback) exercise waiting child macros and stalled delivery separately. Physical timing remains unmeasured.
 
 ## Replaying the second trial
 

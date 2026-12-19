@@ -5,12 +5,11 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
-host-model = ["focus-protocol/host-model", "dygma-split-link/host-model"]
-rf-replay = ["focus-protocol/rf-replay", "dygma-split-link/rf-replay"]
+host-model = ["dygma-split-link/host-model"]
+rf-replay = ["dygma-split-link/rf-replay"]
 
 [dependencies]
 dygma-protocol.workspace = true
 dygma-split-link.workspace = true
-focus-protocol.workspace = true
 keyboard-engine.workspace = true
 heapless = "0.9"

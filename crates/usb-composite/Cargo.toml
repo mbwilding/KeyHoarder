@@ -5,16 +5,15 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
-host-model = ["rf-replay", "settings-replay", "dygma-connection/host-model", "focus-protocol/host-model"]
-rf-replay = ["dep:dygma-connection"]
-settings-replay = []
+host-model = ["rf-replay", "dygma-connection/host-model", "keyboard-settings/host-model"]
+rf-replay = ["dep:dygma-connection", "keyboard-settings/rf-replay"]
 hid-tracking = []
 rearm-recovery = []
 registration-replay = []
-key-confirm = ["focus-protocol/key-confirm"]
-first-save = ["focus-protocol/first-save"]
-settings-diagnostics = ["focus-protocol/settings-diagnostics"]
-spi-diagnostics = ["focus-protocol/spi-diagnostics"]
+key-confirm = ["keyboard-settings/key-confirm"]
+first-save = []
+settings-diagnostics = ["keyboard-settings/settings-diagnostics"]
+spi-diagnostics = ["keyboard-settings/spi-diagnostics"]
 
 [dependencies]
 config-protocol.workspace = true
@@ -25,7 +24,7 @@ dygma-split-link.workspace = true
 embassy-futures.workspace = true
 embassy-sync.workspace = true
 embassy-usb.workspace = true
-focus-protocol.workspace = true
 heapless = "0.9"
 hid-reports.workspace = true
 keyboard-engine.workspace = true
+keyboard-settings.workspace = true

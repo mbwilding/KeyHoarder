@@ -4,13 +4,10 @@ mod entry;
 mod enumeration;
 #[cfg(test)]
 mod flash_tests;
-mod focus;
 mod guarded;
 mod hid;
 mod identify;
 mod rehearsal;
-mod settings;
-mod spi;
 mod transport;
 mod usb;
 
@@ -35,17 +32,9 @@ cargo flash-neuron --guarded-reinstall <release.hex> <radio.hex> <candidate.elf>
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-start <release.hex> <radio.hex> [--port <bootloader-port>]
 Guarded modes preview offline by default. The persistence pin must hold the privately reviewed application SHA256.
-cargo flash-neuron --diagnose-spi [--port <Rust-application-port>]
-cargo flash-neuron --diagnose-settings [--port <Rust-application-port>]
-cargo flash-neuron --backup <output.json> [--port <application-port>]
-cargo flash-neuron --restore <input.json> [--port <application-port> --confirm-restore]
-cargo flash-neuron --verify-backup <input.json> [--port <application-port>]
-cargo flash-neuron --first-save <input.json> [--port <Rust-application-port> --confirm-first-save]
-Settings modes preview offline by default. Live restore writes settings and checks direct readback.
 cargo flash-neuron --enter-bootloader stock [--port <application-port> --confirm-settings-erase]
-cargo flash-neuron --enter-bootloader rust [--port <application-port> --confirm-request-page]
-cargo flash-neuron --enter-bootloader rust-key [--port <application-port> --confirm-request-page]
-Entry previews offline. Stock resets both halves and can erase settings. All entry modes can change flash.
+Entry previews offline. Stock resets both halves, can erase settings and can change flash.
+The Rust firmware enters the loader with --enter-bootloader and no target.
 cargo flash-neuron --identify-crc [--port <bootloader-port>]
 Identification previews four fixed comparisons offline unless --port is supplied.
 Defaults to an offline application plan. --combined includes the RF host.
@@ -249,26 +238,18 @@ fn main() -> Result<()> {
     }) {
         return guarded::run(&args);
     }
-    if args
-        .iter()
-        .any(|a| a == "--diagnose-spi" || a == "--diagnose-settings")
-    {
-        return spi::run(&args);
-    }
     if args.is_empty() || (args.len() == 1 && args[0] == "--help") {
         println!("{USAGE}\n{}", hid::USAGE);
         return Ok(());
     }
-    if args.iter().any(|a| {
-        a.to_str()
-            .is_some_and(|a| a.starts_with("--hid-") || a == "--import-bazecor")
-    }) {
+    let first = args.first().and_then(|a| a.to_str());
+    let stock = args.get(1).is_some_and(|a| a == "stock");
+    if matches!(
+        first,
+        Some("--identify" | "--backup" | "--restore" | "--save")
+    ) || (first == Some("--enter-bootloader") && !stock)
+    {
         return hid::run(&args);
-    }
-    if args.iter().any(|a| {
-        a == "--backup" || a == "--restore" || a == "--verify-backup" || a == "--first-save"
-    }) {
-        return settings::run(&args);
     }
     if args.iter().any(|a| a == "--enter-bootloader") {
         return entry::run(&args);
@@ -339,7 +320,7 @@ fn main() -> Result<()> {
     drop(port);
     check_start(result, || {
         let expected = if elf.is_some() {
-            enumeration::Profile::Embassy
+            enumeration::Profile::Hid
         } else {
             enumeration::Profile::Stock
         };

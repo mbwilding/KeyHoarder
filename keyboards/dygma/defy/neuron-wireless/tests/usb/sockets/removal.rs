@@ -1,4 +1,5 @@
 use super::{Half, staggered_keys, staggered_session, typing};
+use crate::commands::{QUERY, incoming, query};
 use crate::{Event, Io, address_and_configure};
 use dygma_neuron_wireless::vbus::PowerEvents;
 
@@ -8,15 +9,16 @@ const UP: &[u8] = &[0; 5];
 
 fn writes(io: &Io, capacity: usize) {
     io.limit_in(0x82, capacity);
-    io.limit_in(0x83, capacity);
+    io.limit_in(0x81, capacity);
 }
 
 fn block_writes(io: &Io, halves: &[Half; 2], poll: &mut dyn FnMut(), late: usize) {
+    assert!(incoming(io).replies.is_empty());
     writes(io, 0);
-    io.send(1, b"hardware.version\n");
+    query(io);
     staggered_keys(halves, poll, &[P], &[CTRL], late);
     assert_eq!(io.recv(0x82), None);
-    assert_eq!(io.recv(0x83), None);
+    assert_eq!(io.recv(0x81), None);
 }
 
 fn defer_outage(io: &Io) {
@@ -56,10 +58,10 @@ fn delayed_removal_across_reset_and_configuration_preserves_fresh_writes() {
                 }
                 address_and_configure(io, poll);
                 assert!(events.online());
-                assert_eq!(io.recv(0x82), None);
+                assert!(incoming(io).replies.is_empty());
                 writes(io, 0);
-                io.setup([0x21, 9, 1, 2, 2, 0, 2, 0], &[1, 3]);
-                io.send(1, b"version\n");
+                io.setup([0x21, 9, 1, 2, 0, 0, 2, 0], &[1, 3]);
+                query(io);
                 bridge.tick(1, [true; 2]);
                 staggered_keys(halves, poll, &[UP], &[CTRL], 1 - late);
                 assert_eq!(io.control(), Some(Ok(vec![])));
@@ -71,11 +73,7 @@ fn delayed_removal_across_reset_and_configuration_preserves_fresh_writes() {
                 poll();
                 assert!(events.online());
                 assert_eq!(events.leds(), 3);
-                assert_eq!(
-                    io.recv(0x82).unwrap(),
-                    concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes()
-                );
-                assert_eq!(io.recv(0x82), None);
+                assert_eq!(incoming(io).replies, [QUERY]);
                 typing::reports(io, poll, &[(1, 0), (1, 8), (1, 0)]);
                 staggered_keys(halves, poll, &[UP], &[UP], late);
                 typing::reports(io, poll, &[(0, 0)]);
@@ -93,7 +91,7 @@ fn pending_removal_prevents_stale_writes_before_interrupt_delivery() {
         staggered_keys(halves, poll, &[UP], &[UP], 1);
         assert!(!events.online());
         assert_eq!(io.recv(0x82), None);
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         io.deliver_power();
         poll();
         assert!(!events.online());
@@ -117,7 +115,7 @@ fn new_outage_on_configuration_ack_prevents_initial_reports() {
             assert!(!events.online());
             staggered_keys(halves, poll, &[UP], &[UP], 1 - late);
             assert_eq!(io.recv(0x82), None);
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
             io.deliver_power();
             io.event(Event::Reset);
             address_and_configure(io, poll);
@@ -143,11 +141,11 @@ fn first_interrupt_after_configuration_still_cancels_writes_for_new_outage() {
             poll();
             assert!(!events.online());
             assert_eq!(io.recv(0x82), None);
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
             io.event(Event::Reset);
             address_and_configure(io, poll);
             assert!(events.online());
-            assert_eq!(io.recv(0x82), None);
+            assert!(incoming(io).replies.is_empty());
         });
     }
 }
@@ -183,14 +181,14 @@ fn repeated_configuration_rearms_both_sockets_with_and_without_pending_power() {
                     let mut release = [0; 30];
                     release[0] = 1;
                     for _ in 1..BURST {
-                        assert_eq!(io.recv(0x83).unwrap(), release);
+                        assert_eq!(io.recv(0x81).unwrap(), release);
                     }
                 }
                 crate::released(io);
                 io.deliver_power();
-                io.send(1, b"hardware.version\n");
+                query(io);
                 super::send_granted_keys(halves, poll, &[P], &[CTRL], late);
-                assert_eq!(io.recv(0x82).unwrap(), b"Defy-wireless \r\n.\r\n");
+                assert_eq!(incoming(io).replies, [QUERY]);
                 let first = if late == 0 { (1, 0) } else { (0, 8) };
                 typing::reports(io, poll, &[first, (1, 8)]);
                 staggered_keys(halves, poll, &[UP], &[UP], 1 - late);

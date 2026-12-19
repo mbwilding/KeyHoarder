@@ -83,25 +83,28 @@ extern "C" fn refresh() {
     put(REFRESH, get(REFRESH) + 1);
 }
 
-fn compare(focus: &mut Focus, pages: &mut [u8; image::SIZE], palette: bool) {
+fn compare(palette: bool) {
     let (entry, cmd, count, width) = if palette {
         (0x407ddusize, c"palette", 64, 4)
     } else {
         (0x3fea9usize, c"colormap.map", 1780, 2)
     };
     let stock: extern "C" fn(usize, *const u8) -> u32 = unsafe { core::mem::transmute(entry) };
+    for i in 0..2 * count {
+        put(EXPECTED + i, 0);
+    }
     for len in (width..=count).rev().step_by(width) {
-        feed(focus, cmd.to_bytes());
         for i in 0..len {
             let v = if palette {
                 (len + i * 17) as u8
             } else {
                 ((i * 7 + len / 2) % 16) as u8
             };
-            arg(focus, i, u16::from(v));
+            for at in [INPUT, EXPECTED] {
+                put(at + 2 * i, 0);
+                put(at + 2 * i + 1, v);
+            }
         }
-        ack(focus);
-        image::save(focus, pages).unwrap();
         put(COUNT, 0);
         put(COMMIT, 0);
         put(REFRESH, 0);
@@ -110,21 +113,11 @@ fn compare(focus: &mut Focus, pages: &mut [u8; image::SIZE], palette: bool) {
         stock(0, cmd.as_ptr().cast());
         assert_eq!(read(INDEX), len);
         assert_eq!((get(COMMIT), get(REFRESH)), (1, 1));
-        for i in PALETTE..END {
-            assert_eq!(get(IMAGE + i), pages[i]);
-        }
-        feed(focus, cmd.to_bytes());
-        expect(focus, count);
+        word(OUTPUT, 0);
+        put(SPACE, 0);
         stock(0, cmd.as_ptr().cast());
         assert_eq!(read(OUTPUT), count);
         verify(palette);
-        let mut cold = image::restore(pages).unwrap();
-        feed(&mut cold, cmd.to_bytes());
-        expect(&mut cold, count);
-        stock(0, cmd.as_ptr().cast());
-        assert_eq!(read(OUTPUT), count);
-        assert_eq!(get(COUNT), if palette { 3 } else { 40 });
-        assert_eq!((get(COMMIT), get(REFRESH)), (1, 1));
     }
 }
 
@@ -135,19 +128,17 @@ pub(super) fn exercise() {
     redirect(0x49098, refresh as *const ());
     redirect(0x404ec, eol as *const ());
     redirect(0x3f940, eol as *const ());
+    redirect(0x3d618, number::<2> as *const ());
     unsafe {
         core::arch::asm!("dsb", "isb");
     }
     initialise();
-    let mut pages = [0xff; image::SIZE];
-    let mut rust = Focus::default();
-    image::save(&mut rust, &mut pages).unwrap();
     for i in PALETTE..END {
-        put(IMAGE + i, pages[i]);
+        put(IMAGE + i, 0);
     }
-    compare(&mut rust, &mut pages, true);
+    compare(true);
     print(b"colour matched 16 palette prefixes\n\0");
-    compare(&mut rust, &mut pages, false);
+    compare(false);
     print(b"colour matched 890 packed prefixes\n\0");
 }
 

@@ -38,83 +38,20 @@ const fn with_backup(mut s: Suite) -> Suite {
 }
 
 const SUITES: &[Suite] = &[
-    suite("connection", &["connection"], 18),
-    suite("connection-template", &["connection", "--template"], 30),
+    suite("connection", &["connection"], 4),
     suite("samples", &["connection", "--samples"], 1),
     suite(
         "replay-trace",
         &["connection", "--replay", "plain", "--trace-stack"],
         9,
     ),
-    suite(
-        "replay-markers",
-        &["connection", "--replay", "markers", "--trace-stack"],
-        25,
-    ),
-    suite("replay-startup", &["connection", "--replay", "startup"], 2),
-    suite(
-        "replay-timings",
-        &["connection", "--replay", "timings", "--trace-stack", "all"],
-        239,
-    ),
-    suite(
-        "replay-journal",
-        &["connection", "--replay", "journal", "--trace-stack"],
-        16,
-    ),
-    suite(
-        "replay-journal-all",
-        &["connection", "--replay", "journal", "--trace-stack", "all"],
-        122,
-    ),
-    Suite {
-        known: Some("examples/rearm/retry.rs:325"),
-        ..suite("rearm", &["rearm"], 49)
-    },
+    suite("rearm", &["rearm"], 49),
     suite("rearm-registration", &["rearm", "--registration"], 29),
     suite(
         "rearm-registration-spi",
         &["rearm", "--registration", "--spi-diagnostics"],
         41,
     ),
-    suite("journal", &["journal"], 6),
-    suite("journal-parts", &["journal", "--parts"], 4),
-    suite(
-        "journal-split-trace",
-        &["journal", "--split", "--trace"],
-        26,
-    ),
-    suite(
-        "journal-later",
-        &["journal", "--later", "--split", "--trace"],
-        30,
-    ),
-    suite(
-        "journal-mode",
-        &["journal", "--mode", "--split", "--trace"],
-        29,
-    ),
-    suite(
-        "journal-mode-edit",
-        &["journal", "--mode", "--split", "--cuts", "edit"],
-        34,
-    ),
-    suite("journal-cuts", &["journal", "--cuts", "1", "--split"], 21),
-    suite(
-        "journal-cuts-edit",
-        &["journal", "--cuts", "edit", "--split"],
-        33,
-    ),
-    suite(
-        "journal-cuts-repeat",
-        &["journal", "--cuts", "repeat", "--split"],
-        31,
-    ),
-    suite("volume", &["journal", "--volume"], 3),
-    suite("volume-trace", &["journal", "--volume", "--trace"], 16),
-    suite("volume-stagger", &["journal", "--volume", "--stagger"], 36),
-    suite("volume-stack", &["journal", "--volume", "--stack"], 22),
-    suite("volume-compare", &["journal", "--volume", "--compare"], 49),
     with_backup(suite("trial", &["trial"], 14)),
     with_backup(suite("trial-historical", &["trial", "--historical"], 30)),
     with_backup(suite(
@@ -127,26 +64,6 @@ const SUITES: &[Suite] = &[
     suite("alarm-first-save", &["alarm", "--first-save"], 6),
     suite("alarm-legacy", &["alarm", "--entry", "legacy"], 4),
     suite("alarm-key", &["alarm", "--entry", "key"], 6),
-    suite(
-        "dma-8-1",
-        &["dma", "--polls", "8", "--first-socket", "1"],
-        66,
-    ),
-    suite(
-        "dma-8-2",
-        &["dma", "--polls", "8", "--first-socket", "2"],
-        67,
-    ),
-    suite(
-        "dma-64-1",
-        &["dma", "--polls", "64", "--first-socket", "1"],
-        67,
-    ),
-    suite(
-        "dma-64-2",
-        &["dma", "--polls", "64", "--first-socket", "2"],
-        67,
-    ),
 ];
 
 pub const USAGE: &str = "cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]";

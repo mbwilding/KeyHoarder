@@ -11,19 +11,18 @@ bench = false
 required-features = ["device"]
 
 [features]
-device = ["focus-protocol/compact-focus"]
-settings-replay = ["device", "focus-protocol/settings-replay", "usb-composite/settings-replay"]
-rf-replay = ["device", "focus-protocol/rf-replay", "dep:dygma-connection", "dygma-connection/rf-replay", "usb-composite/rf-replay"]
+device = []
+rf-replay = ["device", "keyboard-settings/rf-replay", "dep:dygma-connection", "dygma-connection/rf-replay", "usb-composite/rf-replay"]
 registration-replay = ["device", "usb-composite/registration-replay"]
-spi-diagnostics = ["device", "focus-protocol/spi-diagnostics", "usb-composite/spi-diagnostics"]
-settings-diagnostics = ["device", "focus-protocol/settings-diagnostics", "usb-composite/settings-diagnostics", "dep:embedded-storage"]
-first-save = ["settings-diagnostics", "key-confirm", "focus-protocol/first-save", "usb-composite/first-save", "dep:embedded-storage-async", "dep:settings-store"]
+spi-diagnostics = ["device", "keyboard-settings/spi-diagnostics", "usb-composite/spi-diagnostics"]
+settings-diagnostics = ["device", "keyboard-settings/settings-diagnostics", "usb-composite/settings-diagnostics", "dep:embedded-storage"]
+first-save = ["settings-diagnostics", "key-confirm", "usb-composite/first-save", "dep:embedded-storage-async", "dep:settings-store"]
 rearm-recovery = ["device", "usb-composite/rearm-recovery"]
 hid-tracking = ["usb-composite/hid-tracking"]
 rearm-tracked = ["rearm-recovery", "hid-tracking"]
 rearm-interrupt = ["device", "embassy-executor/executor-interrupt"]
 n2-reboot = ["dep:embedded-storage", "dep:sha2"]
-key-confirm = ["device", "n2-reboot", "focus-protocol/key-confirm", "usb-composite/key-confirm"]
+key-confirm = ["device", "n2-reboot", "keyboard-settings/key-confirm", "usb-composite/key-confirm"]
 
 [target.thumbv7em-none-eabihf.dependencies]
 embassy-time.workspace = true
@@ -39,8 +38,8 @@ embedded-storage = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 dygma-connection = { workspace = true, optional = true }
 dygma-protocol.workspace = true
-focus-protocol.workspace = true
 keyboard-engine.workspace = true
+keyboard-settings.workspace = true
 dygma-split-link.workspace = true
 hid-reports.workspace = true
 dygma-device.workspace = true
@@ -58,11 +57,10 @@ embedded-storage.workspace = true
 sha2.workspace = true
 
 [target.'cfg(not(target_os = "none"))'.dependencies]
-focus-protocol = { workspace = true, features = ["host-model"] }
+keyboard-settings = { workspace = true, features = ["host-model"] }
 dygma-connection = { workspace = true, features = ["host-model"] }
 usb-composite = { workspace = true, features = ["host-model"] }
 
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 usb-sim.workspace = true
-focus-protocol = { workspace = true, features = ["settings-replay"] }
 serde_json.workspace = true

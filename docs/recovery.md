@@ -4,7 +4,7 @@
 
 The [historical N2 binary](n2-bootloader.md) can program erased MBR words on startup and rewrite the final page when entering update mode. Its unsized erase reaches `0x77000`. [Historical command replay](neuron-flash.md#historical-command-replay) accepted both Rust flasher streams with sized application erases. A terminated empty length selected unsized erase and returned success. [CRC32 identification in QEMU](n2-bootloader.md#identifying-historical-code-by-crc32) distinguished the historical code and synthetic MBR values independently. The [live CRC comparisons](physical-recovery.md#live-crc-identification) support historical N2 at `0x77000`. The [interruption rehearsal](neuron-flash.md#persistence-upgrade-in-qemu) assumes successful loader re-entry.
 
-For an offline [backup rehearsal](focus-storage.md#interrupted-export-repair), run `CARGO_NET_OFFLINE=true cargo check-recovery --replay <export.json> --repeat-cuts`. This tests interrupted saves and repairs in RAM without opening USB.
+For an offline [backup rehearsal](history/focus-storage.md#interrupted-export-repair), run `CARGO_NET_OFFLINE=true cargo check-recovery --replay <export.json> --repeat-cuts`. This tests interrupted saves and repairs in RAM without opening USB.
 
 ## Passive USB checks
 
@@ -148,7 +148,7 @@ After [stock software entry](physical-recovery.md#stock-software-entry-over-usb)
 
 With separate approval, a temporary Rust client verified the USB identity, stock versions and matching backup copies, then restored the 26 changed settings over CDC. It sent Superkeys before the keymap, skipped the pairing action and finished with `led.mode 0` as Bazecor does. A fresh serial connection read all 35 settings directly and matched every numeric value. Lighting mode read back as zero. The owner confirmed the custom layout and lights returned and declined a further power cycle. Cold persistence, RF pairing and Bluetooth bonds remain unverified. No firmware upload was performed.
 
-The [Rust flasher settings modes](neuron-flash.md#bazecor-backup-and-restore) now implement this workflow and check the eight omitted settings too. The [subsequent Rust flasher test](#rust-flasher-restore-and-power-cycle) used a controlled lighting change.
+The [Rust flasher settings modes](neuron-flash.md#settings-backup-and-restore) now implement this workflow and check the eight omitted settings too. The [subsequent Rust flasher test](#rust-flasher-restore-and-power-cycle) used a controlled lighting change.
 
 ## Live USB backup and verification
 

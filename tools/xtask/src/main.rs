@@ -3,12 +3,10 @@
 mod alarm;
 mod all;
 mod connection;
-mod dma;
 mod functions;
 mod guests;
 mod harness;
 mod image;
-mod journal;
 mod links;
 mod lint;
 mod rearm;
@@ -25,15 +23,13 @@ cargo xtask image compare <elf> <record> [--exact]
 cargo xtask image functions <base.elf> <new.elf> [<old>=<new> ...]
 cargo xtask lint-cfg
 cargo xtask check-guests
-cargo xtask connection [--template]
-cargo xtask connection --replay <plain|journal|markers|startup|timings> [--trace-stack [all]]
+cargo xtask connection
+cargo xtask connection --replay plain [--trace-stack]
 cargo xtask connection --samples
-cargo xtask dma --polls 8|64 --first-socket 1|2
 cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]
 cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save --review-sha256 <hex>]
 cargo xtask rc
-cargo xtask alarm [--first-save | --entry legacy|key]
-cargo xtask journal [--n2] [--volume [--stagger|--compare] [--trace] [--stack]] [--parts] [--split] [--mode] [--later] [--cuts 1|edit|repeat] [--trace] [--trace-stack]";
+cargo xtask alarm [--first-save | --entry legacy|key]";
 
 fn root() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -71,10 +67,8 @@ fn run(args: &[String]) -> Result<()> {
         ["lint-cfg"] => lint::target_os(&root),
         ["check-guests"] => guests::check(&root),
         ["all", rest @ ..] => all::run(&root, rest),
-        ["connection"] => connection::run(&root, false),
-        ["connection", "--template"] => connection::run(&root, true),
+        ["connection"] => connection::run(&root),
         ["connection", "--samples"] => connection::samples(&root),
-        ["dma", "--polls", polls, "--first-socket", first] => dma::run(&root, polls, first),
         ["rearm", rest @ ..] => rearm::run(&root, &rearm::Options::parse(rest)?),
         ["trial", rest @ ..] => trial::run(&root, trial::Options::parse(rest)?),
         ["rc"] => trial::rc(&root),
@@ -82,24 +76,13 @@ fn run(args: &[String]) -> Result<()> {
         ["alarm", "--first-save"] => alarm::run(&root, true, None),
         ["alarm", "--entry", "legacy"] => alarm::run(&root, false, Some(alarm::Entry::Legacy)),
         ["alarm", "--entry", "key"] => alarm::run(&root, false, Some(alarm::Entry::Key)),
-        ["journal", rest @ ..] => journal::run(&root, &journal::Options::parse(rest)?),
-        ["connection", "--replay", mode, rest @ ..] => {
-            use connection::{Replay, Stack};
-            let replay = match *mode {
-                "plain" => Replay::Plain,
-                "journal" => Replay::Journal,
-                "markers" => Replay::Markers,
-                "startup" => Replay::Startup,
-                "timings" => Replay::Timings,
+        ["connection", "--replay", "plain", rest @ ..] => {
+            let trace = match rest {
+                [] => false,
+                ["--trace-stack"] => true,
                 _ => return Err(USAGE.into()),
             };
-            let stack = match rest {
-                [] => Stack::Off,
-                ["--trace-stack"] => Stack::Sample,
-                ["--trace-stack", "all"] => Stack::All,
-                _ => return Err(USAGE.into()),
-            };
-            connection::replay(&root, replay, stack)
+            connection::replay(&root, trace)
         }
         _ => Err(USAGE.into()),
     }

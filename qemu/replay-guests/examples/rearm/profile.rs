@@ -1,5 +1,7 @@
 use super::*;
+use config_protocol::{Event, Table};
 use embassy_futures::yield_now;
+use traffic::Script;
 use usb::Traffic;
 #[cfg(feature = "rearm-tracked")]
 #[path = "expiry.rs"]
@@ -59,7 +61,9 @@ const RTC: usize = 0x20004504;
 const STACK_WINDOW: usize = 128 * 1024;
 const PAINT: u32 = 0xa55ac33c;
 const LIVE: usize = 320;
-const TABLE: usize = 1780 * 2 + 5;
+const TABLE: usize = 32 * 64;
+/// Frames in each colour map response.
+const RESPONSE: usize = 8;
 const POLL: &[u8] = &[0xff; 2];
 
 #[path = "../common/semihost.rs"]
@@ -141,7 +145,7 @@ struct Stats {
     total_lens: usize,
     caught_up: Option<usize>,
     tables: usize,
-    max_focus: usize,
+    max_config: usize,
 }
 
 #[embassy_executor::task]
@@ -205,6 +209,7 @@ async fn profile(case: u32) {
     #[cfg(feature = "rearm-recovery")]
     let mut blocked_since = None;
     let mut usb = || {
+        traffic::pump(&traffic.input, &traffic.replies, &traffic.event);
         #[cfg(feature = "rearm-recovery")]
         let before = traffic.blocked_polls.get();
         #[cfg(feature = "rearm-recovery")]
@@ -233,36 +238,31 @@ async fn profile(case: u32) {
         service();
         usb();
     }
-    assert!(traffic.initial_layer.get());
-    const PREFIX: &[u8] = b"keymap.custom 41 54114 0 0 0 0 0 0 0 0 0 0 0 0 0 42";
-    static MAP: [u8; PREFIX.len() + 784 * 2 + 1] = traffic::line(PREFIX, b" 0");
-    const LAYER: &[u8] = b"keymap.custom 41 17451 0 0 0 0 0 0 0 0 0 0 0 0 0 42";
-    static LAYER_MAP: [u8; LAYER.len() + 784 * 6 + 1] = traffic::line(LAYER, b" 65535");
-    const HIGH: &[u8] = b"keymap.custom 220 54114 0 0 0 0 0 0 0 0 0 0 0 0 0 221";
-    static HIGH_MAP: [u8; HIGH.len() + 784 * 2 + 1] = traffic::line(HIGH, b" 0");
-    const MIXED: &[u8] = b"keymap.custom 220 41 54114 53852 17451 4 0 0 0 0 0 0 0 0 42 221";
-    static MIXED_MAP: [u8; MIXED.len() + 784 * 2 + 1] = traffic::line(MIXED, b" 0");
-    let map: &[u8] = match drain_case.map(|case| case.3) {
-        Some(Gesture) => &MAP,
-        Some(Layer) => &LAYER_MAP,
-        Some(Keypad) => &HIGH_MAP,
-        #[cfg(feature = "rearm-tracked")]
-        None if case >= 126 => &expiry::WIDE_MAP,
-        #[cfg(feature = "rearm-tracked")]
-        None if expiry_case.is_some() => &expiry::MAP,
-        None => &MIXED_MAP,
+    assert_eq!(traffic::events(), (1, Some(Event::Layer(0))));
+    assert_eq!(Script::colors().output(), TABLE);
+    let pair = |first: u16, second: u16| {
+        let mut keys = [0; 16];
+        keys[..2].copy_from_slice(&[first, second]);
+        keys[15] = 42;
+        keys
     };
-    for input in [map, b"keymap.onlyCustom 1\n"] {
-        traffic.input.set(input);
-        traffic.replies.set(0);
-        for _ in 0..160 {
-            usb();
-            if traffic.replies.get() != 0 {
-                break;
-            }
-        }
-        assert_eq!(traffic.replies.get(), 1);
-    }
+    let script = Script::default();
+    let script = match drain_case.map(|case| case.3) {
+        Some(Gesture) => script.keymap(&pair(41, 54114), 0),
+        Some(Layer) => script.keymap(&pair(41, 17451), 65535),
+        Some(Keypad) => script.keymap(&[220, 54114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 221], 0),
+        #[cfg(feature = "rearm-tracked")]
+        None if case >= 126 => expiry::keymap(script, 220, 221),
+        #[cfg(feature = "rearm-tracked")]
+        None if expiry_case.is_some() => expiry::keymap(script, 41, 42),
+        None => script.keymap(
+            &[
+                220, 41, 54114, 53852, 17451, 4, 0, 0, 0, 0, 0, 0, 0, 0, 42, 221,
+            ],
+            0,
+        ),
+    };
+    upload(&traffic, &mut usb, script.only_custom());
     #[cfg(feature = "rearm-tracked")]
     if let Some(index) = expiry_case {
         yield_now().await;
@@ -273,14 +273,12 @@ async fn profile(case: u32) {
     let mut stats = Stats::default();
     let policy_case = (case as usize).checked_sub(DRAINS.len() + 14);
     if policy_case.is_some() {
-        traffic
-            .input
-            .set(b"macros.map 3 211 98 6 4 2 7 208 7 4 4 211 98 8 5 0 0\n");
-        traffic.replies.set(0);
-        for _ in 0..16 {
-            usb();
-        }
-        assert_eq!(traffic.replies.get(), 1);
+        let macros = [3, 211, 98, 6, 4, 2, 7, 208, 7, 4, 4, 211, 98, 8, 5, 0, 0];
+        upload(
+            &traffic,
+            &mut usb,
+            Script::default().write(Table::Macros, &macros),
+        );
     }
     // Each yield marks a separate stack measurement in run().
     yield_now().await;
@@ -309,7 +307,7 @@ async fn profile(case: u32) {
     yield_now().await;
     stats.waits.sort_unstable();
     print(format_args!(
-        "drain backlog={backlog} interval={interval} caught={} live={} sum/p95/max={}/{}/{} lens={} sum/max={}/{} hold_gap={} binding={binding:?} tables={} max_focus={}",
+        "drain backlog={backlog} interval={interval} caught={} live={} sum/p95/max={}/{}/{} lens={} sum/max={}/{} hold_gap={} binding={binding:?} tables={} max_config={}",
         stats.caught_up.unwrap(),
         stats.keys - backlog,
         stats.total_key,
@@ -320,14 +318,29 @@ async fn profile(case: u32) {
         stats.max_lens,
         stats.max_hold,
         stats.tables,
-        stats.max_focus
+        stats.max_config
     ));
     if backlog == 248 {
-        assert!(stats.max_lens <= 7);
+        assert!(stats.max_lens <= RESPONSE + 1);
         assert!(stats.max_hold <= 5);
-        assert!(usize::from(stats.waits[LIVE - 1]) <= backlog + stats.lens);
+        assert!(usize::from(stats.waits[LIVE - 1]) <= backlog);
     }
     passed()
+}
+
+/// Sends a script and waits for every response.
+fn upload(traffic: &Traffic, usb: &mut impl FnMut(), script: Script) {
+    let replies = traffic.replies.get();
+    traffic::load(script);
+    for _ in 0..40 * script.requests() {
+        usb();
+        if traffic::finished(traffic.replies.get()) {
+            break;
+        }
+    }
+    assert!(traffic::finished(traffic.replies.get()));
+    assert_eq!(traffic.replies.get() - replies, script.replies());
+    assert!(traffic.input.get().is_empty());
 }
 
 fn key(index: usize, lens: bool, service: &mut impl FnMut()) {
@@ -387,13 +400,15 @@ fn measure_queue(
     traffic.blocked.set(false);
     let mut next = 0;
     let mut start = 0;
+    let mut output = 0;
+    let mut replies = 0;
     let mut reading = false;
     for turn in 0..LIVE * interval + backlog + 100 {
         put(RTC, ((backlog + turn + 2) * 32768).div_ceil(1000) as u32);
         if !reading && next < LIVE {
-            traffic.input.set(b"colormap.map\n");
-            traffic.output_len.set(0);
-            traffic.replies.set(0);
+            traffic::load(Script::colors());
+            output = traffic.output_len.get();
+            replies = traffic.replies.get();
             start = turn;
             reading = true;
         }
@@ -404,7 +419,9 @@ fn measure_queue(
             service();
         }
         let before = traffic.keyboard_reports.get();
+        let bytes = traffic.output_len.get();
         usb();
+        traffic::check(traffic.output_len.get() - bytes);
         if traffic.keyboard_reports.get() != before {
             assert_eq!(traffic.keyboard_reports.get(), before + 1);
             let mut expected = [0; 30];
@@ -417,7 +434,7 @@ fn measure_queue(
             }
             assert_eq!(traffic.keyboard.get(), expected);
             if stats.keys < backlog {
-                assert_eq!(turn, stats.keys + stats.lens);
+                assert_eq!(turn, stats.keys);
             } else {
                 let wait = turn.checked_sub((stats.keys - backlog) * interval).unwrap();
                 stats.waits.push(wait.try_into().unwrap()).unwrap();
@@ -425,22 +442,22 @@ fn measure_queue(
             }
             stats.keys += 1;
         }
-        if let Some(packet) = traffic.lens.take() {
-            assert_eq!(before, traffic.keyboard_reports.get());
-            let mut expected = [0; 64];
-            expected[..4].copy_from_slice(&[
-                5,
-                0xaa,
-                if layer { 2 } else { 4 },
-                if !stats.lens.is_multiple_of(2) {
-                    0
-                } else if layer {
-                    1
+        if let Some(event) = traffic::take_event(&traffic.event) {
+            let value = if !stats.lens.is_multiple_of(2) {
+                0
+            } else if layer {
+                1
+            } else {
+                2
+            };
+            assert_eq!(
+                event,
+                if layer {
+                    Event::Layer(value)
                 } else {
-                    2
-                },
-            ]);
-            assert_eq!(packet, expected);
+                    Event::Lens { kind: 4, value }
+                }
+            );
             let issued = (stats.lens / 2 * lens_interval + stats.lens % 2 * 2) * interval;
             let wait = turn.checked_sub(issued).unwrap();
             if stats.lens.is_multiple_of(2) {
@@ -455,12 +472,12 @@ fn measure_queue(
         if stats.keys == backlog + next {
             stats.caught_up.get_or_insert(turn);
         }
-        if reading && traffic.output_len.get() >= TABLE {
-            assert_eq!(traffic.output_len.get(), TABLE);
-            assert_eq!(traffic.replies.get(), TABLE.div_ceil(64));
+        if reading && traffic::finished(traffic.replies.get()) {
+            assert_eq!(traffic.output_len.get() - output, TABLE);
+            assert_eq!(traffic.replies.get() - replies, TABLE / 64);
             assert!(traffic.input.get().is_empty());
             stats.tables += 1;
-            stats.max_focus = stats.max_focus.max(turn - start + 1);
+            stats.max_config = stats.max_config.max(turn - start + 1);
             reading = false;
         }
         if next == LIVE
@@ -477,5 +494,5 @@ fn measure_queue(
     assert!(!traffic.keys_down.get());
     assert_eq!(stats.waits.len(), LIVE);
     assert_eq!(traffic.keyboard_reports.get() - reports, backlog + LIVE);
-    assert_eq!(stats.max_focus, TABLE.div_ceil(64) + 1);
+    assert!(stats.max_config >= TABLE / 64);
 }

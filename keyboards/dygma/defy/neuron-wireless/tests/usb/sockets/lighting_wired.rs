@@ -2,7 +2,8 @@ mod remap;
 mod superkeys;
 
 use super::{Bridge, Half, Master, POLL, typing};
-use crate::{Events, Io, MockDriver, Usb, configure, drain, request};
+use crate::commands::{config_events, frames, post_reads, table_bytes, table_reads, table_writes};
+use crate::{ConfigEvent, Events, Io, MockDriver, Usb, configure, drain, request};
 use dygma_protocol::{HAS_KEYS, Packet};
 use dygma_split_link::wired::Port;
 use embassy_futures::join::join;
@@ -39,23 +40,11 @@ pub(crate) fn upload_colours(io: &Io, poll: &mut dyn FnMut()) {
 }
 
 fn with_halves(test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMut())) {
-    boot_halves(|| None, test);
-}
-
-fn boot_halves(
-    boot: impl Fn() -> Option<focus_protocol::Focus>,
-    test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMut()),
-) {
     for [one, two] in [[RIGHT, LEFT], [LEFT, RIGHT]] {
-        let mut focus = boot();
-        let restored = focus.is_some();
         let driver = MockDriver::default();
         let io = driver.io();
         let events = Events::new();
         let mut device = Usb::new([0; 2], &events, &io);
-        if let Some(focus) = focus.as_mut() {
-            device.set_replay_focus(focus);
-        }
         let bridge = Bridge::new(&events);
         let halves = [Half::default(), Half::default()];
         let ms = Cell::new(0);
@@ -65,9 +54,7 @@ fn boot_halves(
         ));
         let mut poll = || drain(runtime.as_mut());
         configure(&io, &mut poll);
-        if !restored {
-            upload_colours(&io, &mut poll);
-        }
+        upload_colours(&io, &mut poll);
         bridge.tick(0, [true; 2]);
         for hand in [LEFT, RIGHT] {
             assert_eq!(master(&halves, hand, &mut poll).handshake(), [1, 0, 1, 0]);
@@ -264,11 +251,9 @@ fn momentary_layer_and_next_effect_update_both_hands_without_reuploading_tables(
                 }
             }
             if bits != 2 {
-                let mut report = [0; 64];
-                report[..4].copy_from_slice(&[5, 0xaa, 2, bits]);
-                assert_eq!(io.recv(0x83).unwrap(), report);
+                assert_eq!(config_events(io), [ConfigEvent::Layer(bits)]);
             }
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
         }
         assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
         master(halves, LEFT, poll).send(HAS_KEYS, UP);
@@ -284,7 +269,7 @@ fn momentary_layer_and_next_effect_update_both_hands_without_reuploading_tables(
 }
 
 #[test]
-fn focus_effect_steps_send_only_the_selected_mode_to_both_hands() {
+fn effect_steps_send_only_the_selected_mode_to_both_hands() {
     let layer = &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 3, 1][..];
     let black = &[0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 0, 0, 0][..];
     let white = &[0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 0, 0, 255][..];
@@ -351,7 +336,7 @@ fn suspend_blanks_and_resume_restores_both_halves() {
 }
 
 #[test]
-fn brightness_follows_focus_settings_and_the_reset_inputs() {
+fn brightness_follows_settings_and_the_reset_inputs() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         for command in [
@@ -509,9 +494,15 @@ fn partial_edits_refresh_both_halves_without_clearing_untouched_colours() {
 }
 
 #[test]
-fn blocked_colour_ack_applies_the_map_after_acceptance_or_usb_reset() {
+fn blocked_colour_reply_still_applies_the_map_immediately() {
+    const CHUNK: usize = config_protocol::MAX_CHUNK;
     fn edited(layer: usize, position: usize) -> u8 {
-        15 - colour(layer, position)
+        let original = colour(layer, position);
+        if layer * 178 + position < CHUNK {
+            15 - original
+        } else {
+            original
+        }
     }
 
     for reset in [false, true] {
@@ -520,27 +511,11 @@ fn blocked_colour_ack_applies_the_map_after_acceptance_or_usb_reset() {
             let values = (0..1780)
                 .map(|i| format!("{} ", edited(i / 178, i % 178)))
                 .collect::<String>();
+            let (table, data) = table_bytes("colormap.map", &values);
             io.limit_in(0x82, 0);
-            for chunk in format!("colormap.map {values}\n").as_bytes().chunks(64) {
-                io.send(1, chunk);
+            for frame in frames(0x7100, &table_writes(table, &data[..CHUNK])[0]) {
+                io.send(0x01, &frame);
                 poll();
-            }
-            for hand in [LEFT, RIGHT] {
-                let mut peer = master(halves, hand, poll);
-                peer.send(28, &[]);
-                layers(&mut peer, 24);
-                palette(&mut peer, 1);
-                finish(&mut peer);
-            }
-            assert_eq!(io.recv(0x82), None);
-            if reset {
-                io.event(crate::Event::Reset);
-                poll();
-                crate::address_and_configure(io, poll);
-            } else {
-                io.limit_in(0x82, 128);
-                poll();
-                assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
             }
             for hand in [LEFT, RIGHT] {
                 master(halves, hand, poll).clock(&POLL);
@@ -552,13 +527,30 @@ fn blocked_colour_ack_applies_the_map_after_acceptance_or_usb_reset() {
                 mode(&mut master(halves, hand, poll), 0);
             }
             assert_eq!(io.recv(0x82), None);
+            if reset {
+                io.event(crate::Event::Reset);
+                poll();
+                crate::address_and_configure(io, poll);
+                assert!(crate::commands::incoming(io).replies.is_empty());
+            } else {
+                io.limit_in(0x82, 128);
+                poll();
+                assert_eq!(crate::commands::incoming(io).replies, [0x7100]);
+            }
+            for hand in [LEFT, RIGHT] {
+                let mut peer = master(halves, hand, poll);
+                for _ in 0..4 {
+                    assert_eq!(peer.clock(&POLL), [2, 0x82]);
+                }
+            }
+            assert!(crate::commands::incoming(io).replies.is_empty());
             assert_eq!(request(io, poll, "colormap.map\n"), values.as_bytes());
         });
     }
 }
 
 #[test]
-fn paired_layer_reads_progress_during_focus_upload_blocked_readback_and_retry() {
+fn paired_layer_reads_progress_during_table_upload_blocked_readback_and_retry() {
     fn edited(layer: usize, position: usize) -> u8 {
         10 + ((layer + position) % 6) as u8
     }
@@ -567,42 +559,52 @@ fn paired_layer_reads_progress_during_focus_upload_blocked_readback_and_retry() 
         for hand in [LEFT, RIGHT] {
             palette(&mut master(halves, hand, poll), 1);
         }
-        let values = (0..1780)
-            .map(|i| format!("{} ", edited(i / 178, i % 178)))
-            .collect::<String>();
-        let write = format!("colormap.map {values}\n");
-        let mut upload = write.as_bytes().chunks(64);
+        let macros = (0..2048).map(|i| (100 + i % 156) as u8).collect::<Vec<_>>();
+        let mut upload = table_writes(config_protocol::Table::Macros, &macros)
+            .iter()
+            .enumerate()
+            .flat_map(|(n, write)| frames(0x7100 + n as u16, write))
+            .collect::<Vec<_>>()
+            .into_iter();
         for command in [24, 25] {
             paired_layers(
                 halves,
                 command,
                 || {
-                    io.send(1, upload.next().unwrap());
+                    if let Some(frame) = upload.next() {
+                        io.send(0x01, &frame);
+                    }
                     poll();
-                    assert_eq!(io.recv(0x82), None);
                 },
                 colour,
             );
         }
+        assert_eq!(upload.next(), None);
+        assert_eq!(crate::commands::incoming(io).replies.len(), 5);
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
             assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
             mode(&mut peer, 0);
         }
-        for chunk in upload {
-            io.send(1, chunk);
-            poll();
+        let values = (0..1780)
+            .map(|i| format!("{} ", edited(i / 178, i % 178)))
+            .collect::<String>();
+        let (table, data) = table_bytes("colormap.map", &values);
+        for (n, write) in table_writes(table, &data).iter().enumerate() {
+            for frame in frames(0x7200 + n as u16, write) {
+                io.send(0x01, &frame);
+                poll();
+            }
         }
-        assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+        assert_eq!(crate::commands::incoming(io).replies.len(), 4);
         io.limit_in(0x82, 0);
-        io.send(1, b"colormap.map\n");
+        let readback = post_reads(io, 0x7300, &table_reads(table, &data));
+        let mut readback = readback.iter();
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
             peer.send(28, &[]);
             peer.clock(&POLL);
         }
-        let response = format!("{values}\r\n.\r\n");
-        let mut readback = response.as_bytes().chunks(64);
         paired_layers(
             halves,
             24,
@@ -621,7 +623,7 @@ fn paired_layer_reads_progress_during_focus_upload_blocked_readback_and_retry() 
             25,
             || {
                 poll();
-                assert_eq!(io.recv(0x82).unwrap(), readback.next().unwrap());
+                assert_eq!(io.recv(0x82).as_deref(), readback.next().map(|f| &f[..]));
             },
             edited,
         );
@@ -630,9 +632,9 @@ fn paired_layer_reads_progress_during_focus_upload_blocked_readback_and_retry() 
             assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
             mode(&mut peer, 0);
         }
-        for chunk in readback {
+        for frame in readback {
             poll();
-            assert_eq!(io.recv(0x82).unwrap(), chunk);
+            assert_eq!(io.recv(0x82).as_deref(), Some(&frame[..]));
         }
         poll();
         assert_eq!(io.recv(0x82), None);
@@ -645,7 +647,7 @@ fn mixed_layers(
     reader: Port,
     poll: &mut dyn FnMut(),
     index_at: fn(usize, usize) -> u8,
-    mut cdc: impl FnMut(usize, &mut dyn FnMut()),
+    mut transfer: impl FnMut(usize, &mut dyn FnMut()),
 ) {
     let (writer, down, pressed) = if reader == LEFT {
         (RIGHT, [0, 4, 0, 0, 0], (0, 8))
@@ -682,7 +684,7 @@ fn mixed_layers(
         assert!(keys.request.replace(Some(mosi)).is_none());
         assert!(leds.request.replace(Some(read.to_vec())).is_none());
         halves[turn % 2].delay.set(1 + (turn / 2 % 3) as u8);
-        cdc(turn, poll);
+        transfer(turn, poll);
         for half in halves {
             assert!(half.request.take().is_none());
             assert!(!half.armed.borrow().is_empty());
@@ -693,15 +695,15 @@ fn mixed_layers(
                 report[0] = 1;
                 report[1] = modifier;
                 report[4] = bits;
-                assert_eq!(io.recv(0x83).unwrap(), report);
+                assert_eq!(io.recv(0x81).unwrap(), report);
             }
         }
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
     }
 }
 
 #[test]
-fn staggered_key_slots_and_lighting_reads_share_focus_table_transfers() {
+fn staggered_key_slots_and_lighting_reads_share_table_transfers() {
     fn edited(layer: usize, position: usize) -> u8 {
         10 + ((layer + position) % 6) as u8
     }
@@ -723,9 +725,22 @@ fn staggered_key_slots_and_lighting_reads_share_focus_table_transfers() {
                 } else {
                     updated
                 };
+                io.limit_in(0x82, 64);
                 assert!(request(io, poll, refresh).is_empty());
-                let write = format!("{name} {values}\n");
-                let mut upload = write.as_bytes().chunks(64);
+                let (table, data) = table_bytes(name, values);
+                let writes = table_writes(table, &data);
+                let mut upload = writes
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(n, write)| frames(0x7100 + n as u16, write))
+                    .collect::<Vec<_>>()
+                    .into_iter();
+                // The colour map must stay unapplied while the halves read it.
+                let mut early = if uploading_colours {
+                    frames(0x7100, &writes[0]).len() - 1
+                } else {
+                    usize::MAX
+                };
                 mixed_layers(
                     io,
                     halves,
@@ -733,24 +748,27 @@ fn staggered_key_slots_and_lighting_reads_share_focus_table_transfers() {
                     poll,
                     if uploading_colours { colour } else { edited },
                     |_, poll| {
-                        io.send(1, upload.next().unwrap());
+                        if early > 0
+                            && let Some(frame) = upload.next()
+                        {
+                            early -= 1;
+                            io.send(0x01, &frame);
+                        }
                         poll();
-                        assert_eq!(io.recv(0x82), None);
                     },
                 );
                 mode(&mut master(halves, reader, poll), 0);
-                for chunk in upload {
-                    io.send(1, chunk);
+                for frame in upload {
+                    io.send(0x01, &frame);
                     poll();
                 }
-                assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+                assert_eq!(crate::commands::incoming(io).replies.len(), writes.len());
                 if !uploading_colours {
                     assert!(request(io, poll, updated).is_empty());
                 }
                 io.limit_in(0x82, 0);
-                io.send(1, format!("{name}\n").as_bytes());
-                let response = format!("{values}\r\n.\r\n");
-                let mut readback = response.as_bytes().chunks(64);
+                let readback = post_reads(io, 0x7200, &table_reads(table, &data));
+                let mut readback = readback.iter();
                 mixed_layers(io, halves, reader, poll, edited, |turn, poll| {
                     if turn == 15 {
                         io.limit_in(0x82, 1);
@@ -759,12 +777,12 @@ fn staggered_key_slots_and_lighting_reads_share_focus_table_transfers() {
                     if turn < 15 {
                         assert_eq!(io.recv(0x82), None);
                     } else {
-                        assert_eq!(io.recv(0x82).unwrap(), readback.next().unwrap());
+                        assert_eq!(io.recv(0x82).as_deref(), readback.next().map(|f| &f[..]));
                     }
                 });
-                for chunk in readback {
+                for frame in readback {
                     poll();
-                    assert_eq!(io.recv(0x82).unwrap(), chunk);
+                    assert_eq!(io.recv(0x82).as_deref(), Some(&frame[..]));
                 }
                 mode(&mut master(halves, reader, poll), 0);
                 assert_eq!(io.recv(0x82), None);
@@ -782,7 +800,7 @@ fn staggered_key_slots_and_lighting_reads_share_focus_table_transfers() {
 }
 
 #[test]
-fn toggle_blanks_both_hands_and_restores_the_latest_focus_edits() {
+fn toggle_blanks_both_hands_and_restores_the_latest_edits() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         crate::lighting::map_keys(io, poll, &[0x4302]);
@@ -813,7 +831,7 @@ fn toggle_blanks_both_hands_and_restores_the_latest_focus_edits() {
             assert_eq!(peer.read(20, true), [47, 23, 0, 1]);
             assert_eq!(peer.read(21, false), RAINBOW_WAVE);
         }
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
     });
 }
 
@@ -842,7 +860,7 @@ fn new_half_connection_enables_lighting_after_manual_toggle() {
 }
 
 #[test]
-fn focus_idle_defaults_and_wired_wake_preserve_the_first_key() {
+fn idle_defaults_and_wired_wake_preserve_the_first_key() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         for (field, default) in [
@@ -1044,13 +1062,13 @@ fn resolved_input_wakes_both_halves_independently_of_hid_reporting() {
                 peer.clock(&POLL);
                 assert_eq!(peer.clock(&POLL), [2, 0x82]);
             }
-            assert_eq!(io.recv(0x83), None);
+            assert_eq!(io.recv(0x81), None);
             ms.set(1002);
             bridge.tick(1002, [true; 2]);
             match input {
                 Input::Qukey => master(halves, LEFT, poll).send(HAS_KEYS, UP),
                 Input::Combo => master(halves, LEFT, poll).send(HAS_KEYS, &[3, 0, 0, 0, 0]),
-                Input::Macro => assert_eq!(io.recv(0x83), None),
+                Input::Macro => assert_eq!(io.recv(0x81), None),
             }
             for hand in [LEFT, RIGHT] {
                 let mut peer = master(halves, hand, poll);
@@ -1059,19 +1077,19 @@ fn resolved_input_wakes_both_halves_independently_of_hid_reporting() {
                 mode(&mut peer, 0);
             }
             if matches!(input, Input::Macro) {
-                assert_eq!(io.recv(0x83), None);
+                assert_eq!(io.recv(0x81), None);
                 ms.set(1003);
                 bridge.tick(1003, [true; 2]);
                 poll();
             }
             let usage = if matches!(input, Input::Combo) { 6 } else { 4 };
-            assert_eq!(&io.recv(0x83).unwrap()[..3], &[1, 0, 1 << usage]);
+            assert_eq!(&io.recv(0x81).unwrap()[..3], &[1, 0, 1 << usage]);
         });
     }
 }
 
 #[test]
-fn blocked_macro_replacement_restores_wired_layer_and_lens() {
+fn macro_replacement_restores_wired_layer_and_lens() {
     for explicit in ["9 ", ""] {
         for action in [43, 76] {
             for stalled in [false, true] {
@@ -1084,12 +1102,11 @@ fn blocked_macro_replacement_restores_wired_layer_and_lens() {
                     );
                     request(io, poll, "macros.trigger 0\n");
                     if stalled {
-                        io.limit_in(0x83, 0);
+                        io.limit_in(0x81, 0);
                     }
                     for layer in [1, 0] {
                         if layer == 0 {
-                            io.limit_in(0x82, 0);
-                            io.send(1, b"macros.map 8 4 0 0\n");
+                            crate::commands::replace_macros(io, &[8, 4, 0, 0]);
                             poll();
                         }
                         ms.set(ms.get() + 1);
@@ -1099,27 +1116,22 @@ fn blocked_macro_replacement_restores_wired_layer_and_lens() {
                             peer.clock(&POLL);
                             mode(&mut peer, layer);
                         }
-                        if !stalled {
-                            crate::lighting::lens(io, 2, layer);
-                        }
-                        assert_eq!(io.recv(0x83), None);
-                        assert_eq!(io.recv(0x82), None);
+                        crate::lighting::lens(io, 2, layer);
+                        assert_eq!(io.recv(0x81), None);
                     }
                     if stalled {
-                        io.limit_in(0x83, 1);
-                        for layer in [1, 0] {
-                            poll();
-                            crate::lighting::lens(io, 2, layer);
-                        }
+                        io.limit_in(0x81, 1);
+                        poll();
                     }
-                    io.limit_in(0x82, 2);
-                    poll();
-                    assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
+                    assert_eq!(
+                        crate::commands::incoming(io).replies,
+                        [crate::commands::QUERY]
+                    );
                     assert_eq!(
                         request(io, poll, "layer.state\n"),
                         format!("1 {}", "0 ".repeat(31)).as_bytes()
                     );
-                    assert_eq!(io.recv(0x83), None);
+                    assert_eq!(io.recv(0x81), None);
                     for hand in [LEFT, RIGHT] {
                         assert_eq!(master(halves, hand, poll).clock(&POLL), [2, 0x82]);
                     }
@@ -1130,7 +1142,7 @@ fn blocked_macro_replacement_restores_wired_layer_and_lens() {
 }
 
 #[test]
-fn blocked_macro_replacement_restores_a_physical_layer_until_release() {
+fn macro_replacement_restores_a_physical_layer_until_release() {
     for hand in [LEFT, RIGHT] {
         with_halves(|io, bridge, halves, ms, poll| {
             startup_both(halves, poll);
@@ -1145,8 +1157,7 @@ fn blocked_macro_replacement_restores_a_physical_layer_until_release() {
                         request(io, poll, "macros.trigger 0\n");
                     }
                     2 => {
-                        io.limit_in(0x82, 0);
-                        io.send(1, b"macros.map 8 4 0 0\n");
+                        crate::commands::replace_macros(io, &[8, 4, 0, 0]);
                         poll();
                     }
                     _ => master(halves, hand, poll).send(HAS_KEYS, UP),
@@ -1159,9 +1170,12 @@ fn blocked_macro_replacement_restores_a_physical_layer_until_release() {
                     mode(&mut peer, layer);
                 }
                 crate::lighting::lens(io, 2, layer);
-                assert_eq!(io.recv(0x83), None);
-                assert_eq!(io.recv(0x82), None);
+                assert_eq!(io.recv(0x81), None);
             }
+            assert_eq!(
+                crate::commands::incoming(io).replies,
+                [crate::commands::QUERY]
+            );
         });
     }
 }

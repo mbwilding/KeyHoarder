@@ -1,4 +1,5 @@
 use super::{Events, Io, Key, keyboard_reports, map_keys, request, scan, session};
+use crate::commands::{QUERY, incoming, replace_macros};
 
 const A: u8 = 1 << Key::A as u8;
 const B: u8 = 1 << Key::B as u8;
@@ -18,7 +19,7 @@ use Report::*;
 fn reports(io: &Io, poll: &mut dyn FnMut(), expected: &[Report]) {
     poll();
     for item in expected {
-        let actual = io.recv(0x83).unwrap();
+        let actual = io.recv(0x81).unwrap();
         match *item {
             Keys(modifiers, keys) => {
                 let mut expected = [0; 30];
@@ -30,7 +31,7 @@ fn reports(io: &Io, poll: &mut dyn FnMut(), expected: &[Report]) {
         }
         poll();
     }
-    assert_eq!(io.recv(0x83), None);
+    assert_eq!(io.recv(0x81), None);
 }
 
 fn setup(io: &Io, events: &Events, poll: &mut dyn FnMut(), program: &str) {
@@ -180,19 +181,19 @@ fn blocked_mixed_groups_resume_in_order_without_losing_the_held_qukey() {
         let group = "3 80 65 6 5 11 4 80 65 7 5 11 ";
         setup(io, events, poll, &format!("9 {}", group.repeat(20)));
         request(io, poll, "macros.trigger 0\n");
-        io.limit_in(0x83, 0);
+        io.limit_in(0x81, 0);
         for now in 120..=300 {
             scan(events, now, QUKEY);
             poll();
         }
-        assert_eq!(io.recv(0x83), None);
+        assert_eq!(io.recv(0x81), None);
         assert_eq!(request(io, poll, "macros.memory\n"), b"2048 ");
-        io.limit_in(0x83, 1);
+        io.limit_in(0x81, 1);
         let mut received = Vec::new();
         for now in 301..=600 {
             scan(events, now, QUKEY);
             poll();
-            if let Some(report) = io.recv(0x83) {
+            if let Some(report) = io.recv(0x81) {
                 received.push(report);
             }
         }
@@ -225,7 +226,7 @@ fn physical_release_and_usb_reset_during_a_paused_macro() {
         session(|io, events, poll| {
             setup(io, events, poll, &"8 5 ".repeat(30));
             request(io, poll, "macros.trigger 0\n");
-            io.limit_in(0x83, 0);
+            io.limit_in(0x81, 0);
             for now in 120..=155 {
                 scan(events, now, QUKEY);
                 poll();
@@ -236,16 +237,16 @@ fn physical_release_and_usb_reset_during_a_paused_macro() {
             if reset {
                 io.event(super::Event::Reset);
                 poll();
-                io.limit_in(0x83, 16);
+                io.limit_in(0x81, 16);
                 super::address_and_configure(io, poll);
             } else {
-                io.limit_in(0x83, 1);
+                io.limit_in(0x81, 1);
             }
             let mut reports = Vec::new();
             for now in 158..=300 {
                 scan(events, now, 0);
                 poll();
-                if let Some(report) = io.recv(0x83) {
+                if let Some(report) = io.recv(0x81) {
                     assert_eq!(report[0], 1);
                     assert_eq!(report[1], 0);
                     reports.push(report[2]);
@@ -285,22 +286,21 @@ fn blocked_replacement_releases_published_keys_consumers_and_mouse_buttons() {
                 );
                 request(io, poll, "macros.trigger 0\n");
                 if blocked {
-                    io.limit_in(0x83, 0);
+                    io.limit_in(0x81, 0);
                 }
                 for now in 120..=128 {
                     scan(events, now, QUKEY);
                     poll();
                 }
-                io.limit_in(0x82, 0);
-                io.send(1, b"macros.map 8 6 0 0\n");
+                replace_macros(io, &[8, 6, 0, 0]);
                 poll();
                 for now in 130..=138 {
                     scan(events, now, QUKEY);
                     poll();
                 }
                 if blocked {
-                    assert_eq!(io.recv(0x83), None);
-                    io.limit_in(0x83, 1);
+                    assert_eq!(io.recv(0x81), None);
+                    io.limit_in(0x81, 1);
                 }
                 if published {
                     reports(
@@ -326,7 +326,7 @@ fn blocked_replacement_releases_published_keys_consumers_and_mouse_buttons() {
                 } else {
                     reports(io, poll, &[Keys(SHIFT, 0), Keys(0, 0)]);
                 }
-                assert_eq!(io.recv(0x82), None);
+                assert_eq!(incoming(io).replies, [QUERY]);
             });
         }
     }
@@ -343,12 +343,11 @@ fn blocked_replacement_preserves_overlapping_physical_media_and_mouse_holds() {
                 scan(events, 100, 3);
                 reports(io, poll, &[Media([MEDIA, 0, 0, 0]), Mouse(1)]);
                 request(io, poll, "macros.trigger 0\n");
-                io.limit_in(0x83, 0);
+                io.limit_in(0x81, 0);
                 for now in 101..=110 {
                     scan(events, now, 3);
                     poll();
                 }
-                io.limit_in(0x82, 0);
                 let release = || {
                     scan(events, 120, if mouse_first { 1 } else { 2 });
                     scan(events, 121, 0);
@@ -357,7 +356,7 @@ fn blocked_replacement_preserves_overlapping_physical_media_and_mouse_holds() {
                     release();
                     poll();
                 }
-                io.send(1, b"macros.map 8 4 0 0\n");
+                replace_macros(io, &[8, 4, 0, 0]);
                 poll();
                 if physical_first {
                     scan(events, 122, 0);
@@ -367,9 +366,9 @@ fn blocked_replacement_preserves_overlapping_physical_media_and_mouse_holds() {
                     release();
                 }
                 poll();
-                assert_eq!(io.recv(0x82), None);
-                assert_eq!(io.recv(0x83), None);
-                io.limit_in(0x83, 1);
+                assert_eq!(incoming(io).replies, [QUERY]);
+                assert_eq!(io.recv(0x81), None);
+                io.limit_in(0x81, 1);
                 let mut expected = vec![
                     Media([MEDIA, MEDIA, 0, 0]),
                     Mouse(3),

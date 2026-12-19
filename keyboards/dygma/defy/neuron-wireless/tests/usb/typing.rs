@@ -4,7 +4,7 @@ use dygma_protocol::{HAS_KEYS, Packet, SLOT_SIZE, Side, spi::MAX_TRANSFER};
 use dygma_split_link::wired::Port;
 use embassy_usb::driver::Event;
 
-const HID_IN: u8 = 0x83;
+const HID_IN: u8 = 0x81;
 const LEFT: Port = Port::Two;
 const RIGHT: Port = Port::One;
 const CTRL: &[u8] = &[0, 0, 0, 0, 1];

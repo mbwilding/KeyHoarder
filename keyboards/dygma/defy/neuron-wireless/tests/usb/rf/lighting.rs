@@ -290,7 +290,7 @@ fn only_a_fresh_rf_connection_restarts_the_idle_clock() {
 }
 
 #[test]
-fn wake_between_queueing_and_submission_preserves_following_focus_edits() {
+fn wake_between_queueing_and_submission_preserves_following_edits() {
     use dygma_neuron_wireless::bridge::Bridge;
     for release in [Release::Stock, Release::OnDetach, Release::LatchedLoss] {
         for blocked in SIDES {

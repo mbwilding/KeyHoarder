@@ -9,12 +9,18 @@ use std::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Profile {
     Stock,
+    /// Earlier Rust builds that kept the stock CDC interface, including the installed one.
     Embassy,
+    /// The current Rust application: keyboard and configuration HID only.
+    Hid,
 }
 
 fn profile(bytes: &[u8]) -> Option<Profile> {
     if bytes == usb::DEVICE {
         return Some(Profile::Stock);
+    }
+    if bytes == usb::rust_descriptors() {
+        return Some(Profile::Hid);
     }
     // Embassy adds the HID interface association and advertises HID 1.10.
     let mut embassy = usb::DEVICE.to_vec();
@@ -25,7 +31,7 @@ fn profile(bytes: &[u8]) -> Option<Profile> {
     if bytes == embassy {
         return Some(Profile::Embassy);
     }
-    // Later Rust builds add the configuration interface 3.
+    // Later CDC builds add the configuration interface 3.
     let report = config_protocol::REPORT_DESCRIPTOR.len() as u8;
     embassy[18 + 2] = 148;
     embassy[18 + 4] = 4;
@@ -33,6 +39,13 @@ fn profile(bytes: &[u8]) -> Option<Profile> {
     embassy.extend_from_slice(&[9, 33, 16, 1, 0, 1, 34, report, 0]);
     embassy.extend_from_slice(&[7, 5, 0x84, 3, 64, 0, 1, 7, 5, 0x02, 3, 64, 0, 1]);
     (bytes == embassy).then_some(Profile::Embassy)
+}
+
+fn identity(port: &Path, profile: Profile) -> Result<String> {
+    match profile {
+        Profile::Hid => usb::hid_interfaces(port),
+        Profile::Stock | Profile::Embassy => usb::interfaces(port),
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -51,11 +64,6 @@ fn number(port: &Path) -> Result<u8> {
 }
 
 impl Watch {
-    pub fn serial(&self) -> Result<&str> {
-        self.serial
-            .as_deref()
-            .ok_or_else(|| "missing USB serial".into())
-    }
     pub fn guarded(path: &str) -> Result<Self> {
         let index = path
             .strip_prefix("/dev/ttyACM")
@@ -108,7 +116,11 @@ impl Watch {
         })
     }
 
+    /// The CDC port of a stock or earlier Rust application.
     pub fn application(path: &str, expected: Profile) -> Result<Self> {
+        if expected == Profile::Hid {
+            return Err("the Rust application has no CDC port".into());
+        }
         let tty = path
             .strip_prefix("/dev/")
             .ok_or("expected /dev/ttyACM port")?;
@@ -197,7 +209,7 @@ impl Watch {
         let Some(profile) = profile(&fs::read(port.join("descriptors"))?) else {
             return Ok(None);
         };
-        let serial = usb::interfaces(port)?;
+        let serial = identity(port, profile)?;
         if serial.is_empty()
             || serial == usb::N2_PLACEHOLDER
             || self.serial.as_ref().is_some_and(|s| s != &serial)
@@ -220,7 +232,7 @@ impl Watch {
         });
         match found {
             Some(profile) if profile == expected => format!(
-                "Observed the expected {profile:?} application USB profile (35ef:0012) with CDC and HID on the same port. Firmware contents and keyboard operation remain unverified."
+                "Observed the expected {profile:?} application USB profile (35ef:0012) with its expected interfaces on the same port. Firmware contents and keyboard operation remain unverified."
             ),
             Some(profile) => format!(
                 "Unexpected USB profile on the same port. Observed {profile:?}, expected {expected:?}."

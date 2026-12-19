@@ -229,7 +229,7 @@ fn poll_both(halves: &[Half; 2], poll: &mut dyn FnMut()) {
 
 #[test]
 fn mixed_interruptions_drain_at_the_host_hid_poll_interval() {
-    const HID_IN: u8 = 0x83;
+    const HID_IN: u8 = 0x81;
     for release_first in [false, true] {
         for seed in [LEFT, RIGHT] {
             for missed in [0, 3] {

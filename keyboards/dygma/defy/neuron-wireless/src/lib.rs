@@ -18,8 +18,6 @@ pub mod rf_resources;
 pub mod vbus;
 
 pub use neuron::Neuron;
-#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-pub use usb_composite::FocusReplay;
 #[cfg(feature = "hid-tracking")]
 pub use usb_composite::HidResume;
 pub use usb_composite::{Events, NoPlatform, Platform};

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export CARGO_NET_OFFLINE=true
+out=${1:?trial directory required}
+work=$(mktemp -d "$out/clock-build.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+hal=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/embassy-nrf-0.11.0)
+echo "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a177d9fadc67314  $hal/src/lib.rs" | sha256sum -c -
+echo "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f  $hal/src/time_driver.rs" | sha256sum -c -
+cp -R "$hal" "$work/hal"
+cp tools/trial/bounded/clock.rs "$work/hal/src/trial_clock.rs"
+sed -i '795i pub mod trial_clock;
+1158,1258c\    trial_clock::verify();
+' "$work/hal/src/lib.rs"
+sed -i '211c\            crate::trial_clock::wait(b"timeout RTC clear\\n\\0", || r.counter().read().0 == 0);\n            crate::trial_clock::wait(b"timeout RTC progress\\n\\0", || r.counter().read().0 != 0);\n            crate::trial_clock::verify();
+' "$work/hal/src/time_driver.rs"
+cp -R Cargo.toml Cargo.lock firmware crates fixtures "$work/"
+mkdir "$work/tools"
+cp -R tools/neuron-inspect "$work/tools/"
+printf '\n[patch.crates-io]\nembassy-nrf = { path = "hal" }\n' >>"$work/Cargo.toml"
+sed -i '/let p = embassy_nrf::init(config);/i\    embassy_nrf::trial_clock::prepare();' "$work/firmware/neuron-wireless/src/main.rs"
+target=thumbv7em-none-eabihf
+cargo build --offline --manifest-path "$work/Cargo.toml" --target-dir "$work/target" --release --target "$target" -p neuron-wireless --features neuron-wireless/device -p defy-core
+elf="$work/target/$target/release/neuron-wireless"
+objcopy -I elf32-little -O binary "$elf" "$out/bounded.bin"
+nm "$elf" | awk '$3 ~ /^(main|__sdata|__edata|__sidata|__sbss|__ebss)$/ {
+    sub(/^__/, "", $3)
+    print "const " toupper($3) ":usize=0x" $1 ";"
+}' >"$out/bounded.rs"

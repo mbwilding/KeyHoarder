@@ -54,13 +54,13 @@ if grep -Eiq 'invalid (read|write)|^0x000(005d8|79c00|7c094):' "$out/entry.trace
 fi
 echo "12 MBR parameter cases, 198 N2 entry pairs and both S140 exits matched flash expectations."
 run_startup() {
-    local scenario=$1 clocks=$2 trace=$3
+    local scenario=$1 clocks=$2 trace=$3 guest=${4:-loader} image=${5:-application}
     timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
-        -d in_asm,guest_errors,unimp -D "$trace" -kernel "$out/loader.elf" \
+        -d in_asm,guest_errors,unimp -D "$trace" -kernel "$out/$guest.elf" \
         -device loader,file="$out/vectors.bin",addr=8,force-raw=on \
         -device loader,file="$out/n2.bin",addr=0x77000,force-raw=on \
         -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
-        -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
+        -device loader,file="$out/$image.bin",addr=0x2e000,force-raw=on \
         -device loader,addr=0x20040000,data="$scenario",data-len=4 \
         -device loader,addr=0x20040004,data="$clocks",data-len=4 \
         -semihosting-config enable=on,target=native
@@ -115,6 +115,9 @@ for scenario in {4..12}; do
     done
 done
 echo "81 clock replays matched. 36 reached USB power setup and 45 remained in the expected wait for 4096 reads."
+if [[ ${BOUNDED_CLOCKS:-0} == 1 ]]; then
+    source tools/trial/bounded/run.sh
+fi
 timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -D "$out/loader.trace" \
     -kernel "$out/loader.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \

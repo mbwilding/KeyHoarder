@@ -80,6 +80,36 @@ The Cortex M MPU traps selected accesses to redirected N2 registers and the appl
 
 **Before a hardware trial**, establish whether a repeated start generates a fresh event for each inherited clock state, which LF source remains active and whether RTC1 advances after clear. A zero counter alone cannot establish that it is ticking. The trace does not establish that silicon accepts the LF source change while running. Do not assume a forced LF stop is safe with an inherited watchdog. The local SDK `integration/nrfx/legacy/nrf_drv_clock.c` documents watchdog ownership of LFCLK.
 
+### Bounded clock startup in QEMU
+
+**Experimental and offline only.** Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `HISTORICAL=1 BOUNDED_CLOCKS=1`. The [build script](../tools/trial/bounded/build.sh) verifies the two source file hashes, copies the cached Embassy nRF 0.11.0 crate and workspace into a temporary directory and patches only those copies. The ordinary firmware and its lockfile stay unchanged. The experimental image reports failures through QEMU semihosting and must never be flashed.
+
+An application preflight alone cannot bound the original HAL. Selecting the internal HF option skips its HF request, but the pinned HAL always configures and starts LFCLK. The RTC1 driver also waits indefinitely for a zero counter. The experiment replaces the HAL clock section with a status check and changes the RTC1 wait inside the temporary driver. All other application startup code runs through the first USB power read on success.
+
+The [preflight](../tools/trial/bounded/clock.rs) runs before `embassy_nrf::init`.
+
+1. Read WDT RUNSTATUS first. If running, stop the experiment before any application clock or HAL setup. Neither channel ownership nor remaining time is established. The application never starts or feeds a watchdog.
+2. Accept a running LF crystal or RC source. Reject other running sources. When stopped, wait for a pending start, or select RC and request a start if none is pending. Never stop or reconfigure an active LF clock.
+3. Require HFCLKSTAT to report a running crystal. Wait for an existing request or issue one start. An internal HF oscillator cannot satisfy this check. Ignore stale or absent STARTED events.
+4. Recheck both clocks before HAL initialisation, inside the HAL and after the RTC checks. Require a zero counter after RTC1 clear and start, then a nonzero counter before enabling its IRQ. This catches a timer frozen at zero.
+
+Each wait permits 256 volatile status reads. This test limit has no calibrated duration. The [guest](../tools/trial/bounded/model.rs) supplies the last successful response on read 256 for each wait and separately defers each response to read 257 to check the cutoff. The MPU handler advances the stacked Thumb IT state when emulating conditional stores. Without that step a trapped conditional store could incorrectly change execution of the following timeout loop.
+
+The [matrix](../tools/trial/bounded/run.sh) crosses 24 inputs with all nine historical boot paths. Cases that simulate clock loss or different sources at Rust entry are injected faults. They do not imply those transitions occurred in the original trace.
+
+| Outcome | Cases |
+| --- | ---: |
+| Reached the USB power read, including active and pending clocks, stale events and final poll readiness | 36 |
+| LF or HF readiness timed out | 12 |
+| RTC1 failed to clear or advance within the budget | 12 |
+| Unsupported LF source or loss of an established clock | 9 |
+| Running watchdog detected before application clock changes | 138 |
+| Missing LF running flag stalled historical N2 before application entry | 9 |
+
+For the original nine clock inputs with a stopped watchdog, 21 of 27 cases reached USB setup, including all nine cases lacking a fresh HF or LF event. The other six split evenly between an RTC clear timeout and a stall inside N2. The application cannot recover a wait that precedes its reset vector.
+
+Before adopting this approach, establish a defensible time budget independent of RTC1, decide how a real board should signal failure and recover, and verify ownership of any running watchdog. The experiment does not model oscillator settling, asynchronous stop requests, watchdog expiry, later clock drift or USB enumeration. A single observed counter transition only establishes progress during the check.
+
 ### Watchdog trace in QEMU
 
 Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `HISTORICAL=1`. The [watchdog guest](../tools/trial/button/watchdog.rs) starts at the MBR reset handler and runs historical N2, S140 7.2.0, the stock RF host and the Rust Reset handler up to the first instruction of `main`. It uses the historical upper pointer, populated MBR words, an idle request record and synthetic peripheral inputs. Each case starts in a fresh emulator.

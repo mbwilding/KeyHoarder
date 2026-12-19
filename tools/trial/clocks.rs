@@ -1,6 +1,9 @@
 use super::{APP, SIDATA, STATE, exit, read, write};
 use core::arch::naked_asm;
 
+#[path = "bounded/model.rs"]
+mod bounded;
+
 #[derive(Clone, Copy)]
 #[repr(u32)]
 enum Phase {
@@ -50,7 +53,7 @@ pub fn selected() -> bool {
 
 pub fn prepare() {
     assert!((read(MPU) >> 8) & 255 >= 8);
-    assert!(matches!(read(CASE), 1..=9));
+    assert!((1..=if cfg!(bounded) { bounded::LAST_CASE } else { 9 }).contains(&read(CASE)));
     write(POWER + 0x418, 0);
     if matches!(read(CASE), STALE_HF | FRESH_AFTER_STALE) {
         write(POWER + 0x100, 1);
@@ -121,6 +124,20 @@ extern "C" fn fault(frame: usize) {
     let result = access(pc, addr, value);
     if load {
         write(slot, result);
+    }
+    // A trapped Thumb instruction has not advanced its IT block yet.
+    let psr = read(frame + 60);
+    let it = ((psr >> 8) & 0xfc) | ((psr >> 25) & 3);
+    if it != 0 {
+        let next = if it & 7 == 0 {
+            0
+        } else {
+            (it & 0xe0) | ((it << 1) & 31)
+        };
+        write(
+            frame + 60,
+            (psr & !0x0600fc00) | ((next & 0xfc) << 8) | ((next & 3) << 25),
+        );
     }
     write(frame + 56, pc as u32 + len);
     write(CFSR, 0x82);
@@ -207,6 +224,9 @@ fn access(pc: usize, addr: usize, v: Option<u32>) -> u32 {
     }
     assert_eq!(read(STAGE), 2);
     assert!((APP..SIDATA).contains(&pc));
+    if cfg!(bounded) {
+        return bounded::access(addr, v);
+    }
     let case = read(CASE);
     match (addr, v) {
         (0x10000404..=0x10000444, None) => return 0,

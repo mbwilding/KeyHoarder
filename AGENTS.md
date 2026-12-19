@@ -68,7 +68,7 @@ cargo clippy --locked -p dygma-neuron-wireless --features device --target thumbv
 cargo neuron
 cargo inspect-neuron --elf target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
 cargo xtask image compare target/thumbv7em-none-eabihf/release/dygma-neuron-wireless tools/xtask/baseline/neuron.txt
-cargo xtask image functions target/xtask/image/neuron-62af5a0.elf target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
+cargo xtask image functions target/xtask/image/neuron-3be676b.elf target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
 cargo xtask links
 cargo xtask check-guests
 nix flake check

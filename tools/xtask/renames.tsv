@@ -1,3 +1,2 @@
-# Symbol renames since the function baseline built from 62af5a0, as old<TAB>new.
+# Symbol renames since the function baseline built from 3be676b, as old<TAB>new.
 # Entries without digits are identifiers and match with their v0 length prefix. Others replace raw text.
-neuron_wireless	dygma_neuron_wireless

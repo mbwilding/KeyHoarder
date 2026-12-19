@@ -1,6 +1,6 @@
 # Defy Wireless Neuron physical recovery
 
-**The [third wired Rust trial](#third-wired-rust-trial) passed on 19 December 2026. Rust is running with settings in RAM.** The [second trial](#second-wired-rust-trial) captured SPI activity and the [second rollback](#second-stock-rollback) restored both side IDs and all settings after a power cycle. The [first Rust trial](#first-wired-rust-trial) reached USB but failed to register either half. [Physical recovery and rollback](#first-physical-stock-rollback) succeeded. Recovery from an interrupted upload remains untested.
+**The [fourth wired Rust trial](#fourth-wired-rust-trial) passed on 19 December 2026. The last verified build reported both settings pages blank. All 43 settings were restored to RAM.** The [second trial](#second-wired-rust-trial) captured SPI activity and the [second rollback](#second-stock-rollback) restored both side IDs and all settings after a power cycle. The [first Rust trial](#first-wired-rust-trial) reached USB but failed to register either half. [Physical recovery and rollback](#first-physical-stock-rollback) succeeded. Recovery from an interrupted upload remains untested.
 
 ## Observed USB cycle
 

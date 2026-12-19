@@ -1,6 +1,6 @@
 # Wireless Neuron flashing tool
 
-**Experimental.** The [third trial](physical-recovery.md#third-wired-rust-trial) passed wired typing and a volatile settings restore. The [first wired Rust trial](physical-recovery.md#first-wired-rust-trial) reached USB and restored settings, but neither half registered and software reboot failed. The [physical stock rollback](physical-recovery.md#first-physical-stock-rollback) succeeded. Do not reinstall this candidate. Review the [recovery checklist](recovery.md#approval-and-rollback-checklist) before another operation.
+**Experimental.** The [fourth trial](physical-recovery.md#fourth-wired-rust-trial) passed wired typing and a volatile settings restore. The [first wired Rust trial](physical-recovery.md#first-wired-rust-trial) reached USB and restored settings, but neither half registered and software reboot failed. The [physical stock rollback](physical-recovery.md#first-physical-stock-rollback) succeeded. Do not reinstall the failed first trial. Review the [recovery checklist](recovery.md#approval-and-rollback-checklist) before another operation.
 
 **Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed loader matched historical code and MBR comparisons. The installed loader also acknowledged a sized application erase, writes, payload CRC and start during the first trial.
 
@@ -182,6 +182,18 @@ Across both limits the target CRC rejected 6,568 incomplete images and accepted 
 The historical limit uses `0x75000..0x77000` for settings. The lower simulation uses `0x73000..0x75000` with the same historical loader code and adjusted bounds. The persistence firmware only enables saving on the verified upper layout. The saved case seeds the profile bytes separately from the [asynchronous save tests](focus-storage.md#first-save-with-embassy-nvmc).
 
 **Recovery assumes the loader can be entered again.** The guest resets the parser and replays commands. Physical interruption within an NVMC operation, USB reattachment and stock behaviour after boot remain unverified. The persistence guard exists only in tests. The live guarded settings installer rejects this image.
+
+## Guarded persistence installer handover
+
+**Next Stage 3 task, offline only.** The [rehearsal](#persistence-upgrade-in-qemu) passed at `dc59a51`. The production installer has not been implemented. The previous session stopped before editing it. No fresh CRC was read from the physical device. The last known source is the [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial).
+
+1. Read [the guard](../tools/neuron-inspect/src/guarded.rs), [CLI](../tools/neuron-inspect/src/flash.rs) and [capture tests](../tools/neuron-inspect/src/flash_tests.rs). Only tests expose `Mode::Persistence`. Keep the existing trial, settings and stock rollback paths intact. The existing `INSTALLED` constant identifies the third trial.
+2. Add a distinct persistence mode with an offline preview by default. Bind it to the independently reviewed private application digest. Keep personal data and build artefacts outside Git. A digest supplied alongside an arbitrary ELF cannot establish that it was reviewed. The profile fingerprint and ELF checksum serve different purposes from the application payload digest.
+3. Before erase, validate the exact application, address and page bounds. Require fresh historical N2 code, upper MBR pointer and RF comparisons on the same connection, then check the fourth trial payload with `C0002e000,000183b0,0c985ff7#`. Verify device continuity before the sized erase. The payload spans 99,248 bytes. Reject missing, malformed or mismatched replies and changed devices before writing. Preserve the final payload CRC check before start. Stock recovery must still accept a damaged application.
+4. Exercise the production path with mock transports and the [QEMU identity guest](../tools/trial/pages/wire/identity.rs). Check wrong images, wrong source, damaged RF, malformed replies and reconnects. Assert the last command sent when a check fails. Rerun the private rehearsal above, including interrupted stock recovery. Keep the guard active when capturing the install stream.
+5. Run formatting, inspector tests and Clippy in the cached development shell. Update this document, [PLAN.md](../PLAN.md) and [AGENTS.md](../AGENTS.md). Commit locally. Leave hardware untouched.
+
+The ignored local note `target/stage3-handover.md` records the private inputs on this machine. Preserve the archived ELFs and manifests under `target/trial-candidate/`. The fourth trial uses the older host confirmation. Top left confirmation is in the new build and has only been tested offline. No prior hardware approval carries over.
 
 ## Guarded trial and stock rollback
 

@@ -19,9 +19,9 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ### Replacement readiness
 
-The wired prototype passes offline protocol, USB and dual socket checks. It has not run on the Neuron. The next hardware milestone is a recoverable USB trial. [Stage 3](#3-establish-safe-startup-and-recovery) still blocks that trial, including verification of the installed bootloader, erase boundaries and physical rollback. Do not infer readiness from test counts.
+The [fourth wired trial](docs/physical-recovery.md#fourth-wired-rust-trial) passed typing on both stock halves, custom layers, lighting and restore of 43 settings into RAM. The [Stage 3](#3-establish-safe-startup-and-recovery) priority is the [guarded persistence installer](docs/neuron-flash.md#guarded-persistence-installer-handover). The upgrade and stock rollback passed in QEMU. Hardware persistence and recovery after interrupted programming remain open.
 
-The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. [Offline persistence checks](docs/focus-storage.md#persistence-acceptance) passed. Device configuration is volatile. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. The [historical handoff](docs/startup.md#historical-n2-through-s140) cleared both masks and kept VTOR zero. The next decision requires evidence about this particular unit. Keep the [installed loader evidence](docs/recovery.md#evidence-still-needed-from-dygma) separate from the RAM rollback model. Leave further experimental HID scheduling changes for evidence of a specific problem.
+The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. [Offline persistence checks](docs/focus-storage.md#persistence-acceptance) passed. Device configuration is volatile. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. The [historical handoff](docs/startup.md#historical-n2-through-s140) cleared both masks and kept VTOR zero. Keep the [installed loader evidence](docs/recovery.md#evidence-still-needed-from-dygma) separate from the RAM rollback model. Leave further experimental HID scheduling changes for evidence of a specific problem.
 
 ### Checklist
 
@@ -284,7 +284,8 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Confirm [both settings pages blank on hardware](docs/physical-recovery.md#fourth-wired-rust-trial) on two boots, then restore and verify all 43 settings in RAM.
 * [x] Verify an [explicit first save](docs/focus-storage.md#first-save-with-embassy-nvmc) with independent profile fingerprint, fresh blank check and all 43 cold replies in QEMU.
 * [x] Rehearse the [private persistence upgrade and interrupted rollback](docs/neuron-flash.md#persistence-upgrade-in-qemu) from the archived fourth trial. Check stock recovery after each page erase and each programming chunk with blank and saved settings.
-* [ ] Prepare a guarded persistence installer for the reviewed private image with a fresh fourth trial CRC check. Verify hardware persistence only in a separately authorised trial.
+* [ ] Implement the [guarded persistence installer](docs/neuron-flash.md#guarded-persistence-installer-handover) with an independent private image pin and fresh fourth trial CRC check. Test rejection before erase and replay the production guard in QEMU.
+* [ ] In a separately authorised hardware trial, verify both halves, restore the profile, check the first save and confirm all 43 settings after a power cycle.
 * [x] Rehearse [Rust software entry and top left confirmation](docs/n2-reboot.md#key-confirmation-in-qemu) with both sockets in QEMU. Verify the request against historical N2 and preserve both settings pages.
 * [ ] Check software entry on hardware with separate approval and physical recovery available. The fourth trial supports host confirmation only.
 * [x] Measure [paired SPI rearming during two page saves](docs/focus-storage.md#spi-rearming-during-two-page-saves) with blocked CDC and HID writes, matching control traffic and both ARM builds.

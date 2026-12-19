@@ -17,7 +17,7 @@ required-features = ["recovery"]
 
 [features]
 recovery = ["dep:embedded-storage-async", "dep:focus-protocol", "focus-protocol/settings-replay", "focus-protocol/host-model", "dep:keyboard-engine", "dep:serde_json", "dep:embassy-futures", "dep:settings-store"]
-flash = ["dep:serialport", "recovery"]
+flash = ["dep:serialport", "recovery", "dep:config-client"]
 
 [dependencies]
 embedded-storage-async = { workspace = true, optional = true }
@@ -25,6 +25,8 @@ embassy-futures = { workspace = true, optional = true }
 focus-protocol = { workspace = true, optional = true }
 keyboard-engine = { workspace = true, optional = true }
 ihex = "3"
+config-protocol.workspace = true
+config-client = { workspace = true, optional = true, features = ["model"] }
 dygma-device.workspace = true
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 sha2.workspace = true

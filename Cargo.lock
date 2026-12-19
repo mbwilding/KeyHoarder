@@ -87,6 +87,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "config-client"
+version = "0.1.0"
+dependencies = [
+ "config-protocol",
+ "focus-protocol",
+]
+
+[[package]]
 name = "config-protocol"
 version = "0.1.0"
 dependencies = [
@@ -282,6 +290,7 @@ version = "0.1.0"
 name = "dygma-neuron-wireless"
 version = "0.1.0"
 dependencies = [
+ "config-client",
  "config-protocol",
  "cortex-m",
  "cortex-m-rt",
@@ -805,6 +814,8 @@ checksum = "8d5439c4ad607c3c23abf66de8c8bf57ba8adcd1f129e699851a6e43935d339d"
 name = "neuron-inspect"
 version = "0.1.0"
 dependencies = [
+ "config-client",
+ "config-protocol",
  "dygma-device",
  "embassy-futures",
  "embedded-storage-async",

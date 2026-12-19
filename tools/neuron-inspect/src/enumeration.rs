@@ -22,6 +22,16 @@ fn profile(bytes: &[u8]) -> Option<Profile> {
     config[2] = 108;
     config[86] = 0x10;
     embassy.splice(18 + 75..18 + 75, [8, 11, 2, 1, 3, 0, 0, 0]);
+    if bytes == embassy {
+        return Some(Profile::Embassy);
+    }
+    // Later Rust builds add the configuration interface 3.
+    let report = config_protocol::REPORT_DESCRIPTOR.len() as u8;
+    embassy[18 + 2] = 148;
+    embassy[18 + 4] = 4;
+    embassy.extend_from_slice(&[8, 11, 3, 1, 3, 0, 0, 0, 9, 4, 3, 0, 2, 3, 0, 0, 0]);
+    embassy.extend_from_slice(&[9, 33, 16, 1, 0, 1, 34, report, 0]);
+    embassy.extend_from_slice(&[7, 5, 0x84, 3, 64, 0, 1, 7, 5, 0x02, 3, 64, 0, 1]);
     (bytes == embassy).then_some(Profile::Embassy)
 }
 

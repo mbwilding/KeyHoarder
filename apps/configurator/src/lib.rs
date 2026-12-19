@@ -65,6 +65,14 @@ pub struct State {
     pub loader: Link,
     pub layer: Option<u8>,
     pub events: Vec<String>,
+    /// The configuration interface description, when the firmware has one.
+    pub device: Option<config_client::Device>,
+    pub edit_layer: u8,
+    pub keys: Vec<u16>,
+    pub selected: Option<usize>,
+    pub code: rune::TextEdit,
+    pub name: rune::TextEdit,
+    pub status: String,
     #[cfg(target_arch = "wasm32")]
     handle: Option<rune::AppHandle<State>>,
 }
@@ -89,6 +97,13 @@ impl State {
             loader,
             layer: None,
             events: Vec::new(),
+            device: None,
+            edit_layer: 0,
+            keys: Vec::new(),
+            selected: None,
+            code: rune::TextEdit::new(""),
+            name: rune::TextEdit::new(""),
+            status: String::new(),
             #[cfg(target_arch = "wasm32")]
             handle: None,
         }
@@ -99,6 +114,16 @@ impl State {
             self.events.remove(0);
         }
         self.events.push(line);
+    }
+
+    pub fn config_event(&mut self, event: config_protocol::Event) {
+        match event {
+            config_protocol::Event::Layer(layer) => self.lens(LensEvent::Layer(layer)),
+            config_protocol::Event::Lens { kind, value } => {
+                self.lens(LensEvent::Other { kind, value })
+            }
+            config_protocol::Event::Save(state) => self.status = format!("Save {state:?}"),
+        }
     }
 
     pub fn lens(&mut self, event: LensEvent) {
@@ -113,6 +138,62 @@ impl State {
         if let Some(handle) = self.handle.clone() {
             self.keyboard = Link::Waiting;
             web::connect_keyboard(handle);
+        }
+    }
+
+    /// Positions per layer, from the description.
+    pub fn layer_keys(&self) -> usize {
+        self.device
+            .as_ref()
+            .map_or(0, |d| usize::from(d.rows) * usize::from(d.columns))
+    }
+
+    pub fn show_layer(&mut self, layer: u8) {
+        self.edit_layer = layer;
+        self.selected = None;
+        #[cfg(target_arch = "wasm32")]
+        if let Some(handle) = self.handle.clone() {
+            web::load_layer(handle, layer, self.layer_keys());
+        }
+    }
+
+    pub fn select(&mut self, index: usize) {
+        self.selected = Some(index);
+        let code = self.keys.get(index).copied().unwrap_or(0);
+        self.code = rune::TextEdit::new(code.to_string());
+    }
+
+    pub fn apply_code(&mut self) {
+        let (Some(index), Ok(code)) = (self.selected, self.code.text.trim().parse::<u16>()) else {
+            self.status = "Enter a key code from 0 to 65535".into();
+            return;
+        };
+        let position = usize::from(self.edit_layer) * self.layer_keys() + index;
+        #[cfg(target_arch = "wasm32")]
+        if let Some(handle) = self.handle.clone() {
+            web::write_key(handle, position, code, self.edit_layer, self.layer_keys());
+        }
+        let _ = position;
+        if let Some(slot) = self.keys.get_mut(index) {
+            *slot = code;
+        }
+    }
+
+    pub fn apply_name(&mut self) {
+        let name = self.name.text.trim().to_owned();
+        #[cfg(target_arch = "wasm32")]
+        if let Some(handle) = self.handle.clone() {
+            web::write_layer_name(handle, self.edit_layer, name);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = name;
+    }
+
+    pub fn save(&mut self) {
+        self.status = "Saving".into();
+        #[cfg(target_arch = "wasm32")]
+        if let Some(handle) = self.handle.clone() {
+            web::save(handle);
         }
     }
 

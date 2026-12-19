@@ -2,7 +2,7 @@
 //! Under `rune dev`, edits to function bodies in this file patch live without restarting.
 
 use rune::tok::type_;
-use rune::{Cx, El, TextStyle, col, el, row, text};
+use rune::{Cx, El, TextStyle, col, el, row, text, text_input};
 
 use crate::theme::{Palette, dark};
 use crate::{Link, Page, State};
@@ -70,6 +70,7 @@ fn rail(s: &State, p: &Palette) -> El {
 fn page(s: &State, p: &Palette) -> El {
     match s.page {
         Page::Devices => devices(s, p),
+        Page::Layout => layout(s, p),
         other => card(
             p,
             "Not available yet",
@@ -93,7 +94,7 @@ fn devices(s: &State, p: &Palette) -> El {
         .child(status(p, &s.keyboard))
         .child(note(
             p,
-            "Opens the vendor HID collection, usage page 0xFF00, over WebHID. Layer Lens reports arrive on it now. Settings edits will use the same channel.",
+            "Opens the configuration interface, usage page 0xFF60, over WebHID. Layer changes arrive as events and the editors read and write settings on the same channel.",
         ))
         .child(button(
             p,
@@ -210,4 +211,117 @@ fn card(p: &Palette, title: &'static str, body: El) -> El {
         .border(1.0, p.line)
         .child(text(title).font(type_::SECTION).color(p.muted))
         .child(body)
+}
+
+fn layout(s: &State, p: &Palette) -> El {
+    let Some(device) = &s.device else {
+        return card(
+            p,
+            "No keyboard",
+            col().child(
+                text("Connect a keyboard on the Keyboards page first.")
+                    .font(type_::BODY)
+                    .color(p.muted),
+            ),
+        );
+    };
+    let mut tabs = row().gap(6.0);
+    for layer in 0..device.layers {
+        let active = layer == s.edit_layer;
+        tabs = tabs.child(
+            el().key(format!("layer/{layer}"))
+                .role("button")
+                .label(format!("Layer {}", layer + 1))
+                .focusable(true)
+                .px(12.0)
+                .py(8.0)
+                .radius(8.0)
+                .fill(if active { p.accent } else { p.raised })
+                .hover_fill(p.accent_soft)
+                .on_press(move |s: &mut State| s.show_layer(layer))
+                .child(
+                    text(format!("{}", layer + 1))
+                        .font(type_::LABEL)
+                        .color(p.text),
+                ),
+        );
+    }
+    let mut grid = col().gap(6.0);
+    for r in 0..usize::from(device.rows) {
+        let mut line = row().gap(6.0);
+        for c in 0..usize::from(device.columns) {
+            let index = r * usize::from(device.columns) + c;
+            let code = s.keys.get(index).copied();
+            let chosen = s.selected == Some(index);
+            line = line.child(
+                el().key(format!("key/{index}"))
+                    .role("button")
+                    .label(format!("Key {index}"))
+                    .focusable(true)
+                    .size(52.0, 44.0)
+                    .center()
+                    .radius(6.0)
+                    .fill(if chosen { p.accent } else { p.raised })
+                    .border(1.0, if chosen { p.accent_soft } else { p.line })
+                    .hover_fill(p.card)
+                    .on_press(move |s: &mut State| s.select(index))
+                    .child(
+                        text(code.map_or("·".into(), |c| c.to_string()))
+                            .font(type_::MONO_CAPTION)
+                            .color(p.text),
+                    ),
+            );
+        }
+        grid = grid.child(line);
+    }
+    let editor = row()
+        .gap(12.0)
+        .items_center()
+        .child(text("Key code").font(type_::LABEL).color(p.muted))
+        .child(
+            text_input(&s.code, type_::BODY)
+                .key("code")
+                .label("Key code")
+                .color(p.text)
+                .w(120.0)
+                .padding(8.0)
+                .radius(6.0)
+                .fill(p.raised)
+                .on_edit(|s: &mut State| &mut s.code)
+                .on_submit(|s: &mut State, _: &mut rune::Tx| s.apply_code()),
+        )
+        .child(button(
+            p,
+            "set-key",
+            "Set key",
+            s.selected.is_some(),
+            State::apply_code,
+        ))
+        .child(text("Layer name").font(type_::LABEL).color(p.muted))
+        .child(
+            text_input(&s.name, type_::BODY)
+                .key("layer-name")
+                .label("Layer name")
+                .color(p.text)
+                .w(180.0)
+                .padding(8.0)
+                .radius(6.0)
+                .fill(p.raised)
+                .on_edit(|s: &mut State| &mut s.name)
+                .on_submit(|s: &mut State, _: &mut rune::Tx| s.apply_name()),
+        )
+        .child(button(p, "set-name", "Set name", true, State::apply_name))
+        .child(button(p, "save", "Save to keyboard", true, State::save));
+    col()
+        .gap(16.0)
+        .child(card(p, "Layers", tabs))
+        .child(card(p, "Keys", grid))
+        .child(card(
+            p,
+            "Edit",
+            col()
+                .gap(10.0)
+                .child(editor)
+                .child(text(s.status.clone()).font(type_::BODY).color(p.muted)),
+        ))
 }

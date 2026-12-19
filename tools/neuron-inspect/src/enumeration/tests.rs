@@ -210,3 +210,19 @@ fn guard_requires_the_exact_loader_and_bound_tty() -> Result<()> {
     assert!(capture().is_err());
     Ok(())
 }
+
+#[test]
+fn rust_builds_with_the_configuration_interface_match_the_embassy_profile() {
+    let mut bytes = usb::DEVICE.to_vec();
+    bytes[18 + 2] = 148;
+    bytes[18 + 4] = 4;
+    bytes[18 + 86] = 0x10;
+    bytes.splice(18 + 75..18 + 75, [8, 11, 2, 1, 3, 0, 0, 0]);
+    let report = config_protocol::REPORT_DESCRIPTOR.len() as u8;
+    bytes.extend_from_slice(&[8, 11, 3, 1, 3, 0, 0, 0, 9, 4, 3, 0, 2, 3, 0, 0, 0]);
+    bytes.extend_from_slice(&[9, 33, 16, 1, 0, 1, 34, report, 0]);
+    bytes.extend_from_slice(&[7, 5, 0x84, 3, 64, 0, 1, 7, 5, 0x02, 3, 64, 0, 1]);
+    assert_eq!(profile(&bytes), Some(Profile::Embassy));
+    bytes.pop();
+    assert_eq!(profile(&bytes), None);
+}

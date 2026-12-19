@@ -1,14 +1,14 @@
 //! Browser device access: WebHID for the running keyboard and Web Serial for the N2 loader.
 //! Browser objects are not `Send`, so they stay in this thread and the state holds plain data.
 
-use crate::device::{
-    APPLICATION, LOADER, LOADER_PROBE, LensEvent, LoaderReply, RAW_REPORT, VENDOR, VENDOR_PAGE,
-    loader_reply,
-};
+use crate::device::{APPLICATION, LOADER, LOADER_PROBE, LoaderReply, VENDOR, loader_reply};
 use crate::{Link, State};
+use config_client::{Incoming, Session};
+use config_protocol::{Request, Response, Table};
 use js_sys::{Array, Promise, Reflect, Uint8Array};
 use rune::AppHandle;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
@@ -23,6 +23,8 @@ type Removals = Closure<dyn FnMut(HidConnectionEvent)>;
 thread_local! {
     static KEYBOARD: RefCell<Option<(HidDevice, Reports)>> = const { RefCell::new(None) };
     static DISCONNECT: RefCell<Option<Removals>> = const { RefCell::new(None) };
+    static SESSION: RefCell<Session> = RefCell::new(Session::default());
+    static PENDING: RefCell<HashMap<u16, Vec<u8>>> = RefCell::new(HashMap::new());
 }
 
 fn navigator() -> Option<web_sys::Navigator> {
@@ -74,7 +76,7 @@ async fn open_keyboard(handle: AppHandle<State>) -> Result<String, String> {
     let hid = navigator().ok_or("no navigator")?.hid();
     let filter = HidDeviceFilter::new();
     filter.set_vendor_id(u32::from(VENDOR));
-    filter.set_usage_page(VENDOR_PAGE);
+    filter.set_usage_page(config_protocol::USAGE_PAGE);
     let options = HidDeviceRequestOptions::new(&[filter]);
     let picked: Array = JsFuture::from(hid.request_device(&options))
         .await
@@ -87,15 +89,18 @@ async fn open_keyboard(handle: AppHandle<State>) -> Result<String, String> {
     if !device.opened() {
         JsFuture::from(device.open()).await.map_err(message)?;
     }
+    SESSION.with(|s| *s.borrow_mut() = Session::default());
+    PENDING.with(|p| p.borrow_mut().clear());
     let reports = handle.clone();
     let listener = Reports::new(move |event: HidInputReportEvent| {
-        if event.report_id() != RAW_REPORT {
-            return;
-        }
         let data = event.data();
         let bytes: Vec<u8> = (0..data.byte_length()).map(|i| data.get_uint8(i)).collect();
-        if let Some(lens) = LensEvent::decode(&bytes) {
-            reports.update(move |s, _| s.lens(lens));
+        match SESSION.with(|s| s.borrow_mut().accept(&bytes)) {
+            Some(Incoming::Reply { id, bytes }) => {
+                PENDING.with(|p| p.borrow_mut().insert(id, bytes));
+            }
+            Some(Incoming::Event(event)) => reports.update(move |s, _| s.config_event(event)),
+            None => {}
         }
     });
     device.set_oninputreport(Some(listener.as_ref().unchecked_ref()));
@@ -111,7 +116,150 @@ async fn open_keyboard(handle: AppHandle<State>) -> Result<String, String> {
         }
     );
     KEYBOARD.with(|k| *k.borrow_mut() = Some((device, listener)));
+    describe(handle);
     Ok(name)
+}
+
+async fn call(request: &Request<'_>, timeout_ms: u32) -> Result<Vec<u8>, String> {
+    let device = KEYBOARD
+        .with(|k| k.borrow().as_ref().map(|(d, _)| d.clone()))
+        .ok_or("No keyboard is open.")?;
+    let (id, frames) = SESSION
+        .with(|s| s.borrow_mut().frames(request))
+        .map_err(|e| e.to_string())?;
+    for mut frame in frames {
+        let sent = device
+            .send_report_with_u8_slice(0, &mut frame)
+            .map_err(message)?;
+        JsFuture::from(sent).await.map_err(message)?;
+    }
+    for _ in 0..timeout_ms / 5 {
+        if let Some(bytes) = PENDING.with(|p| p.borrow_mut().remove(&id)) {
+            return Ok(bytes);
+        }
+        let _ = JsFuture::from(sleep(5)).await;
+    }
+    Err("The keyboard did not answer.".into())
+}
+
+/// Runs a request and hands the decoded reply to `apply` on the UI thread.
+fn request(
+    handle: AppHandle<State>,
+    request: Request<'static>,
+    timeout_ms: u32,
+    apply: impl FnOnce(&mut State, Response<'_>) + Send + 'static,
+) {
+    spawn_local(async move {
+        let result = call(&request, timeout_ms).await;
+        handle.update(move |s, _| match result {
+            Ok(bytes) => match config_protocol::decode::<Response<'_>>(&bytes) {
+                Some(Response::Rejected(reason)) => s.status = format!("Rejected: {reason:?}"),
+                Some(response) => apply(s, response),
+                None => s.status = "Malformed reply".into(),
+            },
+            Err(why) => s.status = why,
+        });
+    });
+}
+
+fn describe(handle: AppHandle<State>) {
+    let next = handle.clone();
+    request(handle, Request::Describe, 2000, move |s, response| {
+        if let Response::Description(d) = response {
+            s.device = Some(config_client::Device {
+                protocol: d.protocol,
+                firmware: d.firmware.into(),
+                keyboard: d.keyboard.into(),
+                rows: d.rows,
+                columns: d.columns,
+                layers: d.layers,
+                scalars: d.scalars,
+                tables: d.tables,
+                layer_name_bytes: d.layer_name_bytes,
+            });
+            s.note(format!(
+                "{} {} protocol {}",
+                d.keyboard, d.firmware, d.protocol
+            ));
+            load_layer(next, s.edit_layer, s.layer_keys());
+        }
+    });
+}
+
+pub fn load_layer(handle: AppHandle<State>, layer: u8, count: usize) {
+    let offset = (usize::from(layer) * count * 2) as u16;
+    let names = handle.clone();
+    request(
+        handle,
+        Request::ReadTable {
+            table: Table::Keys,
+            offset,
+            len: (count * 2) as u16,
+        },
+        2000,
+        move |s, response| {
+            if let Response::Table(data) = response {
+                s.keys = data
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|w| u16::from_le_bytes(*w))
+                    .collect();
+            }
+        },
+    );
+    request(
+        names,
+        Request::ReadLayerName { layer },
+        2000,
+        |s, response| {
+            if let Response::LayerName(name) = response {
+                s.name = rune::TextEdit::new(name);
+            }
+        },
+    );
+}
+
+pub fn write_key(handle: AppHandle<State>, position: usize, code: u16, layer: u8, count: usize) {
+    let data: &'static [u8] = Box::leak(Box::new(code.to_le_bytes()));
+    let reload = handle.clone();
+    request(
+        handle,
+        Request::WriteTable {
+            table: Table::Keys,
+            offset: (position * 2) as u16,
+            data,
+        },
+        2000,
+        move |s, response| {
+            if response == Response::Done {
+                s.status = format!("Key set to {code}. Live now; save to keep it.");
+                load_layer(reload, layer, count);
+            }
+        },
+    );
+}
+
+pub fn write_layer_name(handle: AppHandle<State>, layer: u8, name: String) {
+    let name: &'static str = Box::leak(name.into_boxed_str());
+    request(
+        handle,
+        Request::WriteLayerName { layer, name },
+        2000,
+        |s, response| {
+            if response == Response::Done {
+                s.status = "Layer name set. Save to keep it.".into();
+            }
+        },
+    );
+}
+
+pub fn save(handle: AppHandle<State>) {
+    request(handle, Request::Save, 10000, |s, response| {
+        if let Response::Save(state) = response {
+            s.status = format!("Save: {state:?}");
+        }
+    });
 }
 
 pub fn watch_disconnects(handle: AppHandle<State>) {

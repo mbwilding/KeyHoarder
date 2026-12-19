@@ -1,0 +1,13 @@
+[package]
+name = "config-client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Host side of the HID configuration protocol: request IDs, reassembly, events and a Linux hidraw transport."
+
+[features]
+model = ["dep:focus-protocol"]
+
+[dependencies]
+config-protocol.workspace = true
+focus-protocol = { workspace = true, optional = true }

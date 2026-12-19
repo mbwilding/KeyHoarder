@@ -220,3 +220,61 @@ fn layer_moves_push_events_and_save_and_loader_report_their_state() {
         assert_eq!(response(&reply), Response::Loader(LoaderState::Unavailable));
     });
 }
+
+struct Sim<'a, 'p> {
+    io: &'a Io,
+    poll: &'p mut dyn FnMut(),
+}
+
+impl config_client::Transport for Sim<'_, '_> {
+    fn write(&mut self, frame: &[u8; protocol::REPORT]) -> std::io::Result<()> {
+        self.io.send(0x02, frame);
+        (self.poll)();
+        Ok(())
+    }
+
+    fn read(&mut self, _: std::time::Duration) -> std::io::Result<Option<[u8; protocol::REPORT]>> {
+        for _ in 0..8 {
+            if let Some(frame) = self.io.recv(0x84) {
+                return Ok(Some(frame.try_into().unwrap()));
+            }
+            (self.poll)();
+        }
+        Ok(None)
+    }
+}
+
+#[test]
+fn client_backup_and_restore_round_trip_the_whole_model() {
+    use config_client::model::{read_model, record, write_model};
+    use focus_protocol::Model;
+    session(|io, _, poll| {
+        let mut client = config_client::Client::new(Sim {
+            io,
+            poll: &mut *poll,
+        });
+        let mut model = Model::default();
+        model.set_superkeys(0, &[8, 224, 1, 1, 1, 1]).unwrap();
+        let keys: Vec<u16> = (0..800u16)
+            .map(|i| if i % 13 == 0 { 53980 } else { 4 + i % 50 })
+            .collect();
+        model.set_keys(0, &keys).unwrap();
+        model.set_macros(0, &[1, 2, 3, 4, 5]).unwrap();
+        model.set_palette(0, &[9; 64], 0).unwrap();
+        model.set_scalar(5, 1, 0).unwrap();
+        model.set_mode(2, 0).unwrap();
+        model.set_layer_name(4, "Symbols").unwrap();
+        while model.remap_step() {}
+        write_model(&mut client, &model).unwrap();
+        let back = read_model(&mut client).unwrap();
+        assert_eq!(record(&back).unwrap(), record(&model).unwrap());
+        drop(client);
+        let text = String::from_utf8(request(io, poll, "keymap.custom\n")).unwrap();
+        let first: Vec<u16> = text
+            .split_whitespace()
+            .take(3)
+            .map(|v| v.parse().unwrap())
+            .collect();
+        assert_eq!(first, &keys[..3]);
+    });
+}

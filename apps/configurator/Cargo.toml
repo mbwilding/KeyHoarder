@@ -21,6 +21,8 @@ hot = ["rune/hot"]
 
 [dependencies]
 dygma-device = { path = "../../crates/dygma-device" }
+config-client = { path = "../../crates/config-client" }
+config-protocol = { path = "../../crates/config-protocol" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "fce063c1019d95e6bb77bd4b757d515cbf3872f9" }
@@ -32,6 +34,7 @@ wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
   "Hid",
+  "HidCollectionInfo",
   "HidConnectionEvent",
   "HidDevice",
   "HidDeviceFilter",

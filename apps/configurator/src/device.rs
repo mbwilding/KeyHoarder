@@ -6,11 +6,6 @@ pub const VENDOR: u16 = usb::VENDOR;
 pub const APPLICATION: u16 = usb::APPLICATION;
 pub const LOADER: u16 = usb::LOADER;
 
-/// The vendor defined HID collection. Browsers block the keyboard, mouse and consumer collections
-/// but allow this one, so WebHID can open the keyboard without a driver.
-pub const VENDOR_PAGE: u16 = 0xff00;
-pub const RAW_REPORT: u8 = 5;
-
 /// Compares the historical N2 loader code with its published CRC32. The loader only reads flash.
 pub const LOADER_PROBE: &str = "C00077000,00006f54,080f9450#";
 
@@ -21,7 +16,7 @@ pub enum LensEvent {
 }
 
 impl LensEvent {
-    /// Decodes a raw input report payload, without its report ID.
+    /// Decodes a Layer Lens payload.
     pub fn decode(data: &[u8]) -> Option<Self> {
         match *data {
             [0xaa, 2, layer, ..] => Some(Self::Layer(layer)),
@@ -83,10 +78,9 @@ mod tests {
     #[test]
     fn identifiers_match_the_firmware() {
         assert_eq!((VENDOR, APPLICATION, LOADER), (0x35ef, 0x0012, 0x0013));
-        assert!(
-            dygma_device::defy::usb::REPORT_DESCRIPTOR
-                .windows(8)
-                .any(|w| w == [0x06, 0x00, 0xff, 0x09, 0x01, 0xa1, 0x01, 0x85])
+        assert_eq!(
+            &config_protocol::REPORT_DESCRIPTOR[..3],
+            &[0x06, 0x60, 0xff]
         );
     }
 }

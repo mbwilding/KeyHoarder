@@ -1,0 +1,97 @@
+//! Whole settings over HID as a [`Model`], and the versioned record used for backups.
+
+use crate::{Client, Device, Error, Result, Transport};
+use config_protocol::Table;
+use focus_protocol::{LAYER_NAMES_COUNT, MAX_RECORD, Model};
+
+const TABLES: [(Table, usize); 6] = [
+    (Table::Superkeys, 774 * 2),
+    (Table::Keys, 800 * 2),
+    (Table::Combos, 289 * 2),
+    (Table::Macros, 2048),
+    (Table::Palette, 64),
+    (Table::Colors, 1780),
+];
+
+fn words(bytes: &[u8]) -> Vec<u16> {
+    bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|w| u16::from_le_bytes(*w))
+        .collect()
+}
+
+fn check(device: &Device) -> Result<()> {
+    if device.tables != [1600, 1548, 578, 2048, 64, 1780]
+        || usize::from(device.scalars) != Model::scalar_count()
+    {
+        return Err(Error::Unexpected);
+    }
+    Ok(())
+}
+
+pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
+    let device = client.describe()?;
+    check(&device)?;
+    let mut model = Model::default();
+    let reject = |_: &str| Error::Malformed;
+    for (table, len) in TABLES {
+        let data = client.read_table(table, len)?;
+        let result = match table {
+            Table::Superkeys => model.set_superkeys(0, &words(&data)),
+            Table::Keys => model.set_keys(0, &words(&data)),
+            Table::Combos => model.set_combo_words(0, &words(&data)),
+            Table::Macros => model.set_macros(0, &data),
+            Table::Palette => model.set_palette(0, &data, 0),
+            Table::Colors => model.set_colors(0, &data, 0),
+        };
+        result.map_err(|_| reject("table"))?;
+    }
+    for scalar in client.scalars(device.scalars)?.iter().enumerate() {
+        let (index, scalar) = scalar;
+        model
+            .set_scalar(index, scalar.value, 0)
+            .map_err(|_| reject(&scalar.name))?;
+    }
+    model
+        .set_mode(client.mode()?, 0)
+        .map_err(|_| reject("mode"))?;
+    for layer in 0..LAYER_NAMES_COUNT {
+        let name = client.layer_name(layer as u8)?;
+        model
+            .set_layer_name(layer, &name)
+            .map_err(|_| reject("layer name"))?;
+    }
+    while model.remap_step() {}
+    Ok(model)
+}
+
+pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Result<()> {
+    check(&client.describe()?)?;
+    let keys: Vec<u16> = (0..800).map(|i| model.key(i).unwrap_or(0)).collect();
+    let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
+    client.write_table(Table::Superkeys, &bytes(model.superkeys()))?;
+    client.write_table(Table::Keys, &bytes(&keys))?;
+    client.write_table(Table::Combos, &bytes(model.combos()))?;
+    client.write_table(Table::Macros, model.macros())?;
+    client.write_table(Table::Palette, model.palette())?;
+    client.write_table(Table::Colors, model.colors())?;
+    for index in 0..Model::scalar_count() {
+        client.write_scalar(index as u16, model.scalar(index).unwrap_or(0))?;
+    }
+    client.write_mode(model.mode())?;
+    for layer in 0..LAYER_NAMES_COUNT {
+        client.write_layer_name(layer as u8, model.layer_name(layer).unwrap_or(""))?;
+    }
+    Ok(())
+}
+
+pub fn record(model: &Model) -> Result<Vec<u8>> {
+    let mut out = vec![0; MAX_RECORD];
+    let len = model
+        .encode_record(&mut out)
+        .map_err(|_| Error::Malformed)?;
+    out.truncate(len);
+    Ok(out)
+}

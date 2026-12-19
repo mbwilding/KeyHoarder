@@ -51,6 +51,7 @@ usb-composite.workspace = true
 embassy-futures.workspace = true
 
 [dev-dependencies]
+config-client = { workspace = true, features = ["model"] }
 config-protocol.workspace = true
 embedded-storage-async.workspace = true
 embedded-storage.workspace = true

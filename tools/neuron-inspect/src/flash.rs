@@ -6,6 +6,7 @@ mod enumeration;
 mod flash_tests;
 mod focus;
 mod guarded;
+mod hid;
 mod identify;
 mod rehearsal;
 mod settings;
@@ -255,8 +256,14 @@ fn main() -> Result<()> {
         return spi::run(&args);
     }
     if args.is_empty() || (args.len() == 1 && args[0] == "--help") {
-        println!("{USAGE}");
+        println!("{USAGE}\n{}", hid::USAGE);
         return Ok(());
+    }
+    if args.iter().any(|a| {
+        a.to_str()
+            .is_some_and(|a| a.starts_with("--hid-") || a == "--import-bazecor")
+    }) {
+        return hid::run(&args);
     }
     if args.iter().any(|a| {
         a == "--backup" || a == "--restore" || a == "--verify-backup" || a == "--first-save"

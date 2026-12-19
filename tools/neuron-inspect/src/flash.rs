@@ -8,7 +8,7 @@ mod transport;
 mod usb;
 
 use neuron_inspect::{
-    APP, LIMIT, RF, Result, build_image,
+    APP, LIMIT, RF, Result, build_image, crc32,
     layout::{self, PAGE},
     sha256_hex,
 };
@@ -27,6 +27,7 @@ struct Plan<'a> {
     start: usize,
     data: &'a [u8],
     erase_end: usize,
+    crc: u32,
 }
 
 impl<'a> Plan<'a> {
@@ -45,8 +46,18 @@ impl<'a> Plan<'a> {
         Ok(Self {
             start,
             data,
+            crc: crc32(data),
             erase_end: (start + data.len()).next_multiple_of(PAGE),
         })
+    }
+
+    fn crc_request(&self) -> String {
+        format!(
+            "C{:08x},{:08x},{:08x}#",
+            self.start,
+            self.data.len(),
+            self.crc
+        )
     }
 
     fn digest(&self) -> String {
@@ -93,7 +104,7 @@ impl std::fmt::Display for LostStart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "All writes acknowledged. Start unconfirmed ({}).",
+            "Writes and CRC32 acknowledged. Start unconfirmed ({}).",
             self.0
         )
     }
@@ -163,11 +174,13 @@ fn program(port: &mut (impl Link + ?Sized), plan: &Plan<'_>) -> Result<()> {
         command(port, &format!("W{address:08x},{size:08x}#"), 1)?;
     }
     port.settle();
+    command(port, &plan.crc_request(), 2)
+        .map_err(|e| format!("CRC32 verification failed ({e}). Start was not sent."))?;
     command(port, "S#", 1).map_err(|e| {
         if e.is::<LostStart>() {
             e
         } else {
-            format!("All writes acknowledged. Start unconfirmed ({e}).").into()
+            format!("Writes and CRC32 acknowledged. Start unconfirmed ({e}).").into()
         }
     })
 }
@@ -205,6 +218,7 @@ fn main() -> Result<()> {
         start + plan.data.len(),
         plan.digest()
     );
+    println!("Expected payload CRC32 {:08x}", plan.crc);
     println!(
         "Requested erase {start:#07x}..{:#07x} ({} pages)",
         plan.erase_end,
@@ -249,7 +263,9 @@ fn main() -> Result<()> {
             Err(_) => "USB port tracking unavailable. No enumeration confirmed.".into(),
         }
     })?;
-    println!("Write and start requests acknowledged. No readback or boot verification.");
+    println!(
+        "Writes, CRC32 comparison and start acknowledged. No independent readback or boot verification."
+    );
     Ok(())
 }
 

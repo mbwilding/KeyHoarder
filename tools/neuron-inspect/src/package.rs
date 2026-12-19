@@ -113,14 +113,7 @@ mod tests {
             ("BatteryStatus", 0x3ecb8, 0xe59c),
             ("BluetoothPairing", 0x40338, 0xe5b0),
         ] {
-            let mut crc = !0u32;
-            for byte in format!("LedModeSerializable_{name}").bytes() {
-                crc ^= u32::from(byte);
-                for _ in 0..8 {
-                    crc = (crc >> 1) ^ if crc & 1 != 0 { 0xedb88320 } else { 0 };
-                }
-            }
-            let id = (!crc).to_le_bytes();
+            let id = crate::crc32(format!("LedModeSerializable_{name}").as_bytes()).to_le_bytes();
             assert_eq!(neuron[address - RF..address - RF + 4], id, "{name}");
             assert_eq!(half[offset..offset + 4], id, "{name}");
         }

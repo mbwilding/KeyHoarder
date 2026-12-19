@@ -1,10 +1,11 @@
 use super::{Link, PAGE, Plan, program};
-use neuron_inspect::{RF, Result};
+use neuron_inspect::{RF, Result, crc32};
 use std::{
     io::{self, Read, Write},
     time::Duration,
 };
 
+const MAX_COMMAND: usize = b"C00000000,00000000,00000000#".len();
 const GUARD: u8 = 0x5a;
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 
@@ -15,6 +16,7 @@ struct Peer<'a> {
     cursor: usize,
     upload: usize,
     reply: &'static [u8],
+    verified: bool,
     started: bool,
     cut: Option<usize>,
     changes: usize,
@@ -44,6 +46,7 @@ impl<'a> Peer<'a> {
             cursor: 0,
             upload: 0,
             reply: &[],
+            verified: false,
             started: false,
             cut: None,
             changes: 0,
@@ -72,7 +75,7 @@ impl Write for Peer<'_> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         if self.started
             || !self.reply.is_empty()
-            || data.len() > self.upload + 19 - self.pending.len()
+            || data.len() > self.upload + MAX_COMMAND - self.pending.len()
         {
             return Err(INVALID.into());
         }
@@ -83,6 +86,7 @@ impl Write for Peer<'_> {
     fn flush(&mut self) -> io::Result<()> {
         let (payload, cmd) = self.pending.split_at_checked(self.upload).ok_or(INVALID)?;
         let end = self.plan.start + self.plan.data.len();
+        let mut reply = &b"ACK\r\n"[..];
         match cmd {
             [b'E', args @ .., b'#']
                 if self.cursor == 0
@@ -131,11 +135,23 @@ impl Write for Peer<'_> {
                 self.cursor += self.upload;
                 self.upload = 0;
             }
-            b"S#" if self.cursor == end => self.started = true,
+            [b'C', args @ .., b'#']
+                if self.cursor == end && !self.verified && args.len() == 26 && args[17] == b',' =>
+            {
+                if region(&args[..17])? != (self.plan.start, self.plan.data.len()) {
+                    return Err(INVALID.into());
+                }
+                self.verified =
+                    field(&args[18..])? == crc32(&self.memory[self.plan.start..end]) as usize;
+                if !self.verified {
+                    reply = b"ERR\r\n";
+                }
+            }
+            b"S#" if self.verified => self.started = true,
             _ => return Err(INVALID.into()),
         }
         self.pending.clear();
-        self.reply = b"ACK\r\n";
+        self.reply = reply;
         Ok(())
     }
 }
@@ -254,6 +270,20 @@ mod tests {
             assert!(peer.verify(&initial).is_err());
             peer.memory[i] ^= 1;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn crc_mismatch_stops_after_the_last_write() -> Result<()> {
+        let mut plan = Plan::new(APP, b"test")?;
+        plan.crc ^= 1;
+        let mut peer = Peer::new(&plan, vec![GUARD; plan.erase_end + 1]);
+        let error = program(&mut peer, &plan).unwrap_err().to_string();
+        assert!(error.contains("bootloader rejected C"));
+        assert_eq!(&peer.memory[APP..APP + 4], plan.data);
+        assert!(!peer.started && !peer.verified);
+        peer.write_all(b"S#")?;
+        assert!(peer.flush().is_err());
         Ok(())
     }
 

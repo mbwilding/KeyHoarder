@@ -37,6 +37,7 @@ impl io::Read for Mock {
 }
 
 impl Link for Mock {
+    fn settle(&self) {}
     fn ensure_idle(&self) -> Result<()> {
         if self.pending_after == Some(self.reads.len()) {
             return Err("unexpected pending bytes".into());
@@ -63,17 +64,18 @@ fn partial_last_page_rounds_only_the_erase() -> Result<()> {
     expected.extend_from_slice(&image[..4096]);
     expected.extend_from_slice(b"W0002e000,00001000#U00000004#");
     expected.extend_from_slice(&image[4096..]);
-    expected.extend_from_slice(b"W0002f000,00000004#S#");
+    expected.extend_from_slice(b"W0002f000,00000004#C0002e000,00001004,b4f95426#S#");
     assert_eq!(link.sent, expected);
-    assert_eq!(link.reads, [19, 29, 4144, 4154, 4177, 4179]);
+    assert_eq!(link.reads, [19, 29, 4144, 4154, 4177, 4205, 4207]);
     Ok(())
 }
 
 #[test]
 fn bad_reply_stops_before_any_further_write() -> Result<()> {
     let plan = Plan::new(APP, b"test")?;
-    let expected = b"E0002e000,00001000#U00000004#testW0002e000,00000004#S#";
-    for (index, end) in [19, 29, expected.len() - 2, expected.len()]
+    let expected =
+        b"E0002e000,00001000#U00000004#testW0002e000,00000004#C0002e000,00000004,d87f7e0c#S#";
+    for (index, end) in [19, 29, 52, expected.len() - 2, expected.len()]
         .into_iter()
         .enumerate()
     {
@@ -91,6 +93,7 @@ fn bad_reply_stops_before_any_further_write() -> Result<()> {
             };
             let result = program(&mut link, &plan);
             let error = result.as_ref().unwrap_err().to_string();
+            assert_eq!(error.contains("CRC32 verification failed"), index == 3);
             let mut observed = false;
             assert!(
                 check_start(result, || {
@@ -99,10 +102,10 @@ fn bad_reply_stops_before_any_further_write() -> Result<()> {
                 })
                 .is_err()
             );
-            assert_eq!(observed, index == 3 && reply.is_empty());
+            assert_eq!(observed, index == 4 && reply.is_empty());
             assert_eq!(
-                error.contains("All writes acknowledged. Start unconfirmed"),
-                index == 3
+                error.contains("Writes and CRC32 acknowledged. Start unconfirmed"),
+                index == 4
             );
             assert_eq!(link.sent, expected[..end]);
             assert_eq!(link.reads.len(), index + 1);
@@ -115,11 +118,12 @@ pub(super) fn interrupted_start(len: usize, observe: impl FnOnce() -> String) ->
     let plan = Plan::new(APP, b"test").unwrap();
     let ack = &b"ACK\r\n"[..];
     let mut link = Mock::default();
-    link.fragments.extend([ack, ack, ack, &ack[..len], &[]]);
+    link.fragments
+        .extend([ack, ack, ack, ack, &ack[..len], &[]]);
     let error = check_start(program(&mut link, &plan), observe).unwrap_err();
     assert_eq!(
         link.sent,
-        b"E0002e000,00001000#U00000004#testW0002e000,00000004#S#"
+        b"E0002e000,00001000#U00000004#testW0002e000,00000004#C0002e000,00000004,d87f7e0c#S#"
     );
     error.to_string()
 }
@@ -130,6 +134,21 @@ fn missing_start_suffix_leaves_boot_unconfirmed_without_retry() {
         let error = interrupted_start(len, || "Observed application".into());
         assert!(error.contains("Observed application"));
     }
+}
+
+#[test]
+fn partial_crc_reply_cannot_start_or_trigger_enumeration() -> Result<()> {
+    let plan = Plan::new(APP, b"test")?;
+    let ack = &b"ACK\r\n"[..];
+    for split in 1..ack.len() {
+        let mut link = Mock::default();
+        link.fragments.extend([ack, ack, ack, &ack[..split], &[]]);
+        let error =
+            check_start(program(&mut link, &plan), || panic!("start never sent")).unwrap_err();
+        assert!(error.to_string().contains("CRC32 verification failed"));
+        assert!(link.sent.ends_with(plan.crc_request().as_bytes()));
+    }
+    Ok(())
 }
 
 #[test]
@@ -155,7 +174,7 @@ fn fragmented_responses_require_the_complete_frame() {
 #[test]
 fn queued_data_blocks_the_next_command() -> Result<()> {
     let plan = Plan::new(APP, b"test")?;
-    for (at, sent) in [(0, 0), (1, 19), (2, 29)] {
+    for (at, sent) in [(0, 0), (1, 19), (2, 29), (3, 52), (4, 80)] {
         let mut link = Mock {
             pending_after: Some(at),
             ..Mock::default()
@@ -213,6 +232,12 @@ fn capture_application_streams() -> Result<()> {
         let mut link = Mock::default();
         program(&mut link, &plan)?;
         fs::write(dir.join(format!("{file}.stream")), link.sent)?;
+        let mut combined = fs::read(dir.join("rf.bin"))?;
+        combined.extend_from_slice(plan.data);
+        fs::write(
+            dir.join(format!("{file}.crc")),
+            Plan::new(RF, &combined)?.crc_request(),
+        )?;
     }
     Ok(())
 }

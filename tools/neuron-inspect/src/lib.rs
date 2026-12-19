@@ -17,6 +17,27 @@ const RELEASE_END_LIMIT: usize = 0x72000;
 pub const FLASH_SIZE: usize = 512 * 1024;
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+pub fn crc32(data: &[u8]) -> u32 {
+    const TABLE: [u32; 256] = {
+        let mut table = [0u32; 256];
+        let mut i = 0;
+        while i < table.len() {
+            let mut value = i as u32;
+            let mut bit = 0;
+            while bit < 8 {
+                value = (value >> 1) ^ if value & 1 != 0 { 0xedb8_8320 } else { 0 };
+                bit += 1;
+            }
+            table[i] = value;
+            i += 1;
+        }
+        table
+    };
+    !data.iter().fold(u32::MAX, |crc, &byte| {
+        (crc >> 8) ^ TABLE[usize::from(crc as u8 ^ byte)]
+    })
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     use std::fmt::Write;
     let mut hex = String::with_capacity(64);

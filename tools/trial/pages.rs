@@ -107,6 +107,7 @@ pub fn exercise() {
     }
     writes();
     rollback::finish();
+    wire::start_ack();
 }
 
 const INPUT: usize = BASE + 0x500;

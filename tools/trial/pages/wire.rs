@@ -1,8 +1,10 @@
+mod start;
 use super::{APP, BASE, BATCHES, COUNT, END, LIMIT, LOG, NEXT, PAGE, queue, read, write};
 use core::{
     arch::naked_asm,
     ptr::{read_volatile, write_volatile},
 };
+pub(super) use start::exercise as start_ack;
 const STATE: usize = 0x20008374;
 const RX: usize = BASE + 0x2100;
 const TX: usize = RX + 0x20;

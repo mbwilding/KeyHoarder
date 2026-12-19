@@ -76,7 +76,24 @@ The CDC path at `0x7A19C..0x7A1E6` handles line coding and control line state. T
 
 **Historical reply framing.** Success paths at `0x7C05E` and `0x7C08A` call `0x79EB4`. Failure at `0x7C0B0` calls `0x79ED4`. The helpers measure `ACK\r\n` and `ERR\r\n` at `0x7D7DC` and `0x7D7E2` via `0x7CB6C` and pass five bytes to the queue at `0x79B3A`. This includes start. The raw payload path at `0x7C0B6..0x7C0F4` has no separate acknowledgement.
 
-The table at `0x7DCC8` connects the producer at `0x77716` to the transmit poll at `0x7AB70`. Queue advancement at `0x773D8` accounts for the full length. The path through `0x7996C` submits the contiguous pending bytes to `0x78F80`. Completion at `0x7A508` advances the queue and services any remainder. No truncation to A was found. Physical packetisation and delivery before handoff remain unknown. The [Rust client](neuron-flash.md#serial-implementation-and-limits) now checks full replies.
+The table at `0x7DCC8` connects the producer at `0x77716` to the transmit poll at `0x7AB70`. Queue advancement at `0x773D8` accounts for the full length. The path through `0x7996C` submits the contiguous pending bytes to `0x78F80`. Completion at `0x7A508` advances the queue and services any remainder. No truncation to A was found. [Timed start tests](#start-acknowledgement-in-qemu) confirm that shutdown can cancel a pending reply. Physical delivery remains unknown. The [Rust client](neuron-flash.md#serial-implementation-and-limits) now checks full replies.
+
+## Start acknowledgement in QEMU
+
+**The historical loader can hand off with an incomplete start reply.** The [start guest](../tools/trial/pages/wire/start.rs) restores the timer and polling code after command replay. It feeds `S#` through the original queue pair and enters the main loop at `0x7BBA8`. The start handler at `0x79E1E` arms a 3,277 tick timer (about 100 ms at 32,768 Hz) before the reply is queued. Transmit polling runs before the next state check. At tick 3,276 the loader remained in state 4. At 3,277 it selected state 5. The next poll began USB shutdown. The interval between these polls depends on scheduling.
+
+The guest uses RAM registers for RTC, POWER, NVIC and USBD. It inspects the actual endpoint 2 IN transfer descriptors at submission, supplies successful completion events through the CDC callback or withholds them, and records abort events. The queue initialiser at `0x787A8` uses the 128 byte rings configured at `0x7B832`. With an initially empty transmit ring, 124 starting offsets fit the complete reply in one transfer. Four split it after one to four bytes. A split describes the ring boundary, not a physical packet capture.
+
+| Scripted completion schedule | Cases | Outcome before handoff |
+| --- | ---: | --- |
+| Complete after tick 3,276 poll | 128 | All five bytes completed |
+| Complete after state 5 selection and before shutdown | 128 | All five bytes completed |
+| Withhold completion | 128 | Pending transfer aborted |
+| Clear DTR after parsing start | 128 | Five bytes stayed queued until cleanup |
+| Complete only the first part of a wrapped reply | 4 | Remaining transfer aborted |
+| Delay first transmit poll until expiry and withhold completion | 1 | Pending transfer aborted |
+
+All 517 cases reached `0x7C1F2` after pullup removal and USBD disable. Pending IN transfers took the abort path at `0x795EC` with status 3. The guest stops at that handoff boundary and restores the instructions for the separate S140 startup rehearsal. These cases test event ordering. They give no probability of a lost reply and cannot measure physical USB or host buffering. The installed loader revision remains unknown.
 
 ## Captured USB descriptors in QEMU
 

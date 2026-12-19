@@ -53,8 +53,8 @@ if grep -Eiq 'invalid (read|write)|^0x000(005d8|79c00|7c094):' "$out/entry.trace
     exit 1
 fi
 echo "12 MBR parameter cases, 198 N2 entry pairs and both S140 exits matched flash expectations."
-for scenario in 13 14 {4..12}; do
-    trace="$out/watchdog-$scenario.trace"
+run_startup() {
+    local scenario=$1 clocks=$2 trace=$3
     timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
         -d in_asm,guest_errors,unimp -D "$trace" -kernel "$out/loader.elf" \
         -device loader,file="$out/vectors.bin",addr=8,force-raw=on \
@@ -62,7 +62,12 @@ for scenario in 13 14 {4..12}; do
         -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
         -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
         -device loader,addr=0x20040000,data="$scenario",data-len=4 \
+        -device loader,addr=0x20040004,data="$clocks",data-len=4 \
         -semihosting-config enable=on,target=native
+}
+for scenario in 13 14 {4..12}; do
+    trace="$out/watchdog-$scenario.trace"
+    run_startup "$scenario" 0 "$trace"
     if (( scenario >= 13 )); then continue; fi
     pcs=(00a80 7ca8c 7b5c0 7b5c8 7b5d4 7b5fe 78958 7bba4 7c1dc 7c1ea 775c2 002d4 25fe0 25fd8 287f4 28598 2e100)
     if (( (scenario - 4) % 3 == 0 )); then
@@ -81,6 +86,35 @@ for scenario in 13 14 {4..12}; do
     fi
 done
 echo "Both MPU controls and nine MBR to Rust watchdog paths passed. N2 wrote RR0 without starting WDT. No reload observed from S140 through Rust main entry."
+for scenario in {4..12}; do
+    for clocks in {1..9}; do
+        case "$clocks" in
+            1|2|8|9) expected="reached USB power check" ;;
+            3) expected="stall N2 LFCLKSTAT" ;;
+            4|7) expected="stall Embassy HFCLKSTARTED" ;;
+            5) expected="stall Embassy LFCLKSTARTED" ;;
+            6) expected="stall Embassy RTC1" ;;
+        esac
+        trace="$out/clocks.trace"
+        run_startup "$scenario" "$clocks" "$trace" 2>"$out/clocks.log" || {
+            cat "$out/clocks.log" >&2
+            echo "Clock replay failed for boot $scenario input $clocks" >&2
+            exit 1
+        }
+        grep -Fxq "$expected" "$out/clocks.log"
+        grep -qi '^0x0007b978:' "$trace"
+        if (( clocks != 3 )); then
+            for pc in 25fe0 287f4 2e100; do
+                grep -qi "^0x000$pc:" "$trace"
+            done
+        fi
+        if grep -Eiq 'invalid (read|write)|bad offset|unimplemented|^0x000(78650|78680|7ca50):' "$trace"; then
+            echo "Unexpected access during clock replay for boot $scenario input $clocks" >&2
+            exit 1
+        fi
+    done
+done
+echo "81 clock replays matched. 36 reached USB power setup and 45 remained in the expected wait for 4096 reads."
 timeout 45s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm -D "$out/loader.trace" \
     -kernel "$out/loader.elf" -device loader,file="$out/vectors.bin",addr=8,force-raw=on \

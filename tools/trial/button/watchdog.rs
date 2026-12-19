@@ -142,6 +142,9 @@ pub fn exercise() -> ! {
     replace(0x1004, 0x25fe1, at_s140 as *const () as u32);
     replace(RF + 4, 0x287f5, at_rf as *const () as u32);
     rf::prepare(0, 0);
+    if crate::clocks::selected() {
+        crate::clocks::prepare();
+    }
     guard();
     unsafe { asm!("ldr sp,=0x20000400", "ldr pc,=0xa81", options(noreturn)) }
 }
@@ -165,12 +168,14 @@ extern "C" fn at_s140() -> ! {
     assert_eq!(read(POLLS), if button() { START_POLL + 2 } else { 2 });
     check(MAGIC);
     write(RR, 0);
+    crate::clocks::handoff(1);
     write(0x1004, 0x25fe1);
     unsafe { asm!("ldr sp,=0x200013c0", "ldr pc,=0x25fe1", options(noreturn)) }
 }
 
 extern "C" fn at_rf() -> ! {
     check(0);
+    crate::clocks::handoff(2);
     write(RF + 4, 0x287f5);
     unsafe { asm!("ldr sp,=0x20009400", "ldr pc,=0x287f5", options(noreturn)) }
 }

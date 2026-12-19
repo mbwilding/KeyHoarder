@@ -55,6 +55,31 @@ In the released HEX, the WDT vector at `0x2E080` points to a loop at `0x4C96E`. 
 
 Embassy nRF 0.11.0 waits in `src/lib.rs` lines 1161 to 1258 for HFCLKSTARTED and LFCLKSTARTED without a timeout before housekeeping can run. The wired prototype leaves the watchdog untouched. Before a trial establish RUNSTATUS, enabled reload channels (RREN), their owners, timeout (CRV), sleep behaviour and LF clock state at handoff. If running, verify the remaining time through clock startup and the longest executor stall. The requested 1 ms housekeeping delay does not bound service latency. Feeding unknown channels could hide a failed owner.
 
+### Clock trace in QEMU
+
+The [clock guest](../tools/trial/clocks.rs) extends the [watchdog replay](#watchdog-trace-in-qemu) through the linked Rust `main`, Embassy executor and `embassy_nrf::init`. The first USBREGSTATUS read in the application marks success. Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `HISTORICAL=1`.
+
+**The handoff leaves a running LF clock in the model.** Historical N2 writes LFCLKSRC 1 (crystal) at `0x78950`. With RUNSTATUS clear it clears LFCLKSTARTED and requests LFCLKSTART at `0x7BAC8`. With the watchdog running it skips that start. Both paths wait for LFCLKSTAT bit 16 at `0x7B978`. They accept the running flag with either source in the tested inputs. No HF crystal start or LF stop was observed in these N2 paths. S140 and RF made no observed changes to the monitored clock tasks, events or source before Rust entry.
+
+Embassy clears HFCLKSTARTED, requests HFCLKSTART and waits for a fresh event. It then writes LFCLKSRC 0 (internal RC), clears LFCLKSTARTED, requests LFCLKSTART and waits for another fresh event. There is no intervening LFCLKSTOP or check of the active source. RTC1 initialisation clears and starts the counter, then waits for zero. These are polling loops before USB setup or housekeeping. An Embassy timer scheduled by the application cannot time out these waits.
+
+| Input for each of nine boot paths | Observed result | Cases |
+| --- | --- | ---: |
+| Immediate responses | Reached USB power setup | 9 |
+| Delays of 32 N2 status reads, 64 HF reads, 128 LF reads and 16 RTC reads | Reached USB power setup | 9 |
+| Inherited HF running and stale HF event, then fresh events | Reached USB power setup | 9 |
+| No previous LF event, then fresh events | Reached USB power setup | 9 |
+| LFCLKSTAT never running | N2 waited before handoff | 9 |
+| HF event absent, with or without a stale event and running HF clock | Embassy waited before selecting LF RC | 18 |
+| Running LF clock and stale event, no fresh LF event | Embassy waited before RTC1 setup | 9 |
+| RTC1 counter remained nonzero | Embassy waited before USB power setup | 9 |
+
+All 81 replays matched. Each of the 45 stalled cases required 4,096 consecutive reads at the same instruction. This is a guest observation limit. The firmware has no corresponding timeout. A process timeout fails the test. In the tested release build the Embassy waits were at `0x2F99C`, `0x2F9B2` and `0x2F9E0`. The guest checks register order and repeated instruction addresses dynamically so relocation is allowed.
+
+The Cortex M MPU traps selected accesses to redirected N2 registers and the application peripheral ranges. A guest exception handler supplies scripted read values and checks stores. The clock cases leave the application instructions intact. The guest supplies synthetic trim data, erased UICR inputs and the existing watchdog and USB scenarios. It reports LF crystal running on the normal N2 start path and LF RC running on the inherited watchdog path. The interrupt and oscillator behaviour of an nRF52833 is outside this model.
+
+**Before a hardware trial**, establish whether a repeated start generates a fresh event for each inherited clock state, which LF source remains active and whether RTC1 advances after clear. A zero counter alone cannot establish that it is ticking. The trace does not establish that silicon accepts the LF source change while running. Do not assume a forced LF stop is safe with an inherited watchdog. The local SDK `integration/nrfx/legacy/nrf_drv_clock.c` documents watchdog ownership of LFCLK.
+
 ### Watchdog trace in QEMU
 
 Run the [extended rehearsal](neuron-flash.md#offline-trial-rehearsal) with `HISTORICAL=1`. The [watchdog guest](../tools/trial/button/watchdog.rs) starts at the MBR reset handler and runs historical N2, S140 7.2.0, the stock RF host and the Rust Reset handler up to the first instruction of `main`. It uses the historical upper pointer, populated MBR words, an idle request record and synthetic peripheral inputs. Each case starts in a fresh emulator.

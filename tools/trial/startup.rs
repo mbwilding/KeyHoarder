@@ -4,6 +4,8 @@
 #[cfg(historical)]
 mod button;
 #[cfg(historical)]
+mod clocks;
+#[cfg(historical)]
 mod descriptors;
 #[cfg(historical)]
 mod loader;
@@ -63,6 +65,9 @@ pub extern "C" fn start() -> ! {
             pages::exercise();
         }
         rf::redirect();
+        if clocks::selected() {
+            button::watchdog::exercise();
+        }
     }
     unsafe {
         write_volatile(entry as *mut u16, 0xf8df);

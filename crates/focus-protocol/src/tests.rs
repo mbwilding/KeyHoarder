@@ -770,7 +770,7 @@ mod typed {
         let focus = configured();
         let mut record = std::vec![0u8; MAX_RECORD];
         let len = focus.model.encode_record(&mut record).unwrap();
-        assert!(len <= MAX_RECORD && len % 4 == 0, "{len}");
+        assert!(len <= MAX_RECORD && len.is_multiple_of(4), "{len}");
         let mut loaded = Model::decode_record(&record[..len]).unwrap();
         while loaded.remap_step() {}
         assert_eq!(loaded.custom, focus.model.custom);

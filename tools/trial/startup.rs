@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+mod rf;
+
 use core::{
     arch::{asm, naked_asm},
     ptr::{read_volatile, write_volatile},
@@ -44,22 +46,55 @@ pub extern "C" fn start() -> ! {
     enter(0)
 }
 
-fn enter(case: u32) -> ! {
-    write(STATE, case);
-    write(CPACR, 0);
-    let pattern = if case & 4 == 0 {
+const DIRECT: u32 = 2 * 8 * 2;
+const FULL: u32 = 5 * 2 * DIRECT;
+const TRACED: u32 = DIRECT + FULL;
+
+fn basepri(case: u32) -> u32 {
+    ((case >> 1) & 7) << 5
+}
+
+fn fill(case: u32) -> u32 {
+    if case & 16 == 0 {
         0xa5a5a5a5
     } else {
         0x5a5a5a5a
-    };
-    for addr in (SDATA - 32..EBSS).step_by(4) {
+    }
+}
+
+fn inputs(case: u32) -> (u32, u32) {
+    let variant = ((case - DIRECT) % FULL) / DIRECT;
+    (variant / 2, variant & 1)
+}
+
+fn enter(case: u32) -> ! {
+    if case == DIRECT {
+        rf::redirect();
+    }
+    if case == TRACED {
+        rf::install_samples();
+    }
+    if case >= TRACED {
+        rf::clear_samples();
+    }
+    let full = case >= DIRECT;
+    if full {
+        let (profile, reset) = inputs(case);
+        rf::prepare(profile, reset);
+    }
+    let target = if full { read(RF + 4) as usize } else { HANDOFF };
+    write(STATE, case);
+    write(CPACR, 0);
+    let pattern = fill(case);
+    let bottom = if full { 0x20005978 } else { SDATA - 32 };
+    for addr in (bottom..EBSS).step_by(4) {
         write(addr, pattern);
     }
     unsafe {
         asm!(
             "dsb","isb",
             "msr BASEPRI, r0","msr PRIMASK, r1","msr MSP, r2","bx r3",
-            in("r0") (case & 2)<<6,in("r1") case & 1,in("r2") read(RF),in("r3") HANDOFF,
+            in("r0") basepri(case),in("r1") case & 1,in("r2") read(RF),in("r3") target,
             options(noreturn)
         )
     }
@@ -77,28 +112,29 @@ extern "C" fn check(stack: u32, mask: u32, priority: u32, control: u32) -> ! {
     let case = read(STATE);
     assert_eq!(stack, read(APP));
     assert_eq!(mask, case & 1);
-    assert_eq!(priority, (case & 2) << 6);
+    assert_eq!(priority, basepri(case));
     assert_eq!(control & 3, 0);
     assert_eq!(read(VTOR), RF as u32);
     assert_eq!(read(CPACR) & 0xf00000, 0xf00000);
-    for addr in (SDATA - 32..SDATA - 8).step_by(4) {
-        assert_eq!(
-            read(addr),
-            if case & 4 == 0 {
-                0xa5a5a5a5
-            } else {
-                0x5a5a5a5a
-            }
-        );
+    if case >= TRACED {
+        rf::check_samples(mask, priority);
     }
-    assert_eq!(read(SDATA - 8), HANDOFF as u32);
+    if case >= DIRECT {
+        let (profile, reset) = inputs(case);
+        rf::check(profile, reset);
+    } else {
+        for addr in (SDATA - 32..SDATA - 8).step_by(4) {
+            assert_eq!(read(addr), fill(case));
+        }
+        assert_eq!(read(SDATA - 8), HANDOFF as u32);
+    }
     for addr in (SDATA..EDATA).step_by(4) {
         assert_eq!(read(addr), read(SIDATA + addr - SDATA));
     }
     for addr in (SBSS..EBSS).step_by(4) {
         assert_eq!(read(addr), 0);
     }
-    if case < 7 {
+    if case + 1 < TRACED + FULL {
         enter(case + 1);
     }
     exit(0)

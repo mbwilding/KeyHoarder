@@ -27,10 +27,18 @@ nm "$elf" | awk '$3 ~ /^(main|__sdata|__edata|__sidata|__sbss|__ebss)$/ {
 TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target "$target" -C panic=abort -O \
     -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/startup.elf"
 timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+    -d in_asm -dfilter 0x27000..0x2dfff -D "$out/trace" \
     -kernel "$out/startup.elf" -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
     -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
     -semihosting-config enable=on,target=native
-echo "RF handoff reached the Rust main entry in all eight simulated startup states."
+for pc in 287f4 28468 2852e 2856e 27258 2733c 27234 28590 28598; do
+    grep -qi "^0x000$pc:" "$out/trace"
+done
+if grep -Ei '[[:space:]](msr|cpsid|cpsie|svc)' "$out/trace"; then
+    echo "Unexpected special register write, mask change or supervisor call in RF startup" >&2
+    exit 1
+fi
+echo "RF startup passed 32 direct, 320 full and 320 instrumented cases. PRIMASK and BASEPRI unchanged at four RF checkpoints and Rust main."
 cargo flash-neuron "$release" "$radio" --elf "$elf"
 cargo flash-neuron "$release" "$radio" --elf "$elf" --combined
 cargo check-recovery --replay "$DYGMA_BACKUP"

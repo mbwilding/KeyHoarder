@@ -59,9 +59,17 @@ pub struct Session {
 impl Session {
     /// Encodes a request into frames under a fresh ID.
     pub fn frames(&mut self, request: &Request<'_>) -> Result<(u16, Vec<[u8; REPORT]>)> {
-        self.next = self.next.wrapping_add(1).max(1);
         let mut buf = [0u8; MAX_MESSAGE];
         let message = protocol::encode(request, &mut buf).ok_or(Error::Malformed)?;
+        self.frames_raw(message)
+    }
+
+    /// Frames an already encoded request under a fresh ID.
+    pub fn frames_raw(&mut self, message: &[u8]) -> Result<(u16, Vec<[u8; REPORT]>)> {
+        if message.len() > MAX_MESSAGE {
+            return Err(Error::Malformed);
+        }
+        self.next = self.next.wrapping_add(1).max(1);
         Ok((
             self.next,
             protocol::frames(self.next, false, message).collect(),
@@ -160,7 +168,15 @@ impl<T: Transport> Client<T> {
     }
 
     fn call_for(&mut self, request: &Request<'_>, timeout: Duration) -> Result<Vec<u8>> {
-        let (id, frames) = self.session.frames(request)?;
+        let mut buf = [0u8; MAX_MESSAGE];
+        let message = protocol::encode(request, &mut buf).ok_or(Error::Malformed)?;
+        self.call_raw(message, timeout)
+    }
+
+    /// Sends an encoded request and returns the encoded reply, for callers that keep their own
+    /// request queue.
+    pub fn call_raw(&mut self, message: &[u8], timeout: Duration) -> Result<Vec<u8>> {
+        let (id, frames) = self.session.frames_raw(message)?;
         for frame in &frames {
             self.transport.write(frame)?;
         }

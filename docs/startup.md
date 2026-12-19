@@ -234,4 +234,25 @@ Run `bash tools/trial/bounded/rc.sh` offline. Only this experimental guest deliv
 
 The [temporary HAL](../tools/trial/bounded/rc_prepare.rs) rejects unexpected RTC1 enables before taking over. It masks CC0 interrupt and event routing, requests STOP, compares two counter reads separated by a delay, clears COMPARE0 and unpends RTC1 in the NVIC. It checks the masks and event again before entering the RC selector. The guest injects a pending NVIC bit and requires it to clear. Cases 36 through 39 inject another enabled channel, continued counting, a stuck interrupt enable and a stuck event. Each fault stops before LFCLKSTOP on all three routes without a watchdog. A stable counter alone cannot prove STOP completed.
 
-Next compare the first Embassy alarm and housekeeping with and without inherited COMPARE0, keeping LFCLK unchanged to isolate the timer effect. Verify whether any pending work, PPI routes or other RTC users can survive handoff before considering a hardware switch.
+### First Embassy alarm with inherited RTC1 state
+
+Run `bash tools/trial/alarm.sh` in the offline shell. All 34 cases passed. **The inherited CC0 states tested here did not delay the first timed housekeeping pass.** The first pass ran immediately at counter 1. Embassy replaced the old CC0 value with 34, giving a delay of 33 ticks (about 1.007 ms). Fourteen runs covered clean state, both N2 deadlines, both with a pending event and IRQ, pending IRQ alone and a masked stale event. Each completed another 100 passes exactly 33 ticks apart, beyond both old deadlines. The active variants handled 300 two byte status transfers per socket.
+
+The [script](../tools/trial/alarm.sh) builds an isolated copy of the rearm example with the housekeeping closure and socket setup from `main.rs`. It checks the pinned Embassy nRF 0.11.0 sources and exposes the existing time driver initialiser. The [guest](../tools/trial/alarm.rs) uses the real timer queue, executor, RTC1 IRQ at priority 6, SPI handlers and bridge. It runs separately from N2, seeding CC0 with 3277 or 1638 and modelling crystal requested, RC running and zero prescaling throughout. PAC registers are backed by RAM. The guest injects counter ticks, compare events and NVIC pending bits, and checks interrupt enable and clear writes. This omits physical oscillator behaviour, autonomous PPI, RF forwarding, USB and actual interrupt latency.
+
+Cases 0 through 14 run without SPI arrivals. Add 15 for both sockets receiving status polls at offsets 4, 14 and 24 in each 33 tick interval. Delays below are measured in simulated RTC ticks from the initial pass.
+
+| Cases | Input | First timed pass |
+| --- | --- | --- |
+| 0 to 6 | Clean or inherited state | 33 |
+| 7, 8 | Additional compare event at tick 1 or 30 | 33 |
+| 9 | Additional compare event at tick 31 | 34 |
+| 10 | Additional compare event at tick 32, counter resumes | 33 |
+| 11 | Empty pending IRQ after arming | 33 |
+| 12 | First compare IRQ delayed to tick 40 | 40 idle, 37 with SPI |
+| 13 | All compare IRQs withheld | None idle, 37 with SPI |
+| 14 | Counter held at 1 | None even with SPI |
+
+The extra events are stress inputs. An overwritten N2 deadline cannot generate them by itself. At tick 31 the driver programs a compare at least three ticks ahead. At tick 32, one tick before the deadline, its safety check retries inside a critical section. A socket wake can repoll the timer in Thread mode and enter the same retry even with clean CC0. The MPU traps the actual CC0 stores and checks PRIMASK and the interrupted context. Cases 10, 25 and 32 advance the counter after eight writes. All recover. Cases 30, 31 and 33 keep it frozen and stop observation after 64 writes with interrupts still masked. In case 31 both SPI END events and IRQs remain pending with no rearm. These counts are injection limits, not measured hardware durations.
+
+An ongoing masked retry would also block normal USB interrupt service. The [second trial](physical-recovery.md#second-wired-rust-trial) still answered diagnostic queries. A permanent retry therefore fits poorly. A frozen counter outside that window permits SPI handling while timed housekeeping stops. With a moving counter and missing RTC IRQ, SPI can still wake housekeeping, but it stops again when traffic ends. Next test the transition to silence with USB diagnostics running and check that an outstanding alarm is eventually delivered. Check PPI and remaining clock users before considering a hardware clock switch.

@@ -340,6 +340,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [ ] Before a device trial, keep the investigation USB only. Obtain [Dygma confirmation](docs/recovery.md#evidence-still-needed-from-dygma) of safe entry and exit without an upload, bootloader revision, supported erase ranges and PCB revision. No live bootloader test is authorised.
 * [ ] Verify cold and warm startup, backup restoration and exact write and erase ranges before running a Rust image on hardware.
 * [ ] Demonstrate USB typing, then RF, Bluetooth and configuration compatibility.
+* [ ] Only after stage 6 passes on hardware, build the [shared configurator and device support](#shared-configurator-and-device-support). Require browser and desktop parity before retiring Focus.
 
 The ARM application now connects both SPIS peripherals to composite USB. Physical timing and reset sequencing remain unverified. No prototype has run on the keyboard.
 
@@ -398,3 +399,14 @@ Run a regression matrix across both sockets, single and paired halves, cable swa
 ## After parity
 
 Use the [improvements list](IMPROVEMENTS.md) in a later session for immediate lighting on momentary layer entry and release, and an asynchronous scheduling review across the firmware.
+
+### Shared configurator and device support
+
+Start only once the Defy works on hardware and passes [stage 6](#6-reach-replacement-parity). Keep Focus and Bazecor working throughout the Defy port.
+
+1. **Prove browser access first.** Build a small Rune Rust GUI for hosted WebAssembly and native desktop. Test direct device discovery, permission grants, reads, writes and reconnects from the browser without a local helper. Evaluate WebHID and WebUSB with a separate configuration interface. Record results by browser and operating system before choosing a transport.
+2. **Replace the Focus serial API.** Define a versioned protocol with framed messages, request IDs and device events. Allow independent requests to complete out of order. Order conflicting writes and bound queues and work per poll. Test a settings transfer alongside battery queries, live layer events and typing. Check timeouts, backpressure and reconnects for stale replies, partial edits and lost releases.
+3. **Match Bazecor features.** Inventory user workflows against a recorded Bazecor version. Include layouts, layers, Superkeys, macros, combos, lighting, Layer Lens, power, backups, restore and firmware updates. Share the UI, configuration model and protocol client across targets. Isolate platform access so other runtimes can be added. Retire Focus only after both targets pass the same workflow, migration and recovery checks.
+4. **Add the ZSA Voyager and other devices.** Separate shared key processing from each board’s matrix, split link, lighting, storage and startup. Let devices describe their controls, capabilities and limits so the configurator can support other keyboards and peripherals through adapters. Verify recovery for each board before hardware trials.
+
+**Pass when** the hosted browser and desktop apps both complete the Bazecor workflow checklist on the Defy without Focus. Demonstrate concurrent requests and live events during a save without disrupting typing. Configure the Voyager through the same client, verify shared key behaviour on both boards and confirm unsupported features cannot be written.

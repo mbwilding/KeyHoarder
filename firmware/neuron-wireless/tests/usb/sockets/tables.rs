@@ -607,7 +607,7 @@ fn superkey_holds_and_cross_hand_combos_survive_colour_map_transfers() {
 
 #[test]
 fn persistence_keeps_the_inflight_image_stable_during_usb_reset_and_dense_typing() {
-    use defy_core::focus::image::{
+    use focus_protocol::image::{
         self,
         writer::{Completion, Failure, Step},
     };
@@ -763,7 +763,7 @@ fn reset_at_each_dense_alias_batch_preserves_the_completed_map_on_both_sockets()
                 "key {i} after batch {batch}"
             );
         }
-        let mut boot = defy_core::focus::image::restore(&saved).unwrap();
+        let mut boot = focus_protocol::image::restore(&saved).unwrap();
         crate::session_with(Some(&mut boot), |io, _, poll| {
             assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
             assert!(request(io, poll, "superkeys.map\n").starts_with(rows.as_bytes()));

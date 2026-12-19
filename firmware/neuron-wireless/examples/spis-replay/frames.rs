@@ -1,5 +1,5 @@
-use defy_core::wired::Port;
 use dygma_protocol::{HAS_KEYS, Packet, SLOT_SIZE, spi::MAX_TRANSFER};
+use dygma_split_link::wired::Port;
 use neuron_wireless::wired::Bridge;
 
 pub(super) fn frame(device: u8, command: u8, payload: &[u8], count: usize) -> [u8; MAX_TRANSFER] {

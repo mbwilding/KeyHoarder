@@ -182,7 +182,7 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::{Outcome::*, *};
-    use crate::focus::{
+    use crate::{
         Focus,
         image::{save, tests::send, writer::Input},
     };
@@ -395,7 +395,7 @@ mod tests {
 #[cfg(test)]
 mod cooperative_tests {
     use super::*;
-    use crate::focus::image::tests::send;
+    use crate::image::tests::send;
 
     fn finish(session: &mut Session<'_>, expected: &[u8; SIZE]) {
         session.request_reset();
@@ -506,7 +506,7 @@ mod cooperative_tests {
 #[cfg(test)]
 mod rollback {
     use super::*;
-    use crate::focus::image::{MACROS, ble, boot, seal};
+    use crate::image::{MACROS, ble, boot, seal};
 
     #[test]
     fn losing_staging_can_reset_ble_metadata_even_after_peer_records_are_written() {

@@ -351,7 +351,7 @@ fn filling_the_qukey_queue_starts_playback_before_the_overlay_timer_check() {
                 keys[17] = extra;
                 map_keys(io, poll, &keys);
                 request(io, poll, "macros.map 5 211 96 0 0\n");
-                let mut matrix = defy_core::Matrix::default();
+                let mut matrix = dygma_split_link::Matrix::default();
                 for (time, down) in [(100, 1), (110, 0)] {
                     matrix.update(dygma_protocol::Side::Left, [0, down, 0, 0, 0]);
                     events.tick(time);

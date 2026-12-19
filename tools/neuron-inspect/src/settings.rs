@@ -4,7 +4,7 @@ use super::{
     focus::{self, setting},
     transport,
 };
-use defy_core::focus::image;
+use focus_protocol::image;
 use neuron_inspect::replay;
 use serde_json::{Value, json};
 use std::{

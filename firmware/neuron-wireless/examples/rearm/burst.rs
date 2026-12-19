@@ -3,7 +3,7 @@ use core::{
     pin::pin,
     task::{Context, Waker},
 };
-use defy_core::hid::Key;
+use hid_reports::Key;
 use neuron_wireless::Usb;
 #[path = "profile.rs"]
 pub(super) mod profile;

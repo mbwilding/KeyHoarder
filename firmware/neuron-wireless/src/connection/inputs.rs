@@ -1,10 +1,10 @@
 //! Combine accepted callbacks before scanning the simulated keyboard.
-use defy_core::{
+use dygma_protocol::{ROWS, Side};
+use dygma_split_link::{
     battery::Battery,
     controller::Controller,
     wired::{Info, Port, Sample, Telemetry},
 };
-use dygma_protocol::{ROWS, Side};
 
 #[derive(Default)]
 pub(crate) struct Inputs {

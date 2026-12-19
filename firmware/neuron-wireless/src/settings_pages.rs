@@ -1,4 +1,4 @@
-use defy_core::diagnostic_wire::SettingsPages;
+use dygma_device::diagnostic_wire::SettingsPages;
 use embedded_storage::nor_flash::ReadNorFlash;
 
 const MBR: u32 = 0xff8;

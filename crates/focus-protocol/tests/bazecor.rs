@@ -1,6 +1,6 @@
-use defy_core::focus::image::eeprom::{Eeprom, Operation, Outcome};
-use defy_core::focus::image::journal::{Journal, Outcome as JournalOutcome, Progress, Session};
-use defy_core::focus::{Focus, image};
+use focus_protocol::image::eeprom::{Eeprom, Operation, Outcome};
+use focus_protocol::image::journal::{Journal, Outcome as JournalOutcome, Progress, Session};
+use focus_protocol::{Focus, image};
 use std::collections::HashSet;
 
 const STOCK_HELP: &str = dygma_device::defy::FOCUS_HELP;

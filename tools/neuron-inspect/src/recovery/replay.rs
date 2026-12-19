@@ -1,5 +1,5 @@
 use crate::Result;
-use defy_core::focus::{
+use focus_protocol::{
     Focus,
     image::{
         self,

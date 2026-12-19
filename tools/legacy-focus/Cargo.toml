@@ -10,7 +10,8 @@ name = "loopback"
 path = "harness.rs"
 
 [dev-dependencies]
-defy-core = { path = "../../crates/defy-core", features = ["host-model"] }
+focus-protocol = { path = "../../crates/focus-protocol", features = ["host-model"] }
+dygma-split-link = { path = "../../crates/dygma-split-link" }
 dygma_focus_proc_macros = { path = "../../official/dygma-focus/crates/proc_macros" }
 lazy_static = "1"
 log = "0.4"

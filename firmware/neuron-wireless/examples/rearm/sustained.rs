@@ -1,9 +1,7 @@
 use super::*;
-use defy_core::{
-    half_lighting::HalfLighting,
-    lighting::{Lighting, RETRY_LAYERS, Update},
-};
 use dygma_protocol::{MAX_PAYLOAD, Side};
+use dygma_split_link::half_lighting::HalfLighting;
+use keyboard_engine::lighting::{Lighting, RETRY_LAYERS, Update};
 use usb::Traffic;
 
 const RTC_COUNTER: usize = 0x20004504;

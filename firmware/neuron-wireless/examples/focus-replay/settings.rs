@@ -3,7 +3,7 @@ pub(super) mod journal;
 #[path = "settings_usb.rs"]
 mod live;
 use super::*;
-use defy_core::focus::{
+use focus_protocol::{
     Focus,
     image::{
         self,

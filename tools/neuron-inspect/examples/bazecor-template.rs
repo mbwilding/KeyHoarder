@@ -1,4 +1,4 @@
-use defy_core::focus::image;
+use focus_protocol::image;
 use neuron_inspect::{Result, sha256_hex};
 use serde_json::Value;
 use std::{fs, process::Command};

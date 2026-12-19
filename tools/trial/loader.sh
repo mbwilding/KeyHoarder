@@ -26,19 +26,19 @@ test "$(wc -c <"$out/request.bin")" -eq 4096
 cargo test --locked -p neuron-inspect --features flash --bin neuron-flash -- --ignored --exact flash_tests::capture_application_streams
 core_target=target/trial-core
 CARGO_PROFILE_RELEASE_LTO=false cargo build --locked --offline --release --target thumbv7em-none-eabihf \
-    --target-dir "$core_target" -p defy-core -p dygma-protocol --features defy-core/compact-focus
+    --target-dir "$core_target" -p focus-protocol -p dygma-protocol -p keyboard-engine -p dygma-split-link -p hid-reports -p dygma-device --features focus-protocol/compact-focus
 libs="$core_target/thumbv7em-none-eabihf/release"
 search=(-L "dependency=$libs")
 for dir in "$libs"/build/*/*/out; do
     if [[ -d "$dir" ]]; then search+=(-L "dependency=$dir"); fi
 done
 rustc --edition 2024 --target thumbv7em-none-eabihf -C panic=abort -O \
-    "${search[@]}" --extern defy_core="$libs/libdefy_core.rlib" \
+    "${search[@]}" --extern focus_protocol="$libs/libfocus_protocol.rlib" --extern dygma_protocol="$libs/libdygma_protocol.rlib" --extern keyboard_engine="$libs/libkeyboard_engine.rlib" --extern dygma_split_link="$libs/libdygma_split_link.rlib" --extern hid_reports="$libs/libhid_reports.rlib" --extern dygma_device="$libs/libdygma_device.rlib" \
     -C link-arg=-Ttools/connection/link.x tools/trial/settings.rs -o "$out/settings.elf"
 SETTINGS_ELF="$PWD/$out/settings.elf" cargo test --locked -p neuron-inspect --features flash --bin neuron-flash -- --ignored --exact settings::tests::qemu::verified_restore | tee "$out/settings.log"
 grep -q "^test result: ok. 1 passed;" "$out/settings.log"
 TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
-    "${search[@]}" --extern defy_core="$libs/libdefy_core.rlib" \
+    "${search[@]}" --extern focus_protocol="$libs/libfocus_protocol.rlib" --extern dygma_protocol="$libs/libdygma_protocol.rlib" --extern keyboard_engine="$libs/libkeyboard_engine.rlib" --extern dygma_split_link="$libs/libdygma_split_link.rlib" --extern hid_reports="$libs/libhid_reports.rlib" --extern dygma_device="$libs/libdygma_device.rlib" \
     -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/loader.elf"
 test "$(wc -c <"$out/stock.bin")" -eq $((0x52758-0x27000))
 timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \

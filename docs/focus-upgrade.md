@@ -31,7 +31,7 @@ The [start handler][start] can enable flashing automatically if the left program
 
 ## Rust replies
 
-The [Rust updater handlers](../crates/defy-core/src/focus/upgrade.rs) leave the stock update path disabled. Only `upgrade.keyscanner.isConnected` appears in help among these twelve names. [Parser tests](../crates/defy-core/src/focus/tests.rs) cover the following cases.
+The [Rust updater handlers](../crates/focus-protocol/src/upgrade.rs) leave the stock update path disabled. Only `upgrade.keyscanner.isConnected` appears in help among these twelve names. [Parser tests](../crates/focus-protocol/src/tests.rs) cover the following cases.
 
 * For either valid side, `upgrade.keyscanner.isConnected` returns false even when both SPI peers are typing. No upgrade handshake has succeeded. `upgrade.keyscanner.isBootloader` returns an empty frame for unknown status. This deliberately avoids reporting the stock default true for an unprobed side.
 * `upgrade.isReady` returns false. `upgrade.keyscanner.isReady`, `getInfo` and the extra `getWriteSize` probe return empty frames.
@@ -48,7 +48,7 @@ The [Rust updater handlers](../crates/defy-core/src/focus/upgrade.rs) leave the 
 
 The [client method][client] sends only the command and a space. [Bazecor][chunks] follows that space with raw bytes and no line terminator. The [stock packet][write] has two [32 bit fields][packet], a 256 byte data array and a 32 bit CRC. The [reader][reader] expects all 268 bytes with a five second timeout. Bazecor also probes [`upgrade.keyscanner.getWriteSize`][size], absent from the pinned plugin. It falls back to 256 data bytes and can send a shorter final chunk. Never use LF inside that payload as a Focus command boundary.
 
-The [Rust parser](../crates/defy-core/src/focus.rs) switches to binary discard mode at the space. For a declared length of 256 it consumes the eight byte header, 256 data bytes and four CRC bytes, replies false and resumes text parsing. For every other length it replies false immediately after the header and ignores subsequent input until the parser resets. This prevents padding from a fixed size sender being interpreted as text commands after a short chunk. No data goes to either half. A truncated packet can keep the parser waiting. A fresh USB session clears partial input. Check [emulated CDC behaviour](../firmware/neuron-wireless/tests/usb/main.rs) before changing these boundaries.
+The [Rust parser](../crates/focus-protocol/src/lib.rs) switches to binary discard mode at the space. For a declared length of 256 it consumes the eight byte header, 256 data bytes and four CRC bytes, replies false and resumes text parsing. For every other length it replies false immediately after the header and ignores subsequent input until the parser resets. This prevents padding from a fixed size sender being interpreted as text commands after a short chunk. No data goes to either half. A truncated packet can keep the parser waiting. A fresh USB session clears partial input. Check [emulated CDC behaviour](../firmware/neuron-wireless/tests/usb/main.rs) before changing these boundaries.
 
 [make]: https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/build/Makefile#L307-L308
 [main]: https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa34ead601bb6f257e3a9cb644f1125f73ba323/src/mainDefy.cpp#L360-L375

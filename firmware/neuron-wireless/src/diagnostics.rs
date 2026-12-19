@@ -1,5 +1,5 @@
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use defy_core::diagnostic_wire::Live;
+use dygma_device::diagnostic_wire::Live;
 use embassy_nrf::pac::{CLOCK, RTC1};
 
 static PASSES: AtomicU32 = AtomicU32::new(0);

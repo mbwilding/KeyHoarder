@@ -11,8 +11,8 @@ mod trial;
 mod wake;
 
 use super::typing;
-use defy_core::wired::Port;
 use dygma_protocol::{HAS_KEYS, Side};
+use dygma_split_link::wired::Port;
 use neuron_wireless::wired::{Bridge, Socket};
 use std::{
     cell::{Cell, RefCell},
@@ -443,7 +443,7 @@ fn staggered_session(
 }
 
 fn staggered_with_focus(
-    focus: Option<&mut defy_core::focus::Focus>,
+    focus: Option<&mut focus_protocol::Focus>,
     test: impl FnOnce(&super::Io, &super::Events, &Bridge, &[Half; 2], &mut dyn FnMut()),
 ) {
     use super::{Events, MockDriver, Usb};

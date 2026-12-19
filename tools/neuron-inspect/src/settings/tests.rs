@@ -1,5 +1,5 @@
 use super::*;
-use defy_core::focus::Focus;
+use focus_protocol::Focus;
 use std::{
     collections::VecDeque,
     io::{self, Read},

@@ -1,4 +1,4 @@
-use crate::focus::{
+use crate::{
     Settings,
     image::{
         AUTO_SHIFT, BRIGHTNESS, COMBO_VERSION, COMBOS, Error, FIELDS, SCALAR_INDICES, SIZE,
@@ -64,7 +64,7 @@ impl Validation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::focus::image::{journal::tests::fixture, restore};
+    use crate::image::{journal::tests::fixture, restore};
 
     fn accepted(data: &[u8; SIZE]) -> bool {
         let mut check = Validation::Scalars(0);
@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn single_bit_damage_can_survive_layout_and_field_checks() {
-        use crate::focus::image::{CAPS_WORD, KEYMAP, MACROS, PALETTE};
+        use crate::image::{CAPS_WORD, KEYMAP, MACROS, PALETTE};
         let (_, mut data) = fixture();
         let mut rejected = [0usize; 4];
         for offset in 0..SIZE {

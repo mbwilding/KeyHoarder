@@ -1,5 +1,5 @@
 use super::{ram::Ram, *};
-use crate::focus::image::{journal::tests::fixture, tests::send};
+use crate::image::{journal::tests::fixture, tests::send};
 use core::cell::Cell;
 use core::{
     pin::pin,

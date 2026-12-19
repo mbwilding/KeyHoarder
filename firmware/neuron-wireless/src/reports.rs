@@ -1,6 +1,6 @@
 use core::cell::Cell;
-use defy_core::hid::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, pipe::Pipe};
+use hid_reports::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID};
 
 const FIFO_BYTES: usize = 8000;
 const MAX_REPORT: usize = 64;

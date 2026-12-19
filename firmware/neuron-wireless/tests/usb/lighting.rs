@@ -12,8 +12,9 @@ mod remap;
 mod super_overlay;
 
 use super::{Event, Events, Io, address_and_configure, request, session};
-use defy_core::{Matrix, hid::Key};
 use dygma_protocol::{Packet, SLOT_SIZE};
+use dygma_split_link::Matrix;
+use hid_reports::Key;
 
 fn stock_slot(command: u8, payload: &[u8]) -> [u8; SLOT_SIZE] {
     Packet {
@@ -367,7 +368,7 @@ fn lens_backpressure_preserves_typing_and_converges_on_final_state() {
 #[test]
 fn reset_replays_a_missed_layer_and_half_timeout_releases_it() {
     use super::typing::{connect, frame};
-    use defy_core::wired::Port;
+    use dygma_split_link::wired::Port;
     use neuron_wireless::wired::Bridge;
 
     session(|io, events, poll| {

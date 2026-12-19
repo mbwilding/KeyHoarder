@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 exclude = ["official"]
-members = ["crates/defy-core", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
-default-members = ["crates/defy-core", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
+members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
+default-members = ["crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/focus-protocol", "crates/hid-reports", "crates/keyboard-engine", "firmware/neuron-wireless", "tools/neuron-inspect", "tools/xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,10 +10,10 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-defy-core = { path = "crates/defy-core" }
 dygma-device = { path = "crates/dygma-device" }
 dygma-protocol = { path = "crates/dygma-protocol" }
 dygma-split-link = { path = "crates/dygma-split-link" }
+focus-protocol = { path = "crates/focus-protocol" }
 hid-reports = { path = "crates/hid-reports" }
 keyboard-engine = { path = "crates/keyboard-engine" }
 embassy-executor = "0.10"

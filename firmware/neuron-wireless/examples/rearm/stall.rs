@@ -1,5 +1,5 @@
 use super::*;
-use defy_core::hid::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID};
+use hid_reports::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID};
 
 const STALL_MS: usize = 10_000;
 const HIGH: u8 = 1;

@@ -2,7 +2,7 @@ use core::{
     cell::{Cell, RefCell},
     task::Context,
 };
-use defy_core::focus::image::{
+use focus_protocol::image::{
     journal::{Controller, Progress},
     writer::{Completion, Input},
 };
@@ -55,7 +55,7 @@ impl<'a, const MARKERS: bool> Storage<'a, MARKERS> {
     }
 
     pub(crate) fn advance(&self, save: &mut Controller<'_>) {
-        use defy_core::focus::image::journal::Operation;
+        use focus_protocol::image::journal::Operation;
         let (ticket, first) = self.pending.get().unwrap();
         let now = self.clock.get();
         let mut request = save.pending(ticket).unwrap();

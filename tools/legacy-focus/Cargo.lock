@@ -37,17 +37,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
-name = "defy-core"
-version = "0.1.0"
-dependencies = [
- "dygma-device",
- "dygma-protocol",
- "dygma-split-link",
- "hid-reports",
- "keyboard-engine",
-]
-
-[[package]]
 name = "dygma-device"
 version = "0.1.0"
 
@@ -69,6 +58,17 @@ version = "0.5.1"
 dependencies = [
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "focus-protocol"
+version = "0.1.0"
+dependencies = [
+ "dygma-device",
+ "dygma-protocol",
+ "dygma-split-link",
+ "hid-reports",
+ "keyboard-engine",
 ]
 
 [[package]]
@@ -102,8 +102,9 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 name = "legacy-focus-probe"
 version = "0.0.0"
 dependencies = [
- "defy-core",
+ "dygma-split-link",
  "dygma_focus_proc_macros",
+ "focus-protocol",
  "lazy_static",
  "log",
  "serialport",

@@ -121,7 +121,7 @@ pub fn mixed_bindings(before: &Focus, current: &Focus, after: &Focus) -> Mixed {
 mod tests {
     extern crate std;
     use super::*;
-    use crate::focus::image::tests::send;
+    use crate::image::tests::send;
     use std::format;
 
     #[test]

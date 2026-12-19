@@ -6,11 +6,11 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
     task::{Context, Poll},
 };
-use defy_core::{controller::Controller, wired::Port};
 use dygma_protocol::{
     Error, Side,
     spi::{MAX_TRANSFER, Rearm, SLOTS},
 };
+use dygma_split_link::{controller::Controller, wired::Port};
 use embassy_futures::{join::join, yield_now};
 
 // Only the two hardware sockets consult these hints. A change forces a fresh controller poll.

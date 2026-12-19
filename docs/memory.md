@@ -665,7 +665,7 @@ The [ARM memory replay](../firmware/neuron-wireless/examples/focus-replay/memory
 
 Use the shared future when retaining a writer. Counting the USB object, shared future and writer once adds 8,412 bytes over the default USB object and run future. The N2 difference is 8,416 bytes. Using the [release budgets](#qukey-timeout-byte-pairs) leaves an estimated 38,928 and 38,892 bytes above static data respectively. Subtract another 8,192 bytes if a separate full page pair must live in RAM. The storage step runs inside the replay callback. There is no separate storage future in these figures. They exclude callback captures, driver buffers, timers, task layout changes and interrupts. Recheck the actual linked image before using a backend.
 
-A trial using `OnceLock::get_or_init` with `Writer::open(...).unwrap()` reserved two writer temporaries. The very first frame crossed the simulated static boundary, reaching `0x20011CA8` with a floor of `0x200125B0`. A single combined slot used 31,528 stack bytes. The [reserved writer](../crates/defy-core/src/focus/image/writer.rs) separates parser initialisation from snapshot creation. The measured startup peak was 23,384 bytes with 32,508 spare in the memory example. A constant empty slot also put a 29,064 byte initialiser in read only data. Constructing the empty slot through Default avoided it.
+A trial using `OnceLock::get_or_init` with `Writer::open(...).unwrap()` reserved two writer temporaries. The very first frame crossed the simulated static boundary, reaching `0x20011CA8` with a floor of `0x200125B0`. A single combined slot used 31,528 stack bytes. The [reserved writer](../crates/focus-protocol/src/image/writer.rs) separates parser initialisation from snapshot creation. The measured startup peak was 23,384 bytes with 32,508 spare in the memory example. A constant empty slot also put a 29,064 byte initialiser in read only data. Constructing the empty slot through Default avoided it.
 
 With the additional 8,192 byte buffer the component estimate leaves only 7,352 bytes for other costs at startup in the default build and 7,316 in N2. The QEMU stack figure includes fixture generation, but excludes a running Embassy main task, nested interrupts and peripherals. This calculation cannot establish hardware stack safety. A failed load leaves the slot available for a fresh attempt. A second open after success returns AlreadyOpen and preserves the active save.
 
@@ -740,7 +740,7 @@ The default hash and both RAM margins match the [packet flags build](#shared-pac
 
 ## Compact Focus replies
 
-The device feature enables a 1,655 byte window in [Focus](../crates/defy-core/src/focus.rs). The previous buffer held the complete 8,197 byte macro readback. Including alignment, both builds save 6,544 bytes of static RAM. Neither includes the simulated journal. The inspection checks the image extent and static allocation only.
+The device feature enables a 1,655 byte window in [Focus](../crates/focus-protocol/src/lib.rs). The previous buffer held the complete 8,197 byte macro readback. Including alignment, both builds save 6,544 bytes of static RAM. Neither includes the simulated journal. The inspection checks the image extent and static allocation only.
 
 | Build | End | Bytes above static RAM | Application SHA256 |
 | --- | --- | ---: | --- |

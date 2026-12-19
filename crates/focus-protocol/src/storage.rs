@@ -47,7 +47,7 @@ pub(super) fn command(name: &str, args: &[u16], out: &mut Reply) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::focus::{END, Focus};
+    use crate::{END, Focus};
 
     fn query<'a>(focus: &'a mut Focus, command: &str) -> &'a [u8] {
         for byte in command.bytes() {

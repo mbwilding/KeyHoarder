@@ -25,7 +25,7 @@ use usb::{DriverMock, Traffic};
 #[path = "common/storage.rs"]
 mod storage;
 #[cfg(feature = "settings-replay")]
-use defy_core::focus::{
+use focus_protocol::{
     Focus,
     image::{
         journal::{Controller, Journal, Runtime},

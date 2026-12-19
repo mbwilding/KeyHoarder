@@ -1,6 +1,6 @@
 extern crate std;
 use super::*;
-use crate::focus::{END, image::tests::send};
+use crate::{END, image::tests::send};
 use journal::{Journal, Progress, Runtime};
 use writer::{Completion, Input};
 

@@ -1,7 +1,7 @@
 use super::{
     HAS_KEYS, Half, Io, LEFT, Port, RIGHT, UP, master, request, startup_both, typing, with_halves,
 };
-use defy_core::hid::Key;
+use hid_reports::Key;
 
 const DOWN: &[u8] = &[1, 0, 0, 0, 0];
 const P_BINDING: [u8; 5] = [4, 0, 0, 0, 0];

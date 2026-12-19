@@ -1,5 +1,5 @@
 use super::*;
-use crate::focus::image::{self, tests::send};
+use crate::image::{self, tests::send};
 use core::{
     pin::pin,
     task::{Context, Poll, Waker},

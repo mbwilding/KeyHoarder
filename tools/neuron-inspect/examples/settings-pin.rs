@@ -1,4 +1,4 @@
-use defy_core::focus::{Focus, image};
+use focus_protocol::{Focus, image};
 use neuron_inspect::{Result, replay};
 use std::{env, fs, io::Write};
 

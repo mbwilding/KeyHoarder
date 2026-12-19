@@ -1,5 +1,5 @@
 use super::{ACQUIRED, BASE, END, MASK, P0, PEND, Port, check, get, handoff, put};
-use defy_core::diagnostics;
+use dygma_split_link::diagnostics;
 use embassy_time::Instant;
 use neuron_wireless::diagnostics::live;
 
@@ -184,7 +184,7 @@ pub(super) fn diagnose(mut poll: impl FnMut()) {
 }
 
 fn snapshot(expected: [u32; 8]) {
-    use defy_core::focus::Focus;
+    use focus_protocol::Focus;
     let mut focus = Focus::default();
     focus.set_spi_sampler(live);
     let mut output = [0u8; 512];

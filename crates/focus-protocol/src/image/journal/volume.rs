@@ -1,14 +1,14 @@
 //! Isolated five page volume for offline replay. Offsets are relative to the volume.
 use super::super::volume::driver;
 use super::{Controller, Error, Journal, Operation, Progress, Runtime, SIZE, WORD, pending::PAGE};
-use crate::focus::Focus;
-use crate::focus::image::writer::{Completion, Failure, Input, TIMEOUT_MS};
+use crate::Focus;
+use crate::image::writer::{Completion, Failure, Input, TIMEOUT_MS};
 use core::mem::MaybeUninit;
 pub use driver::Pump;
 use embedded_storage_async::nor_flash::NorFlash;
 
 pub mod ram {
-    pub type Ram = crate::focus::image::volume::ram::Memory<{ super::CAPACITY }>;
+    pub type Ram = crate::image::volume::ram::Memory<{ super::CAPACITY }>;
 }
 #[cfg(test)]
 mod tests;

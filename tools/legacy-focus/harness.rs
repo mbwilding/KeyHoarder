@@ -31,7 +31,7 @@ use std::{
 };
 #[derive(Default)]
 struct Loopback {
-    app: defy_core::focus::Focus,
+    app: focus_protocol::Focus,
     incoming: VecDeque<u8>,
     cmd: Vec<u8>,
     calls: Vec<String>,
@@ -92,7 +92,7 @@ mod integration {
         };
         f.led_at_set(12, &colour).unwrap();
         assert_eq!(f.led_at_get(12).unwrap(), colour);
-        let mut telemetry = defy_core::wired::Telemetry::default();
+        let mut telemetry = dygma_split_link::wired::Telemetry::default();
         telemetry.left.level = Some(47);
         telemetry.right.status = Some(2);
         f.serial.app.set_telemetry(telemetry);

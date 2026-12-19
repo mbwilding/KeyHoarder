@@ -2,8 +2,8 @@
 mod semihost;
 
 use core::mem::size_of;
-use defy_core::focus::Focus;
 use embassy_nrf::usb::Driver;
+use focus_protocol::Focus;
 use neuron_wireless::{
     Events, Usb,
     vbus::{PowerStatus, StartupVbus},
@@ -26,7 +26,7 @@ fn sizes<F: Fn() -> PowerStatus + 'static>(_: F) {
     ));
     #[cfg(feature = "settings-replay")]
     {
-        use defy_core::focus::image::{
+        use focus_protocol::image::{
             journal::{Controller, Journal, Runtime},
             volume,
         };
@@ -41,7 +41,7 @@ fn sizes<F: Fn() -> PowerStatus + 'static>(_: F) {
             size_of::<Journal>(),
             size_of::<Controller<'_>>()
         ));
-        use defy_core::focus::image::writer::{Save, Writer, WriterStorage};
+        use focus_protocol::image::writer::{Save, Writer, WriterStorage};
         print(format_args!(
             "writer={} save={} storage={} shared_run={}",
             size_of::<Writer>(),
@@ -67,7 +67,7 @@ pub(super) fn run() {
 #[cfg(feature = "settings-replay")]
 #[inline(never)]
 fn startup() {
-    use defy_core::focus::image::{self, writer::WriterStorage};
+    use focus_protocol::image::{self, writer::WriterStorage};
     let storage = cortex_m::singleton!(: WriterStorage = WriterStorage::default()).unwrap();
     let pages = cortex_m::singleton!(: [u8; image::SIZE] = [0xff; image::SIZE]).unwrap();
     super::settings::setup(pages);
@@ -78,7 +78,7 @@ fn startup() {
 #[cfg(feature = "settings-replay")]
 #[inline(never)]
 fn journal_startup() {
-    use defy_core::focus::image::{
+    use focus_protocol::image::{
         journal::{Journal, Progress, Runtime},
         writer::{Completion, Input},
     };
@@ -134,10 +134,10 @@ fn journal_startup() {
 #[cfg(feature = "settings-replay")]
 #[inline(never)]
 fn raw_startup(
-    runtime: &mut defy_core::focus::image::journal::Runtime,
-    slot: &mut core::mem::MaybeUninit<defy_core::focus::image::journal::Journal>,
+    runtime: &mut focus_protocol::image::journal::Runtime,
+    slot: &mut core::mem::MaybeUninit<focus_protocol::image::journal::Journal>,
 ) {
-    use defy_core::focus::image::{Error, SIZE, journal::Progress, writer::Input};
+    use focus_protocol::image::{Error, SIZE, journal::Progress, writer::Input};
     let staged = cortex_m::singleton!(: [u8; SIZE] = [0xff; SIZE]).unwrap();
     super::settings::setup(staged);
     staged[1896] = 42;

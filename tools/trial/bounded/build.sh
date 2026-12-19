@@ -36,7 +36,7 @@ if [[ ${FIRST_SAVE:-0} == 1 ]]; then
     features+=,neuron-wireless/first-save
 fi
 if [[ ${N2_REBOOT:-0} == 1 ]]; then features+=,neuron-wireless/n2-reboot; fi
-cargo build --locked --offline --manifest-path "$work/Cargo.toml" --target-dir "$work/target" --release --target "$target" -p neuron-wireless --features "$features" -p defy-core
+cargo build --locked --offline --manifest-path "$work/Cargo.toml" --target-dir "$work/target" --release --target "$target" -p neuron-wireless --features "$features" -p focus-protocol
 elf="$work/target/$target/release/neuron-wireless"
 cp "$elf" "$out/candidate.elf"
 objcopy -I elf32-little -O binary "$elf" "$out/bounded.bin"

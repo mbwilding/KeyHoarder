@@ -1,6 +1,6 @@
 # Defy Wireless Focus storage queries
 
-The [Rust handlers](../crates/defy-core/src/focus/storage.rs) model the storage queries in the [2.6.0 release](defy-2.6.0.md#source-revisions). They compute the stock layout at compile time. They never read or write flash. The [original Rust client](https://github.com/mbwilding/dygma-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L394-L417) reads all three as strings and also exposes a raw contents setter. Bazecor [excludes these commands from its settings backup](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L173-L264).
+The [Rust handlers](../crates/focus-protocol/src/storage.rs) model the storage queries in the [2.6.0 release](defy-2.6.0.md#source-revisions). They compute the stock layout at compile time. They never read or write flash. The [original Rust client](https://github.com/mbwilding/dygma-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L394-L417) reads all three as strings and also exposes a raw contents setter. Bazecor [excludes these commands from its settings backup](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L173-L264).
 
 | Query | Rust body before `\r\n.\r\n` | Meaning |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ Run `cargo test --locked -p defy-core focus::storage` for offline query and writ
 
 ## Host settings images
 
-The [host model](../crates/defy-core/src/focus/image.rs) accepts an 8,192 byte RAM buffer. It is excluded from ordinary firmware builds and available to the explicit ARM replay. The query table above describes the firmware and a fresh host session. No image was read from the Neuron.
+The [host model](../crates/focus-protocol/src/image.rs) accepts an 8,192 byte RAM buffer. It is excluded from ordinary firmware builds and available to the explicit ARM replay. The query table above describes the firmware and a fresh host session. No image was read from the Neuron.
 
 ```rust
 use defy_core::focus::{Focus, image};
@@ -68,7 +68,7 @@ fn cold_start(focus: &mut Focus) -> Result<Focus, image::Error> {
 * `restore` validates the header, scalar fields and combo structure before returning a fresh session. It rebuilds aliases and transparency, caches the [scan interval](focus-hardware.md#hardwarekeyscaninterval) and marks keyboard and lighting settings for application. Only an explicit interval setter queues command 11. Incomplete commands, active gestures and transient layer changes disappear.
 * After save and restore, `settings.crc` returns `7418/7418`. The model sets `settings.valid?` true on explicit save and false on a fresh load. The [stock validity flag](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/EEPROM-Settings.cpp#L26-L129) starts clear and is set by an update. Matching an existing CRC alone does not set it. Neither query establishes payload integrity.
 
-The [byte tests](../crates/defy-core/src/focus/image/tests.rs) cover two cold starts, keymap flags before codes, little endian Superkeys, inverted RGBW, packed palette indices, millisecond timers and appended records. The [Bazecor fixture](../crates/defy-core/tests/bazecor.rs) restores 42 of 43 synthetic settings. In libraries revision `10edd2a`, `RF_manager/Radio_manager.cpp:109..121` leaves `wireless.rf.channelHop` in RAM. It resets to zero. The private export also passed in memory. These tests exercise the Rust model against source expectations. Stock boot repairs and arbitrary corrupted table contents remain unverified.
+The [byte tests](../crates/focus-protocol/src/image/tests.rs) cover two cold starts, keymap flags before codes, little endian Superkeys, inverted RGBW, packed palette indices, millisecond timers and appended records. The [Bazecor fixture](../crates/focus-protocol/tests/bazecor.rs) restores 42 of 43 synthetic settings. In libraries revision `10edd2a`, `RF_manager/Radio_manager.cpp:109..121` leaves `wireless.rf.channelHop` in RAM. It resets to zero. The private export also passed in memory. These tests exercise the Rust model against source expectations. Stock boot repairs and arbitrary corrupted table contents remain unverified.
 
 ## Interrupted rewrites
 
@@ -83,7 +83,7 @@ cargo test --offline --locked -p defy-core --test bazecor
 
 ## Deferred commits and reset
 
-The [stock replay](../crates/defy-core/src/focus/image/eeprom.rs) keeps the working buffer separate from two simulated pages. The [Bazecor replay](#focus-commit-requests) feeds it one completed command at a time.
+The [stock replay](../crates/focus-protocol/src/image/eeprom.rs) keeps the working buffer separate from two simulated pages. The [Bazecor replay](#focus-commit-requests) feeds it one completed command at a time.
 
 A changed buffer sets the dirty flag. A dirty commit marks an update pending and restarts the timer. On startup and after a periodic check expires, the next loop sample starts a fresh period. [Kaleidoscope time expiry](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/Runtime.h#L121-L125) uses unsigned subtraction and a strict greater than comparison. At 1,000 ms nothing happens. At 1,001 ms the next poll can request an erase. Tests cross the 32 bit timer wrap. A pending update writes the current buffer, including edits since the last commit. Success clears the pending flag but leaves the dirty flag set until a fresh boot, so another commit can schedule a redundant rewrite.
 
@@ -94,11 +94,11 @@ A changed buffer sets the dirty flag. A dirty commit marks an update pending and
 | Erase request rejected | The code still requests a write. Assuming programming can only clear bits, a successful callback can leave stale yet structurally valid settings. |
 | Accepted operation with a failed callback | The [error path](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/EEPROM/EEPROM.cpp#L171-L205) leaves the completion flag clear. The replay reports a blocked wait. |
 
-The [failure tests](../crates/defy-core/src/focus/image/tests.rs) model control flow with injected outcomes. They do not predict flash contents after a callback error, watchdog timing or actual hardware behaviour. For production, stop on erase failure, bound waits, verify written bytes and avoid acknowledging a durable save or initiating a planned reset on failure.
+The [failure tests](../crates/focus-protocol/src/image/tests.rs) model control flow with injected outcomes. They do not predict flash contents after a callback error, watchdog timing or actual hardware behaviour. For production, stop on erase failure, bound waits, verify written bytes and avoid acknowledging a durable save or initiating a planned reset on failure.
 
 ## Focus commit requests
 
-The [host replay](../crates/defy-core/src/focus/image/eeprom.rs) records accepted setters after an explicit image save or restore. Call `Eeprom::capture` after each completed frame. Its return value reports a commit request. Only a dirty buffer schedules an update. The model serialises the current settings into a copy of the buffer and retains unrelated bytes. It combines multiple commits within one command at the same simulated loop timestamp.
+The [host replay](../crates/focus-protocol/src/image/eeprom.rs) records accepted setters after an explicit image save or restore. Call `Eeprom::capture` after each completed frame. Its return value reports a commit request. Only a dirty buffer schedules an update. The model serialises the current settings into a copy of the buffer and retains unrelated bytes. It combines multiple commits within one command at the same simulated loop timestamp.
 
 The following references use [Kaleidoscope revision 9b1fc45](https://github.com/Dygmalab/Kaleidoscope-Dygma/tree/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin) and [WirelessLibs revision 10edd2a](https://github.com/Dygmalab/NeuronWirelessLibs/tree/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136).
 
@@ -116,20 +116,20 @@ The following references use [Kaleidoscope revision 9b1fc45](https://github.com/
 
 The image replay also covers `hardware.keyscanInterval` outside the backup list (`KeyboardManager.cpp:273..282`). RF power uses the [low byte and accepts zero through two](connection.md#rf-startup-and-focus-power). Stock checks the **previous** `superkeys.waitfor` value against 2,000, so a write of 2,000 can prevent subsequent edits. The [wait guard](#superkey-timing-setters) applies to live and image sessions. A query, transient action or final `led.mode 0` leaves the deadline alone.
 
-The [backup tests](../crates/defy-core/tests/bazecor.rs) follow [Bazecor ordering](bazecor-focus.md#backup-and-restore) with synthetic 10 ms intervals. At each of 43 synthetic and 35 private settings, independent copies simulate a planned reset and a pause past the deadline. Both yield identical pages. The uninterrupted run keeps the original pages until the final timeout. A power cut before a flush loses pending changes. A long pause can persist just the completed prefix of a restore.
+The [backup tests](../crates/focus-protocol/tests/bazecor.rs) follow [Bazecor ordering](bazecor-focus.md#backup-and-restore) with synthetic 10 ms intervals. At each of 43 synthetic and 35 private settings, independent copies simulate a planned reset and a pause past the deadline. Both yield identical pages. The uninterrupted run keeps the original pages until the final timeout. A power cut before a flush loses pending changes. A long pause can persist just the completed prefix of a restore.
 
 The Rust parser stages an unfinished keymap line without changing the buffer or delaying a previous save. [Stock FocusSerial](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/plugin/FocusSerial.cpp#L35-L55) dispatches after reading the command name and handlers consume arguments from serial. The replay does not establish stock behaviour inside a stalled line, exact scalar coercion, or physical write timing.
 
 ## Cooperative settings writer
 
-The [Rust writer](../crates/defy-core/src/focus/image/writer.rs) models an alternative to the stock update loop on disposable host pages. Open a valid image, feed the embedded Focus parser and poll after each frame. A caller must also poll on each timer, completion or requested yield. No flash driver, physical address or reset instruction is involved.
+The [Rust writer](../crates/focus-protocol/src/image/writer.rs) models an alternative to the stock update loop on disposable host pages. Open a valid image, feed the embedded Focus parser and poll after each frame. A caller must also poll on each timer, completion or requested yield. No flash driver, physical address or reset instruction is involved.
 
 * The writer keeps a single 8,192 byte snapshot alongside Focus. It waits for more than 1,000 ms of quiet, or starts preparation immediately on a planned reset request. Preparation yields after each remap step, four scalar lookups, 64 key words, 64 palette components or colour pairs, 256 macro bytes or eight combo records. It compares up to 256 bytes per poll and skips unchanged saves.
 * A newer edit can restart preparation before the first erase request. After submission the snapshot stays fixed. Further edits stay in Focus for a subsequent save. Reset readiness requires all pending work to finish.
 * The caller erases both simulated pages. The writer verifies all erased bytes, supplies 32 body writes of at most 256 bytes, checks the body and erased header, then supplies the four byte header and verifies all 8,192 bytes again. The layout CRC stays compatible. An interruption can still destroy the only copy. This design provides no rollback or protection against later corruption.
 * Prototype limits are three attempts with a 50 ms retry delay and a 500 ms timeout per request. These are simulation choices. Rejection, confirmed callback failure or a readback mismatch retries from erase. A timeout stops further work because the previous operation may still be active. Stale and duplicate completions are ignored. A terminal fault blocks planned reset.
 
-[Fault injection](../crates/defy-core/src/focus/image/writer/tests.rs) covers both callback orders at timeout, timer wraparound, bad erase, body and final readback, repeated rejection and interrupted preparation. All 34 erase and program requests were interrupted by an edit and reset request under success, rejection and failed completion, giving 102 cases. For an ordered rewrite with both pages already erased, the strict reader rejected all 2,048 incomplete word prefixes before the header. This does not model a torn header word, interrupted erase or the stock boot repair path.
+[Fault injection](../crates/focus-protocol/src/image/writer/tests.rs) covers both callback orders at timeout, timer wraparound, bad erase, body and final readback, repeated rejection and interrupted preparation. All 34 erase and program requests were interrupted by an edit and reset request under success, rejection and failed completion, giving 102 cases. For an ordered rewrite with both pages already erased, the strict reader rejected all 2,048 incomplete word prefixes before the header. This does not model a torn header word, interrupted erase or the stock boot repair path.
 
 ## Cold starts over emulated USB
 
@@ -179,7 +179,7 @@ timeout 90s "${guest[@]}" -d cpu,exec,nochain | target/release/examples/focus-tr
 
 ## Concurrent USB and storage
 
-After erase submission, [the writer](../crates/defy-core/src/focus/image/writer.rs) can lend Focus to CDC and the frozen snapshot to a separate transfer poller. The transfer can finish but cannot authorise reset. Poll the joined writer again to collect newer edits and start their quiet timer or flush a requested reset. Preparation still needs exclusive access to Focus.
+After erase submission, [the writer](../crates/focus-protocol/src/image/writer.rs) can lend Focus to CDC and the frozen snapshot to a separate transfer poller. The transfer can finish but cannot authorise reset. Poll the joined writer again to collect newer edits and start their quiet timer or flush a requested reset. Preparation still needs exclusive access to Focus.
 
 The [dual socket replay](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) starts saving brightness 62, accepts 94 with blocked CDC and HID writes, handles staggered Ctrl and P and resets the USB bus. It then drives 84 colour map upload and 84 readback turns with dense typing, 84 macro taps and three checked HID reports per turn. The simulated clock advances 4 ms per turn. Success and a rejected erase followed by retry each preserve the first snapshot, then flush the new brightness and colours before reset. Losing the callback after erase leaves blank pages. USB continues, the late callback is ignored and reset stays blocked.
 
@@ -187,9 +187,9 @@ Repeating the separate ARM benchmark at `a67605e` gave maxima of 476 / 870 for i
 
 ## Torn headers and staged recovery
 
-The [interruption tests](../crates/defy-core/src/focus/image/writer/tests.rs) at `9893b45` show why writing the header last is insufficient. With intended flags zero, 25 other byte values pass strict startup. These include layer sentinels and the custom layout bit. The other three header bytes each require their exact value. Erasing either whole page failed validation. All 511 cumulative aligned four byte cuts inside the macro table still passed, with changed macro data.
+The [interruption tests](../crates/focus-protocol/src/image/writer/tests.rs) at `9893b45` show why writing the header last is insufficient. With intended flags zero, 25 other byte values pass strict startup. These include layer sentinels and the custom layout bit. The other three header bytes each require their exact value. Erasing either whole page failed validation. All 511 cumulative aligned four byte cuts inside the macro table still passed, with changed macro data.
 
-The [offline journal](../crates/defy-core/src/focus/image/journal.rs) at `298d213` keeps the stock 8,192 bytes intact. It assumes two extra staging pages and a separate erase page for a single decision bit. It copies and checks the candidate before selecting staging, replaces and checks the primary copy, then erases the marker. A restart completes a selected staging copy before another save. Unchanged images skip the copy. The journal exercises the protocol independently of the cooperative writer.
+The [offline journal](../crates/focus-protocol/src/image/journal.rs) at `298d213` keeps the stock 8,192 bytes intact. It assumes two extra staging pages and a separate erase page for a single decision bit. It copies and checks the candidate before selecting staging, replaces and checks the primary copy, then erases the marker. A restart completes a selected staging copy before another save. Unchanged images skip the copy. The journal exercises the protocol independently of the cooperative writer.
 
 Every one of 8,194 simulated boundaries selected the entire old or new image. Restarting at the switch also passed all 4,097 recovery boundaries. The synthetic and private Bazecor replays compared whole images after every boundary for each changed command. A cut during a multi-command restore can still leave an earlier complete command saved.
 
@@ -197,7 +197,7 @@ This model assumes erasure affects only the target, marker reads resolve to one 
 
 ## Stock startup repairs
 
-The [host comparison](../crates/defy-core/src/focus/image/boot.rs) at `44d4283` takes an explicitly sealed image. It returns the running Focus settings and a separate simulated EEPROM buffer. It never changes its input. Ordinary restoration and the writer still use strict decoding. The comparison covers Focus fields only. It leaves pairing, half specifications and opaque bytes alone. It omits the timing of startup commits and requires the repaired values to fit the Rust representation.
+The [host comparison](../crates/focus-protocol/src/image/boot.rs) at `44d4283` takes an explicitly sealed image. It returns the running Focus settings and a separate simulated EEPROM buffer. It never changes its input. Ordinary restoration and the writer still use strict decoding. The comparison covers Focus fields only. It leaves pairing, half specifications and opaque bytes alone. It omits the timing of startup commits and requires the repaired values to fit the Rust representation.
 
 In Kaleidoscope `9b1fc45`, check these paths under `src/kaleidoscope` against the [release disassembly](lighting-stock.md).
 
@@ -207,7 +207,7 @@ In Kaleidoscope `9b1fc45`, check these paths under `src/kaleidoscope` against th
 * `plugin/IdleLEDsDefy.cpp:162..172`, `LEDControlDefy.cpp:165..179` and `SuperkeysHandler.cpp:89..101` use the wired timer, fade and hold start sentinels. WirelessLibs `10edd2a` checks specifically for 255 in `Battery_manager/Battery.cpp:229..236` and `RF_manager/Radio_manager.cpp:37..49`.
 * `plugin/CombosDygma.cpp:929..981` keeps a valid window when replacing incompatible entries. An excessive count alone clears only the count. `AutoshiftDygma.cpp:398..418` and `CapsWordDygma.cpp:207..232` repair individual out of range fields.
 
-Both Bazecor fixtures produced unchanged buffers and matching readbacks through two starts. In contrast, the [word cut sweep](../crates/defy-core/src/focus/image/boot.rs) at `0fc739a` explicitly applies header initialisation and sealing before comparing plugin repairs. With either header order, 2,046 of 2,048 body prefixes passed, including 1,628 missing the final macro byte. The two failures at offsets 1,644 and 1,648 reflect torn millisecond timers that Rust cannot represent. Stock reads 32 bit milliseconds and divides by 1,000 for Focus. An erased header lost custom mode and default layer 3 in every accepted case. This is a source model of the Focus fields, not evidence that a physical keyboard boots successfully. Never use resealing as a recovery check.
+Both Bazecor fixtures produced unchanged buffers and matching readbacks through two starts. In contrast, the [word cut sweep](../crates/focus-protocol/src/image/boot.rs) at `0fc739a` explicitly applies header initialisation and sealing before comparing plugin repairs. With either header order, 2,046 of 2,048 body prefixes passed, including 1,628 missing the final macro byte. The two failures at offsets 1,644 and 1,648 reflect torn millisecond timers that Rust cannot represent. Stock reads 32 bit milliseconds and divides by 1,000 for Focus. An erased header lost custom mode and default layer 3 in every accepted case. This is a source model of the Focus fields, not evidence that a physical keyboard boots successfully. Never use resealing as a recovery check.
 
 ## Split timing setters and reset during remapping
 
@@ -286,9 +286,9 @@ At `de15c3a` both ARM replays use [reserved writer storage](memory.md#settings-s
 
 ## Cooperative journal recovery
 
-The [journal session](../crates/defy-core/src/focus/image/journal/cooperative.rs) through `4791e03` uses the cooperative writer to program and verify the inactive copy. The marker selects staging only after verification and validation. The same frozen snapshot then replaces the primary copy. Recovery starts with the selected image and finishes any outstanding primary replacement before processing later edits or releasing a reset. A fully matching primary needs only marker retirement.
+The [journal session](../crates/focus-protocol/src/image/journal/cooperative.rs) through `4791e03` uses the cooperative writer to program and verify the inactive copy. The marker selects staging only after verification and validation. The same frozen snapshot then replaces the primary copy. Recovery starts with the selected image and finishes any outstanding primary replacement before processing later edits or releasing a reset. A fully matching primary needs only marker retirement.
 
-The [validator](../crates/defy-core/src/focus/image/journal/validation.rs) checks at most four scalar values or eight combos per poll and ends with the header and flags. Fourteen polls replace a full decode into another Focus parser. Acceptance agreed with strict cold boot after complementing each of 8,192 byte positions separately, and with all 256 values at each of six header, combo and brightness positions. This checks representability. Arbitrary macro changes can still pass. The separate byte comparison and stable storage assumptions remain essential.
+The [validator](../crates/focus-protocol/src/image/journal/validation.rs) checks at most four scalar values or eight combos per poll and ends with the header and flags. Fourteen polls replace a full decode into another Focus parser. Acceptance agreed with strict cold boot after complementing each of 8,192 byte positions separately, and with all 256 values at each of six header, combo and brightness positions. This checks representability. Arbitrary macro changes can still pass. The separate byte comparison and stable storage assumptions remain essential.
 
 * The synthetic and private Bazecor replays paused after each setting. At every poll the selected image matched the complete previous or next image. The final bytes agreed with the deferred EEPROM model.
 * Restarting at every cooperative poll retained the complete old or new snapshot. Damaging either destination once or twice triggered successful retries. A third failure preserved the selected copy and blocked reset. A damaged header immediately before the switch also blocked reset.
@@ -321,7 +321,7 @@ At `55e0139` the [USB replay](../firmware/neuron-wireless/tests/usb/sockets/jour
 
 The [offline verifier](../tools/neuron-inspect/src/layout.rs) at `d75c081` compares stock and Rust image lengths, page rounding and the [tagged storage layouts](recovery.md#why-the-updater-is-still-blocked). With either Rust build the larger stock image rounds up to `0x53000`. This leaves an arithmetic gap of 27 pages below the provisional `0x6E000` limit if only image pages are erased. The vendor sized erase through `0x72000` consumes that entire gap under both models. It also overlaps two FDS pages with the lower bootloader. The historical unsized erase covers all five tagged storage pages. Installed behaviour and independent erasure on entry remain unresolved.
 
-The [rollback replay](../crates/defy-core/src/focus/image/journal.rs) at `04ff09d` assumes both staging pages and the marker are erased and the primary pair survives. This models losing the extra pages during an update without assigning them addresses. Across the 132 primary recovery boundaries, one retained the old image, 34 held the complete new image and 97 had an incomplete primary. Strict restore rejected those 97. The stock startup comparison accepted all 97 after explicit header resealing. Every one lost default layer 3 and 50 lacked the first three new macro bytes. These are counts for the fixture and poll schedule, not probabilities. Losing just the staged header with its marker still selected also stops strict recovery. Never rely on a stock rollback to recover an unfinished journal.
+The [rollback replay](../crates/focus-protocol/src/image/journal.rs) at `04ff09d` assumes both staging pages and the marker are erased and the primary pair survives. This models losing the extra pages during an update without assigning them addresses. Across the 132 primary recovery boundaries, one retained the old image, 34 held the complete new image and 97 had an incomplete primary. Strict restore rejected those 97. The stock startup comparison accepted all 97 after explicit header resealing. Every one lost default layer 3 and 50 lacked the first three new macro bytes. These are counts for the fixture and poll schedule, not probabilities. Losing just the staged header with its marker still selected also stops strict recovery. Never rely on a stock rollback to recover an unfinished journal.
 
 ## Offline export replay
 
@@ -370,7 +370,7 @@ The selected bytes matched an independent synchronous save of exactly the termin
 
 ## BLE metadata at startup
 
-The separate [BLE replay](../crates/defy-core/src/focus/image/ble.rs) models the [manager layout](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/Ble_manager/Ble_manager.h#L37-L107) and [initialisation](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/Ble_manager/Ble_manager.cpp#L127-L202) in a disposable buffer without a device name override. It reports slot occupancy from peer references only. [Peer Manager](https://github.com/Dygmalab/Ble_composite_dev/blob/01ea9aba4c13bea9608f2b2acc0683850249f431/Ble_composite_dev.c#L380-L388) loads bonding data separately. No identities, names or addresses are returned. The ordinary Focus startup comparison still leaves these bytes alone.
+The separate [BLE replay](../crates/focus-protocol/src/image/ble.rs) models the [manager layout](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/Ble_manager/Ble_manager.h#L37-L107) and [initialisation](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/Ble_manager/Ble_manager.cpp#L127-L202) in a disposable buffer without a device name override. It reports slot occupancy from peer references only. [Peer Manager](https://github.com/Dygmalab/Ble_composite_dev/blob/01ea9aba4c13bea9608f2b2acc0683850249f431/Ble_composite_dev.c#L380-L388) loads bonding data separately. No identities, names or addresses are returned. The ordinary Focus startup comparison still leaves these bytes alone.
 
 | Offset | Bytes | Use |
 | --- | ---: | --- |
@@ -391,11 +391,11 @@ The explicit host replay accepts a complete synthetic list. It assumes successfu
 
 ## BLE edits during Focus saves
 
-The [host writer](../crates/defy-core/src/focus/image/writer.rs) queues the latest channel and force flag separately. It validates the current metadata and channel argument before restarting the save timer. The first edit to an erased slice runs the stock metadata initialisation. Ordinary Focus saves leave that slice untouched. Preparation can restart before the first erase submission. After submission the frozen image must complete both copies before a queued edit can change the snapshot.
+The [host writer](../crates/focus-protocol/src/image/writer.rs) queues the latest channel and force flag separately. It validates the current metadata and channel argument before restarting the save timer. The first edit to an erased slice runs the stock metadata initialisation. Ordinary Focus saves leave that slice untouched. Preparation can restart before the first erase submission. After submission the frozen image must complete both copies before a queued edit can change the snapshot.
 
 A flush request bypasses debounce without requesting a reboot. A regression test caught a forced comparison that found no changes and left the next edit eligible for an immediate save. The writer now clears that request at the last comparison or the first erase submission. An edit on the next turn waits 1,001 ms again.
 
-The [journal test](../crates/defy-core/src/focus/image/journal/cooperative.rs) checks the entire selected image after every poll across two saves. Each boundary selected the original, the first complete edit or the second complete edit. The [USB test](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 callbacks in turn while both sockets ran and a CDC acknowledgement was blocked. Two channel changes and a force flag edit survived alongside the accepted brightness change. Synthetic peer records and the keyboard name were byte identical. The following blocked command was never applied. All writes are to disposable RAM.
+The [journal test](../crates/focus-protocol/src/image/journal/cooperative.rs) checks the entire selected image after every poll across two saves. Each boundary selected the original, the first complete edit or the second complete edit. The [USB test](../firmware/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 callbacks in turn while both sockets ran and a CDC acknowledgement was blocked. Two channel changes and a force flag edit survived alongside the accepted brightness change. Synthetic peer records and the keyboard name were byte identical. The following blocked command was never applied. All writes are to disposable RAM.
 
 ## Peer lists during an active save
 
@@ -415,7 +415,7 @@ Every cut restored the expected 8,192 bytes before and after repair. Cuts 1 thro
 
 Mode 255 becomes zero. Interval 255 becomes 15 only when the first brightness byte is zero, even when a later brightness repair changes that byte. Each repair requests a commit. An invalid brightness flag restores 255, 255, 125, 125 and flag zero.
 
-The explicit [open_with_side_defaults](../crates/defy-core/src/focus/image/boot.rs) host path accepts only strictly valid journal images. It applies the battery and interval rules in the running parser, leaving the recovery snapshot unchanged. It combines the edits under the usual save delay. Ordinary open still restores exact bytes. The wider startup comparison handles invalid brightness separately.
+The explicit [open_with_side_defaults](../crates/focus-protocol/src/image/boot.rs) host path accepts only strictly valid journal images. It applies the battery and interval rules in the running parser, leaving the recovery snapshot unchanged. It combines the edits under the usual save delay. Ordinary open still restores exact bytes. The wider startup comparison handles invalid brightness separately.
 
 The [RF replay](../firmware/neuron-wireless/tests/usb/rf.rs) interrupts each of 102 submissions with brightness zero and one. All 204 starts sent corrected battery mode on connection, exposed the expected interval without sending it, and kept the original selected bytes until the replacement was validated. Reopening after each cut converged on the expected full image. A further 36 boundary cases checked the timer through wrap, including no save for unchanged settings. No device storage was accessed.
 
@@ -431,9 +431,9 @@ The full stack trace at `fd347f2` covered all 204 repairs with a lowest sampled 
 
 The [stock QEMU guest](../tools/connection/timings.rs) runs MouseKeys setup at 0x49CB4 and Qukeys setup at 0x4AE78. It supplies fresh runtime defaults each pass, redirects the mouse initialiser and slice allocator and counts commits. It preserves the simulated EEPROM between passes. For all 65,536 timing words, both passes matched runtime caches, buffer bytes, dirty flags and zero commit requests. The other byte fields vary with the timing input. The test does not cover every combination of independent settings.
 
-The optional [open_with_plugin_defaults](../crates/defy-core/src/focus/image/boot.rs) applies the [startup rules](#stock-startup-repairs) after strict journal validation. Erased fade, RF power and Superkey hold start request saves alongside side defaults. Mouse and Qukey setup alone edits the running state and waits for another commit. On the next save, the encoder retains the original high bytes of repaired timing words until a successful setter explicitly replaces that field. Invalid setters and queries leave them alone. A Superkey reset clears the unused delayed time word and preserves the role storage metadata.
+The optional [open_with_plugin_defaults](../crates/focus-protocol/src/image/boot.rs) applies the [startup rules](#stock-startup-repairs) after strict journal validation. Erased fade, RF power and Superkey hold start request saves alongside side defaults. Mouse and Qukey setup alone edits the running state and waits for another commit. On the next save, the encoder retains the original high bytes of repaired timing words until a successful setter explicitly replaces that field. Invalid setters and queries leave them alone. A Superkey reset clears the unused delayed time word and preserves the role storage metadata.
 
-[Host tests](../crates/defy-core/src/focus/image/boot/timings.rs) compare 208 combinations through two starts, exercise each timing setter in both wire formats and interrupt 136 operations across a startup save and a subsequent timing edit. Cuts 1 through 34 kept the initial profile, 35 through 102 selected the repaired bytes, and 103 through 136 selected the explicit edits. Each restart verified runtime timings and the entire final image. This path accepts only valid journal images and leaves ordinary exact restoration available.
+[Host tests](../crates/focus-protocol/src/image/boot/timings.rs) compare 208 combinations through two starts, exercise each timing setter in both wire formats and interrupt 136 operations across a startup save and a subsequent timing edit. Cuts 1 through 34 kept the initial profile, 35 through 102 selected the repaired bytes, and 103 through 136 selected the explicit edits. Each restart verified runtime timings and the entire final image. This path accepts only valid journal images and leaves ordinary exact restoration available.
 
 ## Stock timing writes and backup replay
 
@@ -479,7 +479,7 @@ All 272 interrupted sessions selected the expected complete image before and aft
 
 ## Staged RAM operations
 
-[Controller::poll_request](../crates/defy-core/src/focus/image/journal/cooperative.rs) leaves a simulated erase or program pending with a ticket. Use [pending](../crates/defy-core/src/focus/image/journal/pending.rs) to apply a range of pages or words, then submit the completion separately. A program only clears bits. The previous poll_deferred shortcut applies the whole operation immediately and still waits for a callback. These APIs affect only the inactive RAM copy. Publication and retirement still use atomic simulated marker changes.
+[Controller::poll_request](../crates/focus-protocol/src/image/journal/cooperative.rs) leaves a simulated erase or program pending with a ticket. Use [pending](../crates/focus-protocol/src/image/journal/pending.rs) to apply a range of pages or words, then submit the completion separately. A program only clears bits. The previous poll_deferred shortcut applies the whole operation immediately and still waits for a callback. These APIs affect only the inactive RAM copy. Publication and retirement still use atomic simulated marker changes.
 
 The tests restarted from both copies before each request and after each unit, in ascending and descending order within each request. All 8,336 checks recovered the expected full image. Rejection left the target untouched. Timeout across clock wrap invalidated a pending ticket. False success with a missing erase page, last body word or header word failed readback and prevented reset after three attempts on either copy. This does not simulate electrical behaviour within a single word or page.
 
@@ -620,7 +620,7 @@ With two different valid settings images, the reader rejected all 64 single bit 
 
 ## Opening raw buffers on ARM
 
-Run `PARTS=1 tools/rearm/journal.sh` and repeat with `N2=1`. The [reserved runtime](../crates/defy-core/src/focus/image/journal/cooperative.rs) accepts two borrowed buffers and a marker. It checks the marker, opens only the selected settings in the existing parser and copies both buffers directly into the reserved journal. An invalid marker or selected image leaves the runtime available for a retry. Opening a second valid image while active fails.
+Run `PARTS=1 tools/rearm/journal.sh` and repeat with `N2=1`. The [reserved runtime](../crates/focus-protocol/src/image/journal/cooperative.rs) accepts two borrowed buffers and a marker. It checks the marker, opens only the selected settings in the existing parser and copies both buffers directly into the reserved journal. An invalid marker or selected image leaves the runtime available for a retry. Opening a second valid image while active fails.
 
 Both ARM builds refused a damaged marker and an erased selected primary, then repaired the erased primary from staging. The guest checks all 8,192 bytes before accepting reset readiness. Both sampled 16,960 bytes of stack with 29,056 bytes spare, including an extra 8,192 byte static fixture. Factory startup sampled 16,896 bytes. The buffers are synthetic and no physical storage address is involved.
 
@@ -628,7 +628,7 @@ Both ARM builds refused a damaged marker and an erased selected primary, then re
 
 Run `tools/connection/run.sh` offline with the pinned HEX. The [QEMU guest](../tools/connection/eeprom.rs) calls stock commit at `0x3F640`, periodic polling at `0x3F7B8`, manual update at `0x3F700` and the event handler at `0x3F470`. It substitutes a cycle clock, storage address, busy check, logging and storage requests. Two simulated pages erase together and programming only clears bits. No physical address or timing is inferred.
 
-All 256 base schedules matched the [shared Rust model](../crates/defy-core/src/focus/image/eeprom/model.rs) on pending state, active timer, requests, wait counts and 8,192 stored bytes. The schedules vary clock wrap, first poll, repeated commit, an additional edit, periodic or manual flush, both request rejections and callback delays. The guest seeds the dirty flag alongside changed RAM bytes. Rejected erases still lead to a write attempt. Rejected writes leave the update pending.
+All 256 base schedules matched the [shared Rust model](../crates/focus-protocol/src/image/eeprom/model.rs) on pending state, active timer, requests, wait counts and 8,192 stored bytes. The schedules vary clock wrap, first poll, repeated commit, an additional edit, periodic or manual flush, both request rejections and callback delays. The guest seeds the dirty flag alongside changed RAM bytes. Rejected erases still lead to a write attempt. Rejected writes leave the update pending.
 
 A manual success restarts an active timer using the completion cycle clock. The previous model retained the commit time. Use `finish_at` when execution continues after a manual update. A periodic expiry still leaves the next poll to restart the timer.
 
@@ -682,13 +682,13 @@ At all 560 restarts the full 8,192 byte image matched the original, the channel 
 
 The [release guest](../tools/connection/tables.rs) calls reserve at `0x46048` and the Focus handler at `0x462EC`. It supplies parsed numeric arguments and records decimal output and separators. Stock updates the simulated EEPROM buffer, requests one commit and rebuilds the first entries of the index cache. The guest checks dirty state, adjacent bytes, the prefix and untouched suffix, cache positions and all 2,048 readback fields. No macro runs.
 
-The [Rust replay](../crates/defy-core/src/focus/image/tests.rs) uses actual Focus lines and checks all 8,192 saved bytes plus the complete decimal reply after each cold start. Both passed 2,303 cases. The first 2,047 use every length from two through 2,048, ending with two zeroes after a run of report instructions. The final 256 replace only four bytes with a tap instruction, a byte value and two zeroes. The preserved suffix remains visible on readback. This does not establish stock behaviour for an interrupted serial line.
+The [Rust replay](../crates/focus-protocol/src/image/tests.rs) uses actual Focus lines and checks all 8,192 saved bytes plus the complete decimal reply after each cold start. Both passed 2,303 cases. The first 2,047 use every length from two through 2,048, ending with two zeroes after a run of report instructions. The final 256 replace only four bytes with a tap instruction, a byte value and two zeroes. The preserved suffix remains visible on readback. This does not establish stock behaviour for an interrupted serial line.
 
 ## Custom keymap prefix uploads
 
 The [table guest](../tools/connection/tables.rs) reserves ten layers through `0x47EE0` and calls the stock Focus handler at `0x48024`. It starts with transparent keys and submits every prefix length from one through 800. Inputs include no key, transparent, flagged keys, a modifier and a consumer usage. It checks high byte first storage, guard bytes, dirty state, one commit and every decimal field and space on readback.
 
-The [Rust test](../crates/defy-core/src/focus/image/tests.rs) checks every saved byte and all 800 fields after cold restore. Both passed all 800 cases. These inputs avoid dynamic role conversion.
+The [Rust test](../crates/focus-protocol/src/image/tests.rs) checks every saved byte and all 800 fields after cold restore. Both passed all 800 cases. These inputs avoid dynamic role conversion.
 
 ## Keymap role conversion
 
@@ -716,7 +716,7 @@ The [combo guest](../tools/connection/tables/combos.rs) calls the released handl
 
 The [Rust setter](../crates/keyboard-engine/src/combos.rs) takes the low byte of count, position, layer and flags before limiting count to 32 and replacing positions outside the matrix with 255. Missing positions become 255. Missing layer, flags and action become zero. Zero and Auto Shift actions clear only the enabled bit. The window clamps to 5 through 500 ms and idle time to at most 1,000 ms.
 
-[Cold restore](../crates/defy-core/src/focus/image/tests.rs) independently validates stored timer bounds, counts and positions. It keeps original flags even for disabled actions. The runtime still excludes those actions. The offline backup checker continues to require the complete modern table or an explicit legacy conversion.
+[Cold restore](../crates/focus-protocol/src/image/tests.rs) independently validates stored timer bounds, counts and positions. It keeps original flags even for disabled actions. The runtime still excludes those actions. The offline backup checker continues to require the complete modern table or an explicit legacy conversion.
 
 ## Combo startup
 
@@ -804,7 +804,7 @@ The batch guest repeats all six uploads after each successful save and again fro
 
 Stock requests another delayed save on all 72 warm repeats. Its dirty flag persists through a successful write. On cold repeats, only the six Superkey table uploads with bound aliases schedule another save. The two conversion passes temporarily restore Superkey IDs before reapplying the numeric Qukeys. This matters even when the final stored bytes match. Both the stored pages and the timer state matched through all 144 repeats after the replay fix.
 
-The [EEPROM replay](../crates/defy-core/src/focus/image/eeprom.rs) records the temporary change as each bounded remap step resolves an alias. The [cooperative writer](../crates/defy-core/src/focus/image/writer/tests.rs) compares the final snapshot and skips an unnecessary erase. Device builds omit the replay flag.
+The [EEPROM replay](../crates/focus-protocol/src/image/eeprom.rs) records the temporary change as each bounded remap step resolves an alias. The [cooperative writer](../crates/focus-protocol/src/image/writer/tests.rs) compares the final snapshot and skips an unnecessary erase. Device builds omit the replay flag.
 
 ### Publication against release pages
 
@@ -1049,7 +1049,7 @@ Cold start selected the starting profile in 140 cases and the replacement in 140
 
 ### Damage after verification
 
-The [single bit sweep](../crates/defy-core/src/focus/image/journal/validation.rs) changed every bit individually in an 8,192 byte synthetic image. Cooperative validation and strict cold restore agreed in all 65,536 cases. They rejected 1,724 changes and accepted 63,812. All 12,800 keymap bit changes and 16,384 macro bit changes passed. This measures field validation on a particular fixture. It does not estimate device failure rates.
+The [single bit sweep](../crates/focus-protocol/src/image/journal/validation.rs) changed every bit individually in an 8,192 byte synthetic image. Cooperative validation and strict cold restore agreed in all 65,536 cases. They rejected 1,724 changes and accepted 63,812. All 12,800 keymap bit changes and 16,384 macro bit changes passed. This measures field validation on a particular fixture. It does not estimate device failure rates.
 
 The [socket test](../firmware/neuron-wireless/tests/usb/sockets/journal/macros.rs) placed P on the left directly and P on the right through macro 0. Clearing one low bit in either usage changed P to O on that hand. Both the selected primary and selected staging cases reported `7418/7418`. With staging selected, recovery copied the altered bytes into primary. With primary selected, clean staging was ignored. Two consecutive starts preserved the altered output in each case. The simulated change occurs after write verification. The writer still compares all bytes during a save.
 
@@ -1176,9 +1176,9 @@ Bazecor counts nonempty space separated palette tokens **before** trimming. A le
 
 ### Asynchronous storage volume
 
-The selected [two page volume](../crates/defy-core/src/focus/image/volume.rs) uses `embedded-storage-async` and the original 8,192 byte layout. It runs under `settings-replay` and tests with [disposable RAM](../crates/defy-core/src/focus/image/volume/ram.rs). All offsets are relative. The [five page journal](../crates/defy-core/src/focus/image/journal/volume.rs) remains a comparison model. Its staging and marker pages have no device addresses. Never use adjacent FDS pages for staging.
+The selected [two page volume](../crates/focus-protocol/src/image/volume.rs) uses `embedded-storage-async` and the original 8,192 byte layout. It runs under `settings-replay` and tests with [disposable RAM](../crates/focus-protocol/src/image/volume/ram.rs). All offsets are relative. The [five page journal](../crates/focus-protocol/src/image/journal/volume.rs) remains a comparison model. Its staging and marker pages have no device addresses. Never use adjacent FDS pages for staging.
 
-Mount requires exactly two 4,096 byte pages, four byte writes and a valid image. It rejects erased or damaged headers without formatting or resealing the media. After the quiet interval the [writer](../crates/defy-core/src/focus/image/writer.rs) freezes the image and skips unchanged saves. A changed save submits 34 requests.
+Mount requires exactly two 4,096 byte pages, four byte writes and a valid image. It rejects erased or damaged headers without formatting or resealing the media. After the quiet interval the [writer](../crates/focus-protocol/src/image/writer.rs) freezes the image and skips unchanged saves. A changed save submits 34 requests.
 
 1. Erase both pages in one request. Read back every erased byte.
 2. Program bytes 4 through 8,191 in 32 requests, starting with 252 bytes then writing 256 bytes at a time. Check each write and reread the body and erased header before committing.
@@ -1186,7 +1186,7 @@ Mount requires exactly two 4,096 byte pages, four byte writes and a valid image.
 
 The USB turn polls the storage future and the caller schedules timer wakes. A timeout, cancellation or failed verification blocks further writes until the outstanding operation has stopped and the volume is mounted again. Once erasure starts there is no previous copy. An interrupted save may require an external backup. Do not rely on the stock layout CRC to detect damaged content or on stock startup to reject an incomplete image.
 
-* [Host tests](../crates/defy-core/src/focus/image/volume/tests.rs) cancelled the storage future after each of 2,050 page or word changes. Strict mount rejected all 2,049 incomplete images. The last word allowed cold readback and an unchanged retry issued no writes. Damage before the header blocked its write. Damage caused by the header write blocked reset.
+* [Host tests](../crates/focus-protocol/src/image/volume/tests.rs) cancelled the storage future after each of 2,050 page or word changes. Strict mount rejected all 2,049 incomplete images. The last word allowed cold readback and an unchanged retry issued no writes. Damage before the header blocked its write. Damage caused by the header write blocked reset.
 * [Embassy USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal/profile/volume.rs) restored 43 commands and accepted another edit while programming with CDC replies blocked. It completed 68 requests across two saves and checked both sockets and cold replies.
 * Both [connection runs](../tools/connection/tables/volume.rs) compared all 8,192 bytes with the release and matched 42 persistent cold replies. Channel hopping resets on boot.
 * Run `VOLUME=1 STACK=1 tools/rearm/journal.sh` and repeat with `N2=1`. Both [wired guests](../firmware/neuron-wireless/examples/focus-replay/settings_journal/volume.rs) withheld the CDC acknowledgement for 2,391 paired turns and read brightness 42 after remount. The runtime occupied 30,720 bytes including the parser, snapshot and readback buffer. The simulated media occupied 8,192 bytes separately. Both traces reached SP `0x20018888` with 30,584 bytes used and 23,644 spare. The earlier journal guest took 4,674 turns and left 2,844 bytes spare. These figures describe the replay guests. They do not measure physical flash latency or shipping RAM use.
@@ -1230,7 +1230,7 @@ The [flasher preview](neuron-flash.md#settings-page-diagnostic) does not access 
 
 ### First save to blank stock pages
 
-The [first save](../crates/defy-core/src/focus/image/volume/provision.rs) requires exclusive access to two 4096 byte pages. Validate the intended image and read both pages before programming. An exact match needs no writes. Any other nonblank content, including a previous interrupted save, stops the operation. Never assume that bootloader entry cleared the pages.
+The [first save](../crates/focus-protocol/src/image/volume/provision.rs) requires exclusive access to two 4096 byte pages. Validate the intended image and read both pages before programming. An exact match needs no writes. Any other nonblank content, including a previous interrupted save, stops the operation. Never assume that bootloader entry cleared the pages.
 
 On blank media, skip erased words, write the body in four byte words, verify it with the header still blank, write the header once and compare all 8192 bytes. This path never erases. The storage driver must yield between writes. The async interface alone cannot guarantee that.
 
@@ -1334,7 +1334,7 @@ These are the byte comparison results. The [readback comparison](#block-and-byte
 
 ### Block and byte readback verification
 
-Run `VOLUME=1 COMPARE=1 tools/rearm/journal.sh` and repeat with `N2=1`. The script builds the original slice equality path with `DEFY_VOLUME_BYTES=1`, then the selected [volume](../crates/defy-core/src/focus/image/volume.rs) without that override. Both run the [same paired traffic](#spi-rearming-during-two-page-saves) with CDC and HID blocked throughout each save. The analyser requires identical request boundaries, equal turn counts and matching instruction counts on both sockets for every control turn. It excludes the first eight setup turns.
+Run `VOLUME=1 COMPARE=1 tools/rearm/journal.sh` and repeat with `N2=1`. The script builds the original slice equality path with `DEFY_VOLUME_BYTES=1`, then the selected [volume](../crates/focus-protocol/src/image/volume.rs) without that override. Both run the [same paired traffic](#spi-rearming-during-two-page-saves) with CDC and HID blocked throughout each save. The analyser requires identical request boundaries, equal turn counts and matching instruction counts on both sockets for every control turn. It excludes the first eight setup turns.
 
 The selected path uses the writer's 16 byte comparison for the 252 and 256 byte readbacks, including the erased image and full checks before and after header publication. It compares the remaining 12 bytes of the first body write directly. Passing the four byte header through the block routine in the first standard run added up to 29 instructions on a matched turn. Comparing that word directly limited the largest increase to two instructions. Both implementations retain the same 34 requests and all verification reads.
 
@@ -1348,7 +1348,7 @@ The selected path uses the writer's 16 byte comparison for the 252 and 256 byte 
 
 N2 added eight guest instructions to each table entry. For each build and socket, 129 turns improved, 2,152 were unchanged and 101 took up to two additional instructions. The sum of the 2,382 rearming delays fell by 182,900 instructions per socket. Both sockets share the same injection point, so these sums overlap. The simulated page fill still determines the maximum. Physical flash timing remains unknown.
 
-Both stack traces retained 23,644 bytes of spare stack with the selected path. Both paths drained 152 queued keyboard reports and the CDC acknowledgement, ended with no held keys and returned brightness 42 on cold mount. [Host tests](../crates/defy-core/src/focus/image/volume/tests.rs) flipped each byte in the three readback sizes at an unaligned buffer offset and rejected unequal lengths. They injected erase, body and header corruption and checked all 2,050 interruption points. Run `cargo test --locked -p defy-core --features settings-replay image::volume::` with and without `DEFY_VOLUME_BYTES=1`.
+Both stack traces retained 23,644 bytes of spare stack with the selected path. Both paths drained 152 queued keyboard reports and the CDC acknowledgement, ended with no held keys and returned brightness 42 on cold mount. [Host tests](../crates/focus-protocol/src/image/volume/tests.rs) flipped each byte in the three readback sizes at an unaligned buffer offset and rejected unequal lengths. They injected erase, body and header corruption and checked all 2,050 interruption points. Run `cargo test --locked -p defy-core --features settings-replay image::volume::` with and without `DEFY_VOLUME_BYTES=1`.
 
 ### Staggered SPI arrivals during readback
 

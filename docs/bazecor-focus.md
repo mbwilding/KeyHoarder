@@ -1,6 +1,6 @@
 # Defy Focus compatibility with Bazecor 1.13.0
 
-The [host tests](../crates/defy-core/tests/bazecor.rs) model Bazecor's serial requests using the Rust Focus parser in memory. They cover discovery, data dimensions and configuration round trips. They do not open a device or launch Bazecor. Passing the tests cannot establish USB timing, settings persistence, physical key actions, lighting, radio behaviour or a successful firmware update.
+The [host tests](../crates/focus-protocol/tests/bazecor.rs) model Bazecor's serial requests using the Rust Focus parser in memory. They cover discovery, data dimensions and configuration round trips. They do not open a device or launch Bazecor. Passing the tests cannot establish USB timing, settings persistence, physical key actions, lighting, radio behaviour or a successful firmware update.
 
 ## Connection
 
@@ -46,7 +46,7 @@ The comparison uses Kaleidoscope `9b1fc45` under `src/kaleidoscope`. The [two so
 
 **Layer selection.** `key_events.cpp:87..119` caches the action for a held address. `layers.h:85..94` and `layers.cpp:127..166,169..214` separately remember which active layer supplied each position. `plugin/EEPROM-Keymap.cpp:105..121,135..161` replaces the lookup function or writes values without rebuilding that selection. `plugin/Qukeys.cpp:334..344` looks up the selected layer again when resolving an address. In the regression test the upper key was transparent at activation. Editing it to Q while replacing the lower Qukey with S still gives S. Redundant activation changes nothing. Deactivation and reactivation select Q.
 
-The [Focus parser](../crates/defy-core/src/focus.rs) accepts a complete newline terminated prefix of up to 800 key codes, preserves later positions and rejects malformed or oversized input. Readback remains 800 codes. It builds a transparency mask while parsing so the [keyboard](../crates/keyboard-engine/src/keyboard.rs) can retain the previous layer choices across multiple edits without rescanning the table. Changing the active layers refreshes those choices. An interrupted line cannot partially apply an edit.
+The [Focus parser](../crates/focus-protocol/src/lib.rs) accepts a complete newline terminated prefix of up to 800 key codes, preserves later positions and rejects malformed or oversized input. Readback remains 800 codes. It builds a transparency mask while parsing so the [keyboard](../crates/keyboard-engine/src/keyboard.rs) can retain the previous layer choices across multiple edits without rescanning the table. Changing the active layers refreshes those choices. An interrupted line cannot partially apply an edit.
 
 **Superkey reload.** `plugin/KeyRoleManager.cpp:356..368,544..602,623..673` rebuilds the bindings and converts stored Qukeys through the previous and current Superkey tables. Rust now stores the converted numeric code and reproduces the [first matching alias](#numeric-qukey-collisions). `plugin/SuperkeysHandler.cpp:53..83,102..143,297..315` resets the gesture objects on a table write. The stock timeline can retain entries for disabled objects (`plugin/Superkeys/Timeline/Timeline.cpp:133..195`). A later physical release may reach a replacement object. Rust deliberately removes cancelled gestures, including overflow state, so stale entries cannot block fresh input. This is a source comparison and simulated USB evidence. No hardware capture confirms those edge cases.
 
@@ -254,7 +254,7 @@ cargo test --locked -p neuron-wireless --test usb private_backup_over_emulated_c
 
 ## Coverage and remaining work
 
-With factory information supplied, the [inventory test](../crates/defy-core/src/focus/tests.rs) checks all 89 stock names. The Rust image advertises 77. Help describes available protocol handlers. It cannot establish whether a physical action works. Never replay the list against a keyboard.
+With factory information supplied, the [inventory test](../crates/focus-protocol/src/tests.rs) checks all 89 stock names. The Rust image advertises 77. Help describes available protocol handlers. It cannot establish whether a physical action works. Never replay the list against a keyboard.
 
 The remaining 18 names from the first comparison break down as follows.
 

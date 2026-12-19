@@ -1,7 +1,7 @@
 use super::{Error, Journal, PRIMARY, SIZE, STAGED, WORD, validation::Validation};
 #[cfg(feature = "host-model")]
-use crate::focus::image::{ble, eeprom::Metadata};
-use crate::focus::{
+use crate::image::{ble, eeprom::Metadata};
+use crate::{
     Focus,
     image::writer::{Completion, Failure, Input, Save, Step, TIMEOUT_MS, Writer, WriterStorage},
 };
@@ -332,11 +332,11 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::focus::image::{SIZE, journal::tests::fixture, restore, tests::send};
+    use crate::image::{SIZE, journal::tests::fixture, restore, tests::send};
 
     #[test]
     fn metadata_delays_only_the_waiting_edit_and_explicit_flush_bypasses_it() {
-        use crate::focus::image::BRIGHTNESS;
+        use crate::image::BRIGHTNESS;
         let both = Metadata {
             connection: true,
             name: true,
@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn every_ble_publication_boundary_selects_a_whole_settings_image() {
-        use crate::focus::image::{ble::Edit, save};
+        use crate::image::{ble::Edit, save};
         let mut journal = Journal::factory();
         let original = *journal.selected();
         let mut first = original;

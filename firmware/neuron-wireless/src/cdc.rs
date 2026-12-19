@@ -1,5 +1,4 @@
 use crate::Events;
-use defy_core::focus::Focus;
 use embassy_futures::yield_now;
 use embassy_usb::{
     Builder, Handler,
@@ -7,6 +6,7 @@ use embassy_usb::{
     driver::{Driver, EndpointError, EndpointIn, EndpointOut},
     types::StringIndex,
 };
+use focus_protocol::Focus;
 
 const SET_LINE_CODING: u8 = 0x20;
 const GET_LINE_CODING: u8 = 0x21;
@@ -161,9 +161,9 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
     async fn reply(
         &mut self,
         #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
-        mut reply: defy_core::focus::Response<'_>,
+        mut reply: focus_protocol::Response<'_>,
         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-        reply: &mut defy_core::focus::Response<'_>,
+        reply: &mut focus_protocol::Response<'_>,
     ) -> Result<(), EndpointError> {
         loop {
             let packet = reply.next_packet(PACKET_SIZE as usize);
@@ -275,7 +275,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         }
                         apply_settings(focus, events, false);
                         #[cfg(all(feature = "first-save", target_arch = "arm"))]
-                        if focus.save_state == defy_core::focus::image::SaveState::Pending {
+                        if focus.save_state == focus_protocol::image::SaveState::Pending {
                             focus.save_state = crate::first_save::save(focus, reboot).await;
                         }
                         if requested {

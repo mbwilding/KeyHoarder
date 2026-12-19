@@ -1,6 +1,6 @@
 use super::{Events, Output};
-use defy_core::hid::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID};
 use heapless::Deque;
+use hid_reports::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID};
 
 const BITS: usize = (KEYBOARD_REPORT_BYTES - 1) * 8;
 

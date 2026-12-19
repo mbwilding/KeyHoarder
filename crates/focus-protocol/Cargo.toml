@@ -1,5 +1,5 @@
 [package]
-name = "defy-core"
+name = "focus-protocol"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

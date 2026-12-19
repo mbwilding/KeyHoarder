@@ -1,6 +1,6 @@
 use super::*;
 use crate::{request, typing};
-use defy_core::wired::Port;
+use dygma_split_link::wired::Port;
 use neuron_wireless::wired::Bridge;
 
 #[test]

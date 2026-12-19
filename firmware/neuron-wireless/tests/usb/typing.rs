@@ -1,6 +1,6 @@
 use super::Io;
-use defy_core::wired::Port;
 use dygma_protocol::{HAS_KEYS, Packet, SLOT_SIZE, Side, spi::MAX_TRANSFER};
+use dygma_split_link::wired::Port;
 use embassy_usb::driver::Event;
 use neuron_wireless::wired::Bridge;
 
@@ -293,7 +293,7 @@ fn pending_ctrl_p_preserves_both_release_orders_through_stalls_and_overflow() {
 
 #[test]
 fn bounded_lens_delivery_preserves_ctrl_p_in_both_release_orders() {
-    use defy_core::hid::Key;
+    use hid_reports::Key;
     const BEFORE_RELEASE: u32 = 246;
     for ctrl_first in [true, false] {
         super::session(|io, events, poll| {

@@ -1,6 +1,6 @@
 use super::{Half, POLL, typing};
 use crate::{Event, Events, Io, MockDriver, Ready, Usb, drain};
-use defy_core::wired::Port;
+use dygma_split_link::wired::Port;
 use embassy_futures::join::join;
 use neuron_wireless::wired::Bridge;
 use std::{

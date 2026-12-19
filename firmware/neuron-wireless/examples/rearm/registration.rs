@@ -312,7 +312,8 @@ fn rust(scenario: u32) {
     poll();
 
     #[cfg(feature = "spi-diagnostics")]
-    let trace = |i: usize| defy_core::diagnostics::port([Port::One, Port::Two][i]).snapshot();
+    let trace =
+        |i: usize| dygma_split_link::diagnostics::port([Port::One, Port::Two][i]).snapshot();
     #[cfg(feature = "spi-diagnostics")]
     assert_eq!([trace(0)[0], trace(1)[0]], [u16::from(group >= 28); 2]);
     #[cfg(feature = "spi-diagnostics")]

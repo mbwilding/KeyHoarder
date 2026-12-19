@@ -1,7 +1,7 @@
 mod serial;
 mod volume;
 use super::*;
-use defy_core::focus::{Focus, image};
+use focus_protocol::{Focus, image};
 
 #[path = "../../../../../../tools/connection/tables/fixture.rs"]
 mod fixture;
@@ -346,7 +346,7 @@ fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
     );
     for (initial, prior_key) in [
         (factory, None),
-        (*seeded.selected(), Some(defy_core::hid::Key::T)),
+        (*seeded.selected(), Some(hid_reports::Key::T)),
     ] {
         let before = image::restore(&initial).unwrap();
         let end = replay_over(initial, lines, 0, 1001);
@@ -366,7 +366,7 @@ fn check_thumb_resumes(factory: [u8; image::SIZE], lines: &[String]) {
             assert_eq!(mixed.positions, usize::from(exposed), "stop {stop}");
             let built_in = stop == 2 && prior_key.is_none();
             let thumb = if built_in {
-                Some(defy_core::hid::Key::End)
+                Some(hid_reports::Key::End)
             } else {
                 prior_key
             };

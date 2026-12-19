@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    focus::END,
+    END,
     keyboard::{Keyboard, Output},
 };
 

@@ -1,10 +1,10 @@
-use defy_core::{
-    Matrix, ScanMatrix,
+use dygma_protocol::Side::{Left, Right};
+use dygma_split_link::{Matrix, ScanMatrix};
+use keyboard_engine::{
     keyboard::{Keyboard, Output},
     layout::Layer,
     lighting::Direction::{Next, Previous},
 };
-use dygma_protocol::Side::{Left, Right};
 
 fn scan(k: &mut Keyboard, m: &Matrix) -> Vec<Output> {
     let mut reports = Vec::new();

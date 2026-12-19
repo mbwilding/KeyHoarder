@@ -1,5 +1,5 @@
 use super::*;
-use defy_core::focus::image;
+use focus_protocol::image;
 
 fn interrupt(io: &Io, turn: &mut dyn FnMut() -> bool, event: Event) {
     match event {

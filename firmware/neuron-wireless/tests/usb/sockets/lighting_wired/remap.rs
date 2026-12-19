@@ -1,9 +1,7 @@
 use super::{HAS_KEYS, Io, LEFT, RIGHT, UP, master, request, startup_both, typing, with_halves};
 use crate::lighting::{lens, map_keys};
-use defy_core::{
-    hid::Key,
-    layout::{Action, Layer},
-};
+use hid_reports::Key;
+use keyboard_engine::layout::{Action, Layer};
 
 const DOWN: &[u8] = &[1, 0, 0, 0, 0];
 const P: u8 = 1 << (Key::P as u8 % 8);

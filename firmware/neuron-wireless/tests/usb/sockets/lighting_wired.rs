@@ -4,8 +4,8 @@ pub(super) mod template;
 
 use super::{Bridge, Half, Master, POLL, typing};
 use crate::{Events, Io, MockDriver, Usb, configure, drain, request};
-use defy_core::wired::Port;
 use dygma_protocol::{HAS_KEYS, Packet};
+use dygma_split_link::wired::Port;
 use embassy_futures::join::join;
 use std::{cell::Cell, pin::pin};
 
@@ -44,7 +44,7 @@ fn with_halves(test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMu
 }
 
 fn boot_halves(
-    boot: impl Fn() -> Option<defy_core::focus::Focus>,
+    boot: impl Fn() -> Option<focus_protocol::Focus>,
     test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMut()),
 ) {
     for [one, two] in [[RIGHT, LEFT], [LEFT, RIGHT]] {
@@ -1249,7 +1249,7 @@ fn persistence_halves_connect_before_usb_with_saved_layer_and_held_key() {
 
 pub(super) fn check_cold_colours(image: &[u8; 8192], new_palette: bool, new_map: bool) {
     boot_halves(
-        || Some(defy_core::focus::image::restore(image).unwrap()),
+        || Some(focus_protocol::image::restore(image).unwrap()),
         |_, _, halves, _, poll| {
             for hand in [LEFT, RIGHT] {
                 let mut peer = master(halves, hand, poll);

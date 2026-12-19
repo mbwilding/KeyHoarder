@@ -11,19 +11,19 @@ bench = false
 required-features = ["device"]
 
 [features]
-device = ["defy-core/compact-focus"]
-settings-replay = ["device", "defy-core/settings-replay"]
-rf-replay = ["device", "defy-core/rf-replay"]
+device = ["focus-protocol/compact-focus"]
+settings-replay = ["device", "focus-protocol/settings-replay"]
+rf-replay = ["device", "focus-protocol/rf-replay"]
 registration-replay = ["device"]
-spi-diagnostics = ["device", "defy-core/spi-diagnostics"]
-settings-diagnostics = ["device", "defy-core/settings-diagnostics", "dep:embedded-storage"]
-first-save = ["settings-diagnostics", "key-confirm", "defy-core/first-save", "dep:embedded-storage-async"]
+spi-diagnostics = ["device", "focus-protocol/spi-diagnostics"]
+settings-diagnostics = ["device", "focus-protocol/settings-diagnostics", "dep:embedded-storage"]
+first-save = ["settings-diagnostics", "key-confirm", "focus-protocol/first-save", "dep:embedded-storage-async"]
 rearm-recovery = ["device"]
 hid-tracking = []
 rearm-tracked = ["rearm-recovery", "hid-tracking"]
 rearm-interrupt = ["device", "embassy-executor/executor-interrupt"]
 n2-reboot = ["dep:embedded-storage", "dep:sha2"]
-key-confirm = ["device", "n2-reboot", "defy-core/key-confirm"]
+key-confirm = ["device", "n2-reboot", "focus-protocol/key-confirm"]
 
 [target.thumbv7em-none-eabihf.dependencies]
 embassy-time.workspace = true
@@ -37,7 +37,10 @@ embedded-storage-async = { workspace = true, optional = true }
 embedded-storage = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 dygma-protocol.workspace = true
-defy-core.workspace = true
+focus-protocol.workspace = true
+keyboard-engine.workspace = true
+dygma-split-link.workspace = true
+hid-reports.workspace = true
 dygma-device.workspace = true
 embassy-usb.workspace = true
 embassy-sync.workspace = true
@@ -50,10 +53,10 @@ embedded-storage.workspace = true
 sha2.workspace = true
 
 [target.'cfg(not(target_os = "none"))'.dependencies]
-defy-core = { workspace = true, features = ["host-model"] }
+focus-protocol = { workspace = true, features = ["host-model"] }
 
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
-defy-core = { workspace = true, features = ["settings-replay"] }
+focus-protocol = { workspace = true, features = ["settings-replay"] }
 serde_json.workspace = true
 
 [[example]]

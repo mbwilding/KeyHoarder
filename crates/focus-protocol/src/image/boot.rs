@@ -18,13 +18,13 @@ const TIMINGS: [(&str, usize, u16); 4] = [
 ];
 
 #[derive(Default)]
-pub(in crate::focus) struct Repairs {
+pub(crate) struct Repairs {
     high: [u8; 4],
-    pub(in crate::focus) reset_delay: bool,
+    pub(crate) reset_delay: bool,
 }
 
 impl Repairs {
-    pub(in crate::focus) fn edited(&mut self, name: &str) {
+    pub(crate) fn edited(&mut self, name: &str) {
         if self.high != [0; 4]
             && let Some(i) = TIMINGS.iter().position(|entry| entry.0 == name)
         {

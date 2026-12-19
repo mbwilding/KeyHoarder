@@ -1,9 +1,7 @@
 use super::{IO, Packet, fail, get, ignore, print, put, redirect, word};
 use dygma_protocol::{MAX_PAYLOAD, Side};
-use defy_core::{
-    half_lighting::HalfLighting,
-    lighting::{Lighting, Update},
-};
+use dygma_split_link::{half_lighting::HalfLighting};
+use keyboard_engine::{lighting::{Lighting, Update}};
 
 const ENABLED: usize = 0x20009bc7;
 const OWNER: usize = 0x20009b1c;

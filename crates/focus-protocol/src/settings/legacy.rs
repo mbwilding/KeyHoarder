@@ -45,7 +45,7 @@ impl Leds {
     }
 }
 
-pub(in crate::focus) struct Theme<'a> {
+pub(crate) struct Theme<'a> {
     leds: &'a Leds,
     pos: usize,
 }
@@ -64,14 +64,14 @@ impl Iterator for Theme<'_> {
 }
 
 impl Settings {
-    pub(in crate::focus) fn theme(&self) -> Theme<'_> {
+    pub(crate) fn theme(&self) -> Theme<'_> {
         Theme {
             leds: &self.leds,
             pos: 0,
         }
     }
 
-    pub(in crate::focus) fn set_theme(&mut self, values: &[u8]) -> bool {
+    pub(crate) fn set_theme(&mut self, values: &[u8]) -> bool {
         let (rgb, tail) = values.as_chunks::<3>();
         if !tail.is_empty() || rgb.is_empty() || rgb.len() > 178 {
             return false;
@@ -88,11 +88,11 @@ impl Settings {
         true
     }
 
-    pub(in crate::focus) fn clear_theme(&mut self) {
+    pub(crate) fn clear_theme(&mut self) {
         self.leds.fill([0; 3]);
     }
 
-    pub(in crate::focus) fn refresh_theme(&mut self, layer: u8) {
+    pub(crate) fn refresh_theme(&mut self, layer: u8) {
         if self.leds_disabled && self.mode < crate::lighting::EFFECT_BOUNDARY {
             return;
         }
@@ -100,7 +100,7 @@ impl Settings {
         self.theme_layer(layer);
     }
 
-    pub(in crate::focus) fn theme_layer(&mut self, layer: u8) {
+    pub(crate) fn theme_layer(&mut self, layer: u8) {
         if self.leds_disabled || self.mode != 0 {
             return;
         }

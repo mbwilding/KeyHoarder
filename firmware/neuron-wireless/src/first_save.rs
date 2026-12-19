@@ -1,16 +1,14 @@
 use crate::cdc::Reboot;
-use defy_core::{
-    diagnostic_wire::SettingsPages,
-    focus::{
-        Focus,
-        image::{self, SIZE, SaveState, volume},
-    },
-};
+use dygma_device::diagnostic_wire::SettingsPages;
 use embassy_futures::yield_now;
 use embassy_nrf::{nvmc::Nvmc, pac};
 use embedded_storage::nor_flash::{NorFlash as _, ReadNorFlash as _};
 use embedded_storage_async::nor_flash::{
     ErrorType, NorFlash, NorFlashErrorKind as Error, ReadNorFlash,
+};
+use focus_protocol::{
+    Focus,
+    image::{self, SIZE, SaveState, volume},
 };
 use sha2::{Digest, Sha256};
 

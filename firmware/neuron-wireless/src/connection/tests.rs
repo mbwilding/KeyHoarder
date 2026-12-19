@@ -1,6 +1,6 @@
 use super::*;
-use defy_core::ScanMatrix;
-use defy_core::focus::image::{SIZE, ble};
+use dygma_split_link::ScanMatrix;
+use focus_protocol::image::{SIZE, ble};
 
 fn board() -> Signals {
     Signals {
@@ -170,7 +170,7 @@ fn host_notification_can_override_disconnect_reset_for_one_check() {
 
 #[test]
 fn restored_rf_power_matches_the_stock_startup_decision_for_every_byte() {
-    use defy_core::focus::image::{boot, journal::Journal};
+    use focus_protocol::image::{boot, journal::Journal};
     let mut image = *Journal::factory().selected();
     for stored in 0..=255u8 {
         image[1660] = stored;
@@ -200,7 +200,7 @@ fn restored_rf_power_matches_the_stock_startup_decision_for_every_byte() {
 
 #[test]
 fn power_loss_before_the_force_clear_is_saved_repeats_ble_startup() {
-    use defy_core::focus::image::{
+    use focus_protocol::image::{
         eeprom::{Eeprom, Operation, Outcome},
         journal::Journal,
     };
@@ -242,7 +242,7 @@ fn power_loss_before_the_force_clear_is_saved_repeats_ble_startup() {
 
 #[test]
 fn interrupted_force_flag_publication_dispatches_the_selected_mode_before_repair() {
-    use defy_core::focus::image::{
+    use focus_protocol::image::{
         journal::{Journal, Progress, Session},
         writer::{Completion, Input},
     };
@@ -457,8 +457,8 @@ fn a_reply_at_the_probe_deadline_waits_until_after_the_next_successful_send() {
 #[test]
 fn losing_one_of_two_paths_preserves_the_chord_until_the_last_path_drops() {
     extern crate std;
-    use defy_core::keyboard::{Keyboard, Output};
     use dygma_protocol::{HAS_KEYS, Packet};
+    use keyboard_engine::keyboard::{Keyboard, Output};
     for cable_first in [false, true] {
         for relay in [false, true] {
             for modifier_first in [false, true] {

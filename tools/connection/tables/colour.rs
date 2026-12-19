@@ -1,8 +1,6 @@
 use super::*;
-use defy_core::{
-    half_lighting::HalfLighting,
-    lighting::{Lighting, Update},
-};
+use dygma_split_link::{half_lighting::HalfLighting};
+use keyboard_engine::{lighting::{Lighting, Update}};
 use dygma_protocol::{MAX_PAYLOAD, Side};
 
 const CPACR: usize = 0xe000ed88;

@@ -5,18 +5,20 @@ use super::{
     link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
 };
 use core::cell::{Cell, RefCell};
-use defy_core::focus::SideEvent;
-use defy_core::{
-    battery::Battery,
-    delivery::radio::RadioLighting,
-    lighting::{BRIGHTNESS, DEFAULT_LEVELS, Lighting, RETRY_LAYERS, SLEEP, Update},
-    wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
-};
 use dygma_protocol::{
     Error, HAS_KEYS, OwnedPacket, Packet, Side,
     rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},
 };
+use dygma_split_link::radio_delivery::RadioLighting;
+use dygma_split_link::{
+    battery::Battery,
+    wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
+};
+use focus_protocol::SideEvent;
 use heapless::Deque;
+use keyboard_engine::lighting::{
+    BRIGHTNESS, DEFAULT_LEVELS, Lighting, RETRY_LAYERS, SLEEP, Update,
+};
 
 const BATTERY_SAVING: u8 = 42;
 
@@ -28,7 +30,7 @@ pub(crate) struct FocusEvents {
 }
 
 impl FocusEvents {
-    pub(crate) fn load(&self, focus: &defy_core::focus::Focus) {
+    pub(crate) fn load(&self, focus: &focus_protocol::Focus) {
         self.mode.set(focus.saving_mode());
         self.levels.set(Some(focus.brightness()));
     }

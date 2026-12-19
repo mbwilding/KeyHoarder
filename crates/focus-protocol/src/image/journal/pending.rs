@@ -1,5 +1,5 @@
 use super::{SIZE, WORD};
-use crate::focus::image::writer::Step;
+use crate::image::writer::Step;
 use core::ops::Range;
 
 pub(super) const PAGE: usize = 4096;
@@ -106,7 +106,7 @@ impl<'a> Pending<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::focus::image::{
+    use crate::image::{
         journal::{Journal, Progress, Session, tests::fixture},
         tests::send,
         writer::{Completion, Failure, Input},

@@ -1,12 +1,12 @@
 use super::{address_and_configure, request, session_with};
-use defy_core::focus::{
+use embassy_usb::driver::Event;
+use focus_protocol::{
     Focus,
     image::{
         self,
         writer::{Completion, Step, Writer},
     },
 };
-use embassy_usb::driver::Event;
 
 pub(super) fn start() -> (Writer, [u8; image::SIZE]) {
     let mut pages = [0xff; image::SIZE];
@@ -63,7 +63,7 @@ fn cold_boot_applies_a_cdc_keymap_and_discards_an_unfinished_replacement() {
     session_with(Some(&mut boot), |io, events, poll| {
         assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
         assert_eq!(request(io, poll, "led.brightness\n"), b"70 ");
-        let mut matrix = defy_core::Matrix::default();
+        let mut matrix = dygma_split_link::Matrix::default();
         for pressed in [true, false] {
             matrix.update(dygma_protocol::Side::Left, [u8::from(pressed), 0, 0, 0, 0]);
             events.scan(&matrix);

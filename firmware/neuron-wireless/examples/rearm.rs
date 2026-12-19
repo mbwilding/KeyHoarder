@@ -41,8 +41,8 @@ use core::{
     mem::transmute,
     ptr::{read_volatile, write_volatile},
 };
-use defy_core::wired::Port;
 use dygma_protocol::{HAS_KEYS, SLOT_SIZE, spi::MAX_TRANSFER};
+use dygma_split_link::wired::Port;
 #[cfg(feature = "rearm-interrupt")]
 use embassy_executor::InterruptExecutor;
 use embassy_executor::raw::Executor;

@@ -24,7 +24,7 @@ The [application](https://github.com/Dygmalab/NeuronWireless_defy/blob/Defy_v2.6
 
 ## Partial edits and legacy aliases
 
-The [Rust Focus parser](../crates/defy-core/src/focus.rs) accepts a prefix beginning at position zero. There is no offset field. With no values the same command reads the whole table. An edit replaces only the supplied groups, subject to the legacy aliases below.
+The [Rust Focus parser](../crates/focus-protocol/src/lib.rs) accepts a prefix beginning at position zero. There is no offset field. With no values the same command reads the whole table. An edit replaces only the supplied groups, subject to the legacy aliases below.
 
 | Command | Smallest edit | Maximum | Delivery |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ For example, `palette 255 0 0 0` replaces the first colour and preserves colours
 
 The pinned loops in `LED-Palette-Theme-Defy.cpp:115..143`, `Colormap-Defy.cpp:109..148` and `LEDControlDefy.cpp:459..489` check for LF before each group. The tagged `FocusSerial.h:67..84` uses Arduino `parseInt`, which can skip line boundaries while searching for a missing field. The Rust port validates the entire line first. Incomplete groups, excess fields and out of range values leave the tables and pending lighting unchanged. An interrupted line is discarded on session reset. This deliberately avoids stream timeouts, truncation and accidental reads from the next command.
 
-The [legacy buffer](../crates/defy-core/src/focus/settings/legacy.rs) exposes 178 logical RGB entries backed by 141 distinct readable colours and a separate Neuron colour. The same mapping applies to `led.at`, `led.setAll` and `led.theme`. Later writes win when two logical indices share a pixel.
+The [legacy buffer](../crates/focus-protocol/src/settings/legacy.rs) exposes 178 logical RGB entries backed by 141 distinct readable colours and a separate Neuron colour. The same mapping applies to `led.at`, `led.setAll` and `led.theme`. Later writes win when two logical indices share a pixel.
 
 | Legacy index | Read and write behaviour |
 | --- | --- |
@@ -107,7 +107,7 @@ The Rust target is the unmodified 2.6.0 half. The [codec](../crates/keyboard-eng
 * Palette sizes 25, 25 and 17 cover the offset and every RGBW channel. The last copy ends at byte 64, exclusive.
 * The released Stalker reader at half file offset `0xB7C8` uses payload offsets 10, 12, 14 and 16. A 17 byte payload puts the default RGBW values 100, 0, 0 and 100 at those offsets. Rendering remains unverified.
 
-[Focus](../crates/defy-core/src/focus.rs) publishes complete validated edits to one volatile display state. Each [peer](../crates/keyboard-engine/src/delivery.rs) tracks 25 lighting bits and a separate optional sleep request. A poll advertises DATA_READY. Only an accepted read request builds and consumes one pending slot. Edits can replace unsent data while an armed reply stays intact. There is no positive acknowledgement of rendering. Both ports continue to accept keys independently.
+[Focus](../crates/focus-protocol/src/lib.rs) publishes complete validated edits to one volatile display state. Each [peer](../crates/keyboard-engine/src/delivery.rs) tracks 25 lighting bits and a separate optional sleep request. A poll advertises DATA_READY. Only an accepted read request builds and consumes one pending slot. Edits can replace unsent data while an armed reply stays intact. There is no positive acknowledgement of rendering. Both ports continue to accept keys independently.
 
 1. After connection, prioritise the handshake, host status and any pending keyscan interval. Send three palette chunks, ten key layers, ten underglow layers, brightness and finally mode. Set the more bit while another eligible reply remains. Use the announced hand for the map slice. Discard peer progress on timeout, reboot or disconnect.
 2. An empty command 28 starts a fresh transfer for the requesting half with keys before palette. Repeated requests during the retry coalesce. The half issues this request after an incomplete configuration at offsets `0x10554..0x1058A`. Command 21 with a single zero requests a mode refresh at `0x10608..0x10624`. Command 53 requests host status. Both refresh the mode for connected peers when online.

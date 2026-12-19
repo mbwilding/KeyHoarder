@@ -10,7 +10,7 @@ mod layout;
 mod serial;
 #[path = "tables/shift.rs"]
 mod shift;
-use defy_core::focus::{Focus, image};
+use focus_protocol::{Focus, image};
 #[path = "tables/roles.rs"]
 mod roles;
 use super::{
@@ -189,7 +189,7 @@ extern "C" fn capture_tap(key: u32, state: u32, explicit: u32) {
 }
 
 fn shortened_macros(reserve: extern "C" fn(u32)) {
-    use defy_core::macros::Player;
+    use keyboard_engine::macros::Player;
     const PROGRAMS: usize = 61;
     for width in [3, 4] {
         let full: [usize; PROGRAMS + 2] =
@@ -237,7 +237,7 @@ fn shortened_macros(reserve: extern "C" fn(u32)) {
                     assert_eq!(get(TAP), expected);
                     assert_eq!(player.start(map, id as u8, 0), id < keep);
                     if id < keep {
-                        use defy_core::macros::Event;
+                        use keyboard_engine::macros::Event;
                         for pressed in [true, false] {
                             assert_eq!(
                                 player.poll(map, 0),

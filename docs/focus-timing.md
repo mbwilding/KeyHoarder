@@ -34,7 +34,7 @@ The control is `hardware.version`. Synthetic uploads use 2,048 macro bytes at 25
 
 ## What changed
 
-* The [Focus parser](../crates/defy-core/src/focus.rs) formats enough numeric fields for each CDC packet on demand. A number spanning a packet boundary is formatted once. The synchronous client still receives a complete frame. The 8,197 byte macro response still takes 129 IN packets. Its first ready packet took 4,032 instructions to rearm socket two, down from 248,014. Later packets cost up to 3,066, up from 1,044. The work is distributed across the response.
+* The [Focus parser](../crates/focus-protocol/src/lib.rs) formats enough numeric fields for each CDC packet on demand. A number spanning a packet boundary is formatted once. The synchronous client still receives a complete frame. The 8,197 byte macro response still takes 129 IN packets. Its first ready packet took 4,032 instructions to rearm socket two, down from 248,014. Later packets cost up to 3,066, up from 1,044. The work is distributed across the response.
 * Byte tables are range checked and packed during receipt. Only a valid complete line changes settings. The [CDC task](../firmware/neuron-wireless/src/cdc.rs) yields before processing a bulk terminator following other bytes in the same processing step and again before acknowledging the parsed edit. A bulk line has at least 32 completed arguments. The original measurements here predate the 32 byte input budget. USB reset can interrupt an acknowledgement after a completed edit. Always check readback.
 * Role timings and the Superkey map update independently. [Combo loading](../crates/keyboard-engine/src/combos.rs) detects repeated positions while building the membership bits and removes any partial membership for invalid records.
 * The [host tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) compare all seven writable tables byte for byte, check a zero length terminating packet, reject invalid final fields, interrupt uploads and readback, and interleave Ctrl+P transitions across both sockets with blocked CDC and HID.
@@ -161,7 +161,7 @@ The largest increase in this table occurs during a macro write. The profile belo
 
 ## Paired lighting reads
 
-The [ARM replay](../firmware/neuron-wireless/examples/focus-replay/lighting.rs) at `3c504fa` reproduces the previous 130 results exactly. At `f18a493`, the [parser](../crates/defy-core/src/focus.rs) keeps byte handling small and calls `finish_line` only at a text newline. Binary discard still runs first. The half protocol and USB scheduling are unchanged.
+The [ARM replay](../firmware/neuron-wireless/examples/focus-replay/lighting.rs) at `3c504fa` reproduces the previous 130 results exactly. At `f18a493`, the [parser](../crates/focus-protocol/src/lib.rs) keeps byte handling small and calls `finish_line` only at a text newline. Binary discard still runs first. The half protocol and USB scheduling are unchanged.
 
 ### Where the regression came from
 
@@ -395,7 +395,7 @@ The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) exercis
 | 25, 170 colour | 6,140 | 45 | 4,340 | 4,220 | 482 |
 | 27, 259 macro | 5,930 | 45 | 4,979 | 4,844 | 0 |
 
-The key socket interrupt arrived just before USB. The lighting socket had already rearmed. Relative to the interrupt, the CDC endpoint ran from offset 288 to 333 and [settings application](../firmware/neuron-wireless/src/cdc.rs) began at 358. The [Focus edits](../crates/defy-core/src/focus.rs) copied 1,780 colour bytes into the display at offsets 445 to 4,665 or 2,048 macro bytes into playback at 432 to 5,276. End offsets are exclusive. Counts include nested calls and the copy shim. The colour turn also sent the previous key report from 5,106 to 5,588. These endpoint counts measure mock driver execution only.
+The key socket interrupt arrived just before USB. The lighting socket had already rearmed. Relative to the interrupt, the CDC endpoint ran from offset 288 to 333 and [settings application](../firmware/neuron-wireless/src/cdc.rs) began at 358. The [Focus edits](../crates/focus-protocol/src/lib.rs) copied 1,780 colour bytes into the display at offsets 445 to 4,665 or 2,048 macro bytes into playback at 432 to 5,276. End offsets are exclusive. Counts include nested calls and the copy shim. The colour turn also sent the previous key report from 5,106 to 5,588. These endpoint counts measure mock driver execution only.
 
 With both halves reading lighting, case 139 turn 170 spent the same 4,340 instructions applying colours. When the mock blocked IN in case 143, turn 170 returned pending without applying settings. Turn 178 applied them once the endpoint accepted the reply. The [USB test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) verifies both socket assignments. A refresh while blocked returns the old colours. Acceptance or USB reset and reconfiguration delivers all 20 edited rows to each half before another Focus query. Readback matches and no stale acknowledgement appears after reset.
 
@@ -448,7 +448,7 @@ The [following benchmark](#aligned-tables-and-the-readback-yield) covers both ch
 
 Use `c4708fe` for the previous build and `5997f8f` for alignment alone. For the yield alone apply the `0896be6` diff to `c4708fe` in a temporary source copy. Use each build's matching replay and analyser. The extra colour readback turn puts an actual key frame on the final macro acknowledgement. Compare the [instruction timelines](#reproduce-the-timelines) to isolate the copy itself.
 
-The parser buffer, [settings](../crates/defy-core/src/focus/settings.rs), [display colours](../crates/keyboard-engine/src/lighting.rs) and [macro playback](../crates/keyboard-engine/src/macros.rs) now support four byte aligned copies. Both the replay and device disassembly show `__aeabi_memcpy4` for the 1,780 and 2,048 byte settings transfers. Aligning only the settings and destinations left a 1,925 instruction copy on case 25 turn 169. Aligning the parsed bytes and keeping all possible byte table destinations aligned reduced that copy to 1,485 and the full wait from 3,905 to 3,455. Settings application remains synchronous and atomic with respect to other executor tasks.
+The parser buffer, [settings](../crates/focus-protocol/src/settings.rs), [display colours](../crates/keyboard-engine/src/lighting.rs) and [macro playback](../crates/keyboard-engine/src/macros.rs) now support four byte aligned copies. Both the replay and device disassembly show `__aeabi_memcpy4` for the 1,780 and 2,048 byte settings transfers. Aligning only the settings and destinations left a 1,925 instruction copy on case 25 turn 169. Aligning the parsed bytes and keeping all possible byte table destinations aligned reduced that copy to 1,485 and the full wait from 3,905 to 3,455. Settings application remains synchronous and atomic with respect to other executor tasks.
 
 The [CDC task](../firmware/neuron-wireless/src/cdc.rs) yields after recognising a streamed numeric query and before formatting its first packet. The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/tables.rs) check the acknowledgement, one intermediate turn and exact packet delivery for seven uploads and readbacks. A reset during that turn discards the reply and any trailing command. Scalar queries still reply immediately. Colour and macro reads take 85 and 130 executor turns with 84 and 129 packets. Uploads still take 170 and 259 turns.
 
@@ -536,7 +536,7 @@ Keep the [smaller window](memory.md#compact-focus-replies) for its static RAM sa
 
 ## Direct decimal replies
 
-The [formatter](../crates/defy-core/src/focus.rs) writes single digits and their space together. For longer values it counts decimal places and fills the reply backwards, leaving the trailing space. The unit test compares all 65,536 values with Rust decimal output at the end of the buffer and checks the preceding guard.
+The [formatter](../crates/focus-protocol/src/lib.rs) writes single digits and their space together. For longer values it counts decimal places and fills the reply backwards, leaving the trailing space. The unit test compares all 65,536 values with Rust decimal output at the end of the buffer and checks the preceding guard.
 
 Four independently linked ARM builds ran the 178 Focus cases using one guest instruction per translation block. All matched case order, poll counts, first reply and packet counts. The results compare per case maximum rearm delays against the original temporary digit array and slice copy at `7bba47a`. Counts were identical across sockets.
 

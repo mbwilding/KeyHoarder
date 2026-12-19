@@ -1,3 +1,14 @@
+#![no_std]
+#![forbid(unsafe_code)]
+
+#[allow(unused_imports)]
+use dygma_device::diagnostic_wire;
+#[cfg(feature = "spi-diagnostics")]
+use dygma_split_link::diagnostics;
+use dygma_split_link::wired;
+#[allow(unused_imports)]
+use keyboard_engine::{combos, delivery, hid, keyboard, layout, lighting, macros, roles};
+
 use crate::roles::{
     SUPER,
     aliases::{self, Aliases},

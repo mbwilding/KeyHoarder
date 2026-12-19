@@ -25,3 +25,7 @@ crates/defy-core/src/radio_delivery.rs	crates/dygma-split-link/src/radio_deliver
 crates/defy-core/tests/matrix.rs	crates/dygma-split-link/tests/matrix.rs
 crates/defy-core/tests/replay.rs	crates/dygma-split-link/tests/replay.rs
 crates/defy-core/tests/wired.rs	crates/dygma-split-link/tests/wired.rs
+crates/defy-core/tests/keyboard.rs	crates/dygma-split-link/tests/keyboard.rs
+crates/defy-core/tests/bazecor.rs	crates/focus-protocol/tests/bazecor.rs
+crates/defy-core/src/focus/	crates/focus-protocol/src/
+crates/defy-core/src/focus.rs	crates/focus-protocol/src/lib.rs

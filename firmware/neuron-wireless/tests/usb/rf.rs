@@ -530,7 +530,7 @@ fn edits_broadcast_in_order_and_only_the_reconnecting_hand_gets_its_mode() {
 #[test]
 fn blocked_ack_and_cuts_during_both_copies_restore_only_the_selected_side_settings() {
     use super::sockets::journal::REQUESTS_PER_COPY as COPY;
-    use defy_core::focus::image::{
+    use focus_protocol::image::{
         journal::{Journal, Progress, Runtime},
         writer::Input,
     };
@@ -561,7 +561,7 @@ fn blocked_ack_and_cuts_during_both_copies_restore_only_the_selected_side_settin
                             assert!(controller.complete(
                                 now.get(),
                                 ticket,
-                                defy_core::focus::image::writer::Completion::Success
+                                focus_protocol::image::writer::Completion::Success
                             ));
                         }
                     }
@@ -723,7 +723,7 @@ fn expired_disconnect_is_visible_to_connector_selection_in_the_same_cycle() {
 #[test]
 fn startup_defaults_reach_rf_before_an_interrupted_repair_becomes_durable() {
     use super::sockets::journal::REQUESTS_PER_COPY as COPY;
-    use defy_core::focus::image::{
+    use focus_protocol::image::{
         boot,
         journal::{Journal, Outcome, Progress, Runtime},
         writer::{Completion, Input},

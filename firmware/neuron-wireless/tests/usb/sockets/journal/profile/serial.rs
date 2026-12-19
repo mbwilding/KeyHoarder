@@ -115,7 +115,7 @@ fn bazecor_timeout_keeps_the_callback_until_a_complete_reply_arrives() {
 fn overlapping_queries_can_deliver_battery_data_to_a_backup_callback() {
     let mut journal = replay(&profile(), 0, 1001);
     live_input(&mut journal, |io, _, halves, _, turn| {
-        use defy_core::wired::{BATTERY_LEVEL, Port};
+        use dygma_split_link::wired::{BATTERY_LEVEL, Port};
         let mut differences = Vec::new();
         for sample in [0u8, 1, 63, 100] {
             let port = Port::Two;

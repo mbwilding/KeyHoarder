@@ -57,7 +57,7 @@ async fn main(_spawner: Spawner) {
     let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
     let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
     #[cfg(feature = "spi-diagnostics")]
-    defy_core::diagnostics::clock(
+    dygma_split_link::diagnostics::clock(
         pac::CLOCK.lfclksrc().read().0,
         pac::CLOCK.lfclksrccopy().read().0,
         pac::CLOCK.lfclkstat().read().0,
@@ -73,10 +73,18 @@ async fn main(_spawner: Spawner) {
         {
             #[cfg(feature = "spi-diagnostics")]
             for (port, regs, reset) in [
-                (defy_core::wired::Port::One, pac::SPIS1, reset_one.is_high()),
-                (defy_core::wired::Port::Two, pac::SPIS2, reset_two.is_high()),
+                (
+                    dygma_split_link::wired::Port::One,
+                    pac::SPIS1,
+                    reset_one.is_high(),
+                ),
+                (
+                    dygma_split_link::wired::Port::Two,
+                    pac::SPIS2,
+                    reset_two.is_high(),
+                ),
             ] {
-                defy_core::diagnostics::port(port).sample(
+                dygma_split_link::diagnostics::port(port).sample(
                     regs.semstat().read().0 as u16
                         | (regs.events_acquired().read() as u16) << 2
                         | (regs.events_end().read() as u16) << 3

@@ -36,7 +36,7 @@ For command 50, the comparison at `155D6` and insertion at `156B4` use `0x32`. T
 
 ## Rust behaviour
 
-The [Focus parser](../crates/defy-core/src/focus.rs) exposes the initial `hardware.side_power` latch value of zero as read only. It ignores writes. Neither reset line is driven. Pairing stays absent from help and no request can queue an RF address.
+The [Focus parser](../crates/focus-protocol/src/lib.rs) exposes the initial `hardware.side_power` latch value of zero as read only. It ignores writes. Neither reset line is driven. Pairing stays absent from help and no request can queue an RF address.
 
 The interval starts at 15 and uses the low byte of one unsigned 16 bit decimal argument. The [bridge](../firmware/neuron-wireless/src/wired.rs) offers the latest completed setting to connected halves on its next housekeeping tick. Each [wired peer](../crates/dygma-split-link/src/wired.rs) sends its queued interval after any pending handshake and host status. Multiple pending values coalesce. A disconnect or restarted handshake drops pending delivery. The cache lives in RAM. It is neither an acknowledgement from the half nor a timing measurement.
 

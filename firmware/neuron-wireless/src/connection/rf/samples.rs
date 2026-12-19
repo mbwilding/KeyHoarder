@@ -1,10 +1,10 @@
-use defy_core::{
-    battery::Battery,
-    wired::{BATTERY_LEVEL, BATTERY_STATUS},
-};
 use dygma_protocol::{
     Error, OwnedPacket, Packet, Side,
     rf::{self, Incoming, QUEUE_CAPACITY},
+};
+use dygma_split_link::{
+    battery::Battery,
+    wired::{BATTERY_LEVEL, BATTERY_STATUS},
 };
 use heapless::Deque;
 

@@ -9,7 +9,7 @@ use super::{
 };
 
 const SIZE: usize = 8192;
-use defy_core::focus::image::eeprom as model;
+use focus_protocol::image::eeprom as model;
 use model::{Eeprom, Operation, Outcome};
 
 const CLOCK: usize = 0x20011eb0;

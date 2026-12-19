@@ -1,6 +1,6 @@
 use super::*;
 use core::cell::{Cell, RefCell};
-use defy_core::focus::image::writer::Input;
+use focus_protocol::image::writer::Input;
 
 const TYPING: bool = option_env!("DEFY_SETTINGS_TYPING").is_some();
 const AUDIT: bool = option_env!("DEFY_SETTINGS_AUDIT").is_some();
@@ -330,9 +330,12 @@ pub(super) fn run(
             bridge.tick(now, [true; 2]);
             usb_turn();
         }
-        for (port, frames) in [defy_core::wired::Port::One, defy_core::wired::Port::Two]
-            .into_iter()
-            .zip(&matrices)
+        for (port, frames) in [
+            dygma_split_link::wired::Port::One,
+            dygma_split_link::wired::Port::Two,
+        ]
+        .into_iter()
+        .zip(&matrices)
         {
             bridge.transfer(port, end, &frames[0][..34]).unwrap();
         }

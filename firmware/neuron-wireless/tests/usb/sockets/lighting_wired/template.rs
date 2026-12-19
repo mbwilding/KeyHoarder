@@ -1,5 +1,6 @@
 use super::*;
-use defy_core::{focus::image, hid::Key};
+use focus_protocol::image;
+use hid_reports::Key;
 
 fn tap(io: &Io, key: Key, modifier: Option<Key>) {
     let mut report = [0u8; 30];

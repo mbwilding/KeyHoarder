@@ -1,7 +1,7 @@
 use super::*;
 use core::cell::Cell;
-use defy_core::wired::Port;
 use dygma_protocol::spi::MAX_TRANSFER;
+use dygma_split_link::wired::Port;
 use typing::Half;
 
 #[path = "../spis-replay/lighting.rs"]

@@ -382,7 +382,7 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     assert_eq!(live().status, 65536);
     assert_eq!(live().prescaler, 0);
     for port in [Port::One, Port::Two] {
-        assert_eq!(defy_core::diagnostics::port(port).lengths()[2], packets);
+        assert_eq!(dygma_split_link::diagnostics::port(port).lengths()[2], packets);
     }
     print(format_args!(
         "alarm {id} passed first {first} passes {passes} packets {packets}"

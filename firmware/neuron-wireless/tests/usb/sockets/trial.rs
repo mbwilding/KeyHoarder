@@ -1,6 +1,7 @@
 use super::{staggered_keys, staggered_session};
 use crate::{Event, address_and_configure, check_backup, private_export, restore_private};
-use defy_core::{hid::Key, layout::default_code};
+use hid_reports::Key;
+use keyboard_engine::layout::default_code;
 
 #[test]
 #[ignore = "requires the local Bazecor export via DYGMA_BACKUP"]

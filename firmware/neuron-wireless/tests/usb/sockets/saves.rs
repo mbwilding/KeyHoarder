@@ -1,6 +1,6 @@
 use super::bursts::with_focus_turns;
 use crate::{Event, address_and_configure, persistence, request, session_with};
-use defy_core::focus::{
+use focus_protocol::{
     Focus,
     image::{
         self,

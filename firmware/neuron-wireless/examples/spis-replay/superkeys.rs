@@ -1,5 +1,5 @@
 use super::*;
-use defy_core::hid::Key;
+use hid_reports::Key;
 
 #[path = "traffic.rs"]
 mod traffic;

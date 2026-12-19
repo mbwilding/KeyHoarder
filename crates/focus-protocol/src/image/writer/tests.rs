@@ -1,5 +1,5 @@
 use super::*;
-use crate::focus::image::{BRIGHTNESS, restore, save, tests::send};
+use crate::image::{BRIGHTNESS, restore, save, tests::send};
 
 struct Rig {
     writer: Writer,
@@ -394,7 +394,7 @@ fn torn_header_can_select_another_valid_layer_or_custom_mode() {
 
 #[test]
 fn interrupted_erase_can_silently_change_the_macro_table() {
-    use crate::focus::image::{COMBOS, MACROS};
+    use crate::image::{COMBOS, MACROS};
     let mut pages = Rig::new().pages;
     pages[MACROS..COMBOS].fill(7);
     let before = pages;
@@ -515,7 +515,7 @@ fn reserved_storage_matches_owned_writer_through_verification() {
 
 #[test]
 fn unchanged_forced_save_does_not_accelerate_a_later_edit() {
-    use crate::focus::image::ble::{self, Edit};
+    use crate::image::ble::{self, Edit};
     let mut rig = Rig::new();
     ble::replay(&mut rig.pages).unwrap();
     rig.writer = Writer::open(&rig.pages).unwrap();
@@ -537,7 +537,7 @@ fn unchanged_forced_save_does_not_accelerate_a_later_edit() {
 
 #[test]
 fn invalid_ble_edits_do_not_start_or_cancel_saves() {
-    use crate::focus::image::ble::{CHANNEL, Edit, Error, FORCE, NAME};
+    use crate::image::ble::{CHANNEL, Edit, Error, FORCE, NAME};
     for (offset, value, error) in [
         (CHANNEL, 5, Error::Channel),
         (FORCE, 2, Error::ForceFlag),

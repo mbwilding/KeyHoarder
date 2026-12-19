@@ -4,11 +4,11 @@ use core::{
     sync::atomic::{Ordering, compiler_fence},
 };
 use cortex_m::interrupt::{Mutex, free};
-use defy_core::wired::{DISCONNECT_MS, Port};
 use dygma_protocol::{
     SLOT_SIZE,
     spi::{MAX_TRANSFER, Rearm},
 };
+use dygma_split_link::wired::{DISCONNECT_MS, Port};
 use embassy_nrf::{
     Peri, bind_interrupts,
     gpio::OutputDrive,
@@ -187,7 +187,7 @@ impl Shared {
         let count = r.dma().rx().amount().read().0 as usize;
         let count = (!r.status().read().overflow() && count <= MAX_TRANSFER).then_some(count);
         #[cfg(feature = "spi-diagnostics")]
-        defy_core::diagnostics::port(self.port)
+        dygma_split_link::diagnostics::port(self.port)
             .end(count, embassy_time::Instant::now().as_millis() as u32);
         let mut next = None;
         let reply = count.and_then(|len| {
@@ -336,7 +336,7 @@ impl Socket for Bus {
                 self.shared.memory().arm(r, self.flight.index, tx);
                 #[cfg(feature = "spi-diagnostics")]
                 if self.first {
-                    defy_core::diagnostics::port(self.shared.port).armed(acquire);
+                    dygma_split_link::diagnostics::port(self.shared.port).armed(acquire);
                     self.first = false;
                 }
             }

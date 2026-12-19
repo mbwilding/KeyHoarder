@@ -245,7 +245,7 @@ impl Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::focus::image::eeprom::{Eeprom, Operation};
+    use crate::image::eeprom::{Eeprom, Operation};
 
     #[test]
     fn a_shorter_name_retains_the_previous_tail_and_overlong_names_are_rejected() {

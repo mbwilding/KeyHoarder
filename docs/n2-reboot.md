@@ -11,7 +11,7 @@ The [Rust flasher entry mode](neuron-flash.md#software-bootloader-entry) checks 
 `bootloader.reboot` queries availability. It returns `unavailable` in the default build and on an unrecognised device. After the startup checks below, plain `n2-reboot` returns `ready`. The keyed build returns `key-required`.
 
 1. The flasher sends `bootloader.reboot arm` once. The registered left half must have its top left key released. The reply is `waiting`.
-2. The [key handler](../crates/defy-core/src/focus/boot_key.rs) consumes a new press at physical row zero, column zero before mapping, regardless of socket. The device clock must have advanced since arming. The press stays hidden from HID through release.
+2. The [key handler](../crates/focus-protocol/src/boot_key.rs) consumes a new press at physical row zero, column zero before mapping, regardless of socket. The device clock must have advanced since arming. The press stays hidden from HID through release.
 3. The host polls `bootloader.reboot` for `confirmed`. Both press and final command must arrive within the original 30 seconds. The device uses RTC1 and the host independently limits polling. A USB transition, CDC restart, left disconnect or socket change cancels the window. Confirmation is single use.
 
 Only the exact line `bootloader.reboot confirm` with LF or CRLF requests a reset. **Confirmation can erase and rewrite the final flash page.** This Rust extension is separate from the Bazecor update sequence. The key checks physical input and provides no host authentication.

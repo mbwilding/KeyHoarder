@@ -351,9 +351,12 @@ fn scenario(
         bridge.tick(time, [true; 2]);
         poll();
     }
-    for (port, frames) in [defy_core::wired::Port::One, defy_core::wired::Port::Two]
-        .into_iter()
-        .zip(&matrices)
+    for (port, frames) in [
+        dygma_split_link::wired::Port::One,
+        dygma_split_link::wired::Port::Two,
+    ]
+    .into_iter()
+    .zip(&matrices)
     {
         if turn.is_multiple_of(2) {
             bridge.transfer(port, end, &[2, 1]).unwrap();

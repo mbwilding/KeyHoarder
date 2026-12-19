@@ -11,7 +11,7 @@ mod retry;
 mod roles;
 use super::bursts::with_replay_turns;
 use crate::{Event, Io, address_and_configure, persistence, request};
-use defy_core::focus::image::{
+use focus_protocol::image::{
     ble::{self, Edit},
     eeprom::Metadata,
     journal::{Journal, Progress, Runtime},
@@ -622,7 +622,7 @@ pub(crate) fn interrupted_restores(backup: &[(&str, &str)]) {
                     assert!(reference.focus.push(byte).is_none());
                 }
                 assert!(reference.focus.push(b'\n').is_some());
-                defy_core::focus::image::save(&mut reference.focus, &mut prefix).unwrap();
+                focus_protocol::image::save(&mut reference.focus, &mut prefix).unwrap();
             }
             assert!(
                 journal.selected() == &prefix,

@@ -8,13 +8,13 @@ mod semihost;
 
 use core::hint::black_box;
 use cortex_m::peripheral::{SYST, syst::SystClkSource};
-use defy_core::{
-    battery::Battery,
-    wired::{BATTERY_LEVEL, BATTERY_STATUS},
-};
 use dygma_protocol::{
     Packet, Side,
     rf::{QUEUE_CAPACITY, side_device},
+};
+use dygma_split_link::{
+    battery::Battery,
+    wired::{BATTERY_LEVEL, BATTERY_STATUS},
 };
 use embassy_nrf as _;
 use heapless::Deque;

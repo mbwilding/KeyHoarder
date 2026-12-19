@@ -206,7 +206,7 @@ fn stock_stream(connected: bool) {
 fn rust_stream() {
     let stream = include_bytes!(concat!(env!("TRIAL_DIR"), "/rust.entry"));
     for enabled in [false, true] {
-        let mut parser = defy_core::focus::Focus::default();
+        let mut parser = focus_protocol::Focus::default();
         parser.set_bootloader_available(enabled);
         let mut count = 0;
         for &byte in stream {

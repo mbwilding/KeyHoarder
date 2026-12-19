@@ -29,14 +29,8 @@ use core::{
     future::poll_fn,
     pin::pin,
 };
-use defy_core::{
-    Matrix,
-    delivery::Display,
-    focus::Focus,
-    hid::{OutputReport, SystemControl, mouse_report, raw_report},
-    keyboard::{Keyboard, Output},
-};
 use dygma_device::defy::usb;
+use dygma_split_link::Matrix;
 use embassy_futures::{
     join::join,
     select::{Either, select},
@@ -45,6 +39,12 @@ use embassy_futures::{
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_usb::{
     Builder, Config, Handler, UsbVersion, class::hid, control::OutResponse, driver::Driver,
+};
+use focus_protocol::Focus;
+use hid_reports::{OutputReport, SystemControl, mouse_report, raw_report};
+use keyboard_engine::{
+    delivery::Display,
+    keyboard::{Keyboard, Output},
 };
 use reports::{Report, Reports};
 use vbus::SessionPower;
@@ -60,8 +60,8 @@ pub struct Events {
     rf: connection::rf::FocusEvents,
     keyscan: Cell<Option<u8>>,
     #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
-    boot_key: defy_core::focus::boot_key::BootKey,
-    telemetry: Cell<defy_core::wired::Telemetry>,
+    boot_key: focus_protocol::boot_key::BootKey,
+    telemetry: Cell<dygma_split_link::wired::Telemetry>,
     configured: Cell<bool>,
     suspended: Cell<bool>,
     wake_enabled: Cell<bool>,
@@ -197,13 +197,13 @@ impl Events {
     #[cfg(feature = "rearm-recovery")]
     pub fn replay_hid_expiry(
         &self,
-        prior: [u8; defy_core::hid::KEYBOARD_REPORT_BYTES],
-        pending: [u8; defy_core::hid::KEYBOARD_REPORT_BYTES],
+        prior: [u8; hid_reports::KEYBOARD_REPORT_BYTES],
+        pending: [u8; hid_reports::KEYBOARD_REPORT_BYTES],
     ) {
         if !self.online() || self.invalidate_hid.signaled() {
             return;
         }
-        use defy_core::hid::KEYBOARD_REPORT_ID;
+        use hid_reports::KEYBOARD_REPORT_ID;
         let mut remaining = prior;
         let mut project = |bytes: &[u8]| {
             if bytes.first() != Some(&KEYBOARD_REPORT_ID) || bytes.len() != prior.len() {
@@ -415,7 +415,7 @@ fn serial(id: [u32; 2]) -> [u8; 16] {
 }
 
 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-use defy_core::focus::image::writer::Input;
+use focus_protocol::image::writer::Input;
 
 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
 type StoragePoll<'a> = dyn Fn(&mut Input<'_>, &mut core::task::Context<'_>) + 'a;
@@ -468,7 +468,7 @@ pub struct Usb<'a> {
     device_id: [u32; 2],
     pub chip_info: Option<[u32; 5]>,
     #[cfg(feature = "settings-diagnostics")]
-    settings_pages: defy_core::diagnostic_wire::SettingsPages,
+    settings_pages: dygma_device::diagnostic_wire::SettingsPages,
     reboot: cdc::Reboot,
     serial: [u8; 16],
     descriptors: [u8; 128],
@@ -682,7 +682,7 @@ impl<'a> Usb<'a> {
 
 #[cfg(feature = "registration-replay")]
 impl Events {
-    pub fn registration_telemetry(&self) -> defy_core::wired::Telemetry {
+    pub fn registration_telemetry(&self) -> dygma_split_link::wired::Telemetry {
         self.telemetry.get()
     }
 }

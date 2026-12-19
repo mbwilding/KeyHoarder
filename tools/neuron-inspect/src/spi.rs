@@ -3,7 +3,7 @@ use super::{
     enumeration::{Profile, Watch},
     focus, transport,
 };
-use defy_core::diagnostic_wire::{EXTRA_WORDS, LENGTHS, LIVE_WORDS, Live, RTC_MASK, VERSION};
+use dygma_device::diagnostic_wire::{EXTRA_WORDS, LENGTHS, LIVE_WORDS, Live, RTC_MASK, VERSION};
 use std::{
     ffi::OsString,
     time::{Duration, Instant},

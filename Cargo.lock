@@ -215,20 +215,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "defy-core"
-version = "0.1.0"
-dependencies = [
- "dygma-device",
- "dygma-protocol",
- "dygma-split-link",
- "embedded-storage-async",
- "hid-reports",
- "keyboard-engine",
- "serde_json",
- "sha2",
-]
-
-[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -553,6 +539,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
+name = "focus-protocol"
+version = "0.1.0"
+dependencies = [
+ "dygma-device",
+ "dygma-protocol",
+ "dygma-split-link",
+ "embedded-storage-async",
+ "hid-reports",
+ "keyboard-engine",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -733,11 +733,12 @@ checksum = "8d5439c4ad607c3c23abf66de8c8bf57ba8adcd1f129e699851a6e43935d339d"
 name = "neuron-inspect"
 version = "0.1.0"
 dependencies = [
- "defy-core",
  "dygma-device",
  "embassy-futures",
  "embedded-storage-async",
+ "focus-protocol",
  "ihex",
+ "keyboard-engine",
  "object",
  "serde_json",
  "serialport",
@@ -750,9 +751,9 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
- "defy-core",
  "dygma-device",
  "dygma-protocol",
+ "dygma-split-link",
  "embassy-executor",
  "embassy-futures",
  "embassy-nrf",
@@ -761,7 +762,10 @@ dependencies = [
  "embassy-usb",
  "embedded-storage",
  "embedded-storage-async",
+ "focus-protocol",
  "heapless",
+ "hid-reports",
+ "keyboard-engine",
  "serde_json",
  "sha2",
 ]

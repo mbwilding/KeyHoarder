@@ -5,8 +5,8 @@ mod sockets;
 mod support;
 mod typing;
 
-use defy_core::hid::SystemControl;
 use embassy_usb::driver::Event;
+use hid_reports::SystemControl;
 use neuron_wireless::{Events, Usb};
 use std::{
     pin::{Pin, pin},
@@ -225,7 +225,7 @@ fn suspend_and_unplug_drop_stale_input_and_partial_focus_commands() {
 #[test]
 fn saturated_queue_releases_before_resending_held_volume() {
     session(|io, events, poll| {
-        let mut matrix = defy_core::Matrix::default();
+        let mut matrix = dygma_split_link::Matrix::default();
         matrix.update(dygma_protocol::Side::Left, [0, 64, 0, 0, 0]);
         for _ in 0..8000 / 7 {
             assert!(events.mouse(1, 0, 0, 0, 0));
@@ -314,7 +314,7 @@ fn focus_transfers_full_tables_and_drives_the_keyboard_across_resets() {
         address_and_configure(io, poll);
         assert_eq!(request(io, poll, "keymap.onlyCustom\n"), b"1 ");
         assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
-        let mut matrix = defy_core::Matrix::default();
+        let mut matrix = dygma_split_link::Matrix::default();
         matrix.update(dygma_protocol::Side::Left, [1, 0, 0, 0, 0]);
         events.scan(&matrix);
         poll();
@@ -327,7 +327,7 @@ fn focus_transfers_full_tables_and_drives_the_keyboard_across_resets() {
 
 fn macro_scan(io: &Io, events: &Events, poll: &mut dyn FnMut(), now: u32, expected: Option<u8>) {
     events.tick(now);
-    events.scan(&defy_core::Matrix::default());
+    events.scan(&dygma_split_link::Matrix::default());
     poll();
     if let Some(bits) = expected {
         let mut report = [0; 30];
@@ -366,7 +366,7 @@ fn cdc_mapped_macro_stops_on_usb_reset_and_requires_another_press() {
         let keys = format!("53852 {}", "0 ".repeat(799));
         request(io, poll, &format!("keymap.custom {keys}\n"));
         request(io, poll, "keymap.onlyCustom 1\n");
-        let mut matrix = defy_core::Matrix::default();
+        let mut matrix = dygma_split_link::Matrix::default();
         matrix.update(dygma_protocol::Side::Left, [1, 0, 0, 0, 0]);
         events.scan(&matrix);
         macro_scan(io, events, poll, 1, Some(1 << 4));
@@ -426,7 +426,7 @@ fn restore_private<'a>(
         backup.push((name, data));
     }
     let legacy = backup.len() == 35;
-    let expected = defy_core::focus::image::backup_commands()
+    let expected = focus_protocol::image::backup_commands()
         .filter(|name| {
             !legacy
                 || !["combos.", "capsword.", "autoshift."]
@@ -479,7 +479,7 @@ fn cdc_pointer_bindings_drag_repeat_and_release() {
         request(io, poll, "keymap.onlyCustom 1\n");
         request(io, poll, "mouse.speed 112\n");
         request(io, poll, "mouse.speedDelay 4\n");
-        let mut matrix = defy_core::Matrix::default();
+        let mut matrix = dygma_split_link::Matrix::default();
         matrix.update(dygma_protocol::Side::Left, [3, 0, 0, 0, 0]);
         events.scan(&matrix);
         poll();
@@ -490,7 +490,7 @@ fn cdc_pointer_bindings_drag_repeat_and_release() {
         events.tick(5);
         poll();
         assert_eq!(io.recv(0x83).unwrap(), [2, 1, 7, 0, 0, 0]);
-        events.scan(&defy_core::Matrix::default());
+        events.scan(&dygma_split_link::Matrix::default());
         poll();
         assert_eq!(io.recv(0x83).unwrap(), [2, 0, 0, 0, 0, 0]);
         events.tick(12);

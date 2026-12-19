@@ -916,7 +916,7 @@ The [host replay](../firmware/neuron-wireless/tests/usb/sockets/journal/fragment
 
 ### Mode changes during queued saves
 
-Run `cargo xtask journal --split --mode --trace` and repeat with `--n2`. For the control use `LATER=1` without `MODE`. The guest keeps the same macro readback and second brightness edit. It replaces the final brightness query with `led.mode 257`, a mode query and `led.mode 0`. It checks all 4,128 reply bytes, the final brightness, the 1,001 ms timer and the same 452 keyboard reports with and without a 48 turn HID stall. A separate byte audit identifies the reply turns for the trace analyser.
+Run `cargo xtask journal --split --mode --trace` and repeat with `--n2`. For the control use `--later` without `--mode`. The guest keeps the same macro readback and second brightness edit. It replaces the final brightness query with `led.mode 257`, a mode query and `led.mode 0`. It checks all 4,128 reply bytes, the final brightness, the 1,001 ms timer and the same 452 keyboard reports with and without a 48 turn HID stall. A separate byte audit identifies the reply turns for the trace analyser.
 
 The table gives socket two rearming delays in guest instructions for the mode sequence. Split takes the larger of the USB and storage arrival delays on the same turn.
 
@@ -932,7 +932,7 @@ Both controls had identical peaks to their mode runs. The combined peak occurred
 
 ### Volatile modes during ARM repair
 
-Run `cargo xtask journal --split --mode --cuts edit` with and without `--n2`. Repeat with `CUTS=1` and `CUTS=repeat`. The guest requests the mode before reading brightness on each restart. During the edit case a single 64 byte CDC packet queries the mode, sets brightness 83, selects mode 257 and queries both results. The guest requires mode 0 on reopening, mode 1 while live, all five replies by turn 24 during repair, and the original four keyboard reports in either release order. It checks the full selected image after each interruption.
+Run `cargo xtask journal --split --mode --cuts edit` with and without `--n2`. Repeat with `--cuts 1` and `--cuts repeat`. The guest requests the mode before reading brightness on each restart. During the edit case a single 64 byte CDC packet queries the mode, sets brightness 83, selects mode 257 and queries both results. The guest requires mode 0 on reopening, mode 1 while live, all five replies by turn 24 during repair, and the original four keyboard reports in either release order. It checks the full selected image after each interruption.
 
 Both builds passed 1,704 interrupted saves, 2,604 second interruptions and 1,752 repair edit cases each. Mode changes stayed volatile. Only published brightness edits survived restart.
 
@@ -1242,7 +1242,7 @@ The private backup from the third wired trial passed `cargo check-recovery --rep
 
 The reference covers one fixed profile. It detects a mismatch but cannot recover lost data or accept later edits automatically. Keep the external backup. On mismatch boot with usable defaults and report the failure without modifying the pages. Stock firmware does not perform this extra check.
 
-Run `cargo xtask connection` with and without `TEMPLATE=1` to compare the saved bytes and cold reads with stock 2.6.0 in QEMU. Run `cargo xtask journal --volume` with and without `--n2` for the wired ARM replay. These use simulated storage and public fixtures. The private backup stays on the host.
+Run `cargo xtask connection` with and without `--template` to compare the saved bytes and cold reads with stock 2.6.0 in QEMU. Run `cargo xtask journal --volume` with and without `--n2` for the wired ARM replay. These use simulated storage and public fixtures. The private backup stays on the host.
 
 ### First save with Embassy NVMC
 

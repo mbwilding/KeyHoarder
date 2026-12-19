@@ -208,7 +208,7 @@ The new firmware ignores the stock pages and starts from defaults until the reco
 
 ### Hardware install on 20 December 2026
 
-Keyed persistence entry reached N2 on the second attempt; the first timed out without a reboot request. The loader enumerated as `ttyACM1` instead of the application's `ttyACM0`, so pass the loader port explicitly. The guarded upgrade installed the candidate and the loader acknowledged CRC32 and start. The firmware identified over HID, the private record restored and saved, and a later backup matched it byte for byte.
+Keyed persistence entry reached N2 on the second attempt; the first timed out without a reboot request. The loader enumerated as `ttyACM1` instead of the application's `ttyACM0`, so pass the loader port explicitly. The guarded upgrade installed the candidate and the loader acknowledged CRC32 and start. The firmware identified over HID, the private record restored and saved, and a later backup matched it byte for byte. After an unplugged power cycle the firmware reported `Loaded` and the backup matched again.
 
 ## Guarded persistence installer
 

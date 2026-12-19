@@ -103,16 +103,18 @@ pub fn run(args: &[OsString]) -> Result<()> {
     match args.as_slice() {
         ["--identify"] | ["--backup", _] | ["--save"] | ["--enter-bootloader"] => list(),
         ["--identify", "--device", device] => {
-            let device = open(device)?.describe()?;
+            let mut client = open(device)?;
+            let device = client.describe()?;
             println!(
-                "{} {} protocol {}, {} rows by {} columns, {} layers, {} scalars",
+                "{} {} protocol {}, {} rows by {} columns, {} layers, {} scalars, settings {:?}",
                 device.keyboard,
                 device.firmware,
                 device.protocol,
                 device.rows,
                 device.columns,
                 device.layers,
-                device.scalars
+                device.scalars,
+                client.save_status()?
             );
             Ok(())
         }

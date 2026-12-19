@@ -14,7 +14,7 @@ use std::{env, error::Error, fs};
 pub const RF: usize = 0x27000;
 pub const APP: usize = 0x2e000;
 const RELEASE_END_LIMIT: usize = 0x72000;
-const FLASH_SIZE: usize = 512 * 1024;
+pub const FLASH_SIZE: usize = 512 * 1024;
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub fn sha256_hex(data: &[u8]) -> String {

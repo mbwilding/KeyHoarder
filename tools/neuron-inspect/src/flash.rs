@@ -60,6 +60,9 @@ impl<'a> Plan<'a> {
 }
 
 trait Link: Read + Write {
+    fn settle(&self) {
+        std::thread::sleep(Duration::from_millis(300));
+    }
     fn timeout(&mut self, duration: Duration) -> Result<()>;
     fn ensure_idle(&self) -> Result<()>;
 }
@@ -122,7 +125,7 @@ fn program(port: &mut (impl Link + ?Sized), plan: &Plan<'_>) -> Result<()> {
         }
         command(port, &format!("W{address:08x},{size:08x}#"), 1)?;
     }
-    std::thread::sleep(Duration::from_millis(300));
+    port.settle();
     command(port, "S#", 1)
 }
 
@@ -148,11 +151,9 @@ fn main() -> Result<()> {
     if combined {
         rest = &rest[1..];
     }
-    let image = build_image(
-        &fs::read_to_string(release)?,
-        &fs::read_to_string(radio)?,
-        elf.as_deref(),
-    )?;
+    let release = fs::read_to_string(release)?;
+    let radio = fs::read_to_string(radio)?;
+    let image = build_image(&release, &radio, elf.as_deref())?;
     let start = if combined { RF } else { APP };
     let plan = Plan::new(start, &image[start - RF..])?;
     println!(
@@ -168,6 +169,10 @@ fn main() -> Result<()> {
     );
     if rest.is_empty() {
         rehearsal::rehearse(&plan)?;
+        if elf.is_some() {
+            let stock = build_image(&release, &radio, None)?;
+            rehearsal::rollback(&stock, &plan)?;
+        }
         println!(
             "Simulated writes match the selected bytes and erase bounds. No device access. Actual erase behaviour unknown."
         );

@@ -1,5 +1,5 @@
 use super::{Link, PAGE, Plan, program};
-use neuron_inspect::Result;
+use neuron_inspect::{RF, Result};
 use std::{
     io::{self, Read, Write},
     time::Duration,
@@ -16,6 +16,8 @@ struct Peer<'a> {
     upload: usize,
     reply: &'static [u8],
     started: bool,
+    cut: Option<usize>,
+    changes: usize,
 }
 
 fn field(bytes: &[u8]) -> io::Result<usize> {
@@ -34,27 +36,30 @@ fn region(args: &[u8]) -> io::Result<(usize, usize)> {
 }
 
 impl<'a> Peer<'a> {
-    fn new(plan: &'a Plan<'a>) -> Self {
+    fn new(plan: &'a Plan<'a>, memory: Vec<u8>) -> Self {
         Self {
             plan,
-            memory: vec![GUARD; plan.data.len().next_multiple_of(PAGE) + 2],
+            memory,
             pending: Vec::new(),
             cursor: 0,
             upload: 0,
             reply: &[],
             started: false,
+            cut: None,
+            changes: 0,
         }
     }
 
-    fn verify(&self) -> Result<()> {
-        let end = self.memory.len() - 1;
-        let data_end = 1 + self.plan.data.len();
+    fn verify(&self, initial: &[u8]) -> Result<()> {
+        let start = self.plan.start;
+        let end = self.plan.erase_end;
+        let data_end = start + self.plan.data.len();
         if !self.started
             || !self.reply.is_empty()
             || !self.pending.is_empty()
-            || self.memory[0] != GUARD
-            || self.memory[end] != GUARD
-            || self.memory[1..data_end] != *self.plan.data
+            || self.memory[..start] != initial[..start]
+            || self.memory[end..] != initial[end..]
+            || self.memory[start..data_end] != *self.plan.data
             || self.memory[data_end..end].iter().any(|&b| b != 0xff)
         {
             return Err("incomplete or incorrect simulated flash contents".into());
@@ -81,10 +86,19 @@ impl Write for Peer<'_> {
         match cmd {
             [b'E', args @ .., b'#']
                 if self.cursor == 0
-                    && region(args)? == (self.plan.start, self.memory.len() - 2) =>
+                    && region(args)?
+                        == (self.plan.start, self.plan.erase_end - self.plan.start) =>
             {
-                let guard = self.memory.len() - 1;
-                self.memory[1..guard].fill(0xff);
+                for page in self.memory[self.plan.start..self.plan.erase_end]
+                    .as_chunks_mut::<PAGE>()
+                    .0
+                {
+                    page.fill(0xff);
+                    self.changes += 1;
+                    if self.cut == Some(self.changes) {
+                        return Err(io::ErrorKind::ConnectionReset.into());
+                    }
+                }
                 self.cursor = self.plan.start;
             }
             [b'U', size @ .., b'#']
@@ -99,8 +113,15 @@ impl Write for Peer<'_> {
             [b'W', args @ .., b'#']
                 if self.upload != 0 && region(args)? == (self.cursor, self.upload) =>
             {
-                let offset = 1 + self.cursor - self.plan.start;
-                self.memory[offset..offset + self.upload].copy_from_slice(payload);
+                let dest = &mut self.memory[self.cursor..self.cursor + self.upload];
+                if dest.iter().any(|&b| b != 255) {
+                    return Err(INVALID.into());
+                }
+                dest.copy_from_slice(payload);
+                self.changes += 1;
+                if self.cut == Some(self.changes) {
+                    return Err(io::ErrorKind::ConnectionReset.into());
+                }
                 self.cursor += self.upload;
                 self.upload = 0;
             }
@@ -123,6 +144,8 @@ impl Read for Peer<'_> {
 }
 
 impl Link for Peer<'_> {
+    fn settle(&self) {}
+
     fn ensure_idle(&self) -> Result<()> {
         if !self.reply.is_empty() {
             return Err("unconsumed response".into());
@@ -136,9 +159,76 @@ impl Link for Peer<'_> {
 }
 
 pub(super) fn rehearse(plan: &Plan<'_>) -> Result<()> {
-    let mut peer = Peer::new(plan);
-    program(&mut peer, plan)?;
-    peer.verify()
+    let initial = vec![GUARD; plan.erase_end + 1];
+    run(plan, &initial, None)?;
+    Ok(())
+}
+
+fn run(plan: &Plan<'_>, initial: &[u8], cut: Option<usize>) -> Result<Vec<u8>> {
+    let mut peer = Peer::new(plan, initial.to_vec());
+    peer.cut = cut;
+    let result = program(&mut peer, plan);
+    if let Some(stop) = cut {
+        let reason = result
+            .as_ref()
+            .err()
+            .and_then(|error| error.downcast_ref::<io::Error>())
+            .map(io::Error::kind);
+        if peer.changes != stop || peer.started || reason != Some(io::ErrorKind::ConnectionReset) {
+            return Err("simulation missed the selected interruption".into());
+        }
+        let pages = (plan.erase_end - plan.start) / PAGE;
+        let erased = plan.start + stop.min(pages) * PAGE;
+        let written = (stop.saturating_sub(pages) * PAGE).min(plan.data.len());
+        if peer.memory[..plan.start] != initial[..plan.start]
+            || peer.memory[plan.start..plan.start + written] != plan.data[..written]
+            || peer.memory[plan.start + written..erased]
+                .iter()
+                .any(|&b| b != 255)
+            || peer.memory[erased..] != initial[erased..]
+        {
+            return Err("unexpected bytes at simulated interruption".into());
+        }
+    } else {
+        result?;
+        peer.verify(initial)?;
+    }
+    Ok(peer.memory)
+}
+
+pub(super) fn rollback(stock: &[u8], candidate: &Plan<'_>) -> Result<()> {
+    let restore = Plan::new(
+        candidate.start,
+        stock
+            .get(candidate.start - RF..)
+            .ok_or("missing stock bytes")?,
+    )?;
+    if candidate.erase_end > restore.erase_end {
+        return Err("stock rollback would leave candidate pages behind".into());
+    }
+    let mut initial = vec![GUARD; neuron_inspect::FLASH_SIZE];
+    initial[RF..RF + stock.len()].copy_from_slice(stock);
+    initial[RF + stock.len()..restore.erase_end].fill(255);
+    let installed = run(candidate, &initial, None)?;
+    let check = |state: &[u8]| -> Result<()> {
+        if run(&restore, state, None)? != initial {
+            return Err("simulated rollback did not restore stock memory".into());
+        }
+        Ok(())
+    };
+    check(&installed)?;
+    let mut cuts = 0;
+    for (plan, source) in [(candidate, &initial), (&restore, &installed)] {
+        for stop in 1..=2 * plan.data.len().div_ceil(PAGE) {
+            check(&run(plan, source, Some(stop))?)?;
+            cuts += 1;
+        }
+    }
+    println!(
+        "RAM rollback matched stock after a complete install and {cuts} interrupted installs or restores. Assumes bootloader re-entry and exact sized erase. Stock SHA256 {}",
+        restore.digest()
+    );
+    Ok(())
 }
 
 #[cfg(test)]
@@ -149,14 +239,26 @@ mod tests {
     #[test]
     fn binary_payload_and_partial_last_page() -> Result<()> {
         let plan = Plan::new(APP, &[b'#'; PAGE + 4])?;
-        let mut peer = Peer::new(&plan);
+        let initial = vec![GUARD; plan.erase_end + 1];
+        let mut peer = Peer::new(&plan, initial.clone());
         program(&mut peer, &plan)?;
-        peer.verify()?;
-        for i in [0, 1, PAGE + 5, peer.memory.len() - 1] {
+        peer.verify(&initial)?;
+        for i in [APP - 1, APP, APP + PAGE + 4, peer.memory.len() - 1] {
             peer.memory[i] ^= 1;
-            assert!(peer.verify().is_err());
+            assert!(peer.verify(&initial).is_err());
             peer.memory[i] ^= 1;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn rollback_checks_both_offsets_and_rejects_excess_pages() -> Result<()> {
+        let stock = vec![0x43; APP - RF + PAGE + 4];
+        let candidate = vec![0x77; APP - RF + PAGE];
+        for base in [RF, APP] {
+            rollback(&stock, &Plan::new(base, &candidate[base - RF..])?)?;
+        }
+        assert!(rollback(&stock, &Plan::new(APP, &[0; 2 * PAGE + 4])?).is_err());
         Ok(())
     }
 
@@ -164,7 +266,8 @@ mod tests {
     fn rejects_wrong_erase_or_early_start() -> Result<()> {
         let plan = Plan::new(APP, b"test")?;
         for bad in [b"E0002e000,00002000#".as_slice(), b"E0002e000#", b"S#"] {
-            let mut peer = Peer::new(&plan);
+            let initial = vec![GUARD; plan.erase_end + 1];
+            let mut peer = Peer::new(&plan, initial.clone());
             peer.write_all(bad)?;
             assert!(peer.flush().is_err());
         }

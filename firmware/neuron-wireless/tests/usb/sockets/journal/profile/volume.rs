@@ -1,7 +1,6 @@
 use super::*;
-use core::mem::MaybeUninit;
 use embassy_futures::block_on;
-use image::journal::volume::{Volume, ram::Ram};
+use image::volume::{Ram, Runtime, Volume};
 
 fn mounted(
     media: &mut Ram,
@@ -9,8 +8,7 @@ fn mounted(
     test: impl FnOnce(&Io, &Cell<u32>, &Cell<u64>, &mut dyn FnMut() -> bool),
 ) {
     let mut runtime = Runtime::default();
-    let mut slot = MaybeUninit::uninit();
-    let (focus, volume) = block_on(Volume::open(media, &mut runtime, &mut slot)).unwrap();
+    let (focus, volume) = block_on(Volume::open(media, &mut runtime)).unwrap();
     let now = Cell::new(u32::MAX - 500);
     let submitted = Cell::new(0);
     block_on(volume.drive(
@@ -65,11 +63,11 @@ fn full_profile_then_edit_during_programming_survives_a_cold_mount() {
             reference.push(b);
         }
         drain_storage(turn);
-        assert_eq!(submitted.get(), 70);
+        assert_eq!(submitted.get(), 34);
         assert_eq!(io.recv(0x82), None);
         clock.set(start.wrapping_add(2002));
         drain_storage(turn);
-        assert_eq!(submitted.get(), 140);
+        assert_eq!(submitted.get(), 68);
         io.limit_in(0x82, usize::MAX);
         settle(turn);
         assert_eq!(io.recv(0x82).unwrap(), b"\r\n.\r\n");
@@ -77,7 +75,7 @@ fn full_profile_then_edit_during_programming_survives_a_cold_mount() {
     });
     let mut expected = initial;
     image::save(&mut reference, &mut expected).unwrap();
-    assert_eq!(&media.0[..image::SIZE], &expected);
+    assert_eq!(&media.0, &expected);
     let mut cold = image::restore(&expected).unwrap();
     mounted(&mut media, 3, |io, _, submitted, turn| {
         readback(io, turn, &mut cold);

@@ -1,8 +1,8 @@
-//! Cooperative host prototype. The caller supplies disposable pages and completion events.
+//! Cooperative two page writer. The caller supplies readbacks and completion events.
 use super::{Encoder, Error, Focus, SIZE, eeprom::SAVE_DELAY_MS, load_fresh, storage};
 
 const HEADER: usize = storage::HEADER as usize;
-const CHUNK: usize = 256;
+pub(super) const CHUNK: usize = 256;
 pub(super) const TIMEOUT_MS: u32 = 500;
 const RETRY_MS: u32 = 50;
 const ATTEMPTS: u8 = 3;
@@ -33,6 +33,16 @@ pub enum Completion {
     Success,
     Rejected,
     Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    Idle,
+    Wait(u32),
+    More,
+    Submitted(u64),
+    ResetReady,
+    Fault(Failure),
 }
 
 #[derive(Debug, PartialEq, Eq)]

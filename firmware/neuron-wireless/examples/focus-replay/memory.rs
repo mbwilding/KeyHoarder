@@ -26,7 +26,15 @@ fn sizes<F: Fn() -> PowerStatus + 'static>(_: F) {
     ));
     #[cfg(feature = "settings-replay")]
     {
-        use defy_core::focus::image::journal::{Controller, Journal, Runtime};
+        use defy_core::focus::image::{
+            journal::{Controller, Journal, Runtime},
+            volume,
+        };
+        print(format_args!(
+            "direct runtime={} media={}",
+            size_of::<volume::Runtime>(),
+            size_of::<volume::Ram>()
+        ));
         print(format_args!(
             "runtime={} journal={} controller={}",
             size_of::<Runtime>(),
@@ -47,7 +55,9 @@ fn sizes<F: Fn() -> PowerStatus + 'static>(_: F) {
 pub(super) fn run() {
     sizes(PowerStatus::default);
     #[cfg(feature = "settings-replay")]
-    if option_env!("DEFY_SETTINGS_JOURNAL").is_some() {
+    if option_env!("DEFY_SETTINGS_VOLUME").is_some() {
+        super::settings::journal::volume::run();
+    } else if option_env!("DEFY_SETTINGS_JOURNAL").is_some() {
         journal_startup();
     } else {
         startup();
@@ -75,9 +85,6 @@ fn journal_startup() {
     let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
     use core::mem::MaybeUninit;
     let slot = cortex_m::singleton!(: MaybeUninit<Journal> = MaybeUninit::uninit()).unwrap();
-    if option_env!("DEFY_SETTINGS_VOLUME").is_some() {
-        return super::settings::journal::volume::run(runtime, slot);
-    }
     if option_env!("DEFY_SETTINGS_PARTS").is_some() {
         return raw_startup(runtime, slot);
     }

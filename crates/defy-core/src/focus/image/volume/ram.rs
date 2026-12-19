@@ -1,19 +1,19 @@
-use super::{CAPACITY, PAGE, SIZE, WORD};
+use super::{PAGE, SIZE, WORD};
 use core::{future::poll_fn, task::Poll};
 use embedded_storage_async::nor_flash::{ErrorType, NorFlash, NorFlashErrorKind, ReadNorFlash};
 
 /// One disposable volume. Reuse only its bytes when simulating a power cut.
-pub struct Ram(pub [u8; CAPACITY]);
+pub struct Memory<const N: usize>(pub [u8; N]);
 
-impl Ram {
+impl<const N: usize> Memory<N> {
     pub fn seeded(primary: &[u8; SIZE]) -> Self {
-        let mut media = Self([0xff; CAPACITY]);
+        let mut media = Self([0xff; N]);
         media.0[..SIZE].copy_from_slice(primary);
         media
     }
 }
 
-impl ErrorType for Ram {
+impl<const N: usize> ErrorType for Memory<N> {
     type Error = NorFlashErrorKind;
 }
 
@@ -30,7 +30,7 @@ async fn suspend() {
     .await
 }
 
-impl ReadNorFlash for Ram {
+impl<const N: usize> ReadNorFlash for Memory<N> {
     const READ_SIZE: usize = 1;
     fn capacity(&self) -> usize {
         self.0.len()
@@ -47,7 +47,7 @@ impl ReadNorFlash for Ram {
     }
 }
 
-impl NorFlash for Ram {
+impl<const N: usize> NorFlash for Memory<N> {
     const WRITE_SIZE: usize = WORD;
     const ERASE_SIZE: usize = PAGE;
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {

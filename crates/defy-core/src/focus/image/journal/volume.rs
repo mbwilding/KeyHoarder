@@ -1,17 +1,15 @@
 //! Isolated five page volume for offline replay. Offsets are relative to the volume.
+use super::super::volume::driver;
 use super::{Controller, Error, Journal, Operation, Progress, Runtime, SIZE, WORD, pending::PAGE};
 use crate::focus::Focus;
 use crate::focus::image::writer::{Completion, Failure, Input, TIMEOUT_MS};
-use core::{
-    cell::{Cell, RefCell},
-    future::poll_fn,
-    mem::MaybeUninit,
-    pin::pin,
-    task::{Context, Poll},
-};
+use core::mem::MaybeUninit;
+pub use driver::Pump;
 use embedded_storage_async::nor_flash::NorFlash;
 
-pub mod ram;
+pub mod ram {
+    pub type Ram = crate::focus::image::volume::ram::Memory<{ super::CAPACITY }>;
+}
 #[cfg(test)]
 mod tests;
 
@@ -219,62 +217,16 @@ impl<'a, N: NorFlash> Volume<'a, N> {
     }
 }
 
-pub type Pump<'a> = dyn Fn(&mut Input<'_>, &mut Context<'_>) -> Progress + 'a;
-
+impl<N: NorFlash> driver::Storage for Volume<'_, N> {
+    fn poll(&mut self, input: &mut Input<'_>, now: u32) -> Progress {
+        self.poll(input, now)
+    }
+    async fn service(&mut self, ticket: u64, now: impl Fn() -> u32) -> Result<(), Failure> {
+        self.service(ticket, now).await
+    }
+}
 impl<N: NorFlash> Volume<'_, N> {
-    /// Poll once per USB turn. The caller schedules timer wakes for Wait.
     pub async fn drive<T>(self, now: impl Fn() -> u32, run: impl AsyncFnOnce(&Pump<'_>) -> T) -> T {
-        let slot = Cell::new(Some(self));
-        let request = Cell::new(None);
-        let started = Cell::new(None);
-        let fault = Cell::new(None);
-        let worker = pin!(async {
-            loop {
-                let ticket = poll_fn(|_| match request.take() {
-                    Some(ticket) => Poll::Ready(ticket),
-                    None => Poll::Pending,
-                })
-                .await;
-                let mut volume = slot.take().unwrap();
-                if let Err(error) = volume.service(ticket, &now).await {
-                    fault.set(Some(error));
-                }
-                slot.set(Some(volume));
-            }
-        });
-        let worker = RefCell::new(worker);
-        let pump = |input: &mut Input<'_>, cx: &mut Context<'_>| {
-            if let Some(error) = fault.get() {
-                return Progress::Fault(error);
-            }
-            let time = now();
-            if let Some(start) = started.get() {
-                let elapsed = time.wrapping_sub(start);
-                if elapsed >= TIMEOUT_MS {
-                    fault.set(Some(Failure::Timeout));
-                    return Progress::Fault(Failure::Timeout);
-                }
-                assert!(worker.borrow_mut().as_mut().poll(cx).is_pending());
-                let Some(volume) = slot.take() else {
-                    return Progress::Wait(TIMEOUT_MS - elapsed);
-                };
-                slot.set(Some(volume));
-                started.set(None);
-                if let Some(error) = fault.get() {
-                    return Progress::Fault(error);
-                }
-            }
-            let mut volume = slot.take().unwrap();
-            let time = now();
-            let step = volume.poll(input, time);
-            slot.set(Some(volume));
-            if let Progress::Submitted(ticket) = step {
-                request.set(Some(ticket));
-                started.set(Some(time));
-                cx.waker().wake_by_ref();
-            }
-            step
-        };
-        run(&pump).await
+        driver::drive(self, now, run).await
     }
 }

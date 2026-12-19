@@ -1,14 +1,10 @@
 use super::*;
 use core::{
-    mem::MaybeUninit,
     pin::pin,
     task::{Context, Poll, Waker},
 };
 use image::{
-    journal::{
-        Progress, Runtime,
-        volume::{Volume, ram::Ram},
-    },
+    volume::{Progress, Ram, Runtime, Volume},
     writer::Input,
 };
 
@@ -25,8 +21,7 @@ fn finish<F: Future>(task: F) -> F::Output {
 #[inline(never)]
 fn session(media: &mut Ram, save: bool) {
     let mut runtime = Runtime::default();
-    let mut slot = MaybeUninit::uninit();
-    let (focus, mut volume) = finish(Volume::open(media, &mut runtime, &mut slot)).unwrap();
+    let (focus, mut volume) = finish(Volume::open(media, &mut runtime)).unwrap();
     if save {
         upload(focus, |focus| {
             assert!(!matches!(
@@ -46,7 +41,7 @@ fn session(media: &mut Ram, save: bool) {
             for _ in 0..8192 {
                 match pump(&mut Input::Live(focus), &mut cx) {
                     Progress::ResetReady => {
-                        assert_eq!(submitted, if save { 70 } else { 0 });
+                        assert_eq!(submitted, if save { 34 } else { 0 });
                         return;
                     }
                     Progress::More | Progress::Wait(_) => (),
@@ -63,12 +58,10 @@ fn session(media: &mut Ram, save: bool) {
 pub(super) fn exercise(before: &[u8; image::SIZE], after: &[u8; image::SIZE]) {
     let mut media = Ram::seeded(before);
     session(&mut media, true);
-    assert_eq!(&media.0[..image::SIZE], after);
-    assert_eq!(&media.0[image::SIZE..2 * image::SIZE], after);
-    assert!(media.0[2 * image::SIZE..].iter().all(|&b| b == 255));
+    assert_eq!(&media.0, after);
     load(after);
     session(&mut media, false);
-    print(b"seal matched async volume after 70 requests and 42 cold reads\n\0");
+    print(b"seal matched async volume after 34 requests and 42 cold reads\n\0");
 }
 
 #[inline(never)]

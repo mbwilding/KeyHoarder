@@ -1,10 +1,6 @@
 use super::*;
 use embassy_futures::block_on;
-use image::journal::{
-    Runtime,
-    volume::{Volume, ram::Ram},
-};
-use std::mem::MaybeUninit;
+use image::volume::{Ram, Runtime, Volume};
 
 pub(super) fn check_restore(
     initial: &[u8; image::SIZE],
@@ -15,8 +11,7 @@ pub(super) fn check_restore(
     let mut media = Ram::seeded(initial);
     {
         let mut runtime = Runtime::default();
-        let mut slot = MaybeUninit::uninit();
-        let (focus, mut volume) = block_on(Volume::open(&mut media, &mut runtime, &mut slot))
+        let (focus, mut volume) = block_on(Volume::open(&mut media, &mut runtime))
             .map_err(|_| "cannot mount initial RAM volume")?;
         for entry in commands {
             write(focus, entry)?;
@@ -43,17 +38,16 @@ pub(super) fn check_restore(
             }
         }
         if volume.poll(&mut Input::Live(focus), 1001) != Progress::Idle
-            || requests != if initial == expected { 0 } else { 70 }
+            || requests != if initial == expected { 0 } else { 34 }
         {
             return Err("unexpected RAM volume save sequence".into());
         }
     }
-    if &media.0[..image::SIZE] != expected || media.0[2 * image::SIZE..].iter().any(|&b| b != 255) {
+    if &media.0 != expected {
         return Err("RAM volume differs from the expected saved image".into());
     }
     let mut runtime = Runtime::default();
-    let mut slot = MaybeUninit::uninit();
-    let (cold, _) = block_on(Volume::open(&mut media, &mut runtime, &mut slot))
+    let (cold, _) = block_on(Volume::open(&mut media, &mut runtime))
         .map_err(|_| "cannot remount saved RAM volume")?;
     check(cold, readbacks, "volume cold readback", true)
 }

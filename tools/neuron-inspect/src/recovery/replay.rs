@@ -601,7 +601,7 @@ fn apply(
     check_stock_starts(pages, &entries)?;
     let commands = &entries[..supplied];
     volume::check_restore(initial.selected(), commands, &entries, pages)?;
-    println!("Asynchronous RAM storage matched all 8192 bytes and the cold readbacks.");
+    println!("Asynchronous two page RAM storage matched all 8192 bytes and the cold readbacks.");
     if commands.iter().any(|entry| entry.truncates_on_stock) {
         let split = restart(&initial, commands, Replay::SplitTimings)?;
         if split.selected() != pages {
@@ -611,6 +611,7 @@ fn apply(
             "The stock split timing form matched the supplied decimal readbacks and saved image in Rust."
         );
     }
+    println!("Journal comparison only. The two page writer cannot recover an erased copy.");
     let (cuts, repairs) = interrupted_transaction(initial.clone(), commands, pages, repeat)?;
     if repeat {
         println!("{repairs} repair boundaries checked after a second interruption.");

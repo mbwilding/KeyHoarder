@@ -6,15 +6,7 @@ use crate::focus::{
     image::writer::{Completion, Failure, Input, Save, Step, TIMEOUT_MS, Writer, WriterStorage},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Progress {
-    Idle,
-    Wait(u32),
-    More,
-    Submitted(u64),
-    ResetReady,
-    Fault(Failure),
-}
+pub use super::super::writer::Progress;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Phase {

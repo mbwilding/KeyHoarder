@@ -1,26 +1,22 @@
 use super::*;
-use core::{cell::Cell, mem::MaybeUninit};
+use core::cell::Cell;
 use embassy_futures::block_on;
-use image::journal::volume::{CAPACITY, Volume, ram::Ram};
+use image::volume::{Ram, Runtime, Volume};
 
-pub(crate) fn run(runtime: &mut Runtime, slot: &mut MaybeUninit<Journal>) {
-    let media = cortex_m::singleton!(: Ram=Ram([255;CAPACITY])).unwrap();
-    setup((&mut media.0[..image::SIZE]).try_into().unwrap());
-    session(media, runtime, slot, false);
+pub(crate) fn run() {
+    let runtime = cortex_m::singleton!(: Runtime = Runtime::default()).unwrap();
+    let media = cortex_m::singleton!(: Ram = Ram::seeded(&[255; image::SIZE])).unwrap();
+    setup(&mut media.0);
+    session(media, runtime, false);
     assert_eq!(media.0[1896], 42);
-    assert_eq!(
-        &media.0[..image::SIZE],
-        &media.0[image::SIZE..2 * image::SIZE]
-    );
-    assert!(media.0[2 * image::SIZE..].iter().all(|&b| b == 255));
     *runtime = Runtime::default();
-    session(media, runtime, slot, true);
+    session(media, runtime, true);
     crate::memory::print(format_args!("volume cold read complete"));
 }
 
 #[inline(never)]
-fn session(media: &mut Ram, runtime: &mut Runtime, slot: &mut MaybeUninit<Journal>, cold: bool) {
-    let (focus, volume) = block_on(Volume::open(media, runtime, slot)).unwrap();
+fn session(media: &mut Ram, runtime: &mut Runtime, cold: bool) {
+    let (focus, volume) = block_on(Volume::open(media, runtime)).unwrap();
     wired_session(focus, volume, cold);
 }
 
@@ -35,12 +31,7 @@ fn wired_session(focus: &mut Focus, volume: Volume<'_, &mut Ram>, cold: bool) {
     ));
 }
 #[inline(never)]
-fn run_usb(
-    focus: &mut Focus,
-    pump: &image::journal::volume::Pump<'_>,
-    clock: &Cell<u32>,
-    cold: bool,
-) {
+fn run_usb(focus: &mut Focus, pump: &image::volume::Pump<'_>, clock: &Cell<u32>, cold: bool) {
     let tickets = Cell::new(0);
     let idle = Cell::new(false);
     let mut session = (focus, |input: &mut Input<'_>, cx: &mut Context<'_>| {
@@ -93,7 +84,7 @@ fn run_usb(
             if traffic.output_len.get() == 8 {
                 return;
             }
-        } else if tickets.get() == 70 && idle.get() {
+        } else if tickets.get() == 34 && idle.get() {
             if blocked {
                 blocked = false;
                 assert_eq!(traffic.output_len.get(), 0);

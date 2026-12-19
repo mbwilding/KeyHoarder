@@ -45,7 +45,7 @@ grep -qx "seal matched 416 decimal input stalls with 144 stock divergences" "$ou
 grep -qx "seal matched 514 numeric modes and 22 direction changes" "$out/result"
 grep -qx "seal checked 148 malformed and partial restores with 42 consumed commands and 94 differences" "$out/result"
 grep -qx "seal checked 54 numeric separators, 24 untrimmed suffixes and 2 palette formats" "$out/result"
-grep -qx "seal matched async volume after 70 requests and 42 cold reads" "$out/result"
+grep -qx "seal matched async volume after 34 requests and 42 cold reads" "$out/result"
 grep -qx "seal confirmed 42 mode commands consumed around the client timeout" "$out/result"
 grep -qx "seal confirmed 16 readbacks consumed across 8 stalled setters" "$out/result"
 grep -qx "seal matched 86 profile edits and 172 readbacks" "$out/result"

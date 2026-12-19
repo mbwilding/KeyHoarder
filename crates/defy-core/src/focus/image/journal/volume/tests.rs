@@ -1,5 +1,6 @@
 use super::{ram::Ram, *};
 use crate::focus::image::{journal::tests::fixture, tests::send};
+use core::cell::Cell;
 use core::{
     pin::pin,
     task::{Context, Waker},
@@ -128,7 +129,7 @@ fn refuses_uninitialised_ambiguous_or_shared_media_without_writes() {
         );
         assert_eq!(media.0, before);
     }
-    let mut erased = Ram([255; CAPACITY]);
+    let mut erased = Ram::seeded(&[255; SIZE]);
     assert!(
         finish(Volume::open(
             &mut erased,

@@ -25,7 +25,7 @@ fn impact(base: usize, end: usize) -> Impact {
 pub(crate) fn compare_updates(stock_end: usize, candidate_end: usize) {
     let ceiling = stock_end.max(candidate_end).next_multiple_of(PAGE);
     println!(
-        "Model only. Stock and candidate require space through {ceiling:#07x} exclusive. The RAM journal assumes {JOURNAL_PAGES} extra pages."
+        "Model only. Stock and candidate require space through {ceiling:#07x} exclusive. The two page writer uses stock EEPROM. The comparison journal assumes {JOURNAL_PAGES} extra pages."
     );
     for base in [0x75000, 0x77000] {
         let narrow = impact(base, ceiling);

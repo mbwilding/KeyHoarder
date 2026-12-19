@@ -8,6 +8,8 @@ pub mod eeprom;
 pub mod journal;
 #[cfg(not(target_os = "none"))]
 pub mod template;
+#[cfg(any(test, feature = "settings-replay"))]
+pub mod volume;
 pub mod writer;
 
 pub const SIZE: usize = 8192;

@@ -129,7 +129,9 @@ fn program(port: &mut (impl Link + ?Sized), plan: &Plan<'_>) -> Result<()> {
         command(port, &format!("W{address:08x},{size:08x}#"), 1)?;
     }
     port.settle();
-    command(port, "S#", 1)
+    command(port, "S#", 1).map_err(|e| {
+        format!("All writes acknowledged. Start unconfirmed ({e}). Check USB enumeration before considering a retry.").into()
+    })
 }
 
 fn main() -> Result<()> {
@@ -194,8 +196,7 @@ fn main() -> Result<()> {
     let base = layout::report(Path::new(mbr), extra.first().map(Path::new))?;
     plan.authorise(hash.to_str().ok_or(USAGE)?, base)?;
     let mut port = transport::open(path.to_str().ok_or(USAGE)?)?;
-    program(port.as_mut(), &plan)
-        .map_err(|e| format!("update interrupted, flash may be incomplete: {e}"))?;
+    program(port.as_mut(), &plan).map_err(|e| format!("Update unverified. {e}"))?;
     println!("Write and start requests acknowledged. No readback or boot verification.");
     Ok(())
 }

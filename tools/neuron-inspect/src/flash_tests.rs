@@ -87,10 +87,31 @@ fn bad_reply_stops_before_any_further_write() -> Result<()> {
                 fault: Some((index + 1, reply)),
                 ..Mock::default()
             };
-            assert!(program(&mut link, &plan).is_err());
+            let error = program(&mut link, &plan).unwrap_err().to_string();
+            assert_eq!(
+                error.contains("All writes acknowledged. Start unconfirmed"),
+                index == 3
+            );
             assert_eq!(link.sent, expected[..end]);
             assert_eq!(link.reads.len(), index + 1);
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_start_suffix_leaves_boot_unconfirmed_without_retry() -> Result<()> {
+    let plan = Plan::new(APP, b"test")?;
+    let ack = &b"ACK\r\n"[..];
+    for len in 0..ack.len() {
+        let mut link = Mock::default();
+        link.fragments.extend([ack, ack, ack, &ack[..len], &[]]);
+        let error = program(&mut link, &plan).unwrap_err().to_string();
+        assert!(error.contains("All writes acknowledged. Start unconfirmed"));
+        assert_eq!(
+            link.sent,
+            b"E0002e000,00001000#U00000004#testW0002e000,00000004#S#"
+        );
     }
     Ok(())
 }

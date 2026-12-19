@@ -1,6 +1,6 @@
 # Defy Wireless Neuron physical recovery
 
-**Stock restored on 19 December 2026.** The [second trial](#second-wired-rust-trial) captured SPI activity and the [second rollback](#second-stock-rollback) restored both side IDs and all settings after a power cycle. The [first Rust trial](#first-wired-rust-trial) reached USB but failed to register either half. [Physical recovery and rollback](#first-physical-stock-rollback) succeeded. Recovery from an interrupted upload remains untested.
+**The [third wired Rust trial](#third-wired-rust-trial) passed on 19 December 2026. Rust is running with settings in RAM.** The [second trial](#second-wired-rust-trial) captured SPI activity and the [second rollback](#second-stock-rollback) restored both side IDs and all settings after a power cycle. The [first Rust trial](#first-wired-rust-trial) reached USB but failed to register either half. [Physical recovery and rollback](#first-physical-stock-rollback) succeeded. Recovery from an interrupted upload remains untested.
 
 ## Observed USB cycle
 
@@ -147,3 +147,15 @@ Both counts then stayed unchanged for at least 48 host seconds while USB queries
 The owner reported red lights and no typing on either half. Physical entry on the original USB port returned N2. Rust software entry was deliberately skipped after its earlier failure. The guarded rollback verified N2, the MBR pointer and RF prefix before requesting the stock 37 page application range. Stock CRC32 `EA0A24E6` and start were acknowledged. The restore verified all 43 settings and lighting mode zero on a fresh connection. A second direct settings comparison also passed.
 
 After the owner disconnected and reconnected USB, all 43 settings still matched. Focus returned `v2.6.0`, left ID 1 and right ID 2. The owner confirmed typing on both halves, custom layout and lighting.
+
+## Third wired Rust trial
+
+On 19 December 2026 the owner authorised the [internal RC trial](neuron-flash.md#third-wired-trial-with-internal-rc), restore after successful typing and rollback if typing failed. A fresh private backup matched all 43 stock settings by direct readback and was identical to the rehearsed export. Pairing and desktop names were excluded.
+
+Stock software entry requested the settings erase and reached N2 on the same port. The guarded upload passed the live loader, pointer, RF prefix and stock application CRC checks. It requested 24 application pages from `0x2E000` to `0x46000` exclusive. N2 acknowledged the 98,104 byte application CRC32 `0986121D` and start. The payload SHA256 was `90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5`. The application enumerated and responded to Focus.
+
+Before restore, format 2 reported LFCLKSRC, LFCLKSRCCOPY and active source all zero, with request and running bits set. RTC1 PRESCALER was zero. The first sample pair showed 65,784 counter ticks and 1,935 completed housekeeping passes in 2,000 to 2,002 host milliseconds. Both reset inputs were high. Both sockets armed with the semaphore already owned. Left ID 1 and right ID 2 connected. Both received two byte polls and longer packets. The owner confirmed typing on both halves with the default layout.
+
+The Rust flasher restored the fresh backup into RAM. All 43 settings and lighting mode zero matched after reopening the port. A separate comparison verified all 43 again. The last socket snapshots showed 1,102 and 1,025 transfers respectively, with no invalid DMA, rejected slots or idle timeouts. Both IDs remained connected. The owner confirmed typing on both halves, custom layout, layers and lights. No rollback or power cycle followed.
+
+This is the first successful wired typing trial. Explicit internal RC selection and RTC1 cleanup changed together. The result supports the shared XL pin hypothesis without isolating the cause. It does not establish cold boot, persistent settings, reconnect, wireless operation or Rust software recovery. Power loss requires restoring the private backup again. No further device operation is authorised by this trial.

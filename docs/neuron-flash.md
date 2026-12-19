@@ -1,6 +1,6 @@
 # Wireless Neuron flashing tool
 
-**Experimental.** The [wired Rust trial](physical-recovery.md#first-wired-rust-trial) reached USB and restored settings, but neither half registered and software reboot failed. The [physical stock rollback](physical-recovery.md#first-physical-stock-rollback) succeeded. Do not reinstall this candidate. Review the [recovery checklist](recovery.md#approval-and-rollback-checklist) before another operation.
+**Experimental.** The [third trial](physical-recovery.md#third-wired-rust-trial) passed wired typing and a volatile settings restore. The [first wired Rust trial](physical-recovery.md#first-wired-rust-trial) reached USB and restored settings, but neither half registered and software reboot failed. The [physical stock rollback](physical-recovery.md#first-physical-stock-rollback) succeeded. Do not reinstall this candidate. Review the [recovery checklist](recovery.md#approval-and-rollback-checklist) before another operation.
 
 **Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed loader matched historical code and MBR comparisons. The installed loader also acknowledged a sized application erase, writes, payload CRC and start during the first trial.
 
@@ -121,7 +121,7 @@ Format 1 ends here. [Format 2](../crates/defy-core/src/diagnostic_wire.rs) appen
 
 ## Third wired trial with internal RC
 
-**Offline rehearsal complete. No live authorisation.** The application from `d771d04` tests the [clock takeover](startup.md#internal-rc-trial-guards) with format 2 diagnostics. It retains both reset pins as inputs. Its clock checks can stop the application before USB, so plan on the internal button for recovery. A busy or unobserved peripheral, failure to release XL1 or XL2, or an unrelated half startup problem could still prevent typing.
+**[Hardware trial passed](physical-recovery.md#third-wired-rust-trial) on 19 December 2026. No remaining live authorisation.** The application from `d771d04` tests the [clock takeover](startup.md#internal-rc-trial-guards) with format 2 diagnostics. It retains both reset pins as inputs. Its clock checks can stop the application before USB, so plan on the internal button for recovery. A busy or unobserved peripheral, failure to release XL1 or XL2, or an unrelated half startup problem could still prevent typing.
 
 Rebuild and rehearse offline from the root with a private backup.
 

@@ -362,6 +362,8 @@ pub struct Focus {
     reboot: bool,
     #[cfg(feature = "first-save")]
     pub save_state: image::SaveState,
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    pending_side: Option<SideEvent>,
 }
 
 impl Default for Focus {
@@ -411,6 +413,8 @@ impl Default for Focus {
             reboot: false,
             #[cfg(feature = "first-save")]
             save_state: image::SaveState::Disabled,
+            #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+            pending_side: None,
         }
     }
 }
@@ -440,6 +444,175 @@ impl Focus {
         self.active = 1 << layer;
         self.layer_edit = Some(LayerEdit::Move(layer));
         true
+    }
+
+    pub fn set_only_custom(&mut self, on: bool) {
+        self.model.only_custom = on;
+        self.model.default_layer = self.model.default_layer.min(NO_LAYER.into());
+        self.model.keymap_dirty = true;
+        if on {
+            self.active &= 0x3ff;
+            if self.active == 0 {
+                self.active = 1;
+            }
+            if (10..u16::from(NO_LAYER)).contains(&self.model.default_layer) {
+                self.model.default_layer = 0;
+            }
+            self.layer_edit = Some(LayerEdit::Limit);
+        }
+    }
+
+    pub fn set_default_layer(&mut self, layer: u8) {
+        if layer < self.layer_limit() {
+            self.model.default_layer = layer.into();
+            self.active = 1 << layer;
+            self.layer_edit = Some(LayerEdit::Move(layer));
+        } else if layer >= NO_LAYER {
+            self.model.default_layer = NO_LAYER.into();
+        }
+    }
+
+    /// The `hardware.spi` values as little endian 16 bit words, returning the byte length.
+    #[cfg(feature = "spi-diagnostics")]
+    pub fn spi_words(&self, out: &mut [u8]) -> usize {
+        use crate::{diagnostic_wire::VERSION, diagnostics, wired::Port};
+        let live = self.spi_sampler.map(|sample| sample());
+        let mut words = out.as_chunks_mut::<2>().0.iter_mut();
+        let mut len = 0;
+        let mut put = |value: u16| {
+            if let Some(word) = words.next() {
+                *word = value.to_le_bytes();
+                len += 2;
+            }
+        };
+        put(if live.is_some() { VERSION } else { 1 });
+        diagnostics::snapshot().into_iter().for_each(&mut put);
+        for port in [Port::One, Port::Two] {
+            diagnostics::port(port)
+                .snapshot()
+                .into_iter()
+                .for_each(&mut put);
+        }
+        if let Some(live) = live {
+            for value in live
+                .words()
+                .into_iter()
+                .chain(diagnostics::port(Port::One).lengths())
+                .chain(diagnostics::port(Port::Two).lengths())
+            {
+                put(value as u16);
+                put((value >> 16) as u16);
+            }
+        }
+        len
+    }
+
+    pub fn chip_id(&self) -> Option<[u32; 2]> {
+        self.id
+    }
+
+    pub fn layout(&self) -> (bool, u8) {
+        (self.model.only_custom, self.model.default_layer as u8)
+    }
+
+    pub fn activate_layer(&mut self, layer: u8) -> bool {
+        if layer >= self.layer_limit() {
+            return false;
+        }
+        self.active |= 1 << layer;
+        self.layer_edit = Some(LayerEdit::Activate(layer));
+        true
+    }
+
+    pub fn deactivate_layer(&mut self, layer: u8) -> bool {
+        if layer >= self.layer_limit() {
+            return false;
+        }
+        self.active &= !(1 << layer);
+        self.layer_edit = Some(LayerEdit::Deactivate(layer));
+        true
+    }
+
+    pub fn set_layer_mask(&mut self, mask: u32) -> bool {
+        if mask >> self.layer_limit() != 0 {
+            return false;
+        }
+        self.active = mask;
+        self.layer_edit = Some(LayerEdit::State);
+        true
+    }
+
+    pub fn keyscan(&self) -> u8 {
+        self.model.keyscan
+    }
+
+    pub fn set_keyscan(&mut self, interval: u8) {
+        self.model.keyscan = interval;
+        self.model.keyscan_pending = true;
+        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+        {
+            self.pending_side = Some(SideEvent::Keyscan(interval));
+        }
+    }
+
+    pub fn trigger_macro(&mut self, id: u8) -> bool {
+        let valid = id < 128;
+        if valid {
+            self.trigger = Some(id);
+        }
+        valid
+    }
+
+    pub fn step_mode(&mut self, next: bool) {
+        let direction = if next {
+            Direction::Next
+        } else {
+            Direction::Previous
+        };
+        let mode = direction.select(self.model.settings.mode);
+        let _ = self.model.set_mode(mode, self.layer);
+    }
+
+    /// Side effects a typed scalar write shares with the matching Focus command.
+    pub fn scalar_written(&mut self, index: usize) {
+        let Some((name, _, _)) = Model::scalar_info(index) else {
+            return;
+        };
+        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+        if name.starts_with("led.brightness") {
+            self.pending_side = Some(SideEvent::Brightness(self.model.settings.brightness()));
+        } else if name == "wireless.battery.savingMode" {
+            let mode = self.model.settings.scalar_at(index) as u8;
+            self.pending_side = Some(SideEvent::BatterySaving(mode));
+        }
+        let _ = name;
+    }
+
+    /// Engine state readbacks: 0 combos, 1 auto shift, 2 caps word.
+    pub fn engine_state(&self, kind: u8) -> &[u16] {
+        match kind {
+            0 => &self.combo_state,
+            1 => &self.auto_state,
+            _ => &self.caps_state,
+        }
+    }
+
+    pub fn telemetry(&self) -> crate::wired::Telemetry {
+        self.telemetry
+    }
+
+    /// Reading a side's battery status asks the radio for a fresh one, as Focus does.
+    pub fn battery_status_read(&mut self, side: dygma_protocol::Side) {
+        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+        {
+            self.pending_side = Some(SideEvent::BatteryStatus(side));
+        }
+        let _ = side;
+    }
+
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    pub fn take_side_event(&mut self) -> Option<SideEvent> {
+        self.pending_side.take()
     }
 
     pub fn loader_available(&self) -> bool {
@@ -928,32 +1101,9 @@ impl Focus {
             ("settings.valid?", []) => out.write_str("false ").unwrap(),
             ("settings.version", []) => out.number(1),
             ("settings.defaultLayer", []) => out.number(self.model.default_layer),
-            ("settings.defaultLayer", &[value]) => {
-                let layer = value as u8;
-                if u16::from(layer) < layers {
-                    self.model.default_layer = layer.into();
-                    self.active = 1 << layer;
-                    self.layer_edit = Some(LayerEdit::Move(layer));
-                } else if layer >= NO_LAYER {
-                    self.model.default_layer = NO_LAYER.into();
-                }
-            }
+            ("settings.defaultLayer", &[value]) => self.set_default_layer(value as u8),
             ("keymap.onlyCustom", []) => out.number(self.model.only_custom as u16),
-            ("keymap.onlyCustom", &[n]) if n <= 1 => {
-                self.model.only_custom = n == 1;
-                self.model.default_layer = self.model.default_layer.min(NO_LAYER.into());
-                self.model.keymap_dirty = true;
-                if self.model.only_custom {
-                    self.active &= 0x3ff;
-                    if self.active == 0 {
-                        self.active = 1;
-                    }
-                    if (10..u16::from(NO_LAYER)).contains(&self.model.default_layer) {
-                        self.model.default_layer = 0;
-                    }
-                    self.layer_edit = Some(LayerEdit::Limit);
-                }
-            }
+            ("keymap.onlyCustom", &[n]) if n <= 1 => self.set_only_custom(n == 1),
             ("keymap.custom", a) if let Some(mask) = self.line.transparency => {
                 self.model.custom[..a.len()].copy_from_slice(a);
                 self.model.transparency = mask;

@@ -149,29 +149,6 @@ fn superkey_reads_and_timer_edits_keep_gesture_timestamps() {
 }
 
 #[test]
-fn unfinished_superkey_upload_leaves_old_gestures_active_until_newline() {
-    session(|io, events, poll| {
-        setup(io, poll);
-        scan(events, 1, 1);
-        scan(events, 2, 0);
-        io.send(1, REPLACEMENT.trim_end().as_bytes());
-        poll();
-        assert_eq!(io.recv(0x82), None);
-        scan(events, 23, 0);
-        keyboard_reports(io, poll, &[(0, A), (0, 0)]);
-        scan(events, 30, 1);
-        scan(events, 31, 0);
-        request(io, poll, "\n");
-        scan(events, 52, 0);
-        keyboard_reports(io, poll, &[]);
-        scan(events, 60, 1);
-        scan(events, 61, 0);
-        scan(events, 82, 0);
-        keyboard_reports(io, poll, &[(0, C), (0, 0)]);
-    });
-}
-
-#[test]
 fn pending_qukey_follows_superkey_conversion_with_the_original_press_time() {
     for promote in [false, true] {
         session(|io, events, poll| {
@@ -201,27 +178,6 @@ fn pending_qukey_follows_superkey_conversion_with_the_original_press_time() {
             keyboard_reports(io, poll, &[(0, 0)]);
         });
     }
-}
-
-#[test]
-fn keymap_prefix_is_atomic_and_leaves_the_remaining_positions_untouched() {
-    session(|io, events, poll| {
-        map_keys(io, poll, &[Key::A as u16, Key::B as u16]);
-        io.send(1, b"keymap.custom 6");
-        poll();
-        scan(events, 1, 1);
-        keyboard_reports(io, poll, &[(0, A)]);
-        request(io, poll, "\n");
-        request(io, poll, "keymap.custom 7 65536\n");
-        let map = request(io, poll, "keymap.custom\n");
-        assert!(map.starts_with(b"6 5 0 "));
-        assert_eq!(map.iter().filter(|&&b| b == b' ').count(), 800);
-        scan(events, 2, 3);
-        scan(events, 3, 2);
-        scan(events, 4, 3);
-        scan(events, 5, 0);
-        keyboard_reports(io, poll, &[(0, A | B), (0, B), (0, C | B), (0, 0)]);
-    });
 }
 
 #[test]

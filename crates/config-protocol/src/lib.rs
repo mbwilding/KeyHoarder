@@ -197,6 +197,68 @@ pub enum Request<'a> {
     Save,
     SaveStatus,
     Loader(LoaderStep),
+    ReadLayout,
+    WriteLayout {
+        only_custom: bool,
+        default_layer: u8,
+    },
+    ReadKeyscan,
+    WriteKeyscan {
+        interval: u8,
+    },
+    ActivateLayer {
+        layer: u8,
+    },
+    DeactivateLayer {
+        layer: u8,
+    },
+    SetLayers {
+        mask: u32,
+    },
+    StepMode {
+        next: bool,
+    },
+    TriggerMacro {
+        id: u8,
+    },
+    Telemetry,
+    /// Asks a wireless side for a fresh battery status.
+    RefreshBattery {
+        right: bool,
+    },
+    /// Engine state as little endian words.
+    State(EngineState),
+    Diagnostics(Diagnostic),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EngineState {
+    Combos,
+    AutoShift,
+    CapsWord,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Diagnostic {
+    /// SPI link counters as little endian words, in the `diagnostic_wire` order.
+    Spi,
+    SettingsPages,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Side {
+    pub connected: bool,
+    pub device: u16,
+    pub level: Option<u8>,
+    pub status: Option<u8>,
+    pub version: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pages {
+    Unknown,
+    ReadFailed,
+    Scanned { loader: u32, blank: [bool; 2] },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,6 +300,8 @@ pub struct Description<'a> {
     /// Byte lengths of [`Table::Keys`] through [`Table::Colors`], in order.
     pub tables: [u16; 6],
     pub layer_name_bytes: u8,
+    pub chip_id: Option<[u32; 2]>,
+    pub chip_info: Option<[u32; 5]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,13 +310,27 @@ pub enum Response<'a> {
     Rejected(Reason),
     Description(Description<'a>),
     Table(&'a [u8]),
-    ScalarInfo { name: &'a str, min: u16, max: u16 },
+    ScalarInfo {
+        name: &'a str,
+        min: u16,
+        max: u16,
+    },
     Scalar(u16),
     LayerName(&'a str),
     Mode(u8),
-    Layers { active: u32, top: u8 },
+    Layers {
+        active: u32,
+        top: u8,
+    },
     Save(SaveState),
     Loader(LoaderState),
+    Layout {
+        only_custom: bool,
+        default_layer: u8,
+    },
+    Keyscan(u8),
+    Telemetry([Side; 2]),
+    Pages(Pages),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

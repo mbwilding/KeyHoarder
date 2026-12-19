@@ -105,6 +105,22 @@ fn requests_and_responses_round_trip_through_postcard() {
             scalars: 35,
             tables: [1600, 1548, 578, 2048, 64, 1780],
             layer_name_bytes: 24,
+            chip_id: Some([1, 2]),
+            chip_info: None,
+        }),
+        Response::Telemetry([
+            Side {
+                connected: true,
+                device: 3,
+                level: Some(80),
+                status: None,
+                version: Some(0x0206_0000),
+            },
+            Side::default(),
+        ]),
+        Response::Pages(Pages::Scanned {
+            loader: 0x77000,
+            blank: [true, false],
         }),
         Response::Rejected(Reason::OutOfRange),
         Response::Layers { active: 5, top: 2 },

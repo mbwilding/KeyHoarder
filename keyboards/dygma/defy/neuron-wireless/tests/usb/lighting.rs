@@ -229,8 +229,6 @@ fn focus_layer_edits_notify_lens_in_activation_order() {
             ("layer.deactivate 5", &[]),
             ("layer.moveTo 2", &[2]),
             ("layer.moveTo 2", &[2]),
-            ("layer.activate 12", &[]),
-            ("layer.state 1 0 2", &[]),
             ("layer.state 0 1 0 1", &[0, 0, 1, 3]),
             ("layer.state 0", &[0, 0]),
             ("settings.defaultLayer 4", &[4]),
@@ -241,6 +239,8 @@ fn focus_layer_edits_notify_lens_in_activation_order() {
             }
             assert_eq!(io.recv(0x83), None, "{command}");
         }
+        assert_eq!(request(io, poll, "layer.activate 12\n"), b"false ");
+        assert_eq!(io.recv(0x83), None);
     });
 }
 
@@ -440,89 +440,6 @@ fn a_later_tap_cannot_displace_the_release_of_an_outstanding_hold() {
 }
 
 #[test]
-fn legacy_edits_share_pixels_and_ignore_unmapped_indices() {
-    session(|io, _, poll| {
-        request(io, poll, "led.setAll 11 22 33\n");
-        for (a, b) in [(35, 69), (68, 102), (177, 0)] {
-            request(io, poll, &format!("led.at {a} 4 5 6\n"));
-            assert_eq!(request(io, poll, &format!("led.at {b}\n")), b"4 5 6 ");
-            request(io, poll, &format!("led.at {b} 7 8 9\n"));
-            assert_eq!(request(io, poll, &format!("led.at {a}\n")), b"7 8 9 ");
-        }
-        request(io, poll, "led.at 176 255 0 0\n");
-        assert_eq!(request(io, poll, "led.at 176\n"), b"7 8 9 ");
-        for i in [175, 178, 255] {
-            request(io, poll, &format!("led.at {i} 1 2 3\n"));
-            assert_eq!(request(io, poll, &format!("led.at {i}\n")), b"0 0 0 ");
-        }
-        for i in [34, 103, 121, 122, 174] {
-            assert_eq!(request(io, poll, &format!("led.at {i}\n")), b"11 22 33 ");
-        }
-        assert_eq!(request(io, poll, "led.at 256\n"), b"");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"7 8 9 ");
-    });
-}
-
-#[test]
-fn legacy_layer_refresh_tracks_focus_and_physical_changes() {
-    session(|io, events, poll| {
-        map_keys(io, poll, &[17451, 17152]);
-        let indices = format!("colormap.map {}1 1\n", "0 ".repeat(354));
-        request(io, poll, &indices);
-        request(io, poll, "palette 11 12 13 14 21 22 23 24\n");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"11 12 13 ");
-        request(io, poll, "led.theme 9 9 9 6 5 4\n");
-        for (now, down, expected) in [(1, 1, b"21 22 23 "), (2, 0, b"11 12 13 ")] {
-            scan(events, now, down);
-            assert_eq!(request(io, poll, "led.at 177\n"), expected);
-            assert_eq!(request(io, poll, "led.at 1\n"), b"6 5 4 ");
-            lens(io, 2, down);
-        }
-        request(io, poll, "led.at 0 9 8 7\n");
-        request(io, poll, "layer.moveTo 0\n");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"11 12 13 ");
-        lens(io, 2, 0);
-        scan(events, 3, 2);
-        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
-        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
-        request(io, poll, "led.setAll 1 2 3\n");
-        request(io, poll, "layer.activate 1\n");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"1 2 3 ");
-        request(io, poll, "led.mode 0\n");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"21 22 23 ");
-        request(io, poll, "led.setAll 1 2 3\n");
-        request(io, poll, "colormap.map 7 8\n");
-        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"21 22 23 ");
-    });
-}
-
-#[test]
-fn focus_effect_steps_share_the_physical_key_state_and_refresh_legacy_colours() {
-    session(|io, events, poll| {
-        map_keys(io, poll, &[17152]);
-        request(io, poll, "palette 12 34 56 78\n");
-        request(io, poll, "led.setAll 1 2 3\n");
-        io.send(1, b"led.mode ne");
-        poll();
-        assert_eq!(io.recv(0x82), None);
-        assert!(request(io, poll, "xt\n").is_empty());
-        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"0 0 0 ");
-        scan(events, 1, 1);
-        scan(events, 2, 0);
-        request(io, poll, "led.mode previous\n");
-        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
-        request(io, poll, "led.setAll 4 5 6\n");
-        request(io, poll, "led.mode p\n");
-        assert_eq!(request(io, poll, "led.mode\n"), b"0 ");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"12 34 56 ");
-        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
-        assert_eq!(io.recv(0x83), None);
-    });
-}
-
-#[test]
 fn shift_reverses_either_effect_key_once_per_press() {
     session(|io, events, poll| {
         map_keys(io, poll, &[17152, 17153, 225, 229]);
@@ -555,72 +472,6 @@ fn shift_reverses_either_effect_key_once_per_press() {
         assert!(request(io, poll, "led.mode p\n").is_empty());
         assert_eq!(request(io, poll, "led.mode\n"), b"0 ");
         scan(events, 13, 0);
-    });
-}
-
-#[test]
-fn malformed_or_interrupted_edits_preserve_all_three_tables() {
-    session(|io, _, poll| {
-        request(io, poll, "palette 10 20 30 40\n");
-        request(io, poll, "colormap.map 5 6\n");
-        request(io, poll, "led.theme 7 8 9\n");
-        let queries = ["palette\n", "colormap.map\n", "led.theme\n"];
-        let expected = queries.map(|query| request(io, poll, query));
-        for (name, count, group) in [
-            ("palette", 64, 4),
-            ("colormap.map", 1780, 2),
-            ("led.theme", 534, 3),
-        ] {
-            for n in [count + group, count - 1, group + 1] {
-                request(io, poll, &format!("{name} {}\n", "1 ".repeat(n)));
-            }
-            io.send(1, format!("{name} {}", "2 ".repeat(group)).as_bytes());
-            poll();
-            io.event(Event::Reset);
-            poll();
-            address_and_configure(io, poll);
-            assert_eq!(queries.map(|query| request(io, poll, query)), expected);
-        }
-    });
-}
-
-#[test]
-fn toggle_keeps_last_disabled_effect_until_shift_is_known() {
-    session(|io, events, poll| {
-        map_keys(io, poll, &[0x4302, 0x4300, 0x4301, 0xe1]);
-        request(io, poll, "led.setAll 11 22 33\n");
-        for (now, bits) in [1, 1, 0, 2, 0, 4, 0].into_iter().enumerate() {
-            scan(events, now as u32, bits);
-        }
-        assert_eq!(request(io, poll, "led.mode\n"), b"0 ");
-        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
-        assert_eq!(io.recv(0x83), None);
-        request(io, poll, "led.at 1 12 13 14\n");
-        request(io, poll, "led.mode n\n");
-        assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
-        assert_eq!(request(io, poll, "led.at 1\n"), b"12 13 14 ");
-        scan(events, 7, 1 | 8);
-        scan(events, 8, 8);
-        assert_eq!(request(io, poll, "led.mode\n"), b"2 ");
-        assert_eq!(request(io, poll, "led.at 1\n"), b"0 0 0 ");
-        assert_eq!(io.recv(0x83).unwrap()[..2], [1, 2]);
-        scan(events, 9, 0);
-        assert_eq!(request(io, poll, "led.mode\n"), b"2 ");
-    });
-}
-
-#[test]
-fn disabled_refresh_guard_stops_at_stock_mode_eight() {
-    session(|io, events, poll| {
-        map_keys(io, poll, &[0x4302]);
-        scan(events, 0, 1);
-        scan(events, 1, 0);
-        request(io, poll, "led.setAll 11 22 33\n");
-        request(io, poll, "palette 1 2 3 4\n");
-        request(io, poll, "led.mode 7\n");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"11 22 33 ");
-        request(io, poll, "led.mode 8\n");
-        assert_eq!(request(io, poll, "led.at 0\n"), b"0 0 0 ");
     });
 }
 

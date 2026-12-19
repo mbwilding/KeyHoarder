@@ -315,6 +315,10 @@ async fn config_request<'d, D: Driver<'d>>(
         Some(request) => crate::config::handle(request, focus, events, platform, &mut scratch),
         None => (Response::Rejected(Reason::Malformed), After::Nothing),
     };
+    #[cfg(feature = "rf-replay")]
+    if let Some(event) = focus.take_side_event() {
+        events.rf.record(&event, &mut events.inputs.borrow_mut());
+    }
     if !matches!(after, After::Save) {
         config.respond(id, &response).await?;
     }

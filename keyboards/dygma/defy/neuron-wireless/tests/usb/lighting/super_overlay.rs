@@ -1,27 +1,19 @@
-use super::{
-    super::{persistence, session_with},
-    Events, Io, gestures, map_keys, request, scan,
-};
+use super::{Events, Io, gestures, map_keys, request, scan, session};
 
 const SMART: u16 = 54112;
 const TAP: u16 = 54113;
 const HOLD: u16 = 54114;
 
 fn saved(actions: [u16; 5], test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
-    let (mut writer, pages) = persistence::start();
     let [tap, hold, tap_hold, double, double_hold] = actions;
     let row = format!("{tap} {hold} {tap_hold} {double} {double_hold} 1 ");
-    session_with(Some(&mut writer.focus), |io, _, poll| {
+    session(|io, events, poll| {
         request(io, poll, &format!("superkeys.map {row}\n"));
         request(io, poll, "superkeys.timeout 20\n");
         request(io, poll, "superkeys.holdstart 10\n");
         request(io, poll, "superkeys.repeat 1\n");
         map_keys(io, poll, &[53980]);
-    });
-    let mut boot = persistence::reboot(writer, pages);
-    session_with(Some(&mut boot), |io, events, poll| {
         assert!(request(io, poll, "superkeys.map\n").starts_with(row.as_bytes()));
-        assert_eq!(request(io, poll, "superkeys.repeat\n"), b"1 ");
         test(io, events, poll);
     });
 }

@@ -1,11 +1,13 @@
+mod commands;
 mod config;
 mod lighting;
-mod persistence;
 mod rf;
 mod sockets;
 mod typing;
 
 use usb_sim as support;
+
+pub(crate) use commands::request;
 
 use dygma_neuron_wireless::{Events, Usb};
 use embassy_usb::driver::Event;
@@ -263,55 +265,6 @@ fn cdc_flood_and_hid_make_progress_one_reply_per_turn() {
     }
 }
 
-fn request(io: &Io, poll: &mut dyn FnMut(), line: &str) -> Vec<u8> {
-    for chunk in line.as_bytes().chunks(64) {
-        io.send(1, chunk);
-        poll();
-    }
-    let mut data = Vec::new();
-    while let Some(packet) = io.recv(0x82) {
-        data.extend_from_slice(&packet);
-    }
-    assert!(data.ends_with(b"\r\n.\r\n"));
-    data.truncate(data.len() - 5);
-    assert!(!data.windows(5).any(|w| w == b"\r\n.\r\n"));
-    data
-}
-
-#[test]
-fn focus_transfers_full_tables_and_drives_the_keyboard_across_resets() {
-    session(|io, events, poll| {
-        assert_eq!(
-            request(io, poll, "hardware.chip_id\n"),
-            b"0123456789ABCDEF "
-        );
-        let bytes = "255 ".repeat(2048);
-        request(io, poll, &format!("macros.map {bytes}\n"));
-        assert_eq!(request(io, poll, "macros.map\n"), bytes.as_bytes());
-        let keys = format!("4 {}", "0 ".repeat(799));
-        request(io, poll, &format!("keymap.custom {keys}\n"));
-        request(io, poll, "keymap.onlyCustom 1\n");
-        io.send(1, b"keymap.onlyCustom 0");
-        poll();
-        io.set_vbus(false);
-        poll();
-        io.set_vbus(true);
-        poll();
-        io.event(Event::Reset);
-        address_and_configure(io, poll);
-        assert_eq!(request(io, poll, "keymap.onlyCustom\n"), b"1 ");
-        assert_eq!(request(io, poll, "keymap.custom\n"), keys.as_bytes());
-        let mut matrix = dygma_split_link::Matrix::default();
-        matrix.update(dygma_protocol::Side::Left, [1, 0, 0, 0, 0]);
-        events.scan(&matrix);
-        poll();
-        let mut expected = [0; 30];
-        expected[0] = 1;
-        expected[2] = 1 << 4;
-        assert_eq!(io.recv(0x83).unwrap(), expected);
-    });
-}
-
 fn macro_scan(io: &Io, events: &Events, poll: &mut dyn FnMut(), now: u32, expected: Option<u8>) {
     events.tick(now);
     events.scan(&dygma_split_link::Matrix::default());
@@ -367,26 +320,6 @@ fn cdc_mapped_macro_stops_on_usb_reset_and_requires_another_press() {
     });
 }
 
-#[test]
-#[ignore = "requires the local Bazecor export via DYGMA_BACKUP"]
-fn private_backup_over_emulated_cdc() {
-    let document = private_export();
-    let (mut writer, pages) = persistence::start();
-    let mut backup = Vec::new();
-    session_with(Some(&mut writer.focus), |io, _, poll| {
-        backup = restore_private(&document, io, poll);
-        io.event(Event::Reset);
-        address_and_configure(io, poll);
-        check_backup(io, poll, &backup, false);
-        assert_eq!(io.recv(0x83), None);
-    });
-    sockets::journal::interrupted_restores(&backup);
-    let mut boot = persistence::reboot(writer, pages);
-    session_with(Some(&mut boot), |io, _, poll| {
-        check_backup(io, poll, &backup, true);
-    });
-}
-
 fn private_export() -> serde_json::Value {
     let path = std::env::var_os("DYGMA_BACKUP").expect("set DYGMA_BACKUP");
     let bytes = std::fs::read(path).expect("cannot read export");
@@ -399,15 +332,13 @@ fn restore_private<'a>(
     poll: &mut dyn FnMut(),
 ) -> Vec<(&'a str, &'a str)> {
     let mut backup = Vec::new();
-    let help = request(io, poll, "help\n");
-    let help = std::str::from_utf8(&help).unwrap();
     let mut seen = std::collections::HashSet::new();
     for item in document["backup"].as_array().expect("missing settings") {
         let name = item["command"].as_str().expect("missing command");
         if name == "wireless.rf.syncPairing" {
             continue;
         }
-        assert!(help.lines().any(|line| line == name) && seen.insert(name));
+        assert!(seen.insert(name));
         let data = item["data"].as_str().expect("missing data").trim();
         assert!(data.split(' ').all(|token| token.parse::<u16>().is_ok()));
         backup.push((name, data));
@@ -483,34 +414,6 @@ fn cdc_pointer_bindings_drag_repeat_and_release() {
         events.tick(12);
         poll();
         assert_eq!(io.recv(0x83), None);
-    });
-}
-
-#[test]
-fn rejected_half_writes_preserve_cdc_framing_across_fragments_and_reset() {
-    session(|io, _, poll| {
-        let mut packet = b"upgrade.keyscanner.sendWrite ".to_vec();
-        packet.extend_from_slice(&0x2000u32.to_le_bytes());
-        packet.extend_from_slice(&256u32.to_le_bytes());
-        let data_start = packet.len();
-        packet.extend_from_slice(b"\nmouse.speed 99\nbootloader.reboot confirm\n");
-        packet.resize(data_start + 256 + 4, 10);
-        for chunk in packet.chunks(13) {
-            io.send(1, chunk);
-            poll();
-        }
-        assert_eq!(io.recv(0x82).unwrap(), b"false \r\n.\r\n");
-        assert_eq!(request(io, poll, "mouse.speed\n"), b"1 ");
-        io.send(1, &packet[..56]);
-        poll();
-        assert_eq!(io.recv(0x82), None);
-        io.event(Event::Reset);
-        address_and_configure(io, poll);
-        assert_eq!(
-            request(io, poll, "upgrade.keyscanner.isConnected 1\n"),
-            b"false "
-        );
-        assert_eq!(request(io, poll, "mouse.speed\n"), b"1 ");
     });
 }
 

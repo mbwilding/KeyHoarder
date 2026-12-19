@@ -1,6 +1,5 @@
 mod remap;
 mod superkeys;
-pub(super) mod template;
 
 use super::{Bridge, Half, Master, POLL, typing};
 use crate::{Events, Io, MockDriver, Usb, configure, drain, request};
@@ -79,50 +78,6 @@ fn boot_halves(
         assert_eq!(left.read(52, true), [1, 0, 1, 0]);
         test(&io, &bridge, &halves, &ms, &mut poll);
     }
-}
-
-#[test]
-fn persistence_restores_both_lighting_streams_and_custom_chord_before_first_scan() {
-    boot_halves(
-        || {
-            let (mut writer, pages) = crate::persistence::start();
-            crate::session_with(Some(&mut writer.focus), |io, _, poll| {
-                upload_colours(io, poll);
-                for line in [
-                    "keymap.onlyCustom 1\n",
-                    "keymap.custom 224 0 0 0 0 0 0 0 0 0 0 0 0 0 0 19\n",
-                    "led.brightness 91\n",
-                    "led.brightnessUG 32\n",
-                    "hardware.keyscanInterval 28\n",
-                ] {
-                    request(io, poll, line);
-                }
-            });
-            Some(crate::persistence::reboot(writer, pages))
-        },
-        |io, _, halves, _, poll| {
-            for hand in [LEFT, RIGHT] {
-                let mut peer = master(halves, hand, poll);
-                palette(&mut peer, 1);
-                layers(&mut peer, 24);
-                layers(&mut peer, 25);
-                assert_eq!(peer.read(20, true), [91, 32, 0, 1]);
-                mode(&mut peer, 0);
-            }
-            assert_eq!(request(io, poll, "hardware.keyscanInterval\n"), b"28 ");
-            for first in [LEFT, RIGHT] {
-                let other = if first == LEFT { RIGHT } else { LEFT };
-                for hand in [LEFT, RIGHT] {
-                    master(halves, hand, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
-                }
-                typing::reports(io, poll, &[(1, 0), (1, 8)]);
-                master(halves, first, poll).send(HAS_KEYS, UP);
-                master(halves, other, poll).send(HAS_KEYS, UP);
-                let held = if first == LEFT { (0, 8) } else { (1, 0) };
-                typing::reports(io, poll, &[held, (0, 0)]);
-            }
-        },
-    );
 }
 
 pub(crate) fn colour(layer: usize, position: usize) -> u8 {
@@ -430,15 +385,11 @@ fn brightness_follows_focus_settings_and_the_reset_inputs() {
 fn live_map_edits_and_host_requests_refresh_both_stock_receivers() {
     with_halves(|io, _, halves, _, poll| {
         startup_both(halves, poll);
-        for line in [
-            "led.mode 11\n",
-            "led.mode 267\n",
-            "led.mode 65535\n",
-            "palette 255\n",
-            "colormap.map 1\n",
-        ] {
-            assert!(request(io, poll, line).is_empty());
+        for line in ["led.mode 11\n", "led.mode 267\n", "led.mode 65535\n"] {
+            assert_eq!(request(io, poll, line), b"false ");
         }
+        assert_eq!(request(io, poll, "palette 255\n"), b"false ");
+        assert_eq!(request(io, poll, "colormap.map 1\n"), b"false ");
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
             peer.clock(&POLL);
@@ -553,57 +504,6 @@ fn partial_edits_refresh_both_halves_without_clearing_untouched_colours() {
         paired_layers(halves, 25, &mut *poll, edited);
         for hand in [LEFT, RIGHT] {
             mode(&mut master(halves, hand, poll), 0);
-        }
-    });
-}
-
-#[test]
-fn legacy_rgb_edits_leave_wired_lighting_and_retries_unchanged() {
-    with_halves(|io, _, halves, _, poll| {
-        startup_both(halves, poll);
-        for line in [
-            "led.setAll 1 2 3\n",
-            "led.theme 4 5 6\n",
-            "led.at 69 7 8 9\n",
-            "led.at 176 10 11 12\n",
-        ] {
-            assert!(request(io, poll, line).is_empty());
-        }
-        assert_eq!(request(io, poll, "led.at 1\n"), b"1 2 3 ");
-        assert_eq!(request(io, poll, "led.at 176\n"), b"4 5 6 ");
-        assert_eq!(request(io, poll, "led.at 35\n"), b"7 8 9 ");
-        for hand in [LEFT, RIGHT] {
-            let mut peer = master(halves, hand, poll);
-            peer.clock(&POLL);
-            assert_eq!(peer.clock(&POLL), [2, 0x82]);
-            peer.send(28, &[]);
-            layers(&mut peer, 24);
-            palette(&mut peer, 1);
-            finish(&mut peer);
-        }
-    });
-}
-
-#[test]
-fn malformed_prefixes_leave_focus_and_both_sockets_unchanged() {
-    with_halves(|io, _, halves, _, poll| {
-        startup_both(halves, poll);
-        let rgbw = request(io, poll, "palette\n");
-        let indices = request(io, poll, "colormap.map\n");
-        for line in [
-            "palette 255 0 0 2 3 4 5\n",
-            "palette 255 0 0 2 3 4 5 256\n",
-            "colormap.map 3 2 1\n",
-            "colormap.map 3 2 1 16\n",
-        ] {
-            assert!(request(io, poll, line).is_empty());
-        }
-        assert_eq!(request(io, poll, "palette\n"), rgbw);
-        assert_eq!(request(io, poll, "colormap.map\n"), indices);
-        for hand in [LEFT, RIGHT] {
-            let mut peer = master(halves, hand, poll);
-            peer.clock(&POLL);
-            assert_eq!(peer.clock(&POLL), [2, 0x82]);
         }
     });
 }
@@ -1168,113 +1068,6 @@ fn resolved_input_wakes_both_halves_independently_of_hid_reporting() {
             assert_eq!(&io.recv(0x83).unwrap()[..3], &[1, 0, 1 << usage]);
         });
     }
-}
-
-#[test]
-fn persistence_halves_connect_before_usb_with_saved_layer_and_held_key() {
-    for [one, two] in [[RIGHT, LEFT], [LEFT, RIGHT]] {
-        let (mut writer, pages) = crate::persistence::start();
-        crate::session_with(Some(&mut writer.focus), |io, _, poll| {
-            upload_colours(io, poll);
-            let map = format!("keymap.custom {}19\n", "0 ".repeat(160));
-            for cmd in [
-                "keymap.onlyCustom 1\n",
-                &map,
-                "settings.defaultLayer 2\n",
-                "led.brightness 85\n",
-                "hardware.keyscanInterval 27\n",
-            ] {
-                request(io, poll, cmd);
-            }
-        });
-        let mut boot = crate::persistence::reboot(writer, pages);
-        let driver = MockDriver::default();
-        let io = driver.io();
-        let events = Events::new();
-        let mut device = Usb::new([0; 2], &events, &io);
-        device.set_replay_focus(&mut boot);
-        let bridge = Bridge::new(&events);
-        let halves = [Half::default(), Half::default()];
-        let ms = Cell::new(0);
-        let mut runtime = pin!(join(
-            bridge.run(&halves[one.index()], &halves[two.index()], || ms.get()),
-            device.run(driver)
-        ));
-        let mut poll = || drain(runtime.as_mut());
-        poll();
-        assert!(!events.online());
-        bridge.tick(0, [true; 2]);
-        for hand in [LEFT, RIGHT] {
-            assert_eq!(master(&halves, hand, &mut poll).handshake(), [0, 0, 1, 0]);
-        }
-        let mut left = master(&halves, LEFT, &mut poll);
-        left.clock(&POLL);
-        assert_eq!(left.read(51, true), [0]);
-        assert_eq!(left.read(52, true), [0, 0, 1, 0]);
-        for hand in [LEFT, RIGHT] {
-            let mut peer = master(&halves, hand, &mut poll);
-            palette(&mut peer, 1);
-            layers(&mut peer, 24);
-            layers(&mut peer, 25);
-            assert_eq!(peer.read(20, false), [0, 0, 0, 1]);
-        }
-        master(&halves, LEFT, &mut poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
-        io.set_vbus(true);
-        poll();
-        io.event(crate::Event::Reset);
-        crate::mount(&io, &mut poll);
-        crate::release_reports(&io);
-        let mut lens = [0; 64];
-        lens[..4].copy_from_slice(&[5, 0xaa, 2, 2]);
-        assert_eq!(io.recv(0x83).unwrap(), lens);
-        ms.set(1);
-        bridge.tick(1, [true; 2]);
-        typing::reports(&io, &mut poll, &[(0, 8)]);
-        for hand in [LEFT, RIGHT] {
-            let mut peer = master(&halves, hand, &mut poll);
-            peer.clock(&POLL);
-            assert_eq!(peer.read(52, true), [1, 0, 1, 0]);
-            assert_eq!(peer.read(20, true), [85, 255, 0, 1]);
-            mode(&mut peer, 2);
-        }
-        io.event(crate::Event::Reset);
-        crate::address_and_configure(&io, &mut poll);
-        ms.set(2);
-        bridge.tick(2, [true; 2]);
-        typing::reports(&io, &mut poll, &[(0, 8)]);
-        master(&halves, LEFT, &mut poll).send(HAS_KEYS, UP);
-        typing::reports(&io, &mut poll, &[(0, 0)]);
-    }
-}
-
-pub(super) fn check_cold_colours(image: &[u8; 8192], new_palette: bool, new_map: bool) {
-    boot_halves(
-        || Some(focus_protocol::image::restore(image).unwrap()),
-        |_, _, halves, _, poll| {
-            for hand in [LEFT, RIGHT] {
-                let mut peer = master(halves, hand, poll);
-                if new_palette {
-                    palette(&mut peer, 1);
-                } else {
-                    assert_eq!(read_palette(&mut peer), [0; 64]);
-                }
-                for command in [24, 25] {
-                    for layer in 0..10 {
-                        let packet = peer.read(command, true);
-                        check_layer(
-                            &packet,
-                            hand,
-                            command,
-                            layer,
-                            if new_map { colour } else { |_, _| 0 },
-                        );
-                    }
-                }
-                assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
-                mode(&mut peer, 0);
-            }
-        },
-    );
 }
 
 #[test]

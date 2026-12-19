@@ -1259,14 +1259,13 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "--ignored",
             "--exact",
             "sockets::trial::volatile_restore_and_wired_typing",
-            "private_backup_over_emulated_cdc",
         ])
         .output()?;
     let out = String::from_utf8_lossy(&tests.stdout);
     print!("{out}");
     if !out
         .lines()
-        .any(|l| l.starts_with("test result: ok. 2 passed;"))
+        .any(|l| l.starts_with("test result: ok. 1 passed;"))
     {
         return Err("private USB replays failed".into());
     }

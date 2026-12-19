@@ -52,6 +52,8 @@ impl Transport for Fake {
                 scalars: 1,
                 tables: [1600, 1548, 578, 2048, 64, 1780],
                 layer_name_bytes: 24,
+                chip_id: None,
+                chip_info: None,
             }),
             Request::ReadTable { offset, len, .. } => {
                 let (o, n) = (usize::from(offset), usize::from(len));

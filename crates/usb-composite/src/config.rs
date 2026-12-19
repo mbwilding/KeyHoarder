@@ -173,7 +173,15 @@ fn word_table(table: Table) -> bool {
 
 fn bounds(table: Table, offset: u16, len: usize) -> Result<usize, Reason> {
     let offset = usize::from(offset);
-    let aligned = !word_table(table) || (offset.is_multiple_of(2) && len.is_multiple_of(2));
+    // Palette entries are whole four byte colours and colour map edits come in pairs, as the
+    // stock firmware applies them.
+    let unit = match table {
+        Table::Palette => 4,
+        Table::Colors => 2,
+        t if word_table(t) => 2,
+        _ => 1,
+    };
+    let aligned = offset.is_multiple_of(unit) && len.is_multiple_of(unit);
     if len > MAX_CHUNK || !aligned || offset + len > table_len(table) {
         return Err(Reason::OutOfRange);
     }
@@ -199,6 +207,8 @@ pub fn handle<'s>(
             scalars: Model::scalar_count() as u16,
             tables: TABLES.map(|n| n as u16),
             layer_name_bytes: focus_protocol::LAYER_NAME_BYTES as u8,
+            chip_id: focus.chip_id(),
+            chip_info: focus.chip_info,
         }),
         Request::ReadTable { table, offset, len } => {
             let len = usize::from(len);
@@ -235,7 +245,10 @@ pub fn handle<'s>(
                 .model_mut()
                 .set_scalar(usize::from(index), value, layer)
             {
-                Ok(()) => Response::Done,
+                Ok(()) => {
+                    focus.scalar_written(usize::from(index));
+                    Response::Done
+                }
                 Err(_) => return reject(Reason::OutOfRange),
             }
         }
@@ -275,8 +288,105 @@ pub fn handle<'s>(
             Response::Done
         }
         Request::SaveStatus => Response::Save(save_state(focus)),
+        Request::ReadLayout => {
+            let (only_custom, default_layer) = focus.layout();
+            Response::Layout {
+                only_custom,
+                default_layer,
+            }
+        }
+        Request::WriteLayout {
+            only_custom,
+            default_layer,
+        } => {
+            let (was_custom, was_default) = focus.layout();
+            if only_custom != was_custom {
+                focus.set_only_custom(only_custom);
+            }
+            if default_layer != was_default {
+                focus.set_default_layer(default_layer);
+            }
+            Response::Done
+        }
+        Request::ReadKeyscan => Response::Keyscan(focus.keyscan()),
+        Request::WriteKeyscan { interval } => {
+            focus.set_keyscan(interval);
+            Response::Done
+        }
+        Request::ActivateLayer { layer } if focus.activate_layer(layer) => Response::Done,
+        Request::DeactivateLayer { layer } if focus.deactivate_layer(layer) => Response::Done,
+        Request::SetLayers { mask } if focus.set_layer_mask(mask) => Response::Done,
+        Request::ActivateLayer { .. }
+        | Request::DeactivateLayer { .. }
+        | Request::SetLayers { .. } => {
+            return reject(Reason::OutOfRange);
+        }
+        Request::StepMode { next } => {
+            focus.step_mode(next);
+            Response::Mode(focus.model().mode())
+        }
+        Request::TriggerMacro { id } if focus.trigger_macro(id) => Response::Done,
+        Request::TriggerMacro { .. } => return reject(Reason::OutOfRange),
+        Request::Telemetry => {
+            let telemetry = focus.telemetry();
+            let side = |info: &dygma_split_link::wired::Info, cable| protocol::Side {
+                connected: info.connected,
+                device: info.device(cable),
+                level: info.level,
+                status: info.status,
+                version: info.version,
+            };
+            Response::Telemetry([side(&telemetry.left, 1), side(&telemetry.right, 2)])
+        }
+        Request::RefreshBattery { right } => {
+            focus.battery_status_read(if right {
+                dygma_protocol::Side::Right
+            } else {
+                dygma_protocol::Side::Left
+            });
+            Response::Done
+        }
+        Request::State(kind) => {
+            let words = focus.engine_state(kind as u8);
+            for (pair, word) in scratch.as_chunks_mut::<2>().0.iter_mut().zip(words) {
+                *pair = word.to_le_bytes();
+            }
+            Response::Table(&scratch[..2 * words.len()])
+        }
+        Request::Diagnostics(kind) => return diagnostics(kind, focus, scratch),
         Request::Save => return save(focus),
         Request::Loader(step) => return loader(step, focus, events, platform),
+    };
+    (response, After::Nothing)
+}
+
+fn diagnostics<'s>(
+    kind: protocol::Diagnostic,
+    focus: &mut Focus,
+    scratch: &'s mut [u8; MAX_CHUNK],
+) -> (Response<'s>, After) {
+    let response = match kind {
+        #[cfg(feature = "settings-diagnostics")]
+        protocol::Diagnostic::SettingsPages => {
+            use dygma_device::diagnostic_wire::SettingsPages;
+            Response::Pages(match focus.settings_pages {
+                SettingsPages::Unknown => protocol::Pages::Unknown,
+                SettingsPages::ReadFailed => protocol::Pages::ReadFailed,
+                SettingsPages::Scanned { loader, blank } => {
+                    protocol::Pages::Scanned { loader, blank }
+                }
+            })
+        }
+        #[cfg(feature = "spi-diagnostics")]
+        protocol::Diagnostic::Spi => {
+            let len = focus.spi_words(scratch);
+            Response::Table(&scratch[..len])
+        }
+        #[allow(unreachable_patterns)]
+        _ => {
+            let _ = (focus, scratch);
+            Response::Rejected(Reason::Unsupported)
+        }
     };
     (response, After::Nothing)
 }

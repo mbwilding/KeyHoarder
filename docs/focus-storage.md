@@ -133,7 +133,7 @@ The [Rust writer](../crates/focus-protocol/src/image/writer.rs) models an altern
 
 ## Cold starts over emulated USB
 
-The [CDC tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/persistence.rs) pass a host Focus session through the Embassy transport, stop that transport, drive the writer and open a fresh session from the verified bytes. The transport and storage polls run in separate phases. A blocked acknowledgement followed by bus reset preserves the accepted edit and drops the unprocessed second command. An incomplete keymap replacement leaves the previous map active after a simulated cold start.
+The [CDC tests](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/persistence.rs) pass a host Focus session through the Embassy transport, stop that transport, drive the writer and open a fresh session from the verified bytes. The transport and storage polls run in separate phases. A blocked acknowledgement followed by bus reset preserves the accepted edit and drops the unprocessed second command. An incomplete keymap replacement leaves the previous map active after a simulated cold start.
 
 The [two socket test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired.rs) checks both cable assignments, the palette, ten layers of key and underglow colours per hand, brightness and a custom Ctrl+P chord in both release orders. The private backup test checks 35 entries after USB reset and again after a simulated cold start in memory. No private fixture is stored by the tests.
 
@@ -219,7 +219,7 @@ The [dual socket test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets
 
 ## Live preparation and blocked replies
 
-The [CDC replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/saves.rs) through `d17fc2e` polls the writer on USB reads, while sending an empty acknowledgement and while waiting for a configured bus. The host drives the clock. A second poller can advance an already submitted transfer when the parser is borrowed for a table reply. The harness permits one storage step per turn and requires both sockets to rearm.
+The [CDC replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/saves.rs) through `d17fc2e` polls the writer on USB reads, while sending an empty acknowledgement and while waiting for a configured bus. The host drives the clock. A second poller can advance an already submitted transfer when the parser is borrowed for a table reply. The harness permits one storage step per turn and requires both sockets to rearm.
 
 * A brightness change after 35 preparation steps restarts the quiet interval. At exactly 1,000 ms nothing is erased. One millisecond later the accepted edit saves without a partial macro upload. Terminating the upload causes a second save. A bus reset discards the incomplete line.
 * A blocked acknowledgement allows the frozen snapshot and then a second edit to finish before reset. The trailing command remains unprocessed. A blocked keymap read still allows the frozen transfer to finish. Preparation of a fresh image needs access to Focus and can wait for a long table reply.
@@ -269,7 +269,7 @@ Set `DEFY_SETTINGS_TYPING=1` alongside `DEFY_SETTINGS_USB=1` for the ARM build. 
 
 ## Saving during blocked reads
 
-The [live USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/saves.rs) through `821fa39` cover the earlier preparation stall. While CDC holds a table response, the writer borrows the same immutable settings and keymap. It consumes the pending commit flag separately. A remap still needs exclusive access and advances in bounded steps on the empty acknowledgement path. If an edit lands after this turn's storage step, the driver records the time immediately and requests a fresh poll to schedule the next deadline.
+The [live USB tests](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/saves.rs) through `821fa39` cover the earlier preparation stall. While CDC holds a table response, the writer borrows the same immutable settings and keymap. It consumes the pending commit flag separately. A remap still needs exclusive access and advances in bounded steps on the empty acknowledgement path. If an edit lands after this turn's storage step, the driver records the time immediately and requests a fresh poll to schedule the next deadline.
 
 * Block the first packet of keymap, macro, theme and brightness replies. An earlier edit saves after 1,001 ms. A reset drops the command after the read. Resuming instead returns the full response then applies that command without changing the completed snapshot.
 * Block after three packets during keymap, macro and colour reads with preparation already underway. Resumed bytes match an uninterrupted read. All three edited tables match after a simulated cold start. A blocked rejection of a binary half write also lets the earlier edit save. Embedded commands remain inert.
@@ -292,7 +292,7 @@ The [validator](../crates/focus-protocol/src/image/journal/validation.rs) checks
 
 * The synthetic and private Bazecor replays paused after each setting. At every poll the selected image matched the complete previous or next image. The final bytes agreed with the deferred EEPROM model.
 * Restarting at every cooperative poll retained the complete old or new snapshot. Damaging either destination once or twice triggered successful retries. A third failure preserved the selected copy and blocked reset. A damaged header immediately before the switch also blocked reset.
-* The [two socket USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) interrupted a save during a blocked macro read. It interrupted the next recovery at each of 132 boundaries with a pending brightness acknowledgement. Cold restart discarded the uncommitted change. A USB reset at turn 48 instead retained the accepted change, discarded the trailing command and allowed a later save and recovery.
+* The [two socket USB replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) interrupted a save during a blocked macro read. It interrupted the next recovery at each of 132 boundaries with a pending brightness acknowledgement. Cold restart discarded the uncommitted change. A USB reset at turn 48 instead retained the accepted change, discarded the trailing command and allowed a later save and recovery.
 
 These simulations assume immediate successful RAM callbacks and one erase request per image. The [word interruption model](#torn-headers-and-staged-recovery) covers finer synthetic cuts separately. Three extra pages remain unassigned. Stock firmware cannot recover staging and there is no device journal.
 
@@ -317,7 +317,7 @@ Set `DEFY_SETTINGS_JOURNAL=1` before the [ARM build](#repeat-the-arm-checks) and
 
 ## Journal callbacks and updater overlap
 
-At `55e0139` the [USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 callbacks separately while a second brightness edit waited for a blocked acknowledgement. Each RAM operation takes effect before the callback. Success at 499 ms or a failure followed by a 50 ms retry retained the edit through both copies. Timeout at 500 ms stopped further requests and rejected late completion. The live session retained the new edit after USB reset. Cold restart selected the old settings on tickets 1 through 34 and the first brightness edit on tickets 35 through 68. Ticket 68 had already finished writing the primary bytes. Cold restart compared both whole copies and skipped rewriting them. Both ARM traces repeated with 16,176 stack bytes spare. The peak outside simulated erases was 1,709 instructions on socket two.
+At `55e0139` the [USB replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 callbacks separately while a second brightness edit waited for a blocked acknowledgement. Each RAM operation takes effect before the callback. Success at 499 ms or a failure followed by a 50 ms retry retained the edit through both copies. Timeout at 500 ms stopped further requests and rejected late completion. The live session retained the new edit after USB reset. Cold restart selected the old settings on tickets 1 through 34 and the first brightness edit on tickets 35 through 68. Ticket 68 had already finished writing the primary bytes. Cold restart compared both whole copies and skipped rewriting them. Both ARM traces repeated with 16,176 stack bytes spare. The peak outside simulated erases was 1,709 instructions on socket two.
 
 The [offline verifier](../tools/neuron-inspect/src/layout.rs) at `d75c081` compares stock and Rust image lengths, page rounding and the [tagged storage layouts](recovery.md#why-the-updater-is-still-blocked). With either Rust build the larger stock image rounds up to `0x53000`. This leaves an arithmetic gap of 27 pages below the provisional `0x6E000` limit if only image pages are erased. The vendor sized erase through `0x72000` consumes that entire gap under both models. It also overlaps two FDS pages with the lower bootloader. The historical unsized erase covers all five tagged storage pages. Installed behaviour and independent erasure on entry remain unresolved.
 
@@ -333,7 +333,7 @@ This starts from factory defaults. It cannot establish the identity of a Neuron,
 
 ## Simulated reboot during a save
 
-The [USB journal tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) opt into a host only CDC backend. It accepts the exact confirmed reboot command, waits for the endpoint write to finish, then suspends further input and polls storage with a temporary reset request. It never invokes a bootloader. The test observes readiness and drops the session. A fault leaves the simulated CDC session blocked until cancellation. Endpoint write completion cannot prove the host received the reply.
+The [USB journal tests](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) opt into a host only CDC backend. It accepts the exact confirmed reboot command, waits for the endpoint write to finish, then suspends further input and polls storage with a temporary reset request. It never invokes a bootloader. The test observes readiness and drops the session. A fault leaves the simulated CDC session blocked until cancellation. Endpoint write completion cannot prove the host received the reply.
 
 * A blocked acknowledgement followed by bus reset kept the normal 1,001 ms save delay. An accepted acknowledgement bypassed the delay. An interrupted previous copy required 34 extra requests before the 68 for the new edit. A trailing edit in the same packet never ran.
 * Holding each of the 68 submissions in turn kept reset unavailable until successful completion at 499 ms. Timeout at 500 ms prevented reset even after late success.
@@ -364,7 +364,7 @@ The private export originally passed 61 cases from factory settings and 35 when 
 
 ## Interrupted USB restores
 
-The [journal replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) sends each prefix of a backup through mocked Embassy CDC in packets up to 64 bytes. Both sockets poll on every turn. The final setter lacks its newline in one run. The other run delivers the newline but blocks the acknowledgement. At 1,001 ms the simulation runs until publication or idle, then drops the whole session.
+The [journal replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) sends each prefix of a backup through mocked Embassy CDC in packets up to 64 bytes. Both sockets poll on every turn. The final setter lacks its newline in one run. The other run delivers the newline but blocks the acknowledgement. At 1,001 ms the simulation runs until publication or idle, then drops the whole session.
 
 The selected bytes matched an independent synchronous save of exactly the terminated commands at all 16 synthetic cuts and 70 private cuts. Each fresh session retried the full export while pending repairs ran, checked every supplied value, requested a simulated reboot and checked cold readback. All final images matched uninterrupted USB restores. Initial Layer Lens reports now check the selected layer in the simulated header, including synthetic layer three. The private case is part of `private_backup_over_emulated_cdc`. Use only a local trusted export.
 
@@ -395,13 +395,13 @@ The [host writer](../crates/focus-protocol/src/image/writer.rs) queues the lates
 
 A flush request bypasses debounce without requesting a reboot. A regression test caught a forced comparison that found no changes and left the next edit eligible for an immediate save. The writer now clears that request at the last comparison or the first erase submission. An edit on the next turn waits 1,001 ms again.
 
-The [journal test](../crates/focus-protocol/src/image/journal/cooperative.rs) checks the entire selected image after every poll across two saves. Each boundary selected the original, the first complete edit or the second complete edit. The [USB test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 callbacks in turn while both sockets ran and a CDC acknowledgement was blocked. Two channel changes and a force flag edit survived alongside the accepted brightness change. Synthetic peer records and the keyboard name were byte identical. The following blocked command was never applied. All writes are to disposable RAM.
+The [journal test](../crates/focus-protocol/src/image/journal/cooperative.rs) checks the entire selected image after every poll across two saves. Each boundary selected the original, the first complete edit or the second complete edit. The [USB test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 callbacks in turn while both sockets ran and a CDC acknowledgement was blocked. Two channel changes and a force flag edit survived alongside the accepted brightness change. Synthetic peer records and the keyboard name were byte identical. The following blocked command was never applied. All writes are to disposable RAM.
 
 ## Peer lists during an active save
 
 The host writer queues up to five slot resets. Each new list uses the pending IDs when present, so successive passes before one save reproduce the stock order. Records for retained IDs keep their address and name. The journal requires a successful enumeration with the expected number of IDs. A missing list, a count mismatch, a duplicate or an invalid ID leaves existing edits alone. A confirmed empty list clears the synthetic references. This input validation is a Rust precaution.
 
-All 3,159 single passes matched stock in QEMU. Two queued passes matched two separate updates in all 1,053 occupancy cases. The [dual socket test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) queued two passes and cleared force during each of the 68 callbacks in a channel save. Two of five IDs changed in the full table. The first pass freed their slots and the second filled them. After the delayed save all 8,192 bytes matched the expected image. The lists were synthetic and no Peer Manager records were read or modified.
+All 3,159 single passes matched stock in QEMU. Two queued passes matched two separate updates in all 1,053 occupancy cases. The [dual socket test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) queued two passes and cleared force during each of the 68 callbacks in a channel save. Two of five IDs changed in the full table. The first pass freed their slots and the second filled them. After the delayed save all 8,192 bytes matched the expected image. The lists were synthetic and no Peer Manager records were read or modified.
 
 ## Interrupted RF settings delivery
 
@@ -461,7 +461,7 @@ The [QEMU guest](../qemu/connection-guest/src/timings.rs) invokes the released h
 * Repeat and overlap keep the low eight bits. All byte values persist. Timeout and hold start keep both bytes.
 * Hold start 65,535 causes a second commit at 0x4665C. It immediately resets wait, timeout, repeat, hold start and overlap to 500, 144, 20, 236 and 80. The delayed time word becomes zero. The storage metadata stays intact. Rust combines the requests at the same logical time.
 
-[USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/persistence.rs) exercise both sessions, reset the group, change the wait again and verify the saved bytes and cold readback. An all ones overlap byte is valid. The explicit legacy importer rejects an entirely erased four byte word spanning hold start, repeat and overlap when the extensions are absent. This keeps the previously rejected cuts at 4,460, 4,464 and 4,468 bytes out of the legacy path.
+[USB tests](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/persistence.rs) exercise both sessions, reset the group, change the wait again and verify the saved bytes and cold readback. An all ones overlap byte is valid. The explicit legacy importer rejects an entirely erased four byte word spanning hold start, repeat and overlap when the extensions are absent. This keeps the previously rejected cuts at 4,460, 4,464 and 4,468 bytes out of the legacy path.
 
 ## Byte setters and coupled overlap
 
@@ -469,11 +469,11 @@ The [QEMU LED replay](../qemu/connection-guest/src/brightness.rs) invokes the st
 
 The [timing guest](../qemu/connection-guest/src/timings.rs) checked 458,752 mouse and Qukey byte writes. Each kept the low byte. At 0x4AE1A a minimum hold write calls 0x467F4, which copies the byte into Superkey overlap and saves the Superkey configuration. Two commits were seen on each such write. The Rust journal combines both changes in one snapshot. The Qukey overlap threshold accepts any byte while running. Plugin startup resets values above 100 to 80.
 
-The [CDC tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/persistence.rs) check both command orders, saved bytes and independent restore. Bazecor `9ec3931` in `Preferences.tsx:462..472` writes the minimum hold before Superkey overlap. An export with the opposite order can silently change Superkey overlap. The [replay checker](../tools/neuron-inspect/src/recovery/replay/tests.rs) rejects a final mismatch, including an omitted field which should have been retained. The synthetic profile now publishes two extra intermediate snapshots when each command has time to save. The private export passed with 60 interruptions from factory settings and 35 when repeated.
+The [CDC tests](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/persistence.rs) check both command orders, saved bytes and independent restore. Bazecor `9ec3931` in `Preferences.tsx:462..472` writes the minimum hold before Superkey overlap. An export with the opposite order can silently change Superkey overlap. The [replay checker](../tools/neuron-inspect/src/recovery/replay/tests.rs) rejects a final mismatch, including an omitted field which should have been retained. The synthetic profile now publishes two extra intermediate snapshots when each command has time to save. The private export passed with 60 interruptions from factory settings and 35 when repeated.
 
 ## Interrupted minimum hold changes
 
-The [dual socket test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/overlap.rs) spaces minimum hold and Superkey overlap beyond the save delay. It withholds each of 136 callbacks in both command orders. The second acknowledgement stays blocked with a trailing command unread. After every restart both sockets service status polls on each USB turn.
+The [dual socket test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/overlap.rs) spaces minimum hold and Superkey overlap beyond the save delay. It withholds each of 136 callbacks in both command orders. The second acknowledgement stays blocked with a trailing command unread. After every restart both sockets service status polls on each USB turn.
 
 All 272 interrupted sessions selected the expected complete image before and after repair. Cuts 1 through 34 kept the original pair. Cuts 35 through 102 kept the first command, including its side effect when applicable. Cuts 103 through 136 kept both commands in their original order. Two further resets between acknowledgements confirmed that a correction waiting behind a blocked acknowledgement only takes effect once parsed.
 
@@ -487,7 +487,7 @@ The earlier 412 turn wired QEMU trace now reaches 4,164 guest instructions on so
 
 ## Partial operations with two sockets
 
-[USB pressure tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/partial.rs) withheld the erase, first body chunk or header of either copy with a subsequent Qukey edit blocked on CDC IN. In all 18 cases the writer retried after 50 ms, including rejections without mutation, failures with partial effects and false success after partial writes. The accepted edit survived and the trailing command remained unread. Six timeouts at 500 ms ignored a late callback and recovered exactly the prior selection. Both SPI sockets serviced status polls throughout.
+[USB pressure tests](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/partial.rs) withheld the erase, first body chunk or header of either copy with a subsequent Qukey edit blocked on CDC IN. In all 18 cases the writer retried after 50 ms, including rejections without mutation, failures with partial effects and false success after partial writes. The accepted edit survived and the trailing command remained unread. Six timeouts at 500 ms ignored a late callback and recovered exactly the prior selection. Both SPI sockets serviced status polls throughout.
 
 To repeat the [ARM journal replay](#arm-journal-replay), set `DEFY_SETTINGS_WORDS` to the program batch size before building. Each simulated page erase, program batch and callback gets its own paired arrival. The instruction trace samples socket waits from injection, including the RAM mutation. Counts repeated twice per build.
 
@@ -650,7 +650,7 @@ All 128 schedules matched the Rust EEPROM replay. They cover every combination o
 
 The host journal and EEPROM model share the two timers. Run `Controller::metadata_cycle` before storage polling for each enabled BLE manager cycle. An active timer moves the deadline for a waiting edit, including on expiry. The caller receives the due flags. The timers alone never request a write, alter a frozen snapshot or postpone an explicit flush or planned reset.
 
-The [dual socket test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 erase and program requests in turn, accepted a later brightness edit with CDC blocked, then reset USB. All cases retained 77 and discarded the unprocessed 99. After reconnection, restarting only the name timer postponed the second save until 5,103 ms. Core tests also cover clock wrap and both immediate flush paths. These tests use RAM and simulated triggers.
+The [dual socket test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal.rs) held each of 68 erase and program requests in turn, accepted a later brightness edit with CDC blocked, then reset USB. All cases retained 77 and discarded the unprocessed 99. After reconnection, restarting only the name timer postponed the second save until 5,103 ms. Core tests also cover clock wrap and both immediate flush paths. These tests use RAM and simulated triggers.
 
 ## Peer record saves
 
@@ -674,7 +674,7 @@ All 1,089 pairs of lengths from zero through 32 matched the Rust cache, timer be
 
 ## Interrupted channel and record saves
 
-The [USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/metadata.rs) forces a channel switch save before the connection timer expires, then accepts a blocked brightness setter, connection data and a shortened name. It interrupts both saves before and after each of the 70 simulated request effects, with the previous or refreshed peer reference. Both sockets remain active during each USB turn.
+The [USB replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/metadata.rs) forces a channel switch save before the connection timer expires, then accepts a blocked brightness setter, connection data and a shortened name. It interrupts both saves before and after each of the 70 simulated request effects, with the previous or refreshed peer reference. Both sockets remain active during each USB turn.
 
 At all 560 restarts the full 8,192 byte image matched the original, the channel switch alone or the complete later edit. The trailing blocked brightness command never ran. Cold recovery also checks that expired or interrupted metadata timers do not fire again. Atomic publication preserves the bytes supplied to the writer, including stale references if given stale input.
 
@@ -708,7 +708,7 @@ After each live replacement the ARM guest saves and clears the 2,392 byte stock 
 
 ## Interrupted role publication
 
-The [USB journal test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/roles.rs) switches between 70 unflagged bindings and ten flagged bindings with 60 erased rows. All 800 key words change in both directions. It blocks CDC replies, queues a brightness change behind the replacement and interrupts each of 70 RAM requests before and after the effect. Across 280 cold starts the selected 8,192 bytes were always the complete previous or replacement image, with no queued brightness change. Both sockets service polls, and cold Focus reads verify the original binding IDs and corresponding rows after repair.
+The [USB journal test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/roles.rs) switches between 70 unflagged bindings and ten flagged bindings with 60 erased rows. All 800 key words change in both directions. It blocks CDC replies, queues a brightness change behind the replacement and interrupts each of 70 RAM requests before and after the effect. Across 280 cold starts the selected 8,192 bytes were always the complete previous or replacement image, with no queued brightness change. Both sockets service polls, and cold Focus reads verify the original binding IDs and corresponding rows after repair.
 
 ## Combo uploads
 
@@ -736,7 +736,7 @@ All 35,600 layer packets matched Rust's encoder on command, declared length, lay
 
 ## Interrupted lighting publication
 
-The [journal replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/colour.rs) sends all 64 palette bytes and 1,780 indices in both orders. The second command enters at 1,000 or 1,001 ms, with its acknowledgement blocked and an additional brightness edit queued. Across 840 interruptions immediately before or after request effects, the earlier schedule selected only the original or complete updated image. The later schedule also allowed the first table alone once its marker was published. The blocked trailing edit never changed storage.
+The [journal replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/colour.rs) sends all 64 palette bytes and 1,780 indices in both orders. The second command enters at 1,000 or 1,001 ms, with its acknowledgement blocked and an additional brightness edit queued. Across 840 interruptions immediately before or after request effects, the earlier schedule selected only the original or complete updated image. The later schedule also allowed the first table alone once its marker was published. The blocked trailing edit never changed storage.
 
 All 8,192 bytes were compared before [booting each assignment](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired.rs). The 1,680 simulated cold starts checked all three palette chunks, ten key and ten underglow layers, brightness and mode for each half. The journal guarantees a complete published image. A user profile spanning multiple Focus commands can still cross a save boundary.
 
@@ -750,7 +750,7 @@ The [release guest](../qemu/connection-guest/src/tables/header.rs) feeds the han
 
 Two further transitions deliberately differ. Selecting custom layers only after storing layer 10 or 11 leaves that index in the stock header despite a limit of ten. Rust falls back to zero and strict restore rejects the two stock headers. The guest checks both outcomes. No physical boot was attempted.
 
-The [USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/header.rs) starts on layer three and clears the default with 255. A USB reset while the acknowledgement is blocked preserves layer three and discards the queued move to one. Across 280 interruptions in both layer modes, cold startup selected three before publication or zero with a saved default of 126 after publication.
+The [USB replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/header.rs) starts on layer three and clears the default with 255. A USB reset while the acknowledgement is blocked preserves layer three and discards the queued move to one. Across 280 interruptions in both layer modes, cold startup selected three before publication or zero with a saved default of 126 after publication.
 
 ## Factory layouts and transparent layers
 
@@ -814,7 +814,7 @@ All 49,224 boundaries matched across 840 requests, including clock wrap. Each co
 
 ### Complete USB retry during publication
 
-The [dual socket retry test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/retry.rs) blocks the final setter acknowledgement and delays each of 70 journal operations in turn. It applies half of the whole units in the pending request, resets USB, configures again and resends the complete restore before completing the request. The second pass removes and restores VBUS before reset while the processor remains powered. The SPI sockets both poll and rearm on every turn.
+The [dual socket retry test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/retry.rs) blocks the final setter acknowledgement and delays each of 70 journal operations in turn. It applies half of the whole units in the pending request, resets USB, configures again and resends the complete restore before completing the request. The second pass removes and restores VBUS before reset while the processor remains powered. The SPI sockets both poll and rearm on every turn.
 
 All 140 synthetic and 140 private runs dropped the stale acknowledgement, matched live and cold readbacks and selected exactly the uninterrupted restore. The second quiet interval expired without issuing a second transaction. The synthetic restore includes all six large tables, brightness and a default layer. No private profile bytes are tracked.
 
@@ -850,7 +850,7 @@ The [pinned TinyUSB stream](https://github.com/Dygmalab/Adafruit_TinyUSB_Arduino
 
 ### Embassy CDC fragments
 
-The [dual socket USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/fragments.rs) interrupts each of 43 backup queries after each nonempty prefix of the command name. Across 732 splits a 1,001 ms pause produced no reply until the rest of the line arrived. Every reply matched the complete request. A further 2,196 cases reset USB, cycle VBUS or suspend and resume at those splits. The next CRC request always returned a clean reply. No storage request was issued.
+The [dual socket USB replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/fragments.rs) interrupts each of 43 backup queries after each nonempty prefix of the command name. Across 732 splits a 1,001 ms pause produced no reply until the rest of the line arrived. Every reply matched the complete request. A further 2,196 cases reset USB, cycle VBUS or suspend and resume at those splits. The next CRC request always returned a clean reply. No storage request was issued.
 
 For the six large synthetic setters the replay also stops at every complete 64 byte packet and immediately before the newline. The same three disruptions gave 852 cases. Each retained the original table readback. A subsequent brightness save matched the independent expected image in all 8,192 bytes. This catches staged values leaking into a later save even without an early acknowledgement.
 
@@ -870,7 +870,7 @@ The [shared synthetic input](../qemu/connection-guest/src/tables/fixture.rs) sup
 
 A combined fade and colour map restore exposed a test harness error. Replacing the six byte fade setter at `0x3fab0` with an eight byte branch damaged the colour reader at `0x3fab6`. Both the profile guest and all 327,680 LED setter cases now run the original fade instruction sequence against an effect object in scratch RAM.
 
-The [Embassy replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile.rs) stopped after every command in both orders at both timer boundaries. All 172 selected images matched, including the case with just a volatile change. At 1,001 ms it also checked all 43 live replies and all 43 replies after reopening each journal, totalling 7,396 checks with both SPI sockets active.
+The [Embassy replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile.rs) stopped after every command in both orders at both timer boundaries. All 172 selected images matched, including the case with just a volatile change. At 1,001 ms it also checked all 43 live replies and all 43 replies after reopening each journal, totalling 7,396 checks with both SPI sockets active.
 
 ### Restart after acknowledgement
 
@@ -896,7 +896,7 @@ In all 48 shifted cases, resending the original four fields left the fifth entry
 
 The [shared fixture](../qemu/connection-guest/src/tables/fixture.rs) ends packet one, two, three or four immediately before a three digit field or after each digit. For both tables and both clock origins the same four delays give 256 cases. All 96 cases at or beyond the timeout with digits remaining shifted the stock table. All 832 delayed serial inputs, including the earlier scalar and short table cases, now queue a CRC query in the suffix. The guest checks both framed replies and exact line consumption.
 
-The [Embassy replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile.rs) tests these 256 aligned inputs twice. In half the cases CDC IN stays blocked from the last packet until after the journal has saved the edit. All 512 runs returned the acknowledgement followed by the CRC reply, preserved the uninterrupted image and completed exactly one save while both sockets polled. Packet placement is synthetic.
+The [Embassy replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile.rs) tests these 256 aligned inputs twice. In half the cases CDC IN stays blocked from the last packet until after the journal has saved the edit. All 512 runs returned the acknowledgement followed by the CRC reply, preserved the uninterrupted image and completed exactly one save while both sockets polled. Packet placement is synthetic.
 
 ### Bazecor wireless template
 
@@ -912,7 +912,7 @@ The guest starts from the sealed custom layout defaults and the synthetic revers
 
 ### Lighting modes during pending writes
 
-The [host replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/fragments.rs) holds each of the 70 requests for a brightness save. With the reply blocked, it sends `led.mode 257` and queues `led.mode 0` in the same packet. It resets USB, suspends and resumes, or removes and restores USB power at 499 ms without restarting the simulated controller. All 210 cases retained mode 1, discarded the unread reset to mode 0 and completed the original callback with one millisecond remaining. No second save was scheduled. Reopening the journal gave mode 0 and brightness 42. This tests a device that remains powered during USB loss.
+The [host replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/fragments.rs) holds each of the 70 requests for a brightness save. With the reply blocked, it sends `led.mode 257` and queues `led.mode 0` in the same packet. It resets USB, suspends and resumes, or removes and restores USB power at 499 ms without restarting the simulated controller. All 210 cases retained mode 1, discarded the unread reset to mode 0 and completed the original callback with one millisecond remaining. No second save was scheduled. Reopening the journal gave mode 0 and brightness 42. This tests a device that remains powered during USB loss.
 
 ### Mode changes during queued saves
 
@@ -938,13 +938,13 @@ Both builds passed 1,704 interrupted saves, 2,604 second interruptions and 1,752
 
 ### Restored template on both halves
 
-The optional template run now [boots the selected images](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired/template.rs) over each socket assignment. It checks the complete palette, ten key layers, ten underglow layers, brightness and layer mode on both simulated receivers. A tap on the left thumb binding produced Ctrl+C. A 210 ms hold produced Ctrl+V. The right thumb macro produced 28 HID reports including both Shift sequences. Every gesture ended with a neutral report. These checks matched from both starting images. They cover the public fixture only.
+The optional template run now [boots the selected images](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired/template.rs) over each socket assignment. It checks the complete palette, ten key layers, ten underglow layers, brightness and layer mode on both simulated receivers. A tap on the left thumb binding produced Ctrl+C. A 210 ms hold produced Ctrl+V. The right thumb macro produced 28 HID reports including both Shift sequences. Every gesture ended with a neutral report. These checks matched from both starting images. They cover the public fixture only.
 
 ### Bindings in partial templates
 
 After a cold start, `--replay-template` counts keymap positions across all layers, including repeated bindings. It uses the firmware macro parser and reads converted Superkey aliases. A macro may need retained bytes even for its terminator. A Superkey warning counts a record with fewer than six supplied words, even when all five actions were supplied. These counts describe the stored map and do not prove a position can be reached.
 
-The public template had zero direct dependencies and zero missing macros both from factory settings and over the previous export. Both runs passed another 4,903 repair boundaries. A [synthetic test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired/template.rs) replaced four macro bytes and seven Superkey words over two different saved profiles. After restart the same left tap produced C in both. The 300 ms hold produced D or E and the right macro produced T or Y according to the previous profile. Both socket assignments matched. Supply complete records and macro programs to make those bindings independent of prior data.
+The public template had zero direct dependencies and zero missing macros both from factory settings and over the previous export. Both runs passed another 4,903 repair boundaries. A [synthetic test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired/template.rs) replaced four macro bytes and seven Superkey words over two different saved profiles. After restart the same left tap produced C in both. The 300 ms hold produced D or E and the right macro produced T or Y according to the previous profile. Both socket assignments matched. Supply complete records and macro programs to make those bindings independent of prior data.
 
 The checker follows the [macro call graph](../crates/keyboard-engine/src/macros/dependencies.rs) through key down, tap and sequence instructions, and resolves Superkey actions through the same role table used by typing. A visited set bounds cycles. Each position counts once per category, even with multiple gestures leading to the same program. A position can depend on retained data and call a missing program. Key up alone does not start a macro. The public fixture again returned zero in all categories. The synthetic test reached the same T or Y by direct binding, nested call and a Superkey tap invoking the nested call across both socket assignments.
 
@@ -973,7 +973,7 @@ The host checker also scans instruction boundaries for two consecutive ends. The
 
 ### Macro replacement during blocked saves
 
-The [journal USB test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/macros.rs) holds B through a wait, blocks CDC and keyboard writes, then shortens the macro table or replaces that binding with D. Each replay interrupts one of 70 save requests before or after applying its RAM effect. Both SPI sockets poll on every turn. The B release drained exactly once while the CDC reply and storage completion were still blocked.
+The [journal USB test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/macros.rs) holds B through a wait, blocks CDC and keyboard writes, then shortens the macro table or replaces that binding with D. Each replay interrupts one of 70 save requests before or after applying its RAM effect. Both SPI sockets poll on every turn. The B release drained exactly once while the CDC reply and storage completion were still blocked.
 
 All 280 cases restored the complete selected image. Triggering the same ID during restart produced the original B before publication, then silence or D according to the published edit. Repair did not change the selected bytes. This tests volatile journal recovery only.
 
@@ -1003,7 +1003,7 @@ The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting/onesh
 
 In [eight mixed output cases](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting/macro_mouse.rs), cancellation dropped hidden actions, released published B, volume and pointer buttons, and preserved overlapping physical volume and mouse holds until their own releases. The [nested overlay test](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting/macro_overlay.rs) varied the number of delivered events from zero to three across both trigger paths. All eight runs closed the double tap and both simple controls after their queued downs.
 
-A further [18 journal cases](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/macros.rs) interrupted a replacement with bus reset, suspend or simulated USB removal at either publication marker. The old macro had injected a Lens hold and a temporary layer. Reconnection cleared only delivered state, discarded the trailing trigger and played the new program on a fresh command. The complete selected image still depended on which marker had taken effect. The [ARM timing and interruption checks](focus-timing.md#macro-cancellation-and-early-installation) passed on both builds.
+A further [18 journal cases](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/macros.rs) interrupted a replacement with bus reset, suspend or simulated USB removal at either publication marker. The old macro had injected a Lens hold and a temporary layer. Reconnection cleared only delivered state, discarded the trailing trigger and played the new program on a fresh command. The complete selected image still depended on which marker had taken effect. The [ARM timing and interruption checks](focus-timing.md#macro-cancellation-and-early-installation) passed on both builds.
 
 ## Mixed macro bindings during restore
 
@@ -1025,7 +1025,7 @@ The bundled public wireless template assigns position 79 at command 2 and writes
 
 For a 30 command restore, every acknowledgement from 1 through 30 can coincide with any saved prefix up to that point, including none. This gives 495 schedules per starting profile. With the public template, saving through command 2 to 19 and acknowledging through command 20 to 30 leaves 198 schedules where sending only the remaining commands skips the new macro. These counts describe coverage, not failure probabilities.
 
-The [Embassy replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile.rs) checked all 990 schedules from factory and seeded settings. Of the 396 mixed results, the right thumb sent End in 11 cases, no keyboard report in 187 and T in 198. Each returned the expected `settings.crc` and `keymap.custom` after cold start. Only `macros.map` among those three queries detected the mismatch. The CRC checks the layout. Compare all restored tables after cold start. Replaying the full profile restored every byte in each of the 396 cases.
+The [Embassy replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile.rs) checked all 990 schedules from factory and seeded settings. Of the 396 mixed results, the right thumb sent End in 11 cases, no keyboard report in 187 and T in 198. Each returned the expected `settings.crc` and `keymap.custom` after cold start. Only `macros.map` among those three queries detected the mismatch. The CRC checks the layout. Compare all restored tables after cold start. Replaying the full profile restored every byte in each of the 396 cases.
 
 The offline checker now counts completed suffix retries with unexpected macro bindings separately from stops during an upload. Neither the private export from factory nor the public template over that export triggered a mixed macro warning. Other settings still differed after skipped writes.
 
@@ -1051,7 +1051,7 @@ Cold start selected the starting profile in 140 cases and the replacement in 140
 
 The [single bit sweep](../crates/focus-protocol/src/image/journal/validation.rs) changed every bit individually in an 8,192 byte synthetic image. Cooperative validation and strict cold restore agreed in all 65,536 cases. They rejected 1,724 changes and accepted 63,812. All 12,800 keymap bit changes and 16,384 macro bit changes passed. This measures field validation on a particular fixture. It does not estimate device failure rates.
 
-The [socket test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/macros.rs) placed P on the left directly and P on the right through macro 0. Clearing one low bit in either usage changed P to O on that hand. Both the selected primary and selected staging cases reported `7418/7418`. With staging selected, recovery copied the altered bytes into primary. With primary selected, clean staging was ignored. Two consecutive starts preserved the altered output in each case. The simulated change occurs after write verification. The writer still compares all bytes during a save.
+The [socket test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/macros.rs) placed P on the left directly and P on the right through macro 0. Clearing one low bit in either usage changed P to O on that hand. Both the selected primary and selected staging cases reported `7418/7418`. With staging selected, recovery copied the altered bytes into primary. With primary selected, clean staging was ignored. Two consecutive starts preserved the altered output in each case. The simulated change occurs after write verification. The writer still compares all bytes during a save.
 
 A payload integrity check needs a trusted reference independent of the selected bytes. The other copy can legitimately contain an older or incomplete image. Do not select it solely because it differs. The stock layout CRC and strict field checks cannot provide that reference.
 
@@ -1187,7 +1187,7 @@ Mount requires exactly two 4,096 byte pages, four byte writes and a valid image.
 The USB turn polls the storage future and the caller schedules timer wakes. A timeout, cancellation or failed verification blocks further writes until the outstanding operation has stopped and the volume is mounted again. Once erasure starts there is no previous copy. An interrupted save may require an external backup. Do not rely on the stock layout CRC to detect damaged content or on stock startup to reject an incomplete image.
 
 * [Host tests](../crates/focus-protocol/src/image/volume/tests.rs) cancelled the storage future after each of 2,050 page or word changes. Strict mount rejected all 2,049 incomplete images. The last word allowed cold readback and an unchanged retry issued no writes. Damage before the header blocked its write. Damage caused by the header write blocked reset.
-* [Embassy USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile/volume.rs) restored 43 commands and accepted another edit while programming with CDC replies blocked. It completed 68 requests across two saves and checked both sockets and cold replies.
+* [Embassy USB replay](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile/volume.rs) restored 43 commands and accepted another edit while programming with CDC replies blocked. It completed 68 requests across two saves and checked both sockets and cold replies.
 * Both [connection runs](../qemu/connection-guest/src/tables/volume.rs) compared all 8,192 bytes with the release and matched 42 persistent cold replies. Channel hopping resets on boot.
 * Run `cargo xtask journal --volume --stack` and repeat with `--n2`. Both [wired guests](../qemu/replay-guests/examples/focus-replay/settings_journal/volume.rs) withheld the CDC acknowledgement for 2,391 paired turns and read brightness 42 after remount. The runtime occupied 30,720 bytes including the parser, snapshot and readback buffer. The simulated media occupied 8,192 bytes separately. Both traces reached SP `0x20018888` with 30,584 bytes used and 23,644 spare. The earlier journal guest took 4,674 turns and left 2,844 bytes spare. These figures describe the replay guests. They do not measure physical flash latency or shipping RAM use.
 

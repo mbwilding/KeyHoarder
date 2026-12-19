@@ -276,7 +276,7 @@ The original client author reported unsuccessful calls during earlier testing. T
 
 The pinned [Device constructor](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/comms/Device.ts#L47-L59) starts an empty queue and a 5,000 ms timeout. [Request timeout](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/comms/Device.ts#L200-L232) rejects the outer promise. The queued resolver remains until [a terminated reply](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/comms/Device.ts#L140-L164) consumes it. Closing clears the cache but does not explicitly empty the callback array. [DeviceContext](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/renderer/DeviceContext.tsx#L228-L291) can create a new object during discovery or attach a port to the supplied object. Distinguish fresh clients from reuse.
 
-The [USB test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) blocks the CDC reply to each of 43 synthetic setters separately. A Rust queue models one awaited request at a time, excluding cache hits and concurrent polling. In 43 late delivery cases the next callback was already queued when the acknowledgement arrived. The late frame consumed the expired resolver and subsequent replies matched. In 43 reset cases the acknowledgement disappeared. Retaining the queue caused every subsequent setter reply, the final mode acknowledgement and the CRC reply to reach the previous expired resolver. The model counted 989 additional timeouts across these 43 runs.
+The [USB test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) blocks the CDC reply to each of 43 synthetic setters separately. A Rust queue models one awaited request at a time, excluding cache hits and concurrent polling. In 43 late delivery cases the next callback was already queued when the acknowledgement arrived. The late frame consumed the expired resolver and subsequent replies matched. In 43 reset cases the acknowledgement disappeared. Retaining the queue caused every subsequent setter reply, the final mode acknowledgement and the CRC reply to reach the previous expired resolver. The model counted 989 additional timeouts across these 43 runs.
 
 All 86 runs saved the expected image. A fresh queue received help correctly. This models a missing reply after the command was processed. [Cached retries](focus-storage.md#cached-restore-retries) model a missing setter instead. An application timeout alone cannot distinguish these outcomes. No serial device or Bazecor process ran.
 
@@ -290,7 +290,7 @@ The offline export checker rejected a single 63 in place of any of the six full 
 
 ### Partial help responses
 
-The [serial parser test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) uses the 1,347 byte help frame from simulated Embassy CDC. It models the pinned delimiter parser splitting CRLF, accumulating complete lines on the Device object and resolving the oldest callback on a line ending in a full stop.
+The [serial parser test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) uses the 1,347 byte help frame from simulated Embassy CDC. It models the pinned delimiter parser splitting CRLF, accumulating complete lines on the Device object and resolving the oldest callback on a line ending in a full stop.
 
 Each of 1,346 nonempty incomplete prefixes timed out. Delivering the remaining bytes on the same stream cleared the expired callback and let a second request receive its own response. Attaching a fresh delimiter parser to the same client discarded the incomplete line but kept the callback. In 1,292 cases earlier complete lines were also retained. The next complete help frame went to the expired resolver in every reuse case. A new client accepted the entire frame. These outcomes assume no cleanup outside the pinned methods.
 
@@ -298,7 +298,7 @@ The USB simulation separately reset after each of 21 full packets with the remai
 
 ### Partial numeric replies
 
-The same [USB test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) blocked a synthetic saved profile at every complete 64 byte packet before the end of each numeric reply. The fixture has 96 such boundaries for macros, 62 for keymap, 28 for Superkeys, 9 for combos, 3 for palette and 66 for colours.
+The same [USB test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile/serial.rs) blocked a synthetic saved profile at every complete 64 byte packet before the end of each numeric reply. The fixture has 96 such boundaries for macros, 62 for keymap, 28 for Superkeys, 9 for combos, 3 for palette and 66 for colours.
 
 At all 264 boundaries the client timed out after five simulated seconds. Without a reset, a CRC request waited behind the unfinished response. Once unblocked the expired resolver received the exact complete table, then the waiting CRC callback received the correct reply. With a reset at each boundary the device discarded the pending response. A fresh parser received the intended table and the reused client delivered it to the expired resolver. No save requests occurred in these 528 runs and the saved bytes were unchanged.
 
@@ -338,7 +338,7 @@ The offline experiment ran the TypeScript bodies from local commit `9ec3931` usi
 | Short keymap followed by short Superkeys | 1 | Sent Superkeys first, returned true |
 | First setter request rejected by the mock transport | 1 | Device caught the error, the next setter and mode ran, returned true |
 
-The [Embassy test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile.rs) separately sends brightness 17, a malformed row and `led.mode 0` to the Rust RAM model. All seven cold starts retained brightness. A lone 63 changed the first keymap, macro or Superkey field. The combo upload clamped the count to 32 and cleared every record. The single field palette and colour inputs and an object string for fade left those settings unchanged. The [release comparison](focus-storage.md#malformed-table-restores-in-qemu) tests these inputs separately in QEMU, including lines that consume a following command.
+The [Embassy test](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/profile.rs) separately sends brightness 17, a malformed row and `led.mode 0` to the Rust RAM model. All seven cold starts retained brightness. A lone 63 changed the first keymap, macro or Superkey field. The combo upload clamped the count to 32 and cleared every record. The single field palette and colour inputs and an object string for fade left those settings unchanged. The [release comparison](focus-storage.md#malformed-table-restores-in-qemu) tests these inputs separately in QEMU, including lines that consume a following command.
 
 ### Rust recovery validation
 

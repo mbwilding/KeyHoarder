@@ -13,6 +13,8 @@ rearm-recovery = []
 registration-replay = []
 key-confirm = ["focus-protocol/key-confirm"]
 first-save = ["focus-protocol/first-save"]
+settings-diagnostics = ["focus-protocol/settings-diagnostics"]
+spi-diagnostics = ["focus-protocol/spi-diagnostics"]
 
 [dependencies]
 config-protocol.workspace = true

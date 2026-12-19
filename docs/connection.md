@@ -70,7 +70,7 @@ At `0x42FCC..0x43040` the release widens a 32 bit clock to 64 bits before subtra
 
 ## Channel switch interruption
 
-The [combined simulation](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/channel.rs) steps the switch, both sockets, USB and the [journal](focus-storage.md#ble-edits-during-focus-saves) once per synthetic millisecond. The clock wraps during the switch. A brightness edit shares the channel save. All 272 runs delivered the complete macro table through a single packet buffer. These elapsed counts depend on the simulated poll rate.
+The [combined simulation](https://github.com/mbwilding/dygma/blob/e65d60f/keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/journal/channel.rs) steps the switch, both sockets, USB and the [journal](focus-storage.md#ble-edits-during-focus-saves) once per synthetic millisecond. The clock wraps during the switch. A brightness edit shares the channel save. All 272 runs delivered the complete macro table through a single packet buffer. These elapsed counts depend on the simulated poll rate.
 
 | Result injected at each of 68 callback positions | Elapsed simulated ms | Switch outcome |
 | --- | ---: | --- |

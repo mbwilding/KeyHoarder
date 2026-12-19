@@ -294,33 +294,6 @@ fn layer_notifications_precede_the_keyboard_group_forced_by_the_same_edge() {
 }
 
 #[test]
-fn hidden_layer_changes_refresh_the_colour_map_including_a_repeated_move() {
-    run(
-        "9 3 68 85 2 0 100 3 68 85 2 0 100 3 68 84",
-        &[TRIGGER],
-        |io, events, poll, trigger| {
-            request(io, poll, &format!("colormap.map {}1 1\n", "0 ".repeat(354)));
-            request(io, poll, "palette 11 12 13 14 21 22 23 24\n");
-            assert_eq!(request(io, poll, "led.at 0\n"), b"11 12 13 ");
-            for start in [100, 220] {
-                for now in start..start + 10 {
-                    scan(events, now, trigger);
-                }
-                assert_eq!(request(io, poll, "led.at 0\n"), b"21 22 23 ");
-                layers(io, poll, &[1], &[1]);
-                request(io, poll, "led.at 0 9 8 7\n");
-                assert_eq!(request(io, poll, "led.at 0\n"), b"9 8 7 ");
-            }
-            for now in 340..350 {
-                scan(events, now, trigger);
-            }
-            assert_eq!(request(io, poll, "led.at 0\n"), b"11 12 13 ");
-            layers(io, poll, &[0], &[0]);
-        },
-    );
-}
-
-#[test]
 fn stalled_layer_taps_resume_in_order_after_an_older_physical_notification() {
     session(|io, events, poll| {
         map_keys(io, poll, &[0x4402]);

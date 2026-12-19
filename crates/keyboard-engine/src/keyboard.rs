@@ -2,22 +2,21 @@ mod burst;
 #[cfg(test)]
 mod macro_reports;
 use burst::Pass;
-pub(crate) mod idle;
+pub mod idle;
 mod lens;
 mod macro_layers;
 mod oneshot;
 
+use crate::geometry::ROWS;
 #[cfg(test)]
 use crate::layout::{MOVE, SHIFT, TOGGLE};
 use crate::{
-    Matrix,
     hid::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID},
     layout::{Action, Layer, LayerAction, default_code},
     lighting::Direction,
     macros::Control,
     roles::{RoleEvent, Roles, first_column},
 };
-use dygma_protocol::ROWS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
@@ -37,14 +36,14 @@ pub struct Keyboard {
     oneshot: oneshot::OneShot,
     lens: lens::Lens,
     mouse_positions: [u16; ROWS],
-    pub(crate) pointer: crate::pointer::Pointer,
-    pub(crate) combos: crate::combos::Combos,
+    pub pointer: crate::pointer::Pointer,
+    pub combos: crate::combos::Combos,
     combo: Option<u16>,
     combo_shift: bool,
-    pub(crate) idle: idle::Idle,
+    pub idle: idle::Idle,
     pending_effect: Option<Direction>,
-    pub(crate) shift: crate::shift::Shift,
-    pub(crate) roles: Roles,
+    pub shift: crate::shift::Shift,
+    pub roles: Roles,
     pub(crate) playback: crate::macros::Playback,
     pub(crate) now: u32,
     previous: [u16; ROWS],
@@ -71,7 +70,7 @@ fn reaches_idle(code: u16) -> bool {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Transparency([u16; 10 * ROWS]);
+pub struct Transparency([u16; 10 * ROWS]);
 
 impl Default for Transparency {
     fn default() -> Self {
@@ -80,7 +79,7 @@ impl Default for Transparency {
 }
 
 impl Transparency {
-    pub(crate) fn set(&mut self, index: usize, code: u16) {
+    pub fn set(&mut self, index: usize, code: u16) {
         let bit = 1 << (index % 16);
         let row = &mut self.0[index / 16];
         if code == Action::Trans.code() {
@@ -132,7 +131,7 @@ impl Keymap {
         self.order[self.count.saturating_sub(1)]
     }
 
-    fn activate(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
+    pub fn activate(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
         if layer < self.limit() && self.active & (1 << layer) == 0 {
             self.temporary.reactivated(layer);
             self.order[self.count] = layer;
@@ -143,7 +142,7 @@ impl Keymap {
         }
     }
 
-    fn deactivate(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
+    pub fn deactivate(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
         if let Some(i) = self.order[..self.count].iter().position(|&l| l == layer) {
             self.order.copy_within(i + 1..self.count, i);
             self.count -= 1;
@@ -199,7 +198,7 @@ impl Keymap {
         }
     }
 
-    fn move_to(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
+    pub fn move_to(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
         self.temporary.clear();
         self.count = 0;
         self.active = 0;
@@ -300,11 +299,11 @@ fn add_held(
 }
 
 impl Keyboard {
-    pub(crate) fn uses_custom_map(&self) -> bool {
+    pub fn uses_custom_map(&self) -> bool {
         self.map.custom.is_some()
     }
 
-    pub(crate) fn superkey_edge(&self, position: usize) -> bool {
+    pub fn superkey_edge(&self, position: usize) -> bool {
         self.burst.pending() || self.roles.superkey_edge(self.map.lookup(position))
     }
 
@@ -380,7 +379,7 @@ impl Keyboard {
         self.install_keymap(custom, only_custom, transparency);
     }
 
-    pub(crate) fn install_keymap(
+    pub fn install_keymap(
         &mut self,
         custom: &[u16; 800],
         only_custom: bool,
@@ -406,15 +405,15 @@ impl Keyboard {
         }
     }
 
-    pub(crate) fn activate(&mut self, layer: u8, mut emit: impl FnMut(Output)) {
+    pub fn activate(&mut self, layer: u8, mut emit: impl FnMut(Output)) {
         self.map.activate(layer, &mut emit);
     }
 
-    pub(crate) fn deactivate(&mut self, layer: u8, mut emit: impl FnMut(Output)) {
+    pub fn deactivate(&mut self, layer: u8, mut emit: impl FnMut(Output)) {
         self.map.deactivate(layer, &mut emit);
     }
 
-    pub(crate) fn move_to(&mut self, layer: u8, mut emit: impl FnMut(Output)) {
+    pub fn move_to(&mut self, layer: u8, mut emit: impl FnMut(Output)) {
         self.map.move_to(layer, &mut emit);
     }
 
@@ -444,10 +443,6 @@ impl Keyboard {
         } else {
             Layer::Qwerty
         }
-    }
-
-    pub fn scan(&mut self, matrix: &Matrix, emit: impl FnMut(Output)) {
-        self.scan_rows(matrix.rows(), || {}, emit);
     }
 
     /// Service other work every eight held positions or releases.
@@ -560,7 +555,7 @@ impl Keyboard {
         false
     }
 
-    pub(crate) fn replace_macros(&mut self, bytes: &[u8; 2048], emit: &mut impl FnMut(Output)) {
+    pub fn replace_macros(&mut self, bytes: &[u8; 2048], emit: &mut impl FnMut(Output)) {
         self.map.cancel_layers(emit);
         self.lens.cancel_macro(emit);
         if self.playback.active() {
@@ -570,7 +565,7 @@ impl Keyboard {
         self.playback.replace(bytes);
     }
 
-    pub(crate) fn focus_macro(&mut self, id: u8, emit: &mut impl FnMut(Output)) {
+    pub fn focus_macro(&mut self, id: u8, emit: &mut impl FnMut(Output)) {
         if !self.playback.active() {
             self.lens.resolve(self.now, emit);
             self.trigger_macro(id);

@@ -1,5 +1,8 @@
 use super::*;
-use defy_core::lighting::{Lighting, RETRY_LAYERS, Update};
+use defy_core::{
+    half_lighting::HalfLighting,
+    lighting::{Lighting, RETRY_LAYERS, Update},
+};
 use dygma_protocol::{MAX_PAYLOAD, Side};
 use usb::Traffic;
 

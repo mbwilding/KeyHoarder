@@ -1,9 +1,9 @@
 use super::{IO, Packet, fail, get, ignore, print, put, redirect, word};
 use dygma_protocol::{MAX_PAYLOAD, Side};
-#[allow(dead_code)]
-#[path = "../../crates/defy-core/src/lighting.rs"]
-mod model;
-use model::{Lighting, Update};
+use defy_core::{
+    half_lighting::HalfLighting,
+    lighting::{Lighting, Update},
+};
 
 const ENABLED: usize = 0x20009bc7;
 const OWNER: usize = 0x20009b1c;

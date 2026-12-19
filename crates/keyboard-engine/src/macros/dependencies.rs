@@ -9,7 +9,7 @@ pub enum StockCache {
     UnverifiedEnd,
 }
 
-pub(crate) fn stock_cache(map: &[u8], supplied: usize) -> StockCache {
+pub fn stock_cache(map: &[u8], supplied: usize) -> StockCache {
     const ENTRIES: usize = 63;
     let mut cursor = Frame::default();
     let mut previous_end = false;
@@ -34,7 +34,7 @@ pub(crate) fn stock_cache(map: &[u8], supplied: usize) -> StockCache {
     StockCache::UnverifiedEnd
 }
 
-pub(crate) struct Dependencies<'a> {
+pub struct Dependencies<'a> {
     map: &'a [u8],
     ends: [u16; PROGRAMS],
     calls: [u128; PROGRAMS],
@@ -43,7 +43,7 @@ pub(crate) struct Dependencies<'a> {
 }
 
 impl<'a> Dependencies<'a> {
-    pub(crate) fn new(map: &'a [u8], supplied: usize) -> Self {
+    pub fn new(map: &'a [u8], supplied: usize) -> Self {
         let mut index = Player::default();
         let mut calls = [0; PROGRAMS];
         let mut retained = 0;
@@ -94,7 +94,7 @@ impl<'a> Dependencies<'a> {
         Some(&self.map[usize::from(start)..usize::from(end)])
     }
 
-    pub(crate) fn changed(&self, other: &[u8]) -> u128 {
+    pub fn changed(&self, other: &[u8]) -> u128 {
         let other_index = Dependencies::new(other, other.len());
         let mut changed = 0;
         for id in 0..PROGRAMS {
@@ -105,7 +105,7 @@ impl<'a> Dependencies<'a> {
         changed
     }
 
-    pub(crate) fn reachable(&self, id: u8) -> u128 {
+    pub fn reachable(&self, id: u8) -> u128 {
         let mut pending = 1u128 << id;
         let mut visited = 0;
         while pending != 0 {
@@ -116,7 +116,7 @@ impl<'a> Dependencies<'a> {
         visited
     }
 
-    pub(crate) fn check(&self, id: u8) -> (bool, bool) {
+    pub fn check(&self, id: u8) -> (bool, bool) {
         let visited = self.reachable(id);
         (visited & self.retained != 0, visited & self.missing != 0)
     }

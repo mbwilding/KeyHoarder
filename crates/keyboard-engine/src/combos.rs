@@ -1,4 +1,4 @@
-use dygma_protocol::ROWS;
+use crate::geometry::ROWS;
 
 type Rows = [u16; ROWS];
 type State = (Rows, Option<u16>);
@@ -50,7 +50,7 @@ fn invalid_action(action: u16) -> bool {
     matches!(action, 0 | 54115..=54370)
 }
 
-pub(crate) fn upload(map: &mut [u16; 289], count: u16, fields: &[u16]) {
+pub fn upload(map: &mut [u16; 289], count: u16, fields: &[u16]) {
     map[0] = u16::from((count as u8).min(32));
     let rows = map[1..].as_chunks_mut::<9>().0;
     let (full, partial) = fields.as_chunks::<9>();
@@ -117,7 +117,7 @@ impl Flight {
 
 impl Combos {
     #[cfg(feature = "host-model")]
-    pub(crate) fn configured_rows(map: &[u16; 289]) -> impl Iterator<Item = [u16; 9]> + '_ {
+    pub fn configured_rows(map: &[u16; 289]) -> impl Iterator<Item = [u16; 9]> + '_ {
         let mut combos = Self::default();
         combos.configure(map, combos.window, combos.idle);
         combos

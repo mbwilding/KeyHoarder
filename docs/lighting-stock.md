@@ -102,12 +102,12 @@ llvm-objdump --adjust-vma=0x27000 --triple=thumbv7em-none-eabihf \
 
 ## Asynchronous wired delivery
 
-The Rust target is the unmodified 2.6.0 half. The [codec](../crates/defy-core/src/lighting.rs) uses the existing commands, CRC, sender 5 and one 32 byte slot per read. Two choices follow the receiver where the stock sender disagrees.
+The Rust target is the unmodified 2.6.0 half. The [codec](../crates/keyboard-engine/src/lighting.rs) uses the existing commands, CRC, sender 5 and one 32 byte slot per read. Two choices follow the receiver where the stock sender disagrees.
 
 * Palette sizes 25, 25 and 17 cover the offset and every RGBW channel. The last copy ends at byte 64, exclusive.
 * The released Stalker reader at half file offset `0xB7C8` uses payload offsets 10, 12, 14 and 16. A 17 byte payload puts the default RGBW values 100, 0, 0 and 100 at those offsets. Rendering remains unverified.
 
-[Focus](../crates/defy-core/src/focus.rs) publishes complete validated edits to one volatile display state. Each [peer](../crates/defy-core/src/delivery.rs) tracks 25 lighting bits and a separate optional sleep request. A poll advertises DATA_READY. Only an accepted read request builds and consumes one pending slot. Edits can replace unsent data while an armed reply stays intact. There is no positive acknowledgement of rendering. Both ports continue to accept keys independently.
+[Focus](../crates/defy-core/src/focus.rs) publishes complete validated edits to one volatile display state. Each [peer](../crates/keyboard-engine/src/delivery.rs) tracks 25 lighting bits and a separate optional sleep request. A poll advertises DATA_READY. Only an accepted read request builds and consumes one pending slot. Edits can replace unsent data while an armed reply stays intact. There is no positive acknowledgement of rendering. Both ports continue to accept keys independently.
 
 1. After connection, prioritise the handshake, host status and any pending keyscan interval. Send three palette chunks, ten key layers, ten underglow layers, brightness and finally mode. Set the more bit while another eligible reply remains. Use the announced hand for the map slice. Discard peer progress on timeout, reboot or disconnect.
 2. An empty command 28 starts a fresh transfer for the requesting half with keys before palette. Repeated requests during the retry coalesce. The half issues this request after an incomplete configuration at offsets `0x10554..0x1058A`. Command 21 with a single zero requests a mode refresh at `0x10608..0x10624`. Command 53 requests host status. Both refresh the mode for connected peers when online.
@@ -133,7 +133,7 @@ In Kaleidoscope `9b1fc45`, `plugin/LEDControlDefy.cpp:40..100,435..457` checks t
 | 1 to 6 | Add one | Subtract one |
 | 7 to 10 | 0 | Subtract one |
 
-`plugin/LEDControlDefy.h:23..27` and `key_defs.h:157,164,175` define the physical actions. The enabled path in `LEDControlDefy.cpp:205..249` keeps the last effect press until the modifier state is known. The [Rust keyboard](../crates/defy-core/src/keyboard.rs) resolves next (`0x4300`) and previous (`0x4301`) once per processed scan. Either Shift reverses the direction. Holding the action does not repeat it. Focus ignores Shift. See [LED toggle](#led-toggle) for deferred presses.
+`plugin/LEDControlDefy.h:23..27` and `key_defs.h:157,164,175` define the physical actions. The enabled path in `LEDControlDefy.cpp:205..249` keeps the last effect press until the modifier state is known. The [Rust keyboard](../crates/keyboard-engine/src/keyboard.rs) resolves next (`0x4300`) and previous (`0x4301`) once per processed scan. Either Shift reverses the direction. Holding the action does not repeat it. Focus ignores Shift. See [LED toggle](#led-toggle) for deferred presses.
 
 The [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs) check fragmented commands, physical actions, modifier reports and legacy colour refresh. The [wired tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check command 21 payloads on both socket assignments, including the active layer and fade on return to mode 0. Effect steps alone leave the palette and colour map queues untouched. These checks do not establish physical rendering or animation synchronisation.
 
@@ -147,7 +147,7 @@ The [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs) cover pending
 
 ## Automatic idle lighting and side sleep
 
-The [timer state](../crates/defy-core/src/keyboard/idle.rs) follows Kaleidoscope `9b1fc45:src/kaleidoscope/plugin/IdleLEDsDefy.h:34..45` and `IdleLEDsDefy.cpp:53..171,182..262`. The [Bazecor preferences](lighting-bazecor.md#lighting-over-usb-serial) use integer seconds. These defaults apply to uninitialised stock settings. The Rust port keeps edits in RAM.
+The [timer state](../crates/keyboard-engine/src/keyboard/idle.rs) follows Kaleidoscope `9b1fc45:src/kaleidoscope/plugin/IdleLEDsDefy.h:34..45` and `IdleLEDsDefy.cpp:53..171,182..262`. The [Bazecor preferences](lighting-bazecor.md#lighting-over-usb-serial) use integer seconds. These defaults apply to uninitialised stock settings. The Rust port keeps edits in RAM.
 
 | Focus command | Default | Behaviour |
 | --- | ---: | --- |
@@ -180,7 +180,7 @@ In Defy 2.6.0, `src/mainDefy.cpp:354..376` places Combos, OverlayKey, CapsWord, 
 
 The combo idle gate and match window use strict elapsed time checks. Zero disables the idle gate. Stock scans incoming keys before expiring the window in the reporting hook, so a final member arriving in that scan can still complete a match. See `CombosDygma.cpp:249..253,751` and `Runtime.cpp:39..51`.
 
-The [core tests](../crates/defy-core/src/keyboard/idle.rs) check activity separately from HID reports. The [USB test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) blanks both halves and checks the brightness and mode packets after a Qukey tap, combo match or buffered macro press in both socket assignments.
+The [core tests](../crates/keyboard-engine/src/keyboard/idle.rs) check activity separately from HID reports. The [USB test](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired.rs) blanks both halves and checks the brightness and mode packets after a Qukey tap, combo match or buffered macro press in both socket assignments.
 
 **Timing limits.** Stock blocks during macro playback while the cycle timestamp stays fixed. Rust deliberately keeps USB, SPI and idle checks running. A long wait can blank the lights before the next injected event wakes them. Nested plugin interactions and physical wake latency remain unverified.
 
@@ -188,13 +188,13 @@ The [core tests](../crates/defy-core/src/keyboard/idle.rs) check activity separa
 
 In Kaleidoscope `9b1fc45`, `plugin/SuperkeysHandler.cpp:287..315,395..401` delivers the matrix event before the pending Superkey runs. In `plugin/Superkeys/Superkey/Superkey.cpp:110..125,133..207`, a press sets both clocks. Held scans refresh the tap clock. Release clears the pressed state and leaves the tap clock unchanged. A resolved hold ends on release. Qukey style bindings can finalise immediately when no earlier Superkey is pending.
 
-**Correction to the earlier comparison.** The release handler alone does not show the usual physical path. `plugin/Qukeys.h:211..218` enables an eight event queue. `plugin/Qukeys.cpp:61..79,109..127,178..181,304..325,490..497` restores a queued release as held input before flushing the edge, including the head release when no earlier press for that address remains. This refreshes the Superkey clock and can cross the hold threshold. A nonmodifier release can bypass restoration when the queue already contains a single event at another address. The [Rust scanner](../crates/defy-core/src/roles.rs) models the first changed position as queued for a fresh scan. Multiple accumulated physical edges can differ.
+**Correction to the earlier comparison.** The release handler alone does not show the usual physical path. `plugin/Qukeys.h:211..218` enables an eight event queue. `plugin/Qukeys.cpp:61..79,109..127,178..181,304..325,490..497` restores a queued release as held input before flushing the edge, including the head release when no earlier press for that address remains. This refreshes the Superkey clock and can cross the hold threshold. A nonmodifier release can bypass restoration when the queue already contains a single event at another address. The [Rust scanner](../crates/keyboard-engine/src/roles.rs) models the first changed position as queued for a fresh scan. Multiple accumulated physical edges can differ.
 
-The [USB replay](../firmware/neuron-wireless/tests/usb/lighting.rs) sets a 10 ms hold threshold and 20 ms tap timeout. After pressing at 100 ms and holding at 106 ms, release at 110 ms restores the hold at the exact threshold. The tap fires at 131 ms. With the same intervals and release one millisecond later, a single hold pulse fires on release and no delayed tap follows. The [idle test](../crates/defy-core/src/keyboard/idle.rs) checks wake at 1,165 ms after a queued release at 1,020 ms with the default 144 ms timeout. Direct releases, repeat presses and wrapping milliseconds have separate tests.
+The [USB replay](../firmware/neuron-wireless/tests/usb/lighting.rs) sets a 10 ms hold threshold and 20 ms tap timeout. After pressing at 100 ms and holding at 106 ms, release at 110 ms restores the hold at the exact threshold. The tap fires at 131 ms. With the same intervals and release one millisecond later, a single hold pulse fires on release and no delayed tap follows. The [idle test](../crates/keyboard-engine/src/keyboard/idle.rs) checks wake at 1,165 ms after a queued release at 1,020 ms with the default 144 ms timeout. Direct releases, repeat presses and wrapping milliseconds have separate tests.
 
 ### Interrupted Superkeys and overlapping modifiers
 
-These are source comparisons with Kaleidoscope `9b1fc45` and offline Rust replays. The paths below start in `src/kaleidoscope/plugin/`. See [Roles](../crates/defy-core/src/roles.rs), [keyboard reports](../crates/defy-core/src/keyboard.rs) and [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs).
+These are source comparisons with Kaleidoscope `9b1fc45` and offline Rust replays. The paths below start in `src/kaleidoscope/plugin/`. See [Roles](../crates/keyboard-engine/src/roles.rs), [keyboard reports](../crates/keyboard-engine/src/keyboard.rs) and [USB tests](../firmware/neuron-wireless/tests/usb/lighting.rs).
 
 `KeyRoleManager.cpp:604..610,680..686` gives Qukeys the first opportunity to queue a physical event. `SuperkeysHandler.cpp:145..213,225..287,322..401` records modifier edges, skips injected events and captures modifiers when enabling a Superkey. Repeated taps keep that initial snapshot.
 
@@ -213,7 +213,7 @@ These are source comparisons with Kaleidoscope `9b1fc45` and offline Rust replay
 
 ### Multiple pending Superkeys and paired input
 
-At `8b362d0` the [ten entry timeline](../crates/defy-core/src/roles/timeline.rs) is separate from the eight position dual use queue. `Superkeys/Timeline/Timeline.cpp:92..196,198..231` revisits adjacent pairs on insertion. A normal timeout or hold can fire while an older Superkey is pending. Interrupted and fast releases check for earlier Superkeys. The reporting pass stops after one finalisation or ordinary replay. Equal deadlines therefore produce separate reports in press order. The test uses indices 0 and 4 because code 53984 has a modifier low byte and does not interrupt its predecessor.
+At `8b362d0` the [ten entry timeline](../crates/keyboard-engine/src/roles/timeline.rs) is separate from the eight position dual use queue. `Superkeys/Timeline/Timeline.cpp:92..196,198..231` revisits adjacent pairs on insertion. A normal timeout or hold can fire while an older Superkey is pending. Interrupted and fast releases check for earlier Superkeys. The reporting pass stops after one finalisation or ordinary replay. Equal deadlines therefore produce separate reports in press order. The test uses indices 0 and 4 because code 53984 has a modifier low byte and does not interrupt its predecessor.
 
 **Rapid release.** A letter deferred by an interruption used to disappear if released by the next scan. Stock Qukeys restores the held usage before the timeline removes its entry. See `key_events.cpp:54..62` and `driver/hid/base/Keyboard.h:266..330`. Rust emits a bounded tap for that short press. With a P Superkey held, the [paired USB tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) receive P, P with Q, P and finally empty. With P already released, the tests receive P, empty, Q, empty. Stock may combine transitions into fewer HID reports. No physical capture establishes exact spacing.
 
@@ -223,7 +223,7 @@ At `8b362d0` the [ten entry timeline](../crates/defy-core/src/roles/timeline.rs)
 
 The comparison uses the pinned Kaleidoscope source at `9b1fc45`. Paths below are relative to `src/kaleidoscope/plugin`. The [USB tests](../firmware/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) cover 84 simulated sessions across both socket assignments, including 16 [HID host polling sessions](spis-timing.md#hid-host-polling). Run `cargo test --locked -p defy-core --lib` and `cargo test --locked -p neuron-wireless --test usb lighting`.
 
-**Mixed bursts.** With a P Superkey pending and Shift held, scanning R, Q and then Shift up should leave Shift on both letters. Processing releases first lost that modifier. The [paired queue](../crates/defy-core/src/keyboard/burst.rs) now reports Shift with R, Shift with R and Q, then both letters without Shift. Moving Shift up ahead of the letters exposes P for interruption. Rust reports the modifier release, then P, then P with both letters. The tests vary the preceding socket to check that dispatch priority cannot reverse the result.
+**Mixed bursts.** With a P Superkey pending and Shift held, scanning R, Q and then Shift up should leave Shift on both letters. Processing releases first lost that modifier. The [paired queue](../crates/keyboard-engine/src/keyboard/burst.rs) now reports Shift with R, Shift with R and Q, then both letters without Shift. Moving Shift up ahead of the letters exposes P for interruption. Rust reports the modifier release, then P, then P with both letters. The tests vary the preceding socket to check that dispatch priority cannot reverse the result.
 
 **Eight events.** `Qukeys.h:211..218`, `Qukeys/KeyAddrEventQueue.h:37..49,78..105` and `Qukeys.cpp:61..79,109..152,235..325` count presses and releases. A pending dual use key followed by three complete taps already occupies seven entries. Pressing a fifth key fills the queue. The chord decision precedes forced primary resolution. Tests distinguish releases at 50 and 51 ms with a 50 ms threshold. Stock processes an event on reaching eight and another before reporting. The Rust queue advances on saturation, allows one reporting pass per completed paired slot and drains on later scans. It restores a queued usage for its release pass. Tests cover eight Shift presses and releases, reversing all 80 matrix positions before draining and reconnecting with pending events.
 
@@ -233,7 +233,7 @@ The comparison uses the pinned Kaleidoscope source at `9b1fc45`. Paths below are
 
 ### Qukey backlog and Superkey overflow
 
-At `01bf48d`, the [keyboard queue](../crates/defy-core/src/keyboard/burst.rs) uses the same eight timestamped events for dual use decisions and paired input. The [decision logic](../crates/defy-core/src/roles.rs) checks subsequent events in order. It looks up the head on the current layer when processing it, so a pending layer shift can change the next key. The prior printable interval uses the original press time. A short chord no longer drains every deferred key as a tap within the deciding scan.
+At `01bf48d`, the [keyboard queue](../crates/keyboard-engine/src/keyboard/burst.rs) uses the same eight timestamped events for dual use decisions and paired input. The [decision logic](../crates/keyboard-engine/src/roles.rs) checks subsequent events in order. It looks up the head on the current layer when processing it, so a pending layer shift can change the next key. The prior printable interval uses the original press time. A short chord no longer drains every deferred key as a tap within the deciding scan.
 
 | Situation | Result in the offline tests |
 | --- | --- |
@@ -244,11 +244,11 @@ At `01bf48d`, the [keyboard queue](../crates/defy-core/src/keyboard/burst.rs) us
 
 See `Qukeys.cpp:61..79,109..152,167..325,335..344,472..481`. The overlap calculation preserves the promoted subtraction of two 16 bit timestamps. A 20 ms overlap from 65,530 to 65,550 ms at 80% yields a 62,284 ms delay across the wrap. The default hold timeout wins first.
 
-**Prior interval fallthrough.** At `b1d16eb` the [queue regression test](../crates/defy-core/src/keyboard/burst.rs) reproduces a source quirk in `Qukeys.cpp:203..214,233..246,304..325`. A recent printable key flushes the primary value. The loop then examines the shifted queue starting at index one while retaining the old head address and mapping. Rust checks that a second event exists before applying this decision.
+**Prior interval fallthrough.** At `b1d16eb` the [queue regression test](../crates/keyboard-engine/src/keyboard/burst.rs) reproduces a source quirk in `Qukeys.cpp:203..214,233..246,304..325`. A recent printable key flushes the primary value. The loop then examines the shifted queue starting at index one while retaining the old head address and mapping. Rust checks that a second event exists before applying this decision.
 
 With overlap compensation disabled, press A/Ctrl, B/Ctrl and C in consecutive scans, then release B/Ctrl and A/Ctrl. Resolving A leaves B down, C down, B up and A up queued. The prior interval flushes B. The next loop sees B up at index one and flushes the new head C with B's mapping. Only B remains visible after the releases drain. This is a prediction from the pinned source tested in Rust. There is no physical capture of this sequence.
 
-The [Superkey timeline](../crates/defy-core/src/roles/timeline.rs) keeps ten entries. A separate bounded table remembers the enabled binding, original address, modifier snapshot, press count and positions that remain down when insertion fails. See `SuperkeysHandler.cpp:221..315`, `Superkeys/Superkey/Superkey.cpp:133..206` and `Superkeys/Timeline/Timeline.cpp:38..81,198..222`.
+The [Superkey timeline](../crates/keyboard-engine/src/roles/timeline.rs) keeps ten entries. A separate bounded table remembers the enabled binding, original address, modifier snapshot, press count and positions that remain down when insertion fails. See `SuperkeysHandler.cpp:221..315`, `Superkeys/Superkey/Superkey.cpp:133..206` and `Superkeys/Timeline/Timeline.cpp:38..81,198..222`.
 
 * A normal overflow tap has no timeline timeout. Its count and modifier snapshot survive when the timeline drains. The next press and hold in the test yields Shift+S even after physical Shift has lifted.
 * A fast overflow release sends Q before the older P tap because the missing address has no earlier entry. A subsequent press can enter the timeline once space is free.

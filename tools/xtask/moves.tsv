@@ -3,3 +3,16 @@ crates/defy-protocol	crates/dygma-protocol
 crates/defy-core/src/hid/key.rs	crates/hid-reports/src/key.rs
 crates/defy-core/src/hid.rs	crates/hid-reports/src/lib.rs
 crates/defy-core/src/diagnostic_wire.rs	crates/dygma-device/src/diagnostic_wire.rs
+crates/defy-core/src/keyboard.rs	crates/keyboard-engine/src/keyboard.rs
+crates/defy-core/src/keyboard	crates/keyboard-engine/src/keyboard
+crates/defy-core/src/roles.rs	crates/keyboard-engine/src/roles.rs
+crates/defy-core/src/roles	crates/keyboard-engine/src/roles
+crates/defy-core/src/macros.rs	crates/keyboard-engine/src/macros.rs
+crates/defy-core/src/macros	crates/keyboard-engine/src/macros
+crates/defy-core/src/combos.rs	crates/keyboard-engine/src/combos.rs
+crates/defy-core/src/shift.rs	crates/keyboard-engine/src/shift.rs
+crates/defy-core/src/pointer.rs	crates/keyboard-engine/src/pointer.rs
+crates/defy-core/src/layout.rs	crates/keyboard-engine/src/layout.rs
+crates/defy-core/src/lighting.rs	crates/keyboard-engine/src/lighting.rs
+crates/defy-core/src/delivery.rs	crates/keyboard-engine/src/delivery.rs
+crates/defy-core/src/delivery/radio.rs	crates/defy-core/src/radio_delivery.rs

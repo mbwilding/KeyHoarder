@@ -1,14 +1,12 @@
-use super::{Delivery, Display, Update};
+use crate::half_lighting::HalfLighting;
 use dygma_protocol::{MAX_PAYLOAD, Packet, Side, rf};
+use keyboard_engine::{
+    delivery::{BRIGHTNESS, Delivery, Display},
+    lighting::Update,
+};
 
 #[derive(Default)]
 pub struct RadioLighting([Delivery; 2]);
-
-impl Display {
-    pub fn radio_sleep_cancelled(&self) -> bool {
-        self.radio_sleep == Some(false)
-    }
-}
 
 impl RadioLighting {
     fn hand(&mut self, side: Side) -> &mut Delivery {
@@ -30,8 +28,8 @@ impl RadioLighting {
     }
 
     pub fn broadcast_brightness(&mut self, display: &mut Display, accepted: [bool; 2]) {
-        if display.radio_dirty & super::BRIGHTNESS != 0 {
-            display.radio_dirty &= !super::BRIGHTNESS;
+        if display.radio_dirty() & BRIGHTNESS != 0 {
+            display.clear_radio_dirty(BRIGHTNESS);
             for (hand, sent) in self.0.iter_mut().zip(accepted) {
                 if sent {
                     hand.sent(Update::Brightness);
@@ -55,8 +53,8 @@ impl RadioLighting {
         both_wired: bool,
         mut accept: impl FnMut(Side, Packet<'_>) -> bool,
     ) -> [Option<Update>; 2] {
-        let dirty = core::mem::take(&mut display.radio_dirty);
-        let sleep = display.radio_sleep.take();
+        let dirty = display.take_radio_dirty();
+        let sleep = display.take_radio_sleep();
         [Side::Left, Side::Right].map(|side| {
             let hand = self.hand(side);
             hand.mark(dirty);

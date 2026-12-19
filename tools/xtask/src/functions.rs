@@ -50,11 +50,11 @@ fn v0(raw: &str, renames: &[(String, String)]) -> String {
             }
             (j < bytes.len() && bytes[j] == b'_').then_some(j + 1)
         };
-        if tag == b'C'
+        if matches!(tag, b'C' | b'M' | b'X' | b'Y')
             && bytes.get(i + 1) == Some(&b's')
             && let Some(next) = skip(i + 2)
         {
-            out.push('C');
+            out.push(tag as char);
             i = next;
             continue;
         }
@@ -70,7 +70,7 @@ fn v0(raw: &str, renames: &[(String, String)]) -> String {
         i += 1;
     }
     for (old, new) in renames {
-        if old.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        if old.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_') {
             out = out.replace(
                 &format!("{}{old}", old.len()),
                 &format!("{}{new}", new.len()),
@@ -83,6 +83,7 @@ fn v0(raw: &str, renames: &[(String, String)]) -> String {
 }
 
 /// Crate renames and module moves since the function baseline, as `old<TAB>new` lines.
+/// Entries without digits are identifiers and match with their v0 length prefix. Others replace raw text.
 pub fn renames(table: &Path) -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
     for line in fs::read_to_string(table)?.lines() {

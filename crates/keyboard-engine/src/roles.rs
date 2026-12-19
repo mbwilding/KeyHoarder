@@ -1,11 +1,11 @@
-pub(crate) mod aliases;
-pub(crate) mod conversion;
+pub mod aliases;
+pub mod conversion;
 mod timeline;
 use aliases::Aliases;
 
 use crate::{hid::Key, layout::SHIFT};
 
-pub(crate) const SUPER: u16 = 53980;
+pub const SUPER: u16 = 53980;
 const MODIFIER: u16 = 0xc011;
 const LAYER: u16 = 0xc812;
 const ACTIVE: usize = 70;
@@ -38,7 +38,7 @@ pub(crate) fn is_modifier(code: u16) -> bool {
     (code < 0x4000 && modifier_mask(code) != 0) || (SHIFT..=0x44ff).contains(&code)
 }
 
-pub(crate) struct Roles {
+pub struct Roles {
     map: [[u16; 5]; ACTIVE],
     aliases: Aliases,
     qu: [u16; 4],
@@ -80,8 +80,8 @@ pub(crate) fn first_column(bits: u16) -> usize {
 }
 
 pub(crate) fn first_change(
-    previous: &[u16; dygma_protocol::ROWS],
-    rows: &[u16; dygma_protocol::ROWS],
+    previous: &[u16; crate::geometry::ROWS],
+    rows: &[u16; crate::geometry::ROWS],
 ) -> Option<usize> {
     let row = (0..rows.len()).find(|&i| previous[i] != rows[i])?;
     let col = first_column(previous[row] ^ rows[row]);
@@ -105,7 +105,7 @@ fn interrupts(code: u16) -> bool {
 }
 
 impl Roles {
-    pub(crate) fn configure(&mut self, qu: [u16; 4], sk: [u16; 5]) {
+    pub fn configure(&mut self, qu: [u16; 4], sk: [u16; 5]) {
         self.qu = qu;
         self.sk = sk;
     }
@@ -116,7 +116,7 @@ impl Roles {
         self.replace_actions(map);
     }
 
-    pub(crate) fn install_map(&mut self, map: &[u16; 774], aliases: &Aliases) {
+    pub fn install_map(&mut self, map: &[u16; 774], aliases: &Aliases) {
         self.aliases = *aliases;
         self.replace_actions(map);
     }
@@ -146,7 +146,7 @@ impl Roles {
         self.count > 0 || (self.timeline.active() && self.timeline.pending())
     }
 
-    pub(crate) fn superkey_edge(&self, code: u16) -> bool {
+    pub fn superkey_edge(&self, code: u16) -> bool {
         self.timeline.active() || !matches!(self.role(code), Role::Plain(_))
     }
 
@@ -168,7 +168,7 @@ impl Roles {
     }
 
     #[cfg(feature = "host-model")]
-    pub(crate) fn binding_actions(&self, code: u16) -> [u16; 5] {
+    pub fn binding_actions(&self, code: u16) -> [u16; 5] {
         match self.role(code) {
             Role::Plain(action) => [action, 0, 0, 0, 0],
             Role::Dual(tap, hold) => [tap, hold, 0, 0, 0],
@@ -337,8 +337,8 @@ impl Roles {
     fn scan(
         &mut self,
         now: u32,
-        rows: &[u16; dygma_protocol::ROWS],
-        previous: &[u16; dygma_protocol::ROWS],
+        rows: &[u16; crate::geometry::ROWS],
+        previous: &[u16; crate::geometry::ROWS],
     ) {
         self.scan_mapped(now, rows, || first_change(previous, rows), |_| 0);
     }
@@ -346,7 +346,7 @@ impl Roles {
     pub(crate) fn scan_mapped(
         &mut self,
         now: u32,
-        rows: &[u16; dygma_protocol::ROWS],
+        rows: &[u16; crate::geometry::ROWS],
         first: impl FnOnce() -> Option<usize>,
         lookup: impl FnOnce(usize) -> u16,
     ) {

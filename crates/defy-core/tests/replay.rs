@@ -1,4 +1,4 @@
-use defy_core::{controller::Controller, wired::Port};
+use defy_core::{ScanMatrix, controller::Controller, wired::Port};
 use dygma_protocol::{Error, Packet, SLOT_SIZE, Side};
 
 const POLL: &[u8] = &[0xff; 2];

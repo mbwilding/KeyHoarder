@@ -1,8 +1,8 @@
 use super::{Output, ROWS};
 
-pub(crate) const WIRED_SECONDS: u16 = 600;
-pub(crate) const WIRELESS_SECONDS: u16 = 300;
-pub(crate) const SLEEP_SECONDS: u16 = 60;
+pub const WIRED_SECONDS: u16 = 600;
+pub const WIRELESS_SECONDS: u16 = 300;
+pub const SLEEP_SECONDS: u16 = 60;
 
 #[derive(PartialEq)]
 enum Lights {
@@ -11,7 +11,7 @@ enum Lights {
     Idle,
 }
 
-pub(crate) struct Idle {
+pub struct Idle {
     limits: [u32; 2],
     sleep_after: Option<u32>,
     last_input: u32,
@@ -44,7 +44,7 @@ fn milliseconds(seconds: u16) -> u32 {
 }
 
 impl Idle {
-    pub(crate) fn configure(&mut self, wired: u16, wireless: u16, sleep: Option<u16>) {
+    pub fn configure(&mut self, wired: u16, wireless: u16, sleep: Option<u16>) {
         self.limits = [wireless, wired].map(milliseconds);
         self.sleep_after = sleep.map(milliseconds);
     }

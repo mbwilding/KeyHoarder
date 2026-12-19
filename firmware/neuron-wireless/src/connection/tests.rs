@@ -1,4 +1,5 @@
 use super::*;
+use defy_core::ScanMatrix;
 use defy_core::focus::image::{SIZE, ble};
 
 fn board() -> Signals {

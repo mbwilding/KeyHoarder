@@ -1,5 +1,8 @@
 use super::*;
-use defy_core::lighting::{Lighting, Update};
+use defy_core::{
+    half_lighting::HalfLighting,
+    lighting::{Lighting, Update},
+};
 use dygma_protocol::{MAX_PAYLOAD, Side};
 
 const CPACR: usize = 0xe000ed88;

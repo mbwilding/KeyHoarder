@@ -378,7 +378,7 @@ In [contention.rs](../firmware/neuron-wireless/examples/spis-replay/contention.r
 | Compare and replace matrix rows in one pass | 4,685 | 5,690 |
 | Skip special action dispatch for ordinary held keys and include the Superkey fix, `0763603` | 4,358 | 5,363 |
 
-The [combo shortcut](../crates/defy-core/src/combos.rs) still records the matrix so enabling a combo cannot capture already held keys. It waits for keys owned by a disabled combo to be released. The [row comparison](../firmware/neuron-wireless/src/lib.rs) preserves fresh presses for remote wake and explicit rescans on unchanged input. [Ordinary key presses](../crates/defy-core/src/keyboard.rs) retain idle, role and HID processing. The eight position service interval is unchanged.
+The [combo shortcut](../crates/keyboard-engine/src/combos.rs) still records the matrix so enabling a combo cannot capture already held keys. It waits for keys owned by a disabled combo to be released. The [row comparison](../firmware/neuron-wireless/src/lib.rs) preserves fresh presses for remote wake and explicit rescans on unchanged input. [Ordinary key presses](../crates/keyboard-engine/src/keyboard.rs) retain idle, role and HID processing. The eight position service interval is unchanged.
 
 Two final runs matched across all 93 rows using the [instruction count procedure](#repeat-the-instruction-count). Compared with `ace192f`, 52 of 76 staggered waits decreased and 24 increased by at most 16 instructions. The peak remained case 48. These are guest instruction counts for the whole interval. Compiler layout can affect the differences between builds. Physical timing remains unknown.
 

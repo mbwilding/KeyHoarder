@@ -1,87 +1,24 @@
+//! Lighting packets the stock Defy 2.6.0 halves accept from the Neuron.
+
 use dygma_protocol::{MAX_PAYLOAD, Packet, Side};
+use keyboard_engine::lighting::{BRIGHTNESS, Lighting, SLEEP, Update};
 
 const NEURON: u8 = 5;
-pub(crate) const EFFECT_BOUNDARY: u8 = 11 - 3;
-pub const RETRY_LAYERS: u8 = 28;
-pub const SLEEP: u8 = 4;
-pub const BRIGHTNESS: u8 = 20;
-pub const DEFAULT_LEVELS: [[u8; 2]; 2] = [[255; 2], [125; 2]];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Update {
-    Palette(u8),
-    Keys(u8),
-    Underglow(u8),
-    Brightness,
-    Mode,
-    Sleep,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Direction {
-    Next,
-    Previous,
-}
-
-impl Direction {
-    pub(crate) fn select(self, mode: u8) -> u8 {
-        match self {
-            Self::Next if mode >= EFFECT_BOUNDARY - 1 => 0,
-            Self::Next => mode + 1,
-            Self::Previous if mode == 0 => EFFECT_BOUNDARY,
-            Self::Previous => mode - 1,
-        }
-    }
-}
-
-#[repr(C, align(4))]
-pub struct Lighting {
-    pub palette: [u8; 64],
-    pub colors: [u8; 1780],
-    pub brightness: [u8; 2],
-    pub wireless: [u8; 2],
-    pub mode: u8,
-    pub layer: u8,
-    pub fade: bool,
-    pub disabled: bool,
-}
-
-impl Default for Lighting {
-    fn default() -> Self {
-        Self {
-            palette: [0; 64],
-            colors: [0; 1780],
-            brightness: DEFAULT_LEVELS[0],
-            wireless: DEFAULT_LEVELS[1],
-            mode: 0,
-            layer: 0,
-            fade: false,
-            disabled: false,
-        }
-    }
-}
-
-impl Lighting {
-    pub fn brightness_payload(
-        [wired, wireless]: [[u8; 2]; 2],
+pub trait HalfLighting {
+    fn packet<'a>(
+        &self,
+        side: Side,
+        update: Update,
         both_wired: bool,
-        enabled: bool,
-    ) -> [u8; 4] {
-        let [keys, glow] = if !enabled {
-            [0, 0]
-        } else if both_wired {
-            wired
-        } else {
-            wireless
-        };
-        [keys, glow, 0, 1]
-    }
+        online: bool,
+        more: bool,
+        buf: &'a mut [u8; MAX_PAYLOAD],
+    ) -> Option<Packet<'a>>;
+}
 
-    pub(crate) fn mode_available(&self) -> bool {
-        !self.disabled || self.mode >= EFFECT_BOUNDARY
-    }
-
-    pub fn packet<'a>(
+impl HalfLighting for Lighting {
+    fn packet<'a>(
         &self,
         side: Side,
         update: Update,
@@ -92,14 +29,14 @@ impl Lighting {
     ) -> Option<Packet<'a>> {
         let (command, len) = match update {
             Update::Brightness => {
-                buf[..4].copy_from_slice(&Self::brightness_payload(
+                buf[..4].copy_from_slice(&Lighting::brightness_payload(
                     [self.brightness, self.wireless],
                     both_wired,
                     online && !self.disabled,
                 ));
                 (BRIGHTNESS, 4)
             }
-            Update::Mode => (21, self.mode_bytes(buf)?),
+            Update::Mode => (21, mode_bytes(self, buf)?),
             Update::Sleep => (SLEEP, 0),
             Update::Palette(chunk @ 0..=2) => {
                 let start = usize::from(chunk) * 24;
@@ -134,33 +71,37 @@ impl Lighting {
             payload: &buf[..len],
         })
     }
+}
 
-    fn mode_bytes(&self, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize> {
-        const SOLIDS: [[u8; 4]; 5] = [
-            [255, 0, 0, 0],
-            [0, 255, 0, 0],
-            [0, 0, 255, 0],
-            [0, 0, 0, 255],
-            [0; 4],
-        ];
-        let layer = if self.layer < 10 { self.layer } else { 0 };
-        let (id, brightness, delay, extra): (u32, u8, u8, &[u8]) = match self.mode {
-            0 => (0x244792f5, 0, 0, &[layer, self.fade as u8]),
-            1 => (0xe50aa21e, 255, 40, &[]),
-            2 => (0x863116bf, 255, 40, &[]),
-            // Released halves read Stalker RGBW at payload offsets 10, 12, 14 and 16.
-            3 => (0x6c702ae3, 0, 50, &[0, 0, 100, 0, 0, 0, 0, 0, 100]),
-            4..=8 => (0x8c245e46, 0, 100, &SOLIDS[usize::from(self.mode - 4)]),
-            9 => (0xe7b65707, 0, 255, &[0]),
-            // Display only, with no connected or advertising channel.
-            10 => (0x1f808ed4, 0, 20, &[0, 5, 6, 0, 0]),
-            _ => return None,
-        };
-        buf[..4].copy_from_slice(&id.to_le_bytes());
-        buf[4..8].copy_from_slice(&[0, 0, brightness, delay]);
-        buf[8..][..extra.len()].copy_from_slice(extra);
-        Some(8 + extra.len())
-    }
+fn mode_bytes(lighting: &Lighting, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize> {
+    const SOLIDS: [[u8; 4]; 5] = [
+        [255, 0, 0, 0],
+        [0, 255, 0, 0],
+        [0, 0, 255, 0],
+        [0, 0, 0, 255],
+        [0; 4],
+    ];
+    let layer = if lighting.layer < 10 {
+        lighting.layer
+    } else {
+        0
+    };
+    let (id, brightness, delay, extra): (u32, u8, u8, &[u8]) = match lighting.mode {
+        0 => (0x244792f5, 0, 0, &[layer, lighting.fade as u8]),
+        1 => (0xe50aa21e, 255, 40, &[]),
+        2 => (0x863116bf, 255, 40, &[]),
+        // Released halves read Stalker RGBW at payload offsets 10, 12, 14 and 16.
+        3 => (0x6c702ae3, 0, 50, &[0, 0, 100, 0, 0, 0, 0, 0, 100]),
+        4..=8 => (0x8c245e46, 0, 100, &SOLIDS[usize::from(lighting.mode - 4)]),
+        9 => (0xe7b65707, 0, 255, &[0]),
+        // Display only, with no connected or advertising channel.
+        10 => (0x1f808ed4, 0, 20, &[0, 5, 6, 0, 0]),
+        _ => return None,
+    };
+    buf[..4].copy_from_slice(&id.to_le_bytes());
+    buf[4..8].copy_from_slice(&[0, 0, brightness, delay]);
+    buf[8..][..extra.len()].copy_from_slice(extra);
+    Some(8 + extra.len())
 }
 
 #[cfg(test)]
@@ -294,7 +235,7 @@ mod tests {
         }
         lights.mode = 0;
         lights.layer = 10;
-        assert_eq!(lights.mode_bytes(&mut buf), Some(10));
+        assert_eq!(mode_bytes(&lights, &mut buf), Some(10));
         assert_eq!(buf[8], 0);
     }
 

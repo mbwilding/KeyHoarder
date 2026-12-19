@@ -1,32 +1,53 @@
-#[cfg(any(feature = "host-model", feature = "rf-replay"))]
-pub mod radio;
 use crate::lighting::{Direction, Lighting, Update};
 
 const PALETTE: u32 = 0b111;
 const KEYS: u32 = 0x3ff << 3;
 const GLOW: u32 = 0x3ff << 13;
-const BRIGHTNESS: u32 = 1 << 23;
+pub const BRIGHTNESS: u32 = 1 << 23;
 const MODE: u32 = 1 << 24;
 const SLEEP: u32 = 1 << 25;
 const ALL: u32 = PALETTE | KEYS | GLOW | BRIGHTNESS | MODE;
 
 #[derive(Default)]
 pub struct Display {
-    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "wireless"))]
     radio_dirty: u32,
-    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "wireless"))]
     radio_sleep: Option<bool>,
-    pub(crate) state: Lighting,
-    pub(crate) dirty: u32,
-    pub(crate) sleep: Option<bool>,
-    pub(crate) effect_refresh: bool,
-    pub(crate) layer_refresh: bool,
+    pub state: Lighting,
+    pub dirty: u32,
+    pub sleep: Option<bool>,
+    pub effect_refresh: bool,
+    pub layer_refresh: bool,
+}
+
+#[cfg(any(feature = "host-model", feature = "wireless"))]
+impl Display {
+    pub fn radio_sleep_cancelled(&self) -> bool {
+        self.radio_sleep == Some(false)
+    }
+
+    pub fn radio_dirty(&self) -> u32 {
+        self.radio_dirty
+    }
+
+    pub fn clear_radio_dirty(&mut self, bits: u32) {
+        self.radio_dirty &= !bits;
+    }
+
+    pub fn take_radio_dirty(&mut self) -> u32 {
+        core::mem::take(&mut self.radio_dirty)
+    }
+
+    pub fn take_radio_sleep(&mut self) -> Option<bool> {
+        self.radio_sleep.take()
+    }
 }
 
 impl Display {
     fn mark(&mut self, bits: u32) {
         self.dirty |= bits;
-        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+        #[cfg(any(feature = "host-model", feature = "wireless"))]
         {
             self.radio_dirty |= bits;
         }
@@ -50,7 +71,7 @@ impl Display {
 
     pub fn set_sleep(&mut self, requested: bool) {
         self.sleep = Some(requested);
-        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+        #[cfg(any(feature = "host-model", feature = "wireless"))]
         {
             self.radio_sleep = Some(requested);
         }
@@ -76,23 +97,23 @@ impl Display {
         }
     }
 
-    pub(crate) fn set_palette(&mut self, palette: &[u8; 64]) {
+    pub fn set_palette(&mut self, palette: &[u8; 64]) {
         self.state.palette.copy_from_slice(palette);
         self.mark(PALETTE | MODE);
     }
 
-    pub(crate) fn set_colors(&mut self, colors: &[u8; 1780]) {
+    pub fn set_colors(&mut self, colors: &[u8; 1780]) {
         self.state.colors.copy_from_slice(colors);
         self.mark(KEYS | GLOW | MODE);
     }
 
-    pub(crate) fn set_brightness(&mut self, wired: [u8; 2], wireless: [u8; 2]) {
+    pub fn set_brightness(&mut self, wired: [u8; 2], wireless: [u8; 2]) {
         self.state.brightness = wired;
         self.state.wireless = wireless;
         self.dirty |= BRIGHTNESS;
     }
 
-    pub(crate) fn set_mode(&mut self, mode: u8, fade: bool) {
+    pub fn set_mode(&mut self, mode: u8, fade: bool) {
         self.state.mode = mode;
         self.state.fade = fade;
         self.mark(MODE);
@@ -100,7 +121,7 @@ impl Display {
 }
 
 #[derive(Default)]
-pub(crate) struct Delivery {
+pub struct Delivery {
     pending: u32,
     retry: bool,
 }

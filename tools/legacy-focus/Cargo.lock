@@ -43,6 +43,7 @@ dependencies = [
  "dygma-device",
  "dygma-protocol",
  "hid-reports",
+ "keyboard-engine",
 ]
 
 [[package]]
@@ -73,6 +74,13 @@ checksum = "617ee6cf8e3f66f3b4ea67a4058564628cde41901316e19f559e14c7c72c5e7b"
 dependencies = [
  "core-foundation-sys",
  "mach2",
+]
+
+[[package]]
+name = "keyboard-engine"
+version = "0.1.0"
+dependencies = [
+ "hid-reports",
 ]
 
 [[package]]

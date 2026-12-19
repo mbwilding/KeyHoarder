@@ -1,5 +1,5 @@
 use super::{ACTIVE, RoleEvent, Roles, SUPER, first_column, interrupts};
-use dygma_protocol::ROWS;
+use crate::geometry::ROWS;
 
 pub(super) const CAPACITY: usize = 10;
 const EDGE_MASK: u8 = 0x0f;

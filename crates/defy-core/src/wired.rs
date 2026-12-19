@@ -1,3 +1,4 @@
+use crate::half_lighting::HalfLighting;
 use crate::{
     Matrix,
     battery::Filter,

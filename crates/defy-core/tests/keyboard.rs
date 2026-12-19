@@ -1,5 +1,5 @@
 use defy_core::{
-    Matrix,
+    Matrix, ScanMatrix,
     keyboard::{Keyboard, Output},
     layout::Layer,
     lighting::Direction::{Next, Previous},

@@ -16,7 +16,7 @@ enum Auto {
     },
 }
 
-pub(crate) struct Shift {
+pub struct Shift {
     auto_enabled: bool,
     auto_ms: u16,
     auto: Auto,
@@ -57,7 +57,7 @@ impl Default for Shift {
 }
 
 impl Shift {
-    pub(crate) fn configure(
+    pub fn configure(
         &mut self,
         auto_enabled: bool,
         auto_ms: u16,
@@ -195,7 +195,7 @@ impl Shift {
         None
     }
 
-    pub(crate) fn auto_state(&self) -> [u16; 8] {
+    pub fn auto_state(&self) -> [u16; 8] {
         let state = match self.auto {
             Auto::Idle => 0,
             Auto::Waiting { .. } => 1,
@@ -213,7 +213,7 @@ impl Shift {
         ]
     }
 
-    pub(crate) fn caps_state(&self) -> [u16; 4] {
+    pub fn caps_state(&self) -> [u16; 4] {
         [
             self.caps_enabled.into(),
             self.active.into(),

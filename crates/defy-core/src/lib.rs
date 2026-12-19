@@ -27,19 +27,33 @@ impl Matrix {
 }
 
 pub mod battery;
-pub mod combos;
 pub mod controller;
-pub mod delivery;
 pub use dygma_device::diagnostic_wire;
 #[cfg(feature = "spi-diagnostics")]
 pub mod diagnostics;
 pub mod focus;
-pub use hid_reports as hid;
-pub mod keyboard;
-pub mod layout;
-pub mod lighting;
-pub mod macros;
-mod pointer;
-mod roles;
-mod shift;
+pub mod half_lighting;
+pub(crate) use keyboard_engine::roles;
+pub use keyboard_engine::{combos, hid, keyboard, layout, lighting, macros};
 pub mod wired;
+
+pub mod delivery {
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    pub use crate::radio_delivery as radio;
+    pub use keyboard_engine::delivery::*;
+}
+#[cfg(any(feature = "host-model", feature = "rf-replay"))]
+pub mod radio_delivery;
+
+const _: () = assert!(dygma_protocol::ROWS == keyboard_engine::geometry::ROWS);
+
+/// Scans the joined halves of a split [`Matrix`].
+pub trait ScanMatrix {
+    fn scan(&mut self, matrix: &Matrix, emit: impl FnMut(keyboard::Output));
+}
+
+impl ScanMatrix for keyboard::Keyboard {
+    fn scan(&mut self, matrix: &Matrix, emit: impl FnMut(keyboard::Output)) {
+        self.scan_rows(matrix.rows(), || {}, emit);
+    }
+}

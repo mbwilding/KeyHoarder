@@ -12,7 +12,7 @@ fn modifier(action: u16) -> bool {
     (FIRST_MOD..=LAST_MOD).contains(&(action & 0xff))
 }
 
-pub(crate) fn is_qukey(code: u16) -> bool {
+pub fn is_qukey(code: u16) -> bool {
     (MODIFIER..=LAST).contains(&code)
 }
 

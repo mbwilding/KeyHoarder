@@ -1,5 +1,5 @@
 #[cfg(feature = "host-model")]
-pub(crate) mod dependencies;
+pub mod dependencies;
 mod keyboard;
 use keyboard::MacroKeyboard;
 

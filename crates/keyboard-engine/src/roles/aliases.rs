@@ -8,13 +8,13 @@ struct Entry {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Aliases {
+pub struct Aliases {
     entries: [Entry; ACTIVE],
     used: usize,
 }
 
 #[derive(Default)]
-pub(crate) struct Rebuild {
+pub struct Rebuild {
     row: u8,
     next: u8,
 }
@@ -28,7 +28,7 @@ impl Default for Aliases {
     }
 }
 
-pub(crate) fn store(code: u16, map: &[u16; 774]) -> u16 {
+pub fn store(code: u16, map: &[u16; 774]) -> u16 {
     if !(SUPER..=54107).contains(&code) {
         return code;
     }
@@ -38,12 +38,12 @@ pub(crate) fn store(code: u16, map: &[u16; 774]) -> u16 {
 
 impl Aliases {
     #[cfg(any(test, feature = "host-model", feature = "settings-replay"))]
-    pub(crate) fn rebuild(&mut self, map: &[u16; 774]) {
+    pub fn rebuild(&mut self, map: &[u16; 774]) {
         let mut cursor = Rebuild::default();
         while self.rebuild_step(map, &mut cursor) {}
     }
 
-    pub(crate) fn rebuild_step(&mut self, map: &[u16; 774], cursor: &mut Rebuild) -> bool {
+    pub fn rebuild_step(&mut self, map: &[u16; 774], cursor: &mut Rebuild) -> bool {
         let start = usize::from(cursor.row);
         let mut budget = 8;
         let mut next = usize::from(cursor.next);
@@ -85,7 +85,7 @@ impl Aliases {
             .find(|entry| entry.numeric == numeric)
     }
 
-    pub(crate) fn read(&self, code: u16) -> u16 {
+    pub fn read(&self, code: u16) -> u16 {
         if conversion::is_qukey(code)
             && let Some(entry) = self.find(code)
         {

@@ -1138,3 +1138,14 @@ For the six separate silent lighting trials there is **no extra newline**. With 
 The guest compares the first framed replies and input consumption. It checks the release buffer against an explicit numeric interpretation of each input, then runs the release save routine with RAM backed erase and write callbacks. It checks all 8,192 bytes, live readback and readback after reloading the saved settings. The Rust model separately saves the original input and compares live and restored replies. The earlier brightness edit survived every trial. **54 saved images matched and 94 differed** despite matching first replies. The counts describe deliberately selected cases. They are not estimates of failure rates.
 
 Keep the Rust line boundary and numeric validation. An acknowledgement alone cannot establish a successful restore. Validate full exports before sending any command and compare independent readbacks. The device firmware still has volatile settings.
+
+### A following request at the client timeout
+
+The [Bazecor timeout](bazecor-focus.md#serial-callbacks-after-a-timeout) is 5,000 ms. In 42 additional [QEMU trials](../tools/connection/tables/malformed.rs), the guest initially exposes just the malformed line. It makes a complete mode request available during a release stream yield at 4,999, 5,000 or 5,001 simulated milliseconds. No extra delimiter is supplied. The parser clock advances in steps of at most 1,000 ms until delivery. The EEPROM clock is controlled separately to isolate the resulting save.
+
+* Each of the six tables receives `bad` followed by mode 0 or mode 5 at each delay.
+* The two lighting tables also receive a lone 63 followed by mode 0 at each delay.
+
+In **all 42 trials**, stock had emitted no reply when the second request arrived. The table handler consumed the mode line, emitted one acknowledgement and left mode at 3. After `bad`, mode 5 supplied the fifth numeric field at 4,999 ms and the sixth at 5,000 and 5,001 ms. Missing earlier fields became zeros. If the incoming number left an incomplete lighting group, the release continued through the rest of the table with zeros. Rust preserved the table, acknowledged both requests separately and applied the new mode. The resulting saved images differed in every trial.
+
+This models the arrival of another command after a delay. It does not predict exactly when Bazecor will issue that command or measure wall time on a Neuron. A client timeout cannot establish that the stock parser is ready for another request.

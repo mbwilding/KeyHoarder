@@ -9,15 +9,20 @@ enum Tail {
     Delimiter,
     Mode(u8),
     Silence,
+    Delayed(u32, u8),
 }
 use Tail::*;
 
+const MODE_ZERO: &[u8; 11] = b"led.mode 0\n";
+const MODE_FIVE: &[u8; 11] = b"led.mode 5\n";
 const TIMEOUT: u32 = 1000;
 static WAITS: AtomicU32 = AtomicU32::new(0);
+static ARRIVAL: AtomicU32 = AtomicU32::new(0);
+static CLOCK: AtomicU32 = AtomicU32::new(0);
 static LIMIT: AtomicU32 = AtomicU32::new(0);
 
 extern "C" fn millis() -> u32 {
-    WAITS.load(Relaxed) * (TIMEOUT + 1)
+    CLOCK.load(Relaxed)
 }
 
 extern "C" fn resume() {
@@ -25,6 +30,17 @@ extern "C" fn resume() {
     assert_eq!(read(INDEX), read(LENGTH));
     assert_eq!(read(OUTPUT), 0);
     assert!(waits <= SIZE as u32);
+    let arrival = ARRIVAL.load(Relaxed);
+    let now = millis();
+    if now < arrival {
+        let next = (now + TIMEOUT).min(arrival);
+        CLOCK.store(next, Relaxed);
+        if next == arrival {
+            word(LENGTH, read(LENGTH) as u32 + MODE_FIVE.len() as u32);
+        }
+    } else {
+        CLOCK.store(now + TIMEOUT + 1, Relaxed);
+    }
     if waits == LIMIT.load(Relaxed) {
         let end = read(LENGTH);
         put(RX + end, b'\n');
@@ -70,14 +86,14 @@ fn run(
     tail: Tail,
 ) -> (usize, usize) {
     let next = match tail {
-        Mode(n) => Some(n),
+        Mode(n) | Delayed(_, n) => Some(n),
         _ => None,
     };
     let queued = next.is_some();
     let line = if next == Some(5) {
-        b"led.mode 5\n"
+        MODE_FIVE
     } else {
-        b"led.mode 0\n"
+        MODE_ZERO
     };
     load(pages);
     put(MODE, 3);
@@ -97,13 +113,17 @@ fn run(
     eeprom::check(&stock);
     let before = *rust.buffer();
     let consumed = queued && missing > 0;
-    let waits = if consumed && !matches!(name.to_bytes(), b"palette" | b"colormap.map") {
+    let waits = if matches!(tail, Delayed(..)) {
+        missing
+    } else if consumed && !matches!(name.to_bytes(), b"palette" | b"colormap.map") {
         0
     } else {
         missing - u32::from(consumed)
     };
     WAITS.store(0, Relaxed);
-    let delimiter = waits != 0 && !matches!(tail, Silence);
+    CLOCK.store(0, Relaxed);
+    ARRIVAL.store(0, Relaxed);
+    let delimiter = waits != 0 && matches!(tail, Delimiter | Mode(_));
     LIMIT.store(if delimiter { waits } else { 0 }, Relaxed);
     let end = queue(&[
         name.to_bytes(),
@@ -112,6 +132,10 @@ fn run(
         b"\n",
         if queued { line } else { b"" },
     ]);
+    if let Delayed(ms, _) = tail {
+        ARRIVAL.store(ms, Relaxed);
+        word(LENGTH, (end - line.len()) as u32);
+    }
     let unread = if queued && !consumed { line.len() } else { 0 };
     let cursor = end - unread + usize::from(delimiter);
     edit(&mut focus, name, args);
@@ -305,9 +329,65 @@ pub(super) fn exercise(pages: &[u8; image::SIZE]) {
     }
     case(c"led.fade", "[object Object]", "0", false, 4, Silence);
     case(c"led.fade", "[object Object]", "0", false, 1, Mode(0));
-    word(STREAM + 8, timeout as u32);
     assert_eq!(count, 148);
     assert_eq!(swallowed, 42);
     assert_eq!(different, 94);
     print(b"seal checked 148 malformed and partial restores with 42 consumed commands and 94 differences\n\0");
+    delayed(pages);
+    word(STREAM + 8, timeout as u32);
+}
+
+fn delayed(pages: &[u8; image::SIZE]) {
+    let mut count = 0;
+    for (name, fields, _) in TABLES {
+        let width = match name.to_bytes() {
+            b"palette" => 4,
+            b"colormap.map" => 2,
+            _ => 1,
+        };
+        for ms in [4999, 5000, 5001] {
+            for (input, mode) in [("bad", 5), ("bad", 0), ("63", 0)] {
+                let short = input == "63";
+                if short && width == 1 {
+                    continue;
+                }
+                let zeros = ms / TIMEOUT as usize;
+                let position = zeros + usize::from(short);
+                let len = if (position + 1) % width == 0 {
+                    position + 1
+                } else {
+                    fields
+                };
+                let mut expected = [b' '; 2 * SIZE];
+                let mut used = 0;
+                for field in 0..len {
+                    let value = if field == position {
+                        u16::from(mode)
+                    } else if short && field == 0 {
+                        if width == 4 { 63 } else { 15 }
+                    } else {
+                        0
+                    };
+                    used += decimal(&mut expected[used..], value) + 1;
+                }
+                let args = core::str::from_utf8(&expected[..used - 1]).unwrap();
+                let waits = len - 1 - usize::from(short) + usize::from(ms % TIMEOUT as usize != 0);
+                assert_eq!(
+                    run(
+                        pages,
+                        name,
+                        input,
+                        args,
+                        false,
+                        waits as u32,
+                        Delayed(ms as u32, mode)
+                    ),
+                    (1, 1)
+                );
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(count, 42);
+    print(b"seal confirmed 42 mode commands consumed around the client timeout\n\0");
 }

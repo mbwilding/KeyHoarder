@@ -600,6 +600,8 @@ fn apply(
     }
     check_stock_starts(pages, &entries)?;
     let commands = &entries[..supplied];
+    volume::check_restore(initial.selected(), commands, &entries, pages)?;
+    println!("Asynchronous RAM storage matched all 8192 bytes and the cold readbacks.");
     if commands.iter().any(|entry| entry.truncates_on_stock) {
         let split = restart(&initial, commands, Replay::SplitTimings)?;
         if split.selected() != pages {
@@ -715,4 +717,6 @@ mod integrity;
 
 #[path = "replay/compare.rs"]
 mod compare;
+#[path = "replay/volume.rs"]
+mod volume;
 pub(super) use compare::{compare, validated_export};

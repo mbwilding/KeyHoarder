@@ -5,10 +5,12 @@ type Values = std::collections::HashMap<&'static str, (Vec<u16>, bool)>;
 pub(crate) fn validated_export(mut json: Value) -> Result<Values> {
     adapt_tables(&mut json)?;
     let commands = entries(&json, Format::Export)?;
-    let saved = restart(&Journal::factory(), &commands, Replay::Full)?;
+    let initial = Journal::factory();
+    let saved = restart(&initial, &commands, Replay::Full)?;
     let mut cold = image::restore(saved.selected()).map_err(|_| "cannot reopen compared export")?;
     check(&mut cold, &commands, "compared export", true)?;
     check_stock_starts(saved.selected(), &commands)?;
+    volume::check_restore(initial.selected(), &commands, &commands, saved.selected())?;
     Ok(commands
         .into_iter()
         .map(|entry| (entry.name, (entry.expected, entry.truncates_on_stock)))

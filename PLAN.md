@@ -21,7 +21,7 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 The wired prototype passes offline protocol, USB and dual socket checks. It has not run on the Neuron. The next hardware milestone is a recoverable USB trial. [Stage 3](#3-establish-safe-startup-and-recovery) still blocks that trial, including verification of the installed bootloader, erase boundaries and physical rollback. Do not infer readiness from test counts.
 
-The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. Configuration is volatile. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. Verify multi-byte Focus setters against the pinned source and Bazecor while hardware recovery is unresolved. Leave further experimental HID scheduling changes for evidence of a specific problem.
+The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 77 advertised names out of 89. [Offline persistence checks](docs/focus-storage.md#persistence-acceptance) passed. Device configuration is volatile. RF, Bluetooth, pairing, live Bazecor operation and stock update interoperability remain open. Verify multi-byte Focus setters against the pinned source and Bazecor while hardware recovery is unresolved. Leave further experimental HID scheduling changes for evidence of a specific problem.
 
 ### Checklist
 
@@ -275,6 +275,7 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Compare [readback during stalled setters](docs/focus-storage.md#readback-while-a-setter-is-waiting). All 16 stock reads were consumed and eight later CRC checks matched despite changed storage.
 * [x] Check [numeric separators and export padding](docs/focus-storage.md#numeric-separators-and-export-padding) across 120 mock serial writes and 80 QEMU trials. Check the legacy palette token count before trimming.
 * [x] Connect the [asynchronous storage volume](docs/focus-storage.md#asynchronous-storage-volume) to disposable NOR pages. Verify all 4,102 interrupted page and word changes, two saves during USB traffic and both ARM stack traces.
+* [x] Verify [complete exports and templates](docs/focus-storage.md#export-verification-through-the-volume) through the asynchronous RAM volume with fresh cold mounts. [Hardware persistence](docs/focus-storage.md#persistence-acceptance) remains blocked by storage allocation and recovery evidence.
 * [x] Check [wired lifecycle and wake](docs/spis.md#wired-lifecycle-and-wake) with both socket assignments, either hand alone, rapid taps, hotplug, suspend and host authorised remote wake. Keep the physical hold history across resuspension.
 * [x] Audit [watchdog and clock handoff](docs/startup.md#watchdog-and-clock-handoff). Tagged watchdog service defaults to disabled. Inherited ownership and startup delays remain unknown.
 * [x] Revisit the deferred [lost grant stall](docs/stock-half.md#lost-grant-recovery). One startup BUSY response allows a scripted retry without an unsolicited grant on either socket. Verify the design choice on stock halves.

@@ -1188,3 +1188,20 @@ Mount checks geometry, the marker, the erased remainder of its page and the sele
 The initial combined mount and USB frame crossed the stack floor and failed the marker check. Separating the mount and transport frames fixed both builds. Instruction traces reached SP `0x20018760`, using 30,880 bytes with 2,844 spare in each guest. This includes the 20,480 byte RAM volume in guest memory. The remaining margin is specific to this replay. The shipping build still has volatile settings.
 
 Device acceptance requires the [installed layout and erase checks](recovery.md#why-the-updater-is-still-blocked), an isolated storage allocation and a backend compatible with the active radio and USB timing. Real power loss during page erasure may leave arbitrary data. Physical power cuts, write endurance, upgrade survival and rollback remain unverified.
+
+### Export verification through the volume
+
+The [recovery checker](../tools/neuron-inspect/src/recovery/replay/volume.rs) replays the supplied numeric commands through the asynchronous RAM volume after validating the export. It waits through the simulated quiet interval, checks the complete primary image against the existing journal model, verifies the marker page is erased and mounts the bytes with a fresh runtime. It compares the cold replies, including the expected reset of channel hopping. A changed profile must complete 70 storage requests. An unchanged profile must issue none. The check also runs for the two inputs to `--compare-exports`.
+
+The private export passed from factory defaults and over itself. The public wireless template passed from defaults and over the private profile. Every changed restore also passed the separate 142 transaction boundaries and 4,903 second interruption checks with `--repeat-cuts`. Replaying the same private profile required no storage requests. No backup values, pairing material or device addresses are written to a volume file.
+
+### Persistence acceptance
+
+| Check | Status |
+| --- | --- |
+| Numeric restore, serial framing, release image and readback comparison | Passed offline for the documented inputs. Keep the intentional rejection of malformed lines. |
+| Asynchronous publication, repair and cold remount on isolated simulated pages | Passed offline, including both wired ARM builds and the export checker |
+| Installed bootloader, storage allocation and safe erase behaviour | Blocked. Both candidate layouts leave zero spare pages under the vendor sized erase. One also overlaps two FDS pages. |
+| Real device saves, recovery, update and rollback | Unverified. No device backend is connected. The default firmware remains volatile. |
+
+The remaining dependency is [installed storage and recovery evidence](recovery.md#evidence-still-needed-from-dygma). Do not assign the replay offsets to device flash. A hardware backend must preserve stock settings and bonds, handle actual completion events and power cuts, and pass a cold readback and rollback trial before claiming device persistence.

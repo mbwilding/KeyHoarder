@@ -63,12 +63,14 @@ async fn wired(bus: Option<&'static usb::Traffic>) {
     let events = Events::new();
     events.set_configured(true);
     include_housekeeping!();
+    #[cfg(all(feature = "n2-reboot", not(feature = "first-save")))]
+    frames::connect_as(&bridge, if get(ENTRY_ID) == 63 { [2, 1] } else { [1, 2] });
     let sockets = bridge.run_with_housekeeping(one, two, now_ms, housekeeping);
     if let Some(bus) = bus {
         let mut device = neuron_wireless::Usb::new([0; 2], &events, &power::Power);
         let mut flash = embassy_nrf::nvmc::Nvmc::new(p.NVMC);
         device.inspect_settings_pages(&mut flash);
-        #[cfg(feature = "first-save")]
+        #[cfg(feature = "n2-reboot")]
         device.enable_n2_reboot(flash);
         core::future::poll_fn(|cx| {
             USB_WAKE.register(cx.waker());
@@ -214,7 +216,7 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     let case = match id {
         30 | 31 => 10,
         32 | 33 => 0,
-        34..=55 => 1,
+        34..=79 => 1,
         _ => id % 15,
     };
     let traffic = id >= 15 && id != 30;
@@ -255,6 +257,10 @@ pub(super) fn run(thread: &'static Executor, config: u32) -> ! {
     put(CLEAR, 0);
     put(SET, 0);
     put(COUNTER, 1);
+    #[cfg(all(feature = "n2-reboot", not(feature = "first-save")))]
+    if id >= 56 {
+        entry_test(thread, id);
+    }
     #[cfg(feature = "first-save")]
     if id >= 42 {
         save_test(thread, id);

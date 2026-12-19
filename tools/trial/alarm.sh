@@ -15,7 +15,7 @@ sed -i '/pub const RTC1:/s/4001_1000/2000_4000/; /pub const P[01]:/s/5000_/2010_
 sed -i '/pub const UICR:/s/1000_1000/2000_8000/' "$out/nrf-pac-0.4.0/src/chips/nrf52833/pac.rs"
 src="$out/firmware/neuron-wireless"
 sed -i '/^#!\[no_main\]/a mod alarm;
- /registration::run(config);/c\        if config < 0x4100 { alarm::run(thread, config \& 0x3fff); } registration::run(config);
+ /registration::run(config);/c\        if config < 0x4140 { alarm::run(thread, config \& 0x3fff); } registration::run(config);
 ' "$src/examples/rearm.rs"
 sed -n '/^    let bridge = Bridge::new/,/^    join(/ { /^    join(/!p; }' "$src/src/main.rs" >"$out/housekeeping"
 sed '/^    include_housekeeping!();/ {
@@ -28,17 +28,32 @@ target=thumbv7em-none-eabihf
 features=registration-replay,spi-diagnostics,settings-diagnostics
 cases=({0..41})
 devices=()
-if [[ ${FIRST_SAVE:-0} == 1 ]]; then
+if [[ ${FIRST_SAVE:-0} == 1 || -n ${ENTRY:-} ]]; then
+    source tools/trial/historical.sh
+    devices=(-device loader,file="$out/n2.bin",addr=0x77000,force-raw=on)
+    sed -i '/pub const WDT:/s/4001_0000/2000_b000/; /pub const NVMC:/s/4001_e000/2000_c000/; /pub const USBD:/s/4002_7000/2000_d000/' "$out/nrf-pac-0.4.0/src/chips/nrf52833/pac.rs"
+fi
+if [[ -n ${ENTRY:-} ]]; then
+    case "$ENTRY" in
+        legacy) features+=,n2-reboot; cases=(56 57) ;;
+        key) features+=,key-confirm; cases=({58..79}) ;;
+        *) exit 2 ;;
+    esac
+    TRIAL_DIR="$out" cargo test --locked --offline -p neuron-wireless --lib -- --ignored --exact bootloader::tests::capture_historical_request
+    devices+=(-device loader,file="$out/request.bin",addr=0x150000,force-raw=on)
+    echo 'pub static RESET_SEEN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);' >>"$src/src/lib.rs"
+    sed -i 's/cortex_m::peripheral::SCB::sys_reset();/crate::RESET_SEEN.store(true, core::sync::atomic::Ordering::SeqCst);/' "$src/src/cdc.rs"
+    sed -i "s/future::pending, //;s/pending().await/core::future::poll_fn(|_| crate::alarm::poll_reset()).await/" "$src/examples/spis-replay/usb.rs"
+    cat tools/trial/entry.rs >>"$src/examples/alarm.rs"
+elif [[ ${FIRST_SAVE:-0} == 1 ]]; then
     features+=,first-save
     cases=({42..55})
-    source tools/trial/historical.sh
     umask 077
     pins=$(mktemp -d /dev/shm/defy-pin.XXXXXXXX)
     trap 'rm -f "$pins/test.pin" "$pins/test.fixture"; rmdir "$pins"' EXIT
     export DEFY_SETTINGS_PIN="$pins/test.pin"
     cargo run --offline --locked -p neuron-inspect --features recovery --example settings-pin -- --qemu "${DYGMA_BACKUP:---fixture}" "$DEFY_SETTINGS_PIN"
-    devices=(-device loader,file="$out/n2.bin",addr=0x77000,force-raw=on -device loader,file="$pins/test.fixture",addr=0x150000,force-raw=on)
-    sed -i '/pub const WDT:/s/4001_0000/2000_b000/; /pub const NVMC:/s/4001_e000/2000_c000/; /pub const USBD:/s/4002_7000/2000_d000/' "$out/nrf-pac-0.4.0/src/chips/nrf52833/pac.rs"
+    devices+=(-device loader,file="$pins/test.fixture",addr=0x150000,force-raw=on)
     cat tools/trial/save.rs >>"$src/examples/alarm.rs"
 fi
 RUSTFLAGS="-L $PWD/tools/rearm" cargo build --manifest-path "$out/Cargo.toml" --offline --locked --release --target "$target" --target-dir "$out/build" \

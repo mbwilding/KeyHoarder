@@ -55,7 +55,9 @@ fn partial_last_page_rounds_only_the_erase() -> Result<()> {
     image[4096..].copy_from_slice(&[0, 0xff, b'#', b'A']);
     let plan = Plan::new(APP, &image)?;
     let mut link = Mock::default();
-    program(&mut link, &plan)?;
+    check_start(program(&mut link, &plan), || {
+        panic!("unexpected enumeration check")
+    })?;
 
     let mut expected = b"E0002e000,00002000#U00001000#".to_vec();
     expected.extend_from_slice(&image[..4096]);
@@ -87,7 +89,17 @@ fn bad_reply_stops_before_any_further_write() -> Result<()> {
                 fault: Some((index + 1, reply)),
                 ..Mock::default()
             };
-            let error = program(&mut link, &plan).unwrap_err().to_string();
+            let result = program(&mut link, &plan);
+            let error = result.as_ref().unwrap_err().to_string();
+            let mut observed = false;
+            assert!(
+                check_start(result, || {
+                    observed = true;
+                    String::new()
+                })
+                .is_err()
+            );
+            assert_eq!(observed, index == 3 && reply.is_empty());
             assert_eq!(
                 error.contains("All writes acknowledged. Start unconfirmed"),
                 index == 3
@@ -99,21 +111,25 @@ fn bad_reply_stops_before_any_further_write() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn missing_start_suffix_leaves_boot_unconfirmed_without_retry() -> Result<()> {
-    let plan = Plan::new(APP, b"test")?;
+pub(super) fn interrupted_start(len: usize, observe: impl FnOnce() -> String) -> String {
+    let plan = Plan::new(APP, b"test").unwrap();
     let ack = &b"ACK\r\n"[..];
-    for len in 0..ack.len() {
-        let mut link = Mock::default();
-        link.fragments.extend([ack, ack, ack, &ack[..len], &[]]);
-        let error = program(&mut link, &plan).unwrap_err().to_string();
-        assert!(error.contains("All writes acknowledged. Start unconfirmed"));
-        assert_eq!(
-            link.sent,
-            b"E0002e000,00001000#U00000004#testW0002e000,00000004#S#"
-        );
+    let mut link = Mock::default();
+    link.fragments.extend([ack, ack, ack, &ack[..len], &[]]);
+    let error = check_start(program(&mut link, &plan), observe).unwrap_err();
+    assert_eq!(
+        link.sent,
+        b"E0002e000,00001000#U00000004#testW0002e000,00000004#S#"
+    );
+    error.to_string()
+}
+
+#[test]
+fn missing_start_suffix_leaves_boot_unconfirmed_without_retry() {
+    for len in 0..5 {
+        let error = interrupted_start(len, || "Observed application".into());
+        assert!(error.contains("Observed application"));
     }
-    Ok(())
 }
 
 #[test]

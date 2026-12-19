@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 
+mod enumeration;
 #[cfg(test)]
 mod flash_tests;
 mod rehearsal;
 mod transport;
+mod usb;
 
 use neuron_inspect::{
     APP, LIMIT, RF, Result, build_image,
@@ -84,26 +86,58 @@ impl Link for dyn serialport::SerialPort {
     }
 }
 
+#[derive(Debug)]
+struct LostStart(String);
+
+impl std::fmt::Display for LostStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "All writes acknowledged. Start unconfirmed ({}).",
+            self.0
+        )
+    }
+}
+impl std::error::Error for LostStart {}
+
+fn missing(
+    request: &str,
+    partial: &[u8],
+    reason: impl Into<Box<dyn std::error::Error>>,
+) -> Box<dyn std::error::Error> {
+    let reason = reason.into();
+    if request == "S#" && partial.len() < 5 && b"ACK\r\n".starts_with(partial) {
+        Box::new(LostStart(reason.to_string()))
+    } else {
+        reason
+    }
+}
+
 fn command(port: &mut (impl Link + ?Sized), request: &str, seconds: u64) -> Result<()> {
     let budget = Duration::from_secs(seconds);
     port.ensure_idle()?;
     port.timeout(budget)?;
     port.write_all(request.as_bytes())?;
-    port.flush()?;
+    port.flush().map_err(|e| missing(request, &[], e))?;
     let deadline = Instant::now() + budget;
     let mut reply = [0; 6];
     let mut used = 0;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(format!("response to {request} timed out").into());
+            return Err(missing(request, &reply[..used], "timeout"));
         }
-        port.timeout(remaining)?;
+        port.timeout(remaining)
+            .map_err(|e| missing(request, &reply[..used], e))?;
         let count = port
             .read(&mut reply[used..])
-            .map_err(|e| format!("response to {request} failed: {e}"))?;
+            .map_err(|e| missing(request, &reply[..used], e))?;
         if count == 0 || Instant::now() >= deadline {
-            return Err(format!("missing or late acknowledgement for {request}").into());
+            return Err(missing(
+                request,
+                &reply[..used + count],
+                "missing or late reply",
+            ));
         }
         used += count;
         match &reply[..used] {
@@ -130,7 +164,11 @@ fn program(port: &mut (impl Link + ?Sized), plan: &Plan<'_>) -> Result<()> {
     }
     port.settle();
     command(port, "S#", 1).map_err(|e| {
-        format!("All writes acknowledged. Start unconfirmed ({e}). Check USB enumeration before considering a retry.").into()
+        if e.is::<LostStart>() {
+            e
+        } else {
+            format!("All writes acknowledged. Start unconfirmed ({e}).").into()
+        }
     })
 }
 
@@ -195,8 +233,34 @@ fn main() -> Result<()> {
     }
     let base = layout::report(Path::new(mbr), extra.first().map(Path::new))?;
     plan.authorise(hash.to_str().ok_or(USAGE)?, base)?;
-    let mut port = transport::open(path.to_str().ok_or(USAGE)?)?;
-    program(port.as_mut(), &plan).map_err(|e| format!("Update unverified. {e}"))?;
+    let path = path.to_str().ok_or(USAGE)?;
+    let mut port = transport::open(path)?;
+    let watch = enumeration::Watch::capture(path);
+    let result = program(port.as_mut(), &plan);
+    drop(port);
+    check_start(result, || {
+        let expected = if elf.is_some() {
+            enumeration::Profile::Embassy
+        } else {
+            enumeration::Profile::Stock
+        };
+        match watch {
+            Ok(watch) => watch.report(expected),
+            Err(_) => "USB port tracking unavailable. No enumeration confirmed.".into(),
+        }
+    })?;
     println!("Write and start requests acknowledged. No readback or boot verification.");
     Ok(())
+}
+
+fn check_start(result: Result<()>, observe: impl FnOnce() -> String) -> Result<()> {
+    match result {
+        Err(error) if error.is::<LostStart>() => {
+            eprintln!("{error} Checking for application enumeration automatically.");
+            let report = observe();
+            Err(format!("Start acknowledgement lost. {report} No retry attempted.").into())
+        }
+        Err(error) => Err(format!("Update unverified. {error}").into()),
+        Ok(()) => Ok(()),
+    }
 }

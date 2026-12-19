@@ -2,9 +2,7 @@ use super::{Mode, Result, attribute, detect};
 use neuron_inspect::{bootloader::N2_USB, sha256_hex};
 use std::{fs, path::Path};
 
-pub(super) const N2_CAPTURE: &[u8; 93] =
-    include_bytes!("../../../../fixtures/defy-usb/bootloader-descriptors.bin");
-pub(super) const N2_PLACEHOLDER: &str = "000000000000";
+pub(super) use super::usb::{N2_CAPTURE, N2_PLACEHOLDER};
 
 fn revision(bytes: &[u8], mode: Mode) -> Result<u16> {
     let pid = match mode {
@@ -43,26 +41,10 @@ fn revision(bytes: &[u8], mode: Mode) -> Result<u16> {
     Ok(u16::from_le_bytes([bytes[12], bytes[13]]))
 }
 
-pub(super) fn acm(iface: &Path) -> Result<bool> {
-    let tty = iface.join("tty");
-    if !tty.is_dir()
-        || attribute(iface, "bInterfaceClass")? != "02"
-        || attribute(iface, "bInterfaceSubClass")? != "02"
-    {
-        return Ok(false);
-    }
-    for entry in fs::read_dir(tty)? {
-        if entry?.file_name().to_string_lossy().starts_with("ttyACM") {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 pub(super) fn bound(port: &Path) -> Result<bool> {
     for entry in fs::read_dir(port)? {
         let iface = entry?.path();
-        if iface.join("bInterfaceNumber").is_file() && acm(&iface)? {
+        if iface.join("bInterfaceNumber").is_file() && super::usb::acm(&iface)? {
             return Ok(true);
         }
     }

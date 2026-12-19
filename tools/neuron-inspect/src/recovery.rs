@@ -6,6 +6,10 @@ mod history;
 mod identity;
 #[path = "recovery/replay.rs"]
 mod replay;
+mod usb;
+#[cfg(test)]
+use usb::HID;
+use usb::{DEVICE, attribute};
 
 use neuron_inspect::{APP, RF, Result, build_image};
 use serde_json::Value;
@@ -22,8 +26,6 @@ cargo check-recovery --replay <export.json> [--over <previous.json>] [--repeat-c
 cargo check-recovery --replay-template <template.json> [--over <previous.json>] [--repeat-cuts]
 cargo check-recovery --history <export.json> < journal.jsonl
 cargo check-recovery <release.hex> <radio.hex> <export.json> <private-copy.json> [--watch <seconds>]";
-const DEVICE: &[u8] = include_bytes!("../../../fixtures/defy-usb/descriptors.bin");
-const HID: &[u8] = include_bytes!("../../../fixtures/defy-usb/report_descriptor.bin");
 const HELP: &str = include_str!("../../../fixtures/defy-usb/focus-help.txt");
 
 fn release_evidence(app: &[u8]) -> Result<()> {
@@ -134,10 +136,6 @@ enum Mode {
     Bootloader,
 }
 
-fn attribute(dir: &Path, name: &str) -> Result<String> {
-    Ok(fs::read_to_string(dir.join(name))?.trim().to_owned())
-}
-
 fn detect(root: &Path) -> Result<Option<(PathBuf, Mode)>> {
     let mut found = None;
     for entry in fs::read_dir(root)? {
@@ -160,30 +158,7 @@ fn application(dir: &Path) -> Result<String> {
     if fs::read(dir.join("descriptors"))? != DEVICE {
         return Err("USB descriptors differ from the stock capture".into());
     }
-    let mut hid = false;
-    let mut cdc = false;
-    for entry in fs::read_dir(dir)? {
-        let iface = entry?.path();
-        if !iface.join("bInterfaceNumber").is_file() {
-            continue;
-        }
-        match attribute(&iface, "bInterfaceNumber")?.as_str() {
-            "00" => cdc = identity::acm(&iface)?,
-            "02" => {
-                for node in fs::read_dir(iface)? {
-                    let report = node?.path().join("report_descriptor");
-                    if report.is_file() && fs::read(report)? == HID {
-                        hid = true;
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    if !hid || !cdc {
-        return Err("missing stock HID descriptor or CDC ACM binding".into());
-    }
-    attribute(dir, "serial")
+    usb::interfaces(dir)
 }
 
 fn watch(root: &Path, port: &Path, serial: &str, mut poll: impl FnMut() -> bool) -> Result<()> {

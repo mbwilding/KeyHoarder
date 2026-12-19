@@ -204,7 +204,7 @@ Reproduce offline in the development shell. Neither command requires a device or
 
 ```sh
 bash tools/trial/bounded/rc.sh
-SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh
+cargo xtask rearm --registration --spi-diagnostics
 ```
 
 ### Prescaler evidence

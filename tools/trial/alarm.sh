@@ -8,8 +8,8 @@ hal=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/embassy-nrf-0.11.0)
 pac=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/nrf-pac-0.4.0)
 echo "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a177d9fadc67314  $hal/src/lib.rs" | sha256sum -c -
 echo "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f  $hal/src/time_driver.rs" | sha256sum -c -
-cp -R --remove-destination Cargo.toml Cargo.lock firmware crates fixtures "$hal" "$pac" "$out/"
-cp -R tools/neuron-inspect tools/xtask "$out/tools/"
+cp -R --remove-destination Cargo.toml Cargo.lock firmware crates fixtures qemu "$hal" "$pac" "$out/"
+cp -R tools/neuron-inspect tools/xtask tools/qemu-trace "$out/tools/"
 echo '#[doc(hidden)] pub fn alarm_init() { time_driver::init(interrupt::Priority::P6); }' >>"$out/embassy-nrf-0.11.0/src/lib.rs"
 sed -i '/pub const RTC1:/s/4001_1000/2000_4000/; /pub const P[01]:/s/5000_/2010_/; /pub const SPIS1:/s/4000_4000/2000_2000/; /pub const SPIS2:/s/4002_3000/2000_3000/; /pub const CLOCK:/s/4000_0000/2000_6000/; /pub const POWER:/s/4000_0000/2000_7000/' "$out/nrf-pac-0.4.0/src/chips/nrf52833/pac.rs"
 sed -i '/pub const UICR:/s/1000_1000/2000_8000/' "$out/nrf-pac-0.4.0/src/chips/nrf52833/pac.rs"
@@ -56,7 +56,7 @@ elif [[ ${FIRST_SAVE:-0} == 1 ]]; then
     devices+=(-device loader,file="$pins/test.fixture",addr=0x150000,force-raw=on)
     cat tools/trial/save.rs >>"$src/examples/alarm.rs"
 fi
-RUSTFLAGS="-L $PWD/tools/rearm" cargo build --manifest-path "$out/Cargo.toml" --offline --locked --release --target "$target" --target-dir "$out/build" \
+RUSTFLAGS="-L $PWD/qemu/rearm" cargo build --manifest-path "$out/Cargo.toml" --offline --locked --release --target "$target" --target-dir "$out/build" \
     --config "paths=['$out/nrf-pac-0.4.0','$out/embassy-nrf-0.11.0']" -p neuron-wireless --example rearm --features "$features"
 elf="$out/build/$target/release/examples/rearm"
 objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"

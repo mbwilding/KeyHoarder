@@ -10,11 +10,11 @@ The [executor replay](../firmware/neuron-wireless/examples/rearm/executor.rs) us
 | 446 to 449 | Record and forward | 1,101 | 4,871 | 2,603 | 8,293 |
 | 450 to 453 | Record, forward and poll again before USB | 1,101 | 1,029 | 4,437 | 8,943 |
 
-The [counter](../tools/rearm/count.rs) measures QEMU guest instructions from each interrupt entry to its release store. USB start and total span are relative to the first interrupt entry. They exclude time asleep. The [recording waker](../firmware/neuron-wireless/examples/rearm/profile.rs) forwards through Embassy's AtomicWaker. Each case advanced a mocked Focus colour table read by 64 bytes.
+The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) measures QEMU guest instructions from each interrupt entry to its release store. USB start and total span are relative to the first interrupt entry. They exclude time asleep. The [recording waker](../firmware/neuron-wireless/examples/rearm/profile.rs) forwards through Embassy's AtomicWaker. Each case advanced a mocked Focus colour table read by 64 bytes.
 
 All 12 cases repeated identically. Each scheduled the task once for setup and twice for incoming reads. No wait returned without a task poll. A final executor poll found no further queued task. Immediate service moved the second release ahead of USB, delaying USB by 1,834 instructions compared with forwarding alone. The second interrupt had already queued another task poll, which now found no socket completion. The longer overall span and redundant poll are reasons to keep this experimental.
 
-Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. This isolates socket scheduling with a manually polled USB mock and no housekeeping timer. It does not establish physical sleep, power use or live USB behaviour.
+Run `cargo xtask rearm --trace-expiry --trace-stack`. This isolates socket scheduling with a manually polled USB mock and no housekeeping timer. It does not establish physical sleep, power use or live USB behaviour.
 
 ## Interrupts during the completion scan
 
@@ -35,7 +35,7 @@ All 80 cases delivered 38 keyboard reports in order, completed two colour table 
 
 Both runs matched on all 80 commit windows and guest checks. Cases 363, 369, 375, 424, 428 and 433 varied by one instruction on the first left poll before commit. The overall peak was unchanged.
 
-Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. Pair each case from 362 to 397 with its case number plus 36. Compare `offset`, `serviced`, `span` and `wait`.
+Run `cargo xtask rearm --trace-expiry --trace-stack`. Pair each case from 362 to 397 with its case number plus 36. Compare `offset`, `serviced`, `span` and `wait`.
 
 ## Conditional SPI polling on recovery commit
 
@@ -55,7 +55,7 @@ Cases 354 to 361 clear the [recording waker](../firmware/neuron-wireless/example
 
 Each case delivered 38 keyboard reports in order and completed two colour table reads. First chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,556 bytes. The 28 new traces repeated with identical commit waits and peaks. Case 349 varied by one instruction on the first left poll. Three isolated repeats matched its second run.
 
-Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. Compare `repolled`, `serviced`, `span` and `wait` across matching cases.
+Run `cargo xtask rearm --trace-expiry --trace-stack`. Compare `repolled`, `serviced`, `span` and `wait` across matching cases.
 
 ## Arrivals during SPI service
 
@@ -77,13 +77,13 @@ The second poll recovered all eight missed reads across the 20 matched pairs. Th
 
 Each case checked all 38 keyboard reports and completed two colour table reads. The first original chord release took 12 simulated ms pending or 11 ms accepted. Focus advanced 64 bytes per measured turn. Events occupied 22,816 bytes and painted traffic stack reached 8,532 bytes.
 
-Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. The [counter](../tools/rearm/count.rs) checks interrupt and release order and whether the late socket rearmed before USB. If code generation shifts the window, recalibrate the [timer reloads](../firmware/neuron-wireless/examples/rearm/retry.rs) against the observed offsets.
+Run `cargo xtask rearm --trace-expiry --trace-stack`. The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) checks interrupt and release order and whether the late socket rearmed before USB. If code generation shifts the window, recalibrate the [timer reloads](../firmware/neuron-wireless/examples/rearm/retry.rs) against the observed offsets.
 
 ## Staggered arrivals around SPI service on commit
 
 Cases 274 to 293 repeat the [interrupted scan](#restarting-an-interrupted-recovery-scan) with an overlapping hold, a fresh tap, both socket orders and either a pending or accepted replacement write. One socket requests a read before the queue commits. The other arrives at a service boundary or during the USB poll. Every case still services both sockets after USB.
 
-The table shows **first arrival / later arrival** in guest instructions on the commit turn. The [trace counter](../tools/rearm/count.rs) measures each socket from its own interrupt entry to its release store. When both reads wait together, the bridge handles the left socket first. When only the right socket is ready at early service, it releases first. The pending and accepted cases gave the same commit waits.
+The table shows **first arrival / later arrival** in guest instructions on the commit turn. The [trace counter](../tools/qemu-trace/src/bin/rearm-count.rs) measures each socket from its own interrupt entry to its release store. When both reads wait together, the bridge handles the left socket first. When only the right socket is ready at early service, it releases first. The pending and accepted cases gave the same commit waits.
 
 | Cases | Later arrival | Extra service | Left first | Right first |
 | --- | --- | --- | ---: | ---: |
@@ -99,7 +99,7 @@ The [guest](../firmware/neuron-wireless/examples/rearm/retry.rs) injects boundar
 
 All 20 cases reproduced the same commit waits and peaks. Case 286 varied by one instruction on the fifteenth measured poll before commit. Three isolated repeats matched its first run.
 
-Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` in the cached development shell. The `split` lines report zero based socket indices and waits in left then right order. Cases 56 to 153 retain their three percentage point arrival tolerance. Their [timer calibration](../firmware/neuron-wireless/examples/rearm/chord.rs) uses simultaneous commit spans measured in this build.
+Run `cargo xtask rearm --trace-expiry --trace-stack` in the cached development shell. The `split` lines report zero based socket indices and waits in left then right order. Cases 56 to 153 retain their three percentage point arrival tolerance. Their [timer calibration](../firmware/neuron-wireless/examples/rearm/chord.rs) uses simultaneous commit spans measured in this build.
 
 ## Restarting an interrupted recovery scan
 
@@ -130,7 +130,7 @@ Cases 256 to 259 cancel recovery after the second write starts. They use 171 ent
 
 Times are simulated. Waits count QEMU guest instructions during recovery and the first few fallback writes. Each case checked all 194 or 196 keyboard reports, completed four Focus reads and ended with no held keys or logged releases. The second stale group stayed hidden, but cancellation still drained later unrelated taps. Events grew by 36 bytes to 22,816 bytes. Painted traffic stack reached 8,484 bytes in this build.
 
-Host tests also cover mixed reports, modifier continuity, release log saturation after projection, fresh capture overflow, sequence wrap, reset and repeated presses. Run `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests` and `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. Production firmware retains the original backlog policy.
+Host tests also cover mixed reports, modifier continuity, release log saturation after projection, fresh capture overflow, sequence wrap, reset and repeated presses. Run `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests` and `cargo xtask rearm --trace-expiry --trace-stack`. Production firmware retains the original backlog policy.
 
 ## Early release of accepted stale keys
 
@@ -157,7 +157,7 @@ All 24 new cases repeated identically. Across 212 detailed traces, only case 191
 
 At this revision, cancelling a pending replacement could expose a previously suppressed press. The [cancellation replay](#cancelling-an-early-release) covers the subsequent fix.
 
-Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. Compare `held`, `after` and `peak` for each policy. These measurements do not establish physical SPI margins or USB latency.
+Run `cargo xtask rearm --trace-expiry --trace-stack` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. Compare `held`, `after` and `peak` for each policy. These measurements do not establish physical SPI margins or USB latency.
 
 ## Servicing SPI before HID resumes
 
@@ -180,7 +180,7 @@ The [writer](../firmware/neuron-wireless/src/lib.rs) in ReleaseOnly accepts a se
 
 With a release next, the host saw the first stale group for 1 ms in all cases. With a second press next, immediate resumption held the first group for 10 or 11 ms at 256 or 171 entries respectively. Both deferred policies added 1 ms. ReleaseOnly skipped the second press and its matching release, saving one turn before the first original release compared with AfterService. All fresh transitions and original releases arrived in order. Each Focus read finished with 3,565 bytes over 56 packets. Events occupied 22,780 bytes and painted traffic stack reached 8,428 bytes.
 
-Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. The last two pairs in `waits` cover commit and the next turn. The guest timestamps the first stale release at acceptance in `held` and reports original chord release latency in `after`. These are simulated measurements with no physical timing guarantee.
+Run `cargo xtask rearm --trace-expiry --trace-stack` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. The last two pairs in `waits` cover commit and the next turn. The guest timestamps the first stale release at acceptance in `held` and reports original chord release latency in `after`. These are simulated measurements with no physical timing guarantee.
 
 ## Restarting after USB accepts a pending report
 
@@ -205,7 +205,7 @@ The first old snapshot adds six letters to the accepted chord. The next releases
 
 All 12 restarts peaked in the commit turn when the writer also resumed. Each checked all 36 or 38 keyboard snapshots, including the fresh tap, a second press of an original chord key or the left hold across a right tap. Every Focus read completed with 3,565 bytes over 56 packets. Events grew by 20 bytes to 22,772 bytes. Painted traffic stack reached 8,388 bytes. Host tests cover two successive presses, accepted releases across sequence wrap, continuous modifiers, cancellation, reset and saturation. Saturation can still require retaining the queue.
 
-Reproduce with `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. The scenario field `after` measures simulated turns since USB resumption. QEMU instruction counts do not establish physical timing margins.
+Reproduce with `cargo xtask rearm --trace-expiry --trace-stack` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. The scenario field `after` measures simulated turns since USB resumption. QEMU instruction counts do not establish physical timing margins.
 
 ## Fresh taps during expiry retries
 
@@ -230,13 +230,13 @@ The guest compared every keyboard bitmap, including the left hold during both ri
 
 Capture holds up to four changed keyboard reports. Staging reserves 932 bytes for encoded changes and retains at most 232 released bits. Exceeding any limit abandons recovery without cancelling the pending write. Events grew by 164 bytes to 22,752 bytes and the new retry cases used 8,380 bytes of painted traffic stack. Host tests cover two fresh taps, a continuous modifier, a stale hold, sequence wrap, all keys initially up, reset, cancellation, fresh input during the final yield and both staging limits.
 
-Reproduce with `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. The new guest cases print `preserve=true`.
+Reproduce with `cargo xtask rearm --trace-expiry --trace-stack` and `cargo test --offline --locked -p neuron-wireless --features hid-tracking --lib --tests`. The new guest cases print `preserve=true`.
 
 ## Scan budgets and first accepted release
 
 At `230ab19`, **171 entries per scan** gave the lowest scan peak among the schedules that avoided stale replay when USB resumed at 7 simulated ms. It took one extra turn compared with 256 entries. Both 171 and 192 took three scans, but 171 distributed the work more evenly. Use 171 as the next experimental comparison point. Keep production retention unchanged because retrying expiry can discard a fresh tap.
 
-The [retry replay](../firmware/neuron-wireless/examples/rearm/retry.rs) starts with 32 accepted keys including usages 220 and 221, 511 release entries and a blocked HID write. After a simulated second of blockage, each turn advances the clock by 1 ms. Both sockets request foreground reads together before each recovery poll. The guest polls recovery, then USB, then services the sockets. Each recovery turn sends 64 bytes of a Focus read. The [counter](../tools/rearm/count.rs) counts guest instructions from the leading handler to each release store. Scan peaks below use the quiet run. Overall peaks include all six scenarios per budget and exclude the subsequent drain.
+The [retry replay](../firmware/neuron-wireless/examples/rearm/retry.rs) starts with 32 accepted keys including usages 220 and 221, 511 release entries and a blocked HID write. After a simulated second of blockage, each turn advances the clock by 1 ms. Both sockets request foreground reads together before each recovery poll. The guest polls recovery, then USB, then services the sockets. Each recovery turn sends 64 bytes of a Focus read. The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) counts guest instructions from the leading handler to each release store. Scan peaks below use the quiet run. Overall peaks include all six scenarios per budget and exclude the subsequent drain.
 
 | Cases | Entries | Scan peak | Overall peak | Quiet first release | USB resumes at 7 ms | Retry first release |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -255,7 +255,7 @@ Each block runs Quiet, Hold, Retry, Progress, Retain and Deadline in that order.
 * **Retry** immediately starts a new scan while USB stays blocked. The new filter treats the tap as stale, delivering only the 32 chord releases. Every budget loses the tap.
 * **Progress** makes the old write ready during the first retry scan. **Retain** unblocks the writer instead of retrying. Both preserve the tap and deliver all 194 keyboard reports. The first chord release trails USB resumption by 160 turns.
 
-The guest checks every keyboard bitmap, an empty release log and all keys up. Each Focus read finishes with 3,565 bytes in 56 packets. The retry harness used up to 7,968 bytes of painted traffic stack. Reproduce with `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. The `retry case` lines show paired instruction counts. The scenario lines show simulated turns, USB resumption and first acceptance.
+The guest checks every keyboard bitmap, an empty release log and all keys up. Each Focus read finishes with 3,565 bytes in 56 packets. The retry harness used up to 7,968 bytes of painted traffic stack. Reproduce with `cargo xtask rearm --trace-expiry --trace-stack`. The `retry case` lines show paired instruction counts. The scenario lines show simulated turns, USB resumption and first acceptance.
 
 ## Compact release groups and full width reports
 
@@ -276,7 +276,7 @@ Each row covers simultaneous reads and the six staggered finalisation cases with
 
 Counts are guest instructions through each socket's release store. Controls use the original single final poll after two scans in cases 77 to 90 and 126 to 139. The staged path yields after at most eight complete groups, then commits in a separate poll. With either mapping, scanning the log still produced the largest delay. The two report cases release 16 keys per half. Host tests separately cover 232 releases in one group or individually, FIFO wraparound, repeated expiry, cancellation, saturation and USB progress. Those extreme group sizes have no measured hardware timing.
 
-Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` in the cached shell. Read `expiry` for scans, `rebuild` for staging, `chord` for each socket's finalisation wait and `unblock` for drain peaks. Staggering only applies during finalisation. These measurements exclude Nordic peripheral timing and physical USB acknowledgement latency.
+Run `cargo xtask rearm --trace-expiry --trace-stack` in the cached shell. Read `expiry` for scans, `rebuild` for staging, `chord` for each socket's finalisation wait and `unblock` for drain peaks. Staggering only applies during finalisation. These measurements exclude Nordic peripheral timing and physical USB acknowledgement latency.
 
 ## Bounded report reconstruction
 
@@ -296,7 +296,7 @@ The [tracker](../firmware/neuron-wireless/src/tracked.rs) stages complete releas
 
 The future reserves 6,960 bytes for up to 232 full width reports even when the replay selects the control path. Events still occupies 22,556 bytes. Host tests cover all 232 individual releases, sequence wrap, grouped releases, fresh input, cancellation, pending writes, reset and saturation. The QEMU timing cases use compact records and at most 32 keys. Before deployment, investigate reducing scratch space and measure the final copy with full width reports. The limit of eight counts reports, so a single large release group can still involve many bits.
 
-Reproduce with `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh`. Use the `rebuild` lines for reconstruction, `chord` waits for finalisation and `expiry` scan counts for filtering. These are emulated instruction counts only.
+Reproduce with `cargo xtask rearm --trace-expiry --trace-stack`. Use the `rebuild` lines for reconstruction, `chord` waits for finalisation and `expiry` scan counts for filtering. These are emulated instruction counts only.
 
 ## Finalisation with larger chords
 
@@ -324,9 +324,9 @@ The first case in each row has simultaneous arrivals. The final poll column coun
 | 50% | 63,986 | 34,943 | 64,807 | 34,122 |
 | 90% | 63,985 | 11,267 | 64,806 | 10,446 |
 
-The first socket interrupts before finalisation. A one shot SysTick pends the other socket partway through it. The bridge services socket one first in either direction. The [counter](../tools/rearm/count.rs) checks handler order and the second entry position within three percentage points of the target. Read the `chord case` waits from each socket's own handler entry. The `expiry case` counts share the leading handler origin. The staggered measurements include the timer stimulus and second interrupt. QEMU guest instructions cannot establish physical timing margins.
+The first socket interrupts before finalisation. A one shot SysTick pends the other socket partway through it. The bridge services socket one first in either direction. The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) checks handler order and the second entry position within three percentage points of the target. Read the `chord case` waits from each socket's own handler entry. The `expiry case` counts share the leading handler origin. The staggered measurements include the timer stimulus and second interrupt. QEMU guest instructions cannot establish physical timing margins.
 
-Run `CARGO_NET_OFFLINE=true TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` in the cached development shell. Cases 56 to 90 use QEMU instruction counting with shift 3. Recalibrate SysTick from the simultaneous spans if code generation changes the arrival positions.
+Run `cargo xtask rearm --trace-expiry --trace-stack` in the cached development shell. Cases 56 to 90 use QEMU instruction counting with shift 3. Recalibrate SysTick from the simultaneous spans if code generation changes the arrival positions.
 
 ## SPI rearming during tracked expiry
 
@@ -334,9 +334,9 @@ At `ca218aa`, **two batches of 256 entries with a separate final poll** gave the
 
 ### Measurement
 
-Run `TRACE_EXPIRY=1 TRACE_STACK=1 bash tools/rearm/run.sh` offline. The [guest](../firmware/neuron-wireless/examples/rearm/expiry.rs) first delivers Escape and Backspace, blocks HID IN and alternates groups of up to six letters on both sockets. Each released bit occupies one log entry. Escape and Backspace release last. After one simulated second the guest polls the expiry future once per turn. Each turn also sends a 64 byte Focus packet from a `colormap.map` read and services both sockets. Every read finished with 3,565 bytes across 56 packets.
+Run `cargo xtask rearm --trace-expiry --trace-stack` offline. The [guest](../firmware/neuron-wireless/examples/rearm/expiry.rs) first delivers Escape and Backspace, blocks HID IN and alternates groups of up to six letters on both sockets. Each released bit occupies one log entry. Escape and Backspace release last. After one simulated second the guest polls the expiry future once per turn. Each turn also sends a 64 byte Focus packet from a `colormap.map` read and services both sockets. Every read finished with 3,565 bytes across 56 packets.
 
-The [counter](../tools/rearm/count.rs) starts at entry to the first SPI handler for simultaneous requests and counts through each store to TASKS_RELEASE. A pair of warm status polls took 182 and 400 instructions in the interrupt handlers. The matched foreground control uses paired read requests immediately before a Focus poll with no expiry. These took 4,880 and 5,701 instructions. For the timed requests the guest runs one expiry step before that Focus poll, then services the waiting sockets. The table shows the peak cumulative counts for the two sockets at 511 entries. Turns exclude the controls.
+The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) starts at entry to the first SPI handler for simultaneous requests and counts through each store to TASKS_RELEASE. A pair of warm status polls took 182 and 400 instructions in the interrupt handlers. The matched foreground control uses paired read requests immediately before a Focus poll with no expiry. These took 4,880 and 5,701 instructions. For the timed requests the guest runs one expiry step before that Focus poll, then services the waiting sockets. The table shows the peak cumulative counts for the two sockets at 511 entries. Turns exclude the controls.
 
 | Case | Entries per poll | Final work | Turns | Socket 1 | Socket 2 |
 | ---: | --- | --- | ---: | ---: | ---: |
@@ -386,13 +386,13 @@ In case 16 the host accepted Escape and Backspace before the stall. A taps at 10
 
 The ARM `Events` value grew from 20,388 to 22,552 bytes. The release log holds 512 individual bit changes. If it fills, the prototype skips expiry until USB accepts the last incompletely recorded snapshot or the queue resets. Existing scan overflow recovery can still discard transitions. The maximum painted traffic stack in the long stalls was 4,316 bytes for retention, 4,456 for timed recovery and 4,496 for tracking. These are replay figures.
 
-Run `TRACE_STACK=1 bash tools/rearm/run.sh` and `cargo test --locked -p neuron-wireless --features hid-tracking --lib --tests` offline. Host tests cover grouped modifier and bitmap releases, sequence wrap, partial acceptance, repeated expiry, deferred presses and log saturation. The whole log can be processed in one poll. Measure that cost against SPI arrivals before considering deployment. Real endpoint cancellation and host key repeat remain unverified.
+Run `cargo xtask rearm --trace-stack` and `cargo test --locked -p neuron-wireless --features hid-tracking --lib --tests` offline. Host tests cover grouped modifier and bitmap releases, sequence wrap, partial acceptance, repeated expiry, deferred presses and log saturation. The whole log can be processed in one poll. Measure that cost against SPI arrivals before considering deployment. Real endpoint cancellation and host key repeat remain unverified.
 
 ## Timed HID recovery
 
 Keep backlog retention in production. In the [QEMU comparison](../firmware/neuron-wireless/examples/rearm/policy.rs) at `c4fb4b5`, expiry reduced the worst fresh key wait from 306 to 5 simulated ms but could generate a second Backspace press. Both release firmware images retained their [previous hashes](memory.md#focus-candidate).
 
-The [experimental build](../tools/rearm/run.sh) uses `rearm-recovery`. Only the replay calls the [expiry hook](../firmware/neuron-wireless/src/lib.rs). The mock records the last keyboard snapshot accepted by USB and the currently blocked write. The first blocked poll starts the clock. On the first USB poll at least 1,000 ms later, expiry takes priority over accepting that write. A replacement write starts its own clock. The timeout is a trial value. A sparse polling schedule can delay expiry.
+The [experimental build](../tools/xtask/src/rearm.rs) uses `rearm-recovery`. Only the replay calls the [expiry hook](../firmware/neuron-wireless/src/lib.rs). The mock records the last keyboard snapshot accepted by USB and the currently blocked write. The first blocked poll starts the clock. On the first USB poll at least 1,000 ms later, expiry takes priority over accepting that write. A replacement write starts its own clock. The timeout is a trial value. A sparse polling schedule can delay expiry.
 
 The prototype checks the pending record and up to four queued records for the first release of a key that USB had accepted. Intersecting that snapshot with the accepted keys excludes new presses. It cancels the pending write and clears the queues. Any intermediate release goes before the usual neutral reports, macro cancellation, Lens resynchronisation and matrix rescan. The mock can cancel a write before acceptance. No test here establishes whether a real endpoint has already committed a packet.
 
@@ -422,7 +422,7 @@ The 13 additional cases per policy use both sockets. The replay checks the order
 * With Escape and Backspace already accepted, one queued A tap ahead of their releases defeated a trial that examined only the pending write. Looking ahead four records preserved both release orders. Three A taps pushed the first release beyond that bound and the host received a single neutral snapshot.
 * A Backspace held through expiry was released by the neutral snapshot and pressed again by the rescan. This happened even when it was physically released at 1,200 ms, before USB resumed at 1,510 ms. Retention preserved the original hold in these cases.
 
-Run `TRACE_STACK=1 bash tools/rearm/run.sh` in the cached shell. The 14 mixed width profiles used up to 4,300 bytes of painted traffic stack with retention and 4,448 with expiry. The figures include test state. The next experiment should track releases of accepted usages as they arrive, preserve continuous holds and check the latest state before submitting a replacement write. Increasing the lookahead alone cannot prevent repeat presses.
+Run `cargo xtask rearm --trace-stack` in the cached shell. The 14 mixed width profiles used up to 4,300 bytes of painted traffic stack with retention and 4,448 with expiry. The figures include test state. The next experiment should track releases of accepted usages as they arrive, preserve continuous holds and check the latest state before submitting a replacement write. Increasing the lookahead alone cannot prevent repeat presses.
 
 ## Prolonged HID stalls
 
@@ -446,7 +446,7 @@ At 52 short and 100 wide taps the pipe uses exactly 7,740 bytes before the first
 
 This investigation leaves production behaviour unchanged. Preserving every tap can delay fresh input and replay actions long after release. Discarding stale taps needs a separate policy for the last state accepted by USB, pending writes and still held keys. The simulation cannot establish host key repeat behaviour or a safe expiry time.
 
-Run `TRACE_STACK=1 bash tools/rearm/run.sh` offline. The 14 stall cases use 4,308 bytes of painted traffic stack including expected states. The 13 drain cases use 3,724 with 3,752 sampled for the 240 report case at 2 ms. Setup uses 7,112. These are guest measurements only.
+Run `cargo xtask rearm --trace-stack` offline. The 14 stall cases use 4,308 bytes of painted traffic stack including expected states. The 13 drain cases use 3,724 with 3,752 sampled for the 240 report case at 2 ms. Setup uses 7,112. These are guest measurements only.
 
 ## Compact keyboard records
 
@@ -466,7 +466,7 @@ The [drain replay](../firmware/neuron-wireless/examples/rearm/profile.rs) starts
 
 The fixed trial always used the full width in `try_keyboard`. The shorter format leaves room for earlier notifications even at twice the rate. This moves some keyboard reports later. The maximum delivered hold to release gap was five turns in every row. With the keypad bindings, three of every four snapshots need the full width. Sustained high usages or mixed traffic can still exhaust the reserve. These measurements do not guarantee a deadline on hardware.
 
-Two offline runs of `TRACE_STACK=1 bash tools/rearm/run.sh` matched across 13 profiles and 39 timing cases. Each run checked 6,352 keyboard reports and 128 ordered Lens events. All 125 Focus reads completed within 57 turns. Paired READY and DATA second releases remained at 427 and 401 thread instructions. The short burst's first and last keyboard writes reached 29,999 and 73,811 instructions. See [memory and stack](memory.md#focus-candidate).
+Two offline runs of `cargo xtask rearm --trace-stack` matched across 13 profiles and 39 timing cases. Each run checked 6,352 keyboard reports and 128 ordered Lens events. All 125 Focus reads completed within 57 turns. Paired READY and DATA second releases remained at 427 and 401 thread instructions. The short burst's first and last keyboard writes reached 29,999 and 73,811 instructions. See [memory and stack](memory.md#focus-candidate).
 
 The [host tests](../firmware/neuron-wireless/tests/usb/typing.rs) check both Ctrl and P release orders around a Lens pair with 248 blocked reports. Without Lens they preserve 482 reports including the two releases. At 242 intervening Escape taps the scan reserve triggers recovery while the chord is held. The test checks neutral reports, chord restoration and independent releases. A longer queue can replay older taps after a stall. The pipe tests also wrap both widths between raw, macro Lens and system reports and reject partial writes.
 
@@ -474,7 +474,7 @@ The [host tests](../firmware/neuron-wireless/tests/usb/typing.rs) check both Ctr
 
 At `95937d1`, the [HID sender](../firmware/neuron-wireless/src/lib.rs) offers a waiting Lens event a turn after four successful ordinary writes. When the report pipe is empty, Lens can go immediately. A pending USB write always keeps its place. The [queue guards](lighting-hid.md#rust-usb-delivery) defer Lens for older macro notifications and low space. Actual latency also depends on USB availability.
 
-Run `TRACE_STACK=1 bash tools/rearm/run.sh` offline. The [ten cases](../firmware/neuron-wireless/examples/rearm/profile.rs) delivered all 4,648 keyboard reports and 96 Lens notifications per run. All 107 Focus colour reads completed within 57 turns. The first six cases match the [keyboard priority baseline](#draining-hid-during-active-typing). Times are simulated milliseconds, with one HID write available per turn. Key latency covers the 320 new transitions per case.
+Run `cargo xtask rearm --trace-stack` offline. The [ten cases](../firmware/neuron-wireless/examples/rearm/profile.rs) delivered all 4,648 keyboard reports and 96 Lens notifications per run. All 107 Focus colour reads completed within 57 turns. The first six cases match the [keyboard priority baseline](#draining-hid-during-active-typing). Times are simulated milliseconds, with one HID write available per turn. Key latency covers the 320 new transitions per case.
 
 | Initial reports | Key interval | Lens events | Key p95 | Key max | Lens max | Largest press to release gap |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -516,11 +516,11 @@ Times are simulated USB poll intervals. A zero means the mock accepted a report 
 
 All 71 `colormap.map` reads finished. The longest took 57 turns including the request. The replay checks input consumption, 56 CDC writes and 3,565 output bytes per read. It leaves payload verification to the host tests. The USB and socket futures are polled manually inside an Embassy thread task. This simulation does not include physical USB polling jitter or real DMA time.
 
-Run `TRACE_STACK=1 bash tools/rearm/run.sh` in the cached shell. The [stack measurements](memory.md#hid-drain-stack-measurements) use a separate QEMU guest for each case. The trace option also streams register samples for the 240 report case at 2 ms. Two runs matched. The 39 instruction cases still reached the second release at 427 for paired READY polls and 401 for paired DATA on the thread executor. The shorter burst reached the first and last keyboard writes at 30,213 and 74,449 guest instructions.
+Run `cargo xtask rearm --trace-stack` in the cached shell. The [stack measurements](memory.md#hid-drain-stack-measurements) use a separate QEMU guest for each case. The trace option also streams register samples for the 240 report case at 2 ms. Two runs matched. The 39 instruction cases still reached the second release at 427 for paired READY polls and 401 for paired DATA on the thread executor. The shorter burst reached the first and last keyboard writes at 30,213 and 74,449 guest instructions.
 
 ## HID queue and pending writes
 
-Run `bash tools/rearm/run.sh` offline. The [stock guest](../firmware/neuron-wireless/examples/rearm/stock_hid.rs) at `95456f8` runs code from the pinned 2.6.0 HEX. The [host test](../firmware/neuron-wireless/tests/usb/typing.rs) feeds equivalent key changes through the Rust bridge and Embassy USB. P is pending when Ctrl joins it on the other half. Escape taps alternate under both held keys, then either Ctrl or P releases first. Each accepted report is checked byte for byte.
+Run `cargo xtask rearm` offline. The [stock guest](../firmware/neuron-wireless/examples/rearm/stock_hid.rs) at `95456f8` runs code from the pinned 2.6.0 HEX. The [host test](../firmware/neuron-wireless/tests/usb/typing.rs) feeds equivalent key changes through the Rust bridge and Embassy USB. P is pending when Ctrl joins it on the other half. Escape taps alternate under both held keys, then either Ctrl or P releases first. Each accepted report is checked byte for byte.
 
 | Blocked input | Stock in QEMU | Rust with mock USB |
 | --- | --- | --- |
@@ -553,7 +553,7 @@ The replay inserts zero to three serviced idle polls. Every fifth batch latches 
 
 The [report queue](../firmware/neuron-wireless/src/lib.rs) discards stale reports on overflow and rescans held keys. After the long stall the first keyboard report was neutral, the correct held key returned and its final release arrived. This lost 84 intermediate transitions on each side. The [pending write comparison](#hid-queue-and-pending-writes) supersedes this result.
 
-Run `bash tools/rearm/run.sh`. Both builds repeated these results twice. The 39 timing cases retained the release counts below. Paired full transfers resumed the foreground at 442 thread and 30,982 interrupt instructions. The shorter manual burst released at 171 and 371 and delivered eight keyboard writes from 30,836 to 70,376 instructions. The sustained case counts transitions with basic block markers. It manually polls the futures, advances the simulated RTC by 33 ticks per scripted send and explicitly pends latched END. It measures neither physical spacing nor executor wake latency.
+Run `cargo xtask rearm`. Both builds repeated these results twice. The 39 timing cases retained the release counts below. Paired full transfers resumed the foreground at 442 thread and 30,982 interrupt instructions. The shorter manual burst released at 171 and 371 and delivered eight keyboard writes from 30,836 to 70,376 instructions. The sustained case counts transitions with basic block markers. It manually polls the futures, advances the simulated RTC by 33 ticks per scripted send and explicitly pends latched END. It measures neither physical spacing nor executor wake latency.
 
 ## Three consecutive transfers per socket
 
@@ -635,11 +635,11 @@ With paired full transfers the interrupt executor saves 510 instructions to the 
 
 ## Reproduce offline
 
-Run `bash tools/rearm/run.sh` from the repository root in the cached development shell with QEMU available. The [runner](../tools/rearm/run.sh) needs the pinned local HEX, cached Cargo dependencies and the ARM target. The recorded runs used Rust 1.100.1, QEMU 11.1.2, MPS2 AN386 and the release profile. All 39 cases repeated with identical counts.
+Run `cargo xtask rearm` from the repository root in the cached development shell with QEMU available. The [runner](../tools/xtask/src/rearm.rs) needs the pinned local HEX, cached Cargo dependencies and the ARM target. The recorded runs used Rust 1.100.1, QEMU 11.1.2, MPS2 AN386 and the release profile. All 39 cases repeated with identical counts.
 
 * The [guest](../firmware/neuron-wireless/examples/rearm.rs) occupies a separate QEMU memory region above the Neuron flash. The runner verifies the HEX digest, converts it with objcopy and redirects only the two SPIS base addresses in a temporary binary at `0x3C05C` and `0x3C074`. It reconstructs the link, HAL and nrfx objects and runs the released buffer, mutex and listening routines. It skips board startup. No vendor code is committed.
 * A private Cargo path override redirects SPIS, GPIO and RTC1 in nrf-pac under `target/rearm`. Both Rust builds use the [board adapter](../firmware/neuron-wireless/src/spis.rs), Embassy nRF driver, clock read and connected bridge with outbound traffic drained. One uses the raw thread poll with Embassy's SEV wake context. The other uses InterruptExecutor on EGU0_SWI0. They exclude the production USB and housekeeping futures. The thread count includes returning from the stimulus and entering the poll. It omits WFE.
 * Before timing, both drivers expose READY with RX capacity 130. A poll clocks two FF bytes. Data follows a separate successful SEND_START grant. The same [frames](../firmware/neuron-wireless/examples/spis-replay/frames.rs) clock 34 or 130 bytes with alternating press and release slots. The guest writes directly to the armed RX pointers, sets DMA amounts and END, models automatic acquisition for Embassy and pends IRQ 4 and substitute IRQ 6 together for paired transfers. It checks END clear, RELEASE, RX capacity, TX length and READY or OK. Stock data must also reach the input buffer and set the callback flag.
-* The [counter](../tools/rearm/count.rs) uses one guest instruction per translation block. It checks handler order, release count, the software interrupt and the guest success marker. Stock counts include both passes through `0x3C058` or `0x3C068` to the store at `0x3C020`, excluding the emulator glue outside the application. For Rust it identifies the release store at offset `0x28` immediately after clearing END at `0x104` on the same register base. The current counter also requires the last release before foreground execution resumes. The resume column counts to the first return to interrupted foreground code. For the thread build that happens before the executor poll.
+* The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) uses one guest instruction per translation block. It checks handler order, release count, the software interrupt and the guest success marker. Stock counts include both passes through `0x3C058` or `0x3C068` to the store at `0x3C020`, excluding the emulator glue outside the application. For Rust it identifies the release store at offset `0x28` immediately after clearing END at `0x104` on the same register base. The current counter also requires the last release before foreground execution resumes. The resume column counts to the first return to interrupted foreground code. For the thread build that happens before the executor poll.
 
 These counts measure guest instruction paths. QEMU does not reproduce Nordic bus timing, exception cycle costs, EasyDMA arbitration, flash waits or the radio. The [earlier replay](spis-timing.md) uses different boundaries and mock transfers. Neither establishes a physical margin in microseconds.

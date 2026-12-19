@@ -36,3 +36,5 @@ tools/connection/	qemu/connection-guest/src/
 fixtures/defy-usb/nrf-out.rs	tools/xtask/patches/embassy-nrf-usb/out.rs
 fixtures/defy-usb/nrf-delay.rs	tools/xtask/patches/embassy-nrf-usb/delay.rs
 fixtures/defy-usb/dma.sh	tools/xtask/src/dma.rs
+tools/rearm/count.rs	tools/qemu-trace/src/bin/rearm-count.rs
+tools/rearm/memory.x	qemu/rearm/memory.x

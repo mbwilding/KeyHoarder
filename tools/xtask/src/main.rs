@@ -8,6 +8,7 @@ mod image;
 mod journal;
 mod links;
 mod lint;
+mod rearm;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
@@ -22,6 +23,7 @@ cargo xtask connection [--template]
 cargo xtask connection --replay <plain|journal|markers|startup|timings> [--trace-stack [all]]
 cargo xtask connection --samples
 cargo xtask dma --polls 8|64 --first-socket 1|2
+cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]
 cargo xtask journal [--n2] [--volume [--stagger|--compare] [--trace] [--stack]] [--parts] [--split] [--mode] [--later] [--cuts 1|edit|repeat] [--trace] [--trace-stack]";
 
 fn root() -> PathBuf {
@@ -62,6 +64,7 @@ fn run(args: &[String]) -> Result<()> {
         ["connection", "--template"] => connection::run(&root, true),
         ["connection", "--samples"] => connection::samples(&root),
         ["dma", "--polls", polls, "--first-socket", first] => dma::run(&root, polls, first),
+        ["rearm", rest @ ..] => rearm::run(&root, &rearm::Options::parse(rest)?),
         ["journal", rest @ ..] => journal::run(&root, &journal::Options::parse(rest)?),
         ["connection", "--replay", mode, rest @ ..] => {
             use connection::{Replay, Stack};

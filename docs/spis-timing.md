@@ -11,7 +11,7 @@ The [December trial](physical-recovery.md#first-wired-rust-trial) returned two z
 Run offline in the development shell with both pinned release files present.
 
 ```sh
-CARGO_NET_OFFLINE=true REGISTRATION=1 bash tools/rearm/run.sh
+cargo xtask rearm --registration
 cargo xtask connection
 ```
 
@@ -537,7 +537,7 @@ The artificial divider of 46 uses PRESCALER 45 and advances about 87 ms per four
 
 ### Live clock and transfer diagnostics
 
-Run `SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh` offline. All 626 cases passed. The [observed traffic replay](../firmware/neuron-wireless/examples/rearm/registration/observed.rs) checks 33 two byte completions on socket 1 and 32 empty completions on socket 2. It distinguishes an advancing counter with no housekeeping from forced housekeeping polls against a frozen counter. Production uses the RTC for scheduling, so both may stop together. A stationary pair alone cannot identify the cause.
+Run `cargo xtask rearm --registration --spi-diagnostics` offline. All 626 cases passed. The [observed traffic replay](../firmware/neuron-wireless/examples/rearm/registration/observed.rs) checks 33 two byte completions on socket 1 and 32 empty completions on socket 2. It distinguishes an advancing counter with no housekeeping from forced housekeeping polls against a frozen counter. Production uses the RTC for scheduling, so both may stop together. A stationary pair alone cannot identify the cause.
 
 Case 2497 exercises every length bucket on both sockets, including overflow. It reads [format 2](neuron-flash.md#reading-the-snapshot) twice through the Focus packet formatter without a housekeeping poll between reads. The scripted active source changes from RC to crystal while the requested source remains crystal. RTC1 moves from 0xFFFFF0 to 48 with PRESCALER 45. The flasher decodes the captured responses in a mock serial link, reporting 64 ticks across wrap and zero completed passes. The next poll updates both the pass count and last tick. The test skips the reader's two second wait. Neither the synthetic interval nor the injected transfer lengths measure hardware timing.
 

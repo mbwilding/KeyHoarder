@@ -220,14 +220,14 @@ At `7ed01c5` the [EP0 yield](spis-timing.md#yielding-between-control-requests), 
 
 ## HID drain stack measurements
 
-Run `TRACE_STACK=1 bash tools/rearm/run.sh` for the [drain cases](spis-comparison.md#draining-hid-during-active-typing) at `601f1de`. The QEMU guest uses static Embassy task storage for the bridge, events and transport. The harness fills 128 KiB below the simulated stack top up to the current MSP with a marker before each measured phase. The exercise uses the larger AN386 RAM layout. This measurement window is separate from Neuron RAM allocation.
+Run `cargo xtask rearm --trace-stack` for the [drain cases](spis-comparison.md#draining-hid-during-active-typing) at `601f1de`. The QEMU guest uses static Embassy task storage for the bridge, events and transport. The harness fills 128 KiB below the simulated stack top up to the current MSP with a marker before each measured phase. The exercise uses the larger AN386 RAM layout. This measurement window is separate from Neuron RAM allocation.
 
 | Guest phase | Deepest modified word across six cases | Deepest sampled SP in the 240 report case at 2 ms |
 | --- | ---: | ---: |
 | Task setup, connection and keymap upload | 7,128 bytes | 7,128 bytes |
 | Blocked writes, drain, Lens and Focus | 3,708 bytes | 3,736 bytes |
 
-Both runs matched. The [trace reader](../tools/rearm/count.rs) compares R13 at translated block boundaries with the guest vector's initial stack pointer, between the paint and peak functions. Untouched stack space can escape the fill check. Register samples can miss changes within a block. The sample includes the harness and simulated SPIS exceptions. USB hardware interrupts and radio activity are absent.
+Both runs matched. The [trace reader](../tools/qemu-trace/src/bin/rearm-count.rs) compares R13 at translated block boundaries with the guest vector's initial stack pointer, between the paint and peak functions. Untouched stack space can escape the fill check. Register samples can miss changes within a block. The sample includes the harness and simulated SPIS exceptions. USB hardware interrupts and radio activity are absent.
 
 **The release binary has different stack frames.** The largest compiler reported frame is the Embassy main task poll, 7,832 bytes by default and 7,848 with N2 reboot. The default binary calls `Events::scan_rows` at `0x305C8`, `0x308E6` and `0x314F6`. That function can call `Events::release` at `0x40A1A` during overflow. Their 536 and 1,264 byte frames bring that partial chain to 9,632 bytes before other calls or interrupts. This is neither a measured peak nor an upper bound. The default image leaves 47,340 bytes above static RAM. Actual maximum stack usage remains unverified.
 

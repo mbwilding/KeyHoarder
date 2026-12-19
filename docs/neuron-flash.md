@@ -89,7 +89,7 @@ Only with separate approval, adding `--port <bootloader-port>` runs the trial pr
 Run the current offline diagnostics in the development shell with a private backup. The trial below omits software reboot. Both failed images are rejected by the guarded installer. Use the [third trial](#third-wired-trial-with-internal-rc) for the current pinned build.
 
 ```sh
-SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh
+cargo xtask rearm --registration --spi-diagnostics
 SPI_DIAGNOSTICS=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=0 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
 cargo flash-neuron --diagnose-spi
 ```
@@ -132,7 +132,7 @@ Rebuild and rehearse offline from the root with a private backup.
 ```sh
 RC_TRIAL=1 SPI_DIAGNOSTICS=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
 bash tools/trial/alarm.sh
-SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh
+cargo xtask rearm --registration --spi-diagnostics
 ```
 
 The reviewed 98,104 byte application ends at `0x45F38` exclusive. The final extra word ends at `0x45F3C`, leaving 196 bytes inside the requested 24 pages. Static allocation leaves 53,712 bytes below initial SP, with peak stack use unmeasured. The historical rehearsal checked CRC, installation and stock restoration with 48 interrupted installs and 74 interrupted restores at each of two limits. The 43 setting backup passed offline replay and emulated CDC restore. This gives no evidence of actual USB enumeration, SPI registration or storage persistence with this candidate.

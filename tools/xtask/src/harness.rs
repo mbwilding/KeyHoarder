@@ -79,6 +79,7 @@ pub fn symbol(elf: &Path, name: &str) -> Result<u64> {
 
 pub enum Load<'a> {
     File(&'a Path, u32),
+    Owned(PathBuf, u32),
     Word(u32, u32),
 }
 
@@ -122,6 +123,9 @@ impl Guest<'_> {
         for load in &self.loads {
             command.arg("-device").arg(match load {
                 Load::File(path, addr) => {
+                    format!("loader,file={},addr={addr:#x},force-raw=on", path.display())
+                }
+                Load::Owned(path, addr) => {
                     format!("loader,file={},addr={addr:#x},force-raw=on", path.display())
                 }
                 Load::Word(addr, value) => format!("loader,addr={addr:#x},data={value},data-len=4"),

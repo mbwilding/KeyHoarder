@@ -55,7 +55,7 @@ These tests join the implementations at the flash page boundary. They do not exe
 ## Offline candidate with software reboot
 
 ```sh
-HISTORICAL=1 CANDIDATE=1 N2_REBOOT=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+RC_TRIAL=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
 ```
 
-The current command also enables [SPI diagnostics](neuron-flash.md#second-wired-trial-with-spi-diagnostics). Ordinary builds remain unchanged. The retired first trial application measured 96,096 bytes with CRC32 `6e0fb349` and SHA256 `42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5`. The erase plan covers 24 pages at `0x2E000..0x46000`. Static RAM leaves 53,852 bytes below the initial stack pointer. The 216 clock cases end at or before the first USB power check, before the N2 probe. The probe is tested separately on the host.
+The current command also enables [internal RC and SPI diagnostics](neuron-flash.md#third-wired-trial-with-internal-rc). Ordinary builds remain unchanged. The retired first trial application measured 96,096 bytes with CRC32 `6e0fb349` and SHA256 `42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5`. The erase plan covers 24 pages at `0x2E000..0x46000`. Static RAM leaves 53,852 bytes below the initial stack pointer. The 216 clock cases end at or before the first USB power check, before the N2 probe. The probe is tested separately on the host.

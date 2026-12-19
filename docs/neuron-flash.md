@@ -82,7 +82,7 @@ Only with separate approval, adding `--port <bootloader-port>` runs the trial pr
 
 **Purpose.** Capture the first failing step if the [first trial](physical-recovery.md#first-wired-rust-trial) repeats. Expect a possible loss of typing on both halves. The candidate adds counters and readback only. It still adopts the running LF clock, leaves P0.28 and P0.29 as inputs and uses the same protocol. The [reset and clock experiment](spis-timing.md#internal-rc-and-reset-experiment) remains in QEMU. We have no measurement of clock ownership, the reset circuitry or the actual bus activity. Forcing a switch would destroy the initial evidence and could stop an existing clock user.
 
-Run the current offline diagnostics in the development shell with a private backup. The trial below omits software reboot. The guarded installer still pins the retired format 1 image. Neither failed build should be installed again. The new format 2 build has no upload approval.
+Run the current offline diagnostics in the development shell with a private backup. The trial below omits software reboot. Both failed images are rejected by the guarded installer. Use the [third trial](#third-wired-trial-with-internal-rc) for the current pinned build.
 
 ```sh
 SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh
@@ -119,19 +119,35 @@ Format 1 ends here. [Format 2](../crates/defy-core/src/diagnostic_wire.rs) appen
 | Idle timeouts and last completion time | Distinguish prior activity from a silent socket. A timeout can also follow status polls without a known side |
 | Latest register sample | Bits 0 and 1 encode SEMSTAT, bit 2 ACQUIRED, bit 3 END and bit 4 reset high. Housekeeping samples can miss short events |
 
-## Guarded trial and stock rollback
+## Third wired trial with internal RC
 
-The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. Both commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.
+**Offline rehearsal complete. No live authorisation.** The application from `d771d04` tests the [clock takeover](startup.md#internal-rc-trial-guards) with format 2 diagnostics. It retains both reset pins as inputs. Its clock checks can stop the application before USB, so plan on the internal button for recovery. A busy or unobserved peripheral, failure to release XL1 or XL2, or an unrelated half startup problem could still prevent typing.
+
+Rebuild and rehearse offline from the root with a private backup.
 
 ```sh
-trial=ed0956c860e1a564ff51bc30d43bf4f76d0cac96be768a1d41a58d1558a9e99c
+RC_TRIAL=1 SPI_DIAGNOSTICS=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+bash tools/trial/alarm.sh
+SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh
+```
+
+The reviewed 98,104 byte application ends at `0x45F38` exclusive. The final extra word ends at `0x45F3C`, leaving 196 bytes inside the requested 24 pages. Static allocation leaves 53,712 bytes below initial SP, with peak stack use unmeasured. The historical rehearsal checked CRC, installation and stock restoration with 48 interrupted installs and 74 interrupted restores at each of two limits. The 43 setting backup passed offline replay and emulated CDC restore. This gives no evidence of actual USB enumeration, SPI registration or storage persistence with this candidate.
+
+Before any live operation, obtain fresh approval for installation, physical recovery and rollback. Confirm alternate input, physical access, both halves wired, Bazecor closed and a fresh verified stock backup. Stock software entry erases settings. Apply the [same connection checks](#guarded-trial-and-stock-rollback). Read [diagnostics before restore](#capturing-evidence-after-separate-authorisation). Expect RC source, copy and active source all zero, running and requested both one, PRESCALER zero, roughly 65,536 ticks in two seconds and increasing housekeeping passes. Require both side IDs and actual typing on both halves before loading the backup into volatile RAM. If unavailable, preserve evidence and follow the approved physical rollback procedure. Do not rely on Rust software entry. Hardware erase and interrupted recovery remain uncertain.
+
+## Guarded trial and stock rollback
+
+The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. Both commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `RC_TRIAL=1 N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.
+
+```sh
+trial=90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5
 cargo flash-neuron --guarded-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-rollback "$release" "$radio"
 ```
 
 | Direction | Application SHA256 | Requested erase | CRC32 before start |
 | --- | --- | --- | --- |
-| Wired diagnostic trial | `ed0956c860e1a564ff51bc30d43bf4f76d0cac96be768a1d41a58d1558a9e99c` | `0x2E000..0x46000` | `8963DEB6` |
+| Wired diagnostic trial | `90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5` | `0x2E000..0x46000` | `0986121D` |
 | Stock 2.6.0 | `03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746` | `0x2E000..0x53000` | `EA0A24E6` |
 
 **A live operation is destructive and still needs separate approval.** The optional suffix `--write <bootloader-port> <application-sha256>` selects the already enumerated loader. Neither command enters the loader, restores settings or retries. The client verifies the pinned source files and selected payload before opening a port. Combined images and pointer files are excluded from these two modes.

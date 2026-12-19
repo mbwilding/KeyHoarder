@@ -206,6 +206,10 @@ cargo flash-neuron --save --device /dev/hidrawN --confirm-save
 
 The new firmware ignores the stock pages and starts from defaults until the record is restored and saved. `--guarded-start` accepts the HID build as a known application. Every step needs separate approval on hardware.
 
+### Hardware install on 20 December 2026
+
+Keyed persistence entry reached N2 on the second attempt; the first timed out without a reboot request. The loader enumerated as `ttyACM1` instead of the application's `ttyACM0`, so pass the loader port explicitly. The guarded upgrade installed the candidate and the loader acknowledged CRC32 and start. The firmware identified over HID, the private record restored and saved, and a later backup matched it byte for byte.
+
 ## Guarded persistence installer
 
 **Installed on 19 December 2026 in the [fifth wired trial](physical-recovery.md#fifth-wired-rust-trial).** The production client exposes `--guarded-persistence`. It defaults to an offline preview and follows the same [guarded sequence](#guarded-trial-and-stock-rollback) as the other directions. Its source is the [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial), so it cannot reinstall or replace the build it installed. The [verified start and reinstall](#leaving-the-loader-after-software-entry) directions take the persistence build as source. The live run confirmed every comparison on the first attempt and N2 acknowledged the payload CRC and start.

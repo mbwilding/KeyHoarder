@@ -2,7 +2,11 @@
 #![no_main]
 
 #[cfg(historical)]
+mod button;
+#[cfg(historical)]
 mod loader;
+#[cfg(historical)]
+mod pages;
 mod rf;
 
 use core::{
@@ -49,6 +53,8 @@ pub extern "C" fn start() -> ! {
     {
         rf::redirect();
         loader::prepare();
+        button::exercise();
+        pages::exercise();
         enter(TRACED);
     }
     #[cfg(not(historical))]

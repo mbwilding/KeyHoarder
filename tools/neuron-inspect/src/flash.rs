@@ -37,6 +37,9 @@ impl<'a> Plan<'a> {
         {
             return Err("invalid application length or flash range".into());
         }
+        if data.len().is_multiple_of(PAGE) {
+            return Err("historical N2 writes one extra word beyond a page aligned image, outside the requested erase".into());
+        }
         Ok(Self {
             start,
             data,
@@ -166,6 +169,10 @@ fn main() -> Result<()> {
         "Requested erase {start:#07x}..{:#07x} ({} pages)",
         plan.erase_end,
         (plan.erase_end - start) / PAGE
+    );
+    println!(
+        "Historical N2 also programmes the existing word after each aligned chunk. Final exclusive bound {:#07x}.",
+        start + plan.data.len() + 4
     );
     if rest.is_empty() {
         rehearsal::rehearse(&plan)?;

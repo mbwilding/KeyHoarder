@@ -118,6 +118,12 @@ impl Write for Peer<'_> {
                     return Err(INVALID.into());
                 }
                 dest.copy_from_slice(payload);
+                let trailing = self.cursor + self.upload;
+                if trailing + 4 > self.plan.erase_end
+                    || self.memory[trailing..trailing + 4] != [0xff; 4]
+                {
+                    return Err(INVALID.into());
+                }
                 self.changes += 1;
                 if self.cut == Some(self.changes) {
                     return Err(io::ErrorKind::ConnectionReset.into());
@@ -254,7 +260,7 @@ mod tests {
     #[test]
     fn rollback_checks_both_offsets_and_rejects_excess_pages() -> Result<()> {
         let stock = vec![0x43; APP - RF + PAGE + 4];
-        let candidate = vec![0x77; APP - RF + PAGE];
+        let candidate = vec![0x77; APP - RF + PAGE - 4];
         for base in [RF, APP] {
             rollback(&stock, &Plan::new(base, &candidate[base - RF..])?)?;
         }

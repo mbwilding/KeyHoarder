@@ -154,7 +154,12 @@ fn rejects_unaligned_empty_and_reserved_writes() -> Result<()> {
     assert!(Plan::new(APP - 4, &[0; 8]).is_err());
     assert!(Plan::new(RF, &vec![0; APP - RF]).is_err());
     assert!(Plan::new(APP, &vec![0; LIMIT - APP + 4]).is_err());
-    let data = vec![0; LIMIT - RF];
+    for start in [RF, APP] {
+        assert!(Plan::new(start, &vec![0; LIMIT - start]).is_err());
+        assert!(Plan::new(start, &vec![0; APP + PAGE - start]).is_err());
+        assert!(Plan::new(start, &vec![0; APP + PAGE - start + 4]).is_ok());
+    }
+    let data = vec![0; LIMIT - RF - 4];
     let plan = Plan::new(RF, &data)?;
     assert_eq!(plan.erase_end, LIMIT);
     plan.authorise(&plan.digest(), 0x75000)?;

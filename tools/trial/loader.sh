@@ -23,9 +23,10 @@ timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial
     -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
     -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
     -semihosting-config enable=on,target=native
-for pc in 7c1f2 775c2 00aa4 002d4 7c236 7c23a 7c246 25fe0 25fd8 287f4 28598 2e100; do
+for pc in 7bbce 7c1ae 7c1ce 7c1dc 79c00 78c38 788bc 78650 7885c 78680 7c1f2 775c2 00aa4 002d4 7c236 7c23a 7c246 25fe0 25fd8 287f4 28598 2e100; do
     grep -qi "^0x000$pc:" "$out/loader.trace"
 done
+echo "Historical button selection passed 27 cases. Erase and write requests matched the page model including the trailing word."
 echo "Historical handoff reached Rust with both masks clear in 320 SVC and 320 fallback cases."
 sed 's/\.text 0x1000 /.text 0x400000 /' tools/connection/interrupts.x >"$out/routes.x"
 rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \

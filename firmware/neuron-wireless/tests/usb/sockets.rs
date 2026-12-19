@@ -7,6 +7,7 @@ mod removal;
 mod saves;
 mod startup;
 mod tables;
+mod trial;
 mod wake;
 
 use super::typing;

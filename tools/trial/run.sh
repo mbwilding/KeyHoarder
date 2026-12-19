@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ulimit -c 0
+export CARGO_NET_OFFLINE=true
+target=thumbv7em-none-eabihf
+umask 077
+: "${DYGMA_BACKUP:?Set DYGMA_BACKUP to the local Bazecor export}"
+mkdir -p target
+out=$(mktemp -d target/trial.XXXXXXXX)
+trap 'find "$out" -maxdepth 1 -type f -delete; rmdir "$out"' EXIT
+release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
+radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
+cargo neuron
+elf="target/$target/release/neuron-wireless"
+cargo inspect-neuron --verify "$release" "$radio" "$elf" | tee "$out/inspection"
+objcopy -I ihex -O binary "$release" "$out/stock.bin"
+head -c $((0x2e000-0x27000)) "$out/stock.bin" >"$out/rf.bin"
+objcopy -I elf32-little -O binary "$elf" "$out/application.bin"
+digest=$(sed -n 's/^Application SHA256 //p' "$out/inspection")
+echo "$digest  $out/application.bin" | sha256sum -c -
+combined=$(awk '/^Simulated combined bytes / {print $NF}' "$out/inspection")
+[[ $(cat "$out/rf.bin" "$out/application.bin" | sha256sum) == "$combined  -" ]]
+nm "$elf" | awk '$3 ~ /^(main|__sdata|__edata|__sidata|__sbss|__ebss)$/ {
+    sub(/^__/, "", $3)
+    print "const " toupper($3) ":usize=0x" $1 ";"
+}' >"$out/symbols.rs"
+TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target "$target" -C panic=abort -O \
+    -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/startup.elf"
+timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
+    -kernel "$out/startup.elf" -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
+    -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
+    -semihosting-config enable=on,target=native
+echo "RF handoff reached the Rust main entry in all eight simulated startup states."
+cargo flash-neuron "$release" "$radio" --elf "$elf"
+cargo flash-neuron "$release" "$radio" --elf "$elf" --combined
+cargo check-recovery --replay "$DYGMA_BACKUP"
+cargo test --locked -p neuron-wireless --test usb -- --ignored --exact \
+    sockets::trial::volatile_restore_and_wired_typing private_backup_over_emulated_cdc | tee "$out/tests"
+grep -q '^test result: ok. 2 passed;' "$out/tests"

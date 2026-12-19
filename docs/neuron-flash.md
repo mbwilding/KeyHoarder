@@ -27,10 +27,28 @@ The tool verifies both stock file hashes and reconstructs the stock bytes. With 
 | --- | --- | --- | ---: |
 | Stock application | `0x2E000..0x52758` | `0x2E000..0x53000` | 37 |
 | Stock combined | `0x27000..0x52758` | `0x27000..0x53000` | 44 |
-| Rust application at `0896be6` | `0x2E000..0x3DC20` | `0x2E000..0x3E000` | 16 |
-| Rust combined at `0896be6` | `0x27000..0x3DC20` | `0x27000..0x3E000` | 23 |
+| Rust application at `e5c5b6f` | `0x2E000..0x44D88` | `0x2E000..0x45000` | 23 |
+| Rust combined at `e5c5b6f` | `0x27000..0x44D88` | `0x27000..0x45000` | 30 |
 
 The default preserves the installed radio region if the bootloader honours the requested range. Confirm that the installed RF component matches and that the bootloader accepts an application start at `0x2E000`. A shorter replacement leaves old bytes beyond the last requested page. Confirm boot validation and any requirements for clearing trailing pages. The `--combined` option deliberately includes the pinned RF host and padding. An interrupted combined write risks losing the RF entry point. Neither mode includes a half image, MBR, SoftDevice, bootloader or user settings.
+
+## Offline trial rehearsal
+
+Run [the trial script](../tools/trial/run.sh) from the repository root with cached dependencies and the private Defy export.
+
+```sh
+DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+```
+
+The ordinary wired build leaves the half reset pins as inputs, N2 reboot disabled and settings volatile. It has 53,884 bytes between static RAM and the initial stack pointer. The script checks the [RF handoff](startup.md#executing-the-final-rf-call) and both simulated upload plans. It leaves the release ELF under `target/thumbv7em-none-eabihf/release/neuron-wireless`. It removes temporary raw images on exit. It never supplies a serial port or enables writing.
+
+The measured application SHA256 was `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e`. Including the RF prefix gave `d2f6c62548fa51c72f0a9d9c66e785c176e47945285ba696b5be0a2ee25568d5`. Recheck after each build.
+
+For each plan the simulated peer starts with stock 2.6.0 in guarded RAM. It interrupts after every page erase and every block write, including the last short block. Each interrupted install is followed by a complete stock restore. Separately, each interrupted restore starts with the complete candidate and is retried from scratch. All 120 application cases (46 install and 74 restore) and 148 combined cases (60 and 88) returned the entire 512 KiB model to its initial contents. The complete uninterrupted round trips passed too. The tool rejects plans that would leave extra candidate pages after rollback.
+
+The model assumes exact sized erase, successful bootloader re-entry and no independent storage changes. It leaves old stock bytes from `0x45000` to `0x52758` during the trial. It cannot test interrupted operations within a page, boot validation, actual erase behaviour or recovery after losing the RF entry point.
+
+The private export check replays 35 settings through emulated CDC, omits pairing and sends Superkeys before the keymap. After a simulated USB bus reset the [volatile test](../firmware/neuron-wireless/tests/usb/sockets/trial.rs) checks readback and plays a two letter chord from the custom map across both simulated halves. Both press orders and both release orders passed with 16 exact keyboard reports. The separate RAM persistence test includes a cold start. The volatile build requires reloading settings after power loss. Live Bazecor and the stock halves remain untested.
 
 ## Address evidence without flashing
 

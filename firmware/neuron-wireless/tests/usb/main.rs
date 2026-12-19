@@ -383,37 +383,11 @@ fn cdc_mapped_macro_stops_on_usb_reset_and_requires_another_press() {
 #[test]
 #[ignore = "requires the local Bazecor export via DYGMA_BACKUP"]
 fn private_backup_over_emulated_cdc() {
-    let path = std::env::var_os("DYGMA_BACKUP").expect("set DYGMA_BACKUP");
-    let bytes = std::fs::read(path).expect("cannot read export");
-    let document: serde_json::Value =
-        serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("invalid export"));
+    let document = private_export();
     let (mut writer, pages) = persistence::start();
     let mut backup = Vec::new();
     session_with(Some(&mut writer.focus), |io, _, poll| {
-        let help = request(io, poll, "help\n");
-        let help = std::str::from_utf8(&help).unwrap();
-        let mut seen = std::collections::HashSet::new();
-        for item in document["backup"].as_array().expect("missing settings") {
-            let name = item["command"].as_str().expect("missing command");
-            if name == "wireless.rf.syncPairing" {
-                continue;
-            }
-            assert!(help.lines().any(|line| line == name) && seen.insert(name));
-            let data = item["data"].as_str().expect("missing data").trim();
-            assert!(data.split(' ').all(|token| token.parse::<u16>().is_ok()));
-            backup.push((name, data));
-        }
-        assert_eq!(backup.len(), 35);
-        let index = |name| backup.iter().position(|(cmd, _)| *cmd == name).unwrap();
-        let (keys, supers) = (index("keymap.custom"), index("superkeys.map"));
-        if supers > keys {
-            let item = backup.remove(supers);
-            backup.insert(keys, item);
-        }
-        for (name, data) in &backup {
-            request(io, poll, &format!("{name} {data}\n"));
-        }
-        request(io, poll, "led.mode 0\n");
+        backup = restore_private(&document, io, poll);
         io.event(Event::Reset);
         address_and_configure(io, poll);
         check_backup(io, poll, &backup, false);
@@ -424,6 +398,45 @@ fn private_backup_over_emulated_cdc() {
     session_with(Some(&mut boot), |io, _, poll| {
         check_backup(io, poll, &backup, true);
     });
+}
+
+fn private_export() -> serde_json::Value {
+    let path = std::env::var_os("DYGMA_BACKUP").expect("set DYGMA_BACKUP");
+    let bytes = std::fs::read(path).expect("cannot read export");
+    serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("invalid export"))
+}
+
+fn restore_private<'a>(
+    document: &'a serde_json::Value,
+    io: &Io,
+    poll: &mut dyn FnMut(),
+) -> Vec<(&'a str, &'a str)> {
+    let mut backup = Vec::new();
+    let help = request(io, poll, "help\n");
+    let help = std::str::from_utf8(&help).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    for item in document["backup"].as_array().expect("missing settings") {
+        let name = item["command"].as_str().expect("missing command");
+        if name == "wireless.rf.syncPairing" {
+            continue;
+        }
+        assert!(help.lines().any(|line| line == name) && seen.insert(name));
+        let data = item["data"].as_str().expect("missing data").trim();
+        assert!(data.split(' ').all(|token| token.parse::<u16>().is_ok()));
+        backup.push((name, data));
+    }
+    assert_eq!(backup.len(), 35);
+    let index = |name| backup.iter().position(|(cmd, _)| *cmd == name).unwrap();
+    let (keys, supers) = (index("keymap.custom"), index("superkeys.map"));
+    if supers > keys {
+        let item = backup.remove(supers);
+        backup.insert(keys, item);
+    }
+    for (name, data) in &backup {
+        request(io, poll, &format!("{name} {data}\n"));
+    }
+    request(io, poll, "led.mode 0\n");
+    backup
 }
 
 fn check_backup(io: &Io, poll: &mut dyn FnMut(), backup: &[(&str, &str)], cold: bool) {

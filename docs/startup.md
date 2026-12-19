@@ -82,3 +82,11 @@ This demonstrates vector routing under the chosen VTOR and priorities. Actual ga
 The [vector guest](../tools/connection/interrupts.rs) also exercises each ordered pair of the eight lines, with all eight priorities on each distinct line and a single shared priority for the same line. The first handler sets the second line pending twice with barriers between requests. Each case runs with interrupts open and with PRIMASK held across both requests.
 
 Of 7,296 cases, only the 1,568 unmasked cases with a higher priority incoming IRQ delivered both requests. The other 5,728 coalesced to one delivery. The test also verified which calls nested before the first handler returned, including the same line being pended again. Any gateway integration needs to drain retained events or buffers and cannot infer packet counts from NVIC entries. These software requests do not model peripheral event retention.
+
+## Executing the final RF call
+
+The [offline trial rehearsal](neuron-flash.md#offline-trial-rehearsal) checks the extracted application and combined hashes, then loads the pinned RF prefix and linked application into QEMU on the MPS2 AN386. The [guest](../tools/trial/startup.rs) starts at the final RF function at `0x28590` with the RF stack and vector table. It replaces the first instructions at Rust `main` in guest memory with a jump to a register recorder. The RF function, application vectors and Reset handler execute unchanged.
+
+All eight combinations of two RAM fills, PRIMASK 0 or 1 and BASEPRI 0 or `0x80` reached the recorder. The RF push left its saved r3 at `0x200093F8` and the preceding 24 guard bytes intact. Reset selected MSP `0x20020000`, initialised data, cleared BSS and enabled FPU access. Thread mode remained privileged with RF VTOR and both interrupt masks unchanged.
+
+This test stops before Embassy starts. The MBR, S140, earlier RF initialisation, nRF peripherals and installed loader are outside the simulation. Masked entry remains a USB startup risk. Establish actual interrupt state and ownership before changing it.

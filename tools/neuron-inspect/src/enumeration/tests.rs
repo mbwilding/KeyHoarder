@@ -54,6 +54,17 @@ fn application(port: &Path) -> Result<()> {
     Ok(())
 }
 
+fn embassy(port: &Path) -> Result<()> {
+    let mut embassy = usb::DEVICE[..18].to_vec();
+    let mut config = usb::DEVICE[18..].to_vec();
+    config[2] = 108;
+    config[86] = 0x10;
+    config.splice(75..75, [8, 11, 2, 1, 3, 0, 0, 0]);
+    embassy.extend(config);
+    fs::write(port.join("descriptors"), &embassy)?;
+    Ok(())
+}
+
 fn observe(watch: &Watch) -> Option<Profile> {
     let mut polls = 0;
     watch.observe(|| {
@@ -92,13 +103,7 @@ fn waits_for_stable_interfaces_on_the_same_port() -> Result<()> {
     assert_eq!(step, 5);
     assert_eq!(found, Some(Profile::Stock));
     assert!(watch.report(Profile::Embassy).contains("Unexpected"));
-    let mut embassy = usb::DEVICE[..18].to_vec();
-    let mut config = usb::DEVICE[18..].to_vec();
-    config[2] = 108;
-    config[86] = 0x10;
-    config.splice(75..75, [8, 11, 2, 1, 3, 0, 0, 0]);
-    embassy.extend(config);
-    fs::write(port.join("descriptors"), &embassy)?;
+    embassy(port)?;
     assert_eq!(observe(&watch), Some(Profile::Embassy));
     let result = crate::flash_tests::interrupted_start(3, || watch.report(Profile::Embassy));
     assert!(result.contains("expected Embassy"));
@@ -134,5 +139,48 @@ fn rejects_stale_conflicting_or_incomplete_evidence() -> Result<()> {
         assert_eq!(observe(&watch), None, "{attr}");
         fs::write(path, saved)?;
     }
+    Ok(())
+}
+
+#[test]
+fn entry_requires_matching_application_and_fresh_bound_loader() -> Result<()> {
+    let fixture = Fixture::new("entry")?;
+    let port = fixture.0.join("1-2");
+    let iface = port.join("1-2:1.0");
+    application(&port)?;
+    assert!(Watch::from_application(&iface, "ttyACM7", Profile::Embassy).is_err());
+    assert!(Watch::from_application(&iface, "ttyACM3", Profile::Stock).is_err());
+    let watch = Watch::from_application(&iface, "ttyACM7", Profile::Stock)?;
+    embassy(&port)?;
+    let rust = Watch::from_application(&iface, "ttyACM7", Profile::Embassy)?;
+    assert!(Watch::from_application(&iface, "ttyACM7", Profile::Stock).is_err());
+    assert!(watch.loader()?.is_none());
+    fs::write(port.join("descriptors"), usb::N2_CAPTURE)?;
+    fs::write(port.join("idProduct"), "0013")?;
+    fs::write(port.join("serial"), usb::N2_PLACEHOLDER)?;
+    assert!(watch.loader()?.is_none());
+    fs::write(port.join("devnum"), "5")?;
+    fs::remove_dir_all(iface.join("tty"))?;
+    assert!(watch.loader()?.is_none());
+    fs::create_dir_all(iface.join("tty/ttyACM9"))?;
+    assert!(rust.loader()?.is_some());
+    let mut calls = 0;
+    assert!(
+        stable(
+            || watch.loader(),
+            || {
+                calls += 1;
+                calls < 3
+            }
+        )
+        .is_some()
+    );
+    assert_eq!(calls, 1);
+    fs::write(port.join("serial"), "different")?;
+    assert!(watch.loader()?.is_none());
+    fs::write(port.join("serial"), "synthetic")?;
+    assert!(watch.loader()?.is_some());
+    fs::write(port.join("descriptors"), usb::DEVICE)?;
+    assert!(watch.loader()?.is_none());
     Ok(())
 }

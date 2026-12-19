@@ -4,6 +4,8 @@
 
 ## Focus extension
 
+The [Rust flasher entry mode](neuron-flash.md#software-bootloader-entry) checks availability and watches the USB transition. Use its offline preview during development.
+
 `bootloader.reboot` queries availability. It returns `unavailable` in the default build and on an unrecognised device. The opt-in build can return `ready` after the startup checks below. This status cannot prove successful recovery.
 
 Only the exact line `bootloader.reboot confirm` with LF or CRLF requests a reset. **Confirmation can erase and rewrite the final flash page.** It is a separate Rust extension. Neither a CDC baud change nor the Bazecor update sequence substitutes for confirmation. Any host able to send Focus commands can send this line. The confirmation text prevents accidental activation and provides no authentication.

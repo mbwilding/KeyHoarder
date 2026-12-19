@@ -4,6 +4,30 @@
 
 **Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed loader matched historical code and MBR comparisons. Only CRC replies have been verified on hardware.
 
+## Software bootloader entry
+
+Preview either [entry sequence](../tools/neuron-inspect/src/entry.rs) offline. Neither preview enumerates devices or opens a port.
+
+```sh
+cargo flash-neuron --enter-bootloader stock
+cargo flash-neuron --enter-bootloader rust
+```
+
+**Live entry can change flash even without an upload.** Keep Bazecor and other serial clients closed. Live use requires the selected profile, `--port` with an explicit Linux application tty and the matching confirmation flag in the order shown by `--help`. Both paths require separate approval. Back up settings before stock entry. The export excludes pairing.
+
+| Profile | Required acknowledgement | Behaviour |
+| --- | --- | --- |
+| Stock | `--confirm-settings-erase` | Checks Defy Wireless, package 2.6.0 and Neuron 2.2.1. Sends `upgrade.start` once, resetting both halves. Waits for an empty response, then polls `upgrade.isReady` up to 100 times within a 30 second window. Press the top left key when prompted. A true reply can occur without a key. `upgrade.neuron` then requests erasure of both settings pages before reboot. |
+| Rust | `--confirm-request-page` | Checks Defy Wireless and the matching Rust prototype version. Requires `bootloader.reboot` to return `ready` before sending the [guarded confirmation](n2-reboot.md#focus-extension). Requires an empty Focus acknowledgement. The final request page can be erased and rewritten. The default build reports unavailable. |
+
+The Linux checks require `35ef:0012`, the chosen USB descriptor profile, HID report descriptor, CDC interface and a consistent application identity before and after opening the port. Replies must have complete Focus framing. The stock final request can detach before a reply. Both modes require two stable observations of a fresh `35ef:0013` device with the 93 captured descriptor bytes and CDC binding on the same physical port within ten seconds. The serial must match the application or the known N2 placeholder. A placeholder provides port correlation only.
+
+A failed final transmission or missing Rust acknowledgement reports the USB observation and still exits unsuccessfully. No automatic retry, loader command, upload or exit follows. A failure after stock activation can leave the halves reset or the updater active. Avoid repeating commands on a guess. Software entry depends on working application USB and cannot replace [physical recovery](physical-recovery.md).
+
+### Entry replay
+
+The [extended rehearsal](#offline-trial-rehearsal) captures the actual host command bytes from simulated replies. The [QEMU guest](../tools/trial/button/software.rs) checks the three stock identification queries and dispatches the remaining lines through the pinned upgrade handler. It checks the stock readiness strings and separator with responding and missing halves. It also replays the Rust stream through the compact ARM Focus parser with reboot enabled and disabled. A separate host guard test supplies the verified request page for [N2 entry and reset](n2-reboot.md#software-entry-in-qemu). Serial fragmentation, rejected replies, timeouts and USB reattachment use host mocks and synthetic sysfs. Physical delivery and reset remain unverified.
+
 ## CRC identification
 
 Run `cargo flash-neuron --identify-crc` to preview the comparisons offline. This needs no firmware files or serial port.
@@ -154,7 +178,7 @@ The [vendor correction](https://github.com/Dygmalab/NeuronWirelessLibs/commit/93
 
 The optional `flash` feature adds the Rust `serialport` crate to the host tool. `cargo flash-neuron --help` describes its argument order. The explicit `--write` path requires a port, the exact planned SHA256 and the measured pointer files. It accepts only the two modelled bases and reserves at least seven pages below the bootloader. The files are operator supplied. The tool cannot bind those measurements to the connected hardware or certify the erase implementation.
 
-The port must already enumerate as Defy Wireless bootloader `35ef:0013`. The tool checks the named port before and after opening at 115200 baud and rejects pending input. It never sends Focus commands or requests a mode change. Opening a serial port can still assert DTR on Linux. USB metadata alone cannot rule out swapping devices.
+For writing and CRC identification, the port must already enumerate as Defy Wireless bootloader `35ef:0013`. The tool checks the named port before and after opening at 115200 baud and rejects pending input. Only the separate entry mode sends Focus commands. Opening a serial port can still assert DTR on Linux. USB metadata alone cannot rule out swapping devices.
 
 The [Rust implementation](../tools/neuron-inspect/src/flash.rs) requests a sized erase only. It follows [Bazecor 1.13.0](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/flash/defyFlasher/NRf52833-flasher.ts#L89-L175) for sequencing and follows the standalone uploader's 200 byte transmission chunks within each block of up to 4096 bytes. The [Bazecor serial handler](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/flash/serialConnection.ts#L83-L106) returns short data events intact. Bazecor checks only the first byte of the last write reply after requesting start. That check cannot establish the reply length.
 

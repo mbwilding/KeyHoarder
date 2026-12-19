@@ -2,25 +2,33 @@ use crate::Result;
 use serialport::{SerialPort, SerialPortInfo, SerialPortType};
 use std::time::Duration;
 
-fn check_port(path: &str, ports: &[SerialPortInfo]) -> Result<()> {
+fn check_port(path: &str, ports: &[SerialPortInfo], pid: u16) -> Result<()> {
     let mut matches = ports.iter().filter(|port| port.port_name == path);
     let port = matches.next().ok_or("serial port not found")?;
     if path.is_empty() || matches.next().is_some() {
         return Err("expected one explicitly named serial port".into());
     }
     match &port.port_type {
-        SerialPortType::UsbPort(usb) if (usb.vid, usb.pid) == (0x35ef, 0x0013) => Ok(()),
-        _ => Err("expected Wireless Neuron bootloader USB 35ef:0013".into()),
+        SerialPortType::UsbPort(usb) if (usb.vid, usb.pid) == (0x35ef, pid) => Ok(()),
+        _ => Err(format!("expected Wireless Neuron USB 35ef:{pid:04x}").into()),
     }
 }
 
 pub fn open(path: &str) -> Result<Box<dyn SerialPort>> {
-    check_port(path, &serialport::available_ports()?)?;
+    open_pid(path, 0x0013)
+}
+
+pub fn application(path: &str) -> Result<Box<dyn SerialPort>> {
+    open_pid(path, 0x0012)
+}
+
+fn open_pid(path: &str, pid: u16) -> Result<Box<dyn SerialPort>> {
+    check_port(path, &serialport::available_ports()?, pid)?;
     let port = serialport::new(path, 115_200)
         .preserve_dtr_on_open()
         .timeout(Duration::from_secs(1))
         .open()?;
-    check_port(path, &serialport::available_ports()?)?;
+    check_port(path, &serialport::available_ports()?, pid)?;
     Ok(port)
 }
 
@@ -47,11 +55,13 @@ mod tests {
         let path = "/dev/ttyACM0";
         let boot = usb(0x35ef, 0x0013);
         let app = usb(0x35ef, 0x0012);
-        assert!(check_port(path, std::slice::from_ref(&boot)).is_ok());
-        assert!(check_port("/dev/ttyACM1", std::slice::from_ref(&boot)).is_err());
-        assert!(check_port(path, std::slice::from_ref(&app)).is_err());
-        assert!(check_port(path, &[usb(0x1234, 0x0013)]).is_err());
-        assert!(check_port(path, &[boot, app]).is_err());
-        assert!(check_port(path, &[]).is_err());
+        assert!(check_port(path, std::slice::from_ref(&app), 0x0012).is_ok());
+        assert!(check_port(path, std::slice::from_ref(&boot), 0x0012).is_err());
+        assert!(check_port(path, std::slice::from_ref(&boot), 0x0013).is_ok());
+        assert!(check_port("/dev/ttyACM1", std::slice::from_ref(&boot), 0x0013).is_err());
+        assert!(check_port(path, std::slice::from_ref(&app), 0x0013).is_err());
+        assert!(check_port(path, &[usb(0x1234, 0x0013)], 0x0013).is_err());
+        assert!(check_port(path, &[boot, app], 0x0013).is_err());
+        assert!(check_port(path, &[], 0x0013).is_err());
     }
 }

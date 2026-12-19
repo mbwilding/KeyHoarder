@@ -6,6 +6,7 @@ const RUST_PAGE: usize = 0x300000;
 const PLUGIN: usize = 0x20050000;
 const PHASE: usize = PLUGIN + 0x100;
 const SIDES: usize = PHASE + 4;
+const REPLY: usize = SIDES + 4;
 const SETTINGS: usize = 0x75000;
 const MARK: u32 = 0x12345678;
 
@@ -62,15 +63,38 @@ extern "C" fn disable() {
     advance(5);
 }
 
+extern "C" fn boolean(_: usize, text: *const core::ffi::c_char) {
+    let value = unsafe { core::ffi::CStr::from_ptr(text) };
+    assert_eq!(read(REPLY), 0);
+    write(
+        REPLY,
+        match value.to_bytes() {
+            b"true" => 1,
+            b"false" => 2,
+            _ => panic!(),
+        },
+    );
+}
+
+extern "C" fn separator(_: usize, byte: u32) {
+    assert_eq!(byte, 32);
+    assert!(matches!(read(REPLY), 1 | 2));
+    write(REPLY, read(REPLY) + 2);
+}
+
 fn hook(at: usize, original: u32, function: *const ()) {
     let delta = (function as usize & !1).checked_sub(at + 4).unwrap();
     assert!(delta < 1 << 22);
-    let call = 0xf800f000 | (delta >> 12) | (((delta >> 1) & 0x7ff) << 16);
-    replace(at, original, call as u32);
+    let delta = delta as u32;
+    let call =
+        (0xb800f000 | (original & 0x40000000)) | (delta >> 12) | (((delta >> 1) & 0x7ff) << 16);
+    replace(at, original, call);
 }
 
 fn prepare() {
     for (at, before, target) in [
+        (0x486ea, 0xbf28f7f4, boolean as *const ()),
+        (0x413dc, 0xb8b7f7fc, separator as *const ()),
         (0x41694, 0xfe58f7ff, sides as *const ()),
         (0x416a6, 0xfe4ff7ff, sides as *const ()),
         (0x416e0, 0xfd70f7ff, info as *const ()),
@@ -85,6 +109,8 @@ fn prepare() {
     }
     // Stub help, HID, reset pins, side validation, live traffic, storage busy and logging.
     for (at, original, result) in [
+        (0x486d8, 0xff78f7ff, 0),
+        (0x413c6, 0xffc7f7f0, 0),
         (0x41620, 0xf83ef007, 0),
         (0x4165e, 0xff65f7ff, 0),
         (0x41664, 0xff72f7ff, 0),
@@ -132,6 +158,78 @@ fn approve_with_key() {
     assert_eq!(read(PLUGIN + 0x64), (1 << 16) | 0x100);
 }
 
+fn stock_stream(connected: bool) {
+    let stream: &[u8] = if connected {
+        include_bytes!(concat!(env!("TRIAL_DIR"), "/stock-key.entry"))
+    } else {
+        include_bytes!(concat!(env!("TRIAL_DIR"), "/stock-auto.entry"))
+    };
+    let commands = stream
+        .strip_prefix(b"hardware.version\nversion\nhardware.firmware\n")
+        .unwrap();
+    let mut stage = 0;
+    for line in commands.split_inclusive(|&b| b == b'\n') {
+        let command = line.strip_suffix(b"\n").unwrap();
+        let mut buf = [0; 32];
+        buf[..command.len()].copy_from_slice(command);
+        let name = core::ffi::CStr::from_bytes_until_nul(&buf).unwrap();
+        match (stage, command) {
+            (0, b"upgrade.start") => {
+                assert_eq!(focus(name), 1);
+                assert_eq!(read(PHASE), 0);
+                stage = 1;
+            }
+            (1 | 2, b"upgrade.isReady") => {
+                write(REPLY, 0);
+                assert_eq!(focus(name), 0);
+                if connected && stage == 1 {
+                    assert_eq!(read(REPLY), 4);
+                    assert_eq!(focus(c"upgrade.neuron"), 2);
+                    approve_with_key();
+                    stage = 2;
+                } else {
+                    assert_eq!(read(REPLY), 3);
+                    stage = 3;
+                }
+            }
+            (3, b"upgrade.neuron") => {
+                assert_eq!(focus(name), 3);
+                stage = 4;
+            }
+            _ => panic!(),
+        }
+    }
+    assert_eq!(stage, 4);
+}
+
+#[cfg(not(bounded))]
+fn rust_stream() {
+    let stream = include_bytes!(concat!(env!("TRIAL_DIR"), "/rust.entry"));
+    for enabled in [false, true] {
+        let mut parser = defy_core::focus::Focus::default();
+        parser.set_bootloader_available(enabled);
+        let mut count = 0;
+        for &byte in stream {
+            if let Some(mut reply) = parser.push_stream(byte) {
+                let expected: &[u8] = match count {
+                    0 => b"Defy-wireless \r\n.\r\n",
+                    1 => include_bytes!(concat!(env!("TRIAL_DIR"), "/rust-version.reply")),
+                    2 if enabled => b"ready \r\n.\r\n",
+                    3 if enabled => b"\r\n.\r\n",
+                    2 | 3 => b"unavailable \r\n.\r\n",
+                    _ => panic!(),
+                };
+                assert_eq!(reply.next_packet(64), expected);
+                assert!(reply.next_packet(64).is_empty());
+                count += 1;
+            }
+            assert_eq!(parser.take_bootloader_request(), enabled && count == 4);
+        }
+        assert_eq!(count, 4);
+        assert!(!parser.take_bootloader_request());
+    }
+}
+
 pub fn exercise() {
     prepare();
     write(0xff8, 0x77000);
@@ -147,16 +245,8 @@ pub fn exercise() {
         for at in (SETTINGS..SETTINGS + 8192).step_by(4) {
             write(at, MARK);
         }
-        write(SETTINGS + 8192 - 4, MARK);
         assert_eq!(focus(c"upgrade.neuron"), 2);
-        assert_eq!(focus(c"upgrade.start"), 1);
-        assert_eq!(read(PHASE), 0);
-        if connected == 1 {
-            assert_eq!(focus(c"upgrade.neuron"), 2);
-            assert_eq!(read(PHASE), 0);
-            approve_with_key();
-        }
-        assert_eq!(focus(c"upgrade.neuron"), 3);
+        stock_stream(connected == 1);
         assert_eq!(read(PHASE), 6);
         for at in (SETTINGS..SETTINGS + 8192).step_by(4) {
             assert_eq!(read(at), u32::MAX);
@@ -170,6 +260,8 @@ pub fn exercise() {
     for at in (SETTINGS..SETTINGS + 8192).step_by(4) {
         write(at, MARK);
     }
+    #[cfg(not(bounded))]
+    rust_stream();
     for offset in (0..4096).step_by(4) {
         write(PAGE + offset, read(RUST_PAGE + offset));
     }

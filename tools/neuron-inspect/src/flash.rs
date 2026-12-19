@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod entry;
 mod enumeration;
 #[cfg(test)]
 mod flash_tests;
@@ -21,6 +22,9 @@ use std::{
 };
 
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
+cargo flash-neuron --enter-bootloader stock [--port <application-port> --confirm-settings-erase]
+cargo flash-neuron --enter-bootloader rust [--port <application-port> --confirm-request-page]
+Entry previews offline. Stock resets both halves and can erase settings. Both modes can change flash.
 cargo flash-neuron --identify-crc [--port <bootloader-port>]
 Identification previews four fixed comparisons offline unless --port is supplied.
 Defaults to an offline application plan. --combined includes the RF host.
@@ -94,7 +98,7 @@ impl Link for dyn serialport::SerialPort {
 
     fn ensure_idle(&self) -> Result<()> {
         if self.bytes_to_read()? != 0 {
-            return Err("unexpected pending bootloader data".into());
+            return Err("unexpected pending serial data".into());
         }
         Ok(())
     }
@@ -212,6 +216,9 @@ fn main() -> Result<()> {
     if args.is_empty() || (args.len() == 1 && args[0] == "--help") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if args.iter().any(|a| a == "--enter-bootloader") {
+        return entry::run(&args);
     }
     if args.iter().any(|a| a == "--identify-crc") {
         return identify::run(&args);

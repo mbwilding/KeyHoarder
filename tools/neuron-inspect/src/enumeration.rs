@@ -25,6 +25,7 @@ fn profile(bytes: &[u8]) -> Option<Profile> {
     (bytes == embassy).then_some(Profile::Embassy)
 }
 
+#[derive(PartialEq, Eq)]
 pub struct Watch {
     port: PathBuf,
     number: u8,
@@ -67,6 +68,83 @@ impl Watch {
         })
     }
 
+    pub fn application(path: &str, expected: Profile) -> Result<Self> {
+        let tty = path
+            .strip_prefix("/dev/")
+            .ok_or("expected /dev/ttyACM port")?;
+        let index = tty.strip_prefix("ttyACM").ok_or("expected ttyACM port")?;
+        if index.is_empty() || !index.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("invalid ttyACM port".into());
+        }
+        Self::from_application(
+            &Path::new("/sys/class/tty").join(tty).join("device"),
+            tty,
+            expected,
+        )
+    }
+
+    fn from_application(interface: &Path, tty: &str, expected: Profile) -> Result<Self> {
+        let iface = fs::canonicalize(interface)?;
+        let port = iface.parent().ok_or("missing USB port")?.to_owned();
+        let current = number(&port)?;
+        if attribute(&port, "idVendor")? != "35ef"
+            || attribute(&port, "idProduct")? != "0012"
+            || profile(&fs::read(port.join("descriptors"))?) != Some(expected)
+            || attribute(&iface, "bInterfaceNumber")? != "00"
+            || !iface.join("tty").join(tty).is_dir()
+            || !usb::acm(&iface)?
+        {
+            return Err("application profile or CDC interface mismatch".into());
+        }
+        let serial = usb::interfaces(&port)?;
+        if serial.is_empty() || serial == usb::N2_PLACEHOLDER || number(&port)? != current {
+            return Err("missing or unstable application identity".into());
+        }
+        Ok(Self {
+            port,
+            number: current,
+            serial: Some(serial),
+        })
+    }
+
+    fn loader(&self) -> Result<Option<(u8, String)>> {
+        let port = &self.port;
+        let current = number(port)?;
+        if current == self.number
+            || attribute(port, "idVendor")? != "35ef"
+            || attribute(port, "idProduct")? != "0013"
+            || fs::read(port.join("descriptors"))? != usb::N2_CAPTURE
+        {
+            return Ok(None);
+        }
+        let serial = attribute(port, "serial")?;
+        if serial != usb::N2_PLACEHOLDER && self.serial.as_ref() != Some(&serial) {
+            return Ok(None);
+        }
+        for entry in fs::read_dir(port)? {
+            let iface = entry?.path();
+            if usb::acm(&iface)?
+                && attribute(&iface, "bInterfaceNumber")? == "00"
+                && number(port)? == current
+            {
+                return Ok(Some((current, serial)));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn wait_for_loader(&self) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        stable(
+            || self.loader(),
+            || {
+                std::thread::sleep(Duration::from_millis(100));
+                Instant::now() < deadline
+            },
+        )
+        .is_some()
+    }
+
     fn sample(&self) -> Result<Option<(u8, Profile, String)>> {
         let port = &self.port;
         let current = number(port)?;
@@ -90,20 +168,8 @@ impl Watch {
         Ok(Some((current, profile, serial)))
     }
 
-    fn observe(&self, mut wait: impl FnMut() -> bool) -> Option<Profile> {
-        let mut previous = None;
-        loop {
-            let sample = self.sample().ok().flatten();
-            if let Some((_, profile, _)) = &sample
-                && sample == previous
-            {
-                return Some(*profile);
-            }
-            previous = sample;
-            if !wait() {
-                return None;
-            }
-        }
+    fn observe(&self, wait: impl FnMut() -> bool) -> Option<Profile> {
+        stable(|| self.sample(), wait).map(|(_, profile, _)| profile)
     }
 
     pub fn report(&self, expected: Profile) -> String {
@@ -123,6 +189,23 @@ impl Watch {
                 "Could not confirm application enumeration on the same USB port within 10 seconds."
                     .into()
             }
+        }
+    }
+}
+
+fn stable<T: PartialEq>(
+    mut sample: impl FnMut() -> Result<Option<T>>,
+    mut wait: impl FnMut() -> bool,
+) -> Option<T> {
+    let mut previous = None;
+    loop {
+        let current = sample().ok().flatten();
+        if current.is_some() && current == previous {
+            return current;
+        }
+        previous = current;
+        if !wait() {
+            return None;
         }
     }
 }

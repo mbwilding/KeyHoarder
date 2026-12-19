@@ -24,7 +24,12 @@ export TRIAL_DIR="$PWD/$out"
 cargo test --locked -p neuron-wireless --lib -- --ignored --exact bootloader::tests::capture_historical_request
 test "$(wc -c <"$out/request.bin")" -eq 4096
 cargo test --locked -p neuron-inspect --features flash --bin neuron-flash -- --ignored --exact flash_tests::capture_application_streams
+core_target=target/trial-core
+CARGO_PROFILE_RELEASE_LTO=false cargo build --locked --offline --release --target thumbv7em-none-eabihf \
+    --target-dir "$core_target" -p defy-core -p defy-protocol --features defy-core/compact-focus
+libs="$core_target/thumbv7em-none-eabihf/release"
 TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
+    -L "dependency=$libs" --extern defy_core="$libs/libdefy_core.rlib" \
     -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/loader.elf"
 test "$(wc -c <"$out/stock.bin")" -eq $((0x52758-0x27000))
 timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
@@ -48,14 +53,14 @@ timeout 30s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial
     -device loader,file="$out/request.bin",addr=0x300000,force-raw=on \
     -device loader,addr=0x20040000,data=2,data-len=4 \
     -semihosting-config enable=on,target=native
-for pc in 414b8 414f4 4151e 41614 416f0 41710 41846 3f446 3f6ae 4350c 43554 43586 41742 00a80 00416 004cc 005b4 004f0 004bc 00a84 7ca8c 7b584 7b6d6 7ba90 7b726 7b758 78662 786ae 7c1f2 00aa4 002d4 7c226 25fe0 02fca 25fd8 287f4; do
+for pc in 41754 486d4 414b8 414f4 4151e 41614 416f0 41710 41846 3f446 3f6ae 4350c 43554 43586 41742 00a80 00416 004cc 005b4 004f0 004bc 00a84 7ca8c 7b584 7b6d6 7ba90 7b726 7b758 78662 786ae 7c1f2 00aa4 002d4 7c226 25fe0 02fca 25fd8 287f4; do
     grep -qi "^0x000$pc:" "$out/entry.trace"
 done
 if grep -Eiq 'invalid (read|write)|^0x000(005d8|79c00|7c094):' "$out/entry.trace"; then
     echo "Unexpected access or programming command during historical boot" >&2
     exit 1
 fi
-echo "Stock Focus gating, two page EEPROM erase requests and button free N2 entry matched. Rust record entry preserved both configuration pages."
+echo "Captured stock and Rust entry streams passed. Stock Focus gating, two page EEPROM erase requests and button free N2 entry matched. Rust record entry preserved both configuration pages."
 echo "12 MBR parameter cases, 198 N2 entry pairs and both S140 exits matched flash expectations."
 run_startup() {
     local scenario=$1 clocks=$2 trace=$3 guest=${4:-loader} image=${5:-application}

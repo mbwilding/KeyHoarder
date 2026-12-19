@@ -1,3 +1,5 @@
+#[path = "entry/tests.rs"]
+mod entry_tests;
 use super::*;
 use std::io;
 
@@ -234,6 +236,7 @@ fn capture_application_streams() -> Result<()> {
     assert!(evidence.historical && evidence.pointer == Some(0x77000));
     assert_eq!(probe.sent, IDENTIFICATION);
     fs::write(dir.join("identity.stream"), probe.sent)?;
+    entry_tests::capture(&dir)?;
     for (file, skip) in [("application", 0), ("stock", APP - RF)] {
         let image = fs::read(dir.join(format!("{file}.bin")))?;
         let plan = Plan::new(APP, &image[skip..])?;

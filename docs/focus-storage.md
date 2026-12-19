@@ -533,7 +533,7 @@ The dual socket replay holds each of 70 requests for 499 milliseconds. It accept
 
 ## Wired journal under USB traffic
 
-Run `cargo xtask journal` in the development shell. Repeat with `N2=1`. Set `TRACE=1` for the 490 paired arrivals and `TRACE_STACK=1` for the stack sample. The [wired guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal.rs) and RF guest share the same split request scheduler. The mock USB driver reads the macro table during a brightness save. Both sockets alternate status requests with dense matrix frames. The final release also needs a status request before each half sends its empty matrix. A bare data frame outside the grant left held keys in this replay.
+Run `cargo xtask journal` in the development shell. Repeat with `--n2`. Set `--trace` for the 490 paired arrivals and `--trace-stack` for the stack sample. The [wired guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal.rs) and RF guest share the same split request scheduler. The mock USB driver reads the macro table during a brightness save. Both sockets alternate status requests with dense matrix frames. The final release also needs a status request before each half sends its empty matrix. A bare data frame outside the grant left held keys in this replay.
 
 Both ARM builds matched all 452 keyboard reports byte for byte with and without 48 blocked HID polls. The last release moved from drain poll 49 to 97. The guest also checked 4,106 CDC bytes by length including the setter acknowledgement, 142 journal boundaries and verified primary brightness. The guest keeps events on the stack and the settings runtime and journal in static RAM.
 
@@ -560,7 +560,7 @@ Grouping bytes moved the bottleneck at best and increased total work for larger 
 
 ## SPI service before pending journal work
 
-Run `cargo xtask journal --split --trace` with and without `N2=1`. The same ELF runs three schedules. The first polls USB and storage together. The other two defer only a pending mutation or callback until after a socket poll. They inject both arrivals immediately before USB or immediately before that deferred work. CDC still records edits during its turn. Preparation, verification and submission remain inside the USB poll. The analyser compares the slower split phase at each matched turn against the combined result. Each schedule sends the same 452 keyboard reports in the same order with and without the stall.
+Run `cargo xtask journal --split --trace` with and without `--n2`. The same ELF runs three schedules. The first polls USB and storage together. The other two defer only a pending mutation or callback until after a socket poll. They inject both arrivals immediately before USB or immediately before that deferred work. CDC still records edits during its turn. Preparation, verification and submission remain inside the USB poll. The analyser compares the slower split phase at each matched turn against the combined result. Each schedule sends the same 452 keyboard reports in the same order with and without the stall.
 
 | Build | Combined peak one / two | Split peak one / two | Combined instructions | Split instructions across 490 turns |
 | --- | ---: | ---: | ---: | ---: |
@@ -571,7 +571,7 @@ On both sockets and builds, 142 turns improved, 347 tied and one increased by tw
 
 ## Queued edit after blocked CDC
 
-Run `cargo xtask journal --split --later --trace` with and without `N2=1`. The first 581 CDC bytes reached the mock host before it blocked until publication. The guest then finished the macro response, accepted brightness 61 while copying brightness 42 to primary and returned the new live value. Each audit checked all 4,119 bytes and the same 452 keyboard reports with and without blocked HID. Primary still held 42 after the first save. A second 490 turn save after debounce left 61, with 140 completed requests and 284 boundaries overall. The byte audit runs separately from the instruction trace.
+Run `cargo xtask journal --split --later --trace` with and without `--n2`. The first 581 CDC bytes reached the mock host before it blocked until publication. The guest then finished the macro response, accepted brightness 61 while copying brightness 42 to primary and returned the new live value. Each audit checked all 4,119 bytes and the same 452 keyboard reports with and without blocked HID. Primary still held 42 after the first save. A second 490 turn save after debounce left 61, with 140 completed requests and 284 boundaries overall. The byte audit runs separately from the instruction trace.
 
 | Peak wait on socket two | Default together | Default split | N2 together | N2 split |
 | --- | ---: | ---: | ---: | ---: |
@@ -584,7 +584,7 @@ Another 48 dual socket host cases interrupt blocked input with bus reset, suspen
 
 ## Two interrupted saves on ARM
 
-Run `cargo xtask journal --split --cuts 1` and repeat with `N2=1`. The guest runs the [queued edit](#queued-edit-after-blocked-cdc) from factory settings and interrupts it after each of 284 submissions or effects. It repeats every cut in three schedules, with USB and storage together or with SPI arrivals before USB or before deferred storage work. The first isolated repair guest at `3f4330f` passed 852 restarts per build.
+Run `cargo xtask journal --split --cuts 1` and repeat with `--n2`. The guest runs the [queued edit](#queued-edit-after-blocked-cdc) from factory settings and interrupts it after each of 284 submissions or effects. It repeats every cut in three schedules, with USB and storage together or with SPI arrivals before USB or before deferred storage work. The first isolated repair guest at `3f4330f` passed 852 restarts per build.
 
 Cuts 1 through 70 kept factory brightness 255. Cuts 71 through 212 selected 42. Cuts 213 through 284 selected 61. Recovery used staging at cuts 71 through 141 and 213 through 283. Each case discarded the runtime, checked the entire selected image before and after recovery and read brightness through the fresh parser. The initial replay used an isolated service for cold repair. The test assumes the journal bytes survive intact and gives no evidence for physical erase or bootloader recovery.
 
@@ -596,7 +596,7 @@ The host requests brightness during startup. CDC remains blocked for 16 turns. D
 
 ## Power cuts during cold repair
 
-Use `cargo xtask journal --split --cuts repeat` and repeat with `N2=1`. The [recovery guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/recovery.rs) interrupts each of the two original saves after publication, after one primary page erase, midway through programming, after writing the header or before retirement. In the first three cases it interrupts each of 71 recovery boundaries. In the other two, primary already matches staging and only the two retirement boundaries remain.
+Use `cargo xtask journal --split --cuts repeat` and repeat with `--n2`. The [recovery guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/recovery.rs) interrupts each of the two original saves after publication, after one primary page erase, midway through programming, after writing the header or before retirement. In the first three cases it interrupts each of 71 recovery boundaries. In the other two, primary already matches staging and only the two retirement boundaries remain.
 
 Each build passed 2,604 double interruptions across the three arrival schedules and both final key release orders. Each restart recreates the volatile state and checks the selected 8,192 bytes. Only the retirement effect may switch selection back to primary during repair. A final uninterrupted repair must restore the full primary, send the expected brightness and release both keys. Both single interruption suites still passed 1,704 cases each.
 
@@ -608,7 +608,7 @@ The private export passed 142 save boundaries, 4,903 second interruptions and 60
 
 ## Edits during cold repair
 
-Use `cargo xtask journal --split --cuts edit` and repeat with `N2=1`. Interrupt the first save midway through primary programming or the second immediately after publication. During repair, set brightness to 83 and read it back. Both CDC replies must arrive by turn 24 while the previous image still needs repair. Keep the same blocked CDC and HID intervals, both sockets, three arrival schedules and both release orders.
+Use `cargo xtask journal --split --cuts edit` and repeat with `--n2`. Interrupt the first save midway through primary programming or the second immediately after publication. During repair, set brightness to 83 and read it back. Both CDC replies must arrive by turn 24 while the previous image still needs repair. Keep the same blocked CDC and HID intervals, both sockets, three arrival schedules and both release orders.
 
 Each build exercises 1,752 cases. Each starting state and schedule includes an uninterrupted run, three cuts in repair and all 142 boundaries of the subsequent save. Check the entire image, then restart with the opposite release order and query brightness. The acknowledged edit is volatile until publication. Earlier cuts recover 42 or 61 and later cuts recover 83.
 
@@ -620,7 +620,7 @@ With two different valid settings images, the reader rejected all 64 single bit 
 
 ## Opening raw buffers on ARM
 
-Run `cargo xtask journal --parts` and repeat with `N2=1`. The [reserved runtime](../crates/focus-protocol/src/image/journal/cooperative.rs) accepts two borrowed buffers and a marker. It checks the marker, opens only the selected settings in the existing parser and copies both buffers directly into the reserved journal. An invalid marker or selected image leaves the runtime available for a retry. Opening a second valid image while active fails.
+Run `cargo xtask journal --parts` and repeat with `--n2`. The [reserved runtime](../crates/focus-protocol/src/image/journal/cooperative.rs) accepts two borrowed buffers and a marker. It checks the marker, opens only the selected settings in the existing parser and copies both buffers directly into the reserved journal. An invalid marker or selected image leaves the runtime available for a retry. Opening a second valid image while active fails.
 
 Both ARM builds refused a damaged marker and an erased selected primary, then repaired the erased primary from staging. The guest checks all 8,192 bytes before accepting reset readiness. Both sampled 16,960 bytes of stack with 29,056 bytes spare, including an extra 8,192 byte static fixture. Factory startup sampled 16,896 bytes. The buffers are synthetic and no physical storage address is involved.
 
@@ -916,7 +916,7 @@ The [host replay](../firmware/neuron-wireless/tests/usb/sockets/journal/fragment
 
 ### Mode changes during queued saves
 
-Run `cargo xtask journal --split --mode --trace` and repeat with `N2=1`. For the control use `LATER=1` without `MODE`. The guest keeps the same macro readback and second brightness edit. It replaces the final brightness query with `led.mode 257`, a mode query and `led.mode 0`. It checks all 4,128 reply bytes, the final brightness, the 1,001 ms timer and the same 452 keyboard reports with and without a 48 turn HID stall. A separate byte audit identifies the reply turns for the trace analyser.
+Run `cargo xtask journal --split --mode --trace` and repeat with `--n2`. For the control use `LATER=1` without `MODE`. The guest keeps the same macro readback and second brightness edit. It replaces the final brightness query with `led.mode 257`, a mode query and `led.mode 0`. It checks all 4,128 reply bytes, the final brightness, the 1,001 ms timer and the same 452 keyboard reports with and without a 48 turn HID stall. A separate byte audit identifies the reply turns for the trace analyser.
 
 The table gives socket two rearming delays in guest instructions for the mode sequence. Split takes the larger of the USB and storage arrival delays on the same turn.
 
@@ -932,7 +932,7 @@ Both controls had identical peaks to their mode runs. The combined peak occurred
 
 ### Volatile modes during ARM repair
 
-Run `cargo xtask journal --split --mode --cuts edit` with and without `N2=1`. Repeat with `CUTS=1` and `CUTS=repeat`. The guest requests the mode before reading brightness on each restart. During the edit case a single 64 byte CDC packet queries the mode, sets brightness 83, selects mode 257 and queries both results. The guest requires mode 0 on reopening, mode 1 while live, all five replies by turn 24 during repair, and the original four keyboard reports in either release order. It checks the full selected image after each interruption.
+Run `cargo xtask journal --split --mode --cuts edit` with and without `--n2`. Repeat with `CUTS=1` and `CUTS=repeat`. The guest requests the mode before reading brightness on each restart. During the edit case a single 64 byte CDC packet queries the mode, sets brightness 83, selects mode 257 and queries both results. The guest requires mode 0 on reopening, mode 1 while live, all five replies by turn 24 during repair, and the original four keyboard reports in either release order. It checks the full selected image after each interruption.
 
 Both builds passed 1,704 interrupted saves, 2,604 second interruptions and 1,752 repair edit cases each. Mode changes stayed volatile. Only published brightness edits survived restart.
 
@@ -1189,7 +1189,7 @@ The USB turn polls the storage future and the caller schedules timer wakes. A ti
 * [Host tests](../crates/focus-protocol/src/image/volume/tests.rs) cancelled the storage future after each of 2,050 page or word changes. Strict mount rejected all 2,049 incomplete images. The last word allowed cold readback and an unchanged retry issued no writes. Damage before the header blocked its write. Damage caused by the header write blocked reset.
 * [Embassy USB replay](../firmware/neuron-wireless/tests/usb/sockets/journal/profile/volume.rs) restored 43 commands and accepted another edit while programming with CDC replies blocked. It completed 68 requests across two saves and checked both sockets and cold replies.
 * Both [connection runs](../qemu/connection-guest/src/tables/volume.rs) compared all 8,192 bytes with the release and matched 42 persistent cold replies. Channel hopping resets on boot.
-* Run `cargo xtask journal --volume --stack` and repeat with `N2=1`. Both [wired guests](../firmware/neuron-wireless/examples/focus-replay/settings_journal/volume.rs) withheld the CDC acknowledgement for 2,391 paired turns and read brightness 42 after remount. The runtime occupied 30,720 bytes including the parser, snapshot and readback buffer. The simulated media occupied 8,192 bytes separately. Both traces reached SP `0x20018888` with 30,584 bytes used and 23,644 spare. The earlier journal guest took 4,674 turns and left 2,844 bytes spare. These figures describe the replay guests. They do not measure physical flash latency or shipping RAM use.
+* Run `cargo xtask journal --volume --stack` and repeat with `--n2`. Both [wired guests](../firmware/neuron-wireless/examples/focus-replay/settings_journal/volume.rs) withheld the CDC acknowledgement for 2,391 paired turns and read brightness 42 after remount. The runtime occupied 30,720 bytes including the parser, snapshot and readback buffer. The simulated media occupied 8,192 bytes separately. Both traces reached SP `0x20018888` with 30,584 bytes used and 23,644 spare. The earlier journal guest took 4,674 turns and left 2,844 bytes spare. These figures describe the replay guests. They do not measure physical flash latency or shipping RAM use.
 
 Device acceptance requires the [installed layout and erase checks](recovery.md#why-the-updater-is-still-blocked) and a backend compatible with radio and USB timing. Physical power cuts during an erase or program, write endurance, upgrade survival and rollback remain unverified. The normal firmware still uses volatile settings.
 
@@ -1242,7 +1242,7 @@ The private backup from the third wired trial passed `cargo check-recovery --rep
 
 The reference covers one fixed profile. It detects a mismatch but cannot recover lost data or accept later edits automatically. Keep the external backup. On mismatch boot with usable defaults and report the failure without modifying the pages. Stock firmware does not perform this extra check.
 
-Run `cargo xtask connection` with and without `TEMPLATE=1` to compare the saved bytes and cold reads with stock 2.6.0 in QEMU. Run `cargo xtask journal --volume` with and without `N2=1` for the wired ARM replay. These use simulated storage and public fixtures. The private backup stays on the host.
+Run `cargo xtask connection` with and without `TEMPLATE=1` to compare the saved bytes and cold reads with stock 2.6.0 in QEMU. Run `cargo xtask journal --volume` with and without `--n2` for the wired ARM replay. These use simulated storage and public fixtures. The private backup stays on the host.
 
 ### First save with Embassy NVMC
 
@@ -1312,7 +1312,7 @@ Keep both writers in RAM until the installed boundaries and recovery path are ve
 
 ### SPI rearming during two page saves
 
-Run `cargo xtask journal --volume --trace` and repeat with `N2=1`. The [timing guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/timing.rs) uses the asynchronous volume above. The [trace reader](../tools/neuron-inspect/examples/trace/settings.rs) counts ARM guest instructions from the common injection marker to each socket entering its next exchange. It requires both interrupt entries and both rearm markers on every turn. USB runs before socket service. The two completions are pended together in a fixed order. This measures software scheduling under contention. It does not simulate EasyDMA timing, physical flash stalls or the available margin before a real half starts its next transfer.
+Run `cargo xtask journal --volume --trace` and repeat with `--n2`. The [timing guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/timing.rs) uses the asynchronous volume above. The [trace reader](../tools/neuron-inspect/examples/trace/settings.rs) counts ARM guest instructions from the common injection marker to each socket entering its next exchange. It requires both interrupt entries and both rearm markers on every turn. USB runs before socket service. The two completions are pended together in a fixed order. This measures software scheduling under contention. It does not simulate EasyDMA timing, physical flash stalls or the available margin before a real half starts its next transfer.
 
 Both runs send `led.brightness 42` and hold the CDC acknowledgement and HID write pending. Both halves send a key press on turn 2 and release on turn 6 of each 64 turn group, with status polls otherwise. The first eight turns establish the blocked writes. The storage clock then stays at 1,001 ms for the save and 1,000 ms for the control. The control accepts the same edit but never crosses the save threshold. The socket clock advances identically in both runs. Each run covers 2,390 paired arrivals including setup. Every measured turn retries both blocked writes. After unblocking, the five byte acknowledgement and 152 keyboard reports drain with no keys held. A fresh mount reads brightness 42 after 34 requests. The control submits none.
 
@@ -1334,7 +1334,7 @@ These are the byte comparison results. The [readback comparison](#block-and-byte
 
 ### Block and byte readback verification
 
-Run `cargo xtask journal --volume --compare` and repeat with `N2=1`. The script builds the original slice equality path with `DEFY_VOLUME_BYTES=1`, then the selected [volume](../crates/focus-protocol/src/image/volume.rs) without that override. Both run the [same paired traffic](#spi-rearming-during-two-page-saves) with CDC and HID blocked throughout each save. The analyser requires identical request boundaries, equal turn counts and matching instruction counts on both sockets for every control turn. It excludes the first eight setup turns.
+Run `cargo xtask journal --volume --compare` and repeat with `--n2`. The script builds the original slice equality path with `DEFY_VOLUME_BYTES=1`, then the selected [volume](../crates/focus-protocol/src/image/volume.rs) without that override. Both run the [same paired traffic](#spi-rearming-during-two-page-saves) with CDC and HID blocked throughout each save. The analyser requires identical request boundaries, equal turn counts and matching instruction counts on both sockets for every control turn. It excludes the first eight setup turns.
 
 The selected path uses the writer's 16 byte comparison for the 252 and 256 byte readbacks, including the erased image and full checks before and after header publication. It compares the remaining 12 bytes of the first body write directly. Passing the four byte header through the block routine in the first standard run added up to 29 instructions on a matched turn. Comparing that word directly limited the largest increase to two instructions. Both implementations retain the same 34 requests and all verification reads.
 
@@ -1352,7 +1352,7 @@ Both stack traces retained 23,644 bytes of spare stack with the selected path. B
 
 ### Staggered SPI arrivals during readback
 
-Run `cargo xtask journal --volume --stagger` and repeat with `N2=1`. The [guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/stagger.rs) wraps the disposable RAM driver using the existing workspace dependency `embedded-storage-async` as a development dependency. The normal firmware, storage algorithm and socket scheduling are unchanged.
+Run `cargo xtask journal --volume --stagger` and repeat with `--n2`. The [guest](../firmware/neuron-wireless/examples/focus-replay/settings_journal/stagger.rs) wraps the disposable RAM driver using the existing workspace dependency `embedded-storage-async` as a development dependency. The normal firmware, storage algorithm and socket scheduling are unchanged.
 
 Each build runs five complete saves with identical traffic. On the paired run both sockets signal completion before USB processing. On the other runs one signals before USB and the second either signals as the asynchronous read returns, immediately before verification, or when the storage poll returns. Both orders run at both points. Other turns keep paired arrivals. The [trace analyser](../tools/neuron-inspect/examples/trace/volume.rs) checks both interrupt entries, separate rearm markers, the 34 submission turns and matching read completion turns. Each delay starts at that socket's injection marker. The first socket to rearm remains socket one even when socket two arrives first.
 

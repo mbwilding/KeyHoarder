@@ -1,0 +1,9 @@
+[package]
+name = "configurator-xtask"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Builds the browser Configurator with wasm-bindgen and serves it on localhost."
+
+[dependencies]
+wasm-bindgen-cli-support = "=0.2.130"

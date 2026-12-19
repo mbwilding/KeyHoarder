@@ -97,7 +97,7 @@ The documented physical method uses the button aligned with the small side hole.
 
 ## Software entry can erase settings
 
-**Treat bootloader entry itself as destructive.** The following sequence comes from the pinned stock sources. It occurs before the host requests an image erase. The Rust Focus implementation supports identification only.
+**Treat bootloader entry itself as destructive.** The following sequence comes from the pinned stock sources. It occurs before the host requests an image erase. The [stock binary replay](n2-reboot.md#software-entry-in-qemu) confirms the erase request on both tested activation paths. The opt-in Rust command writes a separate request page.
 
 1. In the [Focus upgrade plugin](https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L74-L137), `upgrade.start` resets the halves and checks their status. Only when `flashing` is set does `upgrade.neuron` call `Runtime.rebootBootloader()`. Avoid these commands during inspection.
 2. The [wireless board](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/KeyboardManager.h#L166-L177) selects [nrfBoot](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/driver/bootloader/nrf/NRF.h#L19-L29). It calls `EEPROM.erase()` before USB detach. This [requests an erase](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/EEPROM/EEPROM.cpp#L438-L466) of both configuration pages and waits for completion if accepted.

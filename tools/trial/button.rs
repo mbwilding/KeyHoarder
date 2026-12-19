@@ -1,4 +1,5 @@
 pub mod flash;
+mod software;
 pub mod watchdog;
 use super::{APP, RF, read, write};
 use core::{

@@ -21,6 +21,8 @@ tail -c +9 "$out/sdk.bin" >"$out/vectors.bin"
 tail -c +$((0x77000 + 1)) "$out/reference.bin" >"$out/n2.bin"
 echo "a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3342930496  $out/n2.bin" | sha256sum -c -
 export TRIAL_DIR="$PWD/$out"
+cargo test --locked -p neuron-wireless --lib -- --ignored --exact bootloader::tests::capture_historical_request
+test "$(wc -c <"$out/request.bin")" -eq 4096
 cargo test --locked -p neuron-inspect --features flash --bin neuron-flash -- --ignored --exact flash_tests::capture_application_streams
 TRIAL_SYMBOLS="$PWD/$out/symbols.rs" rustc --edition 2024 --target thumbv7em-none-eabihf --cfg historical -C panic=abort -O \
     -C link-arg=-Ttools/connection/link.x tools/trial/startup.rs -o "$out/loader.elf"
@@ -37,21 +39,23 @@ if grep -Eiq '^0x000(78640|78650|78680|79c22|79c3c|79c4a|79c64|79c7a|79e1e|7c074
     echo "Unexpected flash or start path during loader identification" >&2
     exit 1
 fi
-echo "Five Rust CRC identification streams passed with matching snapshots and no observed NVMC calls. Installed identity unknown."
+echo "Five Rust CRC identification streams passed with matching snapshots and no observed NVMC calls. These simulations do not identify the installed device."
 timeout 30s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm,guest_errors -D "$out/entry.trace" -kernel "$out/loader.elf" \
     -device loader,file="$out/vectors.bin",addr=8,force-raw=on \
     -device loader,file="$out/n2.bin",addr=0x77000,force-raw=on \
-    -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
+    -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \
+    -device loader,file="$out/request.bin",addr=0x300000,force-raw=on \
     -device loader,addr=0x20040000,data=2,data-len=4 \
     -semihosting-config enable=on,target=native
-for pc in 00a80 00416 004cc 005b4 004f0 004bc 00a84 7ca8c 7b584 7b6d6 7ba90 7b726 7b758 78662 786ae 7c1f2 00aa4 002d4 7c226 25fe0 02fca 25fd8 287f4; do
+for pc in 414b8 414f4 4151e 41614 416f0 41710 41846 3f446 3f6ae 4350c 43554 43586 41742 00a80 00416 004cc 005b4 004f0 004bc 00a84 7ca8c 7b584 7b6d6 7ba90 7b726 7b758 78662 786ae 7c1f2 00aa4 002d4 7c226 25fe0 02fca 25fd8 287f4; do
     grep -qi "^0x000$pc:" "$out/entry.trace"
 done
 if grep -Eiq 'invalid (read|write)|^0x000(005d8|79c00|7c094):' "$out/entry.trace"; then
     echo "Unexpected access or programming command during historical boot" >&2
     exit 1
 fi
+echo "Stock Focus gating, two page EEPROM erase requests and button free N2 entry matched. Rust record entry preserved both configuration pages."
 echo "12 MBR parameter cases, 198 N2 entry pairs and both S140 exits matched flash expectations."
 run_startup() {
     local scenario=$1 clocks=$2 trace=$3 guest=${4:-loader} image=${5:-application}

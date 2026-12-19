@@ -171,7 +171,7 @@ extern "C" fn event(return_pc: u32, index: usize) {
     write(LOG, n as u32 + 1);
 }
 
-fn boot(pressed: bool, request: u32, repair: bool) {
+pub(super) fn boot(pressed: bool, request: u32, repair: bool) {
     let pending = request != 0;
     write(0x20000000, 0);
     write(ERASE, 0);
@@ -246,6 +246,7 @@ pub fn exercise() -> ! {
     assert_eq!(read(0x78640), 0xf8d24a02);
     write(0x78640, 0xf000f8df);
     write(0x78644, ready as *const () as u32);
+    super::software::exercise();
     for base in [EMPTY, 0x77000, 0x75000] {
         for params in [EMPTY, 0x7e000, 0x76000] {
             for (record, request, button_rewrite) in [

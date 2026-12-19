@@ -86,7 +86,7 @@ The script selects the [bounded clock build](startup.md#bounded-clock-startup-in
 | Wired trial | 93,904 | `0x2e000..0x45000` | `5fe95ed2` |
 | Stock 2.6.0 | 149,336 | `0x2e000..0x53000` | `ea0a24e6` |
 
-The trial payload SHA256 was `e6ef41c1bacdd3406b6e322ab8ebcfc337b6d86ad44a35915c5966785ae88cb6`. Check the manifest after each run. The RF prefix and stock halves remain unchanged in this plan. Settings are volatile. The trial has no wireless operation or software reboot into N2. A clock failure can leave USB unavailable. The [recovery requirements](recovery.md#approval-and-rollback-checklist) still apply.
+The trial payload SHA256 was `e6ef41c1bacdd3406b6e322ab8ebcfc337b6d86ad44a35915c5966785ae88cb6`. Check the manifest after each run. The RF prefix and stock halves remain unchanged in this plan. Settings are volatile. This build has no wireless operation and leaves software reboot disabled. The [optional reboot candidate](n2-reboot.md#offline-candidate-with-software-reboot) has a distinct payload and manifest. A clock failure can leave USB unavailable. The [recovery requirements](recovery.md#approval-and-rollback-checklist) still apply.
 
 ## Application rollback in QEMU
 

@@ -5,6 +5,10 @@ export CARGO_NET_OFFLINE=true
 target=thumbv7em-none-eabihf
 umask 077
 : "${DYGMA_BACKUP:?Set DYGMA_BACKUP to the local Bazecor export}"
+if [[ ${N2_REBOOT:-0} == 1 && ${CANDIDATE:-0} != 1 ]]; then
+    echo "N2_REBOOT requires CANDIDATE=1" >&2
+    exit 1
+fi
 mkdir -p target
 out=$(mktemp -d target/trial.XXXXXXXX)
 trap 'find "$out" -maxdepth 1 -type f -delete; rmdir "$out"' EXIT
@@ -59,6 +63,7 @@ if [[ ${CANDIDATE:-0} == 1 ]]; then
     mkdir -p "$dest"
     {
         echo "Offline review only. Installed loader, erase scope and recovery remain unverified."
+        echo "Guarded software reboot feature (1 enabled, 0 disabled) ${N2_REBOOT:-0}"
         cat "$out/inspection"
         for plan in candidate stock; do
             echo "$plan application"

@@ -1,6 +1,6 @@
 # Defy Wireless reboot request
 
-**Experimental. Disabled in the default build.** This is a software entry path for a running Rust application. A failed application may have no working USB stack. Verify [physical recovery](physical-recovery.md) separately. The installed loader remains unidentified. No command was sent to the keyboard during development.
+**Experimental. Disabled in the default build.** This is a software entry path for a running Rust application. A failed application may have no working USB stack. Verify [physical recovery](physical-recovery.md) separately. The [live CRC comparison](physical-recovery.md#live-crc-identification) supports historical N2 at `0x77000`. It did not check the parameter pointer, UICR or the final page. No software reboot was requested on hardware.
 
 ## Focus extension
 
@@ -35,3 +35,25 @@ cargo neuron
 ```
 
 The last command restores the default build artifact. All commands above run without a keyboard. Synthetic flash tests cover conflicting pointers, unknown code, CRC values, stale requests, unexpected page contents, erase bounds and readback failure. On 18 December 2026 an additional in-memory check with the extracted historical release accepted the exact code for both populated MBR and erased MBR with matching UICR. This exercised Rust record generation in simulated storage only.
+
+## Software entry in QEMU
+
+The [guest](../tools/trial/button/software.rs) calls the pinned 2.6.0 application’s Focus handler at `0x41614`. It models side responses, keys, timers, HID, logging, flash operations and reset. The test uses the upper layout supported by the live CRC comparison. It sends no USB traffic to hardware.
+
+* The handler rejected `upgrade.neuron` before activation. With two simulated valid halves, live left traffic and a nonzero version, it still rejected the command immediately after `upgrade.start`.
+* The key hook at `0x414B8` ignored a different position, an injected press, release and held state. A physical press at row zero, column zero armed the timer. With a one tick threshold, `0x414F4` left the request blocked after one tick and enabled it after two across a 16 bit wrap. This tests the keyboard position independently of the host Escape shortcut.
+* With neither half responding, the start handler enabled the same path without a key press. Never rely on the key as the only confirmation.
+* On both accepted paths, `0x41726` called the EEPROM erase routine before USB detach. The address calculation at `0x3F446` used the MBR word minus `0x2000`. The call at `0x3F6AE` requested two pages at `0x75000`. The model completed that request. All 8,192 configuration bytes were erased.
+* The stock code then detached USB and prepared the request via `0x4350C` and `0x43554`. It requested a final page erase and four word write, waited a nominal 100 ms and requested SoftDevice shutdown. The guest returns at the reset call at `0x41742`.
+
+The [host test](../firmware/neuron-wireless/src/bootloader.rs) probes the pinned loader bytes using matching simulated MBR and UICR values and an idle final page. It captures the entire page written by the guarded Rust request. All 4,096 bytes matched the stock result. The guest separately supplies that page to the historical MBR and N2 with the button released. Both stock paths and the Rust page selected update mode, consumed the request and selected normal startup on the next simulated boot. The Rust path preserved all 8,192 configuration bytes. Only the request page needs changing in this model.
+
+These tests join the implementations at the flash page boundary. They do not exercise actual CDC delivery through reset, flash completion on hardware or USB reattachment. If the running firmware cannot serve Focus or rejects its guard, physical access may still be necessary. Do not use software entry on stock merely to inspect the loader.
+
+## Offline candidate with software reboot
+
+```sh
+HISTORICAL=1 CANDIDATE=1 N2_REBOOT=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+```
+
+This opts into the guarded command only for a separate [review candidate](neuron-flash.md#native-trial-candidate). Ordinary builds remain unchanged. The application measured 96,096 bytes with CRC32 `6e0fb349` and SHA256 `42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5`. The erase plan covers 24 pages at `0x2E000..0x46000`. Static RAM leaves 53,852 bytes below the initial stack pointer. The 216 clock cases end at or before the first USB power check, before the N2 probe. The probe is tested separately on the host.

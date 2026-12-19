@@ -114,10 +114,12 @@ impl<F: NorFlash> N2<F> {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use embedded_storage::nor_flash::{ErrorType, NorFlashErrorKind};
 
     struct Flash {
+        code: std::vec::Vec<u8>,
         mbr: [u32; 2],
         page: [u8; 4096],
         erases: usize,
@@ -128,6 +130,7 @@ mod tests {
     impl Default for Flash {
         fn default() -> Self {
             Self {
+                code: std::vec::Vec::new(),
                 mbr: [LOADER, PARAMETERS],
                 page: [0xff; 4096],
                 erases: 0,
@@ -148,7 +151,11 @@ mod tests {
             match offset {
                 0xff8 => bytes.copy_from_slice(&self.mbr[0].to_le_bytes()),
                 0xffc => bytes.copy_from_slice(&self.mbr[1].to_le_bytes()),
-                LOADER..END => bytes.fill(0x23),
+                LOADER..END if self.code.is_empty() => bytes.fill(0x23),
+                LOADER..END => {
+                    let i = (offset - LOADER) as usize;
+                    bytes.copy_from_slice(&self.code[i..i + bytes.len()]);
+                }
                 SETTINGS..SIZE => {
                     let i = (offset - SETTINGS) as usize;
                     bytes.copy_from_slice(&self.page[i..i + bytes.len()]);
@@ -183,6 +190,21 @@ mod tests {
             self.writes += 1;
             Ok(())
         }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned historical image from tools/trial/loader.sh"]
+    fn capture_historical_request() {
+        let dir = std::path::PathBuf::from(std::env::var_os("TRIAL_DIR").unwrap());
+        let mut flash = Flash {
+            code: std::fs::read(dir.join("n2.bin")).unwrap(),
+            ..Flash::default()
+        };
+        flash.page[..16].copy_from_slice(&IDLE);
+        let mut n2 = N2::probe(flash, [LOADER, PARAMETERS]).unwrap();
+        assert!(n2.request());
+        assert_eq!((n2.0.erases, n2.0.writes), (1, 1));
+        std::fs::write(dir.join("request.bin"), n2.0.page).unwrap();
     }
 
     #[test]

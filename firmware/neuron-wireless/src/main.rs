@@ -51,6 +51,14 @@ async fn main(_spawner: Spawner) {
     let reset_two = Input::new(p.P0_29, Pull::None);
     let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
     let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
+    #[cfg(feature = "spi-diagnostics")]
+    defy_core::diagnostics::clock(
+        pac::CLOCK.lfclksrc().read().0,
+        pac::CLOCK.lfclksrccopy().read().0,
+        pac::CLOCK.lfclkstat().read().0,
+        pac::CLOCK.lfclkrun().read().status(),
+        u16::from(reset_one.is_high()) | u16::from(reset_two.is_high()) << 1,
+    );
     let now_ms = || Instant::now().as_millis() as u32;
     let mut timer = None::<Timer>;
     let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
@@ -58,6 +66,18 @@ async fn main(_spawner: Spawner) {
             .as_mut()
             .is_none_or(|delay| Pin::new(delay).poll(cx).is_ready())
         {
+            #[cfg(feature = "spi-diagnostics")]
+            for (port, regs, reset) in [
+                (defy_core::wired::Port::One, pac::SPIS1, reset_one.is_high()),
+                (defy_core::wired::Port::Two, pac::SPIS2, reset_two.is_high()),
+            ] {
+                defy_core::diagnostics::port(port).sample(
+                    regs.semstat().read().0 as u16
+                        | (regs.events_acquired().read() as u16) << 2
+                        | (regs.events_end().read() as u16) << 3
+                        | u16::from(reset) << 4,
+                );
+            }
             events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
             bridge.tick_with_service(
                 now_ms(),

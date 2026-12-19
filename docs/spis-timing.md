@@ -35,7 +35,7 @@ The original 273 registration cases comprise one stock run and 272 Rust runs. Ea
 
 The stock clock setup block at `0x3BCD6` writes zero to LFCLKSRC at `0x3BCDC`, verified against a redirected register initially set to one. [N2 requests the crystal](startup.md#clock-trace-in-qemu). The [trial clock code](../tools/trial/bounded/clock.rs) accepts a running crystal or RC source. The separate 216 case clock rehearsal reproduced the trial image and exercised scripted source states. A source selection write alone cannot tell us the active oscillator or pad ownership. XL1 shares P0.00 with SPIS1 MISO and XL2 shares P0.01 with SPIS2 SCK. Check this shared dependency before attributing the failure to the missing reset pulse or changing retry intervals.
 
-Next add a volatile diagnostic snapshot of LFCLKSRC, LFCLKSTAT, both reset inputs and each port's first ACQUIRED, READY RELEASE, END count, DMA lengths, rejected headers or CRCs, first valid device and last activity time. Preserve the first observations through expiry. Test simulated missing clocks, unavailable MISO, absent IRQs and expiry separately. Keep GPIO inputs until the reset checks below are satisfied. Investigate the reboot stall separately.
+The [diagnostic build](neuron-flash.md#second-wired-trial-with-spi-diagnostics) records clock state, reset levels, the first arm path, DMA activity, slot errors, first device, handshake and expiry. The read only command preserves the first observations through expiry. Missing IRQ, CRC and overflow controls run with SPI_DIAGNOSTICS=1. Keep GPIO inputs until the reset checks below are satisfied. Investigate the reboot stall separately.
 
 ### Internal RC and reset experiment
 

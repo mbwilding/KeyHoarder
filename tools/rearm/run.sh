@@ -14,12 +14,18 @@ target=thumbv7em-none-eabihf
 rustc --edition 2024 -O tools/rearm/count.rs -o "$out/count"
 elf="$out/$target/release/examples/rearm"
 if [[ ${REGISTRATION:-0} == 1 ]]; then
+    features=registration-replay
+    cases=(0 {1..1661..4})
+    if [[ ${SPI_DIAGNOSTICS:-0} == 1 ]]; then
+        features+=,spi-diagnostics
+        cases+=({1665..1789..4})
+    fi
     half="${hex%/*}/keyscanner.bin"
     echo "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d  $half" | sha256sum -c -
     RUSTFLAGS="-L $PWD/tools/rearm" cargo build --offline --locked --release --target "$target" --target-dir "$out" \
-        --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features registration-replay
+        --config "paths=['$out/$pac']" -p neuron-wireless --example rearm --features "$features"
     objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" "$out/vectors.bin"
-    for case_id in 0 {1..1661..4}; do
+    for case_id in "${cases[@]}"; do
         timeout 8s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
             -kernel "$elf" -device loader,file="$out/vectors.bin",addr=0,force-raw=on \
             -device loader,file="$out/stock.bin",addr=0x27000,force-raw=on \

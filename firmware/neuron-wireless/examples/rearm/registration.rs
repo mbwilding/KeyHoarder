@@ -196,6 +196,8 @@ fn rust(scenario: u32) {
     let group = scenario / 16;
     let (force, held) = match group {
         0..=16 => (None, false),
+        #[cfg(feature = "spi-diagnostics")]
+        26 | 27 => (None, false),
         17 => (Some(Cold), true),
         18 => (Some(Rc), true),
         19 | 25 => (Some(Crystal), true),
@@ -282,6 +284,10 @@ fn rust(scenario: u32) {
     };
     poll();
 
+    #[cfg(feature = "spi-diagnostics")]
+    let trace = |i: usize| defy_core::diagnostics::port([Port::One, Port::Two][i]).snapshot();
+    #[cfg(feature = "spi-diagnostics")]
+    assert_eq!([trace(0), trace(1)], [[0; 11]; 2]);
     let mut halves = [[0; 20]; 2];
     let early = matches!(group, 8..=16 | 22);
     if early {
@@ -304,9 +310,21 @@ fn rust(scenario: u32) {
         }
         put(base + 0x400, 1);
         put(base + ACQUIRED, 1);
+        #[cfg(feature = "spi-diagnostics")]
+        assert_eq!(trace(i)[0], 0);
+        #[cfg(feature = "spi-diagnostics")]
+        if group == 27 && i != first {
+            time.set(3000);
+            poll();
+            assert_eq!([trace(first)[0], trace(i)[0]], [2, 0]);
+            assert_eq!(known(), [false; 2]);
+            return;
+        }
         put(PEND, MASK[i]);
         poll();
         check(base, 0x82);
+        #[cfg(feature = "spi-diagnostics")]
+        assert_eq!(trace(i)[0], 2);
         put(base + 0x400, 0);
     }
     if held {
@@ -378,6 +396,12 @@ fn rust(scenario: u32) {
             assert_eq!(bridge.connected(Port::One), None);
             assert_eq!(bridge.connected(Port::Two), None);
         }
+        #[cfg(feature = "spi-diagnostics")]
+        {
+            assert_eq!(trace(0)[1], 4);
+            assert_eq!(trace(1)[1], 0);
+            assert_eq!([trace(0)[6], trace(1)[6]], [0, 0]);
+        }
         return;
     }
     let ids = if scenario & 4 == 0 { [1, 2] } else { [2, 1] };
@@ -406,6 +430,19 @@ fn rust(scenario: u32) {
         }
         pair([&[255; 2]; 2]);
         let frames = ids.map(|id| half_frame(id, cmd));
+        #[cfg(feature = "spi-diagnostics")]
+        if group == 26 {
+            let mut broken = frames;
+            broken[first][5] ^= 1;
+            pair([&broken[0], &broken[1]]);
+            assert_eq!([trace(first)[5], trace(first)[6]], [1, 0]);
+            assert_eq!(trace(1 - first)[6], u16::from(ids[1 - first]));
+            handoff::receive(first, &[255; 2], true);
+            put(PEND, MASK[first]);
+            poll();
+            assert_eq!([trace(first)[3], trace(first)[4]], [u16::MAX, 1]);
+            return;
+        }
         pair([&frames[0], &frames[1]]);
         assert_eq!(known(), [true; 2]);
         for base in BASE {
@@ -437,4 +474,13 @@ fn rust(scenario: u32) {
     assert_eq!(known(), [true; 2]);
     bridge.tick(time.get() + 1000, [reset_high; 2]);
     assert_eq!(known(), [false; 2]);
+    #[cfg(feature = "spi-diagnostics")]
+    for (i, id) in ids.into_iter().enumerate() {
+        let values = trace(i);
+        assert_eq!(
+            &values[..8],
+            &[2, 15, 2, 34, 0, 0, id.into(), u16::from(delay < 1000)]
+        );
+        assert!(values[8] >= 1);
+    }
 }

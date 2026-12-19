@@ -47,6 +47,12 @@ impl Controller {
     }
 
     fn reset_expired(&mut self, expired: [bool; 2]) {
+        #[cfg(feature = "spi-diagnostics")]
+        for (port, stale) in [Port::One, Port::Two].into_iter().zip(expired) {
+            if stale {
+                crate::diagnostics::port(port).expired();
+            }
+        }
         for (link, expired) in self.links.iter_mut().zip(expired) {
             if expired {
                 *link = Link::default();
@@ -183,9 +189,14 @@ impl Controller {
         connected: impl FnOnce(bool, u32),
     ) -> Option<Result<(), Error>> {
         let slot = self.links[port.index()].pop()?;
-        Some(
-            Packet::from_spi_slot(&slot)
-                .and_then(|packet| self.wired.receive_slot(port, packet, connected)),
-        )
+        let result = Packet::from_spi_slot(&slot)
+            .and_then(|packet| self.wired.receive_slot(port, packet, connected));
+        #[cfg(feature = "spi-diagnostics")]
+        crate::diagnostics::port(port).slot(
+            result.is_err(),
+            self.wired.bound(port),
+            self.wired.connected(port).is_some(),
+        );
+        Some(result)
     }
 }

@@ -186,6 +186,9 @@ impl Shared {
         compiler_fence(Ordering::SeqCst);
         let count = r.dma().rx().amount().read().0 as usize;
         let count = (!r.status().read().overflow() && count <= MAX_TRANSFER).then_some(count);
+        #[cfg(feature = "spi-diagnostics")]
+        defy_core::diagnostics::port(self.port)
+            .end(count, embassy_time::Instant::now().as_millis() as u32);
         let mut next = None;
         let reply = count.and_then(|len| {
             let rx = unsafe { core::slice::from_raw_parts(banks.rx(flight.index), len) };
@@ -240,6 +243,8 @@ pub struct Bus {
     flight: Flight,
     next: Next,
     exchanging: bool,
+    #[cfg(feature = "spi-diagnostics")]
+    first: bool,
 }
 
 impl Bus {
@@ -247,6 +252,8 @@ impl Bus {
         Self {
             _driver: driver,
             exchanging: false,
+            #[cfg(feature = "spi-diagnostics")]
+            first: true,
             shared,
             regs,
             flight: Flight {
@@ -313,7 +320,8 @@ impl Socket for Bus {
             slot
         } else {
             let r = self.regs;
-            if matches!(self.next, Next::Arm) && r.semstat().read().0 != 1 {
+            let acquire = matches!(self.next, Next::Arm) && r.semstat().read().0 != 1;
+            if acquire {
                 r.events_acquired().write_value(0);
                 self.shared.set_pending(Pending::Acquire);
                 r.intenset().write(|w| w.set_acquired(true));
@@ -326,6 +334,11 @@ impl Socket for Bus {
             if matches!(self.next, Next::Arm) {
                 r.events_acquired().write_value(0);
                 self.shared.memory().arm(r, self.flight.index, tx);
+                #[cfg(feature = "spi-diagnostics")]
+                if self.first {
+                    defy_core::diagnostics::port(self.shared.port).armed(acquire);
+                    self.first = false;
+                }
             }
             // Embassy masked END before complete(). A second END can latch during the handoff.
             free(|cs| {

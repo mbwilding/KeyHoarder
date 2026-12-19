@@ -30,6 +30,8 @@ pub mod battery;
 pub mod combos;
 pub mod controller;
 pub mod delivery;
+#[cfg(feature = "spi-diagnostics")]
+pub mod diagnostics;
 pub mod focus;
 pub mod hid;
 pub mod keyboard;

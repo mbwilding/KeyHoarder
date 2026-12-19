@@ -424,3 +424,28 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     assert_eq!(second.sent, IDENTIFICATION);
     Ok(())
 }
+
+#[test]
+fn diagnostics_only_read_rust_identity_and_spi_state() {
+    let mut link = Mock::default();
+    link.fragments.extend([
+        &b"Defy-wireless\r\n.\r\n"[..],
+        concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype\r\n.\r\n").as_bytes(),
+        b"1 1 1 256 1 3 2 2 2 65535 1 1 1 1 1 2 16 ",
+        b"0 0 0 0 0 0 0 0 0 0 0 \r\n.\r\n",
+        b"1 \r\n.\r\n",
+        b"0 \r\n.\r\n",
+    ]);
+    spi::inspect(&mut link).unwrap();
+    assert_eq!(
+        link.sent,
+        b"hardware.version\nversion\nhardware.spi\nhardware.sideLeft\nhardware.sideRight\n"
+    );
+    let mut stock = Mock::default();
+    stock
+        .fragments
+        .extend([&b"Defy-wireless\r\n.\r\n"[..], b"v2.6.0\r\n.\r\n"]);
+    assert!(spi::inspect(&mut stock).is_err());
+    assert_eq!(stock.sent, b"hardware.version\nversion\n");
+    assert!(spi::run(&["--diagnose-spi".into(), "--write".into(), "path".into()]).is_err());
+}

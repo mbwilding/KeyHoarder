@@ -883,6 +883,14 @@ impl Focus {
                 }
                 return self.settings.command(name, &[mode.into()], out);
             }
+            #[cfg(feature = "spi-diagnostics")]
+            ("hardware.spi", []) => {
+                out.number(1);
+                out.values(crate::diagnostics::snapshot());
+                for port in [crate::wired::Port::One, crate::wired::Port::Two] {
+                    out.values(crate::diagnostics::port(port).snapshot());
+                }
+            }
             ("hardware.sideLeft", []) => out.number(self.telemetry.left.device(1)),
             ("hardware.sideRight", []) => out.number(self.telemetry.right.device(2)),
             ("hardware.chip_info", []) => {

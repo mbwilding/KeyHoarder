@@ -5,7 +5,7 @@ use super::{
 };
 use std::{ffi::OsString, fs, path::Path};
 
-const TRIAL: &str = "42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5";
+const TRIAL: &str = "ed0956c860e1a564ff51bc30d43bf4f76d0cac96be768a1d41a58d1558a9e99c";
 const STOCK: &str = "03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -309,6 +309,7 @@ mod tests {
                 "--combined",
                 "--identify-crc",
                 "--write tty hash pointer",
+                "--write /dev/ttyACM0 42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5",
                 &format!("--write /dev/ttyACM0 {other}"),
                 &format!("--write /dev/ttyACM0 {digest} --combined"),
             ] {

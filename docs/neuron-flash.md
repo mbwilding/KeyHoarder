@@ -76,19 +76,54 @@ cargo flash-neuron --check-stock-crc "$release" "$radio"
 
 Only with separate approval, adding `--port <bootloader-port>` runs the trial preflight on an already connected N2 loader. The command accepts no write option, candidate or custom CRC fields. It checks USB continuity and stops after the historical code, three MBR values, RF prefix and stock application comparisons. It cannot enter or exit the loader. [Software entry](#software-bootloader-entry) can erase settings independently. [The live check](physical-recovery.md#live-rf-and-application-crc-checks) passed on stock. Results are never cached for writes.
 
+## Second wired trial with SPI diagnostics
+
+**Purpose.** Capture the first failing step if the [first trial](physical-recovery.md#first-wired-rust-trial) repeats. Expect a possible loss of typing on both halves. The candidate adds counters and readback only. It still adopts the running LF clock, leaves P0.28 and P0.29 as inputs and uses the same protocol. The [reset and clock experiment](spis-timing.md#internal-rc-and-reset-experiment) remains in QEMU. We have no measurement of clock ownership, the reset circuitry or the actual bus activity. Forcing a switch would destroy the initial evidence and could stop an existing clock user.
+
+Reproduce in the offline development shell with a private backup. The guarded installation command accepts the exact diagnostic application below. Its predecessor is retired.
+
+```sh
+SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh
+SPI_DIAGNOSTICS=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+cargo flash-neuron --diagnose-spi
+```
+
+The application occupies 97,032 bytes from `0x2E000` to `0x45B08` exclusive. Static allocation leaves 53,800 bytes below initial SP. This is not a measured stack margin. N2's modelled final extra word ends at `0x45B0C`. The guarded erase still covers 24 pages. Rehearsal covered both loader limits, 48 interrupted installs and 74 interrupted restores at each limit, 216 clock cases and 43 settings. The registration guest uses the instrumented SPI and controller code with injected events. It checks the original 417 cases and 32 new fault cases. The separate Focus and host tests cover response formatting and fragmented input. These tests do not measure hardware timing.
+
+### Capturing evidence after separate authorisation
+
+1. Confirm alternate input, both wired halves, Bazecor closed, physical button access and permission for stock entry, application install and contingency recovery. Refresh and verify the stock backup before entry. Stock software entry erases settings. Pairing is outside the backup. Use the [guarded previews](#guarded-trial-and-stock-rollback) and require fresh CRC checks on the upload connection. Stop on a mismatch.
+2. Once Rust enumerates, read diagnostics **before restoring anything**. With explicit live approval, add `--port <Rust-application-port>` to the diagnostic preview above. The [reader](../tools/neuron-inspect/src/spi.rs) checks Embassy USB identity twice and queries only hardware version, firmware version, `hardware.spi` and both current side IDs. Repeat after two seconds. Keep the results local. No keys or key payloads are logged.
+3. Check for IDs 1 and 2 and typing from each half. If either fails, keep the evidence and prioritise the approved stock rollback. Restoring settings cannot correct missing SPI traffic. If both work, restore the verified backup to RAM, verify again and retest typing, lighting and layout. Rust remains wired only and loses the settings on power loss.
+4. Plan for [physical recovery](physical-recovery.md#first-physical-stock-rollback). Rust software entry stalled in the first trial. Do not depend on it. Recovery from an interrupted erase is unproven. No live authorisation carries over from a previous trial.
+
+### Reading the snapshot
+
+The optional `spi-diagnostics` feature adds a read only Focus extension outside stock help and backup lists. The reply starts with format 1, LFCLKSRC, LFCLKSRCCOPY, LFCLKSTAT source plus 256 when running, LFCLKRUN and a reset high mask for pins 28 and 29. Clock and initial pin samples come after HAL and socket setup. Source 0 is RC and 1 is crystal. They cannot prove actual pin ownership.
+
+Each socket then reports eleven unsigned words in [snapshot order](../crates/defy-core/src/diagnostics.rs). Counters saturate at 65535. Reads are individually atomic and may span transfers. The interrupt timestamp wraps every 65,536 ms. Socket order need not match hand order.
+
+| Observation | Interpretation |
+| --- | --- |
+| Arm 0, 1 or 2 | No first RELEASE yet, already owned the semaphore, or armed after an ACQUIRED interrupt |
+| Completed transfers, first and latest RX length, invalid DMA count | Zero completions can mean no clocks or a missing interrupt. A length of 65535 marks an invalid or overflowed transfer |
+| Rejected slots, first side ID, ever connected | Slot parsing or dispatch failures include CRC errors. First ID survives a later disconnect. An ID can precede CONNECTED |
+| Idle timeouts and last completion time | Distinguish prior activity from a silent socket. A timeout can also follow status polls without a known side |
+| Latest register sample | Bits 0 and 1 encode SEMSTAT, bit 2 ACQUIRED, bit 3 END and bit 4 reset high. Housekeeping samples can miss short events |
+
 ## Guarded trial and stock rollback
 
 The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. Both commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.
 
 ```sh
-trial=42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5
+trial=ed0956c860e1a564ff51bc30d43bf4f76d0cac96be768a1d41a58d1558a9e99c
 cargo flash-neuron --guarded-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-rollback "$release" "$radio"
 ```
 
 | Direction | Application SHA256 | Requested erase | CRC32 before start |
 | --- | --- | --- | --- |
-| Wired trial with software reboot | `42e8a2241d1202610dfccbc1b85d185cb017fb065fb74efc89a8fe9a0a74d8f5` | `0x2E000..0x46000` | `6E0FB349` |
+| Wired diagnostic trial | `ed0956c860e1a564ff51bc30d43bf4f76d0cac96be768a1d41a58d1558a9e99c` | `0x2E000..0x46000` | `8963DEB6` |
 | Stock 2.6.0 | `03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746` | `0x2E000..0x53000` | `EA0A24E6` |
 
 **A live operation is destructive and still needs separate approval.** The optional suffix `--write <bootloader-port> <application-sha256>` selects the already enumerated loader. Neither command enters the loader, restores settings or retries. The client verifies the pinned source files and selected payload before opening a port. Combined images and pointer files are excluded from these two modes.
@@ -188,7 +223,7 @@ The RAM model applies the loader's page and word requests, including the trailin
 
 These are flash content tests. They assume renewed access to the dispatcher. They do not simulate a power cut inside a word or page, USB delivery, independent entry writes, installed boot validation or a physical boot of restored stock.
 
-The separate [software reboot candidate](n2-reboot.md#offline-candidate-with-software-reboot) passed the rehearsal with the 43 setting USB backup. Its 96,096 byte payload requests 24 pages through `0x46000` exclusive. Each limit passed 48 install interruptions and 74 rollback interruptions, giving 244 across both limits. The ARM Focus guest verified the backup. Both export formats also passed the host typing and emulated CDC tests. Hardware recovery still depends on reaching a responsive loader after failure. The original write path requires a measured pointer file for both installation and stock rollback. The [guarded modes](#guarded-trial-and-stock-rollback) instead repeat live comparisons. The [USB CRC results](physical-recovery.md#live-crc-identification) do not provide that file.
+The retired [software reboot candidate](n2-reboot.md#offline-candidate-with-software-reboot) passed the rehearsal with the 43 setting USB backup. Its 96,096 byte payload requests 24 pages through `0x46000` exclusive. Each limit passed 48 install interruptions and 74 rollback interruptions, giving 244 across both limits. The ARM Focus guest verified the backup. Both export formats also passed the host typing and emulated CDC tests. Hardware recovery still depends on reaching a responsive loader after failure. The original write path requires a measured pointer file for both installation and stock rollback. The [guarded modes](#guarded-trial-and-stock-rollback) instead repeat live comparisons. The [USB CRC results](physical-recovery.md#live-crc-identification) do not provide that file.
 
 ## Historical command replay
 

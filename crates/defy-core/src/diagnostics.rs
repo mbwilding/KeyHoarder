@@ -1,0 +1,127 @@
+use crate::wired::Port;
+use core::sync::atomic::{AtomicU16, Ordering::Relaxed};
+use defy_protocol::Side;
+
+static CLOCK: [AtomicU16; 5] = [const { AtomicU16::new(0) }; 5];
+static PORTS: [Trace; 2] = [const { Trace::new() }; 2];
+
+pub fn clock(source: u32, copy: u32, status: u32, requested: bool, reset: u16) {
+    let fields = [
+        source as u16,
+        copy as u16,
+        status as u16 | ((status >> 16) as u16) << 8,
+        u16::from(requested),
+        reset,
+    ];
+    for (dst, value) in CLOCK.iter().zip(fields) {
+        dst.store(value, Relaxed);
+    }
+}
+
+pub fn snapshot() -> [u16; 5] {
+    CLOCK.each_ref().map(|v| v.load(Relaxed))
+}
+
+pub fn port(port: Port) -> &'static Trace {
+    &PORTS[port.index()]
+}
+
+pub struct Trace {
+    armed: AtomicU16,
+    ends: AtomicU16,
+    first_len: AtomicU16,
+    last_len: AtomicU16,
+    overflow: AtomicU16,
+    rejected: AtomicU16,
+    first_side: AtomicU16,
+    connected: AtomicU16,
+    expired: AtomicU16,
+    last_ms: AtomicU16,
+    state: AtomicU16,
+}
+
+impl Trace {
+    const fn new() -> Self {
+        Self {
+            armed: AtomicU16::new(0),
+            ends: AtomicU16::new(0),
+            first_len: AtomicU16::new(0),
+            last_len: AtomicU16::new(0),
+            overflow: AtomicU16::new(0),
+            rejected: AtomicU16::new(0),
+            first_side: AtomicU16::new(0),
+            connected: AtomicU16::new(0),
+            expired: AtomicU16::new(0),
+            last_ms: AtomicU16::new(0),
+            state: AtomicU16::new(0),
+        }
+    }
+
+    pub fn armed(&self, acquired_irq: bool) {
+        self.armed.store(1 + u16::from(acquired_irq), Relaxed);
+    }
+
+    pub fn end(&self, count: Option<usize>, now: u32) {
+        let len = count.map_or(u16::MAX, |v| v as u16);
+        if self.ends.load(Relaxed) == 0 {
+            self.first_len.store(len, Relaxed);
+        }
+        self.last_len.store(len, Relaxed);
+        self.last_ms.store(now as u16, Relaxed);
+        if count.is_none() {
+            increment(&self.overflow);
+        }
+        increment(&self.ends);
+    }
+
+    pub fn slot(&self, rejected: bool, bound: Option<Side>, connected: bool) {
+        if rejected {
+            increment(&self.rejected);
+            return;
+        }
+        if let Some(side) = bound
+            && self.first_side.load(Relaxed) == 0
+        {
+            self.first_side.store(
+                match side {
+                    Side::Left => 1,
+                    Side::Right => 2,
+                },
+                Relaxed,
+            );
+        }
+        if connected {
+            self.connected.store(1, Relaxed);
+        }
+    }
+
+    pub fn expired(&self) {
+        increment(&self.expired);
+    }
+
+    pub fn sample(&self, state: u16) {
+        self.state.store(state, Relaxed);
+    }
+
+    pub fn snapshot(&self) -> [u16; 11] {
+        [
+            &self.armed,
+            &self.ends,
+            &self.first_len,
+            &self.last_len,
+            &self.overflow,
+            &self.rejected,
+            &self.first_side,
+            &self.connected,
+            &self.expired,
+            &self.last_ms,
+            &self.state,
+        ]
+        .map(|v| v.load(Relaxed))
+    }
+}
+
+// Each counter has a single writer.
+fn increment(value: &AtomicU16) {
+    value.store(value.load(Relaxed).saturating_add(1), Relaxed);
+}

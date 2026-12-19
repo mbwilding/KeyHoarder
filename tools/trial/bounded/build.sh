@@ -22,6 +22,7 @@ sed -i '/let p = embassy_nrf::init(config);/i\    embassy_nrf::trial_clock::prep
 target=thumbv7em-none-eabihf
 sed -i '/^name = "embassy-nrf"$/,/^dependencies =/ { /^source =/d; /^checksum =/d; }' "$work/Cargo.lock"
 features=neuron-wireless/device
+if [[ ${SPI_DIAGNOSTICS:-0} == 1 ]]; then features+=,neuron-wireless/spi-diagnostics; fi
 if [[ ${N2_REBOOT:-0} == 1 ]]; then features+=,neuron-wireless/n2-reboot; fi
 cargo build --locked --offline --manifest-path "$work/Cargo.toml" --target-dir "$work/target" --release --target "$target" -p neuron-wireless --features "$features" -p defy-core
 elf="$work/target/$target/release/neuron-wireless"

@@ -484,3 +484,23 @@ fn cancelled_compact_readback_does_not_leak_into_the_next_response() {
         }
     }
 }
+
+#[cfg(feature = "spi-diagnostics")]
+#[test]
+fn spi_snapshot_is_read_only_and_retains_first_contact() {
+    use crate::{diagnostics, wired::Port};
+    let mut focus = Focus::default();
+    diagnostics::clock(1, 1, 65536, true, 3);
+    let trace = diagnostics::port(Port::One);
+    trace.armed(true);
+    trace.end(Some(2), 1);
+    trace.end(None, 65538);
+    trace.slot(true, None, false);
+    trace.slot(false, Some(defy_protocol::Side::Left), true);
+    trace.expired();
+    trace.sample(16);
+    let expected = b"1 1 1 256 1 3 2 2 2 65535 1 1 1 1 1 2 16 0 0 0 0 0 0 0 0 0 0 0 \r\n.\r\n";
+    assert_eq!(send(&mut focus, b"hardware.spi"), expected);
+    assert_eq!(send(&mut focus, b"hardware.spi 0"), b"\r\n.\r\n");
+    assert_eq!(send(&mut focus, b"hardware.spi"), expected);
+}

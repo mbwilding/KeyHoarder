@@ -9,6 +9,7 @@ mod guarded;
 mod identify;
 mod rehearsal;
 mod settings;
+mod spi;
 mod transport;
 mod usb;
 
@@ -28,6 +29,7 @@ const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <applic
 cargo flash-neuron --check-stock-crc <release.hex> <radio.hex> [--port <bootloader-port>]
 cargo flash-neuron --guarded-trial <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <trial-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
+cargo flash-neuron --diagnose-spi [--port <Rust-application-port>]
 cargo flash-neuron --backup <output.json> [--port <application-port>]
 cargo flash-neuron --restore <input.json> [--port <application-port> --confirm-restore]
 cargo flash-neuron --verify-backup <input.json> [--port <application-port>]
@@ -231,6 +233,9 @@ fn main() -> Result<()> {
         .any(|arg| arg == "--guarded-trial" || arg == "--guarded-rollback")
     {
         return guarded::run(&args);
+    }
+    if args.iter().any(|a| a == "--diagnose-spi") {
+        return spi::run(&args);
     }
     if args.is_empty() || (args.len() == 1 && args[0] == "--help") {
         println!("{USAGE}");

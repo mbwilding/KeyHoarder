@@ -2,6 +2,7 @@
 set -euo pipefail
 ulimit -c 0
 export CARGO_NET_OFFLINE=true
+export SPI_DIAGNOSTICS=${SPI_DIAGNOSTICS:-${N2_REBOOT:-0}}
 target=thumbv7em-none-eabihf
 umask 077
 : "${DYGMA_BACKUP:?Set DYGMA_BACKUP to the local Bazecor export}"
@@ -64,6 +65,7 @@ if [[ ${CANDIDATE:-0} == 1 ]]; then
     {
         echo "Offline review only. Installed loader, erase scope and recovery remain unverified."
         echo "Guarded software reboot feature (1 enabled, 0 disabled) ${N2_REBOOT:-0}"
+        echo "SPI diagnostics feature (1 enabled, 0 disabled) $SPI_DIAGNOSTICS"
         cat "$out/inspection"
         for plan in candidate stock; do
             echo "$plan application"

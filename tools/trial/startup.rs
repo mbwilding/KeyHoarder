@@ -5,11 +5,11 @@
 mod button;
 #[cfg(historical)]
 mod clocks;
-#[cfg(historical)]
+#[cfg(all(historical, not(rc_replay)))]
 mod descriptors;
 #[cfg(historical)]
 mod loader;
-#[cfg(historical)]
+#[cfg(all(historical, not(rc_replay)))]
 mod pages;
 mod rf;
 
@@ -37,6 +37,7 @@ fn write(at: usize, value: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
     #[cfg(historical)]
+    #[cfg(not(rc_replay))]
     if read(STATE) == 1 {
         pages::identify();
         exit(0);
@@ -62,6 +63,7 @@ pub extern "C" fn start() -> ! {
         loader::prepare();
         if !button::watchdog::selected() {
             button::exercise();
+            #[cfg(not(rc_replay))]
             pages::exercise();
         }
         rf::redirect();

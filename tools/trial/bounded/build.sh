@@ -9,6 +9,13 @@ echo "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a177d9fadc67314  $hal/src
 echo "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f  $hal/src/time_driver.rs" | sha256sum -c -
 cp -R "$hal" "$work/hal"
 cp tools/trial/bounded/clock.rs "$work/hal/src/trial_clock.rs"
+if [[ ${2:-} == --rc-replay ]]; then
+    cp tools/trial/bounded/selector.rs "$work/hal/src/"
+    sed -i '/^    if !lf_ready() {/,/^    }$/c\    select_rc();
+/^    if !hf_ready() || !lf_ready() {/s/!lf_ready()/!lf_ready() || !selector::rc_ready(CLOCK) || RTC1.prescaler().read().0 != 0/
+' "$work/hal/src/trial_clock.rs"
+    cat tools/trial/bounded/rc_prepare.rs >>"$work/hal/src/trial_clock.rs"
+fi
 sed -i '795i pub mod trial_clock;
 1158,1258c\    trial_clock::verify();
 ' "$work/hal/src/lib.rs"

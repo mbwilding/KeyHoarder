@@ -97,6 +97,7 @@ pub fn test_guard() -> ! {
 
 pub fn exercise() -> ! {
     redirect_reset();
+    write(RTC + 0x508, 45);
     redirect();
     for at in [0x78970, 0x78c30, 0x78d4c, 0x79398, 0x7bcb0, 0x7ca70] {
         replace(at, TASKS_START as u32, WDT as u32);
@@ -150,6 +151,9 @@ pub fn exercise() -> ! {
 }
 
 fn check(feed: u32) {
+    assert_eq!(read(RTC + 4), 1);
+    assert_eq!(read(RTC + 8), 1);
+    assert_eq!(read(RTC + 0x508), 0);
     assert_eq!(read(MPU + 4), 5);
     assert_eq!(read(MPU + 12) & !31, WDT as u32);
     assert_eq!(read(MPU + 16), READ_ONLY_32_BYTES);

@@ -140,7 +140,7 @@ The [SPI diagnostics](neuron-flash.md#reading-the-snapshot) captured LFCLKSRC 1,
 | 1 | 5, 8, 16, 20, 29, 33 | 2 and 2 | 946 |
 | 2 | 5, 8, 16, 20, 29, 32 | 0 and 0 | 931 |
 
-Both counts then stayed unchanged for at least 48 host seconds while USB queries still worked. At 16 and 20 completions both timestamps were 586 and 672 ms respectively across about 3.4 host seconds. The timestamps measure the last END handled, not the time of the query. Clock rate, current oscillator, pad ownership and the contents of the polls remain unmeasured. A running IRQ path with zero received bytes on socket 2 is consistent with CS activity without usable SCK. Socket 1 receives short transactions but the return signal is unobserved. Check the shared XL pins, RTC1 prescaler and elapsed time before changing handshake retries. The previous QEMU signal loss control omitted END entirely on socket 2. Add a zero length END case.
+Both counts then stayed unchanged for at least 48 host seconds while USB queries still worked. At 16 and 20 completions both timestamps were 586 and 672 ms respectively across about 3.4 host seconds. The timestamps measure the last END handled, not the time of the query. Clock rate, current oscillator, pad ownership and the contents of the polls remain unmeasured. A running IRQ path with zero received bytes on socket 2 is consistent with CS activity without usable SCK. Socket 1 receives short transactions but the return signal is unobserved. Check the shared XL pins, RTC1 prescaler and elapsed time before changing handshake retries. The [subsequent replay](spis-timing.md#replaying-the-second-trial) covers zero length END on socket 2 and the missing idle timeouts.
 
 ## Second stock rollback
 

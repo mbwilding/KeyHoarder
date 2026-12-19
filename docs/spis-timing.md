@@ -516,3 +516,23 @@ All 178 Focus scenarios retained poll counts, first IN turns and packet counts. 
 At `770d7db` the 93 general and 30 mixed scenarios each reproduced their counts in two runs. Relative to `a803fdc`, 24 staggered waits shortened, four stayed unchanged and 48 grew. The largest increase was 35 guest instructions in case 22. Case 10 rose from 4,662 to 4,696 and case 48 from 5,667 to 5,701. Mixed confirmation peaks went from 4,375 and 4,781 to 4,473 and 4,879 on the two sockets. Before handling early Qukey flushes, `be83c75` reached 5,672 in case 48 and 4,381 and 4,787 in the mixed runs.
 
 All 178 Focus cases retained poll counts, first IN turns and packet counts. The existing replays characterise the cost on those workloads. The [overlay tests](lighting-hid.md#overlay-gestures-during-macro-playback) exercise waiting child macros and stalled delivery separately. Physical timing remains unmeasured.
+
+## Replaying the second trial
+
+Run the [offline clock and socket commands](startup.md#rtc1-and-internal-rc-after-the-second-trial). The diagnostics suite includes 449 earlier cases and 176 new variants across eleven groups. These runs vary scheduling and inputs. They do not represent independent hardware measurements.
+
+The [observed traffic replay](../firmware/neuron-wireless/examples/rearm/registration/observed.rs) starts both ports with CPU semaphore ownership, as indicated by arm 1. It injects 33 two byte transactions on socket 1 and 32 zero byte END events on socket 2, using both orders for tied arrivals. Unlike the previous missing SCK control, socket 2 receives real guest interrupts. Only first and latest lengths were measured. The intervening lengths, repeated FF FF polls and missing write requests are hypotheses. The guest interpolates timestamps between the [hardware samples](physical-recovery.md#second-wired-rust-trial), writes counter ticks to the redirected RTC1, and reads time through Embassy. The recorded timestamps are inputs, not predictions.
+
+Both IRQ paths rearm. Zero length completions produce SPI error status 0x81 before slot parsing, so both invalid DMA and rejected slot counts can remain zero. Neither side binds. The replay matches arm, counts, lengths, zero error counters, absent IDs, reset levels and last completion timestamps of 946 and 931 ms. This explains why zero slot errors cannot establish a working bus.
+
+| Control | Result |
+| --- | --- |
+| Identical short and empty traffic at one second intervals | Neither half bound at divider 1, at divider 46 or after explicit RC selection with the same input loss |
+| Valid frames and 99 ms reply gap | Both halves registered with the original input only reset policy, including after RC selection with an artificial divider of 46 |
+| 48 seconds after the recorded traffic with regular housekeeping | Both sockets expired once at normal speed and at one forty sixth speed |
+| Same gap with frozen time or one sixty fourth speed | Both expiry counters remained zero |
+| Same gap with normal time and no housekeeping polls | Both stayed zero until the first resumed poll, then incremented once |
+
+The artificial divider of 46 uses PRESCALER 45 and advances about 87 ms per four one second polls. The hardware showed 86 ms between completion counts 16 and 20. The poll intervals and USB sampling phase are unknown. Even that divider advances over one second during 48 seconds. The lack of expiry needs another explanation if housekeeping kept running. Pin sharing in [the pin map](spis.md#pins-and-line-settings) remains a hypothesis for missing traffic. QEMU does not model electrical pin ownership.
+
+Before another trial, add a read only snapshot with current RTC1 PRESCALER and COUNTER, live LFCLK fields, housekeeping count and an independent elapsed time reference. Compare each at successive USB reads. Record a histogram of zero, two and longer DMA lengths without key data. Establish exclusive clock ownership before trying LFCLKSTOP on hardware.

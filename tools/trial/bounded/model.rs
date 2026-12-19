@@ -15,6 +15,12 @@ const LOST_LF: u32 = 21;
 const LATE_LF: u32 = 22;
 const LATE_CLEAR: u32 = 23;
 const LATE_TICK: u32 = 24;
+#[cfg(rc_replay)]
+#[path = "rc_model.rs"]
+mod rc_model;
+#[cfg(rc_replay)]
+pub const LAST_CASE: u32 = rc_model::LAST;
+#[cfg(not(rc_replay))]
 pub const LAST_CASE: u32 = LATE_TICK;
 
 const CHECKED: usize = STATE + 24;
@@ -44,7 +50,7 @@ extern "C" fn observe(reason: u32) -> ! {
     assert_eq!(read(CHECKED), 1);
     assert_eq!(read(MASKED), u32::from(reason != 1));
     match reason {
-        3 => assert_eq!(read(LF_READS), 257),
+        3 if !cfg!(rc_replay) => assert_eq!(read(LF_READS), 257),
         4 => assert_eq!(read(HF_READS), 257),
         6 => assert_eq!(read(RTC_READS), 256),
         7 => assert_eq!(read(RTC_READS), 257),
@@ -141,6 +147,10 @@ pub fn access(addr: usize, v: Option<u32>) -> u32 {
         return 0;
     }
     assert_eq!(read(MASKED), 1);
+    #[cfg(rc_replay)]
+    if let Some(value) = rc_model::access(case, addr, v) {
+        return value;
+    }
     match (addr, v) {
         (0x40000418, None) => return lf(case),
         (0x40000414, None) => return u32::from(matches!(case, PENDING_LF | MISSING_LF)),

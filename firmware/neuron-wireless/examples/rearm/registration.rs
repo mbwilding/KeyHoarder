@@ -1,4 +1,7 @@
 use super::*;
+#[cfg(feature = "spi-diagnostics")]
+#[path = "registration/observed.rs"]
+mod observed;
 use burst::profile::print;
 use core::{
     pin::pin,
@@ -70,7 +73,29 @@ fn probe_half(state: &mut [u32; 20], status: u8) -> bool {
     state[0] == 0x101
 }
 
+fn stock_rtc() {
+    let instance = get(0x3af1c) as usize;
+    let initial = get(0x4c950) as usize + (instance - get(0x4c954) as usize);
+    assert_eq!(initial, 0x523f8);
+    assert_eq!(get(initial), 0x40011000);
+    put(instance, 0x20004000);
+    put(instance + 4, get(initial + 4));
+    put(0x20004508, 45);
+    // Stub the queue setup and return after the driver writes PRESCALER.
+    patch(0x390ea, 0x2000);
+    patch(0x390ec, 0x4770);
+    patch(0x3b214, 0x2000);
+    patch(0x3b216, 0xbd38);
+    patch(0x3aeec, 0xb002);
+    patch(0x3aeee, 0xbd10);
+    sync();
+    let timer: extern "C" fn() -> u32 = unsafe { transmute(0x3aec5usize) };
+    assert_eq!(timer(), 0);
+    assert_eq!(get(0x20004508), 0);
+}
+
 fn stock() {
+    stock_rtc();
     for addr in [0x3e77a, 0x43b40, 0x3bcd6] {
         patch(addr, 0x2320);
         patch(addr + 2, 0x061b);
@@ -197,7 +222,9 @@ fn rust(scenario: u32) {
     let (force, held) = match group {
         0..=16 => (None, false),
         #[cfg(feature = "spi-diagnostics")]
-        26 | 27 => (None, false),
+        26..=30 | 34..=38 => (None, false),
+        #[cfg(feature = "spi-diagnostics")]
+        31..=33 => (Some(TemporaryRc), false),
         17 => (Some(Cold), true),
         18 => (Some(Rc), true),
         19 | 25 => (Some(Crystal), true),
@@ -213,7 +240,7 @@ fn rust(scenario: u32) {
     let independent_signal_loss = group == 25;
     let p = unsafe { embassy_nrf::Peripherals::steal() };
     let mut reset = [Flex::new(p.P0_28), Flex::new(p.P0_29)];
-    let reset_high = scenario & 2 == 0;
+    let reset_high = scenario & 2 == 0 || matches!(group, 28 | 35..=38);
     let inputs = if reset_high { RESET } else { 0 };
     put(P0 + 0x510, CS | if held { 0 } else { inputs });
     if held {
@@ -253,7 +280,7 @@ fn rust(scenario: u32) {
     for (base, pins) in BASE.into_iter().zip([[17, 0, 20, 3], [1, 41, 11, 2]]) {
         assert_eq!([0x508, 0x50c, 0x510, 0x514].map(|o| get(base + o)), pins);
         assert_eq!(get(base + 0x554), 2);
-        put(base + 0x400, 0);
+        put(base + 0x400, u32::from(group >= 28));
     }
     let events = Events::new();
     events.set_configured(scenario & 8 != 0);
@@ -287,7 +314,11 @@ fn rust(scenario: u32) {
     #[cfg(feature = "spi-diagnostics")]
     let trace = |i: usize| defy_core::diagnostics::port([Port::One, Port::Two][i]).snapshot();
     #[cfg(feature = "spi-diagnostics")]
-    assert_eq!([trace(0), trace(1)], [[0; 11]; 2]);
+    assert_eq!([trace(0)[0], trace(1)[0]], [u16::from(group >= 28); 2]);
+    #[cfg(feature = "spi-diagnostics")]
+    if matches!(group, 28..=31 | 35..=38) {
+        return observed::replay(group, first, &time, poll, known);
+    }
     let mut halves = [[0; 20]; 2];
     let early = matches!(group, 8..=16 | 22);
     if early {
@@ -296,6 +327,10 @@ fn rust(scenario: u32) {
         }
     }
     for i in [first, 1 - first] {
+        if group >= 28 {
+            check(BASE[i], 0x82);
+            continue;
+        }
         let base = BASE[i];
         assert_eq!(get(base + ACQUIRE), 1);
         if i != first {
@@ -422,6 +457,10 @@ fn rust(scenario: u32) {
     for cmd in [1, 2] {
         if cmd == 2 {
             time.set(start + delay);
+            #[cfg(feature = "spi-diagnostics")]
+            if group >= 32 {
+                time.set(observed::advance(99, if group == 32 { 45 } else { 0 }));
+            }
         }
         pair([&[255; 2]; 2]);
         pair([&[2, 1]; 2]);
@@ -479,7 +518,16 @@ fn rust(scenario: u32) {
         let values = trace(i);
         assert_eq!(
             &values[..8],
-            &[2, 15, 2, 34, 0, 0, id.into(), u16::from(delay < 1000)]
+            &[
+                if group >= 28 { 1 } else { 2 },
+                15,
+                2,
+                34,
+                0,
+                0,
+                id.into(),
+                u16::from(delay < 1000)
+            ]
         );
         assert!(values[8] >= 1);
     }

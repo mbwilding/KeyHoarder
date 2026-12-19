@@ -195,3 +195,30 @@ The [AN386 guest](../tools/trial/loader.rs) starts after USB teardown, in privil
 The separate [AN511 guest](../tools/trial/routes.rs) seeds the two observed forwarding words and VTOR zero. It runs the original MBR, S140 and RF interrupt routes with the same terminal recorders as the [direct RF replay](#rf-vector-replay). All 32,768 deliveries in 4,096 bursts and 7,296 ordered nested cases matched, including 1,568 double deliveries. The guests are separate because AN386 lacks the higher IRQ lines and AN511 lacks RAM at the N2 code address. Preserve the inherited route in firmware.
 
 This is a replay of the final handoff. It excludes cold MBR startup, earlier N2 initialisation, USB teardown, physical peripheral behaviour, Embassy startup and the installed revision. In particular, do not infer a running or stopped watchdog. The historical WDT literal references include RUNSTATUS reads at `0x78958` and `0x79368`, configuration and channel selection at `0x7B5BE..0x7B602`, refresh paths at `0x78C18`, `0x78C84` and `0x7BBA4`, and timeout event handling at `0x7CA50`. None of those references establishes a TASKS_START write.
+
+## RTC1 and internal RC after the second trial
+
+The [second wired trial](physical-recovery.md#second-wired-rust-trial) recorded a crystal request, RC running at the initial sample, early SPI timestamps advancing slowly and no idle timeouts. **The pinned binaries provide no evidence of an inherited slow RTC1 divider.** The [SPI replay](spis-timing.md#replaying-the-second-trial) also shows that a slow divider alone cannot reproduce the missing bytes.
+
+Reproduce offline in the development shell. Neither command requires a device or private backup.
+
+```sh
+bash tools/trial/bounded/rc.sh
+SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh
+```
+
+### Prescaler evidence
+
+RTC1 is at `0x40011000`. COUNTER is at offset `0x504` and the 12 bit PRESCALER at `0x508`. With a nominal 32,768 Hz source the counter rate is `32,768 / (PRESCALER + 1)` Hz. Embassy nRF 0.11.0 uses 32,768 ticks per second for RTC1. Its driver configures CC3 and interrupts, clears and starts RTC1 and reads COUNTER. It leaves PRESCALER untouched.
+
+* Historical N2 calls `0x78734` from `0x7B666`. Stores at `0x78758` and `0x78760` request RTC1 stop and clear. The store at `0x7B698` writes zero to PRESCALER. The [watchdog guest](../tools/trial/button/watchdog.rs) seeds 45, checks the stop and clear requests and requires zero at idle checks, S140 and RF entry. The [old redirection](../tools/trial/button/flash.rs) replaced only the add at `0x7B690`. The subsequent subtraction sent this access to `0x111508` instead of the shared `0x220508`. Both instructions are now replaced. All nine watchdog handoffs and the original 216 clock cases passed again.
+* Stock 2.6.0 independently sets zero. The [registration guest](../firmware/neuron-wireless/examples/rearm/registration.rs) runs its timer setup at `0x3AEC4`, stubs the queue constructor and follows the call at `0x3AEE8` into the RTC driver. The initialised data mapping resolves the instance at `0x20009A4C` to `0x523F8` in flash. Its first word is RTC1. Redirecting that pointer and seeding 45 confirms the store at `0x3B210` writes zero. This agrees with APP_TIMER_CONFIG_RTC_FREQUENCY in the pinned SDK configuration.
+* These are executed stores to RAM registers. They establish the requested values. They cannot establish whether real hardware latched the writes or what the oscillator did afterwards.
+
+### Switching before Embassy initialisation
+
+At `0x7B978..0x7B97E` N2 tests LFCLKSTAT bit 16. It can continue when the clock runs on RC even though LFCLKSRC requests the crystal. The [experimental build](../tools/trial/bounded/rc.sh) runs the same [RC selector](../tools/trial/bounded/selector.rs) as the registration replay before HAL, RTC1 and SPI setup. The normal candidate still adopts the inherited source. The temporary build is removed on exit and the flasher allowlist is unchanged.
+
+The experiment refuses a running watchdog and checks for a zero prescaler before changing LFCLK. With simulated exclusive ownership, it preserves matching RC, waits out a pending start, or stops a running mismatched source. It waits for both running and request bits to clear before selecting RC and requesting a fresh start. It verifies STARTED, LFCLKSTAT, LFCLKRUN, LFCLKSRC and LFCLKSRCCOPY. It rechecks RC and the prescaler across HAL setup and after RTC1 clears and advances.
+
+The [register model](../tools/trial/bounded/rc_model.rs) runs eleven inputs through nine historical boot routes. Of 99 cases, 15 reached the first USB power check, 18 stopped on injected clock or divider faults and 66 refused inherited watchdogs. Successful inputs covered temporary RC with crystal requested, running crystal, matching RC, pending start and last permitted stop and start polls. Faults covered nonzero or changed prescaler, stuck stop, missing fresh event, wrong source copy and clock loss after starting RTC1. These tests end before actual SPI setup. The separate socket guest exercises SPI after selection. They assume clock ownership and simulate hardware transitions. Neither proves safe physical switching while S140 or RF may be using the clock.

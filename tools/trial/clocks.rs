@@ -208,7 +208,8 @@ fn legacy(pc: usize, addr: usize, v: Option<u32>) -> u32 {
             if !ready(pc, N2Running, 32, read(CASE) == NO_LF_STATUS) {
                 return 0;
             }
-            write(POWER + 0x418, RUNNING | u32::from(!inherited));
+            let crystal = !inherited && (!cfg!(rc_replay) || read(CASE) == 26);
+            write(POWER + 0x418, RUNNING | u32::from(crystal));
             write(POWER + 0x104, u32::from(read(CASE) != NO_PRIOR_LF_EVENT));
         }
         (0x510, _) => {}

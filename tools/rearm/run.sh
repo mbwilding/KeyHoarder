@@ -18,7 +18,7 @@ if [[ ${REGISTRATION:-0} == 1 ]]; then
     cases=(0 {1..1661..4})
     if [[ ${SPI_DIAGNOSTICS:-0} == 1 ]]; then
         features+=,spi-diagnostics
-        cases+=({1665..1789..4})
+        cases+=({1665..2493..4})
     fi
     half="${hex%/*}/keyscanner.bin"
     echo "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d  $half" | sha256sum -c -

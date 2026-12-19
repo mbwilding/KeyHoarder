@@ -1,4 +1,5 @@
 pub mod flash;
+#[cfg(not(rc_replay))]
 mod software;
 pub mod watchdog;
 use super::{APP, RF, read, write};

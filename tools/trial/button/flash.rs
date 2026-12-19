@@ -68,7 +68,9 @@ pub(super) fn redirect_reset() {
     replace(0x7b888, 0x40010000, 0x210000);
     replace(0x7b88c, 0xe000e100, 0x241000);
     replace(0x78774, 0x40011000, 0x220000);
-    replace(0x7b690, 0x4180f101, 0x1100f44f);
+    // Replace both instructions that construct the RTC1 base.
+    replace(0x7b690, 0x4180f101, 0x1108f44f);
+    replace(0x7b694, 0x216ff5a1, 0xbf00bf00);
 }
 
 fn reset_paths() {
@@ -246,6 +248,7 @@ pub fn exercise() -> ! {
     assert_eq!(read(0x78640), 0xf8d24a02);
     write(0x78640, 0xf000f8df);
     write(0x78644, ready as *const () as u32);
+    #[cfg(not(rc_replay))]
     super::software::exercise();
     for base in [EMPTY, 0x77000, 0x75000] {
         for params in [EMPTY, 0x7e000, 0x76000] {

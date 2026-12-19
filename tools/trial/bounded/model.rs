@@ -50,6 +50,8 @@ extern "C" fn observe(reason: u32) -> ! {
     assert_eq!(read(CHECKED), 1);
     assert_eq!(read(MASKED), u32::from(reason != 1));
     match reason {
+        #[cfg(rc_replay)]
+        2 => rc_model::check_refusal(read(CASE)),
         3 if !cfg!(rc_replay) => assert_eq!(read(LF_READS), 257),
         4 => assert_eq!(read(HF_READS), 257),
         6 => assert_eq!(read(RTC_READS), 256),

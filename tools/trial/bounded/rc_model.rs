@@ -1,4 +1,4 @@
-use super::{POWER, RTC, RUNNING, STATE, count, read};
+use super::{POWER, RTC, RUNNING, STATE, count, read, write};
 
 const STOP: usize = STATE + 60;
 const SELECT: usize = STATE + 64;
@@ -17,13 +17,90 @@ const BAD_COPY: u32 = 31;
 const LOST: u32 = 32;
 const PENDING: u32 = 33;
 const CHANGED_DIVIDER: u32 = 34;
-pub(super) const LAST: u32 = 35;
+const LAST_POLL: u32 = 35;
+const OTHER_RTC_USER: u32 = 36;
+const STOP_IGNORED: u32 = 37;
+const IRQ_STUCK: u32 = 38;
+const STALE_COMPARE: u32 = 39;
+pub(super) const LAST: u32 = STALE_COMPARE;
+const CLEANUP: usize = STATE + 108;
+
+pub(super) fn check_refusal(case: u32) {
+    let expected = match case {
+        SLOW => 0,
+        OTHER_RTC_USER => 2,
+        STOP_IGNORED => 7,
+        IRQ_STUCK => 9,
+        STALE_COMPARE => 11,
+        _ => unreachable!(),
+    };
+    assert_eq!(read(CLEANUP), expected);
+    assert_eq!(read(STOP), 0);
+}
+
+fn rtc_takeover(case: u32, addr: usize, v: Option<u32>) -> Option<u32> {
+    use super::super::{EVTEN, INTEN, RTC_STATE};
+    let step = read(CLEANUP);
+    if step >= 10 {
+        return None;
+    }
+    let (reg, expected) = [
+        (0x304, None),
+        (0x340, None),
+        (0x308, Some(1 << 16)),
+        (0x348, Some(1 << 16)),
+        (4, Some(1)),
+        (0x504, None),
+        (0x504, None),
+        (0x140, Some(0)),
+        (0x304, None),
+        (0x340, None),
+    ][step as usize];
+    assert_eq!((addr, v), (0x40011000 + reg, expected));
+    count(CLEANUP);
+    Some(match step {
+        0 => {
+            assert_eq!(read(0xe000e100) & (1 << 17), 0);
+            write(0xe000e200, 1 << 17);
+            assert_ne!(read(0xe000e200) & (1 << 17), 0);
+            read(INTEN) | if case == OTHER_RTC_USER { 1 << 17 } else { 0 }
+        }
+        1 | 9 => read(EVTEN),
+        2 => {
+            if case != IRQ_STUCK {
+                write(INTEN, 0);
+            }
+            0
+        }
+        3 => {
+            write(EVTEN, 0);
+            0
+        }
+        4 => {
+            assert_eq!(read(RTC_STATE), 3);
+            0
+        }
+        5 | 6 => read(0x220504) + u32::from(step == 6 && case == STOP_IGNORED),
+        7 => 0,
+        8 => {
+            assert_eq!(read(0xe000e200) & (1 << 17), 0);
+            read(INTEN)
+        }
+        _ => unreachable!(),
+    })
+}
 
 pub(super) fn access(case: u32, addr: usize, v: Option<u32>) -> Option<u32> {
     let stopped = read(STOP) != 0;
     let started = read(START) != 0;
     let after_rtc = read(RTC) == 2;
     let rc = started || case == ALREADY_RC;
+    if (0x40011000..0x40012000).contains(&addr)
+        && read(PRESCALER) == 1
+        && let Some(result) = rtc_takeover(case, addr, v)
+    {
+        return Some(result);
+    }
     let result = match (addr, v) {
         (0x40011508, None) => {
             count(PRESCALER);
@@ -33,7 +110,12 @@ pub(super) fn access(case: u32, addr: usize, v: Option<u32>) -> Option<u32> {
                 read(0x220508)
             }
         }
+        (0x40011140, None) => {
+            assert_eq!(count(CLEANUP), 10);
+            u32::from(case == STALE_COMPARE)
+        }
         (0x40000308, Some(2)) => {
+            assert_eq!(read(CLEANUP), 11);
             assert_eq!(read(PRESCALER), 1);
             0
         }
@@ -45,7 +127,7 @@ pub(super) fn access(case: u32, addr: usize, v: Option<u32>) -> Option<u32> {
                 RUNNING
             } else if stopped {
                 let n = count(STOP_POLLS);
-                if case == STUCK_STOP || (case == LAST && n < 255) {
+                if case == STUCK_STOP || (case == LAST_POLL && n < 255) {
                     RUNNING
                 } else {
                     0
@@ -91,7 +173,7 @@ pub(super) fn access(case: u32, addr: usize, v: Option<u32>) -> Option<u32> {
         (0x40000104, None) => {
             assert!(started);
             let n = count(START_POLLS);
-            u32::from(case != NO_EVENT && n >= if case == LAST { 255 } else { 2 })
+            u32::from(case != NO_EVENT && n >= if case == LAST_POLL { 255 } else { 2 })
         }
         (0x40000438, None) => {
             assert!(after_rtc && rc);

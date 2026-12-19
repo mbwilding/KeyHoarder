@@ -63,10 +63,16 @@ pub fn prepare() {
     }
     write(12, handler as *const () as u32);
     for (i, (base, size)) in [
+        #[cfg(not(rc_replay))]
         (POWER, 5),
+        #[cfg(rc_replay)]
+        (POWER, 9),
+        #[cfg(rc_replay)]
+        (0x220000, 12),
+        #[cfg(not(rc_replay))]
         (POWER + 0x100, 5),
         (POWER + 0x400, 5),
-        (CLOCK, 17),
+        (CLOCK, 18),
         (0x10000000, 13),
         (POWER + 0x500, 5),
     ]
@@ -83,6 +89,17 @@ pub fn handoff(stage: u32) {
     if selected() {
         assert_eq!(read(STAGE) + 1, stage);
         assert_eq!(read(PHASE), ClearHf as u32);
+        #[cfg(rc_replay)]
+        if stage == 1 {
+            assert_eq!(read(RTC_STATE), 3);
+            assert_eq!(read(INTEN), 1 << 16);
+            assert_eq!(read(EVTEN), 1 << 16);
+            assert_eq!(read(COMPARE), if read(STATE) >= 10 { 0x666 } else { 0xccd });
+            write(MPU + 8, 2);
+            write(MPU + 16, (11 << 1) | 1);
+            write(MPU + 8, 0);
+            unsafe { core::arch::asm!("dsb", "isb") };
+        }
         write(STAGE, stage);
     }
 }
@@ -221,7 +238,68 @@ fn legacy(pc: usize, addr: usize, v: Option<u32>) -> u32 {
     read(addr)
 }
 
+#[cfg(rc_replay)]
+const RTC_STATE: usize = STATE + 92;
+#[cfg(rc_replay)]
+const INTEN: usize = STATE + 96;
+#[cfg(rc_replay)]
+const EVTEN: usize = STATE + 100;
+#[cfg(rc_replay)]
+const COMPARE: usize = STATE + 104;
+
+#[cfg(rc_replay)]
+fn inherited(pc: usize, addr: usize, v: Option<u32>) -> Option<u32> {
+    let stage = read(STAGE);
+    if (0x220000..0x221000).contains(&addr) {
+        if pc < 0x80000 {
+            assert_eq!(stage, 0);
+        }
+        if let Some(x) = v {
+            match addr - 0x220000 {
+                0 | 4 | 8 => {
+                    let step = read(RTC_STATE);
+                    assert_eq!((pc, x), ([0x78758, 0x78760, 0x7c482][step as usize], 1));
+                    write(RTC_STATE, step + 1);
+                }
+                0x304 => write(INTEN, read(INTEN) | x),
+                0x308 => write(INTEN, read(INTEN) & !x),
+                0x344 => write(EVTEN, read(EVTEN) | x),
+                0x348 => write(EVTEN, read(EVTEN) & !x),
+                0x540 => {
+                    assert_eq!(pc, 0x7c49a);
+                    write(COMPARE, x);
+                }
+                0x504 => assert!(pc >= 0x80000),
+                0x508 => assert_eq!((pc, x), (0x7b698, 0)),
+                _ => exit(206),
+            }
+            write(addr, x);
+        }
+        return Some(read(addr));
+    }
+    if stage != 0 && (POWER..POWER + 4096).contains(&addr) {
+        assert_eq!((stage, addr), (1, POWER + 0x914));
+        match v {
+            None => assert_eq!((pc, read(addr)), (0x26004, 0x40)),
+            Some(x) => {
+                assert_eq!((pc, x), (0x2600a, 0x43));
+                write(addr, x);
+            }
+        }
+        return Some(read(addr));
+    }
+    if addr == POWER + 0x130 {
+        assert!(matches!(pc, 0x77344 | 0x7b540) && v.is_none());
+        return Some(read(addr));
+    }
+    None
+}
+
 fn access(pc: usize, addr: usize, v: Option<u32>) -> u32 {
+    #[cfg(rc_replay)]
+    if let Some(result) = inherited(pc, addr, v) {
+        return result;
+    }
     if (POWER..POWER + 0x1000).contains(&addr) {
         return legacy(pc, addr, v);
     }

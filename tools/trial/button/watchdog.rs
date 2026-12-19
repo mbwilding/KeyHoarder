@@ -33,6 +33,14 @@ fn initial_channels() -> u32 {
 }
 
 extern "C" fn tick() {
+    #[cfg(rc_replay)]
+    if read(0x241100) & (1 << 20) != 0 {
+        write(0x241100, 0);
+        let irq = read(0x77090);
+        assert_eq!(irq, 0x7c2f5);
+        let handler: unsafe extern "C" fn() = unsafe { core::mem::transmute(irq) };
+        unsafe { handler() };
+    }
     let n = read(POLLS);
     assert!(n < START_POLL + 2);
     check(MAGIC);
@@ -97,6 +105,12 @@ pub fn test_guard() -> ! {
 
 pub fn exercise() -> ! {
     redirect_reset();
+    #[cfg(rc_replay)]
+    {
+        replace(0x78a30, 0xe000e100, 0x241000);
+        replace(0x7c59c, 0x40011000, RTC as u32);
+        replace(0x7c5a0, 0xe000e100, 0x241000);
+    }
     write(RTC + 0x508, 45);
     redirect();
     for at in [0x78970, 0x78c30, 0x78d4c, 0x79398, 0x7bcb0, 0x7ca70] {

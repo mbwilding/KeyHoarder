@@ -1,5 +1,5 @@
-use defy_core::Matrix;
 use dygma_protocol::{Packet, Side};
+use dygma_split_link::Matrix;
 
 #[test]
 fn right_hand_is_mirrored_and_releases_are_independent() {

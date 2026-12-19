@@ -1,0 +1,15 @@
+[package]
+name = "dygma-split-link"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+host-model = ["keyboard-engine/host-model"]
+rf-replay = ["keyboard-engine/wireless"]
+spi-diagnostics = ["dep:dygma-device"]
+
+[dependencies]
+dygma-device = { workspace = true, optional = true }
+dygma-protocol.workspace = true
+keyboard-engine.workspace = true

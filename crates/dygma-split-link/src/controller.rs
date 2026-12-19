@@ -143,7 +143,7 @@ impl Controller {
         self.dispatch_next_with(port, |_, _| {})
     }
 
-    pub fn paired_role_input(&self, keyboard: &crate::keyboard::Keyboard) -> bool {
+    pub fn paired_role_input(&self, keyboard: &keyboard_engine::keyboard::Keyboard) -> bool {
         if !keyboard.uses_custom_map() {
             return false;
         }

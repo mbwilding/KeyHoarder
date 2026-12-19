@@ -107,7 +107,7 @@ The retired format 1 application occupied 97,032 bytes from `0x2E000` to `0x45B0
 
 The optional `spi-diagnostics` feature adds a read only Focus extension outside stock help and backup lists. The reply starts with the format number (1 or 2), LFCLKSRC, LFCLKSRCCOPY, LFCLKSTAT source plus 256 when running, LFCLKRUN and a reset high mask for pins 28 and 29. Clock and initial pin samples come after HAL and socket setup. Source 0 is RC and 1 is crystal. They cannot prove actual pin ownership.
 
-Each socket then reports eleven unsigned words in [snapshot order](../crates/defy-core/src/diagnostics.rs). These original counters saturate at 65535. Reads are individually atomic and may span transfers. The interrupt timestamp wraps every 65,536 ms. Socket order need not match hand order.
+Each socket then reports eleven unsigned words in [snapshot order](../crates/dygma-split-link/src/diagnostics.rs). These original counters saturate at 65535. Reads are individually atomic and may span transfers. The interrupt timestamp wraps every 65,536 ms. Socket order need not match hand order.
 
 Format 1 ends here. [Format 2](../crates/dygma-device/src/diagnostic_wire.rs) appends 26 unsigned 32 bit values as pairs of decimal words, low word first, for 80 words overall.
 

@@ -32,7 +32,7 @@ pub struct Info {
 }
 
 impl Info {
-    pub(crate) fn device(&self, cable: u16) -> u16 {
+    pub fn device(&self, cable: u16) -> u16 {
         #[cfg(any(feature = "host-model", feature = "rf-replay"))]
         if let Some(device) = self.wireless_device {
             return device.into();

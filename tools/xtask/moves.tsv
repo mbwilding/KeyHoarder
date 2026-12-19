@@ -16,3 +16,12 @@ crates/defy-core/src/layout.rs	crates/keyboard-engine/src/layout.rs
 crates/defy-core/src/lighting.rs	crates/keyboard-engine/src/lighting.rs
 crates/defy-core/src/delivery.rs	crates/keyboard-engine/src/delivery.rs
 crates/defy-core/src/delivery/radio.rs	crates/defy-core/src/radio_delivery.rs
+crates/defy-core/src/wired.rs	crates/dygma-split-link/src/wired.rs
+crates/defy-core/src/controller.rs	crates/dygma-split-link/src/controller.rs
+crates/defy-core/src/battery.rs	crates/dygma-split-link/src/battery.rs
+crates/defy-core/src/diagnostics.rs	crates/dygma-split-link/src/diagnostics.rs
+crates/defy-core/src/half_lighting.rs	crates/dygma-split-link/src/half_lighting.rs
+crates/defy-core/src/radio_delivery.rs	crates/dygma-split-link/src/radio_delivery.rs
+crates/defy-core/tests/matrix.rs	crates/dygma-split-link/tests/matrix.rs
+crates/defy-core/tests/replay.rs	crates/dygma-split-link/tests/replay.rs
+crates/defy-core/tests/wired.rs	crates/dygma-split-link/tests/wired.rs

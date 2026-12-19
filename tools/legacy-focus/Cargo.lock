@@ -42,6 +42,7 @@ version = "0.1.0"
 dependencies = [
  "dygma-device",
  "dygma-protocol",
+ "dygma-split-link",
  "hid-reports",
  "keyboard-engine",
 ]
@@ -53,6 +54,14 @@ version = "0.1.0"
 [[package]]
 name = "dygma-protocol"
 version = "0.1.0"
+
+[[package]]
+name = "dygma-split-link"
+version = "0.1.0"
+dependencies = [
+ "dygma-protocol",
+ "keyboard-engine",
+]
 
 [[package]]
 name = "dygma_focus_proc_macros"

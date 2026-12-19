@@ -1,5 +1,5 @@
-use defy_core::{ScanMatrix, controller::Controller, wired::Port};
 use dygma_protocol::{Error, Packet, SLOT_SIZE, Side};
+use dygma_split_link::{ScanMatrix, controller::Controller, wired::Port};
 
 const POLL: &[u8] = &[0xff; 2];
 const SEND: &[u8] = &[2, 1];
@@ -144,7 +144,7 @@ fn polls_do_not_consume_probes_and_late_acks_cancel_retries() {
 
 #[test]
 fn batched_press_and_release_produce_distinct_usb_reports() {
-    use defy_core::keyboard::{Keyboard, Output};
+    use keyboard_engine::keyboard::{Keyboard, Output};
     let mut c = setup();
     let mut k = Keyboard::default();
     let mut reports = Vec::new();
@@ -169,7 +169,7 @@ fn batched_press_and_release_produce_distinct_usb_reports() {
 
 #[test]
 fn unplugging_the_right_half_releases_shift_but_preserves_q() {
-    use defy_core::keyboard::{Keyboard, Output};
+    use keyboard_engine::keyboard::{Keyboard, Output};
     let mut c = setup();
     let mut k = Keyboard::default();
     let mut reports = Vec::new();

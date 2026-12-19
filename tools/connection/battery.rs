@@ -1,6 +1,6 @@
 use super::{IO, Packet, fail, get, print, put, redirect, word};
 use dygma_protocol::Side;
-#[path = "../../crates/defy-core/src/battery.rs"]
+#[path = "../../crates/dygma-split-link/src/battery.rs"]
 mod model;
 use model::Battery;
 

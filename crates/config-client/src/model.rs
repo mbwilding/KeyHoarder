@@ -61,6 +61,9 @@ pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
             .set_layer_name(layer, &name)
             .map_err(|_| reject("layer name"))?;
     }
+    let (only_custom, default_layer) = client.layout()?;
+    model.set_layout(only_custom, default_layer.into());
+    model.set_keyscan(client.keyscan()?);
     while model.remap_step() {}
     Ok(model)
 }
@@ -82,6 +85,9 @@ pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Resul
     for layer in 0..LAYER_NAMES_COUNT {
         client.write_layer_name(layer as u8, model.layer_name(layer).unwrap_or(""))?;
     }
+    let (only_custom, default_layer) = model.layout();
+    client.write_layout(only_custom, default_layer.min(u16::from(u8::MAX)) as u8)?;
+    client.write_keyscan(model.keyscan())?;
     Ok(())
 }
 

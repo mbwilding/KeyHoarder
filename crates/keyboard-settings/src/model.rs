@@ -58,6 +58,26 @@ impl Default for Model {
 }
 
 impl Model {
+    /// Only custom layers and the default layer, as stored.
+    pub fn layout(&self) -> (bool, u16) {
+        (self.only_custom, self.default_layer)
+    }
+
+    pub fn set_layout(&mut self, only_custom: bool, default_layer: u16) {
+        self.only_custom = only_custom;
+        self.default_layer = default_layer;
+        self.keymap_dirty = true;
+    }
+
+    pub fn keyscan(&self) -> u8 {
+        self.keyscan
+    }
+
+    pub fn set_keyscan(&mut self, interval: u8) {
+        self.keyscan = interval;
+        self.keyscan_pending = true;
+    }
+
     pub fn take_keyscan_interval(&mut self) -> Option<u8> {
         core::mem::take(&mut self.keyscan_pending).then_some(self.keyscan)
     }

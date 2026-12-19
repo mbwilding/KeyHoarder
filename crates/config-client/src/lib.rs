@@ -293,6 +293,39 @@ impl<T: Transport> Client<T> {
         })
     }
 
+    pub fn layout(&mut self) -> Result<(bool, u8)> {
+        self.call(&Request::ReadLayout, |r| match r {
+            Response::Layout {
+                only_custom,
+                default_layer,
+            } => Some((only_custom, default_layer)),
+            _ => None,
+        })
+    }
+
+    pub fn write_layout(&mut self, only_custom: bool, default_layer: u8) -> Result<()> {
+        self.call(
+            &Request::WriteLayout {
+                only_custom,
+                default_layer,
+            },
+            |r| (r == Response::Done).then_some(()),
+        )
+    }
+
+    pub fn keyscan(&mut self) -> Result<u8> {
+        self.call(&Request::ReadKeyscan, |r| match r {
+            Response::Keyscan(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    pub fn write_keyscan(&mut self, interval: u8) -> Result<()> {
+        self.call(&Request::WriteKeyscan { interval }, |r| {
+            (r == Response::Done).then_some(())
+        })
+    }
+
     /// Saves to flash and waits for verification, which includes erasing three pages.
     pub fn save(&mut self) -> Result<SaveState> {
         self.call_timeout(&Request::Save, Duration::from_secs(10), |r| match r {

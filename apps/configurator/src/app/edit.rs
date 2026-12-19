@@ -1,0 +1,583 @@
+//! Edits. Each one updates the local copy and writes to the keyboard, where it applies at once.
+//! Nothing reaches flash until [`State::save`].
+
+use super::{ComboFocus, Dialog, Page, State, Tone};
+use crate::model::{
+    combos::{self, Combo},
+    keycode,
+    macros::{self, Macro, Step},
+    superkeys::{self, Superkey},
+    text,
+};
+use config_protocol::{MAX_CHUNK, Request, Response, SaveState, Table};
+
+fn bytes(words: &[u16]) -> Vec<u8> {
+    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+impl State {
+    /// Replaces a whole table on the keyboard and in the raw copy.
+    fn write_table(&mut self, table: Table, data: Vec<u8>) {
+        for (i, chunk) in data.chunks(MAX_CHUNK).enumerate() {
+            self.write(&Request::WriteTable {
+                table,
+                offset: (i * MAX_CHUNK) as u16,
+                data: chunk,
+            });
+        }
+        if let Some(kb) = &mut self.kb {
+            kb.tables[table as usize] = data;
+        }
+    }
+
+    /// Writes keymap positions `from..to` from the local copy.
+    fn write_keys(&mut self, from: usize, to: usize) {
+        let Some(kb) = &mut self.kb else { return };
+        let Some(words) = kb.keys.get(from..to) else {
+            return;
+        };
+        let data = bytes(words);
+        kb.tables[Table::Keys as usize][from * 2..to * 2].copy_from_slice(&data);
+        for (i, chunk) in data.chunks(MAX_CHUNK).enumerate() {
+            self.write(&Request::WriteTable {
+                table: Table::Keys,
+                offset: (from * 2 + i * MAX_CHUNK) as u16,
+                data: chunk,
+            });
+        }
+    }
+
+    pub fn set_key(&mut self, layer: u8, index: usize, code: u16) {
+        let Some(kb) = &mut self.kb else { return };
+        let at = usize::from(layer) * kb.positions() + index;
+        let Some(slot) = kb.keys.get_mut(at) else {
+            return;
+        };
+        if *slot == code {
+            return;
+        }
+        *slot = code;
+        self.write_keys(at, at + 1);
+    }
+
+    fn layer_range(&self, layer: u8) -> Option<(usize, usize)> {
+        let kb = self.kb.as_ref()?;
+        let from = usize::from(layer) * kb.positions();
+        (layer < kb.layers()).then_some((from, from + kb.positions()))
+    }
+
+    pub fn clear_layer(&mut self, fill: u16) {
+        let Some((from, to)) = self.layer_range(self.ui.layer) else {
+            return;
+        };
+        if let Some(kb) = &mut self.kb {
+            kb.keys[from..to].fill(fill);
+        }
+        self.write_keys(from, to);
+        self.ui.dialog = None;
+    }
+
+    pub fn copy_layer(&mut self, source: u8) {
+        let (Some((from, to)), Some((src, _))) =
+            (self.layer_range(self.ui.layer), self.layer_range(source))
+        else {
+            return;
+        };
+        if let Some(kb) = &mut self.kb {
+            kb.keys.copy_within(src..src + (to - from), from);
+        }
+        self.write_keys(from, to);
+        self.ui.dialog = None;
+    }
+
+    pub fn rename_layer(&mut self) {
+        let name = self.ui.layer_name.text.trim().to_owned();
+        let layer = self.ui.layer;
+        let Some(kb) = &mut self.kb else { return };
+        let limit = usize::from(kb.device.layer_name_bytes);
+        if name.len() > limit {
+            return self.notify(Tone::Bad, format!("Layer names fit {limit} bytes."));
+        }
+        let Some(slot) = kb.layer_names.get_mut(usize::from(layer)) else {
+            return;
+        };
+        *slot = name.clone();
+        self.write(&Request::WriteLayerName { layer, name: &name });
+        self.ui.dialog = None;
+    }
+
+    pub fn open_dialog(&mut self, dialog: Dialog) {
+        if dialog == Dialog::RenameLayer {
+            let name = self
+                .kb
+                .as_ref()
+                .and_then(|kb| kb.layer_names.get(usize::from(self.ui.layer)).cloned())
+                .unwrap_or_default();
+            self.ui.layer_name = rune::TextEdit::new(name);
+        }
+        self.ui.dialog = Some(dialog);
+    }
+
+    /// Shows a layer in the editor and on the keyboard.
+    pub fn show_layer(&mut self, layer: u8) {
+        self.ui.layer = layer;
+        self.ui.selected = None;
+    }
+
+    pub fn move_keyboard_to_layer(&mut self, layer: u8) {
+        self.send(&Request::MoveToLayer { layer }, |_, _| {});
+    }
+
+    /// Applies a picked key code to whatever the current page has selected.
+    pub fn pick(&mut self, code: u16) {
+        match self.page {
+            Page::Layout => {
+                if let Some(index) = self.ui.selected {
+                    self.set_key(self.ui.layer, index, code);
+                }
+            }
+            Page::Superkeys => self.set_super_action(code),
+            Page::Combos => self.set_combo_action(code),
+            Page::Macros => self.add_steps(vec![Step::Tap(code)]),
+            _ => {}
+        }
+    }
+
+    /// The code the picker is editing, so it can show the current choice.
+    pub fn picked(&self) -> Option<u16> {
+        let kb = self.kb.as_ref()?;
+        match self.page {
+            Page::Layout => Some(kb.key(self.ui.layer, self.ui.selected?)),
+            Page::Superkeys => kb
+                .superkeys
+                .get(self.ui.superkey)
+                .map(|k| k[self.ui.super_action]),
+            Page::Combos => kb.combos.get(self.ui.combo).map(|c| c.action),
+            _ => None,
+        }
+    }
+
+    pub fn apply_custom_code(&mut self) {
+        let text = self.ui.custom_code.text.trim().to_owned();
+        let parsed = match text.strip_prefix("0x") {
+            Some(hex) => u16::from_str_radix(hex, 16),
+            None => text.parse::<u16>(),
+        };
+        match parsed {
+            Ok(code) => self.pick(code),
+            Err(_) => self.notify(
+                Tone::Bad,
+                "Enter a key code from 0 to 65535, or hex as 0x1234.",
+            ),
+        }
+    }
+
+    // Macros.
+
+    fn edit_macros(&mut self, change: impl FnOnce(&mut Vec<Macro>)) -> bool {
+        let Some(kb) = &mut self.kb else { return false };
+        let mut next = kb.macros.clone();
+        change(&mut next);
+        let Some(data) = macros::encode(&next, kb.macro_capacity()) else {
+            self.notify(Tone::Bad, "The macro memory is full.");
+            return false;
+        };
+        kb.macros = next;
+        self.write_table(Table::Macros, data);
+        true
+    }
+
+    pub fn add_macro(&mut self) {
+        let count = self.kb.as_ref().map_or(0, |kb| kb.macros.len());
+        if count >= usize::from(keycode::MACROS) {
+            return self.notify(Tone::Bad, "All 128 macros are in use.");
+        }
+        if self.edit_macros(|m| m.push(Vec::new())) {
+            self.ui.macro_index = count;
+            self.ui.macro_step = None;
+        }
+    }
+
+    pub fn clone_macro(&mut self) {
+        let index = self.ui.macro_index;
+        let count = self.kb.as_ref().map_or(0, |kb| kb.macros.len());
+        if index < count
+            && count < usize::from(keycode::MACROS)
+            && self.edit_macros(|m| m.push(m[index].clone()))
+        {
+            self.ui.macro_index = count;
+            self.ui.macro_step = None;
+        }
+    }
+
+    pub fn delete_macro(&mut self) {
+        let index = self.ui.macro_index;
+        if !self.kb.as_ref().is_some_and(|kb| index < kb.macros.len()) {
+            return;
+        }
+        if self.edit_macros(|m| {
+            m.remove(index);
+        }) {
+            self.remove_references(keycode::MACRO, keycode::MACROS, index);
+            self.ui.macro_index = index.saturating_sub(1);
+            self.ui.macro_step = None;
+        }
+    }
+
+    pub fn add_steps(&mut self, steps: Vec<Step>) {
+        let index = self.ui.macro_index;
+        if !self.kb.as_ref().is_some_and(|kb| index < kb.macros.len()) {
+            return self.notify(Tone::Info, "Create a macro first.");
+        }
+        let at = self.ui.macro_step;
+        let count = steps.len();
+        if self.edit_macros(|m| {
+            let program = &mut m[index];
+            // The placeholder of an empty macro gives way to its first real step.
+            if *program == [Step::Delay(0)] {
+                program.clear();
+            }
+            let at = at.map_or(program.len(), |i| (i + 1).min(program.len()));
+            program.splice(at..at, steps);
+        }) && let Some(i) = self.ui.macro_step
+        {
+            self.ui.macro_step = Some(i + count);
+        }
+    }
+
+    pub fn add_text(&mut self) {
+        let (steps, skipped) = text::steps(&self.ui.macro_text.text);
+        if steps.is_empty() {
+            return;
+        }
+        self.add_steps(steps);
+        self.ui.macro_text = rune::TextEdit::new("");
+        if !skipped.is_empty() {
+            let list: String = skipped.into_iter().collect();
+            self.notify(
+                Tone::Info,
+                format!("Skipped characters outside the US layout: {list}"),
+            );
+        }
+    }
+
+    pub fn add_delay(&mut self) {
+        match self.ui.macro_delay.text.trim().parse::<u16>() {
+            Ok(ms) if ms > 0 => self.add_steps(vec![Step::Delay(ms)]),
+            _ => self.notify(Tone::Bad, "Enter a delay from 1 to 65535 ms."),
+        }
+    }
+
+    pub fn edit_step(&mut self, step: usize, change: impl FnOnce(&mut Vec<Step>, usize)) {
+        let index = self.ui.macro_index;
+        if !self
+            .kb
+            .as_ref()
+            .is_some_and(|kb| kb.macros.get(index).is_some_and(|m| step < m.len()))
+        {
+            return;
+        }
+        self.edit_macros(|m| change(&mut m[index], step));
+    }
+
+    pub fn delete_step(&mut self, step: usize) {
+        self.edit_step(step, |m, i| {
+            m.remove(i);
+        });
+        self.ui.macro_step = None;
+    }
+
+    pub fn move_step(&mut self, step: usize, forward: bool) {
+        let target = if forward {
+            step + 1
+        } else {
+            step.wrapping_sub(1)
+        };
+        let len = self
+            .kb
+            .as_ref()
+            .and_then(|kb| kb.macros.get(self.ui.macro_index))
+            .map_or(0, Vec::len);
+        if target >= len {
+            return;
+        }
+        self.edit_step(step, |m, i| m.swap(i, target));
+        self.ui.macro_step = Some(target);
+    }
+
+    /// Cycles a key step through tap, press and release.
+    pub fn cycle_step(&mut self, step: usize) {
+        self.edit_step(step, |m, i| {
+            m[i] = match m[i].clone() {
+                Step::Tap(c) => Step::Down(c),
+                Step::Down(c) => Step::Up(c),
+                Step::Up(c) => Step::Tap(c),
+                other => other,
+            };
+        });
+    }
+
+    pub fn clear_macro(&mut self) {
+        let index = self.ui.macro_index;
+        if self.kb.as_ref().is_some_and(|kb| index < kb.macros.len()) {
+            self.edit_macros(|m| m[index].clear());
+            self.ui.macro_step = None;
+        }
+    }
+
+    pub fn play_macro(&mut self) {
+        let id = self.ui.macro_index as u8;
+        self.send(&Request::TriggerMacro { id }, |_, _| {});
+    }
+
+    // Superkeys.
+
+    fn edit_superkeys(&mut self, change: impl FnOnce(&mut Vec<Superkey>)) -> bool {
+        let Some(kb) = &mut self.kb else { return false };
+        let mut next = kb.superkeys.clone();
+        change(&mut next);
+        let words = kb.tables[Table::Superkeys as usize].len() / 2;
+        let encoded = (next.len() <= kb.superkey_capacity())
+            .then(|| superkeys::encode(&next, words))
+            .flatten();
+        let Some(encoded) = encoded else {
+            self.notify(Tone::Bad, "All Superkeys are in use.");
+            return false;
+        };
+        kb.superkeys = next;
+        self.write_table(Table::Superkeys, bytes(&encoded));
+        true
+    }
+
+    pub fn add_superkey(&mut self) {
+        let count = self.kb.as_ref().map_or(0, |kb| kb.superkeys.len());
+        if self.edit_superkeys(|k| k.push([superkeys::NONE; superkeys::ACTIONS])) {
+            self.ui.superkey = count;
+            self.ui.super_action = 0;
+        }
+    }
+
+    pub fn delete_superkey(&mut self) {
+        let index = self.ui.superkey;
+        if !self
+            .kb
+            .as_ref()
+            .is_some_and(|kb| index < kb.superkeys.len())
+        {
+            return;
+        }
+        if self.edit_superkeys(|k| {
+            k.remove(index);
+        }) {
+            self.remove_references(keycode::SUPERKEY, 128, index);
+            self.ui.superkey = index.saturating_sub(1);
+        }
+    }
+
+    pub fn set_super_action(&mut self, code: u16) {
+        let (index, action) = (self.ui.superkey, self.ui.super_action);
+        if !self
+            .kb
+            .as_ref()
+            .is_some_and(|kb| index < kb.superkeys.len())
+        {
+            return self.notify(Tone::Info, "Create a Superkey first.");
+        }
+        if (keycode::SUPERKEY..keycode::SUPERKEY + 128).contains(&code) {
+            return self.notify(Tone::Bad, "A Superkey cannot run another Superkey.");
+        }
+        let code = if code == keycode::NO_KEY {
+            superkeys::NONE
+        } else {
+            code
+        };
+        self.edit_superkeys(|k| k[index][action] = code);
+    }
+
+    // Combos.
+
+    fn edit_combos(&mut self, change: impl FnOnce(&mut Vec<Combo>)) -> bool {
+        let Some(kb) = &mut self.kb else { return false };
+        let mut next = kb.combos.clone();
+        change(&mut next);
+        let words = kb.tables[Table::Combos as usize].len() / 2;
+        let Some(encoded) = combos::encode(&next, words) else {
+            self.notify(Tone::Bad, "All combos are in use.");
+            return false;
+        };
+        kb.combos = next;
+        self.write_table(Table::Combos, bytes(&encoded));
+        true
+    }
+
+    pub fn add_combo(&mut self) {
+        let count = self.kb.as_ref().map_or(0, |kb| kb.combos.len());
+        let layer = self.ui.layer;
+        if self.edit_combos(|c| c.push(Combo::new(layer))) {
+            self.ui.combo = count;
+            self.ui.combo_focus = ComboFocus::Keys;
+        }
+    }
+
+    pub fn delete_combo(&mut self) {
+        let index = self.ui.combo;
+        if self.kb.as_ref().is_some_and(|kb| index < kb.combos.len())
+            && self.edit_combos(|c| {
+                c.remove(index);
+            })
+        {
+            self.ui.combo = index.saturating_sub(1);
+        }
+    }
+
+    fn edit_combo(&mut self, change: impl FnOnce(&mut Combo)) {
+        let index = self.ui.combo;
+        if self.kb.as_ref().is_some_and(|kb| index < kb.combos.len()) {
+            self.edit_combos(|c| change(&mut c[index]));
+        }
+    }
+
+    /// Adds or removes a key of the selected combo.
+    pub fn toggle_combo_key(&mut self, position: u8) {
+        let full = self
+            .kb
+            .as_ref()
+            .and_then(|kb| kb.combos.get(self.ui.combo))
+            .is_some_and(|c| c.keys.len() >= combos::KEYS && !c.keys.contains(&position));
+        if full {
+            return self.notify(Tone::Bad, "A combo has at most six keys.");
+        }
+        self.edit_combo(|c| match c.keys.iter().position(|&k| k == position) {
+            Some(i) => {
+                c.keys.remove(i);
+            }
+            None => c.keys.push(position),
+        });
+    }
+
+    pub fn set_combo_action(&mut self, code: u16) {
+        self.edit_combo(|c| c.action = code);
+    }
+
+    pub fn set_combo_layer(&mut self, layer: u8) {
+        self.edit_combo(|c| c.layer = layer);
+    }
+
+    pub fn toggle_combo(&mut self) {
+        self.edit_combo(|c| c.enabled = !c.enabled);
+    }
+
+    /// After entry `removed` of a numbered family is deleted, keys that ran it become empty and
+    /// later ones move down.
+    fn remove_references(&mut self, base: u16, count: u16, removed: usize) {
+        let fix = |code: &mut u16, none: u16| {
+            if !(base..base + count).contains(code) {
+                return false;
+            }
+            let n = usize::from(*code - base);
+            if n == removed {
+                *code = none;
+            } else if n > removed {
+                *code -= 1;
+            } else {
+                return false;
+            }
+            true
+        };
+        let Some(kb) = &mut self.kb else { return };
+        let mut keys = kb.keys.clone();
+        let changed = keys.iter_mut().fold(false, |any, k| fix(k, 0) | any);
+        if changed {
+            kb.keys = keys;
+            let len = kb.keys.len();
+            self.write_keys(0, len);
+        }
+        let Some(kb) = &self.kb else { return };
+        let mut supers = kb.superkeys.clone();
+        let changed = supers
+            .iter_mut()
+            .flatten()
+            .fold(false, |any, k| fix(k, superkeys::NONE) | any);
+        if changed {
+            self.edit_superkeys(|k| *k = supers);
+        }
+        let Some(kb) = &self.kb else { return };
+        let mut list = kb.combos.clone();
+        let changed = list
+            .iter_mut()
+            .fold(false, |any, c| fix(&mut c.action, 0) | any);
+        if changed {
+            self.edit_combos(|c| *c = list);
+        }
+    }
+
+    // Settings.
+
+    pub fn set_scalar(&mut self, index: usize, value: u16) {
+        let Some(scalar) = self.kb.as_mut().and_then(|kb| kb.scalars.get_mut(index)) else {
+            return;
+        };
+        let value = value.clamp(scalar.min, scalar.max);
+        if scalar.value == value {
+            return;
+        }
+        scalar.value = value;
+        self.write(&Request::WriteScalar {
+            index: index as u16,
+            value,
+        });
+    }
+
+    pub fn set_mode(&mut self, mode: u8) {
+        if let Some(kb) = &mut self.kb {
+            kb.mode = mode;
+        }
+        self.write(&Request::WriteMode { mode });
+    }
+
+    pub fn set_layout(&mut self, only_custom: bool, default_layer: u8) {
+        if let Some(kb) = &mut self.kb {
+            (kb.only_custom, kb.default_layer) = (only_custom, default_layer);
+        }
+        self.write(&Request::WriteLayout {
+            only_custom,
+            default_layer,
+        });
+    }
+
+    pub fn set_keyscan(&mut self, interval: u8) {
+        if let Some(kb) = &mut self.kb {
+            kb.keyscan = interval;
+        }
+        self.write(&Request::WriteKeyscan { interval });
+    }
+
+    /// Writes the live settings to flash. The keyboard answers once it has verified them.
+    pub fn save(&mut self) {
+        if self.saving || self.kb.is_none() {
+            return;
+        }
+        self.saving = true;
+        self.send_within(&Request::Save, 15_000, |s, response| {
+            s.saving = false;
+            let Response::Save(state) = response else {
+                return s.notify(
+                    Tone::Bad,
+                    "The keyboard gave an unexpected reply to the save.",
+                );
+            };
+            if let Some(kb) = &mut s.kb {
+                kb.save = Some(state);
+                kb.dirty = state != SaveState::Saved;
+            }
+            match state {
+                SaveState::Saved => s.notify(Tone::Good, "Saved to the keyboard."),
+                SaveState::Disabled => s.notify(
+                    Tone::Bad,
+                    "This firmware cannot save. Edits stay live until the keyboard restarts.",
+                ),
+                other => s.notify(Tone::Bad, format!("The save did not complete: {other:?}.")),
+            }
+        });
+    }
+}

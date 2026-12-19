@@ -1,0 +1,225 @@
+//! Buttons, chips, switches, sliders and text fields.
+
+use crate::app::State;
+use crate::ui::theme::{self, Palette};
+use rune::{El, Phase, TextEdit, col, el, row, text, text_input};
+
+fn pressable(base: El, key: String, label: &str, enabled: bool) -> El {
+    base.key(key)
+        .role("button")
+        .label(label)
+        .focusable(enabled)
+        .disabled(!enabled)
+}
+
+/// The main call to action, in the brand gradient.
+pub fn primary(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let b = pressable(el(), key.into(), label, enabled)
+        .px(18.0)
+        .py(9.0)
+        .radius(theme::RADIUS)
+        .child(
+            text(label)
+                .font(theme::STRONG)
+                .color(if enabled { p.text } else { p.muted }),
+        );
+    if enabled {
+        b.linear_gradient(
+            std::f32::consts::FRAC_PI_2,
+            [(0.0, p.pink), (1.0, p.violet)],
+        )
+        .hover_brightness(1.15)
+        .on_press(action)
+    } else {
+        b.fill(p.raised)
+    }
+}
+
+pub fn outline(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let b = pressable(el(), key.into(), label, enabled)
+        .px(16.0)
+        .py(8.0)
+        .radius(theme::RADIUS)
+        .border(1.0, if enabled { p.faint } else { p.line })
+        .child(
+            text(label)
+                .font(theme::STRONG)
+                .color(if enabled { p.soft } else { p.faint }),
+        );
+    if enabled {
+        b.hover_fill(p.chip).on_press(action)
+    } else {
+        b
+    }
+}
+
+/// A selectable chip, as used for options and key choices.
+pub fn chip(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    selected: bool,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let b = pressable(el(), key.into(), label, enabled)
+        .px(12.0)
+        .py(7.0)
+        .radius(theme::RADIUS)
+        .fill(if selected { p.accent } else { p.chip })
+        .child(text(label).font(theme::BODY).color(if !enabled {
+            p.faint
+        } else if selected {
+            p.text
+        } else {
+            p.soft
+        }));
+    if enabled {
+        b.hover_fill(if selected { p.accent } else { p.chip_hover })
+            .on_press(action)
+    } else {
+        b
+    }
+}
+
+pub fn switch(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    on: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let knob = el()
+        .size(16.0, 16.0)
+        .radius(8.0)
+        .fill(if on { p.text } else { p.faint });
+    pressable(row(), key.into(), label, true)
+        .size(40.0, 22.0)
+        .radius(11.0)
+        .padding(3.0)
+        .fill(if on { p.accent } else { p.line })
+        .checked(on)
+        .on_press(action)
+        .child(el().grow(if on { 1.0 } else { 0.0 }))
+        .child(knob)
+}
+
+/// A slider. `set` receives the position in `0.0..=1.0` while dragging.
+pub fn slider(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    fraction: f32,
+    set: impl Fn(&mut State, f32) + 'static,
+    step: impl Fn(&mut State, i32) + 'static,
+) -> El {
+    let fraction = fraction.clamp(0.0, 1.0);
+    let track = row()
+        .w_full()
+        .h(6.0)
+        .radius(3.0)
+        .items_center()
+        .fill(p.line)
+        .child(el().w_frac(fraction).h(6.0).radius(3.0).fill(p.accent))
+        .child(el().size(14.0, 14.0).ml(-7.0).radius(7.0).fill(p.text));
+    row()
+        .key(key.into())
+        .role("slider")
+        .label(label)
+        .focusable(true)
+        .range_value(f64::from(fraction), 0.0, 1.0)
+        .grow(1.0)
+        .min_w(120.0)
+        .h(22.0)
+        .items_center()
+        .on_drag(
+            move |s: &mut State, drag: &mut rune::Drag, _: &mut rune::Tx| {
+                if matches!(drag.phase, Phase::Down | Phase::Move | Phase::Up) && drag.w > 0.0 {
+                    set(s, (drag.x / drag.w).clamp(0.0, 1.0));
+                }
+            },
+        )
+        .on_step(move |s: &mut State, by: i32, _: &mut rune::Tx| step(s, by))
+        .child(track)
+}
+
+pub fn field(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    edit: &TextEdit,
+    width: f32,
+    bind: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static,
+    submit: impl Fn(&mut State) + 'static,
+) -> El {
+    text_input(edit, theme::BODY)
+        .key(key.into())
+        .label(label)
+        .placeholder(label, p.faint)
+        .color(p.text)
+        .w(width)
+        .px(10.0)
+        .py(8.0)
+        .radius(theme::RADIUS)
+        .fill(p.raised)
+        .border(1.0, p.line)
+        .on_edit(bind)
+        .on_submit(move |s: &mut State, _: &mut rune::Tx| submit(s))
+}
+
+/// A caption above a control.
+pub fn labelled(p: &Palette, label: &str, control: El) -> El {
+    col()
+        .gap(6.0)
+        .child(text(label).font(theme::SMALL).color(p.muted))
+        .child(control)
+}
+
+/// A usage bar with a caption such as `12 / 70`.
+pub fn meter(p: &Palette, label: &str, used: usize, total: usize) -> El {
+    let fraction = if total == 0 {
+        0.0
+    } else {
+        (used as f32 / total as f32).clamp(0.0, 1.0)
+    };
+    let fill = if fraction > 0.99 {
+        p.bad
+    } else if fraction > 0.95 {
+        p.warn
+    } else {
+        p.good
+    };
+    col()
+        .gap(4.0)
+        .w(160.0)
+        .child(
+            row()
+                .justify_between()
+                .child(text(label).font(theme::SMALL).color(p.muted))
+                .child(
+                    text(format!("{used} / {total}"))
+                        .font(theme::SMALL)
+                        .color(p.soft),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .h(4.0)
+                .radius(2.0)
+                .fill(p.line)
+                .child(el().w_frac(fraction).h(4.0).radius(2.0).fill(fill)),
+        )
+}

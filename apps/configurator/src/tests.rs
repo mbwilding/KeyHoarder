@@ -1,0 +1,429 @@
+//! The whole app against the simulated keyboard: clicks go through the views, edits through the
+//! protocol, and results are read back from the simulated settings.
+
+use crate::app::{Link, Page, State, Tone};
+use crate::device::Port;
+use crate::model::{combos, keycode as kc, macros, superkeys};
+use config_protocol::{self as protocol, MAX_MESSAGE, Request, Response, Table};
+use rune::{Env, Runtime};
+
+fn sized(state: State, size: (f32, f32)) -> Runtime<State> {
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(state, crate::ui::view, size, env);
+    settle(&mut rt);
+    rt
+}
+
+fn runtime(state: State) -> Runtime<State> {
+    sized(state, (1360.0, 900.0))
+}
+
+fn connected() -> State {
+    let mut s = State::new();
+    s.connect_demo();
+    s
+}
+
+/// Runs past every transition, so positions are final.
+fn settle(rt: &mut Runtime<State>) {
+    let t = rt.t + 1.0;
+    rt.frame(t);
+    rt.frame(t + 1.0);
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+/// Changes the state as a handler would, so the view is rebuilt.
+fn change(rt: &mut Runtime<State>, f: impl FnOnce(&mut State)) {
+    rt.update(|s, _| f(s));
+    settle(rt);
+}
+
+/// Reads a table straight from the simulated keyboard.
+fn device_table(s: &mut State, table: Table, len: usize) -> Vec<u8> {
+    let Port::Sim(sim) = &mut s.port else {
+        panic!("not simulated")
+    };
+    let mut out = Vec::new();
+    while out.len() < len {
+        let chunk = (len - out.len()).min(protocol::MAX_CHUNK);
+        let mut buffer = [0u8; MAX_MESSAGE];
+        let request = Request::ReadTable {
+            table,
+            offset: out.len() as u16,
+            len: chunk as u16,
+        };
+        let message = protocol::encode(&request, &mut buffer).unwrap().to_vec();
+        let reply = sim.exchange(&message).unwrap();
+        let Some(Response::Table(data)) = protocol::decode::<Response<'_>>(&reply) else {
+            panic!("no table")
+        };
+        out.extend_from_slice(data);
+    }
+    out
+}
+
+fn device_words(s: &mut State, table: Table, len: usize) -> Vec<u16> {
+    crate::model::words(&device_table(s, table, len * 2))
+}
+
+#[test]
+fn connecting_reads_every_setting() {
+    let s = connected();
+    assert!(matches!(s.link, Link::Connected(_)));
+    assert_eq!((s.page, s.pending, s.loading), (Page::Layout, 0, false));
+    let kb = s.ready().unwrap();
+    assert_eq!(kb.keys.len(), 800);
+    assert_eq!((kb.key(0, 0), kb.key(1, 1)), (41, 0x3a));
+    assert_eq!(kb.layout.unwrap().name, "Dygma Defy");
+    assert_eq!(kb.scalars.len(), keyboard_settings::Model::scalar_count());
+    assert_eq!(kb.scalar("qukeys.holdTimeout").unwrap().1.value, 250);
+    assert_eq!(kb.layer_names[..2], ["Base", "Numpad"]);
+    assert_eq!(kb.layer_title(2), "Layer 3");
+    assert_eq!(kb.keyscan, 15);
+    assert_eq!(kb.active_layer, Some(0));
+    assert!(kb.sides.is_some() && !kb.dirty);
+    assert!(kb.macros.is_empty() && kb.superkeys.is_empty() && kb.combos.is_empty());
+}
+
+#[test]
+fn editor_pages_need_a_keyboard() {
+    let mut rt = runtime(State::new());
+    assert_eq!(rt.state.page, Page::Devices);
+    click(&mut rt, "nav/Layout");
+    assert_eq!(rt.state.page, Page::Devices);
+    click(&mut rt, "nav/Firmware");
+    assert_eq!(rt.state.page, Page::Firmware);
+    click(&mut rt, "nav/Devices");
+    click(&mut rt, "connect-demo");
+    assert_eq!(rt.state.page, Page::Layout);
+    click(&mut rt, "nav/Macros");
+    assert_eq!(rt.state.page, Page::Macros);
+}
+
+#[test]
+fn clicking_a_key_and_a_choice_remaps_it_live_and_save_persists() {
+    let mut rt = runtime(connected());
+    assert!(rt.find("key/17").is_some() && rt.find("key/7").is_none());
+    click(&mut rt, "key/17");
+    assert_eq!(rt.state.ui.selected, Some(17));
+    click(&mut rt, "pick/4");
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), 4);
+    assert_eq!(device_words(&mut rt.state, Table::Keys, 18)[17], 4);
+    assert!(rt.state.ready().unwrap().dirty);
+
+    click(&mut rt, "mod/Shift");
+    assert_eq!(
+        device_words(&mut rt.state, Table::Keys, 18)[17],
+        4 + kc::SHIFT
+    );
+    click(&mut rt, "pick/transparent");
+    assert_eq!(
+        device_words(&mut rt.state, Table::Keys, 18)[17],
+        kc::TRANSPARENT
+    );
+
+    click(&mut rt, "save");
+    assert!(!rt.state.ready().unwrap().dirty);
+    assert_eq!(rt.state.notice.as_ref().unwrap().0, Tone::Good);
+    let Port::Sim(sim) = &rt.state.port else {
+        panic!()
+    };
+    assert_eq!(sim.saves, 1);
+}
+
+#[test]
+fn layer_and_dual_function_choices() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "key/17");
+    click(&mut rt, "picker-tab/Layers");
+    click(&mut rt, &format!("pick/code/{}", kc::LAYER_SHIFT + 1));
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::LAYER_SHIFT + 1);
+    // A layer key has no tap key, so the dual function chips do nothing.
+    click(&mut rt, "dual/mod/1");
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::LAYER_SHIFT + 1);
+
+    change(&mut rt, |s| s.pick(44));
+    click(&mut rt, "dual/mod/1");
+    assert_eq!(
+        rt.state.ready().unwrap().key(0, 17),
+        kc::dual_modifier(1, 44)
+    );
+    click(&mut rt, "dual/layer/2");
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::dual_layer(2, 44));
+    click(&mut rt, "dual/layer/2");
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), 44);
+    assert_eq!(device_words(&mut rt.state, Table::Keys, 18)[17], 44);
+}
+
+#[test]
+fn layers_switch_rename_copy_and_clear() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "layer/2");
+    assert_eq!(rt.state.ui.layer, 2);
+    click(&mut rt, "layer-copy");
+    click(&mut rt, "copy-from/0");
+    assert!(rt.state.ui.dialog.is_none());
+    let words = device_words(&mut rt.state, Table::Keys, 800);
+    assert_eq!(words[160..240], words[..80]);
+
+    click(&mut rt, "layer-clear");
+    click(&mut rt, "clear/transparent");
+    let words = device_words(&mut rt.state, Table::Keys, 800);
+    assert!(words[160..240].iter().all(|&k| k == kc::TRANSPARENT));
+    assert_eq!(words[159], 0x51);
+
+    click(&mut rt, "layer-rename");
+    change(&mut rt, |s| {
+        s.ui.layer_name = rune::TextEdit::new("Symbols")
+    });
+    click(&mut rt, "layer-name-apply");
+    assert_eq!(rt.state.ready().unwrap().layer_title(2), "Symbols");
+    change(&mut rt, |s| {
+        s.open_dialog(crate::app::Dialog::RenameLayer);
+        s.ui.layer_name = rune::TextEdit::new("A name that is too long");
+        s.rename_layer();
+    });
+    assert_eq!(rt.state.notice.as_ref().unwrap().0, Tone::Bad);
+    assert_eq!(rt.state.ready().unwrap().layer_title(2), "Symbols");
+
+    click(&mut rt, "dialog-cancel");
+    click(&mut rt, "layer-show");
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(2));
+}
+
+#[test]
+fn macros_are_written_assigned_and_renumbered_on_delete() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "nav/Macros");
+    click(&mut rt, "macro-new");
+    change(&mut rt, |s| s.ui.macro_text = rune::TextEdit::new("Hi"));
+    click(&mut rt, "macro-text-add");
+    click(&mut rt, "macro-delay-add");
+    click(&mut rt, "pick/40");
+    click(&mut rt, "macro-new");
+    click(&mut rt, "pick/5");
+    let expected = vec![
+        vec![
+            macros::Step::Down(225),
+            macros::Step::Tap(11),
+            macros::Step::Up(225),
+            macros::Step::Tap(12),
+            macros::Step::Delay(100),
+            macros::Step::Tap(40),
+        ],
+        vec![macros::Step::Tap(5)],
+    ];
+    assert_eq!(rt.state.ready().unwrap().macros, expected);
+    assert_eq!(
+        macros::parse(&device_table(&mut rt.state, Table::Macros, 2048)),
+        expected
+    );
+
+    // Step editing on the first macro.
+    click(&mut rt, "macro/0");
+    click(&mut rt, "step/3");
+    click(&mut rt, "step-cycle");
+    click(&mut rt, "step-left");
+    click(&mut rt, "step-delete");
+    let first = &rt.state.ready().unwrap().macros[0];
+    assert_eq!(first.len(), 5);
+    assert_eq!(first[2], macros::Step::Up(225));
+
+    // Keys that run the macros follow a deletion.
+    rt.state.set_key(0, 17, kc::MACRO);
+    rt.state.set_key(0, 18, kc::MACRO + 1);
+    rt.state.ui.macro_index = 0;
+    rt.state.delete_macro();
+    let kb = rt.state.ready().unwrap();
+    assert_eq!((kb.key(0, 17), kb.key(0, 18)), (0, kc::MACRO));
+    assert_eq!(kb.macros, vec![vec![macros::Step::Tap(5)]]);
+    let words = device_words(&mut rt.state, Table::Keys, 19);
+    assert_eq!((words[17], words[18]), (0, kc::MACRO));
+}
+
+#[test]
+fn the_macro_memory_limit_is_enforced() {
+    let mut s = connected();
+    s.go(Page::Macros);
+    s.add_macro();
+    s.ui.macro_text = rune::TextEdit::new("a".repeat(1020));
+    s.add_text();
+    assert_eq!(s.ready().unwrap().macros[0].len(), 1020);
+    s.ui.macro_text = rune::TextEdit::new("bbbb");
+    s.add_text();
+    assert_eq!(s.ready().unwrap().macros[0].len(), 1020);
+    assert_eq!(s.notice.as_ref().unwrap().0, Tone::Bad);
+}
+
+#[test]
+fn superkeys_and_combos_survive_a_reload() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "nav/Superkeys");
+    click(&mut rt, "superkey-new");
+    click(&mut rt, "pick/4");
+    click(&mut rt, "super-action/1");
+    click(&mut rt, "pick/224");
+    click(&mut rt, "super-action/3");
+    click(&mut rt, "pick/5");
+    click(&mut rt, "pick/none");
+    let key = [4, 224, superkeys::NONE, superkeys::NONE, superkeys::NONE];
+    assert_eq!(rt.state.ready().unwrap().superkeys, vec![key]);
+    rt.state.pick(kc::SUPERKEY);
+    assert_eq!(rt.state.ready().unwrap().superkeys, vec![key]);
+
+    click(&mut rt, "nav/Combos");
+    click(&mut rt, "combo-new");
+    click(&mut rt, "key/17");
+    click(&mut rt, "key/18");
+    click(&mut rt, "key/19");
+    click(&mut rt, "key/19");
+    assert!(rt.find("combo-warning").is_some());
+    click(&mut rt, "combo-focus/Action");
+    click(&mut rt, "pick/41");
+    assert!(rt.find("combo-warning").is_none());
+    click(&mut rt, "combo-layer/1");
+    let combo = combos::Combo {
+        keys: vec![17, 18],
+        layer: 1,
+        enabled: true,
+        flags: 0,
+        action: 41,
+    };
+
+    rt.state.reload();
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.superkeys, vec![key]);
+    assert_eq!(kb.combos, vec![combo]);
+    assert!(matches!(rt.state.link, Link::Connected(_)));
+    assert_eq!(rt.state.page, Page::Combos);
+}
+
+#[test]
+fn settings_write_scalars_layout_and_mode() {
+    let mut rt = sized(connected(), (1360.0, 2600.0));
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "only-custom");
+    click(&mut rt, "default-layer/3");
+    click(&mut rt, "setting/autoshift.enabled");
+    let (index, _) = rt
+        .state
+        .ready()
+        .unwrap()
+        .scalar("qukeys.holdTimeout")
+        .unwrap();
+    rt.state.set_scalar(index, 300);
+    rt.state.set_scalar(index, 300);
+    click(&mut rt, "prefs-tab/Lighting");
+    click(&mut rt, "led-mode/2");
+    click(&mut rt, "prefs-tab/Wireless");
+    click(&mut rt, "setting/wireless.rf.power/2");
+    click(&mut rt, "prefs-tab/Advanced");
+    assert!(rt.find("keyscan").is_some());
+
+    rt.state.reload();
+    let kb = rt.state.ready().unwrap();
+    assert_eq!((kb.only_custom, kb.default_layer, kb.mode), (true, 3, 2));
+    assert_eq!(kb.scalar("autoshift.enabled").unwrap().1.value, 0);
+    assert_eq!(kb.scalar("qukeys.holdTimeout").unwrap().1.value, 300);
+    assert_eq!(kb.scalar("wireless.rf.power").unwrap().1.value, 2);
+}
+
+#[test]
+fn a_rejected_change_is_reported() {
+    let mut s = connected();
+    s.set_mode(99);
+    let (tone, line) = s.notice.clone().unwrap();
+    assert_eq!(tone, Tone::Bad);
+    assert!(line.contains("OutOfRange"), "{line}");
+    assert!(s.ready().is_some());
+}
+
+#[test]
+fn disconnecting_returns_to_the_keyboard_manager() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "nav/Devices");
+    click(&mut rt, "disconnect");
+    assert_eq!(rt.state.link, Link::Idle);
+    assert!(rt.state.kb.is_none() && !rt.state.port.is_open());
+    rt.state.set_key(0, 0, 4);
+    rt.state.save();
+    assert!(!rt.state.saving);
+}
+
+#[test]
+fn every_page_renders_at_small_and_large_sizes() {
+    for size in [(1024.0, 700.0), (1920.0, 1200.0)] {
+        for page in Page::ALL {
+            let mut s = connected();
+            s.add_macro();
+            s.add_superkey();
+            s.add_combo();
+            s.go(page);
+            let rt = sized(s, size);
+            assert!(rt.find(&format!("nav/{page:?}")).is_some());
+        }
+    }
+}
+
+/// Reads every setting from an attached keyboard through the desktop transport. It sends no
+/// write, save or loader request. Run with `cargo test -- --ignored attached`.
+#[test]
+#[ignore = "needs an attached keyboard"]
+#[cfg(target_os = "linux")]
+fn an_attached_keyboard_loads() {
+    use std::{sync::mpsc::channel, time::Duration};
+
+    let (changes, queue) = channel();
+    let (worker, name) = crate::device::native::open(Box::new(move |change| {
+        let _ = changes.send(change);
+    }))
+    .expect("open the keyboard");
+    let mut s = State::new();
+    s.opened(Port::Native(worker), name);
+    while s.loading {
+        let change = queue
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the keyboard stopped answering");
+        change(&mut s);
+    }
+    assert!(matches!(s.link, Link::Connected(_)), "{:?}", s.link);
+    assert_eq!(s.pending, 0);
+    let kb = s.ready().expect("settings");
+    let layout = kb.layout.expect("a known keyboard");
+    assert_eq!(
+        kb.positions(),
+        usize::from(layout.rows) * usize::from(layout.columns)
+    );
+    assert_eq!(kb.keys.len(), kb.positions() * usize::from(kb.layers()));
+    assert!(!kb.scalars.is_empty() && !kb.dirty);
+    for scalar in &kb.scalars {
+        assert!(
+            (scalar.min..=scalar.max).contains(&scalar.value),
+            "{}",
+            scalar.name
+        );
+    }
+    println!(
+        "{} {} on {}, firmware {}, protocol {}: {} layers, {} macros, {} superkeys, {} combos, {} scalars, store {:?}",
+        kb.device.vendor,
+        kb.device.model,
+        kb.device.board,
+        kb.device.version,
+        kb.device.protocol,
+        kb.layers(),
+        kb.macros.len(),
+        kb.superkeys.len(),
+        kb.combos.len(),
+        kb.scalars.len(),
+        kb.save,
+    );
+}

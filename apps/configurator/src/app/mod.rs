@@ -1,0 +1,198 @@
+//! Application state. Views read it; handlers call its methods, which talk to the keyboard
+//! through the [`Port`] and update the state when replies arrive.
+
+mod edit;
+mod keyboard;
+mod session;
+
+pub use keyboard::{Keyboard, Scalar};
+
+use crate::device::Port;
+use crate::ui::components::picker::PickerTab;
+use rune::TextEdit;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Devices,
+    Layout,
+    Macros,
+    Superkeys,
+    Combos,
+    Preferences,
+    Firmware,
+}
+
+impl Page {
+    pub const ALL: [Page; 7] = [
+        Page::Layout,
+        Page::Macros,
+        Page::Superkeys,
+        Page::Combos,
+        Page::Firmware,
+        Page::Devices,
+        Page::Preferences,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::Devices => "Keyboard Manager",
+            Page::Layout => "Layout Editor",
+            Page::Macros => "Macro Editor",
+            Page::Superkeys => "Superkeys Editor",
+            Page::Combos => "Combo Editor",
+            Page::Preferences => "Settings",
+            Page::Firmware => "Firmware Update",
+        }
+    }
+
+    /// Whether the page edits a connected keyboard.
+    pub fn needs_keyboard(self) -> bool {
+        !matches!(self, Page::Devices | Page::Firmware)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Link {
+    #[default]
+    Idle,
+    Connecting,
+    Connected(String),
+    Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Info,
+    Good,
+    Bad,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PrefsTab {
+    #[default]
+    Keys,
+    Lighting,
+    Wireless,
+    Advanced,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialog {
+    ClearLayer,
+    CopyLayer,
+    RenameLayer,
+}
+
+/// Which part of a combo the next click edits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ComboFocus {
+    #[default]
+    Keys,
+    Action,
+}
+
+/// Selections and text fields of the editors.
+pub struct Ui {
+    pub layer: u8,
+    pub selected: Option<usize>,
+    pub picker: PickerTab,
+    pub dialog: Option<Dialog>,
+    pub layer_name: TextEdit,
+    pub custom_code: TextEdit,
+    pub macro_index: usize,
+    pub macro_step: Option<usize>,
+    pub macro_text: TextEdit,
+    pub macro_delay: TextEdit,
+    pub superkey: usize,
+    pub super_action: usize,
+    pub combo: usize,
+    pub combo_focus: ComboFocus,
+    pub prefs: PrefsTab,
+}
+
+impl Default for Ui {
+    fn default() -> Self {
+        Self {
+            layer: 0,
+            selected: None,
+            picker: PickerTab::default(),
+            dialog: None,
+            layer_name: TextEdit::new(""),
+            custom_code: TextEdit::new(""),
+            macro_index: 0,
+            macro_step: None,
+            macro_text: TextEdit::new(""),
+            macro_delay: TextEdit::new("100"),
+            superkey: 0,
+            super_action: 0,
+            combo: 0,
+            combo_focus: ComboFocus::default(),
+            prefs: PrefsTab::default(),
+        }
+    }
+}
+
+const EVENTS: usize = 40;
+
+pub struct State {
+    pub page: Page,
+    pub link: Link,
+    pub port: Port,
+    pub kb: Option<Keyboard>,
+    /// Requests sent and not yet answered.
+    pub pending: usize,
+    pub loading: bool,
+    pub saving: bool,
+    pub ui: Ui,
+    pub notice: Option<(Tone, String)>,
+    pub events: Vec<String>,
+    pub handle: Option<rune::AppHandle<State>>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl State {
+    pub fn new() -> Self {
+        Self {
+            page: Page::default(),
+            link: Link::Idle,
+            port: Port::Closed,
+            kb: None,
+            pending: 0,
+            loading: false,
+            saving: false,
+            ui: Ui::default(),
+            notice: None,
+            events: Vec::new(),
+            handle: None,
+        }
+    }
+
+    pub fn note(&mut self, line: impl Into<String>) {
+        if self.events.len() == EVENTS {
+            self.events.remove(0);
+        }
+        self.events.push(line.into());
+    }
+
+    pub fn notify(&mut self, tone: Tone, text: impl Into<String>) {
+        let text = text.into();
+        self.note(text.clone());
+        self.notice = Some((tone, text));
+    }
+
+    pub fn go(&mut self, page: Page) {
+        self.page = page;
+        self.ui.dialog = None;
+    }
+
+    /// The keyboard once every setting has been read.
+    pub fn ready(&self) -> Option<&Keyboard> {
+        self.kb.as_ref().filter(|_| !self.loading)
+    }
+}

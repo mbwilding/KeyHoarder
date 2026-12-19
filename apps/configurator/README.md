@@ -1,33 +1,77 @@
 # Configurator
 
-The Rune configurator for the Rust keyboard firmware, for the desktop and the browser. Bazecor is the visual reference only. Its palette values are reused, and none of its code or assets.
+The Rune configurator for the Rust keyboard firmware, for the desktop and the browser. It follows the Bazecor screens and workflows. Bazecor is the visual reference only: its palette values are reused, and none of its code or assets.
 
-This is the browser access spike from the [plan](../../PLAN.md#shared-configurator-and-device-support). It does not use Focus or serial for editing.
+It talks only the [HID configuration protocol](../../docs/config-protocol.md). There is no Focus and no serial port. Edits apply on the keyboard at once and last until it restarts. **Save to keyboard** writes them to flash.
 
-* **Keyboard.** WebHID opens the vendor collection on usage page `0xFF00`, report ID 5. Browsers block the keyboard, mouse and consumer collections but allow this one. Layer Lens reports arrive on it from the current firmware, and settings edits will use the same channel once the HID configuration protocol exists.
-* **Loader.** Web Serial opens the N2 loader port and sends one read only CRC compare. That proves the browser can drive the loader used for flashing. Enter the loader first. No erase or write is sent.
+## Screens
 
-## Run in the browser
+| Screen | What it does |
+| --- | --- |
+| Keyboard Manager | Connect, disconnect, read the settings again, see the device, both halves and the event log |
+| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer, switch the keyboard to a layer |
+| Macro Editor | Step timeline, typed text, delays, picked keys, move, change and delete steps, memory meter, run on the keyboard |
+| Superkeys Editor | Five actions per Superkey, up to 70 |
+| Combo Editor | Two to six keys on a layer that produce another key, up to 32 |
+| Settings | Every scalar the firmware reports, default layer, LED effect, battery and radio, key scan interval |
+| Firmware Update | The running version and the command line steps. It sends nothing to the keyboard |
 
-Use Chrome or Edge. `localhost` counts as a secure context for WebHID and Web Serial.
+The key picker has tabs for keys and shortcuts, layers and modifiers (layer shift, move, one shot, dual function), macros, Superkeys, media and LED, mouse and wireless. Tabs follow the `[features]` of the keyboard manifest.
+
+Per key LED colours are not edited. The stored colours stay as they are. Backup and restore still use [`neuron-flash`](../../docs/neuron-flash.md). Flashing from the app is not implemented.
+
+## Structure
+
+```
+src/
+  model/    settings as the editors see them: key codes, macros, Superkeys, combos, scalar labels
+  device/   moving bytes: simulated keyboard, hidraw worker thread, WebHID
+  app/      State, the request queue, loading and every edit
+  ui/       theme, components (controls, surface, nav, keyboard, picker) and one module per page
+```
+
+The app queues encoded requests on a `Port`. Replies come back in order through a continuation, so the same logic runs over the hidraw thread, WebHID and the inline simulated keyboard. The simulated keyboard runs the firmware's own `keyboard_settings::Model`, so every request goes through the real protocol handler.
+
+The keyboard drawing comes from the [`keyboards`](../../docs/keyboards.md) registry, matched on the vendor and model the device reports. An unknown keyboard falls back to a plain matrix grid.
+
+## Run
+
+```sh
+cargo run
+```
+
+Press **Connect keyboard**, or **Use a simulated keyboard** to try every screen without hardware. Desktop device access is hidraw on Linux and needs read and write access to the keyboard's configuration interface.
+
+### Browser
+
+Use Chrome or Edge. `localhost` counts as a secure context for WebHID.
 
 ```sh
 cargo web serve
 ```
 
-Open <http://localhost:8000/>, press **Connect keyboard** and pick the DEFY. `cargo web build` writes the page to `target/web` without serving it. The build runs wasm-bindgen as a library, so no CLI install is needed.
+Open <http://localhost:8000/>. `cargo web build` writes the page to `target/web`. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
 
-## Desktop and tests
+## Checks
 
 ```sh
-cargo run
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo clippy --lib --target wasm32-unknown-unknown -- -D warnings
+cargo test -- --ignored attached --nocapture
 ```
 
-The desktop build renders the same views. Device access there comes later through hidapi and a serial port.
+The tests drive the views with pointer events against the simulated keyboard and read the results back from its settings. The last command reads every setting from an attached keyboard through the desktop transport. It sends no write, save or loader request.
+
+Snapshots render without a window:
+
+```sh
+cargo run -- --list-scenes
+cargo run -- --snap layout.png --scene layout --settle --size 1360x900 --scale 1
+```
+
+On NixOS the GL fallback renders blank. Put the Vulkan loader on `LD_LIBRARY_PATH` first.
 
 ## Rune
 
-Scaffolded with `rune new` and pinned to Rune `fce063c`, the revision daw uses. Keep the `[patch.crates-io]` list aligned with that revision's root `Cargo.toml`. The browser build disables Rune's default features and enables `embedded-fonts` and `webgl`. WebHID and Web Serial need `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.
+Pinned to Rune `fce063c`. Keep the `[patch.crates-io]` list aligned with that revision's root `Cargo.toml`. The browser build disables Rune's default features and enables `embedded-fonts` and `webgl`. WebHID needs `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.

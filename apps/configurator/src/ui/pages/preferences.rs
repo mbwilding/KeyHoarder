@@ -1,0 +1,314 @@
+//! Settings: every scalar the firmware reports, grouped and labelled.
+
+use super::devices::side;
+use super::layout::layer_chips;
+use crate::app::{Keyboard, PrefsTab, State};
+use crate::model::settings::{self, Control, Section, Setting};
+use crate::ui::components::{controls, surface};
+use crate::ui::theme::{self, Palette};
+use crate::ui::{header, pages::body};
+use rune::{El, col, el, row, text};
+
+const EFFECTS: [&str; 9] = [
+    "Layer colours",
+    "Rainbow wave",
+    "Rainbow",
+    "Stalker",
+    "Red",
+    "Green",
+    "Blue",
+    "White",
+    "Off",
+];
+
+fn control(p: &Palette, kb: &Keyboard, name: &str, shown: &Control) -> Option<(String, El)> {
+    let (index, scalar) = kb.scalar(name)?;
+    let range = (scalar.min, scalar.max);
+    let value = scalar.value;
+    let shown = *shown;
+    let display = settings::display(&shown, value);
+    Some(match shown {
+        Control::Toggle => (
+            String::new(),
+            row().grow(1.0).child(controls::switch(
+                p,
+                format!("setting/{name}"),
+                name,
+                value != 0,
+                move |s: &mut State| s.set_scalar(index, u16::from(value == 0)),
+            )),
+        ),
+        Control::Choice(names) => {
+            let mut chips = row().gap(6.0).grow(1.0);
+            for (i, label) in names.iter().enumerate() {
+                chips = chips.child(controls::chip(
+                    p,
+                    format!("setting/{name}/{i}"),
+                    label,
+                    usize::from(value) == i,
+                    true,
+                    move |s: &mut State| s.set_scalar(index, i as u16),
+                ));
+            }
+            (String::new(), chips)
+        }
+        Control::Slider { step, .. } => (
+            display,
+            controls::slider(
+                p,
+                format!("setting/{name}"),
+                name,
+                settings::fraction(&shown, range, value),
+                move |s: &mut State, f| s.set_scalar(index, settings::at(&shown, range, f)),
+                move |s: &mut State, by| {
+                    let next = i32::from(value) + by * i32::from(step.max(1));
+                    let (lo, hi) = (i32::from(range.0), i32::from(range.1));
+                    s.set_scalar(index, next.clamp(lo, hi) as u16);
+                },
+            ),
+        ),
+    })
+}
+
+fn setting_row(p: &Palette, kb: &Keyboard, setting: &Setting) -> Option<El> {
+    let (value, control) = control(p, kb, setting.name, &setting.control)?;
+    Some(surface::setting_row(
+        p,
+        setting.label,
+        setting.hint,
+        &value,
+        control,
+    ))
+}
+
+fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
+    let mut rows = col().gap(16.0);
+    let mut any = false;
+    for setting in settings::SETTINGS.iter().filter(|s| s.section == section) {
+        if let Some(line) = setting_row(p, kb, setting) {
+            rows = rows.child(line);
+            any = true;
+        }
+    }
+    any.then(|| surface::card(p, section.title(), rows))
+}
+
+fn sections(p: &Palette, kb: &Keyboard, list: &[Section]) -> El {
+    let mut out = col().gap(16.0);
+    for &s in list {
+        if let Some(card) = section(p, kb, s) {
+            out = out.child(card);
+        }
+    }
+    out
+}
+
+fn layers(p: &Palette, kb: &Keyboard) -> El {
+    let only = kb.only_custom;
+    let default = kb.default_layer;
+    surface::card(
+        p,
+        "Layers",
+        col()
+            .gap(16.0)
+            .child(surface::setting_row(
+                p,
+                "Default layer",
+                "The layer the keyboard starts on.",
+                "",
+                layer_chips(
+                    p,
+                    kb,
+                    default,
+                    "default-layer",
+                    move |s: &mut State, layer| s.set_layout(only, layer),
+                ),
+            ))
+            .child(surface::setting_row(
+                p,
+                "Use only custom layers",
+                "Hide the two factory layers built into the firmware.",
+                "",
+                row().grow(1.0).child(controls::switch(
+                    p,
+                    "only-custom",
+                    "Use only custom layers",
+                    only,
+                    move |s: &mut State| s.set_layout(!only, default),
+                )),
+            )),
+    )
+}
+
+fn lighting(p: &Palette, kb: &Keyboard) -> El {
+    let mut chips = row().gap(6.0).flex_wrap().grow(1.0).shrink();
+    for (i, name) in EFFECTS.iter().enumerate() {
+        chips = chips.child(controls::chip(
+            p,
+            format!("led-mode/{i}"),
+            name,
+            usize::from(kb.mode) == i,
+            true,
+            move |s: &mut State| s.set_mode(i as u8),
+        ));
+    }
+    surface::card(
+        p,
+        "Effect",
+        col().gap(12.0).child(chips).child(surface::note(
+            p,
+            "Per key colours are kept as stored on the keyboard and are not edited here.",
+        )),
+    )
+}
+
+fn wireless(p: &Palette, kb: &Keyboard) -> El {
+    let mut status = row().gap(12.0).w_full();
+    match &kb.sides {
+        Some(sides) => {
+            status = status.child(side(p, "Left half", &sides[0])).child(side(
+                p,
+                "Right half",
+                &sides[1],
+            ));
+        }
+        None => status = status.child(surface::note(p, "No reading yet.")),
+    }
+    surface::card(
+        p,
+        "Halves",
+        col()
+            .gap(12.0)
+            .child(status)
+            .child(row().child(controls::outline(
+                p,
+                "battery-refresh",
+                "Read battery again",
+                true,
+                State::refresh_battery,
+            ))),
+    )
+}
+
+fn advanced(p: &Palette, kb: &Keyboard) -> El {
+    let mut rows = col().gap(16.0);
+    let interval = kb.keyscan;
+    rows = rows.child(surface::setting_row(
+        p,
+        "Key scan interval",
+        "How often the halves scan their keys. Lower is faster and uses more power.",
+        &format!("{interval}"),
+        controls::slider(
+            p,
+            "keyscan",
+            "Key scan interval",
+            (f32::from(interval) - 1.0) / 49.0,
+            |s: &mut State, f| s.set_keyscan((1.0 + f * 49.0).round() as u8),
+            move |s: &mut State, by| s.set_keyscan((i32::from(interval) + by).clamp(1, 50) as u8),
+        ),
+    ));
+    for scalar in &kb.scalars {
+        if settings::find(&scalar.name).is_some() {
+            continue;
+        }
+        let shown = settings::generic(scalar.min, scalar.max);
+        if let Some((value, control)) = control(p, kb, &scalar.name, &shown) {
+            rows = rows.child(surface::setting_row(
+                p,
+                &scalar.name,
+                &format!("{} to {}", scalar.min, scalar.max),
+                &value,
+                control,
+            ));
+        }
+    }
+    surface::card(p, "Advanced", rows)
+}
+
+pub fn view(s: &State, p: &Palette) -> El {
+    let Some(kb) = s.ready() else { return el() };
+    let features = kb.layout.map(|l| l.features);
+    let mut tabs = col()
+        .w(200.0)
+        .gap(2.0)
+        .padding(6.0)
+        .radius(theme::CARD_RADIUS)
+        .fill(p.card);
+    for (tab, title) in [
+        (PrefsTab::Keys, "Keys and layers"),
+        (PrefsTab::Lighting, "Lighting"),
+        (PrefsTab::Wireless, "Battery and radio"),
+        (PrefsTab::Advanced, "Advanced"),
+    ] {
+        let offered = match tab {
+            PrefsTab::Lighting => features.is_none_or(|f| f.lighting),
+            PrefsTab::Wireless => features.is_none_or(|f| f.wireless),
+            _ => true,
+        };
+        if !offered {
+            continue;
+        }
+        let active = s.ui.prefs == tab;
+        tabs = tabs.child(
+            el().key(format!("prefs-tab/{tab:?}"))
+                .role("tab")
+                .label(title)
+                .focusable(true)
+                .w_full()
+                .px(12.0)
+                .py(10.0)
+                .radius(theme::RADIUS)
+                .fill(if active { p.raised } else { p.card })
+                .hover_fill(p.raised)
+                .on_press(move |s: &mut State| s.ui.prefs = tab)
+                .child(
+                    text(title)
+                        .font(theme::BODY)
+                        .color(if active { p.text } else { p.muted }),
+                ),
+        );
+    }
+    let content = match s.ui.prefs {
+        PrefsTab::Keys => col().gap(16.0).child(layers(p, kb)).child(sections(
+            p,
+            kb,
+            &[
+                Section::Typing,
+                Section::Superkeys,
+                Section::AutoShift,
+                Section::Combos,
+                Section::CapsWord,
+                Section::Mouse,
+            ],
+        )),
+        PrefsTab::Lighting => {
+            col()
+                .gap(16.0)
+                .child(lighting(p, kb))
+                .child(sections(p, kb, &[Section::Lighting]))
+        }
+        PrefsTab::Wireless => col().gap(16.0).child(wireless(p, kb)).child(sections(
+            p,
+            kb,
+            &[Section::Battery, Section::Radio],
+        )),
+        PrefsTab::Advanced => advanced(p, kb),
+    };
+    col()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(24.0)
+        .child(header(s, p, el()))
+        .child(
+            row().grow(1.0).min_h(0.0).gap(16.0).child(tabs).child(
+                body(
+                    p,
+                    el().key(format!("prefs/{:?}", s.ui.prefs))
+                        .max_w(760.0)
+                        .w_full()
+                        .child(content),
+                )
+                .shrink(),
+            ),
+        )
+}

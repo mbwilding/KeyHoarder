@@ -1,0 +1,243 @@
+//! Layout Editor: a layer selector, the keyboard and the key picker.
+
+use crate::app::{Dialog, Keyboard, State};
+use crate::model::keycode as kc;
+use crate::ui::components::{
+    controls,
+    keyboard::{self, Face},
+    picker, surface,
+};
+use crate::ui::theme::{self, Palette};
+use crate::ui::{Space, header};
+use rune::{El, col, el, row, text};
+
+/// Layer chips shared with the combo editor.
+pub fn layer_chips(
+    p: &Palette,
+    kb: &Keyboard,
+    selected: u8,
+    prefix: &str,
+    choose: impl Fn(&mut State, u8) + Clone + 'static,
+) -> El {
+    let mut chips = row().gap(4.0).items_center();
+    for layer in 0..kb.layers() {
+        let choose = choose.clone();
+        chips = chips.child(
+            controls::chip(
+                p,
+                format!("{prefix}/{layer}"),
+                &(u16::from(layer) + 1).to_string(),
+                layer == selected,
+                true,
+                move |s: &mut State| choose(s, layer),
+            )
+            .help(kb.layer_title(layer)),
+        );
+    }
+    chips
+}
+
+fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
+    let layer = s.ui.layer;
+    let live = kb.active_layer == Some(layer);
+    row()
+        .gap(10.0)
+        .items_center()
+        .flex_wrap()
+        .shrink()
+        .child(layer_chips(p, kb, layer, "layer", State::show_layer))
+        .child(
+            col()
+                .w(96.0)
+                .child(text("Layer").font(theme::SMALL).color(p.muted))
+                .child(
+                    text(kb.layer_title(layer))
+                        .key("layer-title")
+                        .font(theme::STRONG)
+                        .color(p.text)
+                        .truncate(),
+                ),
+        )
+        .child(controls::outline(
+            p,
+            "layer-rename",
+            "Rename",
+            true,
+            |s: &mut State| s.open_dialog(Dialog::RenameLayer),
+        ))
+        .child(controls::outline(
+            p,
+            "layer-copy",
+            "Copy from",
+            true,
+            |s: &mut State| s.open_dialog(Dialog::CopyLayer),
+        ))
+        .child(controls::outline(
+            p,
+            "layer-clear",
+            "Clear",
+            true,
+            |s: &mut State| s.open_dialog(Dialog::ClearLayer),
+        ))
+        .child(
+            controls::outline(
+                p,
+                "layer-show",
+                if live { "Live" } else { "Go live" },
+                !live,
+                move |s: &mut State| s.move_keyboard_to_layer(layer),
+            )
+            .help("Switch the keyboard to this layer"),
+        )
+}
+
+/// The keyboard with the legends of one layer.
+pub fn board(
+    p: &Palette,
+    kb: &Keyboard,
+    layer: u8,
+    space: (f32, f32),
+    selected: impl Fn(usize) -> bool,
+    marked: impl Fn(usize) -> bool,
+    press: impl Fn(&mut State, usize) + Clone + 'static,
+) -> El {
+    let face = |index: usize| Face {
+        legend: kb.legend(kb.key(layer, index)),
+        selected: selected(index),
+        marked: marked(index),
+    };
+    match kb.layout {
+        Some(layout) => {
+            let unit = keyboard::unit(layout, space.0, space.1);
+            keyboard::keyboard(p, layout, unit, face, press)
+        }
+        None => keyboard::grid(p, kb.device.rows, kb.device.columns, face, press),
+    }
+}
+
+pub fn view(s: &State, p: &Palette, space: &Space) -> El {
+    let Some(kb) = s.ready() else { return el() };
+    let room = (
+        space.width,
+        space.height - 64.0 - picker::HEIGHT - 2.0 * 24.0,
+    );
+    let selected = s.ui.selected;
+    col()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(24.0)
+        .child(header(s, p, tools(s, p, kb)))
+        .child(col().grow(1.0).min_h(0.0).justify_center().child(board(
+            p,
+            kb,
+            s.ui.layer,
+            room,
+            |i| selected == Some(i),
+            |_| false,
+            |s: &mut State, index| {
+                s.ui.selected = if s.ui.selected == Some(index) {
+                    None
+                } else {
+                    Some(index)
+                };
+            },
+        )))
+        .child(picker::picker(s, p, s.picked(), false))
+}
+
+/// The open dialog of the layout editor, drawn over the whole window.
+pub fn dialog(s: &State, p: &Palette) -> Option<El> {
+    let kb = s.ready()?;
+    let close: fn(&mut State) = |s| s.ui.dialog = None;
+    let cancel = controls::outline(p, "dialog-cancel", "Cancel", true, close);
+    let title = kb.layer_title(s.ui.layer);
+    Some(match s.ui.dialog? {
+        Dialog::RenameLayer => surface::dialog(
+            p,
+            &format!("Rename {title}"),
+            col()
+                .gap(16.0)
+                .child(controls::field(
+                    p,
+                    "layer-name",
+                    "Layer name",
+                    &s.ui.layer_name,
+                    390.0,
+                    |s: &mut State| &mut s.ui.layer_name,
+                    State::rename_layer,
+                ))
+                .child(surface::note(
+                    p,
+                    format!(
+                        "Up to {} bytes, stored on the keyboard.",
+                        kb.device.layer_name_bytes
+                    ),
+                ))
+                .child(
+                    row()
+                        .gap(10.0)
+                        .justify_end()
+                        .child(cancel)
+                        .child(controls::primary(
+                            p,
+                            "layer-name-apply",
+                            "Rename",
+                            true,
+                            State::rename_layer,
+                        )),
+                ),
+            close,
+        ),
+        Dialog::CopyLayer => {
+            let mut list = col().gap(6.0);
+            for layer in (0..kb.layers()).filter(|&l| l != s.ui.layer) {
+                list = list.child(controls::chip(
+                    p,
+                    format!("copy-from/{layer}"),
+                    &format!("{}  {}", u16::from(layer) + 1, kb.layer_title(layer)),
+                    false,
+                    true,
+                    move |s: &mut State| s.copy_layer(layer),
+                ));
+            }
+            surface::dialog(
+                p,
+                &format!("Copy another layer over {title}"),
+                col()
+                    .gap(16.0)
+                    .child(list)
+                    .child(row().justify_end().child(cancel)),
+                close,
+            )
+        }
+        Dialog::ClearLayer => surface::dialog(
+            p,
+            &format!("Clear {title}"),
+            col()
+                .gap(16.0)
+                .child(surface::note(p, "Fill every key of this layer with:"))
+                .child(
+                    row()
+                        .gap(10.0)
+                        .child(controls::chip(
+                            p,
+                            "clear/none",
+                            "No key",
+                            false,
+                            true,
+                            |s: &mut State| s.clear_layer(kc::NO_KEY),
+                        ))
+                        .child(controls::chip(
+                            p,
+                            "clear/transparent",
+                            "Transparent",
+                            false,
+                            true,
+                            |s: &mut State| s.clear_layer(kc::TRANSPARENT),
+                        )),
+                )
+                .child(row().justify_end().child(cancel)),
+            close,
+        ),
+    })
+}

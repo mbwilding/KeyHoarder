@@ -32,7 +32,10 @@
               "rustfmt"
               "rust-src"
             ];
-            targets = [ "thumbv7em-none-eabihf" ];
+            targets = [
+              "thumbv7em-none-eabihf"
+              "wasm32-unknown-unknown"
+            ];
           };
         in
         {

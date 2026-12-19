@@ -1,0 +1,286 @@
+//! A simulated keyboard backed by the firmware's own settings model. It answers the
+//! configuration protocol without hardware, for the demo mode and for tests.
+
+use config_protocol::{
+    self as protocol, Description, Event, LoaderState, MAX_CHUNK, MAX_MESSAGE, Reason, Request,
+    Response, SaveState, Side, Table,
+};
+use keyboard_settings::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, Model};
+
+const TABLES: [usize; 6] = [800 * 2, 774 * 2, 289 * 2, 2048, 64, 1780];
+
+pub struct Sim {
+    model: Model,
+    top: u8,
+    save: SaveState,
+    pub events: Vec<Event>,
+    /// Requests answered, for tests.
+    pub served: usize,
+    pub saves: usize,
+}
+
+impl Default for Sim {
+    fn default() -> Self {
+        let mut model = Model::default();
+        for (layer, name) in ["Base", "Numpad"].into_iter().enumerate() {
+            let _ = model.set_layer_name(layer, name);
+        }
+        Self {
+            model,
+            top: 0,
+            save: SaveState::Ready,
+            events: Vec::new(),
+            served: 0,
+            saves: 0,
+        }
+    }
+}
+
+fn unit(table: Table) -> usize {
+    match table {
+        Table::Palette => 4,
+        Table::Macros => 1,
+        _ => 2,
+    }
+}
+
+impl Sim {
+    fn table(&self, table: Table) -> Vec<u8> {
+        let words = |w: &mut dyn Iterator<Item = u16>| w.flat_map(u16::to_le_bytes).collect();
+        match table {
+            Table::Keys => words(&mut (0..800).map(|i| self.model.key(i).unwrap_or(0))),
+            Table::Superkeys => words(&mut self.model.superkeys().iter().copied()),
+            Table::Combos => words(&mut self.model.combos().iter().copied()),
+            Table::Macros => self.model.macros().to_vec(),
+            Table::Palette => self.model.palette().to_vec(),
+            Table::Colors => self.model.colors().to_vec(),
+        }
+    }
+
+    fn write(&mut self, table: Table, offset: usize, data: &[u8]) -> bool {
+        let words = crate::model::words(data);
+        match table {
+            Table::Keys => self.model.set_keys(offset / 2, &words),
+            Table::Superkeys => self.model.set_superkeys(offset / 2, &words),
+            Table::Combos => self.model.set_combo_words(offset / 2, &words),
+            Table::Macros => self.model.set_macros(offset, data),
+            Table::Palette => self.model.set_palette(offset, data),
+            Table::Colors => self.model.set_colors(offset, data),
+        }
+        .is_ok()
+    }
+
+    fn bounds(table: Table, offset: u16, len: usize) -> bool {
+        let offset = usize::from(offset);
+        len <= MAX_CHUNK
+            && offset.is_multiple_of(unit(table))
+            && len.is_multiple_of(unit(table))
+            && offset + len <= TABLES[table as usize]
+    }
+
+    fn respond(&mut self, request: Request<'_>, scratch: &mut Vec<u8>) -> Vec<u8> {
+        let done = |ok: bool, reason| {
+            if ok {
+                Response::Done
+            } else {
+                Response::Rejected(reason)
+            }
+        };
+        let layer_ok = |layer: u8| usize::from(layer) < LAYER_NAMES_COUNT;
+        let response = match request {
+            Request::Describe => Response::Description(Description {
+                protocol: protocol::VERSION,
+                vendor: "dygma",
+                model: "defy",
+                board: "simulated",
+                version: env!("CARGO_PKG_VERSION"),
+                rows: 5,
+                columns: 16,
+                layers: LAYER_NAMES_COUNT as u8,
+                scalars: Model::scalar_count() as u16,
+                tables: TABLES.map(|n| n as u16),
+                layer_name_bytes: LAYER_NAME_BYTES as u8,
+                chip_id: None,
+                chip_info: None,
+            }),
+            Request::ReadTable { table, offset, len } => {
+                if !Self::bounds(table, offset, len.into()) {
+                    Response::Rejected(Reason::OutOfRange)
+                } else {
+                    let at = usize::from(offset);
+                    *scratch = self.table(table)[at..at + usize::from(len)].to_vec();
+                    Response::Table(scratch)
+                }
+            }
+            Request::WriteTable {
+                table,
+                offset,
+                data,
+            } => {
+                let ok = Self::bounds(table, offset, data.len())
+                    && self.write(table, offset.into(), data);
+                done(ok, Reason::OutOfRange)
+            }
+            Request::ScalarInfo { index } => match Model::scalar_info(index.into()) {
+                Some((name, min, max)) => Response::ScalarInfo { name, min, max },
+                None => Response::Rejected(Reason::OutOfRange),
+            },
+            Request::ReadScalar { index } => match self.model.scalar(index.into()) {
+                Some(value) => Response::Scalar(value),
+                None => Response::Rejected(Reason::OutOfRange),
+            },
+            Request::WriteScalar { index, value } => done(
+                self.model.set_scalar(index.into(), value).is_ok(),
+                Reason::OutOfRange,
+            ),
+            Request::ReadLayerName { layer } => match self.model.layer_name(layer.into()) {
+                Some(name) => {
+                    *scratch = name.as_bytes().to_vec();
+                    Response::LayerName(core::str::from_utf8(scratch).unwrap_or(""))
+                }
+                None => Response::Rejected(Reason::OutOfRange),
+            },
+            Request::WriteLayerName { layer, name } => done(
+                self.model.set_layer_name(layer.into(), name).is_ok(),
+                Reason::OutOfRange,
+            ),
+            Request::ReadMode => Response::Mode(self.model.mode()),
+            Request::WriteMode { mode } => {
+                done(self.model.set_mode(mode).is_ok(), Reason::OutOfRange)
+            }
+            Request::StepMode { next } => {
+                let mode = (self.model.mode() + if next { 1 } else { 10 }) % 11;
+                let _ = self.model.set_mode(mode);
+                Response::Mode(mode)
+            }
+            Request::Layers => Response::Layers {
+                active: 1 << self.top,
+                top: self.top,
+            },
+            Request::MoveToLayer { layer } | Request::ActivateLayer { layer } => {
+                if layer_ok(layer) {
+                    self.top = layer;
+                    self.events.push(Event::Layer(layer));
+                }
+                done(layer_ok(layer), Reason::OutOfRange)
+            }
+            Request::DeactivateLayer { layer } => done(layer_ok(layer), Reason::OutOfRange),
+            Request::SetLayers { mask } => done(mask != 0, Reason::OutOfRange),
+            Request::Save => {
+                self.save = SaveState::Saved;
+                self.saves += 1;
+                Response::Save(self.save)
+            }
+            Request::SaveStatus => Response::Save(self.save),
+            Request::Loader(_) => Response::Loader(LoaderState::Unavailable),
+            Request::ReadLayout => {
+                let (only_custom, default_layer) = self.model.layout();
+                Response::Layout {
+                    only_custom,
+                    default_layer: default_layer as u8,
+                }
+            }
+            Request::WriteLayout {
+                only_custom,
+                default_layer,
+            } => {
+                if layer_ok(default_layer) {
+                    self.model.set_layout(only_custom, default_layer.into());
+                }
+                done(layer_ok(default_layer), Reason::OutOfRange)
+            }
+            Request::ReadKeyscan => Response::Keyscan(self.model.keyscan()),
+            Request::WriteKeyscan { interval } => {
+                self.model.set_keyscan(interval);
+                Response::Done
+            }
+            Request::TriggerMacro { .. } | Request::RefreshBattery { .. } => Response::Done,
+            Request::Telemetry => {
+                let side = |device, level| Side {
+                    connected: true,
+                    device,
+                    level: Some(level),
+                    status: Some(0),
+                    version: None,
+                };
+                Response::Telemetry([side(1, 86), side(2, 72)])
+            }
+            Request::State(_) | Request::Diagnostics(_) => Response::Rejected(Reason::Unsupported),
+        };
+        let mut buffer = [0u8; MAX_MESSAGE];
+        protocol::encode(&response, &mut buffer)
+            .map(|b| b.to_vec())
+            .unwrap_or_default()
+    }
+
+    /// Answers one encoded request with an encoded response.
+    pub fn exchange(&mut self, message: &[u8]) -> Result<Vec<u8>, String> {
+        self.served += 1;
+        let mut scratch = Vec::new();
+        let reply = match protocol::decode::<Request<'_>>(message) {
+            Some(request) => self.respond(request, &mut scratch),
+            None => {
+                let mut buffer = [0u8; 8];
+                protocol::encode(&Response::Rejected(Reason::Malformed), &mut buffer)
+                    .map(|b| b.to_vec())
+                    .unwrap_or_default()
+            }
+        };
+        Ok(reply)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask(sim: &mut Sim, request: Request<'_>) -> Vec<u8> {
+        let mut buffer = [0u8; MAX_MESSAGE];
+        let message = protocol::encode(&request, &mut buffer).unwrap().to_vec();
+        sim.exchange(&message).unwrap()
+    }
+
+    #[test]
+    fn serves_tables_scalars_and_rejections() {
+        let mut sim = Sim::default();
+        let reply = ask(
+            &mut sim,
+            Request::ReadTable {
+                table: Table::Keys,
+                offset: 0,
+                len: 4,
+            },
+        );
+        assert_eq!(
+            protocol::decode::<Response<'_>>(&reply),
+            Some(Response::Table(&[0x29, 0, 0x1e, 0]))
+        );
+        let reply = ask(
+            &mut sim,
+            Request::WriteTable {
+                table: Table::Keys,
+                offset: 1,
+                data: &[4, 0],
+            },
+        );
+        assert_eq!(
+            protocol::decode::<Response<'_>>(&reply),
+            Some(Response::Rejected(Reason::OutOfRange))
+        );
+        let reply = ask(&mut sim, Request::WriteScalar { index: 0, value: 4 });
+        assert_eq!(
+            protocol::decode::<Response<'_>>(&reply),
+            Some(Response::Rejected(Reason::OutOfRange))
+        );
+        let reply = ask(&mut sim, Request::MoveToLayer { layer: 1 });
+        assert_eq!(
+            protocol::decode::<Response<'_>>(&reply),
+            Some(Response::Done)
+        );
+        assert_eq!(sim.events, vec![Event::Layer(1)]);
+        assert_eq!(
+            protocol::decode::<Response<'_>>(&sim.exchange(&[0xff, 0xff]).unwrap()),
+            Some(Response::Rejected(Reason::Malformed))
+        );
+    }
+}

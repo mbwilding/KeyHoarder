@@ -1,0 +1,18 @@
+//! Settings as the firmware stores them, decoded for the editors. No device access here.
+
+pub mod combos;
+pub mod keycode;
+pub mod macros;
+pub mod settings;
+pub mod superkeys;
+pub mod text;
+
+/// Little endian words, as the word tables store them.
+pub fn words(bytes: &[u8]) -> Vec<u16> {
+    bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|w| u16::from_le_bytes(*w))
+        .collect()
+}

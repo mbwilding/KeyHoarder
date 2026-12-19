@@ -22,6 +22,8 @@ hot = ["rune/hot"]
 [dependencies]
 dygma-device = { path = "../../crates/dygma-device" }
 config-client = { path = "../../crates/config-client" }
+keyboard-settings = { path = "../../crates/keyboard-settings" }
+keyboards = { path = "../../keyboards" }
 config-protocol = { path = "../../crates/config-protocol" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

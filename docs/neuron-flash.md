@@ -201,7 +201,9 @@ cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> target/trial-cand
 cargo flash-neuron --identify --device /dev/hidrawN
 ```
 
-The loader port can differ from any earlier one; list `/dev/serial/by-id` first. The saved record keeps loading, because empty layer names decode the same at either length. Every step needs separate approval on hardware.
+The loader port can differ from any earlier one; list `/dev/serial/by-id` first. Every step needs separate approval on hardware.
+
+**Installed on 20 December 2026.** HID loader entry with the top left key worked first time, the guard matched the first HID build and the loader acknowledged CRC32 and start. `--identify` then reported settings `Failed`: shrinking layer names lowered `MAX_RECORD` below the 7,980 byte record saved by the previous build, so the store refused it and the keyboard served defaults. Nothing was overwritten. Restoring the private record over HID and saving it in the new 7,860 byte form fixed it. Any change that shrinks `MAX_RECORD` needs a restore and save after install, and the rehearsal does not yet load a record saved by the previous build. After an unplugged power cycle the firmware reported `Loaded` and every section matched the private record.
 
 ### Hardware install on 20 December 2026
 

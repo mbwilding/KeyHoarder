@@ -2,13 +2,13 @@
 
 **Experimental. Hardware trials remain blocked.** The Rust host tool builds a plan from pinned files and exercises the serial upload in memory. A dry run never enumerates or opens serial ports. Only synthetic peers have exercised the serial protocol. Read the [recovery checklist](recovery.md#approval-and-rollback-checklist) first.
 
-**Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed revision and its response format remain unknown.
+**Historical framing verified offline.** The [published N2 loader](n2-bootloader.md#usb-and-acknowledgements) queues five byte responses. The Rust client now checks the entire frame. The installed loader matched historical code and MBR comparisons. Only CRC replies have been verified on hardware.
 
 ## CRC identification
 
 Run `cargo flash-neuron --identify-crc` to preview the comparisons offline. This needs no firmware files or serial port.
 
-**Adding `--port <bootloader-port>` enables live serial access.** This is untested on hardware. The [identification mode](../tools/neuron-inspect/src/identify.rs) requires an already running loader and checks the named USB port for `35ef:0013` before and after opening it. It cannot request bootloader entry, erase, upload, start or automatically retry. Loader entry itself can write flash.
+**Adding `--port <bootloader-port>` enables live serial access.** See the [live comparison](physical-recovery.md#live-crc-identification) on the owner’s unit. The [identification mode](../tools/neuron-inspect/src/identify.rs) requires an already running loader and checks the named USB port for `35ef:0013` before and after opening it. It cannot request bootloader entry, erase, upload, start or automatically retry. Loader entry itself can write flash.
 
 The only permitted requests are four fixed CRC32 comparisons in this order.
 

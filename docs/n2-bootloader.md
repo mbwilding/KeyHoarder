@@ -1,6 +1,6 @@
 # Historical Defy Wireless N2 bootloader
 
-**Keep recovery testing offline.** Two public Dygmalab images contain identical bootloader bytes. This build can program flash before a host sends anything. The Rust uploader now models its USB replies. Neither the connected unit's installed build nor a safe recovery sequence is known.
+**Keep recovery testing offline.** Two public Dygmalab images contain identical bootloader bytes. This build can program flash before a host sends anything. The Rust uploader now models its USB replies. The [live CRC comparisons](physical-recovery.md#live-crc-identification) strongly support this code at `0x77000`. Failed application recovery remains unverified.
 
 ## Provenance
 

@@ -18,6 +18,21 @@ The owner confirmed the keyboard worked as before after reconnecting. No live co
 
 The intervals include manual handling. The kernel history independently recorded one same port cycle and 39 matching application sightings. The [93 byte bootloader descriptor fixture](../fixtures/defy-usb/bootloader-descriptors.bin) contains no USB string values. Its SHA256 is `b3f862a25e5033d17f2eb87f33e6c3fcadeb36c131296064d2cba41794828b7d`. [All 93 bytes match the historical N2 output in QEMU](n2-bootloader.md#captured-usb-descriptors-in-qemu) at both tested erase limits. The loader presented a placeholder serial. Neither this match nor revision `0100` identifies the installed build or erase range. Internal flash writes during entry cannot be ruled out.
 
+## Live CRC identification
+
+On 19 December 2026 the owner authorised a separate [CRC identification](neuron-flash.md#crc-identification) session. The observer verified the stock USB and HID descriptors, CDC binding, export identity and matching private copy. A brief normal reconnection preceded loader entry. At 152.502 s the same port presented `35ef:0013`, the placeholder serial and all 93 expected descriptor bytes. The Rust client completed one session on that port. Its four fixed comparisons returned the following results.
+
+| Comparison | Reply |
+| --- | --- |
+| 28,500 bytes from `0x77000` against CRC32 `080F9450` | ACK |
+| MBR word at `0xFF8` against `0x75000` | ERR |
+| Same word against `0x77000` | ACK |
+| Same word against `0xFFFFFFFF` | ERR |
+
+The joint match strongly supports historical N2 at `0x77000`. The [two vendor images](n2-bootloader.md#provenance) contain identical loader code. CRC comparisons do not establish package provenance or supply a raw MBR dump. No UICR read, erase, upload, start or retry was requested. Loader entry can independently change flash. Sized erase and recovery after a failed application remain untested on hardware.
+
+The observer saw the loader disconnect at 181.781 s. At 226.287 s the same port returned to `35ef:0012` with the original application serial, stock USB and HID descriptors and CDC binding. The observer closed normally. Settings and pairing were not queried.
+
 ## What the evidence supports
 
 * [Dygma's reset guide](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) and [firmware recovery guide](https://support.dygma.com/hc/en-us/articles/15268333842333-I-can-t-flash-the-firmware-of-my-Dygma-Defy-or-Dygma-Raise-2) describe the standard Neuron's side button and warn of a factory reset. Both proceed to a firmware update. They give no point at which settings are guaranteed safe and no documented exit without an upload. The Y shaped wired model uses a different procedure. The [unplug instruction for the original Raise](https://support.dygma.com/hc/en-us/articles/360007165617-How-do-I-force-an-OG-Dygma-Raise-into-bootloader-mode) applies to that model only.

@@ -23,12 +23,14 @@ Every dry run now sends the real upload sequence to a [simulated peer](../tools/
 
 The tool verifies both stock file hashes and reconstructs the stock bytes. With `--elf` it also runs the [ELF checks](memory.md#repeat-the-offline-check). The selected SHA256 covers only bytes to write. The final partial page is rounded up for the erase request. Each operation below is a proposed range, with the upper bound excluded.
 
-| Selected bytes | Write range | Requested erase | Pages |
+| Selected bytes | Payload range | Requested erase | Pages |
 | --- | --- | --- | ---: |
 | Stock application | `0x2E000..0x52758` | `0x2E000..0x53000` | 37 |
 | Stock combined | `0x27000..0x52758` | `0x27000..0x53000` | 44 |
 | Rust application at `e5c5b6f` | `0x2E000..0x44D88` | `0x2E000..0x45000` | 23 |
 | Rust combined at `e5c5b6f` | `0x27000..0x44D88` | `0x27000..0x45000` | 30 |
+
+The historical loader [requests an extra word](n2-bootloader.md#page-and-word-requests-in-qemu) after aligned chunks. The application and combined payloads end four bytes before the exclusive programming bounds of `0x44D8C` for Rust and `0x5275C` for stock. Plans that would cross the requested erase boundary are rejected.
 
 The default preserves the installed radio region if the bootloader honours the requested range. Confirm that the installed RF component matches and that the bootloader accepts an application start at `0x2E000`. A shorter replacement leaves old bytes beyond the last requested page. Confirm boot validation and any requirements for clearing trailing pages. The `--combined` option deliberately includes the pinned RF host and padding. An interrupted combined write risks losing the RF entry point. Neither mode includes a half image, MBR, SoftDevice, bootloader or user settings.
 
@@ -39,6 +41,8 @@ Run [the trial script](../tools/trial/run.sh) from the repository root with cach
 ```sh
 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
 ```
+
+With both the [historical combined image](n2-bootloader.md#provenance) and SDK 17.1.0 cached locally, set `HISTORICAL=1` alongside `DYGMA_BACKUP` for the extended rehearsal. It checks the [N2 handoff](startup.md#historical-n2-through-s140), [button decisions](n2-bootloader.md#recovery-selection-in-qemu) and [actual request lengths](n2-bootloader.md#page-and-word-requests-in-qemu) on simulated peripherals. The historical reference has no role in the real upload path.
 
 The ordinary wired build leaves the half reset pins as inputs, N2 reboot disabled and settings volatile. It has 53,884 bytes between static RAM and the initial stack pointer. The script checks the [RF handoff](startup.md#executing-the-final-rf-call) and [interrupt masks from RF reset](startup.md#interrupt-masks-from-rf-reset) before both simulated upload plans. It leaves the release ELF under `target/thumbv7em-none-eabihf/release/neuron-wireless`. It removes temporary raw images on exit. It never supplies a serial port or enables writing.
 

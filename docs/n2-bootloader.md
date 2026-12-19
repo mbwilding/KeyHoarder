@@ -89,3 +89,23 @@ The initialisation at `0x7B798` uses base `0x1000` and span `0x76000` from `0x7B
 | Stock application bytes alone | `0x2E000..0x53000` | 37 | Leaves RF host and storage outside the span |
 
 The same sized vendor request overlaps two FDS pages under the lower layout. The model cannot establish actual protection, accepted image starts or safe rollback. Follow the [vendor evidence checklist](recovery.md#evidence-still-needed-from-dygma) before any device trial.
+
+## Recovery selection in QEMU
+
+The [button guest](../tools/trial/button.rs) enters the historical polling loop at `0x7BBCE` with synthetic initialised state. P0.18 and RTC1 use RAM registers. The guest skips hardware timer scheduling, supplies counter readings and stops each poll at `0x7C17E` or immediately before the final page erase at `0x7C1AE`. It executes the loader's GPIO sampling, debounce, timer calculations, record comparison and state selection. It uses the original CRC routine to seed valid records.
+
+Nine cases each passed with intact reset pointers, an erased application reset pointer, and both RF and application reset pointers erased. The selection was independent of those vectors. With the button released and no request, state 2 switched to application state 5 at tick 3,277. With a fresh timer sample and a decision poll at tick 3,277, a press beginning at tick 1,639 reached update state 3. A press at tick 1,640 missed it. A short press cancelled. State 3 persisted across release and a later poll.
+
+The debounce timer adds 1,638 ticks to the cached time before refreshing it. With the previous sample at zero and the first low sample at tick 1,640, another low sample at 1,641 already selected update. These are scripted polls, not physical button timing recommendations.
+
+A valid matching record with no request skipped the final page erase on button entry. Clearing a pending request or comparing a default record with an erased page reached the erase decision. Earlier MBR programming, enumeration, power loss and exit remain untested. The model cannot establish a safe physical rehearsal.
+
+## Page and word requests in QEMU
+
+The [page guest](../tools/trial/pages.rs) executes the historical command callback at `0x79C00` with prepared buffers and driver state. The original dispatch table at `0x7DE14` reaches the batch and word routines. The guest replaces NVMC entry points `0x78650` and `0x78680` with recorders, supplies completion callbacks and redirects watchdog reloads to RAM. USB transport, command parsing, flash physics and protection are outside the test.
+
+Ten erase cases matched every page address and batch count. Raw and rounded lengths produced the same spans for both Rust and stock from both start addresses. The two vendor examples produced 75 and 80 pages. Synthetic aligned payloads exercised all 30 candidate and 44 stock blocks including both partial final blocks.
+
+**A write can touch one more word than its payload.** The working queue has 132 usable bytes for 128 payload bytes. At `0x79D1E..0x79D30` the loader appends four minus the remainder modulo four, including four bytes when already aligned. It copies those bytes from the destination immediately after the payload. The guest compared every payload word and the additional word at the NVMC boundary. Each full internal chunk requested 33 words. Intermediate chunks overlap the next chunk by a word. The dry run assumes the following word is still erased. This replay cannot verify the electrical effects of repeated programming.
+
+For this build the last exclusive programming address is `0x44D8C` for Rust and `0x5275C` for stock. Both fit within their own erase plans. The Rust flasher now rejects images ending exactly on a page boundary, including the provisional limit, because the historical trailing word would be outside the reviewed range. It never extends an erase automatically.

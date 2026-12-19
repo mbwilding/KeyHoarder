@@ -9,6 +9,7 @@ const TRIAL: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d
 const SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
 const INSTALLED: &str = "C0002e000,00017f38,0986121d#";
 const FOURTH_TRIAL: &str = "C0002e000,000183b0,0c985ff7#";
+const PERSISTENCE_SOURCE: &str = "C0002e000,0001a9b8,483f2822#";
 const STOCK: &str = "03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746";
 /// SHA256 of the reviewed persistence application digest text. The digest itself stays private.
 const REVIEW_COMMITMENT: &str = "c64c25f3eb16e603630e61c251cc4d2fc4976c20bd77c5188cd779023ae7d5fe";
@@ -20,6 +21,7 @@ pub(super) enum Mode {
     Trial,
     Settings,
     Persistence(&'static str),
+    Reinstall(&'static str),
     Rollback,
 }
 
@@ -28,7 +30,7 @@ impl Mode {
         match self {
             Self::Trial => TRIAL,
             Self::Settings => SETTINGS,
-            Self::Persistence(digest) => digest,
+            Self::Persistence(digest) | Self::Reinstall(digest) => digest,
             Self::Rollback => STOCK,
         }
     }
@@ -82,13 +84,22 @@ fn parse<'a>(
         (Some("--guarded-settings"), [elf, rest @ ..]) => {
             (Mode::Settings, Some(Path::new(elf)), rest)
         }
-        (Some("--guarded-persistence"), [elf, review, rest @ ..]) => {
+        (
+            Some(flag @ ("--guarded-persistence" | "--guarded-reinstall")),
+            [elf, review, rest @ ..],
+        ) => {
             let elf = Path::new(elf);
             let review = Path::new(review);
             if !plain(elf) || !plain(review) {
                 return Err(USAGE.into());
             }
-            (Mode::Persistence(pin(review)?), Some(elf), rest)
+            let digest = pin(review)?;
+            let mode = if flag == "--guarded-reinstall" {
+                Mode::Reinstall(digest)
+            } else {
+                Mode::Persistence(digest)
+            };
+            (mode, Some(elf), rest)
         }
         (Some("--guarded-rollback"), rest) => (Mode::Rollback, None, rest),
         _ => return Err(USAGE.into()),
@@ -175,6 +186,10 @@ impl<'a> Guard<'a> {
             Mode::Trial => Some((self.stock.crc_request(), "stock application")),
             Mode::Settings => Some((INSTALLED.into(), "installed Rust RC application")),
             Mode::Persistence(_) => Some((FOURTH_TRIAL.into(), "fourth trial application")),
+            Mode::Reinstall(_) => Some((
+                PERSISTENCE_SOURCE.into(),
+                "installed persistence application",
+            )),
             Mode::Rollback => None,
         }
     }
@@ -183,11 +198,14 @@ impl<'a> Guard<'a> {
         if plan.start != APP || digest != self.mode.digest() {
             return Err("expected the reviewed application only".into());
         }
-        if matches!(self.mode, Mode::Persistence(_))
+        if matches!(self.mode, Mode::Persistence(_) | Mode::Reinstall(_))
             && (plan.start + plan.data.len() != PERSISTENCE_END
                 || plan.erase_end != PERSISTENCE_ERASE_END)
         {
             return Err("persistence image bounds differ from the reviewed layout".into());
+        }
+        if matches!(self.mode, Mode::Reinstall(_)) && plan.crc_request() != PERSISTENCE_SOURCE {
+            return Err("reinstall image differs from the installed persistence CRC".into());
         }
         plan.authorise(digest, 0x77000)
     }
@@ -262,6 +280,100 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
     Ok(())
 }
 
+/// Installed applications a CRC verified start may hand off to.
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 3] {
+    [
+        (PERSISTENCE_SOURCE.into(), "persistence", Profile::Embassy),
+        (FOURTH_TRIAL.into(), "fourth trial", Profile::Embassy),
+        (stock.crc_request(), "stock 2.6.0", Profile::Stock),
+    ]
+}
+
+/// Compares only, then sends start when one known application matches. Never erases or writes.
+pub(super) fn verified_start(
+    guard: &Guard<'_>,
+    port: &mut (impl Link + ?Sized),
+    same_device: impl FnOnce() -> Result<()>,
+) -> Result<Profile> {
+    let matched = (|| {
+        guard.preflight(port)?;
+        for (request, name, profile) in known_applications(&guard.stock) {
+            if super::exchange(port, &request, 2)? == super::Reply::Ack {
+                return Ok((name, profile));
+            }
+        }
+        Err("installed application matches no reviewed image".into())
+    })()
+    .and_then(|found: (&str, Profile)| same_device().map(|()| found))
+    .map_err(|e| format!("Start withheld. {e}"))?;
+    println!("Installed {} application confirmed.", matched.0);
+    command(port, "S#", 1).map_err(|e| {
+        if e.is::<super::LostStart>() {
+            e
+        } else {
+            format!("Comparisons passed. Start unconfirmed ({e}).").into()
+        }
+    })?;
+    Ok(matched.1)
+}
+
+fn start_args(args: &[OsString]) -> Result<(&Path, &Path, Option<&str>)> {
+    let [flag, release, radio, tail @ ..] = args else {
+        return Err(USAGE.into());
+    };
+    if flag != "--guarded-start" || !plain(Path::new(release)) || !plain(Path::new(radio)) {
+        return Err(USAGE.into());
+    }
+    let port = match tail {
+        [] => None,
+        [flag, path] if flag == "--port" && plain(Path::new(path)) => {
+            Some(path.to_str().ok_or(USAGE)?)
+        }
+        _ => return Err(USAGE.into()),
+    };
+    Ok((release.as_ref(), radio.as_ref(), port))
+}
+
+pub fn start(args: &[OsString]) -> Result<()> {
+    let (release, radio, path) = start_args(args)?;
+    let stock = build_image(
+        &fs::read_to_string(release)?,
+        &fs::read_to_string(radio)?,
+        None,
+    )?;
+    let guard = Guard::new(Mode::Rollback, &stock)?;
+    println!("Comparisons only, then start. No erase, upload or write.");
+    println!(
+        "Require historical N2 at 0x77000, matching MBR pointer and RF prefix {}.",
+        guard.rf
+    );
+    for (request, name, _) in known_applications(&guard.stock) {
+        println!("Accept the installed {name} application via {request}");
+    }
+    let Some(path) = path else {
+        println!("Offline preview. No device access.");
+        return Ok(());
+    };
+    let watch = Watch::guarded(path)?;
+    let same_device = || {
+        if Watch::guarded(path)? != watch {
+            return Err("bootloader connection changed".into());
+        }
+        Ok(())
+    };
+    let mut port = transport::open(path)?;
+    same_device()?;
+    let result = verified_start(&guard, port.as_mut(), same_device);
+    drop(port);
+    let profile = match &result {
+        Ok(profile) => *profile,
+        Err(_) => Profile::Embassy,
+    };
+    check_start(result.map(|_| ()), || watch.report(profile))?;
+    println!("Start acknowledged. Boot remains unverified.");
+    Ok(())
+}
+
 pub fn run(args: &[OsString]) -> Result<()> {
     let args = parse(args, review_pin)?;
     let release = fs::read_to_string(args.release)?;
@@ -291,6 +403,9 @@ pub fn run(args: &[OsString]) -> Result<()> {
         }
         Mode::Persistence(_) => println!(
             "Also require the installed fourth trial application CRC32 via {FOURTH_TRIAL} and the private review pin."
+        ),
+        Mode::Reinstall(_) => println!(
+            "Also require the same persistence application already installed via {PERSISTENCE_SOURCE} and the private review pin."
         ),
         Mode::Rollback => (),
     }
@@ -399,6 +514,11 @@ mod tests {
                 REVIEWED,
                 SETTINGS,
             ),
+            (
+                "--guarded-reinstall release radio candidate review.pin",
+                REVIEWED,
+                STOCK,
+            ),
         ] {
             let pin = |path: &Path| {
                 assert_eq!(path, Path::new("review.pin"));
@@ -438,6 +558,35 @@ mod tests {
         ] {
             parse(&words(line), no_pin).unwrap();
         }
+    }
+
+    #[test]
+    fn start_previews_offline_and_rejects_write_options() {
+        assert_eq!(
+            start_args(&words("--guarded-start release radio"))
+                .unwrap()
+                .2,
+            None
+        );
+        assert_eq!(
+            start_args(&words("--guarded-start release radio --port tty"))
+                .unwrap()
+                .2,
+            Some("tty")
+        );
+        for suffix in [
+            "--port",
+            "--write tty hash",
+            "--port tty --write tty hash",
+            "--port tty extra",
+            "--port --combined",
+            "--elf file",
+        ] {
+            assert!(
+                start_args(&words(&format!("--guarded-start release radio {suffix}"))).is_err()
+            );
+        }
+        assert!(start_args(&words("--guarded-start --port tty")).is_err());
     }
 
     #[test]

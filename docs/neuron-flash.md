@@ -185,7 +185,7 @@ The historical limit uses `0x75000..0x77000` for settings. The lower simulation 
 
 ## Guarded persistence installer
 
-**Installed on 19 December 2026 in the [fifth wired trial](physical-recovery.md#fifth-wired-rust-trial).** The production client exposes `--guarded-persistence`. It defaults to an offline preview and follows the same [guarded sequence](#guarded-trial-and-stock-rollback) as the other directions. Its source is the [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial), so it cannot reinstall or replace the build it installed. A later direction must take the persistence build as source with its own fresh CRC check. The live run confirmed every comparison on the first attempt and N2 acknowledged the payload CRC and start.
+**Installed on 19 December 2026 in the [fifth wired trial](physical-recovery.md#fifth-wired-rust-trial).** The production client exposes `--guarded-persistence`. It defaults to an offline preview and follows the same [guarded sequence](#guarded-trial-and-stock-rollback) as the other directions. Its source is the [fourth wired trial](physical-recovery.md#fourth-wired-rust-trial), so it cannot reinstall or replace the build it installed. The [verified start and reinstall](#leaving-the-loader-after-software-entry) directions take the persistence build as source. The live run confirmed every comparison on the first attempt and N2 acknowledged the payload CRC and start.
 
 ```sh
 cargo flash-neuron --guarded-persistence "$release" "$radio" \
@@ -207,6 +207,25 @@ The host tests cover the production path with mock transports. The synthetic cas
 Offline previews on this machine accepted the reviewed image and rejected the settings diagnostic ELF on bounds, the persistence ELF under `--guarded-settings` on digest, a non pin file and a `--write` suffix with another digest. The private rehearsal below was rerun after the change. See the [progress list](../PLAN.md#checklist) for the outcome.
 
 **Still unverified.** Recovery after an interrupted NVMC operation, software loader entry on this unit and loader exit without a write. The command cannot enter the loader, restore settings or retry. Any further hardware use needs separate approval with the [recovery checklist](recovery.md#approval-and-rollback-checklist) open and the internal button accessible.
+
+## Leaving the loader after software entry
+
+[Top left key entry](n2-reboot.md#key-confirmation-in-qemu) leaves the installed application intact. Historical N2 consumes the request record and selects normal startup on the next boot, and its start path performs no application validation. Two guarded directions return to the application without opening the Neuron.
+
+```sh
+cargo flash-neuron --guarded-start "$release" "$radio"
+cargo flash-neuron --guarded-reinstall "$release" "$radio" \
+  "target/trial-candidate/$REVIEW_SHA256/neuron-wireless.elf" target/persistence-review.pin
+```
+
+Both preview offline. `--guarded-start` takes `--port <bootloader-port>` and `--guarded-reinstall` takes the usual `--write <bootloader-port> <persistence-sha256>`.
+
+* **Verified start sends no erase, upload or write.** On the open port it repeats the four identification comparisons, the RF prefix CRC and then compares the installed application against the persistence build `C0002e000,0001a9b8,483f2822#`, the fourth trial and stock 2.6.0 in that order. It sends `S#` only after one matches and the USB path and device number are unchanged. A missing or partial start reply follows the [lost reply procedure](#automatic-usb-check-after-a-lost-start-reply) with the profile of the matched image.
+* **Reinstall rewrites the same reviewed persistence image.** It requires the private review pin, the exact `0x2E000..0x489B8` image with a `0x49000` ceiling and the persistence CRC as the fresh source comparison. Any other installed application stops before erase. Use it when a verified start fails or the application CRC is damaged by an interrupted write. Stock rollback remains the fallback for any other state.
+
+The host tests check the exact request bytes for each installed image, refusal when no image matches, a changed connection, pending input and malformed, missing or partial replies at every comparison, and that no `E`, `U` or `W` request is ever sent by a start. The reinstall tests require the persistence source and refuse the settings direction and mismatched images. The [capture test](../tools/neuron-inspect/src/flash_tests.rs) writes the production reinstall prefix during the persistence rehearsal. The [QEMU identity guest](../tools/trial/pages/wire/identity.rs) loads the persistence application at `0x2E000`, fills both settings pages and replays the prefix against the historical parser with intact, damaged application and damaged RF contents. Flash from address 4 matched before and after every comparison. With the persistence build installed the verified start sends the same 168 bytes followed by `S#`. The [N2 start tests](n2-bootloader.md#start-acknowledgement-in-qemu) replay the historical start path separately.
+
+Passed on 19 December 2026 offline with the private persistence rehearsal, `HISTORICAL=1` and `ENTRY=key` alarm suites. Not exercised on hardware. Software entry and either exit need separate approval with the internal button accessible.
 
 ## Guarded trial and stock rollback
 

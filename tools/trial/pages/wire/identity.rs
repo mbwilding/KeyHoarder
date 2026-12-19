@@ -87,4 +87,41 @@ fn guarded() {
     }
     write(crate::APP, app);
     write(crate::RF, rf);
+    reinstall();
+}
+
+fn reinstall() {
+    const GUARD: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/reinstall.guard"));
+    const IMAGE: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/application.bin"));
+    const SETTINGS: core::ops::Range<usize> = 0x75000..0x77000;
+    if GUARD.is_empty() {
+        return;
+    }
+    assert!(GUARD.len() == 168 && GUARD.starts_with(STREAM));
+    let words = IMAGE.as_chunks::<4>().0;
+    for (i, word) in words.iter().enumerate() {
+        write(crate::APP + i * 4, u32::from_le_bytes(*word));
+    }
+    for (i, addr) in SETTINGS.step_by(4).enumerate() {
+        write(addr, 0x5a00_0000 | i as u32);
+    }
+    let first = read(crate::APP);
+    let rf = read(crate::RF);
+    for (damage_rf, damage_app) in [(false, false), (false, true), (true, false)] {
+        write(crate::APP, first ^ damage_app as u32);
+        write(crate::RF, rf ^ damage_rf as u32);
+        reset();
+        let expected = [true, false, true, false, !damage_rf, !damage_app];
+        for (i, request) in GUARD.as_chunks::<28>().0.iter().enumerate() {
+            compare(request, expected[i]);
+            if i >= 4 && !expected[i] {
+                break;
+            }
+        }
+    }
+    write(crate::APP, first);
+    write(crate::RF, rf);
+    for (i, addr) in SETTINGS.step_by(4).enumerate() {
+        assert_eq!(read(addr), 0x5a00_0000 | i as u32);
+    }
 }

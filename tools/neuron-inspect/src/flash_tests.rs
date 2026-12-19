@@ -236,6 +236,7 @@ fn capture_application_streams() -> Result<()> {
     assert!(evidence.historical && evidence.pointer == Some(0x77000));
     assert_eq!(probe.sent, IDENTIFICATION);
     fs::write(dir.join("identity.stream"), probe.sent)?;
+    fs::write(dir.join("reinstall.guard"), [])?;
     entry_tests::capture(&dir)?;
     for (file, skip) in [("application", 0), ("stock", APP - RF)] {
         let image = fs::read(dir.join(format!("{file}.bin")))?;
@@ -387,9 +388,21 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             Mode::Settings
         };
         assert_eq!(prior.digest(), installed.digest());
-        if let Mode::Persistence(_) = mode {
+        if let Mode::Persistence(digest) = mode {
             assert_eq!(plan.erase_end, 0x49000);
             assert_eq!(plan.data.len(), 0x489b8 - APP);
+            let reinstall = Guard::new(Mode::Reinstall(digest), &stock)?;
+            let mut again = ready();
+            reinstall.preflight(&mut again)?;
+            assert!(again.sent.ends_with(plan.crc_request().as_bytes()));
+            assert_eq!(again.sent[..140], prefix.sent[..140]);
+            let mut full = ready();
+            reinstall.execute(&mut full, plan, digest, || Ok(()))?;
+            assert_eq!(
+                full.sent.strip_prefix(again.sent.as_slice()),
+                Some(transfer)
+            );
+            fs::write(dir.join("reinstall.guard"), &again.sent)?;
             assert!(
                 Guard::new(Mode::Settings, &stock)?
                     .execute(&mut Mock::default(), plan, mode.digest(), || Ok(()))
@@ -633,6 +646,136 @@ fn persistence_guard_accepts_only_the_pinned_image_and_bounds() -> Result<()> {
     assert_eq!(
         link.sent.len(),
         168 + plan.data.len() + 19 + 27 * 29 + 28 + 2
+    );
+    Ok(())
+}
+
+const PERSISTENCE_CRC: &[u8; 28] = b"C0002e000,0001a9b8,483f2822#";
+
+#[test]
+fn reinstall_requires_the_same_persistence_build_installed() -> Result<()> {
+    use guarded::{Guard, Mode};
+    let stock = synthetic_stock();
+    let image = persistence_image();
+    let plan = Plan::new(APP, &image)?;
+    let digest: &'static str = plan.digest().leak();
+    let guard = Guard::synthetic(Mode::Reinstall(digest), &stock)?;
+    let mut prefix = guard_replies();
+    guard.preflight(&mut prefix)?;
+    let mut expected = IDENTIFICATION.to_vec();
+    expected.extend_from_slice(rf_request(&stock).as_bytes());
+    expected.extend_from_slice(PERSISTENCE_CRC);
+    assert_eq!(prefix.sent, expected);
+    let mut link = guard_replies();
+    let error = guard
+        .execute(&mut link, &plan, digest, || Ok(()))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("differs from the installed persistence CRC"),
+        "{error}"
+    );
+    assert!(link.sent.is_empty());
+    for (index, bad) in [(5, &b"ERR\r\n"[..]), (5, b""), (4, b"ERR\r\n")] {
+        let mut link = Mock::default();
+        let mut replies: [&[u8]; 6] = [
+            b"ACK\r\n", b"ERR\r\n", b"ACK\r\n", b"ERR\r\n", b"ACK\r\n", b"ACK\r\n",
+        ];
+        replies[index] = bad;
+        link.fragments.extend(replies);
+        link.fragments.push_back(b"");
+        assert!(guard.preflight(&mut link).is_err());
+        assert_eq!(link.sent, expected[..28 * (index + 1)]);
+    }
+    let mut settings = guard_replies();
+    assert!(
+        Guard::synthetic(Mode::Settings, &stock)?
+            .execute(&mut settings, &plan, digest, || Ok(()))
+            .is_err()
+    );
+    assert!(settings.sent.is_empty());
+    Ok(())
+}
+
+fn start_replies(installed: usize) -> Mock {
+    let mut link = guard_replies();
+    link.fragments.extend([&b"ACK\r\n"[..]; 1]);
+    for i in 0..3 {
+        if i == installed {
+            link.fragments.push_back(b"ACK\r\n");
+            break;
+        }
+        link.fragments.push_back(b"ERR\r\n");
+    }
+    link
+}
+
+#[test]
+fn verified_start_compares_then_starts_without_writing() -> Result<()> {
+    use guarded::{Guard, Mode, known_applications, verified_start};
+    let stock = synthetic_stock();
+    let guard = Guard::synthetic(Mode::Rollback, &stock)?;
+    let stock_plan = Plan::new(APP, &stock[APP - RF..])?;
+    let known = known_applications(&stock_plan);
+    assert_eq!(known[0].0.as_bytes(), PERSISTENCE_CRC);
+    assert_eq!(known[1].0, "C0002e000,000183b0,0c985ff7#");
+    let mut prefix = IDENTIFICATION.to_vec();
+    prefix.extend_from_slice(rf_request(&stock).as_bytes());
+    for installed in 0..3 {
+        let mut link = start_replies(installed);
+        let profile = verified_start(&guard, &mut link, || Ok(()))?;
+        let mut expected = prefix.clone();
+        for (request, _, _) in &known[..=installed] {
+            expected.extend_from_slice(request.as_bytes());
+        }
+        expected.extend_from_slice(b"S#");
+        assert_eq!(link.sent, expected);
+        assert_eq!(profile, known[installed].2);
+    }
+    let mut unknown = start_replies(3);
+    let error = verified_start(&guard, &mut unknown, || Ok(()))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("matches no reviewed image"), "{error}");
+    assert!(!unknown.sent.ends_with(b"S#"));
+    assert_eq!(unknown.sent.len(), prefix.len() + 3 * 28);
+    let mut moved = start_replies(0);
+    assert!(verified_start(&guard, &mut moved, || Err("reconnected".into())).is_err());
+    assert_eq!(moved.sent.len(), prefix.len() + 28);
+    for index in 0..6 {
+        for bad in [&b""[..], b"ACK\r", b"ACK\r\n!", b"NO"] {
+            let mut link = Mock::default();
+            let replies: [&[u8]; 6] = [
+                b"ACK\r\n", b"ERR\r\n", b"ACK\r\n", b"ERR\r\n", b"ACK\r\n", b"ACK\r\n",
+            ];
+            link.fragments.extend(&replies[..index]);
+            link.fragments.push_back(bad);
+            link.fragments.push_back(b"");
+            assert!(verified_start(&guard, &mut link, || Ok(())).is_err());
+            assert!(!link.sent.ends_with(b"S#"), "{index} {bad:?}");
+        }
+    }
+    for at in 0..=6 {
+        let mut link = start_replies(0);
+        link.pending_after = Some(at);
+        assert!(verified_start(&guard, &mut link, || Ok(())).is_err());
+        assert!(!link.sent.ends_with(b"S#"));
+    }
+    for split in 0..5 {
+        let mut link = start_replies(0);
+        link.fragments.push_back(&b"ACK\r\n"[..split]);
+        link.fragments.push_back(b"");
+        let error = verified_start(&guard, &mut link, || Ok(())).unwrap_err();
+        assert!(error.is::<LostStart>(), "{split} {error}");
+    }
+    let mut written = Mock::default();
+    written.fragments.extend(start_replies(0).fragments);
+    verified_start(&guard, &mut written, || Ok(()))?;
+    assert!(
+        !written
+            .sent
+            .windows(1)
+            .any(|w| matches!(w[0], b'E' | b'U' | b'W'))
     );
     Ok(())
 }

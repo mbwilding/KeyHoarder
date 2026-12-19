@@ -51,6 +51,9 @@ if grep -Eiq '^0x000(78640|78650|78680|79c22|79c3c|79c4a|79c64|79c7a|79e1e|7c074
     exit 1
 fi
 echo "Guarded install and rollback CRC prefixes passed with the expected source, damaged application, damaged RF and mismatched loader controls."
+if [[ -s "$out/reinstall.guard" ]]; then
+    echo "Reinstall and verified start prefix passed with the persistence build installed, occupied settings pages, damaged application and damaged RF."
+fi
 echo "Five Rust CRC identification streams passed with matching snapshots and no observed NVMC calls. These simulations do not identify the installed device."
 timeout 30s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial none -nic none -no-reboot \
     -d in_asm,guest_errors -D "$out/entry.trace" -kernel "$out/loader.elf" \

@@ -149,6 +149,40 @@ To rehearse the diagnostic candidate offline, add `SETTINGS_DIAGNOSTICS=1` to th
 
 The offline RC build `b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a` occupies 99,248 bytes through `0x463b0` exclusive. The requested 25 pages end at `0x47000`. QEMU passed 288 RC cases and simulated installation and rollback at both limits, including 50 install interruptions and 74 rollback interruptions per limit. The rehearsal requires the archived third trial ELF in its original candidate directory. It verifies the extracted SHA256 and checks the installed application CRC request against those bytes. QEMU seeds that image before the upgrade and each interrupted installation. The host rollback model separately starts from stock.
 
+## Persistence upgrade in QEMU
+
+The rehearsal starts from the archived [fourth trial](physical-recovery.md#fourth-wired-rust-trial) application. The test reads the archived ELF, verifies the extracted payload SHA256 and checks the CRC request against its 99,248 bytes. It does not query the keyboard. The test guard requires the historical loader, upper pointer, preserved RF prefix and fourth trial application. Stock rollback omits the application comparison so it can replace a damaged application.
+
+First build and inspect the [private RC image](focus-storage.md#first-save-with-embassy-nvmc). Keep the backup, profile pin, application digest and ELF private. Set `REVIEW_SHA256` to the application SHA256 from the independent inspection. Leave `DYGMA_BACKUP` and `DEFY_SETTINGS_PIN` exported. The rehearsal rebuilds the application, checks the digest, regenerates the profile from the backup and compares the pin. It uses a private temporary directory in memory for the profile pages.
+
+```sh
+FIRST_SAVE=1 SETTINGS_DIAGNOSTICS=1 RC_TRIAL=1 SPI_DIAGNOSTICS=1 \
+  N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1 REVIEW_SHA256="$REVIEW_SHA256" \
+  bash tools/trial/run.sh
+```
+
+All transfers start at `0x2e000`. Bounds are exclusive. The historical loader programmes one existing word beyond each aligned chunk.
+
+| Application | Bytes | Erase pages | Erase end | Last write end |
+| --- | ---: | ---: | --- | --- |
+| Fourth trial source | 99,248 | 25 | `0x47000` | `0x463b4` |
+| First save with key confirmation | 108,984 | 27 | `0x49000` | `0x489bc` |
+| Stock 2.6.0 | 149,336 | 37 | `0x53000` | `0x5275c` |
+
+The [guest](../tools/trial/pages/rollback.rs) applies each prefix of the loader's erase and programme callbacks to RAM. It checks programmed data, erased padding and untouched bytes. The historical parser compares the target CRC before each recovery. The final short write of each transfer is a complete image control.
+
+| Transfer at each erase limit | Erase stops | Write stops up to 128 bytes apart | Total |
+| --- | ---: | ---: | ---: |
+| Fourth trial to persistence with blank pages | 27 | 852 | 879 |
+| Persistence to stock with blank pages | 37 | 1,167 | 1,204 |
+| Persistence to stock with saved profile | 37 | 1,167 | 1,204 |
+
+Across both limits the target CRC rejected 6,568 incomplete images and accepted six complete images. All 6,574 states recovered through the full stock command stream, including a fresh sized erase, CRC and start command. The guest compared every word from address 4 through the end of flash against the expected stock snapshot, including RF, padding, loader and the two settings pages. Address zero belongs to the QEMU harness.
+
+The historical limit uses `0x75000..0x77000` for settings. The lower simulation uses `0x73000..0x75000` with the same historical loader code and adjusted bounds. The persistence firmware only enables saving on the verified upper layout. The saved case seeds the profile bytes separately from the [asynchronous save tests](focus-storage.md#first-save-with-embassy-nvmc).
+
+**Recovery assumes the loader can be entered again.** The guest resets the parser and replays commands. Physical interruption within an NVMC operation, USB reattachment and stock behaviour after boot remain unverified. The persistence guard exists only in tests. The live guarded settings installer rejects this image.
+
 ## Guarded trial and stock rollback
 
 The [guarded client](../tools/neuron-inspect/src/guarded.rs) accepts only the reviewed application payloads below. All three commands default to offline previews. Use the pinned release and RF paths from [offline plans](#offline-plans) and the ELF from the rehearsal with `RC_TRIAL=1 N2_REBOOT=1 HISTORICAL=1 CANDIDATE=1`.

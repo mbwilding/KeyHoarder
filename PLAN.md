@@ -283,7 +283,8 @@ The [Focus inventory](docs/bazecor-focus.md#coverage-and-remaining-work) covers 
 * [x] Rehearse the [direct upgrade from the wired RC application](docs/neuron-flash.md#guarded-trial-and-stock-rollback) with the archived source image, fresh CRC preflight and interrupted stock rollback in QEMU.
 * [x] Confirm [both settings pages blank on hardware](docs/physical-recovery.md#fourth-wired-rust-trial) on two boots, then restore and verify all 43 settings in RAM.
 * [x] Verify an [explicit first save](docs/focus-storage.md#first-save-with-embassy-nvmc) with independent profile fingerprint, fresh blank check and all 43 cold replies in QEMU.
-* [ ] Review the personalised RC upgrade and stock rollback. Verify hardware persistence only in a separately authorised trial.
+* [x] Rehearse the [private persistence upgrade and interrupted rollback](docs/neuron-flash.md#persistence-upgrade-in-qemu) from the archived fourth trial. Check stock recovery after each page erase and each programming chunk with blank and saved settings.
+* [ ] Prepare a guarded persistence installer for the reviewed private image with a fresh fourth trial CRC check. Verify hardware persistence only in a separately authorised trial.
 * [x] Rehearse [Rust software entry and top left confirmation](docs/n2-reboot.md#key-confirmation-in-qemu) with both sockets in QEMU. Verify the request against historical N2 and preserve both settings pages.
 * [ ] Check software entry on hardware with separate approval and physical recovery available. The fourth trial supports host confirmation only.
 * [x] Measure [paired SPI rearming during two page saves](docs/focus-storage.md#spi-rearming-during-two-page-saves) with blocked CDC and HID writes, matching control traffic and both ARM builds.

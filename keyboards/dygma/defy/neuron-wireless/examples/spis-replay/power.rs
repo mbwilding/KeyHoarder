@@ -3,7 +3,7 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
     task::{Context, Poll, RawWaker, RawWakerVTable, Waker},
 };
-use dygma_neuron_wireless::vbus::{PowerEvents, PowerStatus, StartupVbus};
+use dygma_neuron_wireless::vbus::{PowerEvents, PowerStatus, Publish, StartupVbus};
 use embassy_nrf::usb::vbus_detect::{SoftwareVbusDetect, VbusDetect};
 
 static WOKEN: AtomicBool = AtomicBool::new(false);

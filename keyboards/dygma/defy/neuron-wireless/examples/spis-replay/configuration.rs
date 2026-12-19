@@ -2,7 +2,7 @@
 mod mask;
 
 use super::*;
-use dygma_neuron_wireless::vbus::{PowerEvents, PowerStatus, SessionPower};
+use dygma_neuron_wireless::vbus::{PowerEvents, PowerStatus, Publish, SessionPower};
 use embassy_nrf::{
     interrupt::{self, InterruptExt, Priority},
     usb::vbus_detect::SoftwareVbusDetect,

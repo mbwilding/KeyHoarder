@@ -184,7 +184,7 @@ These tests assume a powered MCU and halves. They do not exercise the physical i
 
 ### USB startup and regulator readiness
 
-In the locked `embassy-nrf` 0.11.0 driver, `usb/mod.rs` lines 189 to 226 wait first for USBD `EVENTCAUSE.READY`, then for regulator readiness. Only a successful regulator wait enables the pullup. The [interrupt handler](../keyboards/dygma/defy/neuron-wireless/src/power.rs) records removal before acknowledging the observed flags. The [shared power logic](../keyboards/dygma/defy/neuron-wireless/src/vbus.rs) uses the subsequent VBUSDETECT and OUTPUTRDY levels. A stale USBPWRRDY flag alone cannot authorise connection.
+In the locked `embassy-nrf` 0.11.0 driver, `usb/mod.rs` lines 189 to 226 wait first for USBD `EVENTCAUSE.READY`, then for regulator readiness. Only a successful regulator wait enables the pullup. The [interrupt handler](../keyboards/dygma/defy/neuron-wireless/src/power.rs) records removal before acknowledging the observed flags. The [shared power logic](../crates/usb-composite/src/vbus.rs) uses the subsequent VBUSDETECT and OUTPUTRDY levels. A stale USBPWRRDY flag alone cannot authorise connection.
 
 The [ARM power replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/power.rs) crosses all eight combinations of USBDETECTED, USBREMOVED and USBPWRRDY with four level combinations. It uses the real `SoftwareVbusDetect` and a registered waker. No flags leave the waiter asleep. Every nonempty combination wakes it. Absent VBUS returns an error even if OUTPUTRDY is high. Present VBUS without regulator readiness stays pending. Both high complete the wait. The replay also repeats the rapid reconnect sequence twice. These assertions run before the QEMU success marker and add no timing rows.
 
@@ -226,7 +226,7 @@ The [host mock](../keyboards/dygma/defy/neuron-wireless/tests/usb/support.rs) se
 
 At `ea634fe` a delayed removal left the detector reporting power after the pullup check failed. The next bus poll reported removal, then reused the stale high level. Embassy can process immediately ready bus events in the same executor turn. With a finite supply of 64 immediate peripheral READY events, one poll entered enable 65 times, including the final attempt that waited. This exposes potential starvation under the simulated ordering. Actual peripheral timing is unknown.
 
-The [retry guard](../keyboards/dygma/defy/neuron-wireless/src/vbus.rs) now requires both published and live VBUS after a failed enable. An uncleared USBREMOVED flag counts as absent power. A retry yields once after USBD READY. Enable can still begin before regulator readiness. If the detector already reported success but live OUTPUTRDY is low, the task waits for readiness or removal without cycling USBD. The locked software detector retains its registered power waker. Recheck that behaviour on upgrades.
+The [retry guard](../crates/usb-composite/src/vbus.rs) now requires both published and live VBUS after a failed enable. An uncleared USBREMOVED flag counts as absent power. A retry yields once after USBD READY. Enable can still begin before regulator readiness. If the detector already reported success but live OUTPUTRDY is low, the task waits for readiness or removal without cycling USBD. The locked software detector retains its registered power waker. Recheck that behaviour on upgrades.
 
 | Replay at `d843e30` | Result |
 | --- | --- |

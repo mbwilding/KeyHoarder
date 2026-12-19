@@ -1,7 +1,7 @@
 mod mask;
 
 use core::sync::atomic::{AtomicBool, Ordering};
-use dygma_neuron_wireless::vbus::{PowerEvents, PowerStatus, SessionPower};
+use dygma_neuron_wireless::vbus::{PowerEvents, PowerStatus, Publish, SessionPower};
 use embassy_nrf::{
     interrupt::{self, InterruptExt, Priority, typelevel},
     pac,

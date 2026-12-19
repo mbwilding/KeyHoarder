@@ -32,13 +32,17 @@ extern "C" fn record(page: u32) {
     write(COUNT, n + 1);
 }
 
-fn run(start: usize, length: Option<usize>, end: usize) {
+fn erase(start: usize, length: Option<usize>) -> u32 {
     write(COUNT, 0);
     write(BATCHES, 0);
     let args = [start, length.unwrap_or_default()];
     let dispatch: unsafe extern "C" fn(usize, u32, *const usize) -> u32 =
         unsafe { core::mem::transmute(0x79c01usize) };
-    let result = unsafe { dispatch(BASE, if length.is_some() { 2 } else { 1 }, args.as_ptr()) };
+    unsafe { dispatch(BASE, if length.is_some() { 2 } else { 1 }, args.as_ptr()) }
+}
+
+fn run(start: usize, length: Option<usize>, end: usize) {
+    let result = erase(start, length);
     let n = (end - start) / PAGE;
     assert_eq!(result, 0);
     assert_eq!(read(COUNT) as usize, n);
@@ -62,22 +66,32 @@ pub fn exercise() {
     write(BASE + 12, TIMER as u32);
     write(REGION, BUSY as u32);
     write(REGION + 4, 0x1000);
-    write(REGION + 8, 0x76);
     write(DRIVER, TABLE as u32);
     write(DRIVER + 4, SIZE as u32);
     write(DRIVER + 8, complete as *const () as u32);
     write(DRIVER + 12, 0x1000);
-    write(DRIVER + 16, 0x76fff);
     write(SIZE, PAGE as u32);
-    for start in [RF, APP] {
-        for last in [super::SIDATA + super::EDATA - super::SDATA, 0x52758] {
-            let end = last.next_multiple_of(PAGE);
-            run(start, Some(last - start), end);
-            run(start, Some(end - start), end);
+    super::descriptors::prepare();
+    let historical = PAGE + read(0x7b8e8) as usize;
+    assert_eq!(historical, 0x77000);
+    for limit in [0x75000, historical] {
+        write(REGION + 8, (limit / PAGE - 1) as u32);
+        write(DRIVER + 16, (limit - 1) as u32);
+        super::descriptors::compare();
+        for start in [RF, APP] {
+            for last in [super::SIDATA + super::EDATA - super::SDATA, 0x52758] {
+                let end = last.next_multiple_of(PAGE);
+                run(start, Some(last - start), end);
+                run(start, Some(end - start), end);
+            }
         }
+        run(RF, Some(0x4b000), 0x72000);
+        run(RF, None, limit);
+        run(limit - PAGE, Some(PAGE), limit);
+        assert_eq!(erase(limit - PAGE, Some(PAGE + 1)), 1);
+        assert_eq!(read(COUNT), 0);
+        assert_eq!(read(BATCHES), 0);
     }
-    run(RF, Some(0x4b000), 0x72000);
-    run(RF, None, 0x77000);
     writes();
 }
 

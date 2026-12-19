@@ -4,6 +4,8 @@
 #[cfg(historical)]
 mod button;
 #[cfg(historical)]
+mod descriptors;
+#[cfg(historical)]
 mod loader;
 #[cfg(historical)]
 mod pages;

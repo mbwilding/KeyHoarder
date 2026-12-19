@@ -78,6 +78,21 @@ The CDC path at `0x7A19C..0x7A1E6` handles line coding and control line state. T
 
 The table at `0x7DCC8` connects the producer at `0x77716` to the transmit poll at `0x7AB70`. Queue advancement at `0x773D8` accounts for the full length. The path through `0x7996C` submits the contiguous pending bytes to `0x78F80`. Completion at `0x7A508` advances the queue and services any remainder. No truncation to A was found. Physical packetisation and delivery before handoff remain unknown. The [Rust client](neuron-flash.md#serial-implementation-and-limits) now checks full replies.
 
+## Captured USB descriptors in QEMU
+
+Set `DYGMA_BACKUP` to the local Bazecor export and run `HISTORICAL=1 tools/trial/run.sh` with the cached release and SDK. The [descriptor guest](../tools/trial/descriptors.rs) reads the device bytes at `0x7DD64`, copies initialised data and links the historical CDC class into the class list. It enters configuration handling at `0x7AE2C` with a synthetic request frame and returns before USBD submission. The original packet callback at `0x79F7C` and class generator at `0x77AB0` produce a nine byte probe and a full configuration in packets of 64 and 11 bytes.
+
+All 18 device and 75 configuration bytes match the [physical capture](physical-recovery.md#observed-usb-cycle). Changing the CDC notification interval in guest RAM changed only byte 69, counting from zero. USB strings and physical bus timing are outside this comparison.
+
+The guest repeats the comparison while varying the flash region size and driver limit in RAM. The upper limit comes from the historical span at `0x7B8E8`. The lower limit is a sensitivity test using the same code. We have no authenticated lower loader binary.
+
+| Exclusive limit | Bytes matching capture | Unsized pages from `0x27000` | Last accepted page | FDS pages in vendor sized erase |
+| --- | ---: | ---: | --- | ---: |
+| Historical `0x77000` | 93 | 80 | `0x76000` | 0 |
+| Simulated `0x75000` | 93 | 78 | `0x74000` | 2 |
+
+FDS overlap assumes the [two candidate layouts](memory.md). The USB match establishes compatibility with the historical descriptors. It cannot select an erase limit, identify the installed code or authorise a flash.
+
 ## Erase model
 
 The initialisation at `0x7B798` uses base `0x1000` and span `0x76000` from `0x7B8E8`. The unsized branch at `0x79C22` computes inclusive end `0x76FFF`. For ordinary nonzero lengths without overflow the sized branch at `0x79C3C` uses `start + length - 1`. Bounds checks at `0x78C38` precede masking both endpoints with `0xFFFFF000`, subtracting and adding one to the page difference. Batches of up to 15 pages pass through `0x788BC` to the NVMC page erase routine at `0x78650`. These are modelled ranges for the historical code only.
@@ -104,7 +119,7 @@ A valid matching record with no request skipped the final page erase on button e
 
 The [page guest](../tools/trial/pages.rs) executes the historical command callback at `0x79C00` with prepared buffers and driver state. The original dispatch table at `0x7DE14` reaches the batch and word routines. The guest replaces NVMC entry points `0x78650` and `0x78680` with recorders, supplies completion callbacks and redirects watchdog reloads to RAM. USB transport, command parsing, flash physics and protection are outside the test.
 
-Ten erase cases matched every page address and batch count. Raw and rounded lengths produced the same spans for both Rust and stock from both start addresses. The two vendor examples produced 75 and 80 pages. Synthetic aligned payloads exercised all 30 candidate and 44 stock blocks including both partial final blocks.
+At each limit eleven accepted cases matched every page address and batch count. A request for the final page succeeded. Extending it by one byte returned 1 with no batches or page calls. Raw and rounded lengths agreed for Rust and stock from both start addresses. Application only requests covered 23 and 37 pages respectively. Including RF added seven pages to each. The vendor sized request covered 75 pages at either limit. Synthetic aligned payloads exercised all 30 candidate and 44 stock blocks including both partial final blocks.
 
 **A write can touch one more word than its payload.** The working queue has 132 usable bytes for 128 payload bytes. At `0x79D1E..0x79D30` the loader appends four minus the remainder modulo four, including four bytes when already aligned. It copies those bytes from the destination immediately after the payload. The guest compared every payload word and the additional word at the NVMC boundary. Each full internal chunk requested 33 words. Intermediate chunks overlap the next chunk by a word. The dry run assumes the following word is still erased. This replay cannot verify the electrical effects of repeated programming.
 

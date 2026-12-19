@@ -5,6 +5,7 @@ history=official/boot-audit/releases/Bootloader_v0.0.11_s140.hex
 sdk=official/NeuronWireless_defy/libraries/SDK/nRF5_SDK_17.1.0_ddde560/components/softdevice/s140/hex/s140_nrf52_7.2.0_softdevice.hex
 echo "aa8117e2818ca8f5bbcf2972287621440eea54e2bb0dbf9443981a25c2cd76f5  $history" | sha256sum -c -
 echo "c52b61a6ceeb58438dbef075abfc5f6812718dda78630b39e82a20829f09c125  $sdk" | sha256sum -c -
+echo "b3f862a25e5033d17f2eb87f33e6c3fcadeb36c131296064d2cba41794828b7d  fixtures/defy-usb/bootloader-descriptors.bin" | sha256sum -c -
 cargo inspect-neuron --bootloader "$history"
 sed '/^:020000041000/,$d' "$history" >"$out/reference.hex"
 echo :00000001FF >>"$out/reference.hex"
@@ -23,9 +24,10 @@ timeout 10s qemu-system-arm -machine mps2-an386 -nographic -monitor none -serial
     -device loader,file="$out/rf.bin",addr=0x27000,force-raw=on \
     -device loader,file="$out/application.bin",addr=0x2e000,force-raw=on \
     -semihosting-config enable=on,target=native
-for pc in 7bbce 7c1ae 7c1ce 7c1dc 79c00 78c38 788bc 78650 7885c 78680 7c1f2 775c2 00aa4 002d4 7c236 7c23a 7c246 25fe0 25fd8 287f4 28598 2e100; do
+for pc in 7bbce 7c1ae 7c1ce 7c1dc 7ae2c 7ae60 77ab0 780d0 79f7c 78c4c 79c00 78c38 788bc 78650 7885c 78680 7c1f2 775c2 00aa4 002d4 7c236 7c23a 7c246 25fe0 25fd8 287f4 28598 2e100; do
     grep -qi "^0x000$pc:" "$out/loader.trace"
 done
+echo "N2 matched all 93 USB bytes with both erase limits. Unsized erase requested 80 historical pages and 78 with the simulated lower limit."
 echo "Historical button selection passed 27 cases. Erase and write requests matched the page model including the trailing word."
 echo "Historical handoff reached Rust with both masks clear in 320 SVC and 320 fallback cases."
 sed 's/\.text 0x1000 /.text 0x400000 /' tools/connection/interrupts.x >"$out/routes.x"

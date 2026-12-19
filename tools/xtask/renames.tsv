@@ -1,14 +1,2 @@
-# Symbol renames since the function baseline built from 2b83ed7, as old<TAB>new.
-# Identifiers match length prefixed v0 segments. Other text replaces the normalised symbol.
-defy_protocol	dygma_protocol
-NtC9defy_core3hid	C11hid_reports
-NtC9defy_core15diagnostic_wire	NtC12dygma_device15diagnostic_wire
-NtC9defy_core8keyboard	NtC15keyboard_engine8keyboard
-NtC9defy_core5roles	NtC15keyboard_engine5roles
-NtC9defy_core6macros	NtC15keyboard_engine6macros
-NtC9defy_core6combos	NtC15keyboard_engine6combos
-NtC9defy_core5shift	NtC15keyboard_engine5shift
-NtC9defy_core7pointer	NtC15keyboard_engine7pointer
-NtC9defy_core6layout	NtC15keyboard_engine6layout
-NtC9defy_core8lighting	NtC15keyboard_engine8lighting
-NtC9defy_core8delivery	NtC15keyboard_engine8delivery
+# Symbol renames since the function baseline built from 91200e4, as old<TAB>new.
+# Entries without digits are identifiers and match with their v0 length prefix. Others replace raw text.

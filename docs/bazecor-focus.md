@@ -316,3 +316,32 @@ A separate inspector test uses its own synthetic export. Each column below count
 | 100 | 1 | 29 | 13 |
 
 The [export comparison](focus-storage.md#comparing-independent-exports) identified the correct field in all 116 changed profiles that still passed live readback, RAM save, cold restart and both stock startup models. No comparison can reveal the origin of an identical value. These controlled substitutions do not estimate how often requests overlap in Bazecor.
+
+## What Bazecor checks before restore
+
+**Bazecor can send settings before discovering a bad row.** For normal Defy backups the pinned [Settings importer](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/renderer/modules/Settings/BackupSettings.tsx#L118-L186) parses JSON, recognises an object with a backup property or an array with a first command, and checks keyboard family when product information exists. Broken JSON fails here. The [latest backup path](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L570-L598) picks by file creation or change time and parses the file. It has no equivalent field validation.
+
+[Restore](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L361-L449) updates local neuron metadata for object backups before asking for help. It [filters unsupported names](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L633-L671) when help succeeds, keeps unlisted brightness support and retains all names if help is unavailable. It adapts known palette and combo formats and moves Superkeys ahead of the keymap. It has no whole profile check for required settings, duplicate names, numeric ranges or complete tables. A read of help or the current combo format is distinct from a setter.
+
+### Pinned method experiment
+
+The offline experiment ran the TypeScript bodies from local commit `9ec3931` using the installed Node runtime with type stripping. It extracted Backup.ts lines 47 to 54, 361 to 449 and 608 to 671, the palette and combo helpers, Device.ts lines 281 to 335 and DeviceMap. Each case used a new mock Defy, an empty cache, a mock settings store and a recording request function. No Electron UI, real serial transport or private data was involved. The UI conclusions above come from source inspection. The 21 cases below passed objects with a `backup` property directly to `restoreBackup`.
+
+| Synthetic input | Cases | Observed requests and result |
+| --- | ---: | --- |
+| Nonarray object or null element following brightness | 2 | Store and help ran, then an exception before any setter |
+| Empty list or only an unsupported name with working help | 2 | Only the final mode setter ran after help, returned true |
+| Missing data, serial error represented by an empty object, null, blank, boolean, nonnumeric text or 999 | 7 | Forwarded respectively as `undefined`, `[object Object]`, `null`, empty text, `1`, the text or `999`, returned true |
+| Brightness 17 followed by a single 63 for each of six tables | 6 | Both requests and the final mode setter ran, returned true |
+| Repeated brightness 17, 17, 19 | 1 | Cache suppressed the second 17, returned true |
+| Failed help with an unlisted synthetic name | 1 | Attempted that name, returned true |
+| Short keymap followed by short Superkeys | 1 | Sent Superkeys first, returned true |
+| First setter request rejected by the mock transport | 1 | Device caught the error, the next setter and mode ran, returned true |
+
+The [Embassy test](../firmware/neuron-wireless/tests/usb/sockets/journal/profile.rs) separately sends brightness 17, a malformed row and `led.mode 0` to the Rust RAM model. All seven cold starts retained brightness. A lone 63 changed the first keymap, macro or Superkey field. The combo upload clamped the count to 32 and cleared every record. The single field palette and colour inputs and an object string for fade left those settings unchanged. This measures the Rust receiver only. It does not establish the stock device response.
+
+### Rust recovery validation
+
+The [passive recovery check](../tools/neuron-inspect/src/recovery.rs) previously accepted a nonempty Superkey table of any length. It now requires all 774 words in an ordinary export and shares [export validation](../tools/neuron-inspect/src/recovery/replay/compare.rs) with the offline comparison. This covers recognised numeric commands, simulated live readback, cold restore and two modelled stock starts. Known legacy table conversions still apply. Explicit template replay permits short Superkey and macro prefixes. Missing optional commands remain possible in older exports. Pairing is excluded.
+
+Use [offline replay](focus-storage.md#offline-export-replay) to check a file without opening USB. Even valid numeric fields can contain a misplaced reply. Compare independent captures where available. No check here changes Bazecor or makes its restore atomic.

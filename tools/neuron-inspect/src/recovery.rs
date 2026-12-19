@@ -60,10 +60,9 @@ fn backup(data: &[u8], serial: &str) -> Result<()> {
     {
         return Err("backup identity differs from connected application".into());
     }
-    let entries = checked_entries(&json, replay::Format::Export)?;
+    let count = replay::validated_export(json)?.len();
     println!(
-        "Backup matches the USB identity. Checked {} distinct entries and key data dimensions.",
-        entries.len()
+        "Backup matches the USB identity. Verified {count} numeric settings in RAM. Pairing excluded."
     );
     Ok(())
 }
@@ -82,6 +81,7 @@ fn checked_entries(json: &Value, format: replay::Format) -> Result<Vec<(&str, &s
     for (name, count) in [
         ("keymap.custom", 800),
         ("macros.map", 2048),
+        ("superkeys.map", 774),
         ("palette", 64),
         ("colormap.map", 1780),
         ("settings.defaultLayer", 1),
@@ -91,17 +91,12 @@ fn checked_entries(json: &Value, format: replay::Format) -> Result<Vec<(&str, &s
             .ok_or_else(|| format!("missing {name}"))?
             .split_whitespace();
         let n = fields.clone().count();
-        let partial =
-            format == replay::Format::Template && name == "macros.map" && (1..count).contains(&n);
+        let partial = format == replay::Format::Template
+            && matches!(name, "macros.map" | "superkeys.map")
+            && (1..count).contains(&n);
         if (n != count && !partial) || !fields.all(|v| v.parse::<u16>().is_ok()) {
             return Err(format!("unexpected {name} format for the captured Defy export").into());
         }
-    }
-    if !entries
-        .get("superkeys.map")
-        .is_some_and(|v| !v.trim().is_empty())
-    {
-        return Err("missing superkeys data".into());
     }
     Ok(ordered)
 }
@@ -363,7 +358,7 @@ mod tests {
             {"command":"keymap.custom","data":"0 ".repeat(800)},
             {"command":"settings.defaultLayer","data":"0"},
             {"command":"macros.map","data":"1 ".repeat(2048)},
-            {"command":"superkeys.map","data":"2"},
+            {"command":"superkeys.map","data":"1 ".repeat(774)},
             {"command":"palette","data":"3 ".repeat(64)},
             {"command":"colormap.map","data":"4 ".repeat(1780)}
         ]});
@@ -373,6 +368,13 @@ mod tests {
         data["backup"][0]["data"] = json!("0 ".repeat(799));
         assert!(check(&data, "abc").is_err());
         data["backup"][0]["data"] = json!("0 ".repeat(800));
+        for (i, count) in [(0, 800), (2, 2048), (3, 774), (4, 64), (5, 1780)] {
+            for n in [1, count - 1, count + 1] {
+                let mut truncated = data.clone();
+                truncated["backup"][i]["data"] = json!("1 ".repeat(n));
+                assert!(check(&truncated, "abc").is_err(), "index {i} length {n}");
+            }
+        }
         let duplicate = data["backup"][1].clone();
         data["backup"].as_array_mut().unwrap().push(duplicate);
         assert!(check(&data, "abc").is_err());

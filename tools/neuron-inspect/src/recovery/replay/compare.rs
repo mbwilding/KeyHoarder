@@ -2,8 +2,7 @@ use super::*;
 
 type Values = std::collections::HashMap<&'static str, (Vec<u16>, bool)>;
 
-fn validated(data: &[u8]) -> Result<Values> {
-    let mut json: Value = serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?;
+pub(crate) fn validated_export(mut json: Value) -> Result<Values> {
     adapt_tables(&mut json)?;
     let commands = entries(&json, Format::Export)?;
     let saved = restart(&Journal::factory(), &commands, Replay::Full)?;
@@ -17,8 +16,11 @@ fn validated(data: &[u8]) -> Result<Values> {
 }
 
 fn differences(first: &[u8], second: &[u8]) -> Result<(usize, Vec<&'static str>)> {
-    let left = validated(first)?;
-    let right = validated(second)?;
+    let parse = |data: &[u8]| {
+        validated_export(serde_json::from_slice(data).map_err(|_| "invalid backup JSON")?)
+    };
+    let left = parse(first)?;
+    let right = parse(second)?;
     let mut compared = 0;
     let mut changed = Vec::new();
     for name in image::backup_commands() {

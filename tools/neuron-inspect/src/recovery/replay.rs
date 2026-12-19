@@ -711,4 +711,4 @@ mod integrity;
 
 #[path = "replay/compare.rs"]
 mod compare;
-pub(super) use compare::compare;
+pub(super) use compare::{compare, validated_export};

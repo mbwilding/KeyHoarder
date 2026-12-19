@@ -475,3 +475,53 @@ fn check_cached_retries(
     }
     mismatches
 }
+
+#[test]
+fn malformed_restore_rows_do_not_undo_an_earlier_brightness_change() {
+    for name in [
+        "keymap.custom",
+        "macros.map",
+        "superkeys.map",
+        "palette",
+        "colormap.map",
+        "combos.map",
+        "led.fade",
+    ] {
+        let mut journal = Journal::factory();
+        let query = format!("{name}\n");
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        live(&mut journal, |io, clock, turn| {
+            let mut ask = |line: &str| request(io, &mut || settle(turn), line);
+            before = ask(&query);
+            assert_ne!(ask("led.brightness\n"), b"17 ");
+            assert!(ask("led.brightness 17\n").is_empty());
+            let argument = if name == "led.fade" {
+                "[object Object]"
+            } else {
+                "63"
+            };
+            let _ = ask(&format!("{name} {argument}\n"));
+            let _ = ask("led.mode 0\n");
+            after = ask(&query);
+            clock.now.set(1001);
+            settle(turn);
+            assert!(clock.idle.get());
+        });
+        live(&mut journal, |io, _, turn| {
+            let mut ask = |line: &str| request(io, &mut || settle(turn), line);
+            assert_eq!(ask("led.brightness\n"), b"17 ");
+            assert!(ask(&query) == after, "{name}");
+        });
+        match name {
+            "keymap.custom" | "macros.map" | "superkeys.map" => {
+                assert!(after.starts_with(b"63 ") && after != before, "{name}")
+            }
+            "combos.map" => assert_eq!(
+                after,
+                format!("32 {}", "255 255 255 255 255 255 0 0 0 ".repeat(32)).as_bytes()
+            ),
+            _ => assert!(after == before, "{name}"),
+        }
+    }
+}

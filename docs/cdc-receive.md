@@ -42,7 +42,7 @@ Use the [phase comparison commands](focus-timing.md#reproduce-the-phase-comparis
 
 ## Functional Embassy replay
 
-The [RAM register fixture](../fixtures/defy-usb/nrf-out.rs) ran the pinned handler, `EndpointOut::read`, readiness checks and DMA setup twice in QEMU. It verified an initially pending read, a full packet, a zero length packet, overflow and disabled endpoints. Every nonempty replay input then used that path. The fixture checked direct PTR, MAXCNT, returned bytes, event clearing and SIZE rearm. Both runs matched the normal replay's case, delay, poll, turn, SPI phase, macro transition and HID columns on every upload turn.
+The [RAM register fixture](../tools/xtask/patches/embassy-nrf-usb/out.rs) ran the pinned handler, `EndpointOut::read`, readiness checks and DMA setup twice in QEMU. It verified an initially pending read, a full packet, a zero length packet, overflow and disabled endpoints. Every nonempty replay input then used that path. The fixture checked direct PTR, MAXCNT, returned bytes, event clearing and SIZE rearm. Both runs matched the normal replay's case, delay, poll, turn, SPI phase, macro transition and HID columns on every upload turn.
 
 Only the private copy below changes. The mock waits for input, then the fixture invokes the IRQ handler synchronously against RAM, emulates write one to clear status and completes the transfer in software immediately after STARTEPOUT. The pending check manually polls the future. This tests driver behaviour without measuring wake latency, a physical interrupt or EasyDMA timing. Ignore the instruction columns in this functional run.
 
@@ -60,7 +60,7 @@ printf '\n[patch.crates-io]\nembassy-nrf = { path = "private" }\n' >> "$dir/Carg
 sed -i.bak -e 's/let regs = T::regs();/let regs = probe_regs();/' \
   -e 's/regs.tasks_startepout(i).write_value(1);/& complete_packet(regs, i, buf);/' \
   "$dir/private/src/usb/mod.rs"
-cat fixtures/defy-usb/nrf-out.rs >> "$dir/private/src/usb/mod.rs"
+cat tools/xtask/patches/embassy-nrf-usb/out.rs >> "$dir/private/src/usb/mod.rs"
 examples="$dir/firmware/neuron-wireless/examples"
 sed -i.bak 's/fn main() -> ! {/fn main() -> ! { embassy_nrf::usb::probe_start();/' "$examples/focus-replay.rs"
 sed -i.bak 's/buf\[\.\.n\]\.copy_from_slice(\&input\[\.\.n\]);/embassy_nrf::usb::probe_read(\&input[..n], buf).await;/' "$examples/spis-replay/usb.rs"
@@ -76,18 +76,18 @@ timeout 120s qemu-system-arm -machine mps2-an386 -kernel "$elf" -nographic -moni
 
 ## Staggered SPI arrivals during USB DMA
 
-The [delayed fixture](../fixtures/defy-usb/nrf-delay.rs) extends the RAM replay above. It copies the payload once and holds ENDEPOUT clear on fresh Superkey upload packets. After failed reads 1 and 5 it pends the two simulated socket interrupts in the selected order. After failed read 8 or 64 it sets ENDEPOUT. The pinned driver then observes completion, clears the event and rearms the OUT endpoint. No active transfer is cancelled. All other turns retain the original paired injection before USB processing.
+The [delayed fixture](../tools/xtask/patches/embassy-nrf-usb/delay.rs) extends the RAM replay above. It copies the payload once and holds ENDEPOUT clear on fresh Superkey upload packets. After failed reads 1 and 5 it pends the two simulated socket interrupts in the selected order. After failed read 8 or 64 it sets ENDEPOUT. The pinned driver then observes completion, clears the event and rearms the OUT endpoint. No active transfer is cancelled. All other turns retain the original paired injection before USB processing.
 
-Run from the repository root in the same environment as the functional replay. The [script](../fixtures/defy-usb/dma.sh) uses the committed replay from HEAD and the local fixtures. Each invocation prints its own directory under `target` and writes `dma.txt` there.
+Run from the repository root in the same environment as the functional replay. [`cargo xtask dma`](../tools/xtask/src/dma.rs) exports the committed tree from HEAD into `target/scratch/dma-<polls>-<first>`, applies the same anchored patches to a private embassy-nrf copy and writes `dma.txt` there.
 
 ```sh
-set -e
-for polls in 8 64; do
-  for first in 1 2; do
-    bash fixtures/defy-usb/dma.sh "$polls" "$first"
-  done
-done
+cargo xtask dma --polls 8 --first-socket 1
+cargo xtask dma --polls 8 --first-socket 2
+cargo xtask dma --polls 64 --first-socket 1
+cargo xtask dma --polls 64 --first-socket 2
 ```
+
+On 19 December 2026 the shell script and the xtask produced byte identical reports from the same commit. After the workspace crates were split, 8 of 1,185 rows in each report moved by one guest instruction against the `61efd15` run, from changed inlining. Treat the counts below as diagnostics recorded before that split.
 
 The analyser checks each failed read, both IRQ entries in order, completion and both socket rearms. It also checks the ACK turn, macro edges, HID reports and final success. Columns 8 and 9 still start at the injection marker before USB. On delayed packets add `irq1_done` to `done_arm1` and `irq2_done` to `done_arm2` for the respective IRQ entry to rearm intervals. The four extra columns are zero on other turns.
 

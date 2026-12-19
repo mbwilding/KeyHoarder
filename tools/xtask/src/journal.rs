@@ -111,6 +111,7 @@ impl Journal<'_> {
             loads: vec![Load::File(&self.vectors, 0)],
             extra: extra.iter().map(|s| s.to_string()).collect(),
             timeout: Duration::from_secs(seconds),
+            semihosting: true,
         }
     }
 

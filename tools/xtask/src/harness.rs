@@ -88,6 +88,7 @@ pub struct Guest<'a> {
     pub loads: Vec<Load<'a>>,
     pub extra: Vec<String>,
     pub timeout: Duration,
+    pub semihosting: bool,
 }
 
 fn qemu() -> PathBuf {
@@ -127,7 +128,9 @@ impl Guest<'_> {
             });
         }
         command.args(&self.extra);
-        command.args(["-semihosting-config", "enable=on,target=native"]);
+        if self.semihosting {
+            command.args(["-semihosting-config", "enable=on,target=native"]);
+        }
         command
             .stdout(if consumer.is_some() {
                 Stdio::piped()
@@ -200,4 +203,89 @@ pub fn out_dir(root: &Path, name: &str) -> Result<PathBuf> {
     let dir = root.join("target").join(name);
     fs::create_dir_all(&dir)?;
     Ok(dir)
+}
+
+/// Applies `sed`'s `s/from/to/` (first match on each line) to `text`, optionally only between a line
+/// containing `start` and the next line starting with `}`. Fails if nothing changed.
+pub fn sed(text: &str, from: &str, to: &str, region: Option<&str>) -> Result<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut inside = region.is_none();
+    let mut changed = 0;
+    for line in text.split_inclusive('\n') {
+        if let Some(start) = region
+            && line.contains(start)
+        {
+            inside = true;
+        }
+        if inside && line.contains(from) {
+            out.push_str(&line.replacen(from, to, 1));
+            changed += 1;
+        } else {
+            out.push_str(line);
+        }
+        if region.is_some()
+            && inside
+            && line.starts_with('}')
+            && !line.contains(region.unwrap_or(""))
+        {
+            inside = false;
+        }
+    }
+    if changed == 0 {
+        return Err(format!("patch anchor not found: {from}").into());
+    }
+    Ok(out)
+}
+
+/// Inserts `insert` as a new line after each line containing `anchor`.
+pub fn append_after(text: &str, anchor: &str, insert: &str) -> Result<String> {
+    let mut out = String::with_capacity(text.len() + insert.len());
+    let mut changed = 0;
+    for line in text.split_inclusive('\n') {
+        out.push_str(line);
+        if line.contains(anchor) {
+            out.push_str(insert);
+            out.push('\n');
+            changed += 1;
+        }
+    }
+    if changed == 0 {
+        return Err(format!("patch anchor not found: {anchor}").into());
+    }
+    Ok(out)
+}
+
+pub fn registry_crate(name: &str) -> Result<PathBuf> {
+    let home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cargo")
+        });
+    for entry in fs::read_dir(home.join("registry/src"))? {
+        let candidate = entry?.path().join(name);
+        if candidate.is_dir() {
+            return Ok(candidate);
+        }
+    }
+    Err(format!("{name} is not in the offline registry cache").into())
+}
+
+pub fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn edit(path: &Path, change: impl FnOnce(&str) -> Result<String>) -> Result<()> {
+    let text = fs::read_to_string(path)?;
+    fs::write(path, change(&text)?)?;
+    Ok(())
 }

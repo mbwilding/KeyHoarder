@@ -182,6 +182,7 @@ pub fn run(root: &Path, template: bool) -> Result<()> {
         loads: vec![Load::File(&out.join("stock.bin"), 0x27000)],
         extra: Vec::new(),
         timeout: Duration::from_secs(45),
+        semihosting: true,
     }
     .run()?;
     fs::write(out.join("rf.bin"), &image[..28672])?;
@@ -194,6 +195,7 @@ pub fn run(root: &Path, template: bool) -> Result<()> {
             loads: vec![Load::File(&out.join("rf.bin"), 0x27000)],
             extra: Vec::new(),
             timeout: Duration::from_secs(20),
+            semihosting: true,
         }
         .run()?,
     );
@@ -296,6 +298,7 @@ pub fn replay(root: &Path, replay: Replay, stack: Stack) -> Result<()> {
         loads: vec![Load::File(&vectors, 0), Load::Word(0x2000_1000, cuts)],
         extra: Vec::new(),
         timeout: Duration::from_secs(10),
+        semihosting: true,
     };
     let mut plain = guest(mode);
     plain.extra = icount();
@@ -371,6 +374,7 @@ pub fn samples(root: &Path) -> Result<()> {
         loads: vec![Load::File(&vectors, 0)],
         extra: icount(),
         timeout: Duration::from_secs(10),
+        semihosting: true,
     }
     .run()?;
     fs::write(out.join("samples.log"), &log)?;

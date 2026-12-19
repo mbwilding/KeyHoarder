@@ -33,3 +33,6 @@ tools/connection/guest.rs	qemu/connection-guest/src/main.rs
 tools/connection/link.x	qemu/link.x
 tools/connection/interrupts.x	qemu/interrupts.x
 tools/connection/	qemu/connection-guest/src/
+fixtures/defy-usb/nrf-out.rs	tools/xtask/patches/embassy-nrf-usb/out.rs
+fixtures/defy-usb/nrf-delay.rs	tools/xtask/patches/embassy-nrf-usb/delay.rs
+fixtures/defy-usb/dma.sh	tools/xtask/src/dma.rs

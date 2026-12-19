@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod connection;
+mod dma;
 mod functions;
 mod harness;
 mod image;
@@ -20,6 +21,7 @@ cargo xtask lint-cfg
 cargo xtask connection [--template]
 cargo xtask connection --replay <plain|journal|markers|startup|timings> [--trace-stack [all]]
 cargo xtask connection --samples
+cargo xtask dma --polls 8|64 --first-socket 1|2
 cargo xtask journal [--n2] [--volume [--stagger|--compare] [--trace] [--stack]] [--parts] [--split] [--mode] [--later] [--cuts 1|edit|repeat] [--trace] [--trace-stack]";
 
 fn root() -> PathBuf {
@@ -59,6 +61,7 @@ fn run(args: &[String]) -> Result<()> {
         ["connection"] => connection::run(&root, false),
         ["connection", "--template"] => connection::run(&root, true),
         ["connection", "--samples"] => connection::samples(&root),
+        ["dma", "--polls", polls, "--first-socket", first] => dma::run(&root, polls, first),
         ["journal", rest @ ..] => journal::run(&root, &journal::Options::parse(rest)?),
         ["connection", "--replay", mode, rest @ ..] => {
             use connection::{Replay, Stack};

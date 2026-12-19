@@ -82,28 +82,34 @@ Only with separate approval, adding `--port <bootloader-port>` runs the trial pr
 
 **Purpose.** Capture the first failing step if the [first trial](physical-recovery.md#first-wired-rust-trial) repeats. Expect a possible loss of typing on both halves. The candidate adds counters and readback only. It still adopts the running LF clock, leaves P0.28 and P0.29 as inputs and uses the same protocol. The [reset and clock experiment](spis-timing.md#internal-rc-and-reset-experiment) remains in QEMU. We have no measurement of clock ownership, the reset circuitry or the actual bus activity. Forcing a switch would destroy the initial evidence and could stop an existing clock user.
 
-Reproduce in the offline development shell with a private backup. The guarded installation command accepts the exact diagnostic application below. Its predecessor is retired.
+Run the current offline diagnostics in the development shell with a private backup. The trial below omits software reboot. The guarded installer still pins the retired format 1 image. Neither failed build should be installed again. The new format 2 build has no upload approval.
 
 ```sh
 SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh
-SPI_DIAGNOSTICS=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=1 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
+SPI_DIAGNOSTICS=1 HISTORICAL=1 CANDIDATE=1 N2_REBOOT=0 DYGMA_BACKUP=/private/path/export.json tools/trial/run.sh
 cargo flash-neuron --diagnose-spi
 ```
 
-The application occupies 97,032 bytes from `0x2E000` to `0x45B08` exclusive. Static allocation leaves 53,800 bytes below initial SP. This is not a measured stack margin. N2's modelled final extra word ends at `0x45B0C`. The guarded erase still covers 24 pages. Rehearsal covered both loader limits, 48 interrupted installs and 74 interrupted restores at each limit, 216 clock cases and 43 settings. The registration guest uses the instrumented SPI and controller code with injected events. It checks the original 417 cases and 32 new fault cases. The separate Focus and host tests cover response formatting and fragmented input. These tests do not measure hardware timing.
+The retired format 1 application occupied 97,032 bytes from `0x2E000` to `0x45B08` exclusive. Static allocation leaves 53,800 bytes below initial SP. This is not a measured stack margin. N2's modelled final extra word ends at `0x45B0C`. The guarded erase still covers 24 pages. Rehearsal covered both loader limits, 48 interrupted installs and 74 interrupted restores at each limit, 216 clock cases and 43 settings. The registration guest uses the instrumented SPI and controller code with injected events. It checks the original 417 cases and 32 new fault cases. The separate Focus and host tests cover response formatting and fragmented input. These tests do not measure hardware timing.
 
 ### Capturing evidence after separate authorisation
 
 1. Confirm alternate input, both wired halves, Bazecor closed, physical button access and permission for stock entry, application install and contingency recovery. Refresh and verify the stock backup before entry. Stock software entry erases settings. Pairing is outside the backup. Use the [guarded previews](#guarded-trial-and-stock-rollback) and require fresh CRC checks on the upload connection. Stop on a mismatch.
-2. Once Rust enumerates, read diagnostics **before restoring anything**. With explicit live approval, add `--port <Rust-application-port>` to the diagnostic preview above. The [reader](../tools/neuron-inspect/src/spi.rs) checks Embassy USB identity twice and queries only hardware version, firmware version, `hardware.spi` and both current side IDs. Repeat after two seconds. Keep the results local. No keys or key payloads are logged.
+2. Once Rust enumerates, read diagnostics **before restoring anything**. With explicit live approval, add `--port <Rust-application-port>` to the diagnostic preview above. The [reader](../tools/neuron-inspect/src/spi.rs) checks Embassy USB identity twice and queries only hardware version, firmware version, `hardware.spi` and both current side IDs. For format 2 the reader automatically repeats the snapshot after two seconds. Keep the results local. No keys or key payloads are logged.
 3. Check for IDs 1 and 2 and typing from each half. If either fails, keep the evidence and prioritise the approved stock rollback. Restoring settings cannot correct missing SPI traffic. If both work, restore the verified backup to RAM, verify again and retest typing, lighting and layout. Rust remains wired only and loses the settings on power loss.
 4. Plan for [physical recovery](physical-recovery.md#first-physical-stock-rollback). Rust software entry stalled in the first trial. Do not depend on it. Recovery from an interrupted erase is unproven. No live authorisation carries over from a previous trial.
 
 ### Reading the snapshot
 
-The optional `spi-diagnostics` feature adds a read only Focus extension outside stock help and backup lists. The reply starts with format 1, LFCLKSRC, LFCLKSRCCOPY, LFCLKSTAT source plus 256 when running, LFCLKRUN and a reset high mask for pins 28 and 29. Clock and initial pin samples come after HAL and socket setup. Source 0 is RC and 1 is crystal. They cannot prove actual pin ownership.
+The optional `spi-diagnostics` feature adds a read only Focus extension outside stock help and backup lists. The reply starts with the format number (1 or 2), LFCLKSRC, LFCLKSRCCOPY, LFCLKSTAT source plus 256 when running, LFCLKRUN and a reset high mask for pins 28 and 29. Clock and initial pin samples come after HAL and socket setup. Source 0 is RC and 1 is crystal. They cannot prove actual pin ownership.
 
-Each socket then reports eleven unsigned words in [snapshot order](../crates/defy-core/src/diagnostics.rs). Counters saturate at 65535. Reads are individually atomic and may span transfers. The interrupt timestamp wraps every 65,536 ms. Socket order need not match hand order.
+Each socket then reports eleven unsigned words in [snapshot order](../crates/defy-core/src/diagnostics.rs). These original counters saturate at 65535. Reads are individually atomic and may span transfers. The interrupt timestamp wraps every 65,536 ms. Socket order need not match hand order.
+
+Format 1 ends here. [Format 2](../crates/defy-core/src/diagnostic_wire.rs) appends 26 unsigned 32 bit values as pairs of decimal words, low word first, for 80 words overall.
+
+1. The [live sample](../firmware/neuron-wireless/src/diagnostics.rs) contains RTC1 COUNTER, PRESCALER, LFCLKSRC, LFCLKSRCCOPY, raw LFCLKSTAT (running is bit 16), LFCLKRUN request, completed housekeeping passes and RTC1 COUNTER at the last completion. Focus samples the registers on request even if the housekeeping timer has stopped.
+2. Each socket contributes nine counts of RX DMA lengths in bytes, in order of 0, 1, 2, 34, 66, 98, 130, other valid lengths and invalid DMA. These are END events, regardless of subsequent packet acceptance. The histogram and pass counts wrap at 32 bits. The RTC1 counter wraps at 24 bits.
+3. The reader reports changes between samples and bounds the sample interval using the host monotonic clock. The minimum spans the gap between transactions and the maximum includes both transactions. With a stable prescaler and running clock, expect roughly 32768 / (PRESCALER + 1) ticks per second. Avoid comparing across resets or multiple wraps. See the [QEMU checks](spis-timing.md#live-clock-and-transfer-diagnostics).
 
 | Observation | Interpretation |
 | --- | --- |

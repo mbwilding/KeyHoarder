@@ -535,4 +535,10 @@ Both IRQ paths rearm. Zero length completions produce SPI error status 0x81 befo
 
 The artificial divider of 46 uses PRESCALER 45 and advances about 87 ms per four one second polls. The hardware showed 86 ms between completion counts 16 and 20. The poll intervals and USB sampling phase are unknown. Even that divider advances over one second during 48 seconds. The lack of expiry needs another explanation if housekeeping kept running. Pin sharing in [the pin map](spis.md#pins-and-line-settings) remains a hypothesis for missing traffic. QEMU does not model electrical pin ownership.
 
-Before another trial, add a read only snapshot with current RTC1 PRESCALER and COUNTER, live LFCLK fields, housekeeping count and an independent elapsed time reference. Compare each at successive USB reads. Record a histogram of zero, two and longer DMA lengths without key data. Establish exclusive clock ownership before trying LFCLKSTOP on hardware.
+### Live clock and transfer diagnostics
+
+Run `SPI_DIAGNOSTICS=1 REGISTRATION=1 bash tools/rearm/run.sh` offline. All 626 cases passed. The [observed traffic replay](../firmware/neuron-wireless/examples/rearm/registration/observed.rs) checks 33 two byte completions on socket 1 and 32 empty completions on socket 2. It distinguishes an advancing counter with no housekeeping from forced housekeeping polls against a frozen counter. Production uses the RTC for scheduling, so both may stop together. A stationary pair alone cannot identify the cause.
+
+Case 2497 exercises every length bucket on both sockets, including overflow. It reads [format 2](neuron-flash.md#reading-the-snapshot) twice through the Focus packet formatter without a housekeeping poll between reads. The scripted active source changes from RC to crystal while the requested source remains crystal. RTC1 moves from 0xFFFFF0 to 48 with PRESCALER 45. The flasher decodes the captured responses in a mock serial link, reporting 64 ticks across wrap and zero completed passes. The next poll updates both the pass count and last tick. The test skips the reader's two second wait. Neither the synthetic interval nor the injected transfer lengths measure hardware timing.
+
+Next trace clock ownership through S140 and RF handoff before considering LFCLKSTOP on hardware. Keep reset pins as inputs.

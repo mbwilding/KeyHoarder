@@ -69,9 +69,9 @@ async fn wired(bus: Option<&'static usb::Traffic>) {
     if let Some(bus) = bus {
         let mut device = dygma_neuron_wireless::Usb::new([0; 2], &events, &power::Power);
         let mut flash = embassy_nrf::nvmc::Nvmc::new(p.NVMC);
-        device.inspect_settings_pages(&mut flash);
+        device.platform.inspect_settings_pages(&mut flash);
         #[cfg(feature = "n2-reboot")]
-        device.enable_n2_reboot(flash);
+        device.platform.enable_n2_reboot(flash);
         core::future::poll_fn(|cx| {
             USB_WAKE.register(cx.waker());
             core::task::Poll::Ready(())

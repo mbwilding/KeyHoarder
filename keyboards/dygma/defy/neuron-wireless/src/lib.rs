@@ -15,6 +15,8 @@ mod ep0;
 #[cfg(all(feature = "first-save", target_arch = "arm"))]
 mod first_save;
 mod lens;
+mod neuron;
+mod platform;
 mod reports;
 pub mod rf_resources;
 #[cfg(any(test, target_arch = "arm"))]
@@ -22,6 +24,8 @@ pub mod rf_resources;
 mod settings_pages;
 #[cfg(feature = "hid-tracking")]
 mod tracked;
+pub use neuron::Neuron;
+pub use platform::{NoPlatform, Platform};
 #[cfg(feature = "hid-tracking")]
 pub use tracked::HidResume;
 pub mod vbus;
@@ -465,14 +469,14 @@ async fn poll_during<F: Future>(
     .await
 }
 
-pub struct Usb<'a> {
+pub struct Usb<'a, P: Platform = Neuron> {
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
     replay_focus: Option<&'a mut dyn FocusReplay>,
     device_id: [u32; 2],
     pub chip_info: Option<[u32; 5]>,
-    #[cfg(feature = "settings-diagnostics")]
-    settings_pages: dygma_device::diagnostic_wire::SettingsPages,
-    reboot: cdc::Reboot,
+    pub platform: P,
+    #[cfg(not(target_os = "none"))]
+    replay_reboot: bool,
     serial: [u8; 16],
     descriptors: [u8; 128],
     bos: [u8; 64],
@@ -485,14 +489,25 @@ pub struct Usb<'a> {
 
 impl<'a> Usb<'a> {
     pub fn new(id: [u32; 2], events: &'a Events, power: &'a dyn SessionPower) -> Self {
+        Self::with_platform(id, events, power, Neuron::default())
+    }
+}
+
+impl<'a, P: Platform> Usb<'a, P> {
+    pub fn with_platform(
+        id: [u32; 2],
+        events: &'a Events,
+        power: &'a dyn SessionPower,
+        platform: P,
+    ) -> Self {
         Self {
             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
             replay_focus: None,
             device_id: id,
             chip_info: None,
-            #[cfg(feature = "settings-diagnostics")]
-            settings_pages: Default::default(),
-            reboot: cdc::Reboot::Disabled,
+            platform,
+            #[cfg(not(target_os = "none"))]
+            replay_reboot: false,
             serial: serial(id),
             descriptors: [0; 128],
             bos: [0; 64],
@@ -506,18 +521,7 @@ impl<'a> Usb<'a> {
 
     #[cfg(not(target_os = "none"))]
     pub fn enable_replay_reboot(&mut self) {
-        self.reboot = cdc::Reboot::Replay;
-    }
-
-    #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
-    pub fn enable_n2_reboot(&mut self, flash: embassy_nrf::nvmc::Nvmc<'static>) {
-        use embassy_nrf::pac;
-        if !pac::WDT.runstatus().read().runstatus() {
-            let uicr = core::array::from_fn(|i| pac::UICR.nrffw(i).read());
-            if let Some(loader) = bootloader::N2::probe(flash, uicr) {
-                self.reboot = cdc::Reboot::N2(loader);
-            }
-        }
+        self.replay_reboot = true;
     }
 
     #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
@@ -557,14 +561,9 @@ impl<'a> Usb<'a> {
         let focus = replay.focus();
         #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
         let focus = &mut session;
-        #[cfg(all(feature = "first-save", target_arch = "arm"))]
-        first_save::boot(focus, &mut self.reboot, self.settings_pages);
+        self.platform.prepare(focus);
         focus.set_device_id(self.device_id);
         focus.chip_info = self.chip_info;
-        #[cfg(feature = "settings-diagnostics")]
-        {
-            focus.settings_pages = self.settings_pages;
-        }
         let mut config = Config::new(usb::VENDOR, usb::APPLICATION);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = usb::RELEASE;
@@ -650,9 +649,15 @@ impl<'a> Usb<'a> {
                     }
                 };
                 #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-                let receive = cdc.run(replay, events, &mut self.reboot);
+                let receive = cdc.run(
+                    replay,
+                    events,
+                    &mut self.platform,
+                    #[cfg(not(target_os = "none"))]
+                    self.replay_reboot,
+                );
                 #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
-                let receive = cdc.run(focus, events, &mut self.reboot);
+                let receive = cdc.run(focus, events, &mut self.platform);
                 select(events.changed.wait(), join(receive, send)).await;
             }
         };

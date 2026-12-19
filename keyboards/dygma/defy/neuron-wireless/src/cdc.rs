@@ -1,4 +1,4 @@
-use crate::Events;
+use crate::{Events, Platform};
 use embassy_futures::yield_now;
 use embassy_usb::{
     Builder, Handler,
@@ -14,36 +14,6 @@ const SET_CONTROL_LINE_STATE: u8 = 0x22;
 const DEFAULT_CODING: [u8; 7] = [0x00, 0xc2, 0x01, 0, 0, 0, 8];
 const PACKET_SIZE: u16 = 64;
 const INPUT_BUDGET: usize = 32;
-
-pub(crate) enum Reboot {
-    Disabled,
-    #[cfg(not(target_os = "none"))]
-    Replay,
-    #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
-    N2(crate::bootloader::N2<embassy_nrf::nvmc::Nvmc<'static>>),
-}
-
-impl Reboot {
-    async fn request(&mut self) {
-        #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
-        if let Self::N2(loader) = self {
-            use embassy_nrf::pac;
-            embassy_time::Timer::after_millis(100).await;
-            let status = pac::POWER.usbregstatus().read();
-            if status.vbusdetect()
-                && status.outputrdy()
-                && pac::POWER.events_usbremoved().read() == 0
-                && pac::POWER.events_pofwarn().read() == 0
-                && pac::USBD.events_usbreset().read() == 0
-                && !pac::WDT.runstatus().read().runstatus()
-                && loader.request()
-            {
-                cortex_m::peripheral::SCB::sys_reset();
-            }
-            *self = Self::Disabled;
-        }
-    }
-}
 
 pub struct Control {
     interface: u8,
@@ -181,15 +151,15 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         replay: &mut dyn crate::FocusReplay,
         #[cfg(all(target_os = "none", not(feature = "settings-replay")))] focus: &mut Focus,
         events: &Events,
-        reboot: &mut Reboot,
+        platform: &mut impl Platform,
+        #[cfg(not(target_os = "none"))] replay_reboot: bool,
     ) -> Result<(), EndpointError> {
         #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
         let (focus, poll) = replay.split();
         focus.reset_line();
         #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
         events.boot_key.cancel();
-        #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
-        focus.set_spi_sampler(crate::diagnostics::live);
+        platform.session(focus);
         while focus.remap_step() {
             yield_now().await;
         }
@@ -197,7 +167,11 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         if let Some(value) = focus.take_keyscan_interval() {
             events.keyscan.set(Some(value));
         }
-        focus.set_bootloader_available(!matches!(reboot, Reboot::Disabled));
+        #[cfg(not(target_os = "none"))]
+        let loader_available = replay_reboot || platform.loader_available();
+        #[cfg(target_os = "none")]
+        let loader_available = platform.loader_available();
+        focus.set_bootloader_available(loader_available);
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
             #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
@@ -221,9 +195,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         focus.update_keyboard(&events.keyboard.borrow());
                     }
                     #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
-                    let reply = focus.push_keyed(byte, &events.boot_key, || {
-                        embassy_time::Instant::now().as_millis()
-                    });
+                    let reply = focus.push_keyed(byte, &events.boot_key, || platform.now_ms());
                     #[cfg(not(all(feature = "key-confirm", target_arch = "arm")))]
                     let reply = focus.push_stream(byte);
                     if let Some(reply) = reply {
@@ -276,11 +248,11 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         apply_settings(focus, events, false);
                         #[cfg(all(feature = "first-save", target_arch = "arm"))]
                         if focus.save_state == focus_protocol::image::SaveState::Pending {
-                            focus.save_state = crate::first_save::save(focus, reboot).await;
+                            focus.save_state = platform.save(focus).await;
                         }
                         if requested {
                             #[cfg(not(target_os = "none"))]
-                            if matches!(reboot, Reboot::Replay) {
+                            if replay_reboot {
                                 yield_now().await;
                                 crate::poll_during(
                                     poll,
@@ -289,7 +261,7 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                                 )
                                 .await;
                             }
-                            reboot.request().await;
+                            platform.enter_loader().await;
                             focus.set_bootloader_available(false);
                         }
                         if i + 1 < chunk.len() {

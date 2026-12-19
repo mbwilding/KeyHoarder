@@ -212,7 +212,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
             &src.join("src/lib.rs"),
             "pub static RESET_SEEN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);\n",
         )?;
-        edit(&src.join("src/cdc.rs"), |t| {
+        edit(&src.join("src/neuron.rs"), |t| {
             sed(
                 t,
                 "cortex_m::peripheral::SCB::sys_reset();",

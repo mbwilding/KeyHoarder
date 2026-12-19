@@ -48,9 +48,9 @@ async fn main(_spawner: Spawner) {
     #[cfg_attr(not(feature = "settings-diagnostics"), allow(unused_mut))]
     let mut flash = embassy_nrf::nvmc::Nvmc::new(p.NVMC);
     #[cfg(feature = "settings-diagnostics")]
-    usb.inspect_settings_pages(&mut flash);
+    usb.platform.inspect_settings_pages(&mut flash);
     #[cfg(feature = "n2-reboot")]
-    usb.enable_n2_reboot(flash);
+    usb.platform.enable_n2_reboot(flash);
     let bridge = Bridge::new(&events);
     let reset_one = Input::new(p.P0_28, Pull::None);
     let reset_two = Input::new(p.P0_29, Pull::None);

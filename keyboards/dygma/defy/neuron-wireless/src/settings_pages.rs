@@ -5,7 +5,7 @@ const MBR: u32 = 0xff8;
 const PAGE: u32 = 4096;
 
 #[cfg(target_arch = "arm")]
-impl crate::Usb<'_> {
+impl crate::Neuron {
     pub fn inspect_settings_pages(&mut self, flash: &mut embassy_nrf::nvmc::Nvmc<'_>) {
         self.settings_pages = scan(flash, embassy_nrf::pac::UICR.nrffw(0).read());
     }

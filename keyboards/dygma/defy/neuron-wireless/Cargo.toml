@@ -13,7 +13,7 @@ required-features = ["device"]
 [features]
 device = ["focus-protocol/compact-focus"]
 settings-replay = ["device", "focus-protocol/settings-replay"]
-rf-replay = ["device", "focus-protocol/rf-replay", "dygma-connection/rf-replay"]
+rf-replay = ["device", "focus-protocol/rf-replay", "dep:dygma-connection", "dygma-connection/rf-replay"]
 registration-replay = ["device"]
 spi-diagnostics = ["device", "focus-protocol/spi-diagnostics"]
 settings-diagnostics = ["device", "focus-protocol/settings-diagnostics", "dep:embedded-storage"]
@@ -36,7 +36,7 @@ embassy-nrf = { workspace = true, features = ["nrf52833", "reset-pin-as-gpio", "
 embedded-storage-async = { workspace = true, optional = true }
 embedded-storage = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
-dygma-connection.workspace = true
+dygma-connection = { workspace = true, optional = true }
 dygma-protocol.workspace = true
 focus-protocol.workspace = true
 keyboard-engine.workspace = true

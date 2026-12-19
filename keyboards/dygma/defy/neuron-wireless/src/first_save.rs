@@ -1,4 +1,4 @@
-use crate::cdc::Reboot;
+use crate::bootloader::N2;
 use dygma_device::diagnostic_wire::SettingsPages;
 use embassy_futures::yield_now;
 use embassy_nrf::{nvmc::Nvmc, pac};
@@ -84,14 +84,14 @@ impl NorFlash for Pages<'_> {
 }
 
 #[inline(never)]
-pub fn boot(focus: &mut Focus, reboot: &mut Reboot, snapshot: SettingsPages) {
+pub fn boot(focus: &mut Focus, loader: &mut Option<N2<Nvmc<'static>>>, snapshot: SettingsPages) {
     let (
-        Reboot::N2(loader),
+        Some(loader),
         SettingsPages::Scanned {
             loader: LOADER,
             blank,
         },
-    ) = (reboot, snapshot)
+    ) = (loader, snapshot)
     else {
         return;
     };
@@ -114,8 +114,8 @@ pub fn boot(focus: &mut Focus, reboot: &mut Reboot, snapshot: SettingsPages) {
     }
 }
 
-pub async fn save(focus: &mut Focus, reboot: &mut Reboot) -> SaveState {
-    let Reboot::N2(loader) = reboot else {
+pub async fn save(focus: &mut Focus, loader: &mut Option<N2<Nvmc<'static>>>) -> SaveState {
+    let Some(loader) = loader else {
         return SaveState::Disabled;
     };
     if PIN.len() != 32 || !powered() {

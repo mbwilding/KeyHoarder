@@ -1,6 +1,6 @@
 # Defy Wireless Neuron physical recovery
 
-**Stock restored on 19 December 2026.** The [first Rust trial](#first-wired-rust-trial) reached USB but failed to register either half. [Physical recovery and rollback](#first-physical-stock-rollback) succeeded. Recovery from an interrupted upload remains untested.
+**Stock restored on 19 December 2026.** The [second trial](#second-wired-rust-trial) captured SPI activity and the [second rollback](#second-stock-rollback) restored both side IDs and all settings after a power cycle. The [first Rust trial](#first-wired-rust-trial) reached USB but failed to register either half. [Physical recovery and rollback](#first-physical-stock-rollback) succeeded. Recovery from an interrupted upload remains untested.
 
 ## Observed USB cycle
 
@@ -126,3 +126,24 @@ The owner approved physical recovery after the failed software reboot. USB disco
 Stock USB descriptors, CDC, HID, serial and the expected stock versions returned. The client restored 43 settings and verified them and lighting mode zero after reopening. A separate readback also matched all 43. Physical recovery now has evidence after an application with failed typing and software reboot. Recovery from an interrupted erase, damaged bootloader or missing RF host remains untested. Neither upload measured physical erase bounds or bond preservation.
 
 After a further USB disconnect and reconnect, stock reported version `v2.6.0`, left side ID 1 and right side ID 2. All 43 settings still matched direct readback. The owner confirmed typing on both halves, custom layout and lighting. The Neuron was left on stock.
+
+## Second wired Rust trial
+
+On 19 December 2026 the owner approved the diagnostic application and stock rollback with settings restore if typing failed. A fresh stock backup matched the earlier file byte for byte and all 43 commands passed direct readback. Stock activation timed out before the key press. A read only query returned false and then true after the owner pressed the top left key. A temporary build of the entry client skipped the already completed `upgrade.start` step and retained its version, readiness and same port checks. N2 appeared on the same port. No second activation was necessary.
+
+The guarded client at `08b9a16` passed its live checks and requested 24 application pages at `0x2E000..0x46000`. The 97,032 byte diagnostic payload had SHA256 `ed0956c860e1a564ff51bc30d43bf4f76d0cac96be768a1d41a58d1558a9e99c`. N2 acknowledged CRC32 `8963DEB6` and start. Rust USB and Focus responded. No settings were restored to Rust.
+
+The [SPI diagnostics](neuron-flash.md#reading-the-snapshot) captured LFCLKSRC 1, LFCLKSRCCOPY 1, LFCLKRUN 1 and LFCLKSTAT running with source 0 after HAL setup. This means crystal requested and RC active at the sample. The clock fields are latched once. Both reset inputs were high. Both sockets armed with the CPU already holding the semaphore. Neither ever recorded a valid side ID or connected state. Both current IDs were zero. No invalid DMA transfers, slot rejections or idle timeouts were reported.
+
+| Socket | Completed transfers across successive reads | First and latest RX lengths | Last observed completion time in firmware ms |
+| --- | --- | --- | --- |
+| 1 | 5, 8, 16, 20, 29, 33 | 2 and 2 | 946 |
+| 2 | 5, 8, 16, 20, 29, 32 | 0 and 0 | 931 |
+
+Both counts then stayed unchanged for at least 48 host seconds while USB queries still worked. At 16 and 20 completions both timestamps were 586 and 672 ms respectively across about 3.4 host seconds. The timestamps measure the last END handled, not the time of the query. Clock rate, current oscillator, pad ownership and the contents of the polls remain unmeasured. A running IRQ path with zero received bytes on socket 2 is consistent with CS activity without usable SCK. Socket 1 receives short transactions but the return signal is unobserved. Check the shared XL pins, RTC1 prescaler and elapsed time before changing handshake retries. The previous QEMU signal loss control omitted END entirely on socket 2. Add a zero length END case.
+
+## Second stock rollback
+
+The owner reported red lights and no typing on either half. Physical entry on the original USB port returned N2. Rust software entry was deliberately skipped after its earlier failure. The guarded rollback verified N2, the MBR pointer and RF prefix before requesting the stock 37 page application range. Stock CRC32 `EA0A24E6` and start were acknowledged. The restore verified all 43 settings and lighting mode zero on a fresh connection. A second direct settings comparison also passed.
+
+After the owner disconnected and reconnected USB, all 43 settings still matched. Focus returned `v2.6.0`, left ID 1 and right ID 2. The owner confirmed typing on both halves, custom layout and lighting.

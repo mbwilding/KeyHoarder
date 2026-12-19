@@ -78,6 +78,8 @@ Only with separate approval, adding `--port <bootloader-port>` runs the trial pr
 
 ## Second wired trial with SPI diagnostics
 
+**Completed.** The [hardware evidence](physical-recovery.md#second-wired-rust-trial) shows neither half registered. Stock was restored. Keep this build for offline reproduction only.
+
 **Purpose.** Capture the first failing step if the [first trial](physical-recovery.md#first-wired-rust-trial) repeats. Expect a possible loss of typing on both halves. The candidate adds counters and readback only. It still adopts the running LF clock, leaves P0.28 and P0.29 as inputs and uses the same protocol. The [reset and clock experiment](spis-timing.md#internal-rc-and-reset-experiment) remains in QEMU. We have no measurement of clock ownership, the reset circuitry or the actual bus activity. Forcing a switch would destroy the initial evidence and could stop an existing clock user.
 
 Reproduce in the offline development shell with a private backup. The guarded installation command accepts the exact diagnostic application below. Its predecessor is retired.

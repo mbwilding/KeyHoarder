@@ -426,6 +426,8 @@ mod tests {
         let mut historical = boot.clone();
         historical[..18].copy_from_slice(&neuron_inspect::bootloader::N2_USB);
         let placeholder = identity::N2_PLACEHOLDER;
+        let observed = include_bytes!("../../../fixtures/defy-usb/bootloader-descriptors.bin");
+        replay(&[absent, ("0013", observed, placeholder), absent, app])?;
         assert!(replay(&[("0013", &boot, placeholder), app]).is_err());
         assert!(replay(&[("0013", &historical, "different"), app]).is_err());
         assert!(

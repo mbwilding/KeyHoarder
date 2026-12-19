@@ -1,6 +1,20 @@
 # Defy Wireless Neuron physical recovery
 
-**Status on 18 December 2026.** Dygma documents physical entry. A different Defy owner reports two returns to the application without uploading. Neither entry nor return has been observed on this Neuron. A successful round trip with stock firmware intact would still leave restoration after a failed flash untested.
+**Physical entry and return observed on 19 December 2026.** The stock application returned after a single USB power cycle without a host upload. Recovery after a failed flash remains untested.
+
+## Observed USB cycle
+
+Bazecor 1.14.0 was closed before disconnection. Both private backup copies matched the original USB identity. The Linux watcher sampled cached sysfs data every 100 ms. No port was opened by the observer and no Focus, reset or upload command was sent.
+
+| Elapsed from watcher start | Observation |
+| ---: | --- |
+| 0 | Stock `35ef:0012`, USB and HID fixtures and CDC ACM matched |
+| 342.744 s | Disconnected |
+| 515.006 s | Bootloader `35ef:0013`, CDC ACM bound |
+| 554.440 s | Disconnected |
+| 605.348 s | Stock `35ef:0012` on the original port with the original application serial, USB and HID descriptors and CDC ACM |
+
+The intervals include manual handling. The kernel history independently recorded one same port cycle and 39 matching application sightings. The [93 byte bootloader descriptor fixture](../fixtures/defy-usb/bootloader-descriptors.bin) contains no USB string values. Its SHA256 is `b3f862a25e5033d17f2eb87f33e6c3fcadeb36c131296064d2cba41794828b7d`. The device descriptor matches the historical N2 first 18 bytes. The loader presented a placeholder serial. Neither this match nor revision `0100` identifies the installed build or erase range. Internal flash writes during entry cannot be ruled out.
 
 ## What the evidence supports
 

@@ -112,7 +112,7 @@ pub fn build<'d, D: Driver<'d>>(
 pub(crate) fn apply_settings(focus: &mut Focus, events: &Events, starting: bool) {
     let mut keyboard = events.keyboard.borrow_mut();
     if starting {
-        #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+        #[cfg(feature = "rf-replay")]
         events.rf.load(focus);
         let previous = keyboard.top_layer();
         focus.apply_keyboard(&mut keyboard);
@@ -130,10 +130,8 @@ pub(crate) fn apply_settings(focus: &mut Focus, events: &Events, starting: bool)
 impl<'d, D: Driver<'d>> Cdc<'d, D> {
     async fn reply(
         &mut self,
-        #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
-        mut reply: focus_protocol::Response<'_>,
-        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-        reply: &mut focus_protocol::Response<'_>,
+        #[cfg(not(feature = "settings-replay"))] mut reply: focus_protocol::Response<'_>,
+        #[cfg(feature = "settings-replay")] reply: &mut focus_protocol::Response<'_>,
     ) -> Result<(), EndpointError> {
         loop {
             let packet = reply.next_packet(PACKET_SIZE as usize);
@@ -147,17 +145,16 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
 
     pub async fn run(
         &mut self,
-        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
-        replay: &mut dyn crate::FocusReplay,
-        #[cfg(all(target_os = "none", not(feature = "settings-replay")))] focus: &mut Focus,
+        #[cfg(feature = "settings-replay")] replay: &mut dyn crate::FocusReplay,
+        #[cfg(not(feature = "settings-replay"))] focus: &mut Focus,
         events: &Events,
         platform: &mut impl Platform,
-        #[cfg(not(target_os = "none"))] replay_reboot: bool,
+        #[cfg(feature = "host-model")] replay_reboot: bool,
     ) -> Result<(), EndpointError> {
-        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+        #[cfg(feature = "settings-replay")]
         let (focus, poll) = replay.split();
         focus.reset_line();
-        #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
+        #[cfg(feature = "key-confirm")]
         events.boot_key.cancel();
         platform.session(focus);
         while focus.remap_step() {
@@ -167,18 +164,18 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
         if let Some(value) = focus.take_keyscan_interval() {
             events.keyscan.set(Some(value));
         }
-        #[cfg(not(target_os = "none"))]
+        #[cfg(feature = "host-model")]
         let loader_available = replay_reboot || platform.loader_available();
-        #[cfg(target_os = "none")]
+        #[cfg(not(feature = "host-model"))]
         let loader_available = platform.loader_available();
         focus.set_bootloader_available(loader_available);
         let mut buf = [0; PACKET_SIZE as usize];
         loop {
-            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            #[cfg(feature = "settings-replay")]
             let n =
                 crate::poll_during(poll, &mut crate::Input::Live(focus), self.rx.read(&mut buf))
                     .await?;
-            #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
+            #[cfg(not(feature = "settings-replay"))]
             let n = self.rx.read(&mut buf).await?;
             for (part, chunk) in buf[..n].chunks(INPUT_BUDGET).enumerate() {
                 if part != 0 {
@@ -194,16 +191,16 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                         focus.sync_display(&mut events.change_display());
                         focus.update_keyboard(&events.keyboard.borrow());
                     }
-                    #[cfg(all(feature = "key-confirm", target_arch = "arm"))]
+                    #[cfg(feature = "key-confirm")]
                     let reply = focus.push_keyed(byte, &events.boot_key, || platform.now_ms());
-                    #[cfg(not(all(feature = "key-confirm", target_arch = "arm")))]
+                    #[cfg(not(feature = "key-confirm"))]
                     let reply = focus.push_stream(byte);
                     if let Some(reply) = reply {
-                        #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+                        #[cfg(feature = "rf-replay")]
                         if let Some(event) = &reply.side_event {
                             events.rf.record(event, &mut events.inputs.borrow_mut());
                         }
-                        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+                        #[cfg(feature = "settings-replay")]
                         let (mut reply, mut read) = reply.split_read();
                         if bulk || reply.has_table_values() {
                             yield_now().await;
@@ -215,9 +212,9 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                                     events.change_display().set_layer(keyboard.top_layer());
                                 }
                             }
-                            #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
+                            #[cfg(not(feature = "settings-replay"))]
                             let result = self.tx.write(ack).await;
-                            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+                            #[cfg(feature = "settings-replay")]
                             let result = crate::poll_during(
                                 poll,
                                 &mut crate::Input::Live(focus),
@@ -226,9 +223,9 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                             .await;
                             result
                         } else {
-                            #[cfg(all(target_os = "none", not(feature = "settings-replay")))]
+                            #[cfg(not(feature = "settings-replay"))]
                             let result = self.reply(reply).await;
-                            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+                            #[cfg(feature = "settings-replay")]
                             let result = match read.as_mut() {
                                 Some(read) => {
                                     crate::poll_during(poll, read, self.reply(&mut reply)).await
@@ -246,12 +243,12 @@ impl<'d, D: Driver<'d>> Cdc<'d, D> {
                             yield_now().await;
                         }
                         apply_settings(focus, events, false);
-                        #[cfg(all(feature = "first-save", target_arch = "arm"))]
+                        #[cfg(feature = "first-save")]
                         if focus.save_state == focus_protocol::image::SaveState::Pending {
                             focus.save_state = platform.save(focus).await;
                         }
                         if requested {
-                            #[cfg(not(target_os = "none"))]
+                            #[cfg(feature = "host-model")]
                             if replay_reboot {
                                 yield_now().await;
                                 crate::poll_during(

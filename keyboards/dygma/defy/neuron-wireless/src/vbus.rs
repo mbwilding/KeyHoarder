@@ -150,7 +150,4 @@ impl<F: Fn() -> PowerStatus> VbusDetect for StartupVbus<'_, F> {
     }
 }
 
-pub trait SessionPower {
-    fn begin_session(&self) -> bool;
-    fn take_removal(&self) -> bool;
-}
+pub use usb_composite::SessionPower;

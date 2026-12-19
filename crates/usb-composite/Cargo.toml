@@ -1,0 +1,28 @@
+[package]
+name = "usb-composite"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+host-model = ["rf-replay", "settings-replay", "dygma-connection/host-model", "focus-protocol/host-model"]
+rf-replay = ["dep:dygma-connection"]
+settings-replay = []
+hid-tracking = []
+rearm-recovery = []
+registration-replay = []
+key-confirm = ["focus-protocol/key-confirm"]
+first-save = ["focus-protocol/first-save"]
+
+[dependencies]
+dygma-connection = { workspace = true, optional = true }
+dygma-device.workspace = true
+dygma-protocol.workspace = true
+dygma-split-link.workspace = true
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+embassy-usb.workspace = true
+focus-protocol.workspace = true
+heapless = "0.9"
+hid-reports.workspace = true
+keyboard-engine.workspace = true

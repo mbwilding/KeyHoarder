@@ -127,7 +127,7 @@ The [QEMU replay](../qemu/connection-guest/src/hands.rs) calls the release at `0
 
 ## RF frames through emulated USB
 
-The [two pipe replay](../keyboards/dygma/defy/neuron-wireless/src/connection/rf.rs) joins frame parsing, bounded queues, stock probes, side routing and matrix callbacks. Each gateway turn accepts at most one packet and submits at most one frame. A dispatch advances both sides independently and the [USB test](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) scans the combined matrix. It checks the probe and acknowledgement frames, simultaneous Ctrl and P, blocked HID writes, both release orders, malformed key lengths and a device mismatch. The initial host model omitted configuration, battery, host status and lighting responses. The broadcast replay below adds configuration and host status. It uses generated RF frames and the mock Embassy USB driver.
+The [two pipe replay](../crates/usb-composite/src/rf.rs) joins frame parsing, bounded queues, stock probes, side routing and matrix callbacks. Each gateway turn accepts at most one packet and submits at most one frame. A dispatch advances both sides independently and the [USB test](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) scans the combined matrix. It checks the probe and acknowledgement frames, simultaneous Ctrl and P, blocked HID writes, both release orders, malformed key lengths and a device mismatch. The initial host model omitted configuration, battery, host status and lighting responses. The broadcast replay below adds configuration and host status. It uses generated RF frames and the mock Embassy USB driver.
 
 ### Missing release during a new handshake
 
@@ -143,7 +143,7 @@ If an offline notification is followed by an online notification before dispatch
 
 The [connected handler](https://github.com/Dygmalab/DefyCommunications/blob/bd2d9b0f94764b793dd5e9f46671c403ccbdec02/src/device/neuron/defyN2/CommunicationsN2.cpp#L268-L305) sends configuration 51 with one zero byte, then host status 52 with four bytes. Both go to every ready side, including an already connected partner. [QEMU](../qemu/connection-guest/src/broadcast.rs) calls the released handler at `0x4BDF4` with actual routing and RF queues. It supplies host, connector and BLE flags and sets each handshake and gateway state independently. All 4,096 combinations matched queue counts and packet bytes with 0, 125, 126 or 127 existing entries. A single remaining slot accepts only configuration. The other pipe can still accept both.
 
-The [host replay](../keyboards/dygma/defy/neuron-wireless/src/connection/rf.rs) dispatches left before right. When both acknowledge in one turn, left gets its acknowledgement and two configuration and status pairs. Right gets its acknowledgement and one pair. Host status requests from both sides share one flag. [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) check one notification per side after the next selector check, mode refresh requests, queue saturation in both directions and the partner's extra pair on reconnect. The mode refresh is a decision only.
+The [host replay](../crates/usb-composite/src/rf.rs) dispatches left before right. When both acknowledge in one turn, left gets its acknowledgement and two configuration and status pairs. Right gets its acknowledgement and one pair. Host status requests from both sides share one flag. [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) check one notification per side after the next selector check, mode refresh requests, queue saturation in both directions and the partner's extra pair on reconnect. The mode refresh is a decision only.
 
 ## Battery callbacks and Focus reads
 
@@ -171,7 +171,7 @@ USB replay at 1,499 ms cancels a left refresh. At 1,500 or 1,501 ms both hands g
 
 ## RF brightness delivery
 
-The [host replay](../keyboards/dygma/defy/neuron-wireless/src/connection/rf.rs) broadcasts command 20 after configuration and host status and before the targeted saving mode. A disconnect callback also refreshes the remaining ready hand. Each parsed brightness setter records all four values before waiting for the acknowledgement. The replay uses connector and BLE state at dispatch. It explicitly clears continuation for these independent broadcasts. [QEMU checks payloads separately](lighting-stock.md#brightness-continuation-bit). Full plugin ordering remains unverified.
+The [host replay](../crates/usb-composite/src/rf.rs) broadcasts command 20 after configuration and host status and before the targeted saving mode. A disconnect callback also refreshes the remaining ready hand. Each parsed brightness setter records all four values before waiting for the acknowledgement. The replay uses connector and BLE state at dispatch. It explicitly clears continuation for these independent broadcasts. [QEMU checks payloads separately](lighting-stock.md#brightness-continuation-bit). Full plugin ordering remains unverified.
 
 [Emulated USB](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) checked all eight connector and BLE combinations, four ordered edits, blocked output, an unread trailing command and the surviving hand. Only two asserted inputs with BLE off select wired levels. Queue tests cover zero to three free slots on the other hand. A full partner does not block the connecting hand.
 
@@ -239,7 +239,7 @@ The [release guest](../qemu/connection-guest/src/pipe.rs) ran both ComRfPipe ins
 
 ## Bounded telemetry drain
 
-After both ordinary callbacks, [optional host replay](../keyboards/dygma/defy/neuron-wireless/src/connection/rf.rs) can drain up to fifteen additional battery samples per hand. It stops before any other command, malformed or misdirected sample, cable registration or interrupted handshake. The default path is unchanged. The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) check both release orders with blocked HID and the asymmetric battery filter. Batching advances sample visibility and may change which status or refresh the selector sees.
+After both ordinary callbacks, [optional host replay](../crates/usb-composite/src/rf.rs) can drain up to fifteen additional battery samples per hand. It stops before any other command, malformed or misdirected sample, cable registration or interrupted handshake. The default path is unchanged. The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) check both release orders with blocked HID and the asymmetric battery filter. Batching advances sample visibility and may change which status or refresh the selector sees.
 
 The [ARM benchmark](../tools/xtask/src/connection.rs) measures only the extra queue work across both pipes. It uses MPS2 AN386 with icount shift 3 and SysTick, 127 starting positions and both single byte sample types. Results are synthetic guest ticks including loop overhead. They exclude ordinary dispatch, selector work, interrupts and physical radio timing.
 

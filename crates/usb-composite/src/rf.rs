@@ -1,10 +1,10 @@
 //! Host replay of two RF links, from gateway queues to keyboard callbacks.
-use super::{
+use core::cell::{Cell, RefCell};
+use dygma_connection::samples;
+use dygma_connection::{
     hands::Hands,
     link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
 };
-use core::cell::{Cell, RefCell};
-use dygma_connection::samples;
 use dygma_protocol::{
     Error, HAS_KEYS, OwnedPacket, Packet, Side,
     rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},
@@ -35,7 +35,7 @@ impl FocusEvents {
         self.levels.set(Some(focus.brightness()));
     }
 
-    pub(crate) fn record(&self, event: &SideEvent, inputs: &mut super::inputs::Inputs) {
+    pub(crate) fn record(&self, event: &SideEvent, inputs: &mut dygma_connection::inputs::Inputs) {
         match *event {
             SideEvent::BatteryStatus(side) => {
                 inputs.request(side);
@@ -219,7 +219,7 @@ pub struct Pair {
 }
 
 pub struct Turn {
-    pub effects: super::Effects,
+    pub effects: dygma_connection::Effects,
     pub callbacks: [Result<Option<u8>, Error>; 2],
     pub notified: Option<[Result<bool, Error>; 2]>,
 }
@@ -260,25 +260,25 @@ impl Pair {
 
     pub fn notify_host(
         &mut self,
-        signals: super::Signals,
+        signals: dygma_connection::Signals,
         connected: bool,
     ) -> [Result<bool, Error>; 2] {
         let status = signals.host_status(connected);
         self.status = status;
-        self.send(super::host_frame(&status))
+        self.send(dygma_connection::host_frame(&status))
     }
 
     pub fn step(
         &mut self,
         events: &crate::Events,
-        selector: &mut super::Selector,
+        selector: &mut dygma_connection::Selector,
         now_us: u64,
-        signals: super::Signals,
+        signals: dygma_connection::Signals,
     ) -> Turn {
         const MODE_LED: u8 = 21;
         const HOST_CONNECTION_STATUS: u8 = 53;
         self.before_reporting(events, now_us);
-        let signals = super::Signals {
+        let signals = dygma_connection::Signals {
             battery_status: events.inputs.borrow().battery.each_ref().map(|b| b.status),
             ..signals
         };
@@ -387,7 +387,7 @@ impl Pair {
                 }
                 self.delivery.connected(side);
                 let status = self.status;
-                for packet in super::connection_frames(&status) {
+                for packet in dygma_connection::connection_frames(&status) {
                     let _ = self.send(packet);
                 }
                 self.brightness(events, None);

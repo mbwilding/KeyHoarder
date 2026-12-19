@@ -3,7 +3,6 @@ use core::{
     cell::{Cell, RefCell},
     future::poll_fn,
     pin::pin,
-    sync::atomic::{AtomicBool, Ordering},
     task::{Context, Poll},
 };
 use dygma_protocol::{
@@ -12,22 +11,15 @@ use dygma_protocol::{
 };
 use dygma_split_link::{controller::Controller, wired::Port};
 use embassy_futures::{join::join, yield_now};
+use usb_composite::invalidate_polls;
 
 // Only the two hardware sockets consult these hints. A change forces a fresh controller poll.
-static IDLE: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
-
-pub(crate) fn invalidate_polls() {
-    for idle in &IDLE {
-        idle.store(false, Ordering::Relaxed);
-    }
-}
-
 pub fn idle(port: Port) -> bool {
-    IDLE[port.index()].load(Ordering::Relaxed)
+    usb_composite::idle(port.index())
 }
 
 fn publish(controller: &Controller, port: Port) {
-    IDLE[port.index()].store(controller.connected(port).is_some(), Ordering::Relaxed);
+    usb_composite::set_idle(port.index(), controller.connected(port).is_some());
 }
 
 pub trait Socket {

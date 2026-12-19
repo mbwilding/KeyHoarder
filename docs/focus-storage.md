@@ -981,7 +981,7 @@ All 280 cases restored the complete selected image. Triggering the same ID durin
 
 The original 280 interruption checks at `260907c` inspected the release at keyboard time 20 ms. The previous B could finish its 10 ms wait by then. Moving the assertion to 3 ms reproduced a problem. The journal could save a new table while the running keyboard still held the old B because CDC IN was blocked. The simulator controls storage and keyboard time separately to distinguish cancellation from ordinary expiry.
 
-[CDC](../keyboards/dygma/defy/neuron-wireless/src/cdc.rs) now installs an accepted macro table before waiting on its acknowledgement. Only the dirty macro map is consumed early. Triggers, reboot requests and other settings keep their previous ordering. This is a Rust scheduling decision. The stock player runs synchronously.
+[CDC](../crates/usb-composite/src/cdc.rs) now installs an accepted macro table before waiting on its acknowledgement. Only the dirty macro map is consumed early. Triggers, reboot requests and other settings keep their previous ordering. This is a Rust scheduling decision. The stock player runs synchronously.
 
 All 280 cases now require the release at 3 ms. A further 280 cover A and B held across both simulated SPI sockets while the old macro injects another B. Both release orders kept the remaining physical key and ended at neutral, with blocked CDC and one HID packet at a time. Another 12 cases cover 7, 31, 32 and 2,048 byte replacements across a USB reset. Missing newlines and an invalid last byte preserved the original wait and scheduled no save. Complete commands cancelled the wait and survived reset.
 
@@ -989,7 +989,7 @@ The queued mode workload still delivered 452 keyboard reports for each trace. Th
 
 ### Layer restoration while CDC is stalled
 
-Applying a new macro before the acknowledgement initially left wired lighting on layer one after an explicit macro released its temporary shift. The keyboard had already returned to zero. With no published HID report, the next tick did not need to rescan. The [CDC handler](../keyboards/dygma/defy/neuron-wireless/src/cdc.rs) now copies the keyboard's layer to the display immediately when it consumes a macro edit.
+Applying a new macro before the acknowledgement initially left wired lighting on layer one after an explicit macro released its temporary shift. The keyboard had already returned to zero. With no published HID report, the next tick did not need to rescan. The [CDC handler](../crates/usb-composite/src/cdc.rs) now copies the keyboard's layer to the display immediately when it consumes a macro edit.
 
 The [wired tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired.rs) cover shift and next layer actions with explicit and implicit reports, with HID writable and stalled. Both hands received layer one then zero before CDC resumed. Lens notifications arrived in order and resuming the acknowledgement caused no extra mode packet. With a physical shift held on either hand, an injected release followed by cancellation restored that shift until the physical release. All 20 socket and gesture combinations passed.
 

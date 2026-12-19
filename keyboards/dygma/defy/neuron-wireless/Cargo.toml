@@ -12,18 +12,18 @@ required-features = ["device"]
 
 [features]
 device = ["focus-protocol/compact-focus"]
-settings-replay = ["device", "focus-protocol/settings-replay"]
-rf-replay = ["device", "focus-protocol/rf-replay", "dep:dygma-connection", "dygma-connection/rf-replay"]
-registration-replay = ["device"]
+settings-replay = ["device", "focus-protocol/settings-replay", "usb-composite/settings-replay"]
+rf-replay = ["device", "focus-protocol/rf-replay", "dep:dygma-connection", "dygma-connection/rf-replay", "usb-composite/rf-replay"]
+registration-replay = ["device", "usb-composite/registration-replay"]
 spi-diagnostics = ["device", "focus-protocol/spi-diagnostics"]
 settings-diagnostics = ["device", "focus-protocol/settings-diagnostics", "dep:embedded-storage"]
-first-save = ["settings-diagnostics", "key-confirm", "focus-protocol/first-save", "dep:embedded-storage-async"]
-rearm-recovery = ["device"]
-hid-tracking = []
+first-save = ["settings-diagnostics", "key-confirm", "focus-protocol/first-save", "usb-composite/first-save", "dep:embedded-storage-async"]
+rearm-recovery = ["device", "usb-composite/rearm-recovery"]
+hid-tracking = ["usb-composite/hid-tracking"]
 rearm-tracked = ["rearm-recovery", "hid-tracking"]
 rearm-interrupt = ["device", "embassy-executor/executor-interrupt"]
 n2-reboot = ["dep:embedded-storage", "dep:sha2"]
-key-confirm = ["device", "n2-reboot", "focus-protocol/key-confirm"]
+key-confirm = ["device", "n2-reboot", "focus-protocol/key-confirm", "usb-composite/key-confirm"]
 
 [target.thumbv7em-none-eabihf.dependencies]
 embassy-time.workspace = true
@@ -46,9 +46,11 @@ dygma-device.workspace = true
 embassy-usb.workspace = true
 embassy-sync.workspace = true
 heapless = "0.9"
+usb-composite.workspace = true
 embassy-futures.workspace = true
 
 [dev-dependencies]
+dygma-connection.workspace = true
 embedded-storage-async.workspace = true
 embedded-storage.workspace = true
 sha2.workspace = true
@@ -56,6 +58,7 @@ sha2.workspace = true
 [target.'cfg(not(target_os = "none"))'.dependencies]
 focus-protocol = { workspace = true, features = ["host-model"] }
 dygma-connection = { workspace = true, features = ["host-model"] }
+usb-composite = { workspace = true, features = ["host-model"] }
 
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 focus-protocol = { workspace = true, features = ["settings-replay"] }

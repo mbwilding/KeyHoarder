@@ -66,3 +66,10 @@ keyboards/dygma/defy/neuron-wireless/src/connection/hands.rs	crates/dygma-connec
 keyboards/dygma/defy/neuron-wireless/src/connection/inputs.rs	crates/dygma-connection/src/inputs.rs
 keyboards/dygma/defy/neuron-wireless/src/connection/link.rs	crates/dygma-connection/src/link.rs
 keyboards/dygma/defy/neuron-wireless/src/connection/tests.rs	crates/dygma-connection/src/tests.rs
+keyboards/dygma/defy/neuron-wireless/src/cdc.rs	crates/usb-composite/src/cdc.rs
+keyboards/dygma/defy/neuron-wireless/src/ep0.rs	crates/usb-composite/src/ep0.rs
+keyboards/dygma/defy/neuron-wireless/src/reports.rs	crates/usb-composite/src/reports.rs
+keyboards/dygma/defy/neuron-wireless/src/lens.rs	crates/usb-composite/src/lens.rs
+keyboards/dygma/defy/neuron-wireless/src/tracked.rs	crates/usb-composite/src/tracked.rs
+keyboards/dygma/defy/neuron-wireless/src/platform.rs	crates/usb-composite/src/platform.rs
+keyboards/dygma/defy/neuron-wireless/src/connection/rf.rs	crates/usb-composite/src/rf.rs

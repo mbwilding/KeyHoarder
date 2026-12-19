@@ -285,6 +285,7 @@ dependencies = [
  "keyboard-engine",
  "serde_json",
  "sha2",
+ "usb-composite",
 ]
 
 [[package]]
@@ -1185,6 +1186,23 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "usb-composite"
+version = "0.1.0"
+dependencies = [
+ "dygma-connection",
+ "dygma-device",
+ "dygma-protocol",
+ "dygma-split-link",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-usb",
+ "focus-protocol",
+ "heapless",
+ "hid-reports",
+ "keyboard-engine",
+]
 
 [[package]]
 name = "valuable"

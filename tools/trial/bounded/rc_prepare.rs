@@ -1,9 +1,25 @@
-use crate::pac::{RTC1, clock::Clock};
+use crate::pac::{PPI, RADIO, RTC0, RTC1, RTC2, clock::Clock};
 
 #[path = "selector.rs"]
 mod selector;
 
+fn other_clock_users() -> bool {
+    let interrupts = CLOCK.intenset().read();
+    let mut busy = PPI.chen().read().0 | RADIO.state().read().0;
+    for rtc in [RTC0, RTC2] {
+        busy |= rtc.intenset().read().0 | rtc.evten().read().0 | rtc.counter().read().0;
+    }
+    busy != 0
+        || interrupts.done()
+        || interrupts.ctto()
+        || interrupts.ctstarted()
+        || interrupts.ctstopped()
+}
+
 fn select_rc() {
+    if other_clock_users() {
+        stop(Fault::Source);
+    }
     if RTC1.prescaler().read().0 != 0 {
         stop(Fault::Source);
     }
@@ -28,8 +44,7 @@ fn select_rc() {
     {
         stop(Fault::Source);
     }
-    // Only the isolated replay grants exclusive ownership.
-    let result = selector::prepare(CLOCK, false, true, |phase, n| {
+    let result = selector::prepare(CLOCK, false, !other_clock_users(), |phase, n| {
         if n != 0 {
             cortex_m::asm::delay(match phase {
                 selector::Fault::Pending => 128_000,

@@ -153,6 +153,15 @@ pub fn access(addr: usize, v: Option<u32>) -> u32 {
     if let Some(value) = rc_model::access(case, addr, v) {
         return value;
     }
+    #[cfg(rc_replay)]
+    let case = match case {
+        51 => HF_RC_ONLY,
+        52 => LOST_HF,
+        53 => RTC_BUSY,
+        54 => FROZEN_RTC,
+        55 => LAST_POLL,
+        _ => case,
+    };
     match (addr, v) {
         (0x40000418, None) => return lf(case),
         (0x40000414, None) => return u32::from(matches!(case, PENDING_LF | MISSING_LF)),

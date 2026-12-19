@@ -222,7 +222,12 @@ fn legacy(pc: usize, addr: usize, v: Option<u32>) -> u32 {
         }
         (0x418, None) => {
             assert_eq!(pc, 0x7b978);
-            if !ready(pc, N2Running, 32, read(CASE) == NO_LF_STATUS) {
+            if !ready(
+                pc,
+                N2Running,
+                32,
+                read(CASE) == NO_LF_STATUS || (cfg!(rc_replay) && read(CASE) == 56),
+            ) {
                 return 0;
             }
             let crystal = !inherited && (!cfg!(rc_replay) || read(CASE) == 26);

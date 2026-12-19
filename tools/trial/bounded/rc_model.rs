@@ -22,16 +22,43 @@ const OTHER_RTC_USER: u32 = 36;
 const STOP_IGNORED: u32 = 37;
 const IRQ_STUCK: u32 = 38;
 const STALE_COMPARE: u32 = 39;
-pub(super) const LAST: u32 = STALE_COMPARE;
+const BUSY_FIRST: u32 = 40;
+const BUSY_LAST: u32 = 48;
+const LATE_PPI: u32 = 49;
+const LATE_RTC: u32 = 50;
+pub(super) const LAST: u32 = 56;
+const OWNER_READS: usize = STATE + 112;
+
+fn ownership(case: u32, addr: usize) -> Option<u32> {
+    let fields = [
+        0x40000304, 0x4001f500, 0x40001550, 0x4000b304, 0x4000b340, 0x4000b504, 0x40024304,
+        0x40024340, 0x40024504,
+    ];
+    let index = fields.iter().position(|&x| x == addr)? as u32;
+    let n = count(OWNER_READS);
+    assert!(n < 18);
+    assert_eq!(n % 9, index);
+    assert_eq!(read(CLEANUP), if n < 9 { 0 } else { 11 });
+    Some(
+        if (case <= BUSY_LAST && case == BUSY_FIRST + n)
+            || (case == LATE_PPI && n == 10)
+            || (case == LATE_RTC && n == 17)
+        {
+            if index == 0 { 1 << 3 } else { 1 }
+        } else {
+            0
+        },
+    )
+}
 const CLEANUP: usize = STATE + 108;
 
 pub(super) fn check_refusal(case: u32) {
     let expected = match case {
-        SLOW => 0,
+        SLOW | BUSY_FIRST..=BUSY_LAST => 0,
         OTHER_RTC_USER => 2,
         STOP_IGNORED => 7,
         IRQ_STUCK => 9,
-        STALE_COMPARE => 11,
+        STALE_COMPARE | LATE_PPI | LATE_RTC => 11,
         _ => unreachable!(),
     };
     assert_eq!(read(CLEANUP), expected);
@@ -91,6 +118,11 @@ fn rtc_takeover(case: u32, addr: usize, v: Option<u32>) -> Option<u32> {
 }
 
 pub(super) fn access(case: u32, addr: usize, v: Option<u32>) -> Option<u32> {
+    if v.is_none()
+        && let Some(result) = ownership(case, addr)
+    {
+        return Some(result);
+    }
     let stopped = read(STOP) != 0;
     let started = read(START) != 0;
     let after_rtc = read(RTC) == 2;
@@ -116,6 +148,7 @@ pub(super) fn access(case: u32, addr: usize, v: Option<u32>) -> Option<u32> {
         }
         (0x40000308, Some(2)) => {
             assert_eq!(read(CLEANUP), 11);
+            assert_eq!(read(OWNER_READS), 18);
             assert_eq!(read(PRESCALER), 1);
             0
         }

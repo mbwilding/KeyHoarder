@@ -82,6 +82,8 @@ fn send(bytes: &[u8], reply: &[u8]) {
     receive(bytes, bytes.len(), reply, 0)
 }
 
+const ERR: &[u8] = b"ERR\r\n";
+const CRC_FRAME: usize = 28;
 const ACK: &[u8] = b"ACK\r\n";
 
 pub const RUST: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/application.stream"));
@@ -102,15 +104,18 @@ fn pages(start: usize, end: usize) {
     }
 }
 
+fn prefix(frame: &[u8], split: usize) {
+    receive(frame, split, &[], split);
+    let append: unsafe extern "C" fn(usize, usize) = unsafe { core::mem::transmute(0x773d9usize) };
+    unsafe { append(RX, frame.len() - split) };
+}
+
 pub fn controls(limit: usize, rust_end: usize, stock_end: usize) {
     for (stream, end) in [(RUST, rust_end), (STOCK, stock_end)] {
         for split in 1..19 {
             reset();
-            receive(&stream[..19], split, &[], split);
+            prefix(&stream[..19], split);
             pages(APP, APP);
-            let append: unsafe extern "C" fn(usize, usize) =
-                unsafe { core::mem::transmute(0x773d9usize) };
-            unsafe { append(RX, 19 - split) };
             poll_reply(ACK, 0);
             pages(APP, end.next_multiple_of(PAGE));
         }
@@ -127,7 +132,7 @@ pub fn controls(limit: usize, rust_end: usize, stock_end: usize) {
         pages(start, end);
     }
     reset();
-    send(b"E0002e000,0004a000#", b"ERR\r\n");
+    send(b"E0002e000,0004a000#", ERR);
     pages(APP, APP);
 }
 
@@ -154,8 +159,37 @@ pub fn replay(mut stream: &[u8], end: usize) {
         assert_eq!(read(LIMIT) as usize, last + 4);
         stream = &stream[19..];
     }
+    let (crc, stream) = stream.split_at(CRC_FRAME);
+    assert_eq!(crc[0], b'C');
+    send(crc, ACK);
     assert_eq!(stream, b"S#");
     send(stream, ACK);
     assert_eq!(read(BASE) & 255, 4);
     write(BASE, 0);
+}
+
+pub fn crc_controls(stream: &[u8], combined: &[u8; CRC_FRAME], end: usize) {
+    let before_start = stream.strip_suffix(b"S#").unwrap();
+    let crc = &before_start[before_start.len() - CRC_FRAME..];
+    reset();
+    for split in 1..crc.len() {
+        prefix(crc, split);
+        poll_reply(ACK, 0);
+    }
+    send(combined, ACK);
+    for (addr, bit) in [
+        (super::RF, 1),
+        (APP, 1),
+        (APP + PAGE, 1),
+        (end - 4, 1 << 31),
+        (end, 1),
+    ] {
+        let original = read(addr);
+        write(addr, original ^ bit);
+        send(crc, if (APP..end).contains(&addr) { ERR } else { ACK });
+        send(combined, if addr < end { ERR } else { ACK });
+        write(addr, original);
+    }
+    assert_ne!(read(BASE) & 255, 4);
+    pages(APP, APP);
 }

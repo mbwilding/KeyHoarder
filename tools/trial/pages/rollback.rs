@@ -107,11 +107,12 @@ fn complete(image: usize, end: usize) {
     }
 }
 
-fn replay(stream: &[u8], image: usize, end: usize) {
+fn replay(stream: &[u8], combined: &[u8; 28], image: usize, end: usize) {
     let ceiling = end.next_multiple_of(PAGE);
     write(CEILING, ceiling as u32);
     write(ERASES, u32::MAX);
     super::wire::replay(stream, end);
+    super::wire::crc_controls(stream, combined, end);
     check(APP, end, image);
     for addr in (end..ceiling).step_by(4) {
         assert_eq!(read(addr), u32::MAX);
@@ -124,8 +125,18 @@ fn replay(stream: &[u8], image: usize, end: usize) {
 pub fn exercise(limit: usize) {
     super::wire::controls(limit, RUST_END, STOCK_END);
     write(ACTIVE, 1);
-    replay(super::wire::RUST, RUST, RUST_END);
-    replay(super::wire::STOCK, STOCK, STOCK_END);
+    replay(
+        super::wire::RUST,
+        include_bytes!(concat!(env!("TRIAL_DIR"), "/application.crc")),
+        RUST,
+        RUST_END,
+    );
+    replay(
+        super::wire::STOCK,
+        include_bytes!(concat!(env!("TRIAL_DIR"), "/stock.crc")),
+        STOCK,
+        STOCK_END,
+    );
     for (image, end) in [(RUST, RUST_END), (STOCK, STOCK_END)] {
         let pages = (end - APP).div_ceil(PAGE);
         for cut in 1..=2 * pages {

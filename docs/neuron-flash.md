@@ -19,7 +19,7 @@ cargo flash-neuron "$release" "$radio" --elf "$elf"
 cargo flash-neuron "$release" "$radio" --elf "$elf" --combined
 ```
 
-Every dry run now sends the real upload sequence to a [simulated peer](../tools/neuron-inspect/src/rehearsal.rs) in memory. It checks the sized erase request, sequential blocks, final partial page, start request, payload, erased tail and surrounding guard bytes. The model assumes the requested erase is honoured and the expected acknowledgements arrive. It cannot verify the physical bootloader. See the [passive USB checks](recovery.md#passive-usb-checks) for the connected application.
+Every dry run now sends the real upload sequence to a [simulated peer](../tools/neuron-inspect/src/rehearsal.rs) in memory. It checks the sized erase request, sequential blocks, final partial page, CRC32 comparison, start request, payload, erased tail and surrounding guard bytes. The model assumes the requested erase is honoured and the expected acknowledgements arrive. It cannot verify the physical bootloader. See the [passive USB checks](recovery.md#passive-usb-checks) for the connected application.
 
 The tool verifies both stock file hashes and reconstructs the stock bytes. With `--elf` it also runs the [ELF checks](memory.md#repeat-the-offline-check). The selected SHA256 covers only bytes to write. The final partial page is rounded up for the erase request. Each operation below is a proposed range, with the upper bound excluded.
 
@@ -65,7 +65,7 @@ The extended rehearsal runs the [rollback guest](../tools/trial/pages/rollback.r
 | Rust application | `0x45000` | 23 | 23 |
 | Stock 2.6.0 application | `0x53000` | 37 | 37 |
 
-Both uninterrupted round trips passed. At each limit the loader's CRC comparison accepted an independently calculated CRC32 for each full image and rejected a one bit change to the expected CRC. This check runs inside QEMU only. The serial client does not send a CRC request.
+Both uninterrupted round trips passed. At each limit the loader's CRC comparison accepted an independently calculated CRC32 for each full image and rejected a one bit change to the expected CRC. The [serial CRC32 check](#crc32-before-start) also exercises the historical parser.
 
 The RAM model applies the loader's page and word requests, including the trailing word, and rejects programming that would set a cleared bit. For an erase interruption it applies only the requested prefix of the page callbacks while letting the dispatcher finish. For a write interruption it stops after the selected upload block. It checks programmed bytes, erased padding, untouched pages, the RF host and storage before retrying. Stock restoration begins from a fresh sized erase. All 240 interruption cases restored the stock application and erased tail exactly. The final historical startup test uses a fresh loader installation of Rust before instrumenting its entry point.
 
@@ -77,16 +77,31 @@ With `HISTORICAL=1`, the [capture test](../tools/neuron-inspect/src/flash_tests.
 
 | Application | Stream bytes | Exclusive erase range | Pages | Queued acknowledgements |
 | --- | ---: | --- | ---: | ---: |
-| Rust | 94,264 | `0x2E000..0x45000` | 23 | 48 |
-| Stock 2.6.0 | 150,430 | `0x2E000..0x53000` | 37 | 76 |
+| Rust | 94,292 | `0x2E000..0x45000` | 23 | 49 |
+| Stock 2.6.0 | 150,458 | `0x2E000..0x53000` | 37 | 77 |
 
-Both streams passed at the historical and simulated lower limits. The guest checked every page and programming request, final contents, CRC and the five byte reply for erase, buffer preparation, write and start. Raw payloads in 200 byte chunks produced no reply. Start selected state 4. The [timed start rehearsal](n2-bootloader.md#start-acknowledgement-in-qemu) separately tests completion and cancellation before handoff.
+Both streams passed at the historical and simulated lower limits. The guest checked every page and programming request, final contents, CRC and the five byte reply for erase, buffer preparation, write, CRC32 and start. Raw payloads in 200 byte chunks produced no reply. Start selected state 4. The [timed start rehearsal](n2-bootloader.md#start-acknowledgement-in-qemu) separately tests completion and cancellation before handoff.
 
 At all 18 internal splits of each erase frame at each limit, the prefix stayed queued without erasing or replying. Publishing the remaining bytes completed the correct request in all 72 cases. Separate tests recorded page addresses without applying changes. A 4,096 byte request selected one page and 4,097 bytes selected two. A range beyond both limits returned an error with no page requests. The Bazecor sized example requested 75 pages from `0x27000` and its unsized form reached the configured limit.
 
 **A terminated frame with an empty length selected unsized erase and returned success.** The historical parser at `0x79A94` falls back to one argument when the second number is missing and the terminator is present. Both Rust streams supplied eight hexadecimal digits for the length. Keep the fixed width encoding and never use an erase as a device probe.
 
 The cached Firmware-release history at `5c1481774b8b17c68daf6d7106c6aa80e4e7adca` contained 36 distinct HEX blobs under `Defy/Wireless Neuron/`. All first data records began at `0x27000` after resolving segment or linear address records. None demonstrates a vendor update starting at `0x2E000`. The [installed uploader](installed-uploader.md) derives its start from the file. Neither its implementation nor the captured descriptors establish what the installed loader accepts.
+
+## CRC32 before start
+
+The Rust flasher computes CRC32 over the exact bytes selected by the plan. After the last write acknowledgement and the existing settling delay it sends `C<start>,<byte count>,<crc32>#` with eight hexadecimal digits per field. The reflected polynomial is `0xEDB88320` with initial and final XOR of `0xFFFFFFFF`. Erase padding and the loader's additional word are excluded. Combined plans include the RF prefix and its padding.
+
+Only a complete `ACK\r\n` with no pending input allows start. If verification fails, the flasher stops without sending start, polling for enumeration or retrying. The two second deadline is a host policy. Physical timing and support on the installed revision remain unverified. The loader compares a supplied checksum. This gives no independent readback or proof of firmware identity.
+
+| Payload | Bytes | CRC32 for the rehearsed build |
+| --- | ---: | --- |
+| Rust application | 93,576 | `D691D627` |
+| Rust with RF | 122,248 | `622621EC` |
+| Stock 2.6.0 application | 149,336 | `EA0A24E6` |
+| Stock 2.6.0 with RF | 178,008 | `5D84FB7E` |
+
+The historical parser at `0x79B02` and dispatcher at `0x7C094` reached the comparison at `0x79DEE` in QEMU. Both application streams passed at both modelled limits. Separate combined requests checked each installed application with the original RF bytes. All 108 splits of the application CRC frames waited for the complete request. In 40 boundary checks, single bit changes in the first application word, second page or final byte failed both comparisons. A change at the RF start failed only the combined check. A change immediately after the payload affected neither result.
 
 ## Address evidence without flashing
 
@@ -109,7 +124,7 @@ The port must already enumerate as Defy Wireless bootloader `35ef:0013`. The too
 
 The [Rust implementation](../tools/neuron-inspect/src/flash.rs) requests a sized erase only. It follows [Bazecor 1.13.0](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/flash/defyFlasher/NRf52833-flasher.ts#L89-L175) for sequencing and follows the standalone uploader's 200 byte transmission chunks within each block of up to 4096 bytes. The [Bazecor serial handler](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/flash/serialConnection.ts#L83-L106) returns short data events intact. Bazecor checks only the first byte of the last write reply after requesting start. That check cannot establish the reply length.
 
-The Rust client requires `ACK\r\n` for erase, buffer preparation, write and start. It sends the binary payload without a separate reply. A single deadline applies across all fragments of each response, 20 seconds for erase and one second otherwise. A lone A never completes a command. `ERR\r\n`, malformed frames, pending input, timeouts and disconnection stop the sequence without retry. A late duplicate arriving during another response cannot be reliably distinguished because replies carry no transaction ID.
+The Rust client requires `ACK\r\n` for erase, buffer preparation, write, CRC32 and start. It sends the binary payload without a separate reply. A single deadline applies across all fragments of each response, 20 seconds for erase, two seconds for CRC32 and one second otherwise. A lone A never completes a command. `ERR\r\n`, malformed frames, pending input, timeouts and disconnection stop the sequence without retry. A late duplicate arriving during another response cannot be reliably distinguished because replies carry no transaction ID.
 
 The simulated peer delivers one byte per read. [Mock tests](../tools/neuron-inspect/src/flash_tests.rs) exercise full replies, all two part splits, truncated prefixes, extra bytes, pending input and errors at each command. The [historical start handler](n2-bootloader.md#start-acknowledgement-in-qemu) schedules handoff after about 100 ms and can cancel outstanding transfers. After all writes are acknowledged, a missing or partial start reply leaves start unconfirmed. The client stops without retrying. The [automatic USB check](#automatic-usb-check-after-a-lost-start-reply) reports what enumerated. Even a complete acknowledgement cannot verify boot or flash contents.
 
@@ -118,7 +133,7 @@ The simulated peer delivers one byte per read. [Mock tests](../tools/neuron-insp
 
 ## Automatic USB check after a lost start reply
 
-On Linux the guarded write path records the physical USB port of the selected bootloader via the tty interface in sysfs. The [watcher](../tools/neuron-inspect/src/enumeration.rs) runs after the flasher closes the serial port if all writes were acknowledged, the entire start command was sent and the reply was missing or ended on a valid ACK prefix. An explicit rejection, malformed response or earlier failure stops the update without triggering detection. Dry runs never inspect USB.
+On Linux the guarded write path records the physical USB port of the selected bootloader via the tty interface in sysfs. The [watcher](../tools/neuron-inspect/src/enumeration.rs) runs after the flasher closes the serial port if all writes and the CRC32 comparison were acknowledged, the entire start command was sent and the reply was missing or ended on a valid ACK prefix. An explicit rejection, malformed response or earlier failure stops the update without triggering detection. Dry runs never inspect USB.
 
 The watcher polls for up to ten seconds at 100 ms intervals. Two consecutive samples must agree on the same physical port, a new USB device number, application ID `35ef:0012`, application serial, recognised configuration, HID report descriptor and CDC ACM binding. A changed tty number is allowed. A meaningful loader serial must match the application. The twelve zero placeholder requires the captured 93 byte loader descriptors and permits only port correlation. A missing loader serial also permits only port correlation.
 

@@ -1,4 +1,3 @@
-use dygma_neuron_wireless::vbus::{EnableGuard, PowerEvents, PowerStatus};
 use embassy_usb::driver::{
     Bus, ControlPipe, Direction, Driver, Endpoint, EndpointAddress, EndpointAllocError,
     EndpointError, EndpointIn, EndpointInfo, EndpointOut, EndpointType, Event, Unsupported,
@@ -7,10 +6,15 @@ use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
     future::poll_fn,
+    pin::Pin,
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering},
-    task::Poll,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Poll, Wake, Waker},
 };
+use usb_composite::vbus::{EnableGuard, PowerEvents, PowerStatus};
 
 enum Request {
     Event(Event),
@@ -672,7 +676,7 @@ impl EndpointOut for MockEndpoint {
     }
 }
 
-impl dygma_neuron_wireless::vbus::SessionPower for Io {
+impl usb_composite::SessionPower for Io {
     fn begin_session(&self) -> bool {
         self.deliver_power();
         self.removed().store(false, Ordering::Relaxed);
@@ -683,4 +687,26 @@ impl dygma_neuron_wireless::vbus::SessionPower for Io {
         let pending = self.0.borrow().pending.removed;
         self.removed().swap(false, Ordering::Relaxed) || pending
     }
+}
+
+#[derive(Default)]
+pub struct Ready(pub AtomicBool);
+
+impl Wake for Ready {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn drain(mut task: Pin<&mut impl Future>) {
+    let ready = Arc::new(Ready::default());
+    let waker = Waker::from(ready.clone());
+    let mut cx = Context::from_waker(&waker);
+    for _ in 0..256 {
+        assert!(task.as_mut().poll(&mut cx).is_pending());
+        if !ready.0.swap(false, Ordering::Relaxed) {
+            return;
+        }
+    }
+    panic!("executor did not quiesce");
 }

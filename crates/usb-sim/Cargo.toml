@@ -1,0 +1,10 @@
+[package]
+name = "usb-sim"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-futures.workspace = true
+embassy-usb.workspace = true
+usb-composite.workspace = true

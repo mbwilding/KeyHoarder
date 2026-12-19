@@ -286,6 +286,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "usb-composite",
+ "usb-sim",
 ]
 
 [[package]]
@@ -1202,6 +1203,15 @@ dependencies = [
  "heapless",
  "hid-reports",
  "keyboard-engine",
+]
+
+[[package]]
+name = "usb-sim"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-usb",
+ "usb-composite",
 ]
 
 [[package]]

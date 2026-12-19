@@ -73,3 +73,4 @@ keyboards/dygma/defy/neuron-wireless/src/lens.rs	crates/usb-composite/src/lens.r
 keyboards/dygma/defy/neuron-wireless/src/tracked.rs	crates/usb-composite/src/tracked.rs
 keyboards/dygma/defy/neuron-wireless/src/platform.rs	crates/usb-composite/src/platform.rs
 keyboards/dygma/defy/neuron-wireless/src/connection/rf.rs	crates/usb-composite/src/rf.rs
+keyboards/dygma/defy/neuron-wireless/tests/usb/support.rs	crates/usb-sim/src/lib.rs

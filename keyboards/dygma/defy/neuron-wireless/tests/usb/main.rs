@@ -2,43 +2,19 @@ mod lighting;
 mod persistence;
 mod rf;
 mod sockets;
-mod support;
 mod typing;
+
+use usb_sim as support;
 
 use dygma_neuron_wireless::{Events, Usb};
 use embassy_usb::driver::Event;
 use hid_reports::SystemControl;
 use std::{
-    pin::{Pin, pin},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    task::{Context, Wake, Waker},
+    pin::pin,
+    sync::{Arc, atomic::Ordering},
+    task::{Context, Waker},
 };
-use support::{Io, MockDriver};
-
-#[derive(Default)]
-struct Ready(AtomicBool);
-
-impl Wake for Ready {
-    fn wake(self: Arc<Self>) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
-
-fn drain(mut task: Pin<&mut impl Future>) {
-    let ready = Arc::new(Ready::default());
-    let waker = Waker::from(ready.clone());
-    let mut cx = Context::from_waker(&waker);
-    for _ in 0..256 {
-        assert!(task.as_mut().poll(&mut cx).is_pending());
-        if !ready.0.swap(false, Ordering::Relaxed) {
-            return;
-        }
-    }
-    panic!("executor did not quiesce");
-}
+use support::{Io, MockDriver, Ready, drain};
 
 fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
     session_with(None, test);

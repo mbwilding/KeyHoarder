@@ -61,6 +61,7 @@ dygma-connection = { workspace = true, features = ["host-model"] }
 usb-composite = { workspace = true, features = ["host-model"] }
 
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
+usb-sim.workspace = true
 focus-protocol = { workspace = true, features = ["settings-replay"] }
 serde_json.workspace = true
 

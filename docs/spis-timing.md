@@ -141,7 +141,7 @@ The staggered replay omits real SPI registers, IRQ delivery, the USB driver, RTC
 
 ### USB reset and interrupted control transfers
 
-At `93a29f3`, the [host mock](../keyboards/dygma/defy/neuron-wireless/tests/usb/support.rs) models the packet waits in `embassy-nrf` 0.11.0. A ready packet completes first. While a packet is pending, a USB reset or a new SETUP returns `EndpointError::Disabled` and leaves the interrupting request available to Embassy. In `embassy-usb` 0.6.0, both control handlers return on a data error without acknowledging or stalling the aborted request.
+At `93a29f3`, the [host mock](../crates/usb-sim/src/lib.rs) models the packet waits in `embassy-nrf` 0.11.0. A ready packet completes first. While a packet is pending, a USB reset or a new SETUP returns `EndpointError::Disabled` and leaves the interrupting request available to Embassy. In `embassy-usb` 0.6.0, both control handlers return on a data error without acknowledging or stalling the aborted request.
 
 The [socket tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) exercise six interruption points for each event. They pause a descriptor read after 64, 128 or 192 bytes, pause before a valid LED or raw HID write, or stop after the first 64 bytes of a deliberately oversized 65 byte raw write. Valid HID outputs fit in one packet. Both simulated sockets receive staggered key input and rearm throughout.
 
@@ -155,7 +155,7 @@ Run `cargo test --locked --test usb sockets::` to repeat. These are host checks 
 
 ### USB power loss with both sockets active
 
-The [host tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) assume that the MCU and both halves keep running when VBUS falls. Board power retention is unverified. The [mock](../keyboards/dygma/defy/neuron-wireless/tests/usb/support.rs) separates the physical level from the last level sampled by the USB bus. It blocks normal endpoint traffic while power is absent and uses manual executor polls. It does not simulate power circuitry or IRQ latency.
+The [host tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets.rs) assume that the MCU and both halves keep running when VBUS falls. Board power retention is unverified. The [mock](../crates/usb-sim/src/lib.rs) separates the physical level from the last level sampled by the USB bus. It blocks normal endpoint traffic while power is absent and uses manual executor polls. It does not simulate power circuitry or IRQ latency.
 
 The original hardware detector in `embassy-nrf` 0.11.0 (`usb/vbus_detect.rs`) clears USBREMOVED and wakes the bus and power waiters. In `usb/mod.rs` lines 233 to 288, the bus checks reset before comparing VBUS with its cached level. Lines 645 to 711 check packet completion, reset and SETUP during EP0 data, without reading VBUS. IN wakes itself while waiting. OUT waits for an EP0 wake. In `embassy-usb` 0.6.0, `run_until_suspend` awaits the control handler before polling the bus again. Even repeated polls can therefore miss an entire outage.
 
@@ -222,7 +222,7 @@ The [ARM replay](../keyboards/dygma/defy/neuron-wireless/examples/spis-replay/po
 
 ### Repeated outages and delayed CLOCK_POWER
 
-The [host mock](../keyboards/dygma/defy/neuron-wireless/tests/usb/support.rs) separates live USBREGSTATUS, pending power flags, the last status published by the interrupt and the driver's cached bus level. Multiple events accumulate before delivery. The [startup tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/startup.rs) count new enable attempts inside each individual poll of the joined SPI and USB futures.
+The [host mock](../crates/usb-sim/src/lib.rs) separates live USBREGSTATUS, pending power flags, the last status published by the interrupt and the driver's cached bus level. Multiple events accumulate before delivery. The [startup tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/startup.rs) count new enable attempts inside each individual poll of the joined SPI and USB futures.
 
 At `ea634fe` a delayed removal left the detector reporting power after the pullup check failed. The next bus poll reported removal, then reused the stale high level. Embassy can process immediately ready bus events in the same executor turn. With a finite supply of 64 immediate peripheral READY events, one poll entered enable 65 times, including the final attempt that waited. This exposes potential starvation under the simulated ordering. Actual peripheral timing is unknown.
 

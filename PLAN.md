@@ -16,6 +16,7 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 | `crates/dygma-connection` | Offline model of the stock CommunicationsN2 connection selector: channels, hands, wired and RF link handshakes, input merge and battery samples. |
 | `crates/focus-protocol` | Focus text protocol, settings table and the 2.6.0 settings image, journal and volume. |
 | `crates/usb-composite` | USB keyboard runtime: `Events`, the composite HID and CDC device, Focus channel, report and Lens queues, HID tracking and the RF pair replay. Boards supply a `Platform` for loader entry, saved settings and diagnostics. |
+| `crates/usb-sim` | Host `embassy-usb` driver mock with scripted control, endpoint and VBUS events, plus a polling executor for tests. |
 | `keyboards/dygma/defy/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, VBUS, SPIS bridge, radio resources and the `Neuron` platform with the N2 loader request, first save and settings page scan. Keep each peripheral under one owner. |
 | `tools/neuron-inspect` | Offline checks of the HEX, ARM ELF and captured pointers. The separate `neuron-flash` binary shares the validated image builder and defaults to an offline plan. Keep serial dependencies on the host. |
 

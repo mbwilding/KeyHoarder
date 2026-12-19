@@ -825,4 +825,6 @@ The reference run of every documented shell suite before conversion is stored un
 | RC startup, four alarm variants | 5 | passed, 288 RC cases, 42, 14 and 22 alarm cases |
 | CDC DMA at 8 and 64 failed reads, both sockets first | 4 | passed |
 
+Phase 2 replaced the 80 `target_os` gates in `defy-core` with a `host-model` feature. The ordinary image stayed identical and the connection, journal, volume, registration, historical trial and alarm suites reproduced their pass lines apart from timings. A plain host build of `defy-core` now compiles the device subset, 148 unit tests run without the host model and 255 with it.
+
 The first attempt at the candidate, RC and alarm suites failed because their scratch copy lists omitted the new `tools/xtask` member. Both copy lists now include it. The rearm retry failure predates this work and needs a separate bisect before its harness is converted.

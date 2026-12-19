@@ -69,7 +69,7 @@ const FIELDS: &[Scalar] = &[
 
 #[repr(C, align(4))]
 pub(super) struct Settings {
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     pub(super) repairs: super::image::boot::Repairs,
     pub(super) macros: [u8; 2048],
     pub(super) colors: [u8; 1780],
@@ -89,7 +89,7 @@ impl Default for Settings {
             item[..6].fill(255);
         }
         Self {
-            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             repairs: Default::default(),
             mode: 0,
             leds_disabled: false,
@@ -127,7 +127,7 @@ impl Settings {
         for i in GROUP {
             self.values[i] = FIELDS[i].initial;
         }
-        #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+        #[cfg(any(feature = "host-model", feature = "settings-replay"))]
         {
             self.repairs.reset_delay = true;
         }
@@ -147,7 +147,7 @@ impl Settings {
         CHANNELS.map(|pair| pair.map(|index| self.values[index] as u8))
     }
 
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     pub(super) fn restore_scalar(&mut self, index: usize, value: u16) -> bool {
         if !Self::accepts_scalar(index, value) {
             return false;
@@ -156,7 +156,7 @@ impl Settings {
         true
     }
 
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     pub(super) fn accepts_scalar(index: usize, value: u16) -> bool {
         let field = &FIELDS[index];
         (field.min..=field.max).contains(&value)
@@ -181,7 +181,7 @@ impl Settings {
         panic!("unknown scalar setting")
     }
 
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     pub(super) fn reset_scalar(&mut self, name: &str) {
         let index = Self::scalar_index(name);
         self.values[index] = FIELDS[index].initial;
@@ -191,7 +191,7 @@ impl Settings {
         self.values[index]
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "host-model"))]
     pub(super) fn value(&self, name: &str) -> u16 {
         self.values[FIELDS.iter().position(|f| f.name == name).unwrap()]
     }

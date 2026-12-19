@@ -1,5 +1,5 @@
 use super::{Error, Journal, PRIMARY, SIZE, STAGED, WORD, validation::Validation};
-#[cfg(not(target_os = "none"))]
+#[cfg(feature = "host-model")]
 use crate::focus::image::{ble, eeprom::Metadata};
 use crate::focus::{
     Focus,
@@ -138,17 +138,17 @@ pub struct Controller<'a> {
 }
 
 impl Controller<'_> {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     pub fn metadata_cycle(&mut self, now: u32, triggers: Metadata) -> Metadata {
         self.save.metadata_cycle(now, triggers)
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     pub fn edit_ble(&mut self, edit: ble::Edit<'_>, now: u32) -> Result<(), ble::Error> {
         self.save.edit_ble(edit, now)
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     pub fn request_flush(&mut self) {
         self.save.request_flush();
     }

@@ -2,7 +2,7 @@
 use super::{Error, FIELDS, Focus, SIZE, State, encode};
 
 mod model;
-#[cfg(not(target_os = "none"))]
+#[cfg(feature = "host-model")]
 pub(super) use model::MetadataTimers;
 pub(super) use model::SAVE_DELAY_MS;
 pub use model::{Eeprom, Metadata, Operation, Outcome};

@@ -167,7 +167,7 @@ impl Roles {
         }
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     pub(crate) fn binding_actions(&self, code: u16) -> [u16; 5] {
         match self.role(code) {
             Role::Plain(action) => [action, 0, 0, 0, 0],

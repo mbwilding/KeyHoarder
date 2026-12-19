@@ -70,7 +70,7 @@ impl Journal {
         })
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     pub fn from_parts(
         primary: [u8; SIZE],
         staged: [u8; SIZE],

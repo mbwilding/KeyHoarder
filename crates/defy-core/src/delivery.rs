@@ -1,4 +1,4 @@
-#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+#[cfg(any(feature = "host-model", feature = "rf-replay"))]
 pub mod radio;
 use crate::lighting::{Direction, Lighting, Update};
 
@@ -12,9 +12,9 @@ const ALL: u32 = PALETTE | KEYS | GLOW | BRIGHTNESS | MODE;
 
 #[derive(Default)]
 pub struct Display {
-    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     radio_dirty: u32,
-    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     radio_sleep: Option<bool>,
     pub(crate) state: Lighting,
     pub(crate) dirty: u32,
@@ -26,7 +26,7 @@ pub struct Display {
 impl Display {
     fn mark(&mut self, bits: u32) {
         self.dirty |= bits;
-        #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
         {
             self.radio_dirty |= bits;
         }
@@ -50,7 +50,7 @@ impl Display {
 
     pub fn set_sleep(&mut self, requested: bool) {
         self.sleep = Some(requested);
-        #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
         {
             self.radio_sleep = Some(requested);
         }

@@ -90,18 +90,18 @@ pub struct Save {
     transfer: Transfer,
     edited: Option<u32>,
     reset: bool,
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     ble: super::ble::Pending,
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     metadata: super::eeprom::MetadataTimers,
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     flush: bool,
 }
 
 pub enum Input<'a> {
     Live(&'a mut Focus),
     Read(super::Read<'a>),
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     Reboot(&'a mut Focus),
 }
 
@@ -217,11 +217,11 @@ impl Save {
             },
             edited: None,
             reset: false,
-            #[cfg(not(target_os = "none"))]
+            #[cfg(feature = "host-model")]
             ble: Default::default(),
-            #[cfg(not(target_os = "none"))]
+            #[cfg(feature = "host-model")]
             metadata: Default::default(),
-            #[cfg(not(target_os = "none"))]
+            #[cfg(feature = "host-model")]
             flush: false,
         }
     }
@@ -247,7 +247,7 @@ impl Save {
     pub fn observe(&mut self, input: &mut Input<'_>, now: u32) -> bool {
         let commit = match input {
             Input::Live(focus) => &mut focus.image_commit,
-            #[cfg(not(target_os = "none"))]
+            #[cfg(feature = "host-model")]
             Input::Reboot(focus) => &mut focus.image_commit,
             Input::Read(read) => &mut *read.commit,
         };
@@ -258,7 +258,7 @@ impl Save {
         true
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     pub fn metadata_cycle(
         &mut self,
         now: u32,
@@ -267,7 +267,7 @@ impl Save {
         self.metadata.cycle(now, triggers, &mut self.edited)
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     pub fn edit_ble(
         &mut self,
         edit: super::ble::Edit<'_>,
@@ -279,7 +279,7 @@ impl Save {
         Ok(())
     }
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     pub fn request_flush(&mut self) {
         self.flush = self.edited.is_some() || self.preparing();
     }
@@ -302,7 +302,7 @@ impl Save {
     pub fn poll_input(&mut self, input: &mut Input<'_>, now: u32, pages: &[u8; SIZE]) -> Step<'_> {
         self.observe(input, now);
         let reset = self.reset;
-        #[cfg(not(target_os = "none"))]
+        #[cfg(feature = "host-model")]
         let reset = reset || matches!(input, Input::Reboot(_));
         let transfer = &mut self.transfer;
         match transfer.phase {
@@ -312,13 +312,13 @@ impl Save {
                 };
                 let elapsed = now.wrapping_sub(last);
                 let immediate = reset;
-                #[cfg(not(target_os = "none"))]
+                #[cfg(feature = "host-model")]
                 let immediate = immediate || self.flush;
                 if !immediate && elapsed <= SAVE_DELAY_MS {
                     return Step::Wait(SAVE_DELAY_MS + 1 - elapsed);
                 }
                 self.edited = None;
-                #[cfg(not(target_os = "none"))]
+                #[cfg(feature = "host-model")]
                 self.ble.apply(&mut transfer.snapshot);
                 transfer.attempts = 0;
                 transfer.phase = Phase::Encode(Encoder::Start);
@@ -327,7 +327,7 @@ impl Save {
             Phase::Encode(encoder) => {
                 let result = match input {
                     Input::Live(focus) => encoder.advance(focus, &mut transfer.snapshot),
-                    #[cfg(not(target_os = "none"))]
+                    #[cfg(feature = "host-model")]
                     Input::Reboot(focus) => encoder.advance(focus, &mut transfer.snapshot),
                     Input::Read(read) => encoder.encode(read.fields, &mut transfer.snapshot),
                 };
@@ -338,7 +338,7 @@ impl Save {
                 };
                 Step::Progress
             }
-            #[cfg(not(target_os = "none"))]
+            #[cfg(feature = "host-model")]
             Phase::Check(Check::Unchanged, offset) => {
                 transfer.check(now, pages, Check::Unchanged, offset);
                 if matches!(transfer.phase, Phase::Idle) {
@@ -347,7 +347,7 @@ impl Save {
                 Step::Progress
             }
             _ => {
-                #[cfg(not(target_os = "none"))]
+                #[cfg(feature = "host-model")]
                 if matches!(transfer.phase, Phase::Erase) && transfer.attempts == 0 {
                     self.flush = false;
                 }

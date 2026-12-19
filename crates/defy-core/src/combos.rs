@@ -116,7 +116,7 @@ impl Flight {
 }
 
 impl Combos {
-    #[cfg(not(target_os = "none"))]
+    #[cfg(feature = "host-model")]
     pub(crate) fn configured_rows(map: &[u16; 289]) -> impl Iterator<Item = [u16; 9]> + '_ {
         let mut combos = Self::default();
         combos.configure(map, combos.window, combos.idle);

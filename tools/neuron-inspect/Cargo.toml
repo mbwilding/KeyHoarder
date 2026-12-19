@@ -16,7 +16,7 @@ path = "src/recovery.rs"
 required-features = ["recovery"]
 
 [features]
-recovery = ["dep:embedded-storage-async", "dep:defy-core", "defy-core/settings-replay", "dep:serde_json", "dep:embassy-futures"]
+recovery = ["dep:embedded-storage-async", "dep:defy-core", "defy-core/settings-replay", "defy-core/host-model", "dep:serde_json", "dep:embassy-futures"]
 flash = ["dep:serialport", "recovery"]
 
 [dependencies]

@@ -12,7 +12,7 @@ pub struct Controller {
 }
 
 impl Controller {
-    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn take_samples(&mut self) -> (u32, [Option<crate::wired::Sample>; 2]) {
         self.wired.take_samples()
     }

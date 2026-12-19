@@ -5,7 +5,7 @@ use crate::roles::{
 };
 #[cfg(feature = "key-confirm")]
 pub mod boot_key;
-#[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+#[cfg(any(feature = "host-model", feature = "settings-replay"))]
 pub mod image;
 mod settings;
 mod storage;
@@ -28,12 +28,12 @@ const NO_LAYER: u8 = 0x7e;
 const NUMBER_BYTES: usize = 6;
 const OVERRUN: usize = NUMBER_BYTES - 1;
 const WINDOW: usize = STOCK_HELP.len() + b"\r\n".len() + END.len();
-const COMPACT: bool = cfg!(all(target_os = "none", feature = "compact-focus"));
+const COMPACT: bool = cfg!(all(not(feature = "host-model"), feature = "compact-focus"));
 const FULL_REPLY: usize = 2048 * 4 + END.len();
 const REPLY_BYTES: usize = if COMPACT { WINDOW } else { FULL_REPLY };
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust-prototype");
 
-#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+#[cfg(any(feature = "host-model", feature = "rf-replay"))]
 #[derive(Clone, Copy)]
 pub enum SideEvent {
     Brightness([[u8; 2]; 2]),
@@ -43,7 +43,7 @@ pub enum SideEvent {
 }
 
 struct Reply {
-    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     side_event: Option<SideEvent>,
     bytes: [u8; REPLY_BYTES],
     len: usize,
@@ -101,9 +101,9 @@ enum Values<'a> {
 }
 
 pub struct Response<'a> {
-    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub side_event: Option<SideEvent>,
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     read: Option<image::Read<'a>>,
     out: &'a mut Reply,
     values: Values<'a>,
@@ -111,7 +111,7 @@ pub struct Response<'a> {
 }
 
 impl<'a> Response<'a> {
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     pub fn split_read(mut self) -> (Self, Option<image::writer::Input<'a>>) {
         let read = self.read.take().map(image::writer::Input::Read);
         (self, read)
@@ -323,11 +323,11 @@ enum Remap {
 }
 
 pub struct Focus {
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     image_state: image::State,
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     image_commit: bool,
-    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
     image_alias_write: bool,
     discard: upgrade::Discard,
     line: Line,
@@ -374,11 +374,11 @@ pub struct Focus {
 impl Default for Focus {
     fn default() -> Self {
         Self {
-            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             image_state: image::State::Volatile,
-            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             image_commit: false,
-            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             image_alias_write: false,
             discard: Default::default(),
             line: Line {
@@ -396,7 +396,7 @@ impl Default for Focus {
                 cr: false,
             },
             reply: Reply {
-                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+                #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 side_event: None,
                 bytes: [0; REPLY_BYTES],
                 len: 0,
@@ -456,13 +456,13 @@ impl Focus {
     pub fn take_keyscan_interval(&mut self) -> Option<u8> {
         core::mem::take(&mut self.keyscan_pending).then_some(self.keyscan)
     }
-    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn saving_mode(&self) -> u8 {
         const SAVING: usize = Settings::scalar_index("wireless.battery.savingMode");
         self.settings.scalar_at(SAVING) as u8
     }
 
-    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn brightness(&self) -> [[u8; 2]; 2] {
         self.settings.brightness()
     }
@@ -647,7 +647,7 @@ impl Focus {
         self.line.count >= 32
     }
 
-    #[cfg(not(all(target_os = "none", feature = "compact-focus")))]
+    #[cfg(not(all(not(feature = "host-model"), feature = "compact-focus")))]
     pub fn push(&mut self, byte: u8) -> Option<&[u8]> {
         let mut response = self.push_stream(byte)?;
         response.fill(usize::MAX);
@@ -686,9 +686,9 @@ impl Focus {
             self.reply.len = 0;
             self.reply.write_str("false ").unwrap();
             return Some(Response {
-                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+                #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 side_event: None,
-                #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+                #[cfg(any(feature = "host-model", feature = "settings-replay"))]
                 read: None,
                 out: &mut self.reply,
                 values: Values::Bytes(&[]),
@@ -736,7 +736,7 @@ impl Focus {
         let start = end.saturating_sub(8);
         for code in &mut self.custom[start..end] {
             let binding = self.aliases.read(*code);
-            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             {
                 self.image_alias_write |= binding != *code;
             }
@@ -794,7 +794,7 @@ impl Focus {
                     if !accepted {
                         self.reply.len = 0;
                     }
-                    #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+                    #[cfg(any(feature = "host-model", feature = "settings-replay"))]
                     if accepted && self.line.count != 0 {
                         self.record_image_edit();
                     }
@@ -804,9 +804,9 @@ impl Focus {
         };
         self.line.reset();
         Response {
-            #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+            #[cfg(any(feature = "host-model", feature = "rf-replay"))]
             side_event: self.reply.side_event.take(),
-            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             read: self.remap_remaining.is_none().then_some(image::Read {
                 fields: image::Fields {
                     settings: &self.settings,
@@ -911,7 +911,7 @@ impl Focus {
             ("hardware.keyscanInterval", []) => out.number(self.keyscan.into()),
             ("hardware.keyscanInterval", &[value]) => {
                 self.keyscan = value as u8;
-                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+                #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 {
                     out.side_event = Some(SideEvent::Keyscan(self.keyscan));
                 }
@@ -923,14 +923,14 @@ impl Focus {
             ("wireless.battery.left.level", []) => out.values(self.telemetry.left.level),
             ("wireless.battery.right.level", []) => out.values(self.telemetry.right.level),
             ("wireless.battery.left.status", []) => {
-                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+                #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 {
                     out.side_event = Some(SideEvent::BatteryStatus(defy_protocol::Side::Left));
                 }
                 out.values(self.telemetry.left.status)
             }
             ("wireless.battery.right.status", []) => {
-                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+                #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 {
                     out.side_event = Some(SideEvent::BatteryStatus(defy_protocol::Side::Right));
                 }
@@ -938,7 +938,7 @@ impl Focus {
             }
             ("wireless.battery.savingMode", &[mode]) => {
                 let mode = mode as u8;
-                #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+                #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 {
                     out.side_event = Some(SideEvent::BatterySaving(mode));
                 }
@@ -1024,12 +1024,12 @@ impl Focus {
             ("combos.state", []) => out.values(self.combo_state),
             ("capsword.state", []) => out.values(self.caps_state),
             ("autoshift.state", []) => out.values(self.auto_state),
-            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             ("settings.crc", []) if self.image_state != image::State::Volatile => {
                 let crc = image::LAYOUT_CRC;
                 write!(out, "{crc}/{crc}").unwrap();
             }
-            #[cfg(any(not(target_os = "none"), feature = "settings-replay"))]
+            #[cfg(any(feature = "host-model", feature = "settings-replay"))]
             ("settings.valid?", []) if self.image_state == image::State::Saved => {
                 out.write_str("true ").unwrap()
             }
@@ -1117,7 +1117,7 @@ impl Focus {
                 if !args.is_empty() {
                     self.idle_dirty |= name.starts_with("idleleds.");
                     self.lighting.brightness |= name.starts_with("led.brightness");
-                    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+                    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                     if name.starts_with("led.brightness") {
                         out.side_event = Some(SideEvent::Brightness(self.settings.brightness()));
                     }

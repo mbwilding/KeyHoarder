@@ -1,12 +1,12 @@
 //! Host model of the Defy 2.6.0 EEPROM buffer. No physical addresses or flash operations.
 use super::{Focus, LayerEdit, LightingEdits, NO_LAYER, SUPER, conversion, storage};
 
-#[cfg(not(target_os = "none"))]
+#[cfg(feature = "host-model")]
 pub mod ble;
 pub mod boot;
 pub mod eeprom;
 pub mod journal;
-#[cfg(not(target_os = "none"))]
+#[cfg(feature = "host-model")]
 pub mod template;
 #[cfg(any(test, feature = "settings-replay"))]
 pub mod volume;

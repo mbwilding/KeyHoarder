@@ -1,4 +1,4 @@
-#[cfg(not(target_os = "none"))]
+#[cfg(feature = "host-model")]
 pub(crate) mod dependencies;
 mod keyboard;
 use keyboard::MacroKeyboard;

@@ -4,6 +4,7 @@ mod connection;
 mod functions;
 mod harness;
 mod image;
+mod journal;
 mod links;
 mod lint;
 
@@ -18,7 +19,8 @@ cargo xtask image functions <base.elf> <new.elf> [<old>=<new> ...]
 cargo xtask lint-cfg
 cargo xtask connection [--template]
 cargo xtask connection --replay <plain|journal|markers|startup|timings> [--trace-stack [all]]
-cargo xtask connection --samples";
+cargo xtask connection --samples
+cargo xtask journal [--n2] [--volume [--stagger|--compare] [--trace] [--stack]] [--parts] [--split] [--mode] [--later] [--cuts 1|edit|repeat] [--trace] [--trace-stack]";
 
 fn root() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -57,6 +59,7 @@ fn run(args: &[String]) -> Result<()> {
         ["connection"] => connection::run(&root, false),
         ["connection", "--template"] => connection::run(&root, true),
         ["connection", "--samples"] => connection::samples(&root),
+        ["journal", rest @ ..] => journal::run(&root, &journal::Options::parse(rest)?),
         ["connection", "--replay", mode, rest @ ..] => {
             use connection::{Replay, Stack};
             let replay = match *mode {

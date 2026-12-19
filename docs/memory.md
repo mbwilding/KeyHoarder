@@ -839,6 +839,8 @@ The USB runtime then moved into `usb-composite`. Boards now reach loader entry, 
 
 **Focus removal, phase 5.** Focus, the CDC interface, Layer Lens report 5, the stock page migration and the stock image codec are gone. `focus-protocol` became `keyboard-settings`. The [record](../tools/xtask/baseline/neuron.txt) was refreshed on 20 December 2026 because the behaviour changed on purpose. The ordinary image fell from 102,248 to 82,776 bytes: `.text` from 94,652 to 78,504 and `.rodata` from 6,592 to 3,268. Flash now ends at `0x42358` and static RAM at `0x2001201C`, about 6 KiB less. Configuration edits now apply before their reply, a half received request no longer survives a USB reset and queued events are cleared on reconnect. The 14 remaining parallel suites passed, and plain rearm no longer fails at `retry.rs:325`. The function baseline at `3be676b` no longer applies; compare future refactors against this commit.
 
+**Identity and layer names.** `Describe` now carries vendor, model, board and firmware version from the board `Platform`, and layer names shrank from 24 to 12 bytes. The ordinary image grew by 336 bytes to end at `0x424A8`, and static RAM fell by 88 bytes to `0x20011FC4`. The record was refreshed on 20 December 2026.
+
 The first save build embeds the private profile pin. Its record stays under `target/xtask/image/` with `DEFY_SETTINGS_PIN` exported. It differs from the reviewed persistence image because the reviewed image also carries the patched RC clock startup from the scratch workspace.
 
 The reference run of every documented shell suite before conversion is stored under `target/xtask/reference/` with a status summary and the extracted pass lines. Each Cargo replacement must reproduce those pass lines and case counts.

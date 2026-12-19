@@ -106,9 +106,11 @@ pub fn run(args: &[OsString]) -> Result<()> {
             let mut client = open(device)?;
             let device = client.describe()?;
             println!(
-                "{} {} protocol {}, {} rows by {} columns, {} layers, {} scalars, settings {:?}",
-                device.keyboard,
-                device.firmware,
+                "{} {} on {}, firmware {}, protocol {}, {} rows by {} columns, {} layers, {} scalars, settings {:?}",
+                device.vendor,
+                device.model,
+                device.board,
+                device.version,
                 device.protocol,
                 device.rows,
                 device.columns,

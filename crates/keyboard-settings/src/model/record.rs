@@ -15,7 +15,7 @@ const LAYOUT: u16 = 8;
 const LAYER_NAMES: u16 = 9;
 const MODE: u16 = 10;
 
-pub const LAYER_NAME_BYTES: usize = 24;
+pub const LAYER_NAME_BYTES: usize = 12;
 pub const LAYER_NAMES_COUNT: usize = 10;
 
 /// The largest record the current model can produce.

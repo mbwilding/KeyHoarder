@@ -31,6 +31,7 @@ const N2_SHA256: &str = "a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3
 const HAL_LIB_SHA256: &str = "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a177d9fadc67314";
 const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f";
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
+const FIRST_HID: &str = "ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef";
 const TRIAL_SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
 const FORBIDDEN_STARTUP: [&str; 3] = ["78650", "78680", "7ca50"];
 
@@ -415,10 +416,12 @@ impl Trial {
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
         if self.o.settings_diagnostics {
-            let prior = match &self.o.review {
-                Some(review) if self.o.upgrade => review.as_str(),
-                _ if self.o.first_save => TRIAL_SETTINGS,
-                _ => TRIAL_RC,
+            let prior = if self.o.upgrade {
+                FIRST_HID
+            } else if self.o.first_save {
+                TRIAL_SETTINGS
+            } else {
+                TRIAL_RC
             };
             let elf = root.join(format!(
                 "target/trial-candidate/{prior}/neuron-wireless.elf"
@@ -969,13 +972,15 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         return Err("--rc-trial requires --candidate --n2-reboot --spi-diagnostics".into());
     }
     std::env::var_os("DYGMA_BACKUP").ok_or("Set DYGMA_BACKUP to the local Bazecor export")?;
-    if o.first_save && (o.review.is_none() || !o.rc_trial || !o.settings_diagnostics) {
+    if o.first_save
+        && ((o.review.is_none() && !o.upgrade) || !o.rc_trial || !o.settings_diagnostics)
+    {
         return Err(
             "--first-save requires --review-sha256, --rc-trial and --settings-diagnostics".into(),
         );
     }
-    if o.upgrade && !o.first_save {
-        return Err("--upgrade requires --first-save and the installed persistence review".into());
+    if o.upgrade && (!o.first_save || o.review.is_some()) {
+        return Err("--upgrade requires --first-save and takes no review pin".into());
     }
     if o.n2_reboot && !o.candidate {
         return Err("--n2-reboot requires --candidate".into());

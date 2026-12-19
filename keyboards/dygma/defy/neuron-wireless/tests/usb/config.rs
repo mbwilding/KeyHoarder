@@ -64,11 +64,18 @@ fn describe_reports_the_model_shape() {
             panic!("{:?}", response(&reply));
         };
         assert_eq!(d.protocol, protocol::VERSION);
-        assert_eq!(d.keyboard, "DEFY");
-        assert_eq!(d.firmware, keyboard_settings::VERSION);
+        assert_eq!(
+            (d.vendor, d.model, d.board, d.version),
+            (
+                "dygma",
+                "defy",
+                "neuron-wireless",
+                env!("CARGO_PKG_VERSION")
+            )
+        );
         assert_eq!((d.rows, d.columns, d.layers), (5, 16, 12));
         assert_eq!(d.tables, [1600, 1548, 578, 2048, 64, 1780]);
-        assert_eq!(d.layer_name_bytes, 24);
+        assert_eq!(d.layer_name_bytes, 12);
         assert_eq!(usize::from(d.scalars), 35);
     });
 }

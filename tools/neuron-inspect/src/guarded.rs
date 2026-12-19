@@ -15,9 +15,14 @@ const STOCK: &str = "03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c53
 const REVIEW_COMMITMENT: &str = "c64c25f3eb16e603630e61c251cc4d2fc4976c20bd77c5188cd779023ae7d5fe";
 const PERSISTENCE_END: usize = 0x489b8;
 const PERSISTENCE_ERASE_END: usize = 0x49000;
-/// The HID only build that replaces the installed persistence build. It holds no private data.
-const UPGRADE: &str = "ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef";
-const UPGRADED: &str = "C0002e000,00017468,20e99ef4#";
+/// The first HID build, installed over the persistence build on 20 December 2026.
+#[cfg(test)]
+pub(super) const INSTALLED_HID_SHA256: &str =
+    "ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef";
+const INSTALLED_HID: &str = "C0002e000,00017468,20e99ef4#";
+/// The HID build that replaces it. Neither holds private data, so both are pinned here.
+const UPGRADE: &str = "6891701212880339fd37df221edbc9f03ad5485bc9f44d4f3da2ed572e799236";
+const UPGRADED: &str = "C0002e000,00017538,b7fbe253#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Mode {
@@ -194,10 +199,11 @@ impl<'a> Guard<'a> {
             Mode::Trial => Some((self.stock.crc_request(), "stock application")),
             Mode::Settings => Some((INSTALLED.into(), "installed Rust RC application")),
             Mode::Persistence(_) => Some((FOURTH_TRIAL.into(), "fourth trial application")),
-            Mode::Reinstall(_) | Mode::Upgrade => Some((
+            Mode::Reinstall(_) => Some((
                 PERSISTENCE_SOURCE.into(),
                 "installed persistence application",
             )),
+            Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Rollback => None,
         }
     }
@@ -294,9 +300,10 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 /// Installed applications a CRC verified start may hand off to.
-pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 4] {
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 5] {
     [
         (UPGRADED.into(), "HID", Profile::Hid),
+        (INSTALLED_HID.into(), "first HID", Profile::Hid),
         (PERSISTENCE_SOURCE.into(), "persistence", Profile::Embassy),
         (FOURTH_TRIAL.into(), "fourth trial", Profile::Embassy),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
@@ -422,7 +429,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
             "Also require the same persistence application already installed via {PERSISTENCE_SOURCE} and the private review pin."
         ),
         Mode::Upgrade => println!(
-            "Also require the persistence application installed via {PERSISTENCE_SOURCE}. Erase stays below {PERSISTENCE_ERASE_END:#07x}."
+            "Also require the HID application installed via {INSTALLED_HID}. Erase stays below {PERSISTENCE_ERASE_END:#07x}."
         ),
         Mode::Rollback => (),
     }

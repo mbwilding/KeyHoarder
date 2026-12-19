@@ -10,7 +10,7 @@ pub mod rf;
 #[cfg(feature = "hid-tracking")]
 mod tracked;
 pub mod vbus;
-pub use platform::{NoPlatform, Platform};
+pub use platform::{Identity, NoPlatform, Platform};
 #[cfg(feature = "hid-tracking")]
 pub use tracked::HidResume;
 

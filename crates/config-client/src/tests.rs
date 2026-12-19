@@ -44,14 +44,16 @@ impl Transport for Fake {
         let response = match protocol::decode::<Request<'_>>(&bytes).unwrap() {
             Request::Describe => Response::Description(Description {
                 protocol: protocol::VERSION,
-                firmware: "v1",
-                keyboard: "DEFY",
+                vendor: "dygma",
+                model: "defy",
+                board: "neuron-wireless",
+                version: "0.1.0",
                 rows: 5,
                 columns: 16,
                 layers: 10,
                 scalars: 1,
                 tables: [1600, 1548, 578, 2048, 64, 1780],
-                layer_name_bytes: 24,
+                layer_name_bytes: 12,
                 chip_id: None,
                 chip_info: None,
             }),
@@ -89,7 +91,14 @@ impl Transport for Fake {
 fn describe_and_chunked_tables_round_trip_while_collecting_events() {
     let mut client = Client::new(Fake::new());
     let device = client.describe().unwrap();
-    assert_eq!(device.keyboard, "DEFY");
+    assert_eq!(
+        (
+            device.vendor.as_str(),
+            device.model.as_str(),
+            device.board.as_str()
+        ),
+        ("dygma", "defy", "neuron-wireless")
+    );
     assert_eq!(device.table_len(Table::Macros), 2048);
     let data: Vec<u8> = (0..2048).map(|i| (i % 251) as u8).collect();
     client.write_table(Table::Macros, &data).unwrap();

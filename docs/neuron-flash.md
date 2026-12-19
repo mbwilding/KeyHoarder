@@ -174,37 +174,34 @@ The historical limit uses `0x75000..0x77000` for settings. The lower simulation 
 
 ## Guarded HID upgrade
 
-`--guarded-upgrade` replaces the installed persistence build with the HID only firmware. The candidate holds no private data, so its digest is pinned in the [installer](../tools/neuron-inspect/src/guarded.rs) instead of a review commitment.
+`--guarded-upgrade` replaces the first HID build with the current one. Neither image holds private data, so both are pinned in the [installer](../tools/neuron-inspect/src/guarded.rs). The first HID build itself replaced the persistence build on 20 December 2026; that direction is recorded below and in the history of this file.
 
 | Item | Value |
 | --- | --- |
-| Source required before erase | persistence `C0002e000,0001a9b8,483f2822#` |
-| Candidate | `0x2E000..0x45468`, 95,336 bytes, CRC32 `20e99ef4` |
-| Candidate SHA256 | `ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef` |
+| Source required before erase | first HID build `C0002e000,00017468,20e99ef4#` |
+| Candidate | `0x2E000..0x45538`, 95,544 bytes, CRC32 `b7fbe253` |
+| Candidate SHA256 | `6891701212880339fd37df221edbc9f03ad5485bc9f44d4f3da2ed572e799236` |
 | Erase | `0x2E000..0x46000`, refused above `0x49000` |
 | Features | first save, key confirmation, N2 reboot, SPI and settings diagnostics, patched internal RC startup |
+| Changes | `Describe` reports vendor, model, board and version separately; layer names are 12 bytes |
 
-Build and rehearse it with the private persistence review as the installed image:
+Build and rehearse it with the first HID build archived as the installed image:
 
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
-  --settings-diagnostics --first-save --upgrade --review-sha256 "$(cat target/persistence-review.pin)"
+  --settings-diagnostics --first-save --upgrade
 ```
 
-The rehearsal seeds the persistence image and occupied stock pages, checks the guard prefix with damaged application and RF controls, installs the candidate through historical N2 at both erase limits and interrupts it at 769 install states, then replays stock rollback over 1,204 states with blank and saved settings, 3,177 in all. The persistence image is longer than the candidate, so its bytes above `0x46000` remain until stock or a longer image overwrites them; the rehearsal requires them unchanged. The candidate is archived under `target/trial-candidate/<sha256>/`.
-
-The installed persistence build only speaks Focus, so enter its loader with the restored keyed client, then install, start and identify:
+The rehearsal seeds the installed build and occupied stock pages, checks the guard prefix with damaged application and RF controls, installs the candidate through historical N2 at both erase limits and interrupts it at 771 install states, then replays stock rollback over 1,204 states with blank and saved settings, 3,179 in all. The candidate is archived under `target/trial-candidate/<sha256>/`.
 
 ```sh
-cargo flash-neuron --enter-bootloader persistence --port <application-tty> --confirm-request-page
+cargo flash-neuron --enter-bootloader --device /dev/hidrawN --confirm-request-page
 cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> target/trial-candidate/<sha256>/neuron-wireless.elf \
-  --write <bootloader-port> ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef
+  --write <bootloader-port> 6891701212880339fd37df221edbc9f03ad5485bc9f44d4f3da2ed572e799236
 cargo flash-neuron --identify --device /dev/hidrawN
-cargo flash-neuron --restore <private.record> --device /dev/hidrawN --confirm-restore
-cargo flash-neuron --save --device /dev/hidrawN --confirm-save
 ```
 
-The new firmware ignores the stock pages and starts from defaults until the record is restored and saved. `--guarded-start` accepts the HID build as a known application. Every step needs separate approval on hardware.
+The loader port can differ from any earlier one; list `/dev/serial/by-id` first. The saved record keeps loading, because empty layer names decode the same at either length. Every step needs separate approval on hardware.
 
 ### Hardware install on 20 December 2026
 

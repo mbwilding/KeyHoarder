@@ -169,9 +169,9 @@ fn records_skip_unknown_sections_and_keep_defaults_for_bad_values() {
 #[test]
 fn layer_names_are_bounded_utf8() {
     let mut model = Model::default();
-    assert!(model.set_layer_name(0, "Ångström layer").is_ok());
-    assert_eq!(model.layer_name(0), Some("Ångström layer"));
-    assert_eq!(model.set_layer_name(0, &"x".repeat(25)), Err(Rejected));
+    assert!(model.set_layer_name(0, "Ångström 1").is_ok());
+    assert_eq!(model.layer_name(0), Some("Ångström 1"));
+    assert_eq!(model.set_layer_name(0, &"x".repeat(13)), Err(Rejected));
     assert_eq!(model.set_layer_name(10, "x"), Err(Rejected));
     assert_eq!(model.set_layer_name(1, "a\0b"), Err(Rejected));
 }

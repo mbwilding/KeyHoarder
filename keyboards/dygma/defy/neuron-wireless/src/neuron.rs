@@ -23,6 +23,15 @@ impl Neuron {
 }
 
 impl Platform for Neuron {
+    fn identity(&self) -> usb_composite::Identity {
+        usb_composite::Identity {
+            vendor: "dygma",
+            model: "defy",
+            board: "neuron-wireless",
+            version: env!("CARGO_PKG_VERSION"),
+        }
+    }
+
     fn prepare(&mut self, _config: &mut Configuration) {
         #[cfg(all(feature = "first-save", target_arch = "arm"))]
         crate::nvmc::store::boot(

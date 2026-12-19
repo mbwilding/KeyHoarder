@@ -31,7 +31,6 @@ use crate::{
 use settings::Settings;
 
 const NO_LAYER: u8 = 0x7e;
-pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"), "-rust");
 
 #[cfg(any(feature = "host-model", feature = "rf-replay"))]
 #[derive(Clone, Copy)]

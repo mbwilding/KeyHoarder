@@ -181,6 +181,14 @@ impl State {
 
     pub fn apply_name(&mut self) {
         let name = self.name.text.trim().to_owned();
+        let limit = self
+            .device
+            .as_ref()
+            .map_or(0, |d| usize::from(d.layer_name_bytes));
+        if name.len() > limit {
+            self.status = format!("Layer names fit {limit} bytes.");
+            return;
+        }
         #[cfg(target_arch = "wasm32")]
         if let Some(handle) = self.handle.clone() {
             web::write_layer_name(handle, self.edit_layer, name);

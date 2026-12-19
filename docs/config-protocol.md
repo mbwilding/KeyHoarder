@@ -15,7 +15,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `Describe` | Protocol version, firmware version, keyboard, rows, columns, layer limit, scalar count, table lengths and the layer name length |
 | `ReadTable`, `WriteTable` | Slices of keys, Superkeys, combos, macros, palette or colours. Word tables are little endian and must be word aligned |
 | `ScalarInfo`, `ReadScalar`, `WriteScalar` | Name, range and value of each scalar setting. Writes outside the range are rejected rather than clamped |
-| `ReadLayerName`, `WriteLayerName` | Up to 24 bytes of UTF-8 per layer |
+| `ReadLayerName`, `WriteLayerName` | Up to 12 bytes of UTF-8 per layer |
 | `ReadMode`, `WriteMode` | LED mode, 0 to 10 |
 | `Layers`, `MoveToLayer` | Displayed layer and active mask, or a move |
 | `ReadLayout`, `WriteLayout` | Only custom layers and the default layer |

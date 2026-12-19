@@ -43,8 +43,10 @@ fn entry_test(thread: &'static Executor, id: u32) -> ! {
     let Response::Description(description) = ask(thread, bus, Request::Describe) else {
         panic!("missing description")
     };
-    assert_eq!(description.keyboard, dygma_device::defy::usb::PRODUCT);
-    assert_eq!(description.firmware, keyboard_settings::VERSION);
+    assert_eq!(
+        (description.vendor, description.model, description.board),
+        ("dygma", "defy", "neuron-wireless")
+    );
     use config_protocol::{LoaderState as State, LoaderStep as Step};
     let ask = |step, state| expect(thread, bus, Request::Loader(step), Response::Loader(state));
     let reset_bus = || {

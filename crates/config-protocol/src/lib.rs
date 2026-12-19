@@ -291,8 +291,13 @@ pub enum LoaderState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Description<'a> {
     pub protocol: u16,
-    pub firmware: &'a str,
-    pub keyboard: &'a str,
+    /// Directory names under `keyboards/`, so clients can find the keyboard manifest.
+    pub vendor: &'a str,
+    pub model: &'a str,
+    /// The firmware binary running on this controller.
+    pub board: &'a str,
+    /// Firmware version, independent of the protocol version.
+    pub version: &'a str,
     pub rows: u8,
     pub columns: u8,
     pub layers: u8,

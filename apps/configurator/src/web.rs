@@ -166,21 +166,11 @@ fn describe(handle: AppHandle<State>) {
     let next = handle.clone();
     request(handle, Request::Describe, 2000, move |s, response| {
         if let Response::Description(d) = response {
-            s.device = Some(config_client::Device {
-                protocol: d.protocol,
-                firmware: d.firmware.into(),
-                keyboard: d.keyboard.into(),
-                rows: d.rows,
-                columns: d.columns,
-                layers: d.layers,
-                scalars: d.scalars,
-                tables: d.tables,
-                layer_name_bytes: d.layer_name_bytes,
-            });
             s.note(format!(
-                "{} {} protocol {}",
-                d.keyboard, d.firmware, d.protocol
+                "{} {} on {}, firmware {}, protocol {}",
+                d.vendor, d.model, d.board, d.version, d.protocol
             ));
+            s.device = Some(config_client::Device::from(d));
             load_layer(next, s.edit_layer, s.layer_keys());
         }
     });

@@ -1,7 +1,18 @@
 use keyboard_settings::Configuration;
 
+/// Where a client finds this keyboard: `keyboards/<vendor>/<model>/` and the firmware binary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    pub vendor: &'static str,
+    pub model: &'static str,
+    pub board: &'static str,
+    pub version: &'static str,
+}
+
 /// Board services the USB runtime reaches through the configuration.
 pub trait Platform {
+    fn identity(&self) -> Identity;
+
     fn prepare(&mut self, _config: &mut Configuration) {}
 
     fn session(&mut self, _config: &mut Configuration) {}
@@ -32,4 +43,13 @@ pub trait Platform {
 #[derive(Default)]
 pub struct NoPlatform;
 
-impl Platform for NoPlatform {}
+impl Platform for NoPlatform {
+    fn identity(&self) -> Identity {
+        Identity {
+            vendor: "none",
+            model: "none",
+            board: "none",
+            version: env!("CARGO_PKG_VERSION"),
+        }
+    }
+}

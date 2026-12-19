@@ -89,14 +89,34 @@ pub trait Transport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
     pub protocol: u16,
-    pub firmware: String,
-    pub keyboard: String,
+    pub vendor: String,
+    pub model: String,
+    pub board: String,
+    pub version: String,
     pub rows: u8,
     pub columns: u8,
     pub layers: u8,
     pub scalars: u16,
     pub tables: [u16; 6],
     pub layer_name_bytes: u8,
+}
+
+impl From<protocol::Description<'_>> for Device {
+    fn from(d: protocol::Description<'_>) -> Self {
+        Self {
+            protocol: d.protocol,
+            vendor: d.vendor.into(),
+            model: d.model.into(),
+            board: d.board.into(),
+            version: d.version.into(),
+            rows: d.rows,
+            columns: d.columns,
+            layers: d.layers,
+            scalars: d.scalars,
+            tables: d.tables,
+            layer_name_bytes: d.layer_name_bytes,
+        }
+    }
 }
 
 impl Device {
@@ -187,17 +207,7 @@ impl<T: Transport> Client<T> {
 
     pub fn describe(&mut self) -> Result<Device> {
         self.call(&Request::Describe, |r| match r {
-            Response::Description(d) => Some(Device {
-                protocol: d.protocol,
-                firmware: d.firmware.into(),
-                keyboard: d.keyboard.into(),
-                rows: d.rows,
-                columns: d.columns,
-                layers: d.layers,
-                scalars: d.scalars,
-                tables: d.tables,
-                layer_name_bytes: d.layer_name_bytes,
-            }),
+            Response::Description(d) => Some(Device::from(d)),
             _ => None,
         })
     }

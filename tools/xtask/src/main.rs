@@ -27,7 +27,7 @@ cargo xtask connection
 cargo xtask connection --replay plain [--trace-stack]
 cargo xtask connection --samples
 cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]
-cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save [--upgrade] --review-sha256 <hex>]
+cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save (--upgrade | --review-sha256 <hex>)]
 cargo xtask rc
 cargo xtask alarm [--first-save | --entry legacy|key]";
 

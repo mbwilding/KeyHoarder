@@ -195,19 +195,24 @@ pub fn handle<'s>(
 ) -> (Response<'s>, After) {
     let reject = |reason| (Response::Rejected(reason), After::Nothing);
     let response = match request {
-        Request::Describe => Response::Description(Description {
-            protocol: protocol::VERSION,
-            firmware: keyboard_settings::VERSION,
-            keyboard: dygma_device::defy::usb::PRODUCT,
-            rows: 5,
-            columns: 16,
-            layers: config.layer_limit(),
-            scalars: Model::scalar_count() as u16,
-            tables: TABLES.map(|n| n as u16),
-            layer_name_bytes: keyboard_settings::LAYER_NAME_BYTES as u8,
-            chip_id: config.chip_id(),
-            chip_info: config.chip_info,
-        }),
+        Request::Describe => {
+            let identity = platform.identity();
+            Response::Description(Description {
+                protocol: protocol::VERSION,
+                vendor: identity.vendor,
+                model: identity.model,
+                board: identity.board,
+                version: identity.version,
+                rows: 5,
+                columns: 16,
+                layers: config.layer_limit(),
+                scalars: Model::scalar_count() as u16,
+                tables: TABLES.map(|n| n as u16),
+                layer_name_bytes: keyboard_settings::LAYER_NAME_BYTES as u8,
+                chip_id: config.chip_id(),
+                chip_info: config.chip_info,
+            })
+        }
         Request::ReadTable { table, offset, len } => {
             let len = usize::from(len);
             let Ok(offset) = bounds(table, offset, len) else {

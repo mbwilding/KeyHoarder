@@ -97,6 +97,37 @@ fn status(s: &State, p: &Palette) -> El {
         .child(text(line).font(theme::SMALL).color(p.muted))
 }
 
+/// The application mark: a keycap carrying two sliders. Matches `assets/icon.svg`.
+pub fn logo(p: &Palette, size: f32) -> El {
+    let u = size / 52.0;
+    el().size(size, size)
+        .radius(13.0 * u)
+        .gradient(p.pink, p.violet)
+        .child(
+            el().pin(Some(6.0 * u), Some(3.0 * u), Some(6.0 * u), Some(9.0 * u))
+                .radius(9.0 * u)
+                .fill(rune::Color::WHITE.alpha(0.18)),
+        )
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).shape(
+                rune::Shape::new()
+                    .stroke_svg(
+                        "M15 17h22M15 29h22",
+                        3.5,
+                        rune::LineCap::Round,
+                        rune::Color::WHITE.alpha(0.75),
+                    )
+                    .stroke_svg(
+                        "M31 17h.01M21 29h.01",
+                        10.5,
+                        rune::LineCap::Round,
+                        rune::Color::WHITE,
+                    )
+                    .view_box(52.0, 52.0),
+            ),
+        )
+}
+
 pub fn rail(s: &State, p: &Palette) -> El {
     let mut top = col().gap(2.0).w_full();
     for page in [
@@ -130,9 +161,9 @@ pub fn rail(s: &State, p: &Palette) -> El {
                 .h(104.0)
                 .w_full()
                 .center()
-                .gap(2.0)
-                .child(text("Configurator").font(theme::STRONG).color(p.text))
-                .child(text("Rust firmware").font(theme::TINY).color(p.pink)),
+                .gap(6.0)
+                .child(logo(p, 44.0))
+                .child(text("Configurator").font(theme::SMALL).color(p.text)),
         )
         .child(top)
         .child(el().grow(1.0))

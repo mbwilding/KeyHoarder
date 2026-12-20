@@ -19,6 +19,7 @@ const PAGE: &str = r#"<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Configurator</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
 <style>html, body { margin: 0; height: 100%; background: #171425; overflow: hidden; }</style>
 </head>
 <body>
@@ -75,6 +76,7 @@ fn build() -> Result<PathBuf> {
         .generate(&out)
         .map_err(|e| format!("wasm-bindgen: {e:#}"))?;
     fs::write(out.join("index.html"), PAGE)?;
+    fs::copy(root.join("assets/icon.svg"), out.join("icon.svg"))?;
     let size = fs::metadata(out.join("app_bg.wasm"))?.len();
     println!("Built {} ({} KiB wasm)", out.display(), size / 1024);
     Ok(out)
@@ -86,6 +88,7 @@ fn mime(path: &Path) -> &'static str {
         Some("js") => "text/javascript",
         Some("wasm") => "application/wasm",
         Some("css") => "text/css",
+        Some("svg") => "image/svg+xml",
         Some("ttf") => "font/ttf",
         _ => "application/octet-stream",
     }

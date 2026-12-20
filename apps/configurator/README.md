@@ -82,4 +82,6 @@ cargo run -- --inspect-socket /tmp/configurator.sock --inspect-background
 
 ## Rune
 
+The application icon is `assets/icon.svg`, with a 256 px `assets/icon.png` rendered from it. The sidebar draws the same mark in `ui/components/nav.rs` and the web build ships the SVG as its favicon. Rune at this revision has no window icon setting, so the desktop window keeps the system default.
+
 Pinned to Rune `fce063c`. Keep the `[patch.crates-io]` list aligned with that revision's root `Cargo.toml`. The browser build disables Rune's default features and enables `embedded-fonts` and `webgl`. WebHID needs `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.

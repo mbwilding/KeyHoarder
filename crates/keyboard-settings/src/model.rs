@@ -33,7 +33,7 @@ impl Default for Model {
         Self {
             settings: Settings::default(),
             lighting: LightingEdits::default(),
-            custom: core::array::from_fn(|i| if i < 160 { default_code(i) } else { 0 }),
+            custom: core::array::from_fn(default_code),
             transparency: Transparency::default(),
             only_custom: false,
             default_layer: 0,

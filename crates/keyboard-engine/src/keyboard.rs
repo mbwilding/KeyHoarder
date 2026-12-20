@@ -5,7 +5,7 @@ mod macro_layers;
 mod macro_reports;
 mod oneshot;
 
-use crate::geometry::ROWS;
+use crate::geometry::{COLUMNS, POSITIONS, ROWS};
 #[cfg(test)]
 use crate::layout::{MOVE, SHIFT, TOGGLE};
 use crate::{
@@ -48,7 +48,7 @@ pub struct Keyboard {
     pub(crate) playback: crate::macros::Playback,
     pub(crate) now: u32,
     previous: [u16; ROWS],
-    held: [[u16; 16]; ROWS],
+    held: [[u16; COLUMNS]; ROWS],
     momentary: [u16; ROWS],
     restore_layers: bool,
     keys: [u8; 29],
@@ -71,11 +71,11 @@ fn reaches_idle(code: u16) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Transparency([u16; 10 * ROWS]);
+pub struct Transparency([u16; 50]);
 
 impl Default for Transparency {
     fn default() -> Self {
-        Self([0; 10 * ROWS])
+        Self([0; 50])
     }
 }
 
@@ -174,7 +174,7 @@ impl Keymap {
 
     fn lookup_with(&self, position: usize, factory: impl Fn(usize) -> u16) -> u16 {
         for &layer in self.order[..self.count].iter().rev() {
-            let index = layer as usize * 80 + position;
+            let index = layer as usize * POSITIONS + position;
             let code = if self.only_custom {
                 self.custom_code(index)
             } else if layer < 2 {
@@ -344,7 +344,7 @@ impl Keyboard {
         if self.shift.pending()
             && let Some((position, code)) = self.shift.tick(now, self.playback.active())
         {
-            self.held[position / 16][position % 16] = code;
+            self.held[position / COLUMNS][position % COLUMNS] = code;
             self.idle.press(position);
             changed = true;
         }
@@ -419,7 +419,7 @@ impl Keyboard {
     }
 
     #[cfg(feature = "host-model")]
-    pub fn replay_keymap(&self) -> [u16; 80] {
+    pub fn replay_keymap(&self) -> [u16; POSITIONS] {
         core::array::from_fn(|position| self.map.lookup(position))
     }
 
@@ -573,8 +573,8 @@ impl Keyboard {
     }
 
     fn hold(&mut self, position: usize, code: u16, emit: &mut impl FnMut(Output)) {
-        let row = position / 16;
-        let column = position % 16;
+        let row = position / COLUMNS;
+        let column = position % COLUMNS;
         self.held[row][column] = code;
         // Releases never restore the previous press's flags.
         if (1..=0x1fff).contains(&code) {
@@ -619,7 +619,7 @@ impl Keyboard {
                     (pressed != 0).then(|| {
                         let col = pressed.trailing_zeros() as usize;
                         pressed &= pressed - 1;
-                        row * 16 + col
+                        row * COLUMNS + col
                     })
                 })
                 .all(|position| {
@@ -645,7 +645,7 @@ impl Keyboard {
                 let col = first_column(changes);
                 let mask = 1 << col;
                 changes &= !mask;
-                let position = row * 16 + col;
+                let position = row * COLUMNS + col;
                 let down = rows[row] & mask != 0;
                 let code = if down {
                     self.map.lookup(position)
@@ -705,7 +705,8 @@ impl Keyboard {
                     twice,
                 } => (position, Some(code), 1 + usize::from(twice)),
             };
-            let (row, mask) = (usize::from(position) / 16, 1 << (position % 16));
+            let position = usize::from(position);
+            let (row, mask) = (position / COLUMNS, 1 << (position % COLUMNS));
             match code {
                 None => {
                     visible[row] &= !mask;
@@ -747,7 +748,7 @@ impl Keyboard {
             let mut released = self.previous[row] & !now;
             while released != 0 {
                 let col = first_column(released);
-                self.shift.release(row * 16 + col, self.now);
+                self.shift.release(row * COLUMNS + col, self.now);
                 if let Some(tap) = self.shift.take_tap() {
                     self.tap(tap, &mut emit);
                     self.oneshot.consume_tap(tap, &mut self.map, &mut emit);
@@ -777,7 +778,7 @@ impl Keyboard {
                 let mask = 1 << column;
                 bits &= !mask;
                 if self.previous[row] & mask == 0 {
-                    let position = row * 16 + column;
+                    let position = row * COLUMNS + column;
                     let mapped = self
                         .resolved
                         .take()
@@ -999,6 +1000,41 @@ mod tests {
             out.push([k.keys[0], k.keys[1]]);
         }
         out
+    }
+
+    fn press(k: &mut Keyboard, time: u32, position: Option<usize>) {
+        let mut rows = [0; ROWS];
+        if let Some(position) = position {
+            rows[position / COLUMNS] = 1 << (position % COLUMNS);
+        }
+        k.tick(time);
+        k.scan_rows(rows, || {}, |_| {});
+    }
+
+    #[test]
+    fn the_factory_layer_of_this_board_types_its_keys() {
+        let mut plain = 0;
+        for position in 0..POSITIONS {
+            let code = keyboards::BOARD.factory_code(position);
+            let mut k = Keyboard::default();
+            if (4..0xe0).contains(&code) {
+                press(&mut k, 0, Some(position));
+                let usage = code as usize;
+                assert_ne!(k.keys[1 + usage / 8] & (1 << (usage % 8)), 0, "{position}");
+                press(&mut k, 10, None);
+                assert_eq!(k.keys, [0; 29]);
+                plain += 1;
+            } else if (0xc011..0xc811).contains(&code) {
+                let modifier = (code - 0xc011) >> 8;
+                press(&mut k, 0, Some(position));
+                assert_eq!(k.keys, [0; 29], "undecided at {position}");
+                press(&mut k, 300, Some(position));
+                assert_eq!(k.keys[0], 1 << modifier, "{position}");
+                press(&mut k, 310, None);
+                assert_eq!(k.keys, [0; 29]);
+            }
+        }
+        assert!(plain > 30);
     }
 
     #[test]

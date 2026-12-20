@@ -1,4 +1,5 @@
 use super::{Output, ROWS};
+use crate::geometry::COLUMNS;
 
 pub const WIRED_SECONDS: u16 = 600;
 pub const WIRELESS_SECONDS: u16 = 300;
@@ -83,7 +84,7 @@ impl Idle {
     }
 
     pub(super) fn press(&mut self, position: usize) {
-        self.positions[position / 16] |= 1 << (position % 16);
+        self.positions[position / COLUMNS] |= 1 << (position % COLUMNS);
     }
 
     pub(super) fn scan(

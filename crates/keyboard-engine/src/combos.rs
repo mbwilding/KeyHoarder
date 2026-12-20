@@ -1,4 +1,4 @@
-use crate::geometry::ROWS;
+use crate::geometry::{COLUMNS, POSITIONS, ROWS};
 
 type Rows = [u16; ROWS];
 type State = (Rows, Option<u16>);
@@ -21,7 +21,7 @@ struct Flight {
 }
 
 pub struct Combos {
-    membership: [u32; ROWS * 16],
+    membership: [u32; POSITIONS],
     sizes: [u8; 32],
     layers: [u8; 32],
     actions: [u16; 32],
@@ -34,7 +34,7 @@ pub struct Combos {
 impl Default for Combos {
     fn default() -> Self {
         Self {
-            membership: [0; ROWS * 16],
+            membership: [0; POSITIONS],
             sizes: [0; 32],
             layers: [0; 32],
             actions: [0; 32],
@@ -70,7 +70,11 @@ pub fn upload(map: &mut [u16; 289], count: u16, fields: &[u16]) {
 fn write_row(row: &mut [u16; 9], src: &[u16; 9]) {
     for i in 0..6 {
         let byte = src[i] as u8;
-        row[i] = if byte < 80 { byte.into() } else { 255 };
+        row[i] = if usize::from(byte) < POSITIONS {
+            byte.into()
+        } else {
+            255
+        };
     }
     row[6] = src[6] & 255;
     row[7] = src[7] & if invalid_action(src[8]) { 254 } else { 255 };
@@ -273,7 +277,7 @@ impl Combos {
                 while presses != 0 {
                     let column = presses.trailing_zeros() as usize;
                     presses &= presses - 1;
-                    let position = row * 16 + column;
+                    let position = row * COLUMNS + column;
                     self.press(position, lookup(position), layer, now, held);
                     held[row] |= 1 << column;
                 }
@@ -325,7 +329,7 @@ impl Combos {
         } else {
             f.candidates &= live;
         }
-        f.members[position / 16] |= 1 << (position % 16);
+        f.members[position / COLUMNS] |= 1 << (position % COLUMNS);
         f.count += 1;
         f.exact = None;
         let mut extendable = false;
@@ -354,7 +358,7 @@ mod tests {
     fn rows(positions: &[usize]) -> Rows {
         let mut out = NONE;
         for &pos in positions {
-            out[pos / 16] |= 1 << (pos % 16);
+            out[pos / COLUMNS] |= 1 << (pos % COLUMNS);
         }
         out
     }

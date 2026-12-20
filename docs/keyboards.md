@@ -134,3 +134,7 @@ cargo xtask firmware dygma/defy/neuron-wireless
 4. Run `cargo test -p keyboards`, `cargo xtask keyboards` and `cargo xtask firmware <vendor>/<model>`.
 
 The Configurator needs no change: it draws the new layout and offers the editors the manifest enables.
+
+## Building for a board
+
+Shared crates read `keyboards::BOARD`, which the registry sets from the `KEYBOARD` environment variable as `<vendor>/<model>`; it is the Defy when unset. The engine takes its rows, columns, factory key codes, palette and colour maps from it, so a keymap index is `layer * rows * columns + row * columns + column` for whichever board is built. A board has at most 16 columns and 80 positions. `KEYBOARD=zsa/voyager cargo test -p keyboard-engine the_factory_layer` types every factory key of the Voyager through the engine; the engine's other tests are written around Defy positions and fail under that setting.

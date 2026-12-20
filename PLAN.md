@@ -541,7 +541,7 @@ The owner's list on 20 December 2026. The Voyager comes first.
 - [x] Clone the vendor sources and measure the layout and factory layers.
 - [x] Manifest with layout and factory layers; key names for tap-hold and modified keys; a virtual Voyager in the Configurator.
 - [ ] Ask the owner which unit they have: wired (USB 3297:1977) or another model, and read the chip (STM32F303 or GD32) from the loader's USB identity. Read only.
-- [ ] Make the engine and settings model take the board from the build instead of `DYGMA_DEFY`, with factory codes, palette and colour maps per board.
+- [x] The engine and settings take the board from the build (`KEYBOARD=<vendor>/<model>`, see [keyboards](docs/keyboards.md#building-for-a-board)): rows, columns, factory codes, palette and colour maps. Colour map strides and the lighting code are still the Defy's.
 - [ ] Keys the factory layers need: lighting brightness, plain colour mode, layer colour toggle and a loader key; then check Caps Word.
 - [ ] `keyboards/zsa/voyager/<board>` crate on `embassy-stm32`: clocks, USB with the two HID interfaces, `Platform`, GPIO matrix for the left half with debounce.
 - [ ] MCP23018 driver for the right half over I2C, with unplug and replug handling.

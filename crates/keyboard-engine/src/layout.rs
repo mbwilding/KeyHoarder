@@ -54,7 +54,7 @@ impl LayerAction {
 
 /// The factory key code at an index counted across the layers of `keyboard.toml`.
 pub fn default_code(index: usize) -> u16 {
-    keyboards::DYGMA_DEFY.factory_code(index)
+    keyboards::BOARD.factory_code(index)
 }
 
 /// Writes the factory palette of `keyboard.toml` as RGBW bytes.
@@ -63,7 +63,7 @@ pub fn default_palette(out: &mut [u8]) {
         .as_chunks_mut::<4>()
         .0
         .iter_mut()
-        .zip(keyboards::DYGMA_DEFY.palette)
+        .zip(keyboards::BOARD.palette)
     {
         *out = *colour;
     }
@@ -71,7 +71,7 @@ pub fn default_palette(out: &mut [u8]) {
 
 /// Writes the factory colour maps of `keyboard.toml`, a palette entry per LED and layer.
 pub fn default_colors(out: &mut [u8]) {
-    let board = &keyboards::DYGMA_DEFY;
+    let board = &keyboards::BOARD;
     let lit = board.layers.len() * usize::from(board.leds);
     for (i, out) in out.iter_mut().enumerate().take(lit) {
         *out = board.factory_color(i);

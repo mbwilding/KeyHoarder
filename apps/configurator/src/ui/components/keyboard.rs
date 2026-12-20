@@ -46,21 +46,33 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
         .collect();
     let left = outline::left_at(&top, h / 2.0 - 4.0 * px);
     let left = if left.is_finite() { left } else { 0.0 };
+    // A lit key takes its LED's colour on its face, as the keyboard shows it. A held or
+    // combo key keeps the highlight instead, so it stands out on any layer.
+    let led = face.led.filter(|_| !face.selected && !face.marked);
     let (top_fill, base_fill, line, width) = if face.selected {
         (p.accent, p.accent.alpha(0.55), p.text, 2.0)
     } else if face.marked {
-        (p.accent.alpha(0.5), p.key_base, p.accent_soft, 1.5)
+        (p.accent, p.key_base, p.text, 2.5)
+    } else if let Some([r, g, b]) = led {
+        let lit = rune::Color::srgb_u8(r, g, b).mix(p.key_base, 0.1);
+        let dark = rune::Color::srgb_u8(0, 0, 0);
+        (lit, lit.mix(dark, 0.45), lit.mix(dark, 0.25), 1.5)
     } else {
         (p.key, p.key_base, p.key_line, 1.5)
     };
-    let led = face
-        .led
-        .filter(|_| !face.selected)
-        .map(|[r, g, b]| rune::Color::srgb_u8(r, g, b));
-    let (top_fill, base_fill, line) = match led {
-        Some(led) => (top_fill.mix(led, 0.18), base_fill.mix(led, 0.4), led),
-        None => (top_fill, base_fill, line),
+    // Dark legends on light faces.
+    let bright = led.is_some_and(|[r, g, b]| {
+        0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) > 125.0
+    });
+    let (ink, ink_soft) = if bright {
+        let dark = rune::Color::srgb_u8(18, 20, 28);
+        (dark, dark.alpha(0.7))
+    } else if led.is_some() || face.selected || face.marked {
+        (p.text, p.text.alpha(0.8))
+    } else {
+        (p.text, p.soft)
     };
+    let led = led.map(|[r, g, b]| rune::Color::srgb_u8(r, g, b));
     let base = outline::rounded(&base, 5.0 * px);
     let top = outline::rounded(&top, 4.0 * px);
     let mut shape = Shape::new();
@@ -91,20 +103,16 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
         .w(room)
         .h((h - unit * GAP - 10.0 * px).max(8.0));
     if !face.legend.top.is_empty() {
-        legend = legend.child(
-            text(face.legend.top.clone())
-                .font(small)
-                .color(if face.selected { p.text } else { p.soft }),
-        );
+        legend = legend.child(text(face.legend.top.clone()).font(small).color(ink_soft));
     }
     if !face.legend.label.is_empty() {
         let label = &face.legend.label;
-        legend = legend.child(if let Some(shown) = super::modifier(label, main, p.text) {
+        legend = legend.child(if let Some(shown) = super::modifier(label, main, ink) {
             shown
         } else if label.is_ascii() {
-            text(label.clone()).font(main).color(p.text).wrap().w_full()
+            text(label.clone()).font(main).color(ink).wrap().w_full()
         } else {
-            super::key_label(label, main, p.text)
+            super::key_label(label, main, ink)
         });
     }
     el().size(w, h)

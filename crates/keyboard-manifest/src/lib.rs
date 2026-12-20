@@ -37,10 +37,12 @@ pub struct Manifest {
 }
 
 /// A keyboard's LEDs. A layer's colour map has `count` entries and each picks a palette colour.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Leds {
     pub count: u16,
+    /// Whether the LEDs have a white channel beside red, green and blue.
+    pub white: bool,
     /// Factory colours as `#rrggbb` or `#rrggbbww`.
     pub palette: Vec<String>,
     /// LEDs that sit under no key, such as underglow.
@@ -48,13 +50,17 @@ pub struct Leds {
 }
 
 /// A run of LEDs under no key.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Strip {
     pub name: String,
     /// Index of its first LED in a layer's colour map.
     pub first: u16,
     pub count: u16,
+    /// Where each LED is drawn, as a line from `[x, y]` to `[x, y]` in key units. Empty to
+    /// leave the strip off the drawing, otherwise one per LED.
+    #[serde(default)]
+    pub segments: Vec<[f32; 4]>,
 }
 
 /// One factory layer.
@@ -212,7 +218,10 @@ impl fmt::Display for Error {
             Self::Palette(colour) => {
                 write!(f, "palette colour {colour:?} is not #rrggbb or #rrggbbww")
             }
-            Self::Strip(name) => write!(f, "strip {name:?} is empty or outside the LED count"),
+            Self::Strip(name) => write!(
+                f,
+                "strip {name:?} is empty, outside the LED count or drawn with the wrong number of segments"
+            ),
             Self::Grid { layer, what } => write!(
                 f,
                 "layer {layer:?}: {what} need one entry per matrix position, a matrix row per line"
@@ -290,7 +299,11 @@ impl Manifest {
         }
         for strip in &self.leds.strips {
             let end = strip.first.checked_add(strip.count);
-            if strip.count == 0 || end.is_none_or(|end| end > self.leds.count) {
+            let drawn = strip.segments.len();
+            if strip.count == 0
+                || end.is_none_or(|end| end > self.leds.count)
+                || (drawn != 0 && drawn != usize::from(strip.count))
+            {
                 return Err(Error::Strip(strip.name.clone()));
             }
             for led in strip.first..strip.first + strip.count {

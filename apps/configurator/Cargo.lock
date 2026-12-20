@@ -98,6 +98,7 @@ dependencies = [
  "neuron-loader",
  "png",
  "rune",
+ "rune-kit",
  "serialport",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -214,7 +215,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -801,6 +802,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-headless"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=daff516c4d2440962006d8b5b48de7760ea07157#daff516c4d2440962006d8b5b48de7760ea07157"
+dependencies = [
+ "rune",
+]
+
+[[package]]
 name = "rune-host"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=daff516c4d2440962006d8b5b48de7760ea07157#daff516c4d2440962006d8b5b48de7760ea07157"
@@ -877,6 +886,27 @@ source = "git+https://github.com/anomalyco/rune?rev=daff516c4d2440962006d8b5b48d
 name = "rune-justify"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=daff516c4d2440962006d8b5b48de7760ea07157#daff516c4d2440962006d8b5b48de7760ea07157"
+
+[[package]]
+name = "rune-kit"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=daff516c4d2440962006d8b5b48de7760ea07157#daff516c4d2440962006d8b5b48de7760ea07157"
+dependencies = [
+ "rune-kit-core",
+]
+
+[[package]]
+name = "rune-kit-core"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=daff516c4d2440962006d8b5b48de7760ea07157#daff516c4d2440962006d8b5b48de7760ea07157"
+dependencies = [
+ "procwatch",
+ "rune",
+ "rune-core",
+ "rune-headless",
+ "rune-motion",
+ "rune-unicode",
+]
 
 [[package]]
 name = "rune-layout"
@@ -1375,7 +1405,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

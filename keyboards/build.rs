@@ -42,7 +42,7 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, superkeys: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, superkeys: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.keyboard.model,
                 m.keyboard.name,
@@ -68,13 +68,14 @@ fn main() {
                     .collect::<Vec<_>>()
                     .join(", "),
                 m.leds.count,
+                m.leds.white,
                 m.palette().unwrap(),
                 m.leds
                     .strips
                     .iter()
                     .map(|s| format!(
-                        "Strip {{ name: {:?}, first: {}, count: {} }}",
-                        s.name, s.first, s.count
+                        "Strip {{ name: {:?}, first: {}, count: {}, segments: &{:?} }}",
+                        s.name, s.first, s.count, s.segments
                     ))
                     .collect::<Vec<_>>()
                     .join(", "),

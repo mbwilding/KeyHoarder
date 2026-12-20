@@ -5,7 +5,7 @@ use super::outline;
 use crate::app::State;
 use crate::model::keycode::Legend;
 use crate::ui::theme::Palette;
-use rune::{El, Shape, TextStyle, col, el, text};
+use rune::{Color, El, Shape, TextStyle, col, el, text};
 
 /// Gap between neighbouring keycaps, as a share of a key unit.
 const GAP: f32 = 0.136;
@@ -128,6 +128,9 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
         .child(legend)
 }
 
+/// A key being dragged onto another, by matrix position.
+struct Dragged(usize);
+
 const SQUARE: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
 pub fn keyboard(
@@ -137,9 +140,75 @@ pub fn keyboard(
     face: impl Fn(usize) -> Face,
     press: impl Fn(&mut State, usize) + Clone + 'static,
 ) -> El {
+    let bounds = [0.0, 0.0, layout.width, layout.height];
+    board(p, layout, unit, bounds, face, press, false)
+}
+
+/// The layout's extent as x, y, width and height in key units, with its drawn LED strips.
+pub fn lit_bounds(layout: &keyboards::Keyboard) -> [f32; 4] {
+    let mut b = [0.0, 0.0, layout.width, layout.height];
+    for [x0, y0, x1, y1] in layout.strips.iter().flat_map(|s| s.segments) {
+        b[0] = b[0].min(x0.min(*x1) - 0.1);
+        b[1] = b[1].min(y0.min(*y1) - 0.1);
+        b[2] = b[2].max(x0.max(*x1) + 0.1);
+        b[3] = b[3].max(y0.max(*y1) + 0.1);
+    }
+    [b[0], b[1], b[2] - b[0], b[3] - b[1]]
+}
+
+/// The keyboard with every drawn strip LED as a bar in the colour `glow` gives it.
+pub fn lit(
+    p: &Palette,
+    layout: &'static keyboards::Keyboard,
+    unit: f32,
+    face: impl Fn(usize) -> Face,
+    press: impl Fn(&mut State, usize) + Clone + 'static,
+    glow: impl Fn(u16) -> Option<Color>,
+    paint: impl Fn(&mut State, u16) + Clone + 'static,
+) -> El {
+    let bounds = lit_bounds(layout);
+    let mut drawn = board(p, layout, unit, bounds, face, press, true);
+    let thick = 0.13 * unit;
+    for strip in layout.strips {
+        for (i, [x0, y0, x1, y1]) in strip.segments.iter().enumerate() {
+            let led = strip.first + i as u16;
+            let (dx, dy) = (x1 - x0, y1 - y0);
+            let length = dx.hypot(dy) * unit + thick;
+            let color = glow(led);
+            let paint = paint.clone();
+            drawn = drawn.child(
+                el().key(format!("glow/{led}"))
+                    .role("button")
+                    .label(format!("{} LED {}", strip.name, i + 1))
+                    .size(length, thick)
+                    .radius(thick / 2.0)
+                    .fill(color.unwrap_or(p.raised))
+                    .border(1.0, color.map_or(p.line, |c| c.mix(p.text, 0.25)))
+                    .hover_brightness(1.3)
+                    .absolute(
+                        ((x0 + x1) / 2.0 - bounds[0]) * unit - length / 2.0,
+                        ((y0 + y1) / 2.0 - bounds[1]) * unit - thick / 2.0,
+                    )
+                    .rotate(dy.atan2(dx))
+                    .on_press(move |s: &mut State| paint(s, led)),
+            );
+        }
+    }
+    drawn
+}
+
+fn board(
+    p: &Palette,
+    layout: &'static keyboards::Keyboard,
+    unit: f32,
+    bounds: [f32; 4],
+    face: impl Fn(usize) -> Face,
+    press: impl Fn(&mut State, usize) + Clone + 'static,
+    swaps: bool,
+) -> El {
     let mut board = el()
         .key("keyboard")
-        .size(layout.width * unit, layout.height * unit)
+        .size(bounds[2] * unit, bounds[3] * unit)
         .self_center();
     for key in layout.keys {
         let index = layout.index(key);
@@ -151,16 +220,22 @@ pub fn keyboard(
         } else {
             key.shape
         };
-        board = board.child(
-            cap(p, &face, points, key.r, unit)
-                .key(format!("key/{index}"))
-                .role("button")
-                .label(format!("Key {index}"))
-                .focusable(true)
-                .absolute(key.x * unit, key.y * unit)
-                .rotate(key.r.to_radians())
-                .on_press(move |s: &mut State| press(s, index)),
-        );
+        let mut cap = cap(p, &face, points, key.r, unit)
+            .key(format!("key/{index}"))
+            .role("button")
+            .label(format!("Key {index}"))
+            .focusable(true)
+            .absolute((key.x - bounds[0]) * unit, (key.y - bounds[1]) * unit)
+            .rotate(key.r.to_radians())
+            .on_press(move |s: &mut State| press(s, index));
+        if swaps {
+            cap = cap
+                .draggable(move |_: &State| Some(rune::DragPayload::new(Dragged(index))))
+                .on_payload_drop_as(move |s: &mut State, from: &Dragged, _, _| {
+                    s.swap_keys(from.0, index);
+                });
+        }
+        board = board.child(cap);
     }
     board
 }

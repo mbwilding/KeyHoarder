@@ -73,34 +73,80 @@ impl State {
             return;
         };
         self.ui.color = entry;
-        self.ui.color_hex = rune::TextEdit::new(&if w == 0 {
-            format!("#{r:02x}{g:02x}{b:02x}")
-        } else {
-            format!("#{r:02x}{g:02x}{b:02x}{w:02x}")
-        });
+        self.ui.hsv = rune_kit::Hsv::from_srgb8([r, g, b]);
+        self.ui.white = w;
+        self.ui.color_hex = rune::TextEdit::new(self.ui.hsv.hex());
     }
 
-    /// Changes the selected palette entry to the colour typed as `#rrggbb` or `#rrggbbww`.
-    pub fn apply_color(&mut self) {
-        let text = self
-            .ui
-            .color_hex
-            .text
-            .trim()
-            .trim_start_matches('#')
-            .to_owned();
-        let parsed = match text.len() {
-            6 | 8 if text.is_ascii() => (0..text.len() / 2)
-                .map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok())
-                .collect::<Option<Vec<u8>>>(),
-            _ => None,
-        };
-        let Some(mut color) = parsed else {
-            self.notify(Tone::Bad, "Write a colour as #rrggbb or #rrggbbww");
+    /// Writes the picker's colour and white level to the selected palette entry.
+    pub fn commit_color(&mut self) {
+        let Some(kb) = &self.kb else { return };
+        let [r, g, b] = self.ui.hsv.to_srgb8();
+        let white = if kb.white() { self.ui.white } else { 0 };
+        self.write_bytes(
+            Table::Palette,
+            usize::from(self.ui.color) * 4,
+            &[r, g, b, white],
+        );
+    }
+
+    pub fn set_white(&mut self, level: i32) {
+        self.ui.white = level.clamp(0, 255) as u8;
+        self.commit_color();
+    }
+
+    /// Whether clicks on the Layout Editor's keyboard paint LEDs.
+    pub fn coloring(&self) -> bool {
+        self.ui.picker == crate::ui::components::picker::PickerTab::Colors
+    }
+
+    pub fn open_colors(&mut self) {
+        self.ui.picker = crate::ui::components::picker::PickerTab::Colors;
+        self.ui.selected = None;
+        self.choose_color(self.ui.color);
+    }
+
+    /// A click on an underglow LED: paints it, or opens the colours on the colour it has.
+    pub fn press_led(&mut self, led: u16) {
+        if self.coloring() {
+            return self.paint_led(led);
+        }
+        let entry = self
+            .kb
+            .as_ref()
+            .and_then(|kb| kb.led_entry(self.ui.layer, led));
+        self.ui.color = entry.unwrap_or(self.ui.color);
+        self.open_colors();
+    }
+
+    /// Exchanges two keys of the shown layer: what they send and the colour of their LEDs.
+    pub fn swap_keys(&mut self, a: usize, b: usize) {
+        let layer = self.ui.layer;
+        let Some(kb) = &self.kb else { return };
+        if a == b {
             return;
+        }
+        let codes = (kb.key(layer, a), kb.key(layer, b));
+        let led = |index: usize| {
+            let layout = kb.layout?;
+            layout.keys.iter().find(|k| layout.index(k) == index)?.led
         };
-        color.resize(4, 0);
-        self.write_bytes(Table::Palette, usize::from(self.ui.color) * 4, &color);
+        let leds = led(a).zip(led(b));
+        let entries = leds.and_then(|(x, y)| kb.led_entry(layer, x).zip(kb.led_entry(layer, y)));
+        let from = usize::from(layer) * kb.leds();
+        self.set_key(layer, a, codes.1);
+        self.set_key(layer, b, codes.0);
+        if let (Some((x, y)), Some((ex, ey))) = (leds, entries)
+            && ex != ey
+        {
+            self.write_bytes(Table::Colors, from + usize::from(x), &[ey]);
+            self.write_bytes(Table::Colors, from + usize::from(y), &[ex]);
+        }
+        self.ui.selected = None;
+    }
+
+    pub fn paint_led(&mut self, led: u16) {
+        self.paint(|i| i == usize::from(led));
     }
 
     /// Gives LEDs `first..first + count` of the shown layer the selected palette entry.

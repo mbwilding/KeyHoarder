@@ -72,33 +72,6 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             ],
         ))
         .child(
-            row()
-                .gap(4.0)
-                .padding(3.0)
-                .radius(crate::ui::theme::RADIUS)
-                .border(1.0, p.line)
-                .child(controls::chip(
-                    p,
-                    "mode/keys",
-                    "Keys",
-                    !s.ui.coloring,
-                    true,
-                    |s: &mut State| s.ui.coloring = false,
-                ))
-                .child(controls::chip(
-                    p,
-                    "mode/color",
-                    "Color",
-                    s.ui.coloring,
-                    kb.leds() > 0,
-                    |s: &mut State| {
-                        s.ui.coloring = true;
-                        s.ui.selected = None;
-                        s.choose_color(s.ui.color);
-                    },
-                )),
-        )
-        .child(
             controls::tool(
                 p,
                 "layer-show",
@@ -133,6 +106,43 @@ pub fn board(
         }
         None => keyboard::grid(p, kb.device.rows, kb.device.columns, face, press),
     }
+}
+
+/// The Layout Editor's keyboard with its underglow. A click selects a key, or paints it while
+/// the colours are open, and dragging a key onto another swaps them.
+fn lit_board(s: &State, p: &Palette, kb: &Keyboard, space: (f32, f32)) -> El {
+    let (layer, selected) = (s.ui.layer, s.ui.selected);
+    let press = |s: &mut State, index: usize| {
+        if s.coloring() {
+            s.paint_key(index);
+        } else {
+            s.ui.selected = (s.ui.selected != Some(index)).then_some(index);
+        }
+    };
+    let Some(layout) = kb.layout else {
+        return board(
+            p,
+            kb,
+            layer,
+            space,
+            |i| selected == Some(i),
+            |_| false,
+            press,
+        );
+    };
+    let face = |index: usize| Face {
+        legend: kb.legend(kb.key(layer, index)),
+        selected: selected == Some(index),
+        led: kb.led_color(layer, index),
+        ..Face::default()
+    };
+    let [_, _, width, height] = keyboard::lit_bounds(layout);
+    let unit = (space.0 / width).min(space.1 / height).clamp(20.0, 64.0);
+    let glow = |led: u16| {
+        let [r, g, b] = kb.shown(kb.led_entry(layer, led)?);
+        ([r, g, b] != [0; 3]).then(|| rune::Color::srgb_u8(r, g, b))
+    };
+    keyboard::lit(p, layout, unit, face, press, glow, State::press_led)
 }
 
 fn swatch(p: &Palette, [r, g, b]: [u8; 3], size: f32, selected: bool) -> El {
@@ -185,44 +195,63 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .font(crate::ui::theme::STRONG)
             .color(p.text)
     };
-    col()
-        .key("colors")
-        .h(picker::HEIGHT)
-        .gap(18.0)
-        .padding(20.0)
-        .radius(crate::ui::theme::RADIUS)
-        .fill(p.raised.alpha(0.6))
-        .child(text("Palette"))
-        .child(palette)
-        .child(
+    let kit = rune_kit::Kit::neutral(true);
+    let mut picker = col().gap(12.0).child(
+        rune_kit::ColorPicker::new(s.ui.hsv)
+            .size(250.0, 150.0)
+            .on_change(|s: &mut State, hsv, _| s.ui.hsv = hsv)
+            .on_commit(|s: &mut State, hsv, _| {
+                s.ui.hsv = hsv;
+                s.commit_color();
+            })
+            .hex_field(&s.ui.color_hex, |s: &mut State| &mut s.ui.color_hex)
+            .build(&kit)
+            .key("color-picker"),
+    );
+    if kb.white() {
+        let white = i32::from(s.ui.white);
+        picker = picker.child(
             row()
-                .gap(8.0)
-                .items_center()
-                .child(controls::field(
-                    p,
-                    "color-hex",
-                    "Colour",
-                    &s.ui.color_hex,
-                    120.0,
-                    |s: &mut State| &mut s.ui.color_hex,
-                    State::apply_color,
-                ))
-                .child(controls::tool(
-                    p,
-                    "color-set",
-                    "Set colour",
-                    true,
-                    State::apply_color,
-                )),
-        )
-        .child(text("Paint"))
-        .child(fills)
+                .w(250.0)
+                .child(text("White"))
+                .child(el().grow(1.0))
+                .child(
+                    rune::text(format!("{}", s.ui.white))
+                        .font(crate::ui::theme::SMALL)
+                        .color(p.soft),
+                ),
+        );
+        picker = picker.child(el().w(250.0).child(controls::slider(
+            p,
+            "color-white",
+            "White",
+            f32::from(s.ui.white) / 255.0,
+            |s: &mut State, f| s.set_white((f * 255.0).round() as i32),
+            move |s: &mut State, by| s.set_white(white + by * 5),
+        )));
+    }
+    row()
+        .key("colors")
+        .gap(28.0)
+        .px(10.0)
+        .child(picker)
         .child(
-            rune::text(
-                "Pick a colour, then click keys to paint them. Changing a palette colour changes every key that uses it, on every layer.",
-            )
-            .font(crate::ui::theme::SMALL)
-            .color(p.soft),
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(16.0)
+                .child(text("Palette"))
+                .child(palette)
+                .child(text("Paint"))
+                .child(fills)
+                .child(
+                    rune::text(
+                        "Pick a colour, then click keys or underglow LEDs to paint them. Changing a palette colour changes every LED that uses it, on every layer.",
+                    )
+                    .font(crate::ui::theme::SMALL)
+                    .color(p.soft)
+                    .wrap(),
+                ),
         )
 }
 
@@ -232,45 +261,19 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
         space.width,
         space.height - 64.0 - picker::HEIGHT - 2.0 * 16.0,
     );
-    let selected = s.ui.selected;
-    if s.ui.coloring {
-        return col()
-            .grow(1.0)
-            .min_h(0.0)
-            .gap(16.0)
-            .child(header(s, p, tools(s, p, kb)))
-            .child(col().grow(1.0).min_h(0.0).justify_center().child(board(
-                p,
-                kb,
-                s.ui.layer,
-                room,
-                |_| false,
-                |_| false,
-                |s: &mut State, index| s.paint_key(index),
-            )))
-            .child(colors(s, p, kb));
-    }
     col()
         .grow(1.0)
         .min_h(0.0)
         .gap(16.0)
         .child(header(s, p, tools(s, p, kb)))
-        .child(col().grow(1.0).min_h(0.0).justify_center().child(board(
-            p,
-            kb,
-            s.ui.layer,
-            room,
-            |i| selected == Some(i),
-            |_| false,
-            |s: &mut State, index| {
-                s.ui.selected = if s.ui.selected == Some(index) {
-                    None
-                } else {
-                    Some(index)
-                };
-            },
-        )))
-        .child(picker::picker(s, p, s.picked(), false))
+        .child(
+            col()
+                .grow(1.0)
+                .min_h(0.0)
+                .justify_center()
+                .child(lit_board(s, p, kb, room)),
+        )
+        .child(picker::with_colors(s, p, s.picked(), colors(s, p, kb)))
 }
 
 /// The open dialog of the layout editor, drawn over the whole window.

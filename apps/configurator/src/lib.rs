@@ -36,7 +36,7 @@ fn demo_colors(s: &mut State) {
 
 fn demo_paint(s: &mut State) {
     demo_colors(s);
-    s.ui.coloring = true;
+    s.open_colors();
     s.choose_color(6);
 }
 

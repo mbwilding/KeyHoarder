@@ -624,10 +624,35 @@ fn user_agents_name_their_system() {
 }
 
 #[test]
+fn dragging_a_key_onto_another_swaps_mapping_and_colour() {
+    let mut rt = runtime(connected());
+    change(&mut rt, |s| s.show_layer(1));
+    let kb = rt.state.ready().unwrap();
+    let (a, b) = (kb.key(1, 18), kb.key(1, 2));
+    let (ca, cb) = (kb.led_entry(1, 9), kb.led_entry(1, 2));
+    assert!(a != b && ca != cb);
+    let (x0, y0) = rt.find("key/18").unwrap();
+    let (x1, y1) = rt.find("key/2").unwrap();
+    rt.pointer_down(x0, y0);
+    for step in 1..=10 {
+        let t = step as f32 / 10.0;
+        rt.pointer_move(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+    }
+    rt.pointer_up(x1, y1);
+    settle(&mut rt);
+    let kb = rt.state.ready().unwrap();
+    assert_eq!((kb.key(1, 18), kb.key(1, 2)), (b, a));
+    assert_eq!((kb.led_entry(1, 9), kb.led_entry(1, 2)), (cb, ca));
+    assert_eq!(rt.state.ui.selected, None);
+    let keys = device_words(&mut rt.state, Table::Keys, 80 + 19);
+    assert_eq!((keys[80 + 18], keys[80 + 2]), (b, a));
+}
+
+#[test]
 fn colour_mode_paints_keys_strips_and_edits_the_palette() {
     let mut rt = runtime(connected());
     assert!(rt.find("colors").is_none());
-    click(&mut rt, "mode/color");
+    click(&mut rt, "picker-tab/Colors");
     assert!(rt.find("colors").is_some() && rt.find("pick/4").is_none());
     click(&mut rt, "color/6");
     assert_eq!(rt.state.ui.color_hex.text, "#00d0ff");
@@ -646,8 +671,13 @@ fn colour_mode_paints_keys_strips_and_edits_the_palette() {
     assert!(colors[..70].iter().all(|&c| c == 1) && colors[70] == 6);
     assert_eq!(colors[178], 0, "other layers keep their colours");
 
-    rt.state.ui.color_hex = rune::TextEdit::new("#10203040");
-    click(&mut rt, "color-set");
+    click(&mut rt, "glow/123");
+    let colors = device_table(&mut rt.state, Table::Colors, 178);
+    assert_eq!(colors[123..125], [1, 7], "one underglow LED painted");
+
+    assert!(rt.find("color-white").is_some());
+    rt.state.ui.hsv = rune_kit::Hsv::from_hex("#102030").unwrap();
+    rt.state.set_white(0x40);
     assert_eq!(
         device_table(&mut rt.state, Table::Palette, 8)[4..],
         [0x10, 0x20, 0x30, 0x40]
@@ -656,14 +686,8 @@ fn colour_mode_paints_keys_strips_and_edits_the_palette() {
         rt.state.ready().unwrap().led_color(0, 0),
         Some([0x50, 0x60, 0x70])
     );
-    rt.state.ui.color_hex = rune::TextEdit::new("red");
-    click(&mut rt, "color-set");
-    assert_eq!(
-        device_table(&mut rt.state, Table::Palette, 8)[4..],
-        [0x10, 0x20, 0x30, 0x40]
-    );
 
-    click(&mut rt, "mode/keys");
+    click(&mut rt, "picker-tab/Keys");
     assert!(rt.find("colors").is_none() && rt.find("pick/more").is_some());
 }
 

@@ -64,7 +64,7 @@ The outline includes half the gap to the neighbouring keys, like the box of a re
 
 ### Lighting
 
-`[leds]` describes what a layer's colour map addresses. The map has `count` entries, one per LED, and each entry picks a palette colour. A key names its LED with `led` in its layout entry. `strips` are the LEDs under no key. `palette` is the factory palette as `#rrggbb`, or `#rrggbbww` to drive a white LED too.
+`[leds]` describes what a layer's colour map addresses. The map has `count` entries, one per LED, and each entry picks a palette colour. A key names its LED with `led` in its layout entry. `strips` are the LEDs under no key. `palette` is the factory palette as `#rrggbb`, or `#rrggbbww` to drive a white LED too. Set `white = true` for RGBW LEDs; without it the Configurator offers red, green and blue only and writes the white level as zero.
 
 ```toml
 [layout]
@@ -75,10 +75,16 @@ keys = [
 [leds]
 count = 178
 palette = ["#000000ff", "#ff0000", "#0055ff"]
-strips = [
-  { name = "Left underglow", first = 70, count = 53 },
-]
+white = true
+
+[[leds.strips]]
+name = "Left underglow"
+first = 70
+count = 53
+segments = [[5.29, 10.49, 5.71, 10.32]]
 ```
+
+`segments` draws a strip: one line per LED from `x, y` to `x, y` in key units, in LED order. Leave it out for LEDs with no place on the drawing, such as the Neuron's. A strip with segments needs exactly `count` of them. The Defy's come from measurements of Bazecor's drawing.
 
 The Defy numbers follow the stock colour map: 0 to 34 are the left keys in matrix order, 35 to 69 the right keys mirrored, 70 to 122 and 123 to 175 the underglow and 176 to 177 the Neuron. An LED outside `count`, used twice or shared between a key and a strip is a build error.
 
@@ -105,7 +111,7 @@ A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `
 
 The firmware takes its factory key codes, palette and colour maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. The Configurator offers the same layer in the Clear layer dialog. The engine still reads the Defy constant directly and sizes its tables for the Defy matrix, so a second board needs that choice moved to the board crate.
 
-The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions, empty layouts, unknown key names and palette entries outside the palette are build errors. The Configurator does not edit per key colours.
+The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions, empty layouts, unknown key names and palette entries outside the palette are build errors. 
 
 ## Registry
 

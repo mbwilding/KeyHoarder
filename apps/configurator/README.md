@@ -9,8 +9,8 @@ It talks only the [HID configuration protocol](../../docs/config-protocol.md). T
 | Screen | What it does |
 | --- | --- |
 | Keyboard Manager | Connect, disconnect, read the settings again, see the device, both halves and the event log |
-| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The Color switch swaps the picker for the palette and paint tools: click keys to paint them, fill all keys or a strip, and edit a palette entry as hex |
-| Live | The keyboard as it is used: held keys light up and the legends follow the active layer. It changes no setting. On the simulated keyboard, click a key to hold it. Here and in the Layout Editor each key is tinted and outlined in the colour its layer's colour map gives its LED; underglow is not drawn |
+| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. Drag a key onto another to swap what they send and their colours. The Colours tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a colour picker, a hex field and, on RGBW boards, a white level |
+| Live | The keyboard as it is used: held keys light up and the legends follow the active layer. It changes no setting. On the simulated keyboard, click a key to hold it. Here and in the Layout Editor each key is tinted and outlined in the colour its layer's colour map gives its LED; the Layout Editor also draws the underglow |
 | Macro Editor | Step timeline, typed text, delays, picked keys, move, change and delete steps, memory meter, run on the keyboard |
 | Superkeys Editor | Five actions per Superkey, up to 70 |
 | Combo Editor | Two to six keys on a layer that produce another key, up to 32 |
@@ -19,7 +19,7 @@ It talks only the [HID configuration protocol](../../docs/config-protocol.md). T
 
 The key picker has tabs for keys and shortcuts, layers and modifiers (layer shift, move, one shot, dual function), macros, Superkeys, media and LED, mouse and wireless. Tabs follow the `[features]` of the keyboard manifest.
 
-Per key LED colours are not edited. The stored colours stay as they are. A backup is the firmware settings record, the same file [`neuron-flash --backup`](../../docs/neuron-flash.md) writes. Restoring applies it as live edits and reads everything back; nothing reaches flash until it is saved. Flashing from the app is not implemented.
+A backup is the firmware settings record, the same file [`neuron-flash --backup`](../../docs/neuron-flash.md) writes. Restoring applies it as live edits and reads everything back; nothing reaches flash until it is saved.
 
 ## Structure
 

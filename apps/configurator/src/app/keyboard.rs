@@ -136,6 +136,11 @@ impl Keyboard {
             .copied()
     }
 
+    /// Whether the LEDs have a white channel.
+    pub fn white(&self) -> bool {
+        self.layout.is_none_or(|l| l.white)
+    }
+
     pub fn palette_len(&self) -> usize {
         self.tables[4].len() / 4
     }

@@ -44,12 +44,14 @@ pub struct Firmware {
 }
 
 /// A run of LEDs under no key, such as underglow.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Strip {
     pub name: &'static str,
     /// Index of its first LED in a layer's colour map.
     pub first: u16,
     pub count: u16,
+    /// Where each LED is drawn, as a line between two points in key units; empty or one per LED.
+    pub segments: &'static [[f32; 4]],
 }
 
 /// A factory layer.
@@ -79,6 +81,8 @@ pub struct Keyboard {
     pub firmware: &'static [Firmware],
     /// Entries in one layer's colour map.
     pub leds: u16,
+    /// Whether the LEDs have a white channel beside red, green and blue.
+    pub white: bool,
     /// Factory colours as red, green, blue and white.
     pub palette: &'static [[u8; 4]],
     pub strips: &'static [Strip],

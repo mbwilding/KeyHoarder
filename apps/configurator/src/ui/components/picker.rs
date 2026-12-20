@@ -18,6 +18,7 @@ pub enum PickerTab {
     Media,
     Mouse,
     Wireless,
+    Colors,
 }
 
 impl PickerTab {
@@ -30,6 +31,7 @@ impl PickerTab {
             Self::Media => "Media & LED",
             Self::Mouse => "Mouse",
             Self::Wireless => "Wireless",
+            Self::Colors => "Colours",
         }
     }
 }
@@ -792,11 +794,28 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
 }
 
 pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Scope) -> El {
+    tabbed(s, p, code, nested, scope, None)
+}
+
+/// The picker with a Colours tab that shows `colors`.
+pub fn with_colors(s: &State, p: &Palette, code: Option<u16>, colors: El) -> El {
+    tabbed(s, p, code, false, Scope::All, Some(colors))
+}
+
+fn tabbed(
+    s: &State,
+    p: &Palette,
+    code: Option<u16>,
+    nested: bool,
+    scope: Scope,
+    colors: Option<El>,
+) -> El {
     let Some(kb) = s.ready() else { return el() };
-    let shown = match scope {
-        Scope::Keys => PickerTab::Keys,
-        Scope::Special if s.ui.picker == PickerTab::Keys => PickerTab::Layers,
-        _ => s.ui.picker,
+    let shown = match (scope, s.ui.picker) {
+        (Scope::Keys, _) => PickerTab::Keys,
+        (Scope::Special, PickerTab::Keys | PickerTab::Colors) => PickerTab::Layers,
+        (_, PickerTab::Colors) if colors.is_none() => PickerTab::Keys,
+        (_, tab) => tab,
     };
     let features = kb.layout.map(|l| l.features);
     let mut tabs = col().w(192.0).gap(2.0);
@@ -808,6 +827,7 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Sc
         PickerTab::Media,
         PickerTab::Mouse,
         PickerTab::Wireless,
+        PickerTab::Colors,
     ] {
         let offered = match tab {
             PickerTab::Keys => scope != Scope::Special,
@@ -816,6 +836,7 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Sc
             PickerTab::Superkeys => !nested && features.is_none_or(|f| f.superkeys),
             PickerTab::Mouse => features.is_none_or(|f| f.mouse_keys),
             PickerTab::Wireless => features.is_none_or(|f| f.wireless),
+            PickerTab::Colors => colors.is_some(),
             _ => true,
         };
         if !offered {
@@ -836,7 +857,13 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Sc
                 .radius(4.0)
                 .fill(if active { p.well } else { p.well.alpha(0.0) })
                 .hover_fill(p.well)
-                .on_press(move |s: &mut State| s.ui.picker = tab)
+                .on_press(move |s: &mut State| {
+                    if tab == PickerTab::Colors {
+                        s.open_colors();
+                    } else {
+                        s.ui.picker = tab;
+                    }
+                })
                 .child(el().size(20.0, 20.0).shape(
                     rune::Shape::new()
                         .stroke_svg(
@@ -855,6 +882,9 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Sc
                                 PickerTab::Mouse => "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5",
                                 PickerTab::Wireless => {
                                     "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0"
+                                }
+                                PickerTab::Colors => {
+                                    "M12 3a9 9 0 1 0 0 18c1.2 0 1.8-1.4 1-2.3-.9-1 0-2.7 1.4-2.7H17a4 4 0 0 0 4-4c0-5-4-9-9-9zM7.5 12h.01M9.5 8h.01M14.5 8h.01"
                                 }
                             },
                             1.5,
@@ -917,6 +947,7 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Sc
         PickerTab::Wireless => col()
             .gap(16.0)
             .child(specials(p, "Wireless", kc::WIRELESS, code)),
+        PickerTab::Colors => col().children(colors),
     };
     let mut shell = row().key("picker").w_full().h(HEIGHT).gap(8.0);
     if scope != Scope::Keys {

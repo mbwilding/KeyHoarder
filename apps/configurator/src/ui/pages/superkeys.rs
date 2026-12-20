@@ -66,7 +66,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
 }
 
 fn actions(s: &State, p: &Palette, key: &Superkey) -> El {
-    let mut cards = row().gap(12.0).w_full();
+    let mut cards = row().gap(4.0).w_full();
     for (i, &code) in key.iter().enumerate() {
         let chosen = s.ui.super_action == i;
         let assigned = code != NONE && code != kc::NO_KEY;
@@ -75,41 +75,43 @@ fn actions(s: &State, p: &Palette, key: &Superkey) -> El {
         } else {
             "Nothing".into()
         };
-        cards = cards.child(
-            col()
-                .key(format!("super-action/{i}"))
-                .role("button")
-                .label(ACTION_NAMES[i])
-                .focusable(true)
-                .grow(1.0)
-                .flex_basis(0.0)
-                .padding(14.0)
-                .gap(8.0)
-                .radius(theme::RADIUS)
-                .fill(if chosen { p.accent.alpha(0.8) } else { p.card })
-                .border(2.0, if chosen { p.accent_soft } else { p.card })
-                .hover_fill(if chosen {
-                    p.accent.alpha(0.8)
-                } else {
-                    p.raised
-                })
-                .on_press(move |s: &mut State| s.ui.super_action = i)
-                .child(text(ACTION_NAMES[i]).font(theme::HEADING).color(p.text))
-                .child(
-                    text(HINTS[i])
-                        .font(theme::SMALL)
-                        .color(if chosen { p.text } else { p.muted })
-                        .wrap()
-                        .w_full(),
-                )
-                .child(
-                    text(what)
-                        .font(theme::STRONG)
-                        .color(if assigned { p.text } else { p.faint })
-                        .wrap()
-                        .w_full(),
-                ),
-        );
+        let mut keycap = col()
+            .w(124.0)
+            .h(60.0)
+            .px(12.0)
+            .py(8.0)
+            .radius(theme::RADIUS)
+            .fill(p.accent.alpha(if assigned { 0.45 } else { 0.25 }))
+            .border(2.0, p.accent.alpha(0.9));
+        if assigned {
+            keycap = keycap.child(text(what).font(theme::STRONG).color(p.text).wrap().w_full());
+        }
+        let card = col()
+            .key(format!("super-action/{i}"))
+            .role("button")
+            .label(ACTION_NAMES[i])
+            .help(HINTS[i])
+            .focusable(true)
+            .grow(1.0)
+            .flex_basis(0.0)
+            .h(154.0)
+            .padding(18.0)
+            .gap(18.0)
+            .radius(theme::RADIUS)
+            .fill(p.faint.alpha(if chosen { 0.22 } else { 0.12 }))
+            .hover_fill(p.faint.alpha(0.22))
+            .on_press(move |s: &mut State| s.ui.super_action = i)
+            .child(
+                text(ACTION_NAMES[i].to_uppercase())
+                    .font(theme::STRONG)
+                    .color(p.text),
+            )
+            .child(keycap);
+        cards = cards.child(if chosen {
+            card.border_gradient(2.0, p.pink, p.violet)
+        } else {
+            card
+        });
     }
     cards
 }
@@ -125,7 +127,7 @@ pub fn view(s: &State, p: &Palette) -> El {
         Some(key) => col()
             .key("editor")
             .gap(16.0)
-            .child(surface::note(
+            .child(surface::callout(
                 p,
                 "A Superkey does something different for each way it is pressed. Choose an action, then pick what it does. No key clears it.",
             ))

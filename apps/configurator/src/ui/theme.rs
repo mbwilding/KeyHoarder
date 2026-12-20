@@ -9,7 +9,7 @@ pub const STRONG: TextStyle = TextStyle::new(14.0, 600.0);
 pub const SMALL: TextStyle = TextStyle::new(12.0, 600.0);
 pub const TOOL: TextStyle = TextStyle::new(13.0, 600.0);
 pub const TINY: TextStyle = TextStyle::new(10.0, 600.0);
-pub const BIG: TextStyle = TextStyle::new(32.0, 600.0);
+pub const BIG: TextStyle = TextStyle::new(24.0, 600.0);
 
 pub const RADIUS: f32 = 6.0;
 pub const CARD_RADIUS: f32 = 6.0;

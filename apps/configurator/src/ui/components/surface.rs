@@ -28,6 +28,38 @@ pub fn note(p: &Palette, line: impl Into<String>) -> El {
         .w_full()
 }
 
+/// An information box with an "i" badge, as at the top of an editor page.
+pub fn callout(p: &Palette, line: impl Into<String>) -> El {
+    row()
+        .w_full()
+        .items_center()
+        .child(
+            el().size(32.0, 32.0)
+                .radius(16.0)
+                .fill(p.page)
+                .border(1.0, p.line)
+                .center()
+                .child(text("i").font(theme::HEADING).color(p.text)),
+        )
+        .child(
+            el().grow(1.0)
+                .shrink()
+                .ml(-16.0)
+                .pl(28.0)
+                .pr(16.0)
+                .py(10.0)
+                .radius(4.0)
+                .border(1.0, p.line)
+                .child(
+                    text(line.into())
+                        .font(theme::BODY)
+                        .color(p.text)
+                        .wrap()
+                        .w_full(),
+                ),
+        )
+}
+
 /// A message filling the space where content would be.
 pub fn empty(p: &Palette, title: &str, line: &str) -> El {
     col()

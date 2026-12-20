@@ -1,7 +1,7 @@
 //! The key picker: tabs of everything a key can do. It calls [`State::pick`] with a key code,
 //! and the page decides what that code is assigned to.
 
-use super::controls::{chip, field, outline};
+use super::controls::{check, chip, field, tool};
 use super::surface::heading;
 use crate::app::{Keyboard, State};
 use crate::model::keycode::{self as kc, Action, Special};
@@ -34,7 +34,7 @@ impl PickerTab {
     }
 }
 
-pub const HEIGHT: f32 = 348.0;
+pub const HEIGHT: f32 = 412.0;
 const KEY_W: f32 = 38.0;
 const KEY_H: f32 = 28.0;
 const KEY_GAP: f32 = 4.0;
@@ -222,11 +222,16 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
     let mut shortcut = row()
         .gap(6.0)
         .items_center()
-        .child(heading(p, "Add a modifier"));
+        .child(
+            text("Create a shortcut")
+                .font(theme::STRONG)
+                .color(if current.is_some() { p.text } else { p.faint }),
+        )
+        .child(el().w(2.0));
     for (flag, name, _) in kc::MODIFIERS {
         let can = current.is_some();
         let next = code.unwrap_or(0) ^ flag;
-        shortcut = shortcut.child(chip(
+        shortcut = shortcut.child(check(
             p,
             format!("mod/{name}"),
             name,
@@ -254,25 +259,27 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
             enabled,
             |s: &mut State| s.pick(kc::TRANSPARENT),
         ))
-        .child(el().w(12.0))
         .child(field(
             p,
             "custom-code",
             "Key code",
             &s.ui.custom_code,
-            96.0,
+            78.0,
             |s: &mut State| &mut s.ui.custom_code,
             State::apply_custom_code,
         ))
-        .child(outline(
+        .child(tool(
             p,
             "custom-code-set",
             "Set code",
             enabled,
             State::apply_custom_code,
         ));
-    col()
+    let mut well = col()
         .gap(10.0)
+        .padding(10.0)
+        .radius(theme::RADIUS)
+        .fill(p.raised.alpha(0.6))
         .child(
             row()
                 .gap(16.0)
@@ -281,15 +288,27 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
                 .child(block(p, &NAVIGATION, current, enabled))
                 .child(block(p, &NUMPAD, current, enabled)),
         )
-        .child(extra)
-        .child(
-            row()
-                .gap(24.0)
-                .items_center()
-                .flex_wrap()
-                .child(shortcut)
-                .child(basics),
-        )
+        .child(extra);
+    if !enabled {
+        well = well.child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .center()
+                .child(
+                    text("Select a key in the keyboard above to start")
+                        .font(theme::TITLE)
+                        .color(p.text),
+                ),
+        );
+    }
+    col().gap(14.0).child(well).child(
+        row()
+            .gap(8.0)
+            .items_center()
+            .justify_between()
+            .flex_wrap()
+            .child(shortcut)
+            .child(basics),
+    )
 }
 
 fn group(p: &Palette, title: &str, chips: El) -> El {
@@ -578,7 +597,7 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
         .key("picker")
         .w_full()
         .h(HEIGHT)
-        .gap(16.0)
+        .gap(8.0)
         .child(tabs)
         .child(
             col()
@@ -589,7 +608,7 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
                 .fill(p.card)
                 .child(
                     row()
-                        .px(20.0)
+                        .px(10.0)
                         .pt(14.0)
                         .gap(8.0)
                         .items_center()
@@ -606,7 +625,7 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
                         .key("picker-content")
                         .grow(1.0)
                         .min_h(0.0)
-                        .px(20.0)
+                        .px(10.0)
                         .py(14.0)
                         .scroll(ScrollSpec::default())
                         .child(content.key(format!("picker-tab-content/{:?}", s.ui.picker))),

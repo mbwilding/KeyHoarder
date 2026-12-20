@@ -94,6 +94,46 @@ pub fn tool(
     }
 }
 
+/// A label with a tick box, as in the shortcut row of the key picker.
+pub fn check(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    on: bool,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let tick = if on {
+        rune::Shape::new().stroke_svg("M4 9 7.5 12.5 14 5", 2.0, rune::LineCap::Round, p.text)
+    } else {
+        rune::Shape::new()
+    };
+    let b = pressable(row(), key.into(), label, enabled)
+        .gap(6.0)
+        .items_center()
+        .h(36.0)
+        .px(4.0)
+        .radius(theme::RADIUS)
+        .checked(on)
+        .child(
+            text(label)
+                .font(theme::STRONG)
+                .color(if enabled { p.text } else { p.faint }),
+        )
+        .child(
+            el().size(18.0, 18.0)
+                .radius(3.0)
+                .fill(if on { p.accent } else { p.sidebar.alpha(0.3) })
+                .border(1.0, if on { p.accent_soft } else { p.faint })
+                .shape(tick),
+        );
+    if enabled {
+        b.hover_fill(p.chip).on_press(action)
+    } else {
+        b
+    }
+}
+
 /// A selectable chip, as used for options and key choices.
 pub fn chip(
     p: &Palette,

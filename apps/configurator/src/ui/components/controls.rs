@@ -21,13 +21,14 @@ pub fn primary(
     action: impl Fn(&mut State) + 'static,
 ) -> El {
     let b = pressable(el(), key.into(), label, enabled)
-        .px(18.0)
-        .py(9.0)
+        .px(16.0)
+        .h(42.0)
+        .center()
         .radius(theme::RADIUS)
         .child(
             text(label)
                 .font(theme::STRONG)
-                .color(if enabled { p.text } else { p.muted }),
+                .color(if enabled { p.text } else { p.nav }),
         );
     if enabled {
         b.linear_gradient(
@@ -37,7 +38,7 @@ pub fn primary(
         .hover_brightness(1.15)
         .on_press(action)
     } else {
-        b.fill(p.raised)
+        b.linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, p.gray), (1.0, p.line)])
     }
 }
 
@@ -50,13 +51,41 @@ pub fn outline(
 ) -> El {
     let b = pressable(el(), key.into(), label, enabled)
         .px(16.0)
-        .py(8.0)
+        .h(42.0)
+        .center()
         .radius(theme::RADIUS)
         .border(1.0, if enabled { p.faint } else { p.line })
         .child(
             text(label)
                 .font(theme::STRONG)
-                .color(if enabled { p.soft } else { p.faint }),
+                .color(if enabled { p.text } else { p.faint }),
+        );
+    if enabled {
+        b.hover_fill(p.chip).on_press(action)
+    } else {
+        b
+    }
+}
+
+/// A smaller outlined button for a page header.
+pub fn tool(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let b = pressable(el(), key.into(), label, enabled)
+        .px(12.0)
+        .h(36.0)
+        .center()
+        .radius(theme::RADIUS)
+        .border(1.0, p.line)
+        .fill(p.sidebar.alpha(0.2))
+        .child(
+            text(label)
+                .font(theme::TOOL)
+                .color(if enabled { p.text } else { p.faint }),
         );
     if enabled {
         b.hover_fill(p.chip).on_press(action)

@@ -2,54 +2,31 @@
 
 use crate::app::{Link, Page, State};
 use crate::ui::theme::{self, Palette};
-use rune::{Color, El, col, el, row, text};
+use rune::{Color, El, Shape, col, el, row, text};
 
 pub const WIDTH: f32 = 120.0;
 
-/// Icons are drawn from boxes, so they need no symbol font in the browser.
+/// Line icons drawn here, so they need no symbol font in the browser.
 fn icon(page: Page, color: Color) -> El {
-    let bit = |w: f32, h: f32| el().size(w, h).radius(1.5).fill(color);
-    let outline = |w: f32, h: f32| el().size(w, h).radius(4.0).border(2.0, color).center();
-    let frame = col().size(28.0, 26.0).center().gap(3.0);
-    match page {
+    let path = match page {
         Page::Layout => {
-            let keys = || {
-                row()
-                    .gap(3.0)
-                    .child(bit(6.0, 6.0))
-                    .child(bit(6.0, 6.0))
-                    .child(bit(6.0, 6.0))
-            };
-            frame.child(keys()).child(keys()).child(bit(24.0, 5.0))
+            "M4 9h24a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z \
+             M7 14h2M12 14h2M17 14h2M22 14h3M7 18h2M12 18h2M17 18h2M22 18h3M10 22h12"
         }
-        Page::Macros => frame
-            .items_start()
-            .px(3.0)
-            .child(bit(22.0, 4.0))
-            .child(bit(13.0, 4.0))
-            .child(bit(18.0, 4.0)),
-        Page::Superkeys => frame.child(outline(22.0, 22.0).child(outline(11.0, 11.0))),
-        Page::Combos => frame
-            .child(row().gap(4.0).child(bit(9.0, 9.0)).child(bit(9.0, 9.0)))
-            .child(bit(22.0, 6.0)),
-        Page::Firmware => frame
-            .gap(0.0)
-            .child(bit(12.0, 4.0))
-            .child(bit(4.0, 10.0))
-            .child(el().h(3.0))
-            .child(bit(22.0, 4.0)),
-        Page::Devices => frame.child(outline(26.0, 18.0).child(bit(12.0, 3.0))),
-        Page::Preferences => {
-            let line = |left: f32| {
-                row()
-                    .items_center()
-                    .child(bit(left, 2.0))
-                    .child(el().size(6.0, 6.0).radius(3.0).fill(color))
-                    .child(bit(16.0 - left, 2.0))
-            };
-            frame.child(line(4.0)).child(line(11.0)).child(line(7.0))
+        Page::Macros => {
+            "M9 8h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z \
+             M3 12v8M29 12v8M12 13h2v2h-2zM18 13h2v2h-2zM12 20h8"
         }
-    }
+        Page::Superkeys => "M19 3 8 18h7l-3 11 12-16h-7z",
+        Page::Combos => "M4 6h12v12H4zM16 14h12v12H16zM10 22v4h2M22 6h4v4",
+        Page::Firmware => {
+            "M10 10h12v12H10zM14 14h4v4h-4zM13 10V5M19 10V5M13 27v-5M19 27v-5M10 13H5M10 19H5M27 13h-5M27 19h-5"
+        }
+        Page::Devices => "M4 15 16 5l12 10M7 13v13h18V13M13 26v-8h6v8",
+        Page::Preferences => "M8 4v24M16 4v24M24 4v24M5 10h6M13 20h6M21 13h6",
+    };
+    el().size(32.0, 32.0)
+        .shape(Shape::new().stroke_svg(path, 1.6, rune::LineCap::Round, color))
 }
 
 fn item(s: &State, p: &Palette, page: Page) -> El {
@@ -58,9 +35,9 @@ fn item(s: &State, p: &Palette, page: Page) -> El {
     let color = if !enabled {
         p.line
     } else if active {
-        p.text
+        p.nav_active
     } else {
-        p.faint
+        p.nav
     };
     let mut words = col().items_center();
     for word in page.title().split(' ') {
@@ -72,15 +49,20 @@ fn item(s: &State, p: &Palette, page: Page) -> El {
         .label(page.title())
         .focusable(enabled)
         .disabled(!enabled)
-        .grow(1.0)
-        .py(10.0)
-        .gap(4.0)
+        .w(96.0)
+        .py(12.0)
+        .gap(6.0)
         .items_center()
         .radius(theme::RADIUS)
+        .fill(if active {
+            p.faint.alpha(0.15)
+        } else {
+            p.faint.alpha(0.0)
+        })
         .child(icon(page, color))
         .child(words);
     let tile = if enabled {
-        tile.hover_fill(p.chip)
+        tile.hover_fill(p.faint.alpha(0.15))
             .on_press(move |s: &mut State| s.go(page))
     } else {
         tile
@@ -89,7 +71,8 @@ fn item(s: &State, p: &Palette, page: Page) -> El {
     row()
         .w_full()
         .items_center()
-        .gap(4.0)
+        .justify_between()
+        .pl(12.0)
         .child(tile)
         .child(if active {
             bar.gradient(p.pink, p.violet)
@@ -115,7 +98,7 @@ fn status(s: &State, p: &Palette) -> El {
 }
 
 pub fn rail(s: &State, p: &Palette) -> El {
-    let mut top = col().gap(6.0).w_full();
+    let mut top = col().gap(2.0).w_full();
     for page in [
         Page::Layout,
         Page::Macros,
@@ -140,20 +123,19 @@ pub fn rail(s: &State, p: &Palette) -> El {
     col()
         .w(WIDTH)
         .h_full()
-        .pl(8.0)
-        .py(16.0)
-        .gap(16.0)
+        .pb(12.0)
         .fill(p.sidebar)
         .child(
             col()
-                .items_center()
+                .h(104.0)
+                .w_full()
+                .center()
                 .gap(2.0)
-                .pr(8.0)
                 .child(text("Configurator").font(theme::STRONG).color(p.text))
                 .child(text("Rust firmware").font(theme::TINY).color(p.pink)),
         )
         .child(top)
         .child(el().grow(1.0))
         .child(item(s, p, Page::Preferences))
-        .child(el().pr(8.0).w_full().child(status(s, p)))
+        .child(col().pt(10.0).w_full().items_center().child(status(s, p)))
 }

@@ -3,5 +3,6 @@
 pub mod controls;
 pub mod keyboard;
 pub mod nav;
+mod outline;
 pub mod picker;
 pub mod surface;

@@ -101,6 +101,12 @@ pub fn start() {
             ("firmware", demo_firmware),
             ("keyboards", demo_keyboards),
         ],
+        fonts: &[
+            include_bytes!("../assets/fonts/LibreFranklin-Medium.ttf"),
+            include_bytes!("../assets/fonts/LibreFranklin-SemiBold.ttf"),
+            include_bytes!("../assets/fonts/LibreFranklin-Bold.ttf"),
+        ],
+        families: ("Libre Franklin", "ui-monospace"),
         ..rune::AppSpec::new("Configurator", (1360.0, 900.0), State::new, ui::view)
     };
     let app = rune::App::new(spec);

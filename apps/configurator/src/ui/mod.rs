@@ -59,7 +59,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
         .min_h(HEADER)
         .px(24.0)
         .py(10.0)
-        .gap(20.0)
+        .gap(24.0)
         .items_center()
         .radius(theme::RADIUS)
         .fill(p.faint.alpha(0.15))

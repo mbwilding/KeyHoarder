@@ -15,6 +15,9 @@ pub struct Key {
     pub h: f32,
     /// Degrees clockwise about the key centre.
     pub r: f32,
+    /// Keycap outline in key units from the top left of the key's box, before rotation.
+    /// Empty for a rectangle.
+    pub shape: &'static [[f32; 2]],
 }
 
 /// What the Configurator offers for a keyboard.

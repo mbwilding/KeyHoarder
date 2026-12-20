@@ -479,12 +479,7 @@ pub fn summary(codes: impl Iterator<Item = u16>) -> String {
 pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
     let Some(kb) = s.ready() else { return el() };
     let features = kb.layout.map(|l| l.features);
-    let mut tabs = col()
-        .w(184.0)
-        .gap(2.0)
-        .padding(6.0)
-        .radius(theme::RADIUS)
-        .fill(p.chip);
+    let mut tabs = col().w(192.0).gap(2.0);
     for tab in [
         PickerTab::Keys,
         PickerTab::Layers,
@@ -516,10 +511,10 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
                 .gap(8.0)
                 .items_center()
                 .px(10.0)
-                .py(9.0)
-                .radius(theme::RADIUS)
-                .fill(if active { p.raised } else { p.chip.alpha(0.0) })
-                .hover_fill(p.raised)
+                .h(if active { 40.0 } else { 36.0 })
+                .radius(4.0)
+                .fill(if active { p.well } else { p.well.alpha(0.0) })
+                .hover_fill(p.well)
                 .on_press(move |s: &mut State| s.ui.picker = tab)
                 .child(el().w(3.0).h(16.0).radius(2.0).gradient(
                     if active { p.pink } else { p.pink.alpha(0.0) },
@@ -529,10 +524,10 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
                         p.violet.alpha(0.0)
                     },
                 ))
-                .child(text(tab.title()).font(theme::BODY).color(if active {
+                .child(text(tab.title()).font(theme::STRONG).color(if active {
                     p.text
                 } else {
-                    p.muted
+                    p.soft
                 })),
         );
     }

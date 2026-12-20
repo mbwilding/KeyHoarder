@@ -5,13 +5,14 @@ use rune::{Color, TextStyle};
 pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0);
 pub const HEADING: TextStyle = TextStyle::new(15.0, 600.0);
 pub const BODY: TextStyle = TextStyle::new(13.0, 500.0);
-pub const STRONG: TextStyle = TextStyle::new(13.0, 600.0);
-pub const SMALL: TextStyle = TextStyle::new(11.0, 600.0);
-pub const TINY: TextStyle = TextStyle::new(9.0, 600.0);
+pub const STRONG: TextStyle = TextStyle::new(14.0, 600.0);
+pub const SMALL: TextStyle = TextStyle::new(12.0, 600.0);
+pub const TOOL: TextStyle = TextStyle::new(13.0, 600.0);
+pub const TINY: TextStyle = TextStyle::new(10.0, 600.0);
 pub const BIG: TextStyle = TextStyle::new(32.0, 600.0);
 
 pub const RADIUS: f32 = 6.0;
-pub const CARD_RADIUS: f32 = 12.0;
+pub const CARD_RADIUS: f32 = 6.0;
 
 pub struct Palette {
     pub page: Color,
@@ -34,9 +35,14 @@ pub struct Palette {
     pub chip: Color,
     pub chip_hover: Color,
     pub key: Color,
+    pub key_base: Color,
     pub key_hover: Color,
     pub key_line: Color,
     pub scrim: Color,
+    pub nav: Color,
+    pub gray: Color,
+    pub nav_active: Color,
+    pub well: Color,
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> (u8, u8, u8) {
@@ -50,7 +56,7 @@ fn c((r, g, b): (u8, u8, u8)) -> Color {
 pub fn dark() -> Palette {
     let gray500 = c(rgb(87, 97, 126));
     Palette {
-        page: c(rgb(23, 20, 37)),
+        page: c(rgb(28, 29, 44)),
         sidebar: c(rgb(11, 2, 25)),
         card: c(rgb(37, 39, 59)),
         panel: c(rgb(43, 44, 67)),
@@ -69,9 +75,14 @@ pub fn dark() -> Palette {
         bad: c(rgb(255, 107, 107)),
         chip: gray500.alpha(0.25),
         chip_hover: gray500.alpha(0.6),
-        key: c(rgb(48, 57, 73)),
+        key: c(rgb(62, 72, 92)),
+        key_base: c(rgb(40, 47, 62)),
         key_hover: c(rgb(70, 80, 102)),
-        key_line: c(rgb(179, 179, 179)).alpha(0.55),
+        key_line: c(rgb(123, 134, 158)).alpha(0.9),
         scrim: c(rgb(11, 2, 25)).alpha(0.7),
+        nav: c(rgb(123, 134, 158)),
+        gray: gray500,
+        nav_active: c(rgb(226, 228, 234)),
+        well: c(rgb(18, 19, 36)).alpha(0.6),
     }
 }

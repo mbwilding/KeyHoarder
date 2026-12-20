@@ -72,8 +72,15 @@ fn main() {
             for k in &m.layout.keys {
                 writeln!(
                     out,
-                    "Key {{ row: {}, column: {}, x: {:?}, y: {:?}, w: {:?}, h: {:?}, r: {:?} }},",
-                    k.at[0], k.at[1], k.x, k.y, k.w, k.h, k.r
+                    "Key {{ row: {}, column: {}, x: {:?}, y: {:?}, w: {:?}, h: {:?}, r: {:?}, shape: &{:?} }},",
+                    k.at[0],
+                    k.at[1],
+                    k.x,
+                    k.y,
+                    k.w,
+                    k.h,
+                    k.r,
+                    m.outline(k)
                 )
                 .unwrap();
             }

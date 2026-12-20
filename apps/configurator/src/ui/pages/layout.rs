@@ -58,21 +58,21 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
                         .truncate(),
                 ),
         )
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "layer-rename",
             "Rename",
             true,
             |s: &mut State| s.open_dialog(Dialog::RenameLayer),
         ))
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "layer-copy",
             "Copy from",
             true,
             |s: &mut State| s.open_dialog(Dialog::CopyLayer),
         ))
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "layer-clear",
             "Clear",
@@ -80,7 +80,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             |s: &mut State| s.open_dialog(Dialog::ClearLayer),
         ))
         .child(
-            controls::outline(
+            controls::tool(
                 p,
                 "layer-show",
                 if live { "Live" } else { "Go live" },

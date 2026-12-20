@@ -61,19 +61,6 @@ impl Default for Timing {
     }
 }
 
-/// How a key chooses between its tap and hold actions.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum Mode {
-    /// By time: held past the hold time, or overlapping another key enough.
-    #[default]
-    Timed,
-    /// No timing: hold as soon as another key is pressed while it is down, otherwise tap.
-    Press,
-    /// No timing: hold when another key is pressed and released while it is down, so rolling
-    /// off it onto the next key while typing stays a tap.
-    Chord,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Out {
     /// The key at a position went down as `code` and stays down until its release.
@@ -94,7 +81,7 @@ pub enum Out {
 
 #[derive(Clone, Copy)]
 enum Kind {
-    Down(Entry, Mode),
+    Down(Entry),
     Up,
 }
 
@@ -156,18 +143,10 @@ impl Gestures {
         self.typed = None;
     }
 
-    pub fn press(
-        &mut self,
-        position: u8,
-        now: u32,
-        entry: Entry,
-        mode: Mode,
-        out: &mut impl FnMut(Out),
-    ) {
-        let recent = mode == Mode::Timed
-            && self
-                .typed
-                .is_some_and(|time| now.wrapping_sub(time) <= u32::from(self.timing.prior));
+    pub fn press(&mut self, position: u8, now: u32, entry: Entry, out: &mut impl FnMut(Out)) {
+        let recent = self
+            .typed
+            .is_some_and(|time| now.wrapping_sub(time) <= u32::from(self.timing.prior));
         let entry = if gesture(&entry) && recent && !modifier(entry[0]) && !self.waiting(position) {
             [entry[0], NONE, NONE, NONE, NONE]
         } else {
@@ -180,7 +159,7 @@ impl Gestures {
             Edge {
                 position,
                 time: now,
-                kind: Kind::Down(entry, mode),
+                kind: Kind::Down(entry),
             },
             now,
             out,
@@ -207,14 +186,14 @@ impl Gestures {
     /// Whether the key at a position has a gesture in the queue that a new press continues.
     fn waiting(&self, position: u8) -> bool {
         self.queue[..self.len].iter().any(|e| {
-            e.position == position && matches!(e.kind, Kind::Down(entry, _) if gesture(&entry))
+            e.position == position && matches!(e.kind, Kind::Down(entry) if gesture(&entry))
         })
     }
 
     fn push(&mut self, edge: Edge, now: u32, out: &mut impl FnMut(Out)) {
         if self.len == QUEUE {
             // Out of room: the oldest key stops waiting and becomes its tap action, held.
-            if let Kind::Down(entry, _) = &mut self.queue[0].kind {
+            if let Kind::Down(entry) = &mut self.queue[0].kind {
                 *entry = [entry[0], NONE, NONE, NONE, NONE];
             }
             self.tick(now, out);
@@ -235,7 +214,7 @@ impl Gestures {
     fn step(&mut self, now: u32, out: &mut impl FnMut(Out)) -> bool {
         let head = self.queue[0];
         let bit = 1u128 << (head.position & 127);
-        let (entry, mode) = match head.kind {
+        let entry = match head.kind {
             Kind::Up => {
                 self.remove(0);
                 if self.down & bit != 0 {
@@ -246,7 +225,7 @@ impl Gestures {
                 }
                 return true;
             }
-            Kind::Down(entry, mode) => (entry, mode),
+            Kind::Down(entry) => entry,
         };
         if !gesture(&entry) {
             self.remove(0);
@@ -259,7 +238,7 @@ impl Gestures {
             }
             return true;
         }
-        match self.decide(&entry, mode, now) {
+        match self.decide(&entry, now) {
             Decision::Wait => false,
             Decision::Tap { code, twice, last } => {
                 if typing(code) {
@@ -303,7 +282,7 @@ impl Gestures {
     }
 
     /// Decides the gesture whose first press is at the head of the queue.
-    fn decide(&self, entry: &Entry, mode: Mode, now: u32) -> Decision {
+    fn decide(&self, entry: &Entry, now: u32) -> Decision {
         let t = self.timing;
         let key = self.queue[0].position;
         let or = |code: u16, fallback: u16| if none(code) { fallback } else { code };
@@ -324,18 +303,13 @@ impl Gestures {
             });
             let end = up.unwrap_or(self.len);
             let released = up.map_or(now, |i| self.queue[i].time);
-            if mode == Mode::Timed && released.wrapping_sub(pressed) >= u32::from(t.hold) {
+            if released.wrapping_sub(pressed) >= u32::from(t.hold) {
                 return hold;
             }
-            let other_down = |e: &Edge| e.position != key && matches!(e.kind, Kind::Down(_, _));
+            let other_down = |e: &Edge| e.position != key && matches!(e.kind, Kind::Down(_));
             // The first other key pressed after this one.
             let other = self.find(down + 1, other_down);
-            let inside = other.filter(|&j| j < end);
-            if mode == Mode::Press && inside.is_some() {
-                return hold;
-            }
             // A key pressed and released inside this key's press: a chord.
-            let least = if mode == Mode::Timed { t.min_hold } else { 0 };
             for j in down + 1..end {
                 let edge = self.queue[j];
                 if !other_down(&edge) {
@@ -345,14 +319,14 @@ impl Gestures {
                     e.position == edge.position && matches!(e.kind, Kind::Up)
                 });
                 if let Some(k) = lifted.filter(|&k| k < end)
-                    && self.queue[k].time.wrapping_sub(pressed) >= u32::from(least)
+                    && self.queue[k].time.wrapping_sub(pressed) >= u32::from(t.min_hold)
                 {
                     return hold;
                 }
             }
             // This key went up while a later key was still down: a rollover, held only on
             // enough overlap.
-            if up.is_some() && mode == Mode::Timed && t.overlap != 0 {
+            if up.is_some() && t.overlap != 0 {
                 let lift = |j: usize| {
                     let position = self.queue[j].position;
                     self.find(j + 1, |e| {
@@ -396,7 +370,7 @@ impl Gestures {
             if !multi(entry) || other.is_some() {
                 return tap;
             }
-            match self.find(up + 1, |e| matches!(e.kind, Kind::Down(_, _))) {
+            match self.find(up + 1, |e| matches!(e.kind, Kind::Down(_))) {
                 Some(i)
                     if self.queue[i].position == key
                         && self.queue[i].time.wrapping_sub(released) <= u32::from(t.tap_window) =>
@@ -434,13 +408,8 @@ mod tests {
 
     impl Bench {
         fn down(&mut self, position: u8, now: u32, entry: Entry) -> &mut Self {
-            self.mode(position, now, entry, Mode::Timed)
-        }
-
-        fn mode(&mut self, position: u8, now: u32, entry: Entry, mode: Mode) -> &mut Self {
             let out = &mut self.out;
-            self.g
-                .press(position, now, entry, mode, &mut |o| out.push(o));
+            self.g.press(position, now, entry, &mut |o| out.push(o));
             self
         }
 
@@ -675,55 +644,6 @@ mod tests {
         assert_eq!(out[0], press(0, A));
         assert_eq!(out.len(), QUEUE + 1);
         assert!(!b.g.pending());
-    }
-
-    #[test]
-    fn press_mode_holds_on_any_other_key_and_never_by_time() {
-        let mut b = Bench::default();
-        b.mode(0, 0, TAP_HOLD, Mode::Press).at(5000);
-        assert!(b.take().is_empty(), "no hold by time");
-        b.up(0, 6000);
-        assert_eq!(b.take(), [tap(0, A)]);
-
-        b.mode(0, 7000, TAP_HOLD, Mode::Press)
-            .down(1, 7001, PLAIN_B);
-        assert_eq!(b.take(), [press(0, SHIFT), press(1, B)]);
-        b.up(0, 7002).up(1, 7003);
-        assert_eq!(b.take(), [release(0), release(1)]);
-
-        // Typing just before does not force a tap in this mode.
-        b.down(1, 8000, PLAIN_B).up(1, 8010);
-        b.mode(0, 8020, TAP_HOLD, Mode::Press)
-            .down(1, 8030, PLAIN_B);
-        assert_eq!(
-            b.take(),
-            [press(1, B), release(1), press(0, SHIFT), press(1, B)]
-        );
-    }
-
-    #[test]
-    fn chord_mode_holds_only_when_the_other_key_is_released_inside() {
-        let mut b = Bench::default();
-        b.mode(0, 0, TAP_HOLD, Mode::Chord)
-            .down(1, 1, PLAIN_B)
-            .at(5000);
-        assert!(b.take().is_empty());
-        b.up(1, 5001);
-        assert_eq!(b.take(), [press(0, SHIFT), press(1, B), release(1)]);
-        b.up(0, 5002);
-        assert_eq!(b.take(), [release(0)]);
-
-        // Rolling off onto the next key is a tap, however long either was down.
-        b.mode(0, 6000, TAP_HOLD, Mode::Chord)
-            .down(1, 6900, PLAIN_B)
-            .up(0, 6950);
-        assert_eq!(b.take(), [tap(0, A), press(1, B)]);
-        b.up(1, 7000);
-        assert_eq!(b.take(), [release(1)]);
-
-        // Alone it is a tap at any length.
-        b.mode(0, 8000, TAP_HOLD, Mode::Chord).up(0, 9999);
-        assert_eq!(b.take(), [tap(0, A)]);
     }
 
     #[test]

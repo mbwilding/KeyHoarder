@@ -371,13 +371,18 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>) -> El {
         let mut line = row().gap(6.0).flex_wrap();
         for n in 0..count {
             let target = base + u16::from(n);
-            line = line.child(code_chip(
-                p,
-                &(u16::from(n) + 1).to_string(),
-                format!("{}: {}", kc::name(target), kb.layer_title(n)),
-                target,
-                code,
-            ));
+            line = line.child(
+                code_chip(
+                    p,
+                    &(u16::from(n) + 1).to_string(),
+                    format!("{}: {}", kc::name(target), kb.layer_title(n)),
+                    target,
+                    code,
+                )
+                .w(36.0)
+                .px(0.0)
+                .center(),
+            );
         }
         line
     };

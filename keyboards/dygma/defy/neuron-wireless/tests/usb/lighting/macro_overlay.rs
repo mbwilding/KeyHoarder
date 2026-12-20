@@ -350,7 +350,7 @@ fn filling_the_qukey_queue_starts_playback_before_the_overlay_timer_check() {
                                 assert_eq!(kind, 1);
                                 overlay.push(value);
                             }
-                            crate::ConfigEvent::Layer(_) | crate::ConfigEvent::Save(_) => {}
+                            _ => {}
                         }
                     }
                 }

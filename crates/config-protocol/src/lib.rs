@@ -229,6 +229,10 @@ pub enum Request<'a> {
     /// Engine state as little endian words.
     State(EngineState),
     Diagnostics(Diagnostic),
+    /// Starts or stops [`Event::Keys`]. Off at the start of every session.
+    WatchKeys {
+        on: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -341,9 +345,18 @@ pub enum Response<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
     Layer(u8),
-    Lens { kind: u8, value: u8 },
+    Lens {
+        kind: u8,
+        value: u8,
+    },
     Save(SaveState),
+    /// The keys held down, one bit per matrix position with position 0 in bit 0 of the first
+    /// byte. Sent on each change while watching; only the latest state is kept.
+    Keys([u8; KEY_BYTES]),
 }
+
+/// Bytes of the [`Event::Keys`] bitmap.
+pub const KEY_BYTES: usize = 16;
 
 pub fn encode<'b, T: Serialize>(value: &T, out: &'b mut [u8]) -> Option<&'b mut [u8]> {
     postcard::to_slice(value, out).ok()

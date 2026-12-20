@@ -165,6 +165,38 @@ fn layer_and_dual_function_choices() {
 }
 
 #[test]
+fn live_view_follows_held_keys_and_layers() {
+    let mut rt = runtime(connected());
+    change(&mut rt, |s| s.set_key(0, 16, kc::LAYER_SHIFT + 1));
+    change(&mut rt, |s| s.simulate_key(17));
+    assert!(!rt.state.ready().unwrap().is_held(17), "not watching yet");
+    change(&mut rt, |s| s.simulate_key(17));
+
+    click(&mut rt, "nav/Live");
+    assert_eq!(rt.state.page, Page::Live);
+    assert!(rt.find("save").is_none() && rt.find("live-layer").is_some());
+    click(&mut rt, "key/17");
+    click(&mut rt, "key/0");
+    let kb = rt.state.ready().unwrap();
+    assert!(kb.is_held(17) && kb.is_held(0) && !kb.is_held(1));
+    click(&mut rt, "key/17");
+    click(&mut rt, "key/0");
+    assert_eq!(rt.state.ready().unwrap().held, [0; 16]);
+
+    // A held layer key shows its layer, and releasing it returns.
+    click(&mut rt, "key/16");
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
+    click(&mut rt, "key/16");
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(0));
+
+    click(&mut rt, "key/3");
+    click(&mut rt, "nav/Layout");
+    assert_eq!(rt.state.ready().unwrap().held, [0; 16]);
+    change(&mut rt, |s| s.simulate_key(5));
+    assert_eq!(rt.state.ready().unwrap().held, [0; 16]);
+}
+
+#[test]
 fn layers_switch_rename_copy_and_clear() {
     let mut rt = runtime(connected());
     click(&mut rt, "layer-select");

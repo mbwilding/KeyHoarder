@@ -95,6 +95,8 @@ pub struct Events {
     leds: Cell<u8>,
     config_events: RefCell<heapless::Deque<config_protocol::Event, 8>>,
     config_wake: Signal<NoopRawMutex, ()>,
+    watching_keys: Cell<bool>,
+    keys_changed: Cell<bool>,
 }
 
 impl Default for Events {
@@ -127,6 +129,8 @@ impl Default for Events {
             leds: Cell::new(0),
             config_events: RefCell::default(),
             config_wake: Signal::new(),
+            watching_keys: Cell::new(false),
+            keys_changed: Cell::new(false),
         }
     }
 }
@@ -193,7 +197,26 @@ impl Events {
     }
 
     pub(crate) fn take_config_event(&self) -> Option<config_protocol::Event> {
-        self.config_events.borrow_mut().pop_front()
+        if let Some(event) = self.config_events.borrow_mut().pop_front() {
+            return Some(event);
+        }
+        if !self.keys_changed.replace(false) {
+            return None;
+        }
+        let mut keys = [0; config_protocol::KEY_BYTES];
+        for (bytes, row) in keys.as_chunks_mut::<2>().0.iter_mut().zip(&self.scanned) {
+            *bytes = row.get().to_le_bytes();
+        }
+        Some(config_protocol::Event::Keys(keys))
+    }
+
+    /// Starts or stops reporting the held keys to the configuration client.
+    pub(crate) fn watch_keys(&self, on: bool) {
+        self.watching_keys.set(on);
+        self.keys_changed.set(on);
+        if on {
+            self.config_wake.signal(());
+        }
     }
 
     pub fn enable_lighting(&self) {
@@ -289,6 +312,10 @@ impl Events {
             changed |= old != now;
             pressed |= now & !old != 0;
         }
+        if changed && self.watching_keys.get() {
+            self.keys_changed.set(true);
+            self.config_wake.signal(());
+        }
         if !self.online() {
             if self.wake_enabled.get() && pressed {
                 self.wake.signal(());
@@ -366,6 +393,7 @@ impl Events {
         self.suspended.set(false);
         self.leds.set(0);
         self.config_events.borrow_mut().clear();
+        self.watch_keys(false);
         self.transition();
     }
 }

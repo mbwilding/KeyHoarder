@@ -94,7 +94,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
     }
 
     pub async fn event(&mut self, event: &protocol::Event) -> Result<(), EndpointError> {
-        let mut out = [0u8; 16];
+        let mut out = [0u8; 24];
         match protocol::encode(event, &mut out) {
             Some(bytes) => {
                 let len = bytes.len();
@@ -323,6 +323,10 @@ pub fn handle<'s>(
         }
         Request::TriggerMacro { id } if config.trigger_macro(id) => Response::Done,
         Request::TriggerMacro { .. } => return reject(Reason::OutOfRange),
+        Request::WatchKeys { on } => {
+            events.watch_keys(on);
+            Response::Done
+        }
         Request::Telemetry => {
             let telemetry = config.telemetry();
             let side = |info: &dygma_split_link::wired::Info, cable| protocol::Side {
@@ -470,6 +474,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
     ) -> Result<(), EndpointError> {
         config.reset_session();
         self.assembler = Assembler::default();
+        events.watch_keys(false);
         #[cfg(feature = "key-confirm")]
         events.boot_key.cancel();
         platform.session(config);

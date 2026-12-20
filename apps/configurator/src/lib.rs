@@ -20,6 +20,14 @@ pub fn demo(s: &mut State) {
     s.ui.selected = Some(17);
 }
 
+fn demo_live(s: &mut State) {
+    demo(s);
+    s.go(app::Page::Live);
+    for key in [35, 17, 68] {
+        s.simulate_key(key);
+    }
+}
+
 fn demo_layers(s: &mut State) {
     demo(s);
     s.ui.picker = ui::components::picker::PickerTab::Layers;
@@ -89,6 +97,7 @@ pub fn start() {
     let spec = rune::AppSpec::<State> {
         scenes: &[
             ("layout", demo),
+            ("live", demo_live),
             ("layers", demo_layers),
             ("media", demo_media),
             ("mouse", demo_mouse),

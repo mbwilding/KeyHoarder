@@ -34,6 +34,8 @@ pub struct Keyboard {
     pub default_layer: u8,
     pub keyscan: u8,
     pub active_layer: Option<u8>,
+    /// Keys held down as the keyboard last reported them, one bit per matrix position.
+    pub held: [u8; config_protocol::KEY_BYTES],
     pub sides: Option<[Side; 2]>,
     pub save: Option<SaveState>,
     /// Live edits not yet saved to flash.
@@ -68,6 +70,7 @@ impl Keyboard {
             default_layer: 0,
             keyscan: 0,
             active_layer: None,
+            held: [0; config_protocol::KEY_BYTES],
             sides: None,
             save: None,
             dirty: false,
@@ -100,6 +103,13 @@ impl Keyboard {
             .get(usize::from(layer) * self.positions() + index)
             .copied()
             .unwrap_or(0)
+    }
+
+    /// Whether the keyboard last reported the key at a matrix position as held.
+    pub fn is_held(&self, index: usize) -> bool {
+        self.held
+            .get(index / 8)
+            .is_some_and(|byte| byte & (1 << (index % 8)) != 0)
     }
 
     pub fn layer_title(&self, layer: u8) -> String {

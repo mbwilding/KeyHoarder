@@ -184,7 +184,37 @@ impl State {
                 }
                 self.note(format!("Save state {state:?}"));
             }
+            Event::Keys(held) => {
+                if let Some(kb) = &mut self.kb {
+                    kb.held = held;
+                }
+            }
         }
+    }
+
+    /// Asks the keyboard to report its held keys, or to stop.
+    pub fn watch_keys(&mut self, on: bool) {
+        if let Some(kb) = &mut self.kb {
+            kb.held = Default::default();
+        }
+        if self.ready().is_some() {
+            self.send(&Request::WatchKeys { on }, |_, _| {});
+        }
+    }
+
+    /// Holds or releases a key of the simulated keyboard, which has no keys to press.
+    pub fn simulate_key(&mut self, index: usize) {
+        let Port::Sim(sim) = &mut self.port else {
+            return;
+        };
+        sim.toggle_key(index);
+        for event in std::mem::take(&mut sim.events) {
+            self.device_event(event);
+        }
+    }
+
+    pub fn simulated(&self) -> bool {
+        matches!(self.port, Port::Sim(_))
     }
 
     /// `unsaved` carries over live edits the keyboard cannot report itself.

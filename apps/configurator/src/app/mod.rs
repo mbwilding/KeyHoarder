@@ -17,6 +17,7 @@ pub enum Page {
     #[default]
     Devices,
     Layout,
+    Live,
     Macros,
     Superkeys,
     Combos,
@@ -25,8 +26,9 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 8] = [
         Page::Layout,
+        Page::Live,
         Page::Macros,
         Page::Superkeys,
         Page::Combos,
@@ -39,6 +41,7 @@ impl Page {
         match self {
             Page::Devices => "Keyboard Manager",
             Page::Layout => "Layout Editor",
+            Page::Live => "Live",
             Page::Macros => "Macro Editor",
             Page::Superkeys => "Superkeys Editor",
             Page::Combos => "Combo Editor",
@@ -214,9 +217,13 @@ impl State {
     }
 
     pub fn go(&mut self, page: Page) {
+        let watched = self.page == Page::Live;
         self.page = page;
         self.ui.dialog = None;
         self.ui.menu = false;
+        if watched != (page == Page::Live) {
+            self.watch_keys(page == Page::Live);
+        }
     }
 
     /// The keyboard once every setting has been read.

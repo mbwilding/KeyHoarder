@@ -29,7 +29,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
     }
     if let Some(kb) = s
         .ready()
-        .filter(|_| !matches!(s.page, Page::Devices | Page::Firmware))
+        .filter(|_| !matches!(s.page, Page::Devices | Page::Firmware | Page::Live))
     {
         right = right
             .child(controls::outline(
@@ -125,6 +125,7 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
     match s.page {
         Page::Devices => pages::devices::view(s, p),
         Page::Layout => pages::layout::view(s, p, space),
+        Page::Live => pages::live::view(s, p, space),
         Page::Macros => pages::macros::view(s, p),
         Page::Superkeys => pages::superkeys::view(s, p),
         Page::Combos => pages::combos::view(s, p, space),

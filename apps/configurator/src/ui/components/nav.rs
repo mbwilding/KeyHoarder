@@ -19,6 +19,7 @@ fn icon(page: Page, color: Color) -> El {
         }
         Page::Superkeys => "M19 3 8 18h7l-3 11 12-16h-7z",
         Page::Combos => "M4 6h12v12H4zM16 14h12v12H16zM10 22v4h2M22 6h4v4",
+        Page::Live => "M2 17h6l3-9 5 17 4-12 2 4h8",
         Page::Firmware => {
             "M10 10h12v12H10zM14 14h4v4h-4zM13 10V5M19 10V5M13 27v-5M19 27v-5M10 13H5M10 19H5M27 13h-5M27 19h-5"
         }
@@ -53,7 +54,7 @@ fn item(s: &State, p: &Palette, page: Page) -> El {
         .focusable(enabled)
         .disabled(!enabled)
         .w(96.0)
-        .h(96.0)
+        .h(84.0)
         .gap(4.0)
         .center()
         .radius(theme::RADIUS)
@@ -158,6 +159,7 @@ pub fn rail(s: &State, p: &Palette) -> El {
     let mut top = col().gap(2.0).w_full();
     for page in [
         Page::Layout,
+        Page::Live,
         Page::Macros,
         Page::Superkeys,
         Page::Combos,
@@ -182,7 +184,7 @@ pub fn rail(s: &State, p: &Palette) -> El {
         .h_full()
         .pb(12.0)
         .fill(p.sidebar)
-        .child(col().h(104.0).w_full().center().child(logo(p, 42.0)))
+        .child(col().h(92.0).w_full().center().child(logo(p, 42.0)))
         .child(top)
         .child(el().grow(1.0))
         .child(item(s, p, Page::Preferences))

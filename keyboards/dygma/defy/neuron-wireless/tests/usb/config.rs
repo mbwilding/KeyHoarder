@@ -42,6 +42,20 @@ impl<'a> Link<'a> {
         panic!("no reply to request {id}");
     }
 
+    /// Collects the events the device sends without a request.
+    fn listen(&mut self, poll: &mut dyn FnMut()) {
+        let mut assembler = Assembler::<MAX_MESSAGE>::default();
+        for _ in 0..8 {
+            poll();
+            while let Some(frame) = self.io.recv(0x82) {
+                if let Some(message) = assembler.push(&frame).unwrap() {
+                    assert!(message.event);
+                    self.events.push(protocol::decode(message.bytes).unwrap());
+                }
+            }
+        }
+    }
+
     fn ask(&mut self, poll: &mut dyn FnMut(), request: &Request<'_>) -> Vec<u8> {
         let mut buf = [0u8; MAX_MESSAGE];
         let message = protocol::encode(request, &mut buf).unwrap().to_vec();
@@ -225,6 +239,52 @@ fn layer_moves_push_events_and_save_and_loader_report_their_state() {
         assert_eq!(response(&reply), Response::Save(SaveState::Disabled));
         let reply = link.ask(poll, &Request::Loader(LoaderStep::Confirm));
         assert_eq!(response(&reply), Response::Loader(LoaderState::Unavailable));
+    });
+}
+
+#[test]
+fn held_keys_are_reported_only_while_watched() {
+    session(|io, events, poll| {
+        let mut link = Link::new(io);
+        let keys = |link: &Link| -> Vec<[u8; protocol::KEY_BYTES]> {
+            link.events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::Keys(keys) => Some(*keys),
+                    _ => None,
+                })
+                .collect()
+        };
+        events.scan_rows([1, 0, 0, 0, 0], &mut || {});
+        events.scan_rows([0; 5], &mut || {});
+        link.listen(poll);
+        assert!(keys(&link).is_empty());
+
+        let reply = link.ask(poll, &Request::WatchKeys { on: true });
+        assert_eq!(response(&reply), Response::Done);
+        link.listen(poll);
+        assert_eq!(keys(&link), [[0; 16]]);
+
+        // Position 17 is row 1 column 1 and position 79 the last thumb key.
+        events.scan_rows([0, 2, 0, 0, 0x8000], &mut || {});
+        link.listen(poll);
+        let mut held = [0; 16];
+        held[2] = 2;
+        held[9] = 0x80;
+        assert_eq!(keys(&link)[1..], [held]);
+
+        // Changes between reads collapse into the latest state.
+        events.scan_rows([0; 5], &mut || {});
+        events.scan_rows([4, 0, 0, 0, 0], &mut || {});
+        events.scan_rows([0; 5], &mut || {});
+        link.listen(poll);
+        assert_eq!(keys(&link)[2..], [[0; 16]]);
+
+        link.ask(poll, &Request::WatchKeys { on: false });
+        events.scan_rows([1, 0, 0, 0, 0], &mut || {});
+        events.scan_rows([0; 5], &mut || {});
+        link.listen(poll);
+        assert_eq!(keys(&link).len(), 3);
     });
 }
 

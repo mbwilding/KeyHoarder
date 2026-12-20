@@ -14,6 +14,10 @@ pub struct Sim {
     top: u8,
     save: SaveState,
     pub events: Vec<Event>,
+    watching: bool,
+    held: [u8; protocol::KEY_BYTES],
+    /// The layer to return to when a held layer key is released.
+    below: Option<(usize, u8)>,
     /// Requests answered, for tests.
     pub served: usize,
     pub saves: usize,
@@ -30,6 +34,9 @@ impl Default for Sim {
             top: 0,
             save: SaveState::Ready,
             events: Vec::new(),
+            watching: false,
+            held: [0; protocol::KEY_BYTES],
+            below: None,
             served: 0,
             saves: 0,
         }
@@ -45,6 +52,41 @@ fn unit(table: Table) -> usize {
 }
 
 impl Sim {
+    /// Presses a key that is up, or releases one that is down. Layer keys change the layer
+    /// as the firmware does: a momentary one while held, a move for good.
+    pub fn toggle_key(&mut self, index: usize) {
+        use crate::model::keycode::{LAYER_LOCK as MOVE, LAYER_SHIFT as MOMENTARY};
+        let Some(byte) = self.held.get_mut(index / 8) else {
+            return;
+        };
+        *byte ^= 1 << (index % 8);
+        let down = *byte & (1 << (index % 8)) != 0;
+        let code = self
+            .model
+            .key(usize::from(self.top) * 80 + index)
+            .unwrap_or(0);
+        let target = |base: u16| u8::try_from(code - base).ok().filter(|&layer| layer < 10);
+        let top = match (down, self.below) {
+            (true, _) if (MOVE..MOVE + 32).contains(&code) => target(MOVE),
+            (true, None) if (MOMENTARY..MOVE).contains(&code) => {
+                self.below = Some((index, self.top));
+                target(MOMENTARY)
+            }
+            (false, Some((key, below))) if key == index => {
+                self.below = None;
+                Some(below)
+            }
+            _ => None,
+        };
+        if let Some(top) = top.filter(|&top| top != self.top) {
+            self.top = top;
+            self.events.push(Event::Layer(top));
+        }
+        if self.watching {
+            self.events.push(Event::Keys(self.held));
+        }
+    }
+
     fn table(&self, table: Table) -> Vec<u8> {
         let words = |w: &mut dyn Iterator<Item = u16>| w.flat_map(u16::to_le_bytes).collect();
         match table {
@@ -163,6 +205,13 @@ impl Sim {
                     self.events.push(Event::Layer(layer));
                 }
                 done(layer_ok(layer), Reason::OutOfRange)
+            }
+            Request::WatchKeys { on } => {
+                self.watching = on;
+                if on {
+                    self.events.push(Event::Keys(self.held));
+                }
+                Response::Done
             }
             Request::DeactivateLayer { layer } => done(layer_ok(layer), Reason::OutOfRange),
             Request::SetLayers { mask } => done(mask != 0, Reason::OutOfRange),

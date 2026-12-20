@@ -1,5 +1,6 @@
 //! Reusable view parts. Each takes the palette and plain values and returns an element.
 
+pub mod actions;
 pub mod controls;
 pub mod keyboard;
 pub mod nav;

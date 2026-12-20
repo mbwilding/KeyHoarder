@@ -75,9 +75,10 @@ fn demo_macros(s: &mut State) {
 
 fn demo_superkeys(s: &mut State) {
     demo(s);
-    s.go(Page::Superkeys);
-    s.add_superkey();
-    s.set_super_action(4);
+    s.ui.slot = 1;
+    s.pick(225);
+    s.ui.slot = 3;
+    s.pick(41);
 }
 
 fn demo_combos(s: &mut State) {

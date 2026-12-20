@@ -17,7 +17,6 @@ fn icon(page: Page, color: Color) -> El {
             "M9 8h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z \
              M3 12v8M29 12v8M12 13h2v2h-2zM18 13h2v2h-2zM12 20h8"
         }
-        Page::Superkeys => "M19 3 8 18h7l-3 11 12-16h-7z",
         Page::Combos => "M4 6h12v12H4zM16 14h12v12H16zM10 22v4h2M22 6h4v4",
         Page::Live => "M2 17h6l3-9 5 17 4-12 2 4h8",
         Page::Firmware => {
@@ -162,7 +161,6 @@ pub fn rail(s: &State, p: &Palette) -> El {
         Page::Layout,
         Page::Live,
         Page::Macros,
-        Page::Superkeys,
         Page::Combos,
         Page::Firmware,
     ] {
@@ -171,7 +169,6 @@ pub fn rail(s: &State, p: &Palette) -> El {
                 .and_then(|kb| kb.layout)
                 .is_none_or(|l| match page {
                     Page::Macros => l.features.macros,
-                    Page::Superkeys => l.features.superkeys,
                     Page::Combos => l.features.combos,
                     _ => true,
                 });

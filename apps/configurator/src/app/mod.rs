@@ -21,19 +21,17 @@ pub enum Page {
     Layout,
     Live,
     Macros,
-    Superkeys,
     Combos,
     Preferences,
     Firmware,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [
+    pub const ALL: [Page; 7] = [
         Page::Devices,
         Page::Layout,
         Page::Live,
         Page::Macros,
-        Page::Superkeys,
         Page::Combos,
         Page::Firmware,
         Page::Preferences,
@@ -45,7 +43,6 @@ impl Page {
             Page::Layout => "Layout Editor",
             Page::Live => "Live",
             Page::Macros => "Macro Editor",
-            Page::Superkeys => "Multi-action Keys",
             Page::Combos => "Combo Editor",
             Page::Preferences => "Settings",
             Page::Firmware => "Firmware Update",
@@ -132,8 +129,8 @@ pub struct Ui {
     pub macro_recording: bool,
     pub macro_text: TextEdit,
     pub macro_delay: TextEdit,
-    pub superkey: usize,
-    pub super_action: usize,
+    /// Which action of the selected key the picker edits.
+    pub slot: usize,
     pub combo: usize,
     pub combo_focus: ComboFocus,
     pub prefs: PrefsTab,
@@ -162,8 +159,7 @@ impl Default for Ui {
             macro_recording: false,
             macro_text: TextEdit::new(""),
             macro_delay: TextEdit::new("100"),
-            superkey: 0,
-            super_action: 0,
+            slot: 0,
             combo: 0,
             combo_focus: ComboFocus::default(),
             prefs: PrefsTab::default(),

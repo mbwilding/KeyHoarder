@@ -186,7 +186,49 @@ impl Keyboard {
     }
 
     /// The legend drawn for a key code.
+    /// A multi-action key shows what it does on a tap, marked as having more.
     pub fn legend(&self, code: u16) -> keycode::Legend {
-        keycode::describe(code)
+        match keycode::decode(code) {
+            keycode::Action::Superkey(_) => keycode::Legend {
+                top: "MULTI".into(),
+                label: keycode::describe(self.slots(code)[0]).label,
+            },
+            _ => keycode::describe(code),
+        }
+    }
+
+    /// What a key code does per action: tap, hold, tap then hold, double tap, double tap then
+    /// hold, with 0 for none. A tap-hold code and a multi-action entry read the same way.
+    pub fn slots(&self, code: u16) -> [u16; 5] {
+        use keycode::Action;
+        let none = [keycode::NO_KEY; 5];
+        match keycode::decode(code) {
+            Action::Superkey(n) => self.superkeys.get(usize::from(n)).map_or(none, |entry| {
+                entry.map(|c| {
+                    if c == superkeys::NONE {
+                        keycode::NO_KEY
+                    } else {
+                        c
+                    }
+                })
+            }),
+            Action::DualModifier { modifier, usage } => {
+                let hold = u16::from(keycode::FIRST_MODIFIER + (modifier & 7));
+                [u16::from(usage), hold, 0, 0, 0]
+            }
+            Action::DualLayer { layer, usage } => [
+                u16::from(usage),
+                keycode::LAYER_SHIFT + u16::from(layer),
+                0,
+                0,
+                0,
+            ],
+            _ => [code, 0, 0, 0, 0],
+        }
+    }
+
+    /// How many keys on any layer hold this code.
+    pub fn uses(&self, code: u16) -> usize {
+        self.keys.iter().filter(|&&k| k == code).count()
     }
 }

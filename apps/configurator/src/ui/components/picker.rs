@@ -15,7 +15,6 @@ pub enum PickerTab {
     Keys,
     Layers,
     Macros,
-    Superkeys,
     Media,
     Mouse,
     Wireless,
@@ -28,7 +27,6 @@ impl PickerTab {
             Self::Keys => "Keys & Shortcuts",
             Self::Layers => "Layers & Modifiers",
             Self::Macros => "Macros",
-            Self::Superkeys => "Multi-action",
             Self::Media => "Media & LED",
             Self::Mouse => "Mouse",
             Self::Wireless => "Wireless",
@@ -631,7 +629,7 @@ fn modifier_chip(
     }
 }
 
-fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>) -> El {
+fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, dual_chips: bool) -> El {
     let numbered = |base: u16, count: u8| {
         let mut line = row().gap(6.0).flex_wrap();
         for n in 0..count {
@@ -742,14 +740,17 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>) -> El {
                 )),
         )
         .child(group(p, "One shot modifier", oneshot))
-        .child(group(
-            p,
-            "Tap-hold",
-            col()
-                .gap(8.0)
-                .child(text(hint).font(theme::BODY).color(p.soft))
-                .child(dual),
-        ))
+        // Where a key's own hold action is shown, that replaces these.
+        .children(dual_chips.then(|| {
+            group(
+                p,
+                "Tap-hold",
+                col()
+                    .gap(8.0)
+                    .child(text(hint).font(theme::BODY).color(p.soft))
+                    .child(dual),
+            )
+        }))
 }
 
 fn numbered_tab(
@@ -817,27 +818,20 @@ pub enum Scope {
 }
 
 /// The picker. `code` is what is being edited; `None` disables the choices.
-pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
-    scoped(s, p, code, nested, Scope::All)
+pub fn picker(s: &State, p: &Palette, code: Option<u16>) -> El {
+    scoped(s, p, code, Scope::All)
 }
 
-pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Scope) -> El {
-    tabbed(s, p, code, nested, scope, None)
+pub fn scoped(s: &State, p: &Palette, code: Option<u16>, scope: Scope) -> El {
+    tabbed(s, p, code, scope, None)
 }
 
 /// The picker with a Colours tab that shows `colors`.
 pub fn with_colors(s: &State, p: &Palette, code: Option<u16>, colors: El) -> El {
-    tabbed(s, p, code, false, Scope::All, Some(colors))
+    tabbed(s, p, code, Scope::All, Some(colors))
 }
 
-fn tabbed(
-    s: &State,
-    p: &Palette,
-    code: Option<u16>,
-    nested: bool,
-    scope: Scope,
-    colors: Option<El>,
-) -> El {
+fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Option<El>) -> El {
     let Some(kb) = s.ready() else { return el() };
     let shown = match (scope, s.ui.picker) {
         (Scope::Keys, _) => PickerTab::Keys,
@@ -851,7 +845,6 @@ fn tabbed(
         PickerTab::Keys,
         PickerTab::Layers,
         PickerTab::Macros,
-        PickerTab::Superkeys,
         PickerTab::Media,
         PickerTab::Mouse,
         PickerTab::Wireless,
@@ -860,8 +853,6 @@ fn tabbed(
         let offered = match tab {
             PickerTab::Keys => scope != Scope::Special,
             PickerTab::Macros => features.is_none_or(|f| f.macros),
-            // A Superkey cannot run another Superkey.
-            PickerTab::Superkeys => !nested && features.is_none_or(|f| f.superkeys),
             PickerTab::Mouse => features.is_none_or(|f| f.mouse_keys),
             PickerTab::Wireless => features.is_none_or(|f| f.wireless),
             PickerTab::Colors => colors.is_some(),
@@ -903,7 +894,6 @@ fn tabbed(
                                 PickerTab::Macros => {
                                     "M5 6h14v12H5zM2 9v6M22 9v6M9 10h.01M15 10h.01M9 14h6"
                                 }
-                                PickerTab::Superkeys => "M13 2 5 13h6l-1 9 8-11h-6z",
                                 PickerTab::Media => {
                                     "M9 18V6l9-2v3M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"
                                 }
@@ -939,7 +929,7 @@ fn tabbed(
     }
     let content = match shown {
         PickerTab::Keys => keys_tab(s, p, code),
-        PickerTab::Layers => layers_tab(kb, p, code),
+        PickerTab::Layers => layers_tab(kb, p, code, colors.is_none()),
         PickerTab::Macros => numbered_tab(
             p,
             "Run a macro",
@@ -948,17 +938,6 @@ fn tabbed(
             kb.macros
                 .iter()
                 .map(crate::ui::pages::macros::summary)
-                .collect(),
-            code,
-        ),
-        PickerTab::Superkeys => numbered_tab(
-            p,
-            "Use a multi-action key",
-            "No multi-action keys yet. Create one under Multi-action Keys.",
-            kc::SUPERKEY,
-            kb.superkeys
-                .iter()
-                .map(|k| summary(k.iter().copied()))
                 .collect(),
             code,
         ),

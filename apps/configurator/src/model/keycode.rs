@@ -214,6 +214,22 @@ pub fn dual_layer(layer: u8, usage: u8) -> u16 {
     DUAL_LAYER + (u16::from(layer) << 8) + u16::from(usage)
 }
 
+/// The code that stores `tap` with `hold` as a tap-hold key, where the hold is a modifier or a
+/// layer shift the packed form can hold.
+pub fn tap_hold(tap: u16, hold: u16) -> Option<u16> {
+    let usage = match decode(tap) {
+        Action::Key { usage, mods: 0 } if usage < FIRST_MODIFIER => usage,
+        _ => return None,
+    };
+    match decode(hold) {
+        Action::Key { usage: m, mods: 0 } if m >= FIRST_MODIFIER => {
+            Some(dual_modifier(m - FIRST_MODIFIER, usage))
+        }
+        Action::LayerShift(n) if n < DUAL_LAYERS => Some(dual_layer(n, usage)),
+        _ => None,
+    }
+}
+
 /// The tap key of a code that can carry a hold action.
 pub fn tap_usage(code: u16) -> Option<u8> {
     match decode(code) {

@@ -7,7 +7,6 @@ pub mod layout;
 pub mod live;
 pub mod macros;
 pub mod preferences;
-pub mod superkeys;
 
 use crate::ui::theme::Palette;
 use rune::{El, ScrollSpec, col};

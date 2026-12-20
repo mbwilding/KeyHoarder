@@ -300,12 +300,7 @@ impl State {
     /// Applies a picked key code to whatever the current page has selected.
     pub fn pick(&mut self, code: u16) {
         match self.page {
-            Page::Layout => {
-                if let Some(index) = self.ui.selected {
-                    self.set_key(self.ui.layer, index, code);
-                }
-            }
-            Page::Superkeys => self.set_super_action(code),
+            Page::Layout => self.set_slot(code),
             Page::Combos => self.set_combo_action(code),
             Page::Macros => self.add_steps(vec![Step::Tap(code)]),
             _ => {}
@@ -316,11 +311,10 @@ impl State {
     pub fn picked(&self) -> Option<u16> {
         let kb = self.kb.as_ref()?;
         match self.page {
-            Page::Layout => Some(kb.key(self.ui.layer, self.ui.selected?)),
-            Page::Superkeys => kb
-                .superkeys
-                .get(self.ui.superkey)
-                .map(|k| k[self.ui.super_action]),
+            Page::Layout => {
+                let slots = kb.slots(kb.key(self.ui.layer, self.ui.selected?));
+                Some(slots[self.ui.slot.min(4)])
+            }
             Page::Combos => kb.combos.get(self.ui.combo).map(|c| c.action),
             _ => None,
         }
@@ -584,49 +578,75 @@ impl State {
         true
     }
 
-    pub fn add_superkey(&mut self) {
-        let count = self.kb.as_ref().map_or(0, |kb| kb.superkeys.len());
-        if self.edit_superkeys(|k| k.push([superkeys::NONE; superkeys::ACTIONS])) {
-            self.ui.superkey = count;
-            self.ui.super_action = 0;
-        }
-    }
-
-    pub fn delete_superkey(&mut self) {
-        let index = self.ui.superkey;
-        if !self
-            .kb
-            .as_ref()
-            .is_some_and(|kb| index < kb.superkeys.len())
-        {
+    /// Sets one action of the selected key. A key with only a tap stays a plain key, a hold
+    /// that is a modifier or a layer shift makes a tap-hold code, and anything more takes a
+    /// multi-action entry, which is freed when the key no longer needs it.
+    pub fn set_slot(&mut self, picked: u16) {
+        let (layer, slot) = (self.ui.layer, self.ui.slot.min(4));
+        let (Some(index), Some(kb)) = (self.ui.selected, &self.kb) else {
             return;
-        }
-        if self.edit_superkeys(|k| {
-            k.remove(index);
-        }) {
-            self.remove_references(keycode::SUPERKEY, 128, index);
-            self.ui.superkey = index.saturating_sub(1);
-        }
-    }
-
-    pub fn set_super_action(&mut self, code: u16) {
-        let (index, action) = (self.ui.superkey, self.ui.super_action);
-        if !self
-            .kb
-            .as_ref()
-            .is_some_and(|kb| index < kb.superkeys.len())
-        {
-            return self.notify(Tone::Info, "Create a multi-action key first.");
-        }
-        if (keycode::SUPERKEY..keycode::SUPERKEY + 128).contains(&code) {
-            return self.notify(Tone::Bad, "A multi-action key cannot run another one.");
-        }
-        let code = if code == keycode::NO_KEY {
-            superkeys::NONE
-        } else {
-            code
         };
-        self.edit_superkeys(|k| k[index][action] = code);
+        let code = kb.key(layer, index);
+        let old = match keycode::decode(code) {
+            keycode::Action::Superkey(n) if usize::from(n) < kb.superkeys.len() => {
+                Some(usize::from(n))
+            }
+            _ => None,
+        };
+        let whole = matches!(
+            keycode::decode(picked),
+            keycode::Action::Superkey(_)
+                | keycode::Action::DualModifier { .. }
+                | keycode::Action::DualLayer { .. }
+                | keycode::Action::Transparent
+        );
+        let mut slots = kb.slots(code);
+        let shared = old.is_some() && kb.uses(code) > 1;
+        if whole && slot > 0 {
+            return self.notify(Tone::Bad, "That choice only fits the tap action.");
+        }
+        slots[slot] = picked;
+        let plain = slots[1..].iter().all(|&c| c == keycode::NO_KEY);
+        let packed = if whole || plain {
+            Some(slots[0])
+        } else if slots[2..].iter().all(|&c| c == keycode::NO_KEY) {
+            keycode::tap_hold(slots[0], slots[1])
+        } else {
+            None
+        };
+        let entry = slots.map(|c| {
+            if c == keycode::NO_KEY {
+                superkeys::NONE
+            } else {
+                c
+            }
+        });
+        match (packed, old) {
+            // Other keys use the entry too, so it changes for all of them.
+            (_, Some(n)) if shared && !whole => {
+                self.edit_superkeys(|k| k[n] = entry);
+            }
+            (Some(code), old) => {
+                self.set_key(layer, index, code);
+                if let Some(n) = old.filter(|_| !shared)
+                    && self.edit_superkeys(|k| {
+                        k.remove(n);
+                    })
+                {
+                    self.remove_references(keycode::SUPERKEY, 128, n);
+                }
+                self.ui.slot = if whole { 0 } else { slot };
+            }
+            (None, Some(n)) => {
+                self.edit_superkeys(|k| k[n] = entry);
+            }
+            (None, None) => {
+                let count = self.kb.as_ref().map_or(0, |kb| kb.superkeys.len());
+                if self.edit_superkeys(|k| k.push(entry)) {
+                    self.set_key(layer, index, keycode::SUPERKEY + count as u16);
+                }
+            }
+        }
     }
 
     // Combos.

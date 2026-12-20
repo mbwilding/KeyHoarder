@@ -161,7 +161,7 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
                         |s: &mut State, index| s.toggle_combo_key(index as u8),
                     )
                 }
-                ComboFocus::Action => picker::picker(s, p, Some(combo.action), false),
+                ComboFocus::Action => picker::picker(s, p, Some(combo.action)),
             };
             col()
                 .key("editor")

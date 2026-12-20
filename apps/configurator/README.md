@@ -9,15 +9,14 @@ It talks only the [HID configuration protocol](../../docs/config-protocol.md). T
 | Screen | What it does |
 | --- | --- |
 | Keyboard Manager | Connect, disconnect, read the settings again, see the device, both halves and the event log |
-| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. Drag a key onto another to swap what they send and their colours. The Colours tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a colour picker, a hex field and, on RGBW boards, a white level |
+| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The selected key shows its five actions (tap, hold, tap then hold, double tap, double tap then hold) above the picker; choose one, then pick what it does. A hold that is a modifier or a layer shift is stored as a tap-hold key code, anything more as a multi-action entry (a Superkey in the firmware, up to 70) that the app allocates and frees. Drag a key onto another to swap what they send and their colours. The Colours tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a colour picker, a hex field and, on RGBW boards, a white level |
 | Live | The keyboard as it is used: held keys light up and the legends follow the active layer. It changes no setting. On the simulated keyboard, click a key to hold it. Here and in the Layout Editor each key is tinted and outlined in the colour its layer's colour map gives its LED; the Layout Editor also draws the underglow |
 | Macro Editor | Step timeline, typed text, delays, picked keys, move, change and delete steps, memory meter, run on the keyboard |
-| Multi-action Keys | Five actions per key (tap, hold, tap then hold, double tap, double tap then hold), up to 70. The firmware calls these Superkeys |
 | Combo Editor | Two to six keys on a layer that produce another key, up to 32 |
 | Settings | Every scalar the firmware reports, default layer, LED effect, battery and radio, key scan interval, backup and restore |
 | Firmware Update | Shows the running firmware and installs an application image chosen from disk through the loader: top left key, checks, erase, write, CRC32, start, then a settings comparison. Web Serial in the browser |
 
-The key picker has tabs for keys and shortcuts, layers and modifiers (layer shift, move, one shot, tap-hold), macros, multi-action keys, media and LED, mouse and wireless. Tabs follow the `[features]` of the keyboard manifest.
+The key picker has tabs for keys and shortcuts, layers and modifiers (layer shift, move, one shot, and tap-hold where a key's actions are not shown), macros, media and LED, mouse and wireless. Tabs follow the `[features]` of the keyboard manifest.
 
 A backup is the firmware settings record, the same file [`neuron-flash --backup`](../../docs/neuron-flash.md) writes. Restoring applies it as live edits and reads everything back; nothing reaches flash until it is saved.
 

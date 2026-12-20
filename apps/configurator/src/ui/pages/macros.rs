@@ -412,11 +412,11 @@ fn configure(s: &State, p: &Palette) -> El {
         ),
         MacroAction::Keys => (
             "Pick a key to add it as a tap. Select the step above to make it a press or a release.",
-            picker::scoped(s, p, Some(kc::NO_KEY), true, Scope::Keys),
+            picker::scoped(s, p, Some(kc::NO_KEY), Scope::Keys),
         ),
         MacroAction::Special => (
             "Layer changes, other macros, media, lighting and mouse actions can be steps too.",
-            picker::scoped(s, p, Some(kc::NO_KEY), true, Scope::Special),
+            picker::scoped(s, p, Some(kc::NO_KEY), Scope::Special),
         ),
     };
     col()

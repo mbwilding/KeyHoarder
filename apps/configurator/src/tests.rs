@@ -141,27 +141,86 @@ fn clicking_a_key_and_a_choice_remaps_it_live_and_save_persists() {
 }
 
 #[test]
-fn layer_and_dual_function_choices() {
+fn a_hold_action_makes_a_tap_hold_key() {
     let mut rt = runtime(connected());
+    assert!(rt.find("action/1").is_some());
     click(&mut rt, "key/17");
     click(&mut rt, "picker-tab/Layers");
+    assert!(rt.find("dual/mod/1").is_none());
     click(&mut rt, &format!("pick/code/{}", kc::LAYER_SHIFT + 1));
-    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::LAYER_SHIFT + 1);
-    // A layer key has no tap key, so the dual function chips do nothing.
-    click(&mut rt, "dual/mod/1");
     assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::LAYER_SHIFT + 1);
 
     change(&mut rt, |s| s.pick(44));
-    click(&mut rt, "dual/mod/1");
+    click(&mut rt, "action/1");
+    click(&mut rt, "picker-tab/Keys");
+    click(&mut rt, "pick/225");
     assert_eq!(
         rt.state.ready().unwrap().key(0, 17),
         kc::dual_modifier(1, 44)
     );
-    click(&mut rt, "dual/layer/2");
+    assert_eq!(rt.state.picked(), Some(225));
+    click(&mut rt, "picker-tab/Layers");
+    click(&mut rt, &format!("pick/code/{}", kc::LAYER_SHIFT + 2));
     assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::dual_layer(2, 44));
-    click(&mut rt, "dual/layer/2");
+    assert!(rt.state.ready().unwrap().superkeys.is_empty());
+    click(&mut rt, "picker-tab/Keys");
+    click(&mut rt, "pick/none");
     assert_eq!(rt.state.ready().unwrap().key(0, 17), 44);
     assert_eq!(device_words(&mut rt.state, Table::Keys, 18)[17], 44);
+}
+
+#[test]
+fn more_actions_take_a_multi_action_entry_and_free_it_again() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "key/17");
+    click(&mut rt, "pick/4");
+    // A hold that is an ordinary key does not fit the packed tap-hold form.
+    click(&mut rt, "action/1");
+    click(&mut rt, "pick/5");
+    let none = superkeys::NONE;
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.key(0, 17), kc::SUPERKEY);
+    assert_eq!(kb.superkeys, vec![[4, 5, none, none, none]]);
+    assert_eq!(kb.legend(kc::SUPERKEY).label, "A");
+
+    click(&mut rt, "key/18");
+    click(&mut rt, "pick/6");
+    click(&mut rt, "action/3");
+    click(&mut rt, "pick/7");
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.key(0, 18), kc::SUPERKEY + 1);
+    assert_eq!(kb.superkeys[1], [6, none, none, 7, none]);
+    let words = device_words(&mut rt.state, Table::Superkeys, 12);
+    assert_eq!(
+        words,
+        [4, 5, none, none, none, 0, 6, none, none, 7, none, 0]
+    );
+
+    // Clearing the first key's hold frees its entry and renumbers the second key.
+    click(&mut rt, "key/17");
+    click(&mut rt, "action/1");
+    click(&mut rt, "pick/none");
+    let kb = rt.state.ready().unwrap();
+    assert_eq!((kb.key(0, 17), kb.key(0, 18)), (4, kc::SUPERKEY));
+    assert_eq!(kb.superkeys, vec![[6, none, none, 7, none]]);
+    assert_eq!(
+        device_words(&mut rt.state, Table::Keys, 19)[17..],
+        [4, kc::SUPERKEY]
+    );
+
+    // An entry used by two keys changes for both and is kept when one would not need it.
+    change(&mut rt, |s| s.set_key(0, 19, kc::SUPERKEY));
+    click(&mut rt, "key/19");
+    assert!(rt.find("actions-shared").is_some());
+    click(&mut rt, "action/3");
+    click(&mut rt, "pick/none");
+    let kb = rt.state.ready().unwrap();
+    assert_eq!((kb.key(0, 18), kb.key(0, 19)), (kc::SUPERKEY, kc::SUPERKEY));
+    assert_eq!(kb.superkeys, vec![[6, none, none, none, none]]);
+
+    click(&mut rt, "action/1");
+    change(&mut rt, |s| s.pick(kc::SUPERKEY));
+    assert_eq!(rt.state.notice.as_ref().unwrap().0, Tone::Bad);
 }
 
 #[test]
@@ -330,18 +389,15 @@ fn the_macro_memory_limit_is_enforced() {
 #[test]
 fn superkeys_and_combos_survive_a_reload() {
     let mut rt = runtime(connected());
-    click(&mut rt, "nav/Superkeys");
-    click(&mut rt, "superkey-new");
+    click(&mut rt, "key/17");
     click(&mut rt, "pick/4");
-    click(&mut rt, "super-action/1");
+    click(&mut rt, "action/1");
     click(&mut rt, "pick/224");
-    click(&mut rt, "super-action/3");
+    click(&mut rt, "action/3");
     click(&mut rt, "pick/5");
-    click(&mut rt, "pick/none");
-    let key = [4, 224, superkeys::NONE, superkeys::NONE, superkeys::NONE];
+    let key = [4, 224, superkeys::NONE, 5, superkeys::NONE];
     assert_eq!(rt.state.ready().unwrap().superkeys, vec![key]);
-    rt.state.pick(kc::SUPERKEY);
-    assert_eq!(rt.state.ready().unwrap().superkeys, vec![key]);
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::SUPERKEY);
 
     click(&mut rt, "nav/Combos");
     click(&mut rt, "combo-new");
@@ -407,8 +463,10 @@ fn a_backup_restores_every_setting() {
     s.add_macro();
     s.ui.macro_text = rune::TextEdit::new("ok");
     s.add_text();
-    s.add_superkey();
-    s.set_super_action(5);
+    s.ui.selected = Some(18);
+    s.ui.slot = 3;
+    s.pick(5);
+    s.ui.selected = None;
     s.ui.layer = 3;
     s.ui.layer_name = rune::TextEdit::new("Games");
     s.rename_layer();
@@ -471,7 +529,6 @@ fn every_page_renders_at_small_and_large_sizes() {
         for page in Page::ALL {
             let mut s = connected();
             s.add_macro();
-            s.add_superkey();
             s.add_combo();
             s.go(page);
             let rt = sized(s, size);

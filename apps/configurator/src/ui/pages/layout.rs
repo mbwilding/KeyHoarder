@@ -3,7 +3,7 @@
 use crate::app::{Dialog, Keyboard, State};
 use crate::model::keycode as kc;
 use crate::ui::components::{
-    controls,
+    actions, controls,
     keyboard::{self, Face},
     picker, select, surface,
 };
@@ -117,6 +117,7 @@ fn lit_board(s: &State, p: &Palette, kb: &Keyboard, space: (f32, f32)) -> El {
             s.paint_key(index);
         } else {
             s.ui.selected = (s.ui.selected != Some(index)).then_some(index);
+            s.ui.slot = 0;
         }
     };
     let Some(layout) = kb.layout else {
@@ -259,7 +260,7 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let Some(kb) = s.ready() else { return el() };
     let room = (
         space.width,
-        space.height - 64.0 - picker::HEIGHT - 2.0 * 16.0,
+        space.height - 64.0 - picker::HEIGHT - actions::HEIGHT - 3.0 * 16.0,
     );
     col()
         .grow(1.0)
@@ -273,6 +274,14 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
                 .justify_center()
                 .child(lit_board(s, p, kb, room)),
         )
+        .children((!s.coloring()).then(|| {
+            let code = s.ui.selected.map(|i| kb.key(s.ui.layer, i));
+            let shared = code.map_or(0, |c| match kc::decode(c) {
+                kc::Action::Superkey(_) => kb.uses(c).saturating_sub(1),
+                _ => 0,
+            });
+            actions::strip(p, code.map(|c| kb.slots(c)), s.ui.slot, shared)
+        }))
         .child(picker::with_colors(s, p, s.picked(), colors(s, p, kb)))
 }
 

@@ -45,6 +45,54 @@ impl Os {
     }
 }
 
+/// A modifier key, drawn as a symbol.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Modifier {
+    Control,
+    Shift,
+    Alt,
+    Os,
+}
+
+impl Modifier {
+    /// Reads a key legend such as `L CTRL` or `ALTGR` into the side it names and the modifier.
+    pub fn from_label(label: &str) -> Option<(&'static str, Self)> {
+        let label = label.to_ascii_uppercase();
+        let (side, name) = match label.split_once(' ') {
+            Some(("L" | "LEFT", name)) => ("L", name),
+            Some(("R" | "RIGHT", name)) => ("R", name),
+            Some(_) => return None,
+            None => ("", label.as_str()),
+        };
+        Some(match name {
+            "CTRL" | "CONTROL" => (side, Self::Control),
+            "SHIFT" => (side, Self::Shift),
+            "ALT" => (side, Self::Alt),
+            "ALTGR" => ("R", Self::Alt),
+            "OS" => (side, Self::Os),
+            _ => return None,
+        })
+    }
+}
+
+impl Os {
+    /// The symbol this system's keyboards use for a modifier.
+    pub fn icon(self, modifier: Modifier) -> Glyph {
+        let stroked = |path| Glyph {
+            path,
+            size: [24.0, 24.0],
+            filled: false,
+        };
+        match (modifier, self) {
+            (Modifier::Os, _) => self.super_icon(),
+            (Modifier::Shift, _) => stroked("M12 4l8 9h-4.5v6h-7v-6H4z"),
+            (Modifier::Control, _) => stroked("M6 12l6-6 6 6"),
+            (Modifier::Alt, Self::Mac) => stroked("M3 7h6l6 10h6M14 7h7"),
+            (Modifier::Alt, _) => stroked("M3 17h5l6-10h6M17 4l3 3-3 3M14 17h6"),
+        }
+    }
+}
+
 /// SVG path data with its view box, either filled or stroked.
 #[derive(Clone, Copy)]
 pub struct Glyph {

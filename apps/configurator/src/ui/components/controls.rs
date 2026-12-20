@@ -181,18 +181,32 @@ pub fn chip(
     enabled: bool,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
+    let shown = text(label).font(theme::BODY).color(if !enabled {
+        p.faint
+    } else if selected {
+        p.text
+    } else {
+        p.soft
+    });
+    chip_with(p, key, label, shown, selected, enabled, action)
+}
+
+/// A chip that shows `shown` in place of its label.
+pub fn chip_with(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    shown: El,
+    selected: bool,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
     let b = pressable(el(), key.into(), label, enabled)
         .px(12.0)
         .py(7.0)
         .radius(theme::RADIUS)
         .fill(if selected { p.accent } else { p.chip })
-        .child(text(label).font(theme::BODY).color(if !enabled {
-            p.faint
-        } else if selected {
-            p.text
-        } else {
-            p.soft
-        }));
+        .child(shown);
     if enabled {
         b.hover_fill(if selected { p.accent } else { p.chip_hover })
             .on_press(action)

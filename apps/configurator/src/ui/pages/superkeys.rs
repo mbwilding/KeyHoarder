@@ -106,7 +106,10 @@ fn actions(s: &State, p: &Palette, key: &Superkey) -> El {
                             .py(1.0)
                             .radius(8.0)
                             .fill(p.sidebar.alpha(0.45))
-                            .child(text(name).font(theme::TINY).color(p.text)),
+                            .child(
+                                crate::ui::components::modifier(name, theme::TINY, p.text)
+                                    .unwrap_or_else(|| text(name).font(theme::TINY).color(p.text)),
+                            ),
                     );
                 }
             }

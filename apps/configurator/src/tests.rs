@@ -612,6 +612,31 @@ fn f13_menu_picks_a_key_and_closes() {
 }
 
 #[test]
+fn modifier_legends_become_symbols() {
+    use crate::platform::{Modifier, Os};
+    assert_eq!(
+        Modifier::from_label("L CTRL"),
+        Some(("L", Modifier::Control))
+    );
+    assert_eq!(
+        Modifier::from_label("Right Shift"),
+        Some(("R", Modifier::Shift))
+    );
+    assert_eq!(Modifier::from_label("AltGr"), Some(("R", Modifier::Alt)));
+    assert_eq!(Modifier::from_label("OS"), Some(("", Modifier::Os)));
+    assert_eq!(Modifier::from_label("L SPACE"), None);
+    assert_eq!(Modifier::from_label("Layer 1"), None);
+    assert_ne!(
+        Os::Mac.icon(Modifier::Alt).path,
+        Os::Linux.icon(Modifier::Alt).path
+    );
+    assert_eq!(
+        Os::Windows.icon(Modifier::Os).path,
+        Os::Windows.super_icon().path
+    );
+}
+
+#[test]
 fn user_agents_name_their_system() {
     use crate::platform::Os;
     for (agent, os) in [

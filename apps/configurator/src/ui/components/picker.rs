@@ -1,10 +1,11 @@
 //! The key picker: tabs of everything a key can do. It calls [`State::pick`] with a key code,
 //! and the page decides what that code is assigned to.
 
-use super::controls::{check, chip, field, tool};
+use super::controls::{chip, field, tool};
 use super::surface::heading;
 use crate::app::{Keyboard, State};
 use crate::model::keycode::{self as kc, Action, Special};
+use crate::platform::Modifier;
 use crate::ui::theme::{self, Palette};
 use rune::{El, ScrollSpec, col, el, row, text};
 
@@ -169,6 +170,10 @@ const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
 const LEFT: &str = "M19 12H5M11 6l-6 6 6 6";
 const RIGHT: &str = "M5 12h14M13 6l6 6-6 6";
 
+fn glyph(modifier: Modifier) -> Legend {
+    Legend::Glyph(crate::platform::current().icon(modifier))
+}
+
 fn legend(usage: u8) -> Legend {
     use Legend::{Icon, Name, One, Pair, Two};
     match usage {
@@ -229,10 +234,10 @@ fn legend(usage: u8) -> Legend {
         98 => Pair("0", "Ins"),
         99 => Pair(".", "Del"),
         101 => Icon("M5 7h14M5 12h14M5 17h14"),
-        224 | 228 => One("Ctrl"),
-        225 | 229 => Icon("M12 4l8 9h-4.5v6h-7v-6H4z"),
-        226 | 230 => One("Alt"),
-        227 | 231 => Legend::Glyph(crate::platform::current().super_icon()),
+        224 | 228 => glyph(Modifier::Control),
+        225 | 229 => glyph(Modifier::Shift),
+        226 | 230 => glyph(Modifier::Alt),
+        227 | 231 => glyph(Modifier::Os),
         _ => Name(kc::usage_label(usage).unwrap_or_default()),
     }
 }
@@ -407,38 +412,34 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
                 .color(if current.is_some() { p.text } else { p.faint }),
         )
         .child(el().w(2.0));
-    for (flag, name, label) in [
-        (kc::SHIFT, "Shift", "Shift"),
-        (kc::CTRL, "Control", "CTRL"),
-        (kc::GUI, "OS", "OS"),
-        (kc::ALT, "Alt", "Alt"),
-        (kc::ALTGR, "AltGr", "Alt Gr."),
+    for (flag, name, modifier) in [
+        (kc::SHIFT, "Shift", Modifier::Shift),
+        (kc::CTRL, "Control", Modifier::Control),
+        (kc::GUI, "OS", Modifier::Os),
+        (kc::ALT, "Alt", Modifier::Alt),
+        (kc::ALTGR, "AltGr", Modifier::Alt),
     ] {
         let can = current.is_some();
         let next = code.unwrap_or(0) ^ flag;
-        let toggle = move |s: &mut State| s.pick(next);
-        shortcut = shortcut.child(if flag == kc::GUI {
-            let color = if can { p.text } else { p.faint };
-            let icon = super::mark(crate::platform::current().super_icon(), 18.0, color);
-            super::controls::check_with(
-                p,
-                format!("mod/{name}"),
-                label,
-                icon,
-                mods & flag != 0,
-                can,
-                toggle,
-            )
-        } else {
-            check(
-                p,
-                format!("mod/{name}"),
-                label,
-                mods & flag != 0,
-                can,
-                toggle,
-            )
-        });
+        let color = if can { p.text } else { p.faint };
+        let mut shown = row().gap(3.0).items_center();
+        if flag == kc::ALTGR {
+            shown = shown.child(text("R").font(theme::STRONG).color(color));
+        }
+        shown = shown.child(super::mark(
+            crate::platform::current().icon(modifier),
+            18.0,
+            color,
+        ));
+        shortcut = shortcut.child(super::controls::check_with(
+            p,
+            format!("mod/{name}"),
+            name,
+            shown,
+            mods & flag != 0,
+            can,
+            move |s: &mut State| s.pick(next),
+        ));
     }
     let basics = row()
         .gap(6.0)
@@ -607,6 +608,28 @@ fn code_chip(p: &Palette, label: &str, tip: String, target: u16, code: Option<u1
     .help(tip)
 }
 
+/// A chip that shows a modifier as its symbol where its label names one.
+fn modifier_chip(
+    p: &Palette,
+    key: String,
+    label: &str,
+    selected: bool,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let color = if !enabled {
+        p.faint
+    } else if selected {
+        p.text
+    } else {
+        p.soft
+    };
+    match super::modifier(label, theme::BODY, color) {
+        Some(shown) => super::controls::chip_with(p, key, label, shown, selected, enabled, action),
+        None => chip(p, key, label, selected, enabled, action),
+    }
+}
+
 fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>) -> El {
     let numbered = |base: u16, count: u8| {
         let mut line = row().gap(6.0).flex_wrap();
@@ -632,13 +655,17 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>) -> El {
     let mut oneshot = row().gap(6.0).flex_wrap();
     for n in 0..8u8 {
         let target = kc::ONESHOT_MODIFIER + u16::from(n);
-        oneshot = oneshot.child(code_chip(
-            p,
-            &kc::usage_name(kc::FIRST_MODIFIER + n),
-            kc::name(target),
-            target,
-            code,
-        ));
+        oneshot = oneshot.child(
+            modifier_chip(
+                p,
+                format!("pick/code/{target}"),
+                &kc::usage_name(kc::FIRST_MODIFIER + n),
+                code == Some(target),
+                code.is_some(),
+                move |s: &mut State| s.pick(target),
+            )
+            .help(kc::name(target)),
+        );
     }
     let tap = code.and_then(kc::tap_usage);
     let plain = tap.map(u16::from);
@@ -647,7 +674,7 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>) -> El {
         let target = tap.map(|t| kc::dual_modifier(index, t));
         let on = target.is_some() && target == code;
         let next = if on { plain } else { target };
-        dual = dual.child(chip(
+        dual = dual.child(modifier_chip(
             p,
             format!("dual/mod/{index}"),
             name,

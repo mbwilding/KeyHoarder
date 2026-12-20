@@ -111,6 +111,8 @@ pub struct Ui {
     pub dialog: Option<Dialog>,
     pub layer_name: TextEdit,
     pub custom_code: TextEdit,
+    /// Whether the picker shows its raw key code field.
+    pub custom_open: bool,
     pub macro_index: usize,
     pub macro_step: Option<usize>,
     pub macro_action: MacroAction,
@@ -134,6 +136,7 @@ impl Default for Ui {
             dialog: None,
             layer_name: TextEdit::new(""),
             custom_code: TextEdit::new(""),
+            custom_open: false,
             macro_index: 0,
             macro_step: None,
             macro_action: MacroAction::default(),

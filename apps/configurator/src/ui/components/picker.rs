@@ -265,23 +265,54 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
             enabled,
             |s: &mut State| s.pick(kc::TRANSPARENT),
         ))
-        .child(el().w(1.0).h(28.0).mx(6.0).fill(p.line))
-        .child(field(
-            p,
-            "custom-code",
-            "Key code",
-            &s.ui.custom_code,
-            78.0,
-            |s: &mut State| &mut s.ui.custom_code,
-            State::apply_custom_code,
-        ))
-        .child(tool(
-            p,
-            "custom-code-set",
-            "Set code",
-            enabled,
-            State::apply_custom_code,
-        ));
+        .child(el().w(1.0).h(28.0).mx(6.0).fill(p.line));
+    let open = s.ui.custom_open;
+    let basics = if open {
+        basics
+            .child(field(
+                p,
+                "custom-code",
+                "Key code",
+                &s.ui.custom_code,
+                78.0,
+                |s: &mut State| &mut s.ui.custom_code,
+                State::apply_custom_code,
+            ))
+            .child(tool(
+                p,
+                "custom-code-set",
+                "Set code",
+                enabled,
+                State::apply_custom_code,
+            ))
+    } else {
+        basics
+    };
+    let basics = basics.child(
+        el().key("custom-toggle")
+            .role("button")
+            .label("Key code")
+            .help("Set a raw key code")
+            .focusable(true)
+            .size(36.0, 36.0)
+            .center()
+            .radius(theme::RADIUS)
+            .fill(if open { p.accent } else { p.chip })
+            .hover_brightness(1.15)
+            .on_press(|s: &mut State| s.ui.custom_open = !s.ui.custom_open)
+            .child(
+                el().size(20.0, 20.0).shape(
+                    rune::Shape::new()
+                        .stroke_svg(
+                            "M14.5 6a4 4 0 0 0-5 5L4 16.5 7.5 20 13 14.5a4 4 0 0 0 5-5l-2.5 2.5-2-2z",
+                            1.5,
+                            rune::LineCap::Round,
+                            p.text,
+                        )
+                        .view_box(24.0, 24.0),
+                ),
+            ),
+    );
     let mut well = col()
         .gap(10.0)
         .padding(10.0)

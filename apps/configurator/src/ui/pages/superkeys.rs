@@ -12,6 +12,15 @@ use rune::{El, col, el, row, text};
 
 const TITLES: [&str; 5] = ["TAP", "HOLD", "TAP & HOLD", "2TAP", "2TAP & HOLD"];
 
+/// Arrows onto a key: one per tap, with a bar under the key while it is held.
+const ICONS: [&str; 5] = [
+    "M12 3v9M9 9l3 3 3-3M5 17h14M7 17v3h10v-3",
+    "M12 3v9M9 9l3 3 3-3M5 17h14M5 20h14",
+    "M12 3v9M9 9l3 3 3-3M5 17h14M7 17v3h10v-3M5 22h14",
+    "M12 2v5M9.5 5 12 7.5 14.5 5M9.5 9.5 12 12l2.5-2.5M5 17h14M7 17v3h10v-3",
+    "M12 2v5M9.5 5 12 7.5 14.5 5M9.5 9.5 12 12l2.5-2.5M5 17h14M5 20h14",
+];
+
 const HINTS: [&str; 5] = [
     "Press and release once.",
     "Keep the key down.",
@@ -118,7 +127,19 @@ fn actions(s: &State, p: &Palette, key: &Superkey) -> El {
             .fill(p.faint.alpha(if chosen { 0.22 } else { 0.12 }))
             .hover_fill(p.faint.alpha(0.22))
             .on_press(move |s: &mut State| s.ui.super_action = i)
-            .child(text(TITLES[i]).font(theme::STRONG).color(p.text))
+            .child(
+                row()
+                    .gap(10.0)
+                    .items_center()
+                    .child(
+                        el().size(20.0, 20.0).shape(
+                            rune::Shape::new()
+                                .stroke_svg(ICONS[i], 1.4, rune::LineCap::Round, p.soft)
+                                .view_box(24.0, 24.0),
+                        ),
+                    )
+                    .child(text(TITLES[i]).font(theme::STRONG).color(p.text)),
+            )
             .child(keycap);
         cards = cards.child(if chosen {
             card.border_gradient(2.0, p.pink, p.violet)

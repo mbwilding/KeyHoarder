@@ -27,7 +27,10 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
     if s.pending > 0 {
         right = right.child(text("Working").font(theme::SMALL).color(p.muted));
     }
-    if let Some(kb) = s.ready() {
+    if let Some(kb) = s
+        .ready()
+        .filter(|_| !matches!(s.page, Page::Devices | Page::Firmware))
+    {
         right = right
             .child(controls::outline(
                 p,

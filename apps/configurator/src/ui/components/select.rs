@@ -88,11 +88,20 @@ pub fn list(
                     choose(s, i);
                 })
                 .child(
-                    text(format!("#{}. {label}", i + 1))
-                        .font(theme::STRONG)
-                        .color(if current { p.text } else { p.soft })
-                        .truncate(),
-                ),
+                    el().grow(1.0).shrink().child(
+                        text(format!("#{}. {label}", i + 1))
+                            .font(theme::STRONG)
+                            .color(if current { p.text } else { p.soft })
+                            .truncate(),
+                    ),
+                )
+                .child(el().size(16.0, 16.0).shape(if current {
+                    Shape::new()
+                        .stroke_svg("M3 8.5 6.5 12 13 4.5", 1.6, rune::LineCap::Round, p.text)
+                        .view_box(16.0, 16.0)
+                } else {
+                    Shape::new()
+                })),
         );
     }
     el().raise()

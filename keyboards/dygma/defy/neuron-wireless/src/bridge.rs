@@ -23,7 +23,7 @@ fn publish(controller: &Controller, port: Port) {
 }
 
 pub trait Socket {
-    fn prepare(&mut self, _plan: Option<(Rearm, u32)>) {}
+    fn prepare(&mut self, _plan: Option<(Rearm, u32, u32)>) {}
 
     /// Resolve only when DMA has released both buffers. Discard overflowed transfers.
     fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> impl Future<Output = Option<usize>>;
@@ -58,7 +58,7 @@ impl<'a> Bridge<'a> {
         {
             let mut inputs = self.events.inputs.borrow_mut();
             let rows = inputs.wired(controller);
-            self.events.telemetry.set(inputs.telemetry());
+            self.events.set_telemetry(inputs.telemetry());
             rows
         }
     }
@@ -83,12 +83,16 @@ impl<'a> Bridge<'a> {
             controller.set_both_wired(both_wired);
         }
         controller.tick(now_ms);
+        if let Some(mode) = self.events.take_battery_saving() {
+            invalidate_polls();
+            controller.set_battery_saving(mode);
+        }
         if let Some(value) = self.events.keyscan.take() {
             invalidate_polls();
             controller.set_keyscan_interval(value);
         }
         #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
-        self.events.telemetry.set(controller.telemetry());
+        self.events.set_telemetry(controller.telemetry());
         let rows = self.rows(&mut controller);
         drop(controller);
         if self.events.online() {
@@ -146,7 +150,7 @@ impl<'a> Bridge<'a> {
                 .scan_rows(self.rows(&mut controller), &mut || {});
         }
         #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
-        self.events.telemetry.set(controller.telemetry());
+        self.events.set_telemetry(controller.telemetry());
         result
     }
 
@@ -231,8 +235,7 @@ impl<'a> Bridge<'a> {
             }
             #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
             self.events
-                .telemetry
-                .set(self.controller.borrow().telemetry());
+                .set_telemetry(self.controller.borrow().telemetry());
             if let Some(task) = &mut housekeeping {
                 let mut socket_cx = Context::from_waker(cx.waker());
                 task(cx, &mut || {

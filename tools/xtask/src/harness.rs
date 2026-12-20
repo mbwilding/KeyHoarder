@@ -313,6 +313,25 @@ pub fn registry_crate(name: &str) -> Result<PathBuf> {
     Err(format!("{name} is not in the offline registry cache").into())
 }
 
+pub fn copy_workspace(root: &Path, out: &Path) -> Result<()> {
+    for item in ["Cargo.toml", "Cargo.lock"] {
+        fs::copy(root.join(item), out.join(item))?;
+    }
+    for dir in [
+        "apps/configurator",
+        "keyboards",
+        "crates",
+        "fixtures",
+        "qemu",
+        "tools/neuron-inspect",
+        "tools/xtask",
+        "tools/qemu-trace",
+    ] {
+        copy_tree(&root.join(dir), &out.join(dir))?;
+    }
+    Ok(())
+}
+
 pub fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {

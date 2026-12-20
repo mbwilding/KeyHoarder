@@ -1,18 +1,25 @@
 //! The keyboard drawn from its manifest: one keycap per physical key, placed and rotated as the
 //! `keyboard.toml` layout says.
 
-use super::outline;
+use super::{LabelInk, outline};
 use crate::app::State;
 use crate::model::keycode::Legend;
 use crate::ui::theme::Palette;
-use rune::{Color, El, Shape, TextStyle, col, el, text};
+use rune::{Color, El, Shape, TextStyle, col, el};
 
 /// Gap between neighbouring keycaps, as a share of a key unit.
 const GAP: f32 = 0.136;
 
+pub struct ComboBadge {
+    pub label: String,
+    pub help: String,
+    pub editing: bool,
+}
+
 #[derive(Default)]
 pub struct Face {
     pub legend: Legend,
+    pub combo: Option<ComboBadge>,
     pub selected: bool,
     /// A second highlight, such as the members of a combo.
     pub marked: bool,
@@ -20,15 +27,28 @@ pub struct Face {
     pub led: Option<[u8; 3]>,
 }
 
-/// The largest key unit that fits the layout in `width` by `height`.
-pub fn unit(layout: &keyboards::Keyboard, width: f32, height: f32) -> f32 {
-    (width / layout.width)
-        .min(height / layout.height)
-        .clamp(18.0, 64.0)
+fn legend_line(label: &str, size: f32, room: f32, ink: LabelInk) -> El {
+    let mut font = TextStyle::new(size, 600.0);
+    if let Some(icon) = super::modifier(label, font, ink) {
+        return icon;
+    }
+    if label.chars().count() > 2 {
+        let width = rune::text::measure(label, &[], font, None).0;
+        if width > room {
+            font.size *= room / width;
+        }
+    }
+    super::key_label(label, font, ink)
 }
 
-/// A keycap drawn from its outline: a base with a raised face and the legend at the top left.
-fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32) -> El {
+fn cap(
+    p: &Palette,
+    face: &Face,
+    outline_pts: &[[f32; 2]],
+    turn: f32,
+    legend_angle: f32,
+    unit: f32,
+) -> El {
     let px = unit / 66.0;
     let (w, h) = outline_pts.iter().fold((0.0f32, 0.0f32), |(w, h), q| {
         (w.max(q[0] * unit), h.max(q[1] * unit))
@@ -44,8 +64,6 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
         .iter()
         .map(|q| [q[0] + lift[0], q[1] + lift[1]])
         .collect();
-    let left = outline::left_at(&top, h / 2.0 - 4.0 * px);
-    let left = if left.is_finite() { left } else { 0.0 };
     // A lit key takes its LED's color on its face, as the keyboard shows it. A held or combo
     // key takes the highlight instead, so it stands out on any layer. A selected key keeps its
     // face and gains a ring.
@@ -54,28 +72,16 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
         (p.accent, p.key_base, p.text, 2.5)
     } else if let Some([r, g, b]) = led {
         let lit = rune::Color::srgb_u8(r, g, b).mix(p.key_base, 0.1);
-        let dark = rune::Color::srgb_u8(0, 0, 0);
+        let dark = p.shadow;
         (lit, lit.mix(dark, 0.45), lit.mix(dark, 0.25), 1.5)
     } else {
         (p.key, p.key_base, p.key_line, 1.5)
     };
-    // Dark legends on light faces.
-    let bright = led.is_some_and(|[r, g, b]| {
-        0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b) > 125.0
-    });
-    let (ink, ink_soft) = if bright {
-        let dark = rune::Color::srgb_u8(18, 20, 28);
-        (dark, dark.alpha(0.7))
-    } else if led.is_some() || face.marked {
-        (p.text, p.text.alpha(0.8))
-    } else {
-        (p.text, p.soft)
-    };
     let led = led.map(|[r, g, b]| rune::Color::srgb_u8(r, g, b));
     let base = outline::rounded(&base, 5.0 * px);
-    let top = outline::rounded(&top, 4.0 * px);
+    let rounded_top = outline::rounded(&top, 4.0 * px);
     // A selected key keeps its face and gets a white ring.
-    let mark = Color::WHITE;
+    let mark = p.selection;
     let (line, width) = if face.selected {
         (mark, 3.0)
     } else {
@@ -107,43 +113,141 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
     let mut shape = shape
         .fill(base.clone(), base_fill)
         .stroke_with(base, true, width, rune::LineCap::Round, line)
-        .fill(top.clone(), top_fill);
+        .fill(rounded_top.clone(), top_fill);
     if face.selected {
-        shape = shape.stroke_with(top, true, 1.5, rune::LineCap::Round, mark);
+        shape = shape.stroke_with(rounded_top, true, 1.5, rune::LineCap::Round, mark);
     }
-    let main = TextStyle::new((12.0 * px).clamp(4.5, 13.0), 600.0);
-    let small = TextStyle::new((9.0 * px).clamp(3.5, 10.0), 600.0);
-    let room = (w - left - unit * GAP / 2.0 - 10.0 * px).max(10.0);
-    let mut legend = col()
-        .items_start()
-        .justify_center()
-        .w(room)
-        .h((h - unit * GAP - 10.0 * px).max(8.0));
-    if !face.legend.top.is_empty() {
-        legend = legend.child(text(face.legend.top.clone()).font(small).color(ink_soft));
+    let key = el().size(w, h).shape(shape);
+    legends(key, p, face, &top, legend_angle.to_radians(), px)
+}
+
+fn legends(mut key: El, p: &Palette, face: &Face, top: &[[f32; 2]], rotation: f32, px: f32) -> El {
+    let caption = face.legend.caption();
+    let label = &face.legend.label;
+    if caption.is_empty() && label.is_empty() && face.combo.is_none() {
+        return key;
     }
-    if !face.legend.label.is_empty() {
-        let label = &face.legend.label;
-        legend = legend.child(if let Some(shown) = super::modifier(label, main, ink) {
-            shown
-        } else if label.is_ascii() {
-            text(label.clone()).font(main).color(ink).wrap().w_full()
-        } else {
-            super::key_label(label, main, ink)
-        });
+    let (sin, cos) = rotation.sin_cos();
+    let [cx, cy] = outline::centre(top);
+    let main_size = (12. * px).max(4.5);
+    let ink = LabelInk {
+        fill: p.on_dark,
+        outline: Some(((main_size * 0.055).max(0.75), p.key_outline)),
+    };
+    let line = |text: &str, size: f32, above: f32| {
+        let (x, y) = (cx + sin * above, cy - cos * above);
+        let span = outline::line_width(top, [x, y], rotation, size * 0.5);
+        let room = (span - 3. * px).max(1.);
+        col()
+            .items_center()
+            .justify_center()
+            .size(room, size * 1.4)
+            .absolute(x - room / 2., y - size * 0.7)
+            .rotate(rotation)
+            .child(legend_line(text, size, room, ink))
+    };
+    if !label.is_empty() {
+        let (scale, lift) = match label.as_str() {
+            "." | "," | "'" => (1.2, 0.),
+            "`" => (1.45, -0.25),
+            ";" => (1.35, 0.14),
+            "-" | "=" => (1.35, 0.07),
+            "↑" | "↓" | "←" | "→" => (1.18, 0.),
+            symbol if symbol.len() == 1 && symbol.as_bytes()[0].is_ascii_punctuation() => {
+                (1.18, 0.)
+            }
+            _ => (1., 0.),
+        };
+        let size = main_size * scale;
+        key = key.child(line(label, size, lift * size));
     }
-    el().size(w, h)
-        .shape(shape)
+    if !caption.is_empty() {
+        key = key.child(line(caption, (8.5 * px).max(3.5), main_size));
+    }
+    if let Some(badge) = &face.combo {
+        let offset = if label.is_empty() { 0. } else { 15. * px };
+        let (x, y) = (cx - sin * offset, cy + cos * offset);
+        let height = (14. * px).max(8.).min(18. * px);
+        let room = outline::line_width(top, [x, y], rotation, height * 0.5);
+        let mut font = TextStyle::new(0.8 * height, 700.);
+        let measured = rune::text::measure(&badge.label, &[], font, None).0.max(1.);
+        let width = (measured + 8. * px).min(room).max(8. * px);
+        font.size *= ((width - 4. * px) / measured).min(1.);
+        key = key.child(
+            el().size(width, height)
+                .absolute(x - width / 2., y - height / 2.)
+                .rotate(rotation)
+                .center()
+                .radius(height / 2.)
+                .fill(if badge.editing {
+                    p.selection
+                } else {
+                    p.shadow.alpha(0.72)
+                })
+                .child(
+                    rune::text(badge.label.clone())
+                        .font(font)
+                        .color(if badge.editing { p.page } else { p.on_dark }),
+                ),
+        );
+    }
+    key
+}
+
+fn key_button(key: El, face: &Face, index: usize) -> El {
+    let key = key
         .hover_brightness(1.2)
-        .pl(left + 3.0 * px)
-        .pt(unit * GAP / 2.0 + 1.0 * px)
-        .child(legend)
+        .key(format!("key/{index}"))
+        .role("button")
+        .focusable(true);
+    match &face.combo {
+        Some(badge) => key
+            .label(format!("Key {index}. {}", badge.help))
+            .help(badge.help.clone()),
+        None => key.label(format!("Key {index}")),
+    }
 }
 
 /// A key being dragged onto another, by matrix position.
 struct Dragged(usize);
 
 const SQUARE: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+
+fn keycap(p: &Palette, key: &keyboards::Key, face: &Face, unit: f32) -> El {
+    let boxed = SQUARE.map(|q| [q[0] * key.w, q[1] * key.h]);
+    let points = if key.shape.is_empty() {
+        &boxed[..]
+    } else {
+        key.shape
+    };
+    cap(p, face, points, key.r, key.legend_angle, unit)
+}
+
+fn preview_face(kb: &crate::app::Keyboard, index: usize) -> Face {
+    Face {
+        led: kb.active_layer.and_then(|layer| kb.led_color(layer, index)),
+        ..Face::default()
+    }
+}
+
+pub fn thumbnail(
+    p: &Palette,
+    layout: &keyboards::Keyboard,
+    width: f32,
+    source: Option<&crate::app::Keyboard>,
+) -> El {
+    let unit = width / layout.width;
+    let mut board = el().size(width, layout.height * unit);
+    for key in layout.keys {
+        let face = source.map_or_else(Face::default, |kb| preview_face(kb, layout.index(key)));
+        board = board.child(
+            keycap(p, key, &face, unit)
+                .absolute(key.x * unit, key.y * unit)
+                .rotate(key.r.to_radians()),
+        );
+    }
+    board
+}
 
 pub fn keyboard(
     p: &Palette,
@@ -165,10 +269,21 @@ pub fn lit_bounds(layout: &keyboards::Keyboard) -> [f32; 4] {
         b[2] = b[2].max(x0.max(*x1) + 0.1);
         b[3] = b[3].max(y0.max(*y1) + 0.1);
     }
+    for [x, y] in layout.strips.iter().flat_map(|s| {
+        s.outline
+            .iter()
+            .copied()
+            .chain(s.bends.iter().map(|&(_, x, y)| [x, y]))
+    }) {
+        b[0] = b[0].min(x - 0.16);
+        b[1] = b[1].min(y - 0.16);
+        b[2] = b[2].max(x + 0.16);
+        b[3] = b[3].max(y + 0.16);
+    }
     [b[0], b[1], b[2] - b[0], b[3] - b[1]]
 }
 
-/// The keyboard with every drawn strip LED as a bar in the color `glow` gives it.
+/// The keyboard with individually selectable strip LEDs.
 pub fn lit(
     p: &Palette,
     layout: &'static keyboards::Keyboard,
@@ -182,6 +297,16 @@ pub fn lit(
     let mut drawn = board(p, layout, unit, bounds, face, press, true);
     let thick = 0.13 * unit;
     for strip in layout.strips {
+        if !strip.outline.is_empty() {
+            drawn = drawn.child(super::underglow::ring(
+                p.led_hover,
+                strip,
+                bounds,
+                unit,
+                |led| glow(led).unwrap_or(p.raised),
+                paint.clone(),
+            ));
+        }
         for (i, [x0, y0, x1, y1]) in strip.segments.iter().enumerate() {
             let led = strip.first + i as u16;
             let (dx, dy) = (x1 - x0, y1 - y0);
@@ -226,17 +351,7 @@ fn board(
         let index = layout.index(key);
         let face = face(index);
         let press = press.clone();
-        let boxed = SQUARE.map(|q| [q[0] * key.w, q[1] * key.h]);
-        let points = if key.shape.is_empty() {
-            &boxed[..]
-        } else {
-            key.shape
-        };
-        let mut cap = cap(p, &face, points, key.r, unit)
-            .key(format!("key/{index}"))
-            .role("button")
-            .label(format!("Key {index}"))
-            .focusable(true)
+        let mut cap = key_button(keycap(p, key, &face, unit), &face, index)
             .absolute((key.x - bounds[0]) * unit, (key.y - bounds[1]) * unit)
             .rotate(key.r.to_radians())
             .on_press(move |s: &mut State| press(s, index));
@@ -257,26 +372,171 @@ pub fn grid(
     p: &Palette,
     rows: u8,
     columns: u8,
+    unit: f32,
     face: impl Fn(usize) -> Face,
     press: impl Fn(&mut State, usize) + Clone + 'static,
 ) -> El {
-    let unit = 50.0;
     let mut board = col().key("keyboard").self_center();
     for r in 0..usize::from(rows) {
         let mut line = rune::row();
         for c in 0..usize::from(columns) {
             let index = r * usize::from(columns) + c;
             let press = press.clone();
+            let face = face(index);
             line = line.child(
-                cap(p, &face(index), &SQUARE, 0.0, unit)
-                    .key(format!("key/{index}"))
-                    .role("button")
-                    .label(format!("Key {index}"))
-                    .focusable(true)
+                key_button(cap(p, &face, &SQUARE, 0.0, 0.0, unit), &face, index)
                     .on_press(move |s: &mut State| press(s, index)),
             );
         }
         board = board.child(line);
     }
     board
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defy_thumb_text_follows_each_shape_on_both_hands() {
+        let angle = |column| {
+            let key = keyboards::DYGMA_DEFY
+                .keys
+                .iter()
+                .find(|k| k.row == 4 && k.column == column)
+                .unwrap();
+            key.r + key.legend_angle
+        };
+        for (column, expected) in [0., 3., 19., 41., -33., 34., 5., 0.]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(angle(column as u8), expected);
+            assert_eq!(angle(15 - column as u8), -expected);
+        }
+        assert!(
+            keyboards::ZSA_VOYAGER
+                .keys
+                .iter()
+                .all(|key| key.legend_angle == 0.)
+        );
+    }
+
+    #[test]
+    fn super_keycaps_keep_the_side_in_text() {
+        use crate::model::keycode::{describe, tap_hold_modifier};
+        let key = crate::platform::current().super_key().short;
+        for (code, expected) in [
+            (tap_hold_modifier(3, 4), key.to_owned()),
+            (tap_hold_modifier(7, 4), format!("R {key}")),
+            (227, format!("L {key}")),
+            (231, format!("R {key}")),
+        ] {
+            let legend = describe(code);
+            let label = if legend.caption().is_empty() {
+                &legend.label
+            } else {
+                legend.caption()
+            };
+            let line = legend_line(label, 9., 42., Color::WHITE.into());
+            assert_eq!(line.text.as_ref().unwrap().content.as_str(), expected);
+        }
+    }
+
+    #[test]
+    fn adding_a_hold_or_switching_to_a_symbol_leaves_the_other_line_in_place() {
+        use crate::model::keycode::{describe, tap_hold_modifier};
+        let p = crate::ui::theme::current();
+        for key in keyboards::DYGMA_DEFY.keys {
+            for unit in [22., 66., 130.] {
+                let draw = |code| {
+                    keycap(
+                        &p,
+                        key,
+                        &Face {
+                            legend: describe(code),
+                            ..Face::default()
+                        },
+                        unit,
+                    )
+                };
+                let tap = draw(4);
+                let hold = draw(tap_hold_modifier(1, 4));
+                assert_eq!(tap.children.len(), 1);
+                assert_eq!(hold.children.len(), 2);
+                assert_eq!(tap.children[0].style, hold.children[0].style);
+                for usage in [44, 45, 47, 51, 52, 54, 55, 56, 79] {
+                    let symbol = draw(tap_hold_modifier(1, usage));
+                    assert_eq!(hold.children[1].style, symbol.children[1].style);
+                    assert_eq!(
+                        symbol.children[0].style,
+                        draw(usage.into()).children[0].style
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn key_labels_have_the_same_white_fill_and_dark_outline_on_every_face() {
+        let p = crate::ui::theme::current();
+        for led in [None, Some([0, 0, 255]), Some([0, 255, 0]), Some([255; 3])] {
+            let face = Face {
+                legend: crate::model::keycode::describe(17451),
+                led,
+                ..Face::default()
+            };
+            let cap = cap(&p, &face, &SQUARE, 0., 0., 66.);
+            assert_eq!(cap.children.len(), 2);
+            for line in &cap.children {
+                let text = line.children[0].text.as_ref().unwrap();
+                assert_eq!(text.color, Color::WHITE);
+                assert_eq!(text.cold.text_stroke.unwrap().color, p.key_outline);
+            }
+        }
+    }
+
+    #[test]
+    fn preview_colours_track_the_active_layer_even_with_follow_off() {
+        let mut s = State::new();
+        s.connect_demo();
+        s.toggle_follow();
+        s.set_default_layer(2);
+        s.show_layer(0);
+        s.device_event(config_protocol::Event::Layer(1));
+        s.simulate_key(18);
+        let kb = s.ready().unwrap();
+        assert_eq!(
+            (kb.default_layer, s.ui.layer, kb.active_layer),
+            (2, 0, Some(1))
+        );
+        assert!(kb.is_held(18));
+        let face = preview_face(kb, 18);
+        assert_eq!(face.led, Some([0, 208, 255]));
+        assert!(!face.marked);
+        s.device_event(config_protocol::Event::Layer(0));
+        assert_eq!(preview_face(s.ready().unwrap(), 18).led, Some([255; 3]));
+    }
+
+    #[test]
+    fn only_interactive_keys_brighten_on_hover() {
+        let p = crate::ui::theme::current();
+        for layout in keyboards::ALL {
+            let preview = thumbnail(&p, layout, 180., None);
+            assert_eq!(preview.children.len(), layout.keys.len());
+            assert!(
+                preview
+                    .children
+                    .iter()
+                    .all(|key| key.vis.cold.hover_brightness.is_none())
+            );
+            let editor = keyboard(&p, layout, 32., |_| Face::default(), |_, _| {});
+            assert!(
+                editor
+                    .children
+                    .iter()
+                    .all(|key| key.vis.cold.hover_brightness.is_some())
+            );
+        }
+    }
 }

@@ -1,4 +1,4 @@
-//! Navigation: the mark, one button per view and the keyboard's state, drawn in the header.
+//! Keyboard selection and editor commands.
 
 use crate::app::{Link, Page, State};
 use crate::ui::theme::{self, Palette};
@@ -24,41 +24,112 @@ fn icon(page: Page, color: Color) -> El {
     )
 }
 
-fn item(s: &State, p: &Palette, page: Page) -> El {
-    let active = s.page == page;
-    let enabled = !page.needs_keyboard() || s.ready().is_some();
-    let color = if !enabled {
-        p.line
-    } else if active {
-        p.nav_active
-    } else {
-        p.nav
-    };
-    let bar = el().w(22.0).h(3.0).radius(2.0);
-    let tile = col()
-        .key(format!("nav/{page:?}"))
+fn item(p: &Palette, page: Page) -> El {
+    el().key(format!("nav/{page:?}"))
         .role("button")
         .label(page.title())
         .help(page.title())
-        .focusable(enabled)
-        .disabled(!enabled)
-        .size(44.0, 44.0)
-        .gap(2.0)
+        .focusable(true)
+        .size(36., 36.)
         .center()
         .radius(theme::RADIUS)
-        .fill(p.faint.alpha(if active { 0.15 } else { 0.0 }))
-        .child(icon(page, color))
-        .child(if active {
-            bar.gradient(p.pink, p.violet)
-        } else {
-            bar
+        .hover_fill(p.raised)
+        .child(icon(page, p.soft))
+        .on_press(move |s: &mut State| s.go(page))
+}
+
+fn selector(s: &State, p: &Palette) -> El {
+    use super::select;
+    let multiple = s.sessions().count() > 1;
+    let trigger = row()
+        .key("keyboard-select")
+        .role("button")
+        .focusable(true)
+        .label("Choose keyboard")
+        .w(if crate::ui::narrow() { 142. } else { 198. })
+        .h(40.)
+        .px(10.)
+        .items_center()
+        .gap(8.)
+        .radius(theme::RADIUS)
+        .fill(p.sidebar.alpha(0.25))
+        .hover_fill(p.raised)
+        .child(
+            text(s.session_name())
+                .font(theme::STRONG)
+                .color(p.text)
+                .grow(1.)
+                .shrink()
+                .truncate(),
+        )
+        .child(
+            el().size(14., 14.).shape(
+                Shape::new()
+                    .stroke_svg("M2 4l5 5 5-5", 1.5, rune::LineCap::Round, p.soft)
+                    .view_box(14., 14.),
+            ),
+        )
+        .on_press(move |s: &mut State| {
+            if multiple {
+                s.manager.menu = !s.manager.menu
+            } else {
+                s.go(Page::Devices)
+            }
         });
-    if enabled {
-        tile.hover_fill(p.faint.alpha(0.15))
-            .on_press(move |s: &mut State| s.go(page))
-    } else {
-        tile
-    }
+    let menu = s.manager.menu.then(|| {
+        let mut list = col()
+            .key("keyboard-list")
+            .w(246.)
+            .max_h(330.)
+            .scroll(rune::ScrollSpec::default())
+            .padding(5.)
+            .gap(3.)
+            .fill(p.raised)
+            .radius(8.)
+            .border(1., p.line)
+            .anchored(
+                "keyboard-select",
+                rune::Side::Bottom,
+                rune::Align::Start,
+                6.,
+            );
+        for session in s.sessions() {
+            let id = session.id;
+            let name = session.session_name();
+            let sub = session.device.as_ref().map_or_else(
+                || "Virtual keyboard".to_string(),
+                crate::device::Found::description,
+            );
+            list = list.child(
+                col()
+                    .key(format!("switch/{id}"))
+                    .role("option")
+                    .label(name.clone())
+                    .focusable(true)
+                    .px(12.)
+                    .py(8.)
+                    .gap(3.)
+                    .radius(theme::RADIUS)
+                    .fill(if s.id == id { p.accent } else { p.raised })
+                    .hover_brightness(1.2)
+                    .child(text(name).font(theme::STRONG).color(p.text))
+                    .child(text(sub).font(theme::SMALL).color(if s.id == id {
+                        p.on_dark
+                    } else {
+                        p.muted
+                    }))
+                    .on_press(move |s: &mut State| s.edit_session(id)),
+            );
+        }
+        list.child(super::controls::tool(
+            p,
+            "manage-keyboards",
+            "Manage keyboards",
+            true,
+            |s| s.go(Page::Devices),
+        ))
+    });
+    select::dropdown(trigger, menu, |s| s.manager.menu = false)
 }
 
 /// Whether a keyboard is connected, or its battery levels once they are known.
@@ -76,11 +147,11 @@ pub fn status(s: &State, p: &Palette) -> El {
         .justify_center()
         .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
         .child(text(line).font(theme::SMALL).color(p.muted));
-    let Some(sides) = s.ready().and_then(|kb| kb.sides.as_ref()) else {
+    let Some(sides) = s.ready().and_then(|kb| kb.battery_sides()) else {
         return link;
     };
     let mut pills = row().gap(4.0);
-    for (name, side) in ["L", "R"].into_iter().zip(sides) {
+    for (index, side) in sides.iter().enumerate() {
         let (level, ink) = match side.level {
             Some(level) if level <= 15 => (format!("{level}%"), p.bad),
             Some(level) => (format!("{level}%"), p.text),
@@ -88,13 +159,17 @@ pub fn status(s: &State, p: &Palette) -> El {
         };
         pills = pills.child(
             row()
+                .key(format!("battery/{index}"))
                 .w(46.0)
                 .h(22.0)
                 .gap(4.0)
                 .center()
                 .radius(3.0)
                 .fill(p.faint.alpha(0.25))
-                .child(text(name).font(theme::TINY).color(p.muted))
+                .children(
+                    (sides.len() == 2)
+                        .then(|| text(["L", "R"][index]).font(theme::TINY).color(p.muted)),
+                )
                 .child(text(level).font(theme::TINY).color(ink)),
         );
     }
@@ -110,7 +185,7 @@ pub fn logo(p: &Palette, size: f32) -> El {
         .child(
             el().pin(Some(6.0 * u), Some(3.0 * u), Some(6.0 * u), Some(9.0 * u))
                 .radius(9.0 * u)
-                .fill(rune::Color::WHITE.alpha(0.18)),
+                .fill(p.logo_ink.alpha(0.18)),
         )
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).shape(
@@ -119,33 +194,33 @@ pub fn logo(p: &Palette, size: f32) -> El {
                         "M15 17h22M15 29h22",
                         3.5,
                         rune::LineCap::Round,
-                        rune::Color::WHITE.alpha(0.75),
+                        p.logo_ink.alpha(0.75),
                     )
                     .stroke_svg(
                         "M31 17h.01M21 29h.01",
                         10.5,
                         rune::LineCap::Round,
-                        rune::Color::WHITE,
+                        p.logo_ink,
                     )
                     .view_box(52.0, 52.0),
             ),
         )
 }
 
-/// The mark and a button per view.
 pub fn bar(s: &State, p: &Palette) -> El {
-    let mut views = row()
-        .gap(4.0)
+    row()
         .items_center()
-        .child(logo(p, 36.0))
-        .child(el().w(6.0));
-    for page in [
-        Page::Devices,
-        Page::Layout,
-        Page::Firmware,
-        Page::Preferences,
-    ] {
-        views = views.child(item(s, p, page));
-    }
-    views
+        .gap(6.)
+        .child(
+            logo(p, 36.)
+                .key("nav/Devices")
+                .role("button")
+                .label("Keyboard Manager")
+                .help("Manage keyboards")
+                .focusable(true)
+                .on_press(|s: &mut State| s.go(Page::Devices)),
+        )
+        .child(selector(s, p))
+        .child(item(p, Page::Preferences))
+        .child(item(p, Page::Firmware))
 }

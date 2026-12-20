@@ -4,11 +4,11 @@ use crate::app::{Dialog, Keyboard, State};
 use crate::model::keycode as kc;
 use crate::ui::components::{
     actions, controls,
-    keyboard::{self, Face},
+    keyboard::{self, ComboBadge, Face},
     picker, select, surface,
 };
 use crate::ui::theme::Palette;
-use crate::ui::{Space, header};
+use crate::ui::{HEADER, MARGIN, Space, TOOLS_INLINE, header};
 use rune::{El, col, el, row};
 
 /// Layer chips shared with the combo editor.
@@ -43,86 +43,30 @@ pub fn layer_chips(
 
 fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let layer = s.ui.layer;
-    let live = kb.active_layer == Some(layer);
-    row()
-        .gap(10.0)
-        .items_center()
-        .flex_wrap()
-        .shrink()
-        .child(select::boxed(
-            s,
-            p,
-            "layer-select",
-            "Layers",
-            Some(usize::from(layer)),
-            (0..kb.layers())
-                .map(|l| (format!("layer/{l}"), kb.layer_title(l), l == layer))
-                .collect(),
-            |s: &mut State, i| s.show_layer(i as u8),
-            vec![
-                controls::tool(p, "layer-rename", "Rename", true, |s: &mut State| {
-                    s.open_dialog(Dialog::RenameLayer)
-                }),
-                controls::tool(p, "layer-copy", "Copy from", true, |s: &mut State| {
-                    s.open_dialog(Dialog::CopyLayer)
-                }),
-                controls::tool(p, "layer-clear", "Clear", true, |s: &mut State| {
-                    s.open_dialog(Dialog::ClearLayer)
-                }),
-            ],
-        ))
-        .child(
-            controls::tool(
-                p,
-                "layer-show",
-                if live { "Live" } else { "Go live" },
-                !live,
-                move |s: &mut State| s.move_keyboard_to_layer(layer),
-            )
-            .help("Switch the keyboard to this layer"),
-        )
-        .children(kb.active_layer.map(|active| {
-            row()
-                .key("live-layer")
-                .gap(6.0)
-                .items_center()
-                .child(
-                    rune::text("Keyboard on")
-                        .font(crate::ui::theme::SMALL)
-                        .color(p.soft),
-                )
-                .child(
-                    el().size(24.0, 24.0)
-                        .center()
-                        .radius(crate::ui::theme::RADIUS)
-                        .fill(p.accent)
-                        .child(
-                            rune::text((u16::from(active) + 1).to_string())
-                                .font(crate::ui::theme::SMALL)
-                                .color(rune::Color::WHITE),
-                        ),
-                )
-        }))
-        .child(
-            row()
-                .gap(6.0)
-                .items_center()
-                .child(
-                    rune::text("Follow")
-                        .font(crate::ui::theme::SMALL)
-                        .color(p.soft),
-                )
-                .child(
-                    controls::switch(p, "follow", "Follow", s.ui.follow, |s: &mut State| {
-                        s.ui.follow = !s.ui.follow;
-                        let active = s.ready().and_then(|kb| kb.active_layer);
-                        if let Some(layer) = active.filter(|_| s.ui.follow) {
-                            s.show_layer(layer);
-                        }
-                    })
-                    .help("Show the layer the keyboard is on as it changes"),
-                ),
-        )
+    select::boxed(
+        s,
+        p,
+        "layer-select",
+        "Layers",
+        Some(usize::from(layer)),
+        (0..kb.layers())
+            .map(|l| (format!("layer/{l}"), kb.layer_title(l), l == layer))
+            .collect(),
+        |s: &mut State, i| s.select_layer(i as u8),
+        vec![
+            controls::tool(p, "layer-rename", "Rename", true, |s: &mut State| {
+                s.open_dialog(Dialog::RenameLayer)
+            }),
+            controls::tool(p, "layer-copy", "Copy from", true, |s: &mut State| {
+                s.open_dialog(Dialog::CopyLayer)
+            }),
+            controls::tool(p, "layer-clear", "Clear", true, |s: &mut State| {
+                s.open_dialog(Dialog::ClearLayer)
+            }),
+            controls::follow(p, s.ui.follow),
+            controls::tool(p, "expand", "Expand keyboard", true, State::toggle_expanded),
+        ],
+    )
 }
 
 /// A row that becomes a column on a narrow screen.
@@ -130,34 +74,106 @@ fn stack() -> El {
     if crate::ui::narrow() { col() } else { row() }
 }
 
-/// The keyboard with the legends of one layer.
-pub fn board(
-    p: &Palette,
+fn member_name(kb: &Keyboard, layer: u8, position: u8) -> String {
+    let legend = kb.legend(kb.key(layer, position.into()));
+    if legend.label.is_empty() {
+        format!("Key {position}")
+    } else {
+        legend.compact()
+    }
+}
+
+fn combo_badge(
     kb: &Keyboard,
     layer: u8,
-    space: (f32, f32),
-    selected: impl Fn(usize) -> bool,
-    marked: impl Fn(usize) -> bool,
-    press: impl Fn(&mut State, usize) + Clone + 'static,
-) -> El {
-    let face = |index: usize| Face {
-        legend: kb.legend(kb.key(layer, index)),
-        selected: selected(index),
-        marked: marked(index),
-        led: kb.led_color(layer, index),
-    };
-    match kb.layout {
-        Some(layout) => {
-            let unit = keyboard::unit(layout, space.0, space.1);
-            keyboard::keyboard(p, layout, unit, face, press)
-        }
-        None => keyboard::grid(p, kb.device.rows, kb.device.columns, face, press),
+    position: usize,
+    editing: Option<usize>,
+) -> Option<ComboBadge> {
+    let position = u8::try_from(position).ok()?;
+    let mut matches: Vec<_> = kb
+        .combos
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| {
+            c.layer == layer
+                && (Some(*i) == editing || c.enabled && c.complete())
+                && c.keys.contains(&position)
+        })
+        .collect();
+    if let Some(active) = matches.iter().position(|(i, _)| Some(*i) == editing) {
+        matches[..=active].rotate_right(1);
     }
+    let first = matches.first()?.0;
+    let label = match matches.as_slice() {
+        [_] => format!("#{}", first + 1),
+        [_, (second, _)] => format!("#{} #{}", first + 1, second + 1),
+        _ => format!("#{} +{}", first + 1, matches.len() - 1),
+    };
+    let help = matches
+        .iter()
+        .map(|(i, combo)| {
+            let keys = combo
+                .keys
+                .iter()
+                .map(|&k| member_name(kb, layer, k))
+                .collect::<Vec<_>>()
+                .join(" + ");
+            let result = if combo.action == kc::NO_KEY {
+                "Not set".into()
+            } else {
+                kc::action_label(combo.action)
+            };
+            let status = if !combo.enabled {
+                " (disabled)"
+            } else if !combo.complete() {
+                " (incomplete)"
+            } else {
+                ""
+            };
+            format!("Combo #{}{}   {keys} → {result}", i + 1, status)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    Some(ComboBadge {
+        label,
+        help,
+        editing: Some(first) == editing,
+    })
+}
+
+#[test]
+fn badges_match_the_combo_list_and_show_overlaps_on_their_layer() {
+    let mut s = State::new();
+    s.connect_demo();
+    for other in [18, 19, 20] {
+        s.add_combo();
+        s.toggle_combo_key(17);
+        s.toggle_combo_key(other);
+        s.set_combo_action(41);
+    }
+    let kb = s.ready().unwrap();
+    let badge = combo_badge(kb, 0, 17, None).unwrap();
+    assert_eq!(badge.label, "#1 +2");
+    assert!(badge.help.contains("Q + W → Escape"));
+    assert_eq!(badge.help.lines().count(), 3);
+    assert_eq!(combo_badge(kb, 0, 18, None).unwrap().label, "#1");
+    assert!(combo_badge(kb, 1, 17, None).is_none());
+    s.toggle_combo();
+    let kb = s.ready().unwrap();
+    assert_eq!(combo_badge(kb, 0, 17, None).unwrap().label, "#1 #2");
+    assert!(combo_badge(kb, 0, 20, None).is_none());
+    let edited = combo_badge(kb, 0, 17, Some(2)).unwrap();
+    assert!(edited.editing && edited.label.starts_with("#3"));
+    s.add_combo();
+    s.toggle_combo_key(21);
+    let kb = s.ready().unwrap();
+    assert!(combo_badge(kb, 0, 21, None).is_none());
+    assert_eq!(combo_badge(kb, 0, 21, Some(3)).unwrap().label, "#4");
 }
 
 /// The Layout Editor's keyboard with its underglow. A click selects a key, or paints it while
 /// the colors are open, and dragging a key onto another swaps them.
-fn lit_board(s: &State, p: &Palette, kb: &Keyboard, space: (f32, f32)) -> El {
+fn lit_board(s: &State, p: &Palette, kb: &Keyboard, unit: f32) -> El {
     let (layer, selected) = (s.ui.layer, s.ui.selected);
     let press = |s: &mut State, index: usize| {
         if s.coloring() {
@@ -170,26 +186,20 @@ fn lit_board(s: &State, p: &Palette, kb: &Keyboard, space: (f32, f32)) -> El {
             s.ui.slot = 0;
         }
     };
-    // The keys of the chosen combo, while combos are edited on its layer.
-    let combo = (s.comboing() || s.picking_result())
-        .then(|| kb.combos.get(s.ui.combo))
-        .flatten()
-        .filter(|c| c.layer == layer);
-    // Held keys light up as well, whatever layer is shown.
-    let marked = |i: usize| {
-        kb.is_held(i) || combo.is_some_and(|c| c.keys.iter().any(|&k| usize::from(k) == i))
+    let editing = (!s.ui.expanded && (s.comboing() || s.picking_result())).then_some(s.ui.combo);
+    let face = |index: usize| {
+        let combo = combo_badge(kb, layer, index, editing);
+        Face {
+            legend: kb.legend(kb.key(layer, index)),
+            selected: !s.ui.expanded && selected == Some(index),
+            marked: kb.is_held(index) || combo.as_ref().is_some_and(|b| b.editing),
+            combo,
+            led: kb.led_color(layer, index),
+        }
     };
     let Some(layout) = kb.layout else {
-        return board(p, kb, layer, space, |i| selected == Some(i), marked, press);
+        return keyboard::grid(p, kb.device.rows, kb.device.columns, unit, face, press);
     };
-    let face = |index: usize| Face {
-        legend: kb.legend(kb.key(layer, index)),
-        selected: selected == Some(index),
-        marked: marked(index),
-        led: kb.led_color(layer, index),
-    };
-    let [_, _, width, height] = keyboard::lit_bounds(layout);
-    let unit = (space.0 / width).min(space.1 / height).clamp(20.0, 64.0);
     let glow = |led: u16| {
         let [r, g, b] = kb.shown(kb.led_entry(layer, led)?);
         ([r, g, b] != [0; 3]).then(|| rune::Color::srgb_u8(r, g, b))
@@ -314,7 +324,7 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
         let what = if combo.action == 0 {
             "no result".to_owned()
         } else {
-            kc::name(combo.action)
+            kc::action_label(combo.action)
         };
         list = list.child(controls::chip(
             p,
@@ -372,15 +382,7 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
         if i > 0 {
             line = line.child(sign("+"));
         }
-        let legend = kb.legend(kb.key(combo.layer, position.into()));
-        line = line.child(slot(
-            if legend.label.is_empty() {
-                format!("Key {position}")
-            } else {
-                format!("{}{}", legend.top.replace(" /", "/"), legend.label)
-            },
-            true,
-        ));
+        line = line.child(slot(member_name(kb, combo.layer, position), true));
     }
     if combo.keys.is_empty() {
         line = line.child(slot("Click keys above".into(), false));
@@ -390,7 +392,7 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
             if combo.action == 0 {
                 "Pick a result".into()
             } else {
-                kc::name(combo.action)
+                kc::action_label(combo.action)
             },
             combo.action != 0,
         )
@@ -435,7 +437,7 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
         );
     }
     detail = detail.child(
-        rune::text("Click keys above to add or remove them. Click the result to change it.")
+        rune::text(format!("Press the keys marked #{} together. Click a key to add or remove it, or click the result to change it.", s.ui.combo + 1))
             .font(crate::ui::theme::SMALL)
             .color(p.soft)
             .wrap(),
@@ -448,29 +450,134 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .child(detail)
 }
 
-/// The least height the keyboard is drawn in; a shorter window scrolls instead.
-const BOARD: f32 = 300.0;
-/// Below this width the page's tools take a row of their own under the header.
-const WIDE: f32 = 1340.0;
+fn divider(p: &Palette, current: f32, low: f32, high: f32) -> El {
+    row()
+        .key("panel-divider")
+        .role("separator")
+        .label("Resize editor panel")
+        .w_full()
+        .h(MARGIN)
+        .center()
+        .cursor(rune::Cursor::ResizeRow)
+        .hover_fill(p.accent.alpha(0.12))
+        .radius(6.)
+        .help("Drag to resize the panel. Double click to reset.")
+        .child(el().size(72., 4.).radius(2.).fill(p.muted))
+        .on_drag(
+            move |s: &mut State, drag: &mut rune::Drag, _: &mut rune::Tx| {
+                use rune::Phase;
+                match drag.phase {
+                    Phase::Down => {
+                        drag.data = current;
+                        drag.data_xy[0] = s.manager.panel_height.unwrap_or(0.);
+                    }
+                    Phase::Move | Phase::Up => {
+                        let done = matches!(drag.phase, Phase::Up);
+                        let original = (drag.data_xy[0] > 0.).then_some(drag.data_xy[0]);
+                        if drag.cancelled || drag.escaped {
+                            s.resize_panel(original, false);
+                        } else if drag.clicks == 2 && drag.dy.abs() < 4. {
+                            if done {
+                                s.resize_panel(None, true);
+                            }
+                        } else if drag.dy.abs() > 0.5 {
+                            s.resize_panel(Some((drag.data - drag.dy).clamp(low, high)), done);
+                        } else {
+                            s.resize_panel(original, done);
+                        }
+                    }
+                }
+            },
+        )
+}
 
 pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let Some(kb) = s.ready() else { return el() };
+    let (width, height) = kb.layout.map_or_else(
+        || (f32::from(kb.device.columns), f32::from(kb.device.rows)),
+        |layout| {
+            let [_, _, w, h] = keyboard::lit_bounds(layout);
+            (w, h)
+        },
+    );
+    if s.ui.expanded {
+        let fit = (space.width / width).min(space.height / height);
+        let top = if space.width - width * fit < 88. && space.height - height * fit < 88. {
+            44.
+        } else {
+            0.
+        };
+        let unit = fit.min((space.height - top) / height).max(1.);
+        return col()
+            .key("expanded-keyboard")
+            .grow(1.)
+            .center()
+            .pt(top)
+            .on_escape(|s: &mut State, _| s.toggle_expanded())
+            .child(lit_board(s, p, kb, unit).inert())
+            .child(
+                controls::tool(
+                    p,
+                    "collapse",
+                    "Exit keyboard view",
+                    true,
+                    State::toggle_expanded,
+                )
+                .help("Exit keyboard view (Esc)")
+                .absolute(space.width - 36., 0.),
+            );
+    }
     let tools = if s.ui.macro_open {
         super::macros::tools(s, p, kb)
     } else {
         tools(s, p, kb)
     };
-    let wide = space.width >= WIDE;
-    let bar = if wide { 0.0 } else { 44.0 + 16.0 };
-    let fits = space.height - 64.0 - bar - picker::HEIGHT - actions::HEIGHT - 3.0 * 16.0;
-    let board = col()
-        .justify_center()
-        .child(lit_board(s, p, kb, (space.width, fits.max(BOARD))));
-    let panel = if s.ui.macro_open {
-        super::macros::panel(s, p, kb, actions::HEIGHT + picker::HEIGHT + 16.0)
+    let wide = space.width >= TOOLS_INLINE;
+    let bar = if wide { 0.0 } else { 44.0 + MARGIN };
+    let available = (space.height - HEADER - bar - 2. * MARGIN).max(1.);
+    let action_height = actions::HEIGHT + MARGIN;
+    let preferred = if s.ui.macro_open {
+        action_height + picker::HEIGHT
     } else {
-        lower(s, p, kb)
+        action_height + picker::COMPACT + if crate::ui::narrow() { 48. } else { 0. }
     };
+    let limit = space.width / width * height;
+    let minimum = (available * 0.25).min(height * 16.).min(limit);
+    let low = (available - limit).max(48.).min(available - minimum);
+    let high = available - minimum;
+    let requested = s
+        .manager
+        .panel_height
+        .unwrap_or_else(|| preferred.min(available * if crate::ui::narrow() { 0.6 } else { 0.69 }));
+    let panel_height = requested.clamp(low, high);
+    let unit = ((available - panel_height) / height).max(1.);
+    let board = lit_board(s, p, kb, unit);
+    let panel = if s.ui.macro_open {
+        super::macros::panel(s, p, kb, panel_height)
+    } else {
+        lower(
+            s,
+            p,
+            kb,
+            (panel_height - action_height).max(picker::COMPACT),
+        )
+    };
+    let width = space.width.min(if s.ui.macro_open {
+        1400.
+    } else {
+        picker::WIDTH
+    });
+    let lower = col()
+        .w(width)
+        .self_center()
+        .grow(1.)
+        .min_h(0.)
+        .child(divider(p, panel_height, low, high))
+        .child(if s.ui.macro_open {
+            panel
+        } else {
+            super::body(p, panel)
+        });
     let mut page = col().grow(1.0).min_h(0.0).gap(16.0);
     if wide {
         page = page.child(header(s, p, tools));
@@ -479,60 +586,34 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
             .child(header(s, p, el()))
             .child(row().key("tools").min_h(44.0).items_center().child(tools));
     }
-    // A narrow picker wraps and grows, so the page scrolls then as well.
-    if fits >= BOARD && space.width >= picker::WIDTH {
-        page.child(board.grow(1.0).min_h(0.0)).child(panel)
-    } else {
-        page.child(super::body(
-            p,
-            col().gap(16.0).child(board.h(fits.max(BOARD))).child(panel),
-        ))
-    }
+    page.child(col().grow(1.).min_h(0.).child(board).child(lower))
 }
 
 /// The selected key's actions and the picker.
-fn lower(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    col()
-        .gap(16.0)
-        .child(if s.picking_result() {
-            row()
-                .key("combo-picking")
-                .h(actions::HEIGHT)
-                .gap(12.0)
-                .items_center()
-                .child(surface::callout(
-                    p,
-                    format!("Pick what combo {} does.", s.ui.combo + 1),
-                ))
-                .child(controls::outline(
-                    p,
-                    "combo-pick-cancel",
-                    "Cancel",
-                    true,
-                    State::open_combos,
-                ))
-        } else if s.coloring() || s.comboing() {
-            el().h(actions::HEIGHT)
-        } else {
-            let code = s.ui.selected.map(|i| kb.key(s.ui.layer, i));
-            let shared = code.map_or(0, |c| match kc::decode(c) {
-                kc::Action::MultiAction(_) => kb.uses(c).saturating_sub(1),
-                _ => 0,
-            });
-            actions::strip(p, code.map(|c| kb.slots(c)), s.ui.slot, shared)
-        })
-        .child(picker::with_extras(
-            s,
-            p,
-            s.picked(),
-            picker::Extras {
-                colors: colors(s, p, kb),
-                combos: kb
-                    .layout
-                    .is_none_or(|l| l.features.combos)
-                    .then(|| combos(s, p, kb)),
-            },
-        ))
+fn lower(s: &State, p: &Palette, kb: &Keyboard, picker_height: f32) -> El {
+    let code = s.ui.selected.map(|i| kb.key(s.ui.layer, i));
+    let shared = code.map_or(0, |c| match kc::decode(c) {
+        kc::Action::MultiAction(_) => kb.uses(c).saturating_sub(1),
+        _ => 0,
+    });
+    let chosen = (!s.picking_result()).then_some(s.ui.slot);
+    let panel =
+        col()
+            .gap(MARGIN)
+            .child(actions::strip(p, code.map(|c| kb.slots(c)), chosen, shared));
+    panel.child(picker::with_extras(
+        s,
+        p,
+        s.picked(),
+        picker::Extras {
+            height: picker_height,
+            colors: colors(s, p, kb),
+            combos: kb
+                .layout
+                .is_none_or(|l| l.features.combos)
+                .then(|| combos(s, p, kb)),
+        },
+    ))
 }
 
 /// The open dialog of the layout editor, drawn over the whole window.
@@ -540,28 +621,41 @@ pub fn dialog(s: &State, p: &Palette) -> Option<El> {
     let kb = s.ready()?;
     let close: fn(&mut State) = |s| s.ui.dialog = None;
     let cancel = controls::outline(p, "dialog-cancel", "Cancel", true, close);
-    let title = kb.layer_title(s.ui.layer);
-    Some(match s.ui.dialog? {
+    let (dialog, target) = s.ui.dialog?;
+    let title = kb.layer_title(target);
+    let limit = usize::from(kb.device.layer_name_bytes);
+    Some(match dialog {
         Dialog::RenameLayer => surface::dialog(
             p,
             &format!("Rename {title}"),
             col()
                 .gap(16.0)
-                .child(controls::field(
-                    p,
-                    "layer-name",
-                    "Layer name",
-                    &s.ui.layer_name,
-                    390.0,
-                    |s: &mut State| &mut s.ui.layer_name,
-                    State::rename_layer,
-                ))
+                .child(
+                    controls::field(
+                        p,
+                        "layer-name",
+                        "Layer name",
+                        &s.ui.layer_name,
+                        390.0,
+                        |s: &mut State| &mut s.ui.layer_name,
+                        State::rename_layer,
+                    )
+                    .max_len(limit)
+                    .on_input_change(move |s: &mut State, _| {
+                        let edit = &mut s.ui.layer_name;
+                        if edit.text.len() > limit {
+                            let end = edit.focus;
+                            let mut keep = end;
+                            while keep > 0 && edit.text.len() - (end - keep) > limit {
+                                keep = rune::edit::prev_char(&edit.text, keep);
+                            }
+                            edit.amend_text(format!("{}{}", &edit.text[..keep], &edit.text[end..]));
+                        }
+                    }),
+                )
                 .child(surface::note(
                     p,
-                    format!(
-                        "Up to {} bytes, stored on the keyboard.",
-                        kb.device.layer_name_bytes
-                    ),
+                    format!("{} of {limit} bytes", s.ui.layer_name.text.len()),
                 ))
                 .child(
                     row()
@@ -580,7 +674,7 @@ pub fn dialog(s: &State, p: &Palette) -> Option<El> {
         ),
         Dialog::CopyLayer => {
             let mut list = col().gap(6.0);
-            for layer in (0..kb.layers()).filter(|&l| l != s.ui.layer) {
+            for layer in (0..kb.layers()).filter(|&l| l != target) {
                 list = list.child(controls::chip(
                     p,
                     format!("copy-from/{layer}"),

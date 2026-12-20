@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+half-probe = ["config-protocol/half-probe"]
 host-model = ["rf-replay", "dygma-connection/host-model", "keyboard-settings/host-model"]
 rf-replay = ["dep:dygma-connection", "keyboard-settings/rf-replay"]
 hid-tracking = []
@@ -28,4 +29,7 @@ heapless = "0.9"
 hid-reports.workspace = true
 keyboard-engine.workspace = true
 keyboard-settings.workspace = true
+keyboards.workspace = true
+
+[build-dependencies]
 keyboards.workspace = true

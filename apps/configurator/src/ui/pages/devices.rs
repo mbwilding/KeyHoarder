@@ -2,27 +2,44 @@
 
 use crate::app::{Link, State};
 use crate::device;
-use crate::ui::components::{
-    controls,
-    keyboard::{self, Face},
-    surface,
-};
+use crate::ui::components::{controls, keyboard, surface};
+use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
-use crate::ui::{header, pages::body};
 use config_protocol::Side;
 use rune::{El, col, el, row, text};
 
 fn fact(p: &Palette, label: &str, value: impl Into<String>) -> El {
-    row()
-        .gap(12.0)
+    let narrow = crate::ui::narrow();
+    (if narrow { col() } else { row() })
+        .gap(if narrow { 3. } else { 12. })
         .child(
             el().w(110.0)
                 .child(text(label).font(theme::SMALL).color(p.muted)),
         )
-        .child(text(value.into()).font(theme::BODY).color(p.text))
+        .child(
+            text(value.into())
+                .font(theme::BODY)
+                .color(p.text)
+                .wrap()
+                .shrink(),
+        )
 }
 
-pub fn side(p: &Palette, name: &str, side: &Side) -> El {
+pub fn battery_cards(p: &Palette, sides: &[Side]) -> El {
+    let names: &[&str] = if sides.len() == 1 {
+        &["Keyboard"]
+    } else {
+        &["Left half", "Right half"]
+    };
+    row().gap(12.0).w_full().children(
+        names
+            .iter()
+            .zip(sides)
+            .map(|(name, reading)| side(p, name, reading)),
+    )
+}
+
+fn side(p: &Palette, name: &str, side: &Side) -> El {
     let state = if side.connected {
         "Connected"
     } else {
@@ -48,192 +65,354 @@ pub fn side(p: &Palette, name: &str, side: &Side) -> El {
         .child(text(battery).font(theme::SMALL).color(p.soft))
 }
 
-/// A wide row with a title and a line under it, as in the "Add keyboard" card.
-fn action(
+fn entry(
     p: &Palette,
     key: &str,
-    title: &str,
-    line: &str,
-    enabled: bool,
+    board: Option<&keyboards::Keyboard>,
+    name: &str,
+    subtitle: &str,
+    button: &str,
     run: impl Fn(&mut State) + 'static,
 ) -> El {
-    let b = row()
+    let narrow = crate::ui::narrow();
+    let mut item = row()
         .key(key)
         .role("button")
-        .label(title)
-        .focusable(enabled)
-        .disabled(!enabled)
+        .label(format!("{button} {name}"))
+        .focusable(true)
         .w_full()
-        .h(68.0)
-        .px(24.0)
-        .gap(18.0)
         .items_center()
-        .radius(theme::RADIUS)
-        .fill(p.faint.alpha(0.15))
-        .child(el().size(24.0, 24.0).shape(rune::Shape::new().stroke_svg(
-            if key.starts_with("connect-demo") {
-                "M12 3v18M3 12h18"
-            } else {
-                "M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5"
-            },
-            1.6,
-            rune::LineCap::Round,
-            if enabled { p.text } else { p.faint },
-        )))
-        .child(
-            col()
-                .gap(2.0)
-                .child(text(title).font(theme::HEADING).color(if enabled {
-                    p.text
-                } else {
-                    p.faint
-                }))
-                .child(text(line).font(theme::SMALL).color(p.muted)),
+        .gap(if narrow { 10. } else { 24. })
+        .padding(if narrow { 14. } else { 20. })
+        .radius(12.)
+        .fill(p.card)
+        .hover_fill(p.raised)
+        .on_press(run);
+    if !narrow && let Some(layout) = board {
+        item = item.child(
+            el().size(180., 88.)
+                .center()
+                .radius(8.)
+                .fill(p.well)
+                .child(keyboard::thumbnail(p, layout, 148., None)),
         );
-    if enabled {
-        b.hover_fill(p.faint.alpha(0.3)).on_press(run)
-    } else {
-        b
     }
+    item.child(
+        col()
+            .grow(1.)
+            .shrink()
+            .gap(6.)
+            .child(
+                text(name)
+                    .font(if narrow { theme::HEADING } else { theme::TITLE })
+                    .color(p.text)
+                    .wrap(),
+            )
+            .child(text(subtitle).font(theme::BODY).color(p.muted).wrap()),
+    )
+    .child(
+        el().px(14.)
+            .h(36.)
+            .center()
+            .radius(theme::RADIUS)
+            .fill(p.accent.alpha(0.2))
+            .child(text(button).font(theme::STRONG).color(p.accent_soft)),
+    )
 }
 
-/// The connected keyboard: its name, a small drawing and the connection controls.
-fn connected(s: &State, p: &Palette, name: &str) -> El {
-    let kb = s.ready();
-    let layout = kb.and_then(|kb| kb.layout);
+fn connected(s: &State, p: &Palette, session: &State, width: f32) -> El {
+    let kb = session.ready().unwrap();
+    let id = session.id;
+    let current = id == s.id;
+    let virtual_board = matches!(session.port, device::Port::Sim(_));
+    let key = |name: &str| {
+        if current {
+            name.to_string()
+        } else {
+            format!("{name}/{id}")
+        }
+    };
+    let label = kb.layout.map_or("Keyboard", |l| l.name);
+    let layer = kb.active_layer.map_or_else(
+        || "Unknown layer".into(),
+        |l| format!("#{}  {}", l + 1, kb.layer_title(l)),
+    );
+    let link = if virtual_board {
+        "Virtual".into()
+    } else {
+        session
+            .device
+            .as_ref()
+            .map_or_else(|| "USB".into(), device::Found::description)
+    };
     let mut card = col()
-        .w(400f32.min(crate::ui::room()))
-        .min_h(346.0)
-        .padding(24.0)
-        .gap(6.0)
-        .radius(14.0)
-        .fill(p.faint.alpha(0.12))
-        .border(2.0, p.good.alpha(0.7))
+        .key(key("session"))
+        .w(width)
+        .padding(16.)
+        .gap(12.)
+        .radius(12.)
+        .fill(p.card)
+        .border(1., if current { p.accent } else { p.line })
         .child(
-            text(layout.map_or("Keyboard", |l| l.name))
-                .font(theme::BIG)
-                .color(p.text),
-        )
-        .child(
-            text(kb.map_or(String::new(), |kb| {
-                format!(
-                    "{} / {} / {}",
-                    kb.device.vendor, kb.device.model, kb.device.board
+            row()
+                .items_center()
+                .gap(8.)
+                .child(
+                    text(label)
+                        .font(theme::TITLE)
+                        .color(p.text)
+                        .grow(1.)
+                        .shrink()
+                        .truncate(),
                 )
-            }))
-            .font(theme::HEADING)
-            .color(p.soft),
-        )
-        .child(
-            text(name.to_owned())
-                .key("link-line")
-                .font(theme::SMALL)
-                .color(p.muted),
+                .child(
+                    text(if virtual_board { "Virtual" } else { "USB" })
+                        .font(theme::SMALL)
+                        .color(if virtual_board { p.accent_soft } else { p.good }),
+                ),
         );
-    card = card.child(match layout {
-        Some(layout) => el().py(14.0).self_center().child(keyboard::keyboard(
-            p,
-            layout,
-            (352.0 / layout.width).min(20.0),
-            |_| Face::default(),
-            |_: &mut State, _| {},
-        )),
-        None => el().grow(1.0),
-    });
+    if let Some(layout) = kb.layout {
+        let w = (width - 52.).min(340.);
+        card = card.child(
+            el().key(key("home-preview"))
+                .w_full()
+                .h((w * 0.48).max(90.))
+                .center()
+                .fill(p.well)
+                .radius(theme::RADIUS)
+                .child(keyboard::thumbnail(
+                    p,
+                    layout,
+                    w.min(w * 0.44 * layout.width / layout.height),
+                    Some(kb),
+                )),
+        );
+    }
+    let sub = if kb.dirty {
+        "Unsaved changes".into()
+    } else if virtual_board {
+        format!("{} keys", kb.layout.map_or(0, |l| l.keys.len()))
+    } else {
+        link
+    };
     card.child(
         row()
-            .gap(10.0)
+            .items_center()
+            .gap(6.)
+            .child(
+                text(layer)
+                    .key(key("preview-layer"))
+                    .font(theme::STRONG)
+                    .color(p.soft)
+                    .grow(1.)
+                    .shrink()
+                    .truncate(),
+            )
+            .child(
+                text(sub)
+                    .key(key("link-line"))
+                    .font(theme::SMALL)
+                    .color(if kb.dirty { p.warn } else { p.muted }),
+            ),
+    )
+    .child(
+        row()
+            .gap(6.)
+            .items_center()
+            .flex_wrap()
             .child(controls::outline(
                 p,
-                "disconnect",
-                "Disconnect",
-                true,
-                State::disconnect,
+                key("disconnect"),
+                if virtual_board {
+                    "Remove"
+                } else {
+                    "Disconnect"
+                },
+                !session.saving,
+                move |s| s.remove_session(id),
             ))
-            .child(controls::outline(
+            .child(el().grow(1.))
+            .child(controls::primary(
                 p,
-                "reload",
-                "Read settings again",
-                !s.loading,
-                State::reload,
+                key("edit-device"),
+                "Edit",
+                true,
+                move |s| s.edit_session(id),
             )),
     )
 }
 
-fn add_keyboard(s: &State, p: &Palette) -> El {
-    let (line, color) = match &s.link {
-        Link::Idle if device::supported() => ("Start setting up your keyboard".to_string(), p.muted),
-        Link::Idle => (
-            "This build or browser cannot reach USB keyboards. Use Chrome or Edge on a secure page, or the Linux desktop build."
-                .to_string(),
-            p.warn,
-        ),
-        Link::Connecting => ("Connecting".to_string(), p.accent_soft),
-        Link::Connected(_) => ("Disconnect first to use another keyboard".to_string(), p.muted),
-        Link::Failed(why) => (why.clone(), p.bad),
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    let (line, color) = if s.found.is_empty() {
-        (line, color)
+pub fn tools(s: &State, p: &Palette) -> El {
+    let choosing = s.ui.choosing_virtual;
+    let mut tools = row().items_center().gap(10.).flex_wrap();
+    if choosing {
+        tools = tools.child(controls::outline(p, "virtual-back", "Back", true, |s| {
+            s.ui.choosing_virtual = false
+        }));
     } else {
-        ("Choose which keyboard to use".to_string(), p.muted)
-    };
-    let open = s.port.is_open();
-    let mut card = col()
-        .w(400f32.min(crate::ui::room()))
-        .min_h(346.0)
-        .padding(24.0)
-        .gap(8.0)
-        .radius(14.0)
-        .fill(p.faint.alpha(0.08))
-        .child(text("Add keyboard").font(theme::BIG).color(p.text));
-    let line = text(line).font(theme::HEADING).color(color).wrap().w_full();
-    card = card.child(if open { line } else { line.key("link-line") });
-    card = card.child(el().grow(1.0));
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        card = card.children(s.found.iter().enumerate().map(|(i, found)| {
-            let found = found.clone();
-            action(
+        if s.ready().is_none() {
+            tools = tools.child(controls::outline(
                 p,
-                &format!("connect-found/{i}"),
-                &format!("Connect {}", found.name),
-                &found.path.display().to_string(),
-                !open,
-                move |s: &mut State| s.connect_to(&found),
+                "nav/Firmware",
+                "Firmware",
+                true,
+                |s| s.go(crate::app::Page::Firmware),
+            ));
+        }
+        if device::supported() {
+            tools = tools.child(controls::outline(
+                p,
+                "connect-keyboard",
+                if cfg!(target_arch = "wasm32") {
+                    "Connect USB"
+                } else {
+                    "Rescan"
+                },
+                true,
+                State::connect,
+            ));
+        }
+        tools = tools.child(controls::primary(
+            p,
+            "add-virtual",
+            "Add virtual",
+            true,
+            |s| s.ui.choosing_virtual = true,
+        ));
+    }
+    tools
+}
+
+fn choices(s: &State, p: &Palette) -> El {
+    let choosing = s.ui.choosing_virtual;
+    let narrow = crate::ui::narrow();
+    let mut list = col().w_full().gap(12.);
+    if s.ready().is_none() {
+        let heading = if narrow { col() } else { row().items_center() };
+        list = list.child(
+            heading
+                .w_full()
+                .gap(12.)
+                .child(
+                    text(if choosing {
+                        "Virtual keyboards"
+                    } else {
+                        "Keyboards"
+                    })
+                    .font(theme::BIG)
+                    .color(p.text)
+                    .grow(1.),
+                )
+                .child(tools(s, p)),
+        );
+    } else if narrow {
+        list = list.child(tools(s, p));
+    }
+    if choosing {
+        return list.children(keyboards::ALL.iter().map(|board| {
+            entry(
+                p,
+                &format!("virtual/{}/{}", board.vendor, board.model),
+                Some(board),
+                board.name,
+                &format!("{} keys", board.keys.len()),
+                "Add",
+                move |s| s.add_virtual(board),
             )
         }));
     }
-    card.child(action(
-        p,
-        "connect-keyboard",
-        if cfg!(target_arch = "wasm32") {
-            "Choose keyboard"
+    if let Link::Failed(why) = &s.link {
+        list = list.child(surface::note(p, why.clone()).color(p.bad));
+    }
+    let width = crate::ui::room().min(960.);
+    let total = s.sessions().count();
+    let columns = if width >= 740. && total > 1 { 2 } else { 1 };
+    let card_width = (width - 16. * (columns - 1) as f32) / columns as f32;
+    if total > 0 {
+        if total == 1 && width >= 860. && s.ready().is_some() {
+            list = list.child(
+                row()
+                    .w_full()
+                    .gap(16.)
+                    .child(connected(s, p, s, 400.))
+                    .child(col().grow(1.).shrink().child(surface::card(
+                        p,
+                        "Keyboard details",
+                        details(s, p),
+                    ))),
+            );
         } else {
-            "Scan keyboards"
-        },
-        if cfg!(target_arch = "wasm32") {
-            "The browser asks which keyboard to share"
-        } else {
-            "Check for connected keyboards"
-        },
-        !open && device::supported(),
-        State::connect,
-    ))
-    .children(keyboards::ALL.iter().map(|board| {
-        action(
+            let grid = row().w_full().gap(16.).flex_wrap().children(
+                s.sessions()
+                    .map(|session| connected(s, p, session, card_width)),
+            );
+            list = list.child(grid);
+        }
+    }
+    let mut extra = false;
+    for (i, found) in s.manager.found.iter().enumerate() {
+        let session = std::iter::once(s)
+            .chain(&s.manager.others)
+            .find(|other| other.device.as_ref() == Some(found));
+        if session.is_some_and(|other| other.ready().is_some()) {
+            continue;
+        }
+        extra = true;
+        if session.is_some_and(|other| matches!(other.link, Link::Connecting)) {
+            list = list.child(surface::note(p, format!("Reading {}…", found.name)));
+            continue;
+        }
+        let hint = match session.map(|other| &other.link) {
+            Some(Link::Failed(why)) => why.clone(),
+            _ => found.description(),
+        };
+        let found = found.clone();
+        let board = keyboards::ALL
+            .iter()
+            .find(|b| Some((b.usb_vendor, b.usb_product)) == found.id);
+        let title = found.name.clone();
+        list = list.child(entry(
             p,
-            &if board == &keyboards::DYGMA_DEFY {
-                "connect-demo".to_string()
-            } else {
-                format!("connect-demo/{}/{}", board.vendor, board.model)
-            },
-            &format!("Add virtual {}", board.name),
-            "Use without keyboard",
-            !open,
-            move |s: &mut State| s.connect_virtual(board),
+            &format!("connect-found/{i}"),
+            board,
+            &title,
+            &hint,
+            "Connect",
+            move |s| s.open_found(&found, true),
+        ));
+    }
+    if s.ready().is_some() {
+        if total > 1 || width < 860. {
+            list = list.child(surface::card(p, "Selected keyboard", details(s, p)));
+        }
+        list = list.child(controls::outline(
+            p,
+            "reload",
+            "Read settings again",
+            !s.loading,
+            State::reload,
+        ));
+    }
+    if total > 0 || extra {
+        return list;
+    }
+    let (title, hint) = if !device::supported() {
+        (
+            "USB unavailable",
+            "Add a virtual keyboard or open this page in Chrome or Edge on a secure connection.",
         )
-    }))
+    } else if cfg!(target_arch = "wasm32") {
+        (
+            "Connect a keyboard",
+            "Choose Connect USB to share a keyboard with this browser.",
+        )
+    } else {
+        (
+            "No keyboards found",
+            "Plug in a keyboard and rescan, or add a virtual keyboard.",
+        )
+    };
+    list.child(surface::empty(p, title, hint).key("keyboard-empty"))
 }
 
 fn details(s: &State, p: &Palette) -> El {
@@ -281,54 +460,22 @@ fn details(s: &State, p: &Palette) -> El {
             "This Configurator has no manifest for the model, so the keys are drawn as a plain matrix.",
         ));
     }
-    if let Some(sides) = &kb.sides {
-        facts = facts.child(
-            row()
-                .gap(12.0)
-                .pt(6.0)
-                .child(side(p, "Left half", &sides[0]))
-                .child(side(p, "Right half", &sides[1])),
-        );
+    if let Some(sides) = kb.battery_sides() {
+        facts = facts.child(battery_cards(p, sides).pt(6.0));
     }
     facts
 }
 
-fn log(s: &State, p: &Palette) -> El {
-    let mut log = col().gap(5.0);
-    if s.events.is_empty() {
-        log = log.child(text("No events yet.").font(theme::BODY).color(p.muted));
-    }
-    for (i, line) in s.events.iter().enumerate().rev() {
-        log = log.child(
-            text(line.clone())
-                .key(format!("event/{i}"))
-                .font(theme::SMALL)
-                .color(p.soft),
-        );
-    }
-    log
-}
-
 pub fn view(s: &State, p: &Palette) -> El {
-    let mut top = row().gap(16.0).w_full().flex_wrap();
-    if let Link::Connected(name) = &s.link {
-        top = top.child(connected(s, p, name));
-    }
-    top = top.child(add_keyboard(s, p));
-    let mut page = col().gap(16.0).child(top);
+    let page = col()
+        .key("keyboard-manager")
+        .w(crate::ui::room().min(960.))
+        .self_center()
+        .py(if s.ready().is_some() { 0. } else { 12. })
+        .child(choices(s, p));
     if s.ready().is_some() {
-        page = page.child(surface::card(p, "Keyboard", details(s, p)));
+        super::scrolling(page)
+    } else {
+        body(p, page)
     }
-    page = page
-        .child(surface::note(
-            p,
-            "Edits apply at once and stay until the keyboard restarts. Save changes writes them to flash.",
-        ))
-        .child(surface::card(p, "Events", log(s, p)));
-    col()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(16.0)
-        .child(header(s, p, el()))
-        .child(body(p, page))
 }

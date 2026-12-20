@@ -119,7 +119,7 @@ impl Configuration {
             model: model::Model::new(),
             layer: 0,
             active: 1,
-            combo_state: [0, 10, 0, 0, 0, 100],
+            combo_state: [0, combos::DEFAULT_WINDOW_MS, 0, 0, 0, 100],
             auto_state: [0, 175, 0, 0, 0, 0, 0, 0],
             caps_state: [1, 0, 5000, 7],
             trigger: None,
@@ -280,9 +280,8 @@ impl Configuration {
         #[cfg(any(feature = "host-model", feature = "rf-replay"))]
         if name.starts_with("led.brightness") {
             self.pending_side = Some(SideEvent::Brightness(self.model.settings.brightness()));
-        } else if name == "wireless.battery.savingMode" {
-            let mode = self.model.settings.scalar_at(index) as u8;
-            self.pending_side = Some(SideEvent::BatterySaving(mode));
+        } else if index == Self::SAVING_MODE {
+            self.pending_side = Some(SideEvent::BatterySaving(self.saving_mode()));
         }
         let _ = name;
     }
@@ -336,10 +335,10 @@ impl Configuration {
         self.model.take_keyscan_interval()
     }
 
-    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    pub const SAVING_MODE: usize = Settings::scalar_index("wireless.battery.savingMode");
+
     pub fn saving_mode(&self) -> u8 {
-        const SAVING: usize = Settings::scalar_index("wireless.battery.savingMode");
-        self.model.settings.scalar_at(SAVING) as u8
+        self.model.settings.scalar_at(Self::SAVING_MODE) as u8
     }
 
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]

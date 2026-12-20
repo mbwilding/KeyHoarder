@@ -3,7 +3,6 @@
 use crate::app::{Flash, State};
 use crate::ui::components::{controls, surface};
 use crate::ui::theme::{self, Palette};
-use crate::ui::{header, pages::body};
 use neuron_loader::Stage;
 use rune::{El, col, el, row, text};
 
@@ -202,17 +201,11 @@ pub fn view(s: &State, p: &Palette) -> El {
             )),
         None => surface::note(p, "Connect a keyboard to see its firmware."),
     };
-    col()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(16.0)
-        .child(header(s, p, el()))
-        .child(body(
-            p,
-            col()
-                .gap(16.0)
-                .max_w(760.0)
-                .child(surface::card(p, "Running firmware", running))
-                .child(surface::card(p, "Update", update(s, p))),
-        ))
+    super::scrolling(
+        col()
+            .gap(16.0)
+            .max_w(760.0)
+            .child(surface::card(p, "Running firmware", running))
+            .child(surface::card(p, "Update", update(s, p))),
+    )
 }

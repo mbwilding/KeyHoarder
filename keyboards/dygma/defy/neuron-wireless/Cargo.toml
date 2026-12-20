@@ -11,8 +11,10 @@ bench = false
 required-features = ["device"]
 
 [features]
+half-capture = ["dep:defy-half-loader", "embassy-nrf/time"]
+half-probe = ["dep:defy-half-loader", "usb-composite/half-probe", "embassy-nrf/time"]
 device = []
-rf-replay = ["device", "keyboard-settings/rf-replay", "dep:dygma-connection", "dygma-connection/rf-replay", "usb-composite/rf-replay"]
+rf-replay = ["dep:dygma-rf-gateway", "device", "keyboard-settings/rf-replay", "dep:dygma-connection", "dygma-connection/rf-replay", "usb-composite/rf-replay"]
 registration-replay = ["device", "usb-composite/registration-replay"]
 spi-diagnostics = ["device", "keyboard-settings/spi-diagnostics", "usb-composite/spi-diagnostics"]
 settings-diagnostics = ["device", "keyboard-settings/settings-diagnostics", "usb-composite/settings-diagnostics", "dep:embedded-storage"]
@@ -32,6 +34,8 @@ embassy-executor = { workspace = true, features = ["platform-cortex-m", "executo
 embassy-nrf = { workspace = true, features = ["nrf52833", "reset-pin-as-gpio", "unstable-pac", "time-driver-rtc1"] }
 
 [dependencies]
+dygma-rf-gateway = { workspace = true, optional = true }
+defy-half-loader = { workspace = true, optional = true }
 embedded-storage-async = { workspace = true, optional = true }
 settings-store = { workspace = true, optional = true }
 embedded-storage = { workspace = true, optional = true }
@@ -65,3 +69,4 @@ usb-composite = { workspace = true, features = ["host-model"] }
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 usb-sim.workspace = true
 serde_json.workspace = true
+critical-section = { version = "1.2", features = ["std"] }

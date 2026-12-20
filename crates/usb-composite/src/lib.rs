@@ -31,6 +31,7 @@ use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_usb::{
     Builder, Config, Handler, UsbVersion, class::hid, control::OutResponse, driver::Driver,
 };
+use hid_reports::REPORT_MAP;
 use hid_reports::{OutputReport, SystemControl, mouse_report};
 use keyboard_engine::{
     delivery::Display,
@@ -62,8 +63,6 @@ pub fn set_idle(index: usize, idle: bool) {
     IDLE[index].store(idle, Ordering::Relaxed);
 }
 
-// The stock descriptor without vendor report 5, which carried Layer Lens and raw data.
-const KEYBOARD_DESCRIPTOR: &[u8] = usb::REPORT_DESCRIPTOR.split_at(200).0;
 const SCAN_RESERVE: usize = 4;
 // A macro group can send four keyboard transitions, consumer and mouse.
 const MACRO_REPORTS: usize = 6;
@@ -74,9 +73,15 @@ pub struct Events {
     #[cfg(feature = "rf-replay")]
     rf: rf::SideEvents,
     pub keyscan: Cell<Option<u8>>,
+    #[cfg(has_battery)]
+    battery_saving: Cell<Option<u8>>,
     #[cfg(feature = "key-confirm")]
     pub boot_key: keyboard_settings::boot_key::BootKey,
-    pub telemetry: Cell<dygma_split_link::wired::Telemetry>,
+    telemetry: Cell<dygma_split_link::wired::Telemetry>,
+    #[cfg(has_battery)]
+    watching_battery: Cell<bool>,
+    #[cfg(has_battery)]
+    battery_changed: Cell<bool>,
     configured: Cell<bool>,
     suspended: Cell<bool>,
     wake_enabled: Cell<bool>,
@@ -104,6 +109,8 @@ impl Default for Events {
     fn default() -> Self {
         Self {
             keyscan: Cell::default(),
+            #[cfg(has_battery)]
+            battery_saving: Cell::default(),
             #[cfg(feature = "key-confirm")]
             boot_key: Default::default(),
             #[cfg(feature = "rf-replay")]
@@ -111,6 +118,10 @@ impl Default for Events {
             #[cfg(feature = "rf-replay")]
             inputs: Default::default(),
             telemetry: Cell::default(),
+            #[cfg(has_battery)]
+            watching_battery: Cell::default(),
+            #[cfg(has_battery)]
+            battery_changed: Cell::default(),
             configured: Cell::new(false),
             suspended: Cell::new(false),
             wake_enabled: Cell::new(false),
@@ -136,6 +147,17 @@ impl Default for Events {
     }
 }
 impl Events {
+    pub fn take_battery_saving(&self) -> Option<u8> {
+        #[cfg(has_battery)]
+        {
+            self.battery_saving.take()
+        }
+        #[cfg(not(has_battery))]
+        {
+            None
+        }
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -197,9 +219,41 @@ impl Events {
         self.config_event([0xaa, 2, layer]);
     }
 
+    #[cfg(has_battery)]
+    fn battery(t: dygma_split_link::wired::Telemetry) -> [config_protocol::Battery; 2] {
+        [t.left, t.right].map(|s| config_protocol::Battery {
+            connected: s.connected,
+            level: s.level,
+            status: s.status,
+        })
+    }
+
+    pub fn set_telemetry(&self, value: dygma_split_link::wired::Telemetry) {
+        #[cfg(has_battery)]
+        if self.watching_battery.get()
+            && Self::battery(self.telemetry.get()) != Self::battery(value)
+        {
+            self.battery_changed.set(true);
+            self.config_wake.signal(());
+        }
+        self.telemetry.set(value);
+    }
+
+    #[cfg(has_battery)]
+    fn watch_battery(&self, on: bool) {
+        self.watching_battery.set(on);
+        self.battery_changed.set(false);
+    }
+
     pub(crate) fn take_config_event(&self) -> Option<config_protocol::Event> {
         if let Some(event) = self.config_events.borrow_mut().pop_front() {
             return Some(event);
+        }
+        #[cfg(has_battery)]
+        if self.battery_changed.replace(false) {
+            return Some(config_protocol::Event::Battery(Self::battery(
+                self.telemetry.get(),
+            )));
         }
         if !self.keys_changed.replace(false) {
             return None;
@@ -395,6 +449,8 @@ impl Events {
         self.leds.set(0);
         self.config_events.borrow_mut().clear();
         self.watch_keys(false);
+        #[cfg(has_battery)]
+        self.watch_battery(false);
         self.transition();
     }
 }
@@ -514,7 +570,7 @@ impl<'a, P: Platform> Usb<'a, P> {
         config.manufacturer = Some(BOARD.usb_manufacturer);
         config.product = Some(BOARD.name);
         config.serial_number = Some(core::str::from_utf8(&self.serial).unwrap());
-        config.self_powered = true;
+        config.self_powered = P::SELF_POWERED;
         config.supports_remote_wakeup = true;
         config.max_power = 500;
         let mut builder = Builder::new(
@@ -530,7 +586,7 @@ impl<'a, P: Platform> Usb<'a, P> {
             &mut builder,
             &mut self.state,
             hid::Config {
-                report_descriptor: KEYBOARD_DESCRIPTOR,
+                report_descriptor: REPORT_MAP,
                 request_handler: Some(&mut self.handler),
                 poll_ms: 1,
                 max_packet_size: 64,

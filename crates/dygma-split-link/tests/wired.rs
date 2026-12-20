@@ -226,3 +226,68 @@ fn keyscan_follows_handshake_and_does_not_follow_reconnected_peers() {
     assert_eq!(wired.pop(One).unwrap().command, 52);
     assert_eq!(wired.pop(One), Some(packet(5, 11, &[0])));
 }
+
+#[test]
+fn fast_timeout_is_negotiated_per_session_and_port() {
+    let mut wired = Wired::default();
+    let start = u32::MAX - 24;
+    for (port, device, payload) in [(One, 2, dygma_protocol::FAST_WIRED), (Two, 1, b"DFY2ms")] {
+        wired.receive(port, start, packet(device, 1, &[])).unwrap();
+        assert_eq!(wired.pop(port), Some(packet(5, 1, &[])));
+        wired
+            .receive(port, start, packet(device, 2, payload))
+            .unwrap();
+        wired
+            .receive(port, start, packet(device, 10, &[1; 5]))
+            .unwrap();
+    }
+    assert_eq!(wired.tick(24), [false, false]);
+    assert_eq!(wired.matrix().rows(), [0x8001; 5]);
+    assert_eq!(wired.tick(25), [true, false]);
+    assert_eq!(wired.matrix().rows(), [1; 5]);
+    connect(&mut wired, One, 2, 25);
+    wired
+        .receive(One, 25, packet(2, 2, dygma_protocol::FAST_WIRED))
+        .unwrap();
+    assert_eq!(wired.tick(974), [false, false]);
+    assert_eq!(wired.tick(975), [false, true]);
+    assert_eq!(wired.tick(1025), [true, false]);
+}
+
+#[test]
+fn saving_mode_coalesces_per_peer_and_is_restored_on_reconnect() {
+    let mut wired = Wired::default();
+    wired.set_battery_saving(1);
+    connect(&mut wired, One, 2, 0);
+    connect(&mut wired, Two, 1, 0);
+    wired.set_keyscan_interval(15);
+    for port in [One, Two] {
+        for command in [2, 51, 52, 11] {
+            let reply = wired.pop(port).unwrap();
+            assert_eq!(reply.command, command);
+            assert!(reply.more);
+        }
+    }
+    assert_eq!(wired.pop(One), Some(packet(5, 42, &[1])));
+    wired.set_battery_saving(0);
+    for port in [Two, One] {
+        assert_eq!(wired.pop(port), Some(packet(5, 42, &[0])));
+        assert_eq!(wired.pop(port), None);
+    }
+    wired.disconnect(Two);
+    wired.set_battery_saving(1);
+    assert_eq!(wired.pop(One), Some(packet(5, 42, &[1])));
+    connect(&mut wired, Two, 1, 2);
+    for command in [2, 51, 52, 42] {
+        let packet = wired.pop(Two).unwrap();
+        assert_eq!(packet.command, command);
+        if command == 42 {
+            assert_eq!(packet.payload, [1]);
+        }
+    }
+    for command in [51, 52] {
+        assert_eq!(wired.pop(One).unwrap().command, command);
+    }
+    wired.set_battery_saving(1);
+    assert!(wired.pop(One).is_none() && wired.pop(Two).is_none());
+}

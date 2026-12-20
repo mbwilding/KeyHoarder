@@ -157,9 +157,14 @@ impl State {
         self.wrote(file.write_bytes(&record));
         #[cfg(target_arch = "wasm32")]
         if let Some(handle) = self.handle.clone() {
+            let id = self.id;
             wasm_bindgen_futures::spawn_local(async move {
                 let result = file.write(&record).await;
-                handle.update(move |s, _| s.wrote(result));
+                handle.update(move |s, _| {
+                    if s.id == id {
+                        s.wrote(result)
+                    }
+                });
             });
         }
     }
@@ -169,9 +174,14 @@ impl State {
         self.read(file.read_bytes());
         #[cfg(target_arch = "wasm32")]
         if let Some(handle) = self.handle.clone() {
+            let id = self.id;
             wasm_bindgen_futures::spawn_local(async move {
                 let result = file.read().await;
-                handle.update(move |s, _| s.read(result));
+                handle.update(move |s, _| {
+                    if s.id == id {
+                        s.read(result)
+                    }
+                });
             });
         }
     }
@@ -194,9 +204,11 @@ impl State {
 
     /// Asks for a backup to restore.
     pub fn open_backup(&mut self, tx: &mut Tx) {
+        let id = self.id;
         tx.pick_file(
             options("Restore a settings backup"),
-            |s: &mut State, file, _| match file {
+            move |s: &mut State, file, _| match file {
+                _ if s.id != id => (),
                 Ok(Some(file)) => s.read_backup(file),
                 Ok(None) => {}
                 Err(e) => s.notify(Tone::Bad, format!("No file dialog: {e}")),

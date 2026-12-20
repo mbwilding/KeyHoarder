@@ -42,7 +42,7 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, multi_actions: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, multi_actions: {}, combos: {}, mouse_keys: {}, lighting: {}, battery: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.keyboard.model,
                 m.keyboard.name,
@@ -59,6 +59,7 @@ fn main() {
                 m.features.combos,
                 m.features.mouse_keys,
                 m.features.lighting,
+                m.features.battery,
                 m.features.wireless,
                 m.features.split,
                 m.firmware
@@ -76,8 +77,8 @@ fn main() {
                     .strips
                     .iter()
                     .map(|s| format!(
-                        "Strip {{ name: {:?}, first: {}, count: {}, segments: &{:?} }}",
-                        s.name, s.first, s.count, s.segments
+                        "Strip {{ name: {:?}, first: {}, count: {}, segments: &{:?}, outline: &{:?}, bends: &{:?} }}",
+                        s.name, s.first, s.count, s.segments, s.outline, s.bends
                     ))
                     .collect::<Vec<_>>()
                     .join(", "),
@@ -95,7 +96,7 @@ fn main() {
             for k in &m.layout.keys {
                 writeln!(
                     out,
-                    "Key {{ row: {}, column: {}, x: {:?}, y: {:?}, w: {:?}, h: {:?}, r: {:?}, led: {:?}, shape: &{:?} }},",
+                    "Key {{ row: {}, column: {}, x: {:?}, y: {:?}, w: {:?}, h: {:?}, r: {:?}, legend_angle: {:?}, led: {:?}, shape: &{:?} }},",
                     k.at[0],
                     k.at[1],
                     k.x,
@@ -103,6 +104,7 @@ fn main() {
                     k.w,
                     k.h,
                     k.r,
+                    m.legend_angle(k),
                     k.led,
                     m.outline(k)
                 )

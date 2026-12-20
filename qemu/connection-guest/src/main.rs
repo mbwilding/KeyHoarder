@@ -209,13 +209,14 @@ pub extern "C" fn start() -> ! {
         interrupts::exercise();
         exit(0);
     }
-    callbacks::exercise();
+    let mut api = unsafe { dygma_rf_gateway::Api::bind() }.unwrap_or_else(|_| fail(b"RF tables\0"));
+    callbacks::exercise(&api);
     getters();
     broadcast::exercise();
     link::exercise();
     peers::install();
     install();
-    radio::exercise();
+    radio::exercise(&mut api);
     peers::pairing_key();
     let mut stalled = 0;
     let mut packets = 0;
@@ -318,13 +319,13 @@ pub extern "C" fn start() -> ! {
     print(b"selector passed 4096 scenarios, 122880 turns\n\0");
     channels::exercise();
     pipe::exercise();
-    gateway::exercise();
+    gateway::exercise(&mut api.gateway);
     hands::exercise();
     battery::exercise();
     hardware::exercise();
     timings::exercise();
     brightness::exercise();
-    poll::exercise();
+    poll::exercise(&api.gateway);
     tables::exercise();
     exit(0)
 }

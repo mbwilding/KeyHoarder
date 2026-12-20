@@ -25,6 +25,7 @@ pub struct Wires {
     pub settles: Cell<u32>,
     /// Whether each LED driver is running, once it has been told.
     pub leds: Cell<[Option<bool>; 2]>,
+    pub pwm: Cell<[[u8; 144]; 2]>,
     pages: Cell<[u8; 2]>,
     registers: Cell<[u8; REGISTERS]>,
     row: Cell<Option<usize>>,
@@ -39,6 +40,7 @@ impl Default for Wires {
             transfers: Cell::default(),
             settles: Cell::default(),
             leds: Cell::default(),
+            pwm: Cell::new([[0; 144]; 2]),
             pages: Cell::default(),
             registers: Cell::new(POWER_ON),
             row: Cell::default(),
@@ -51,9 +53,16 @@ impl Wires {
     pub fn plug_in(&self) {
         self.unplugged.set(false);
         self.registers.set(POWER_ON);
+        let mut pwm = self.pwm.get();
+        pwm[1].fill(0);
+        self.pwm.set(pwm);
         let mut leds = self.leds.get();
         leds[1] = None;
         self.leds.set(leds);
+    }
+
+    pub fn status_pins(&self) -> u8 {
+        self.registers.get()[0x15] & 0xc0
     }
 
     pub fn status_leds_off(&self) -> bool {
@@ -121,6 +130,11 @@ impl Bus for &Wires {
         if register == 0xfd {
             pages[chip] = data[0];
             self.pages.set(pages);
+        } else if pages[chip] == 0 && (0x24..=0xb3).contains(&register) {
+            let at = usize::from(register - 0x24);
+            let mut pwm = self.pwm.get();
+            pwm[chip][at..at + data.len()].copy_from_slice(data);
+            self.pwm.set(pwm);
         } else if (pages[chip], register) == (0x0b, 0x0a) {
             let mut leds = self.leds.get();
             leds[chip] = Some(data[0] != 0);

@@ -1,10 +1,16 @@
-//! The operating system the app runs on, which decides how the OS key is drawn.
+//! Platform names and symbols for keyboard modifiers.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Os {
     Linux,
     Mac,
     Windows,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SuperKey {
+    pub short: &'static str,
+    pub name: &'static str,
 }
 
 impl Os {
@@ -23,29 +29,25 @@ impl Os {
         }
     }
 
-    /// The mark drawn on the OS key.
-    pub fn super_icon(self) -> Glyph {
+    pub fn super_key(self) -> SuperKey {
         match self {
-            Self::Windows => Glyph {
-                path: include_str!("../assets/icons/windows.path"),
-                size: [1024.0, 1024.0],
-                filled: true,
+            Self::Linux => SuperKey {
+                short: "Super",
+                name: "Super",
             },
-            Self::Mac => Glyph {
-                path: "M9 9h6v6H9zM9 9V6.5A2.5 2.5 0 1 0 6.5 9zM15 9V6.5A2.5 2.5 0 1 1 17.5 9zM9 15v2.5A2.5 2.5 0 1 1 6.5 15zM15 15v2.5A2.5 2.5 0 1 0 17.5 15z",
-                size: [24.0, 24.0],
-                filled: false,
+            Self::Windows => SuperKey {
+                short: "Win",
+                name: "Windows",
             },
-            Self::Linux => Glyph {
-                path: include_str!("../assets/icons/linux.path"),
-                size: [448.0, 512.0],
-                filled: true,
+            Self::Mac => SuperKey {
+                short: "Cmd",
+                name: "Command",
             },
         }
     }
 }
 
-/// A modifier key, drawn as a symbol.
+/// A modifier key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Modifier {
     Control,
@@ -55,7 +57,7 @@ pub enum Modifier {
 }
 
 impl Modifier {
-    /// Reads a key legend such as `L CTRL` or `ALTGR` into the side it names and the modifier.
+    /// Reads a key legend such as `L Ctrl` or `Right Alt` into the side it names and the modifier.
     pub fn from_label(label: &str) -> Option<(&'static str, Self)> {
         let label = label.to_ascii_uppercase();
         let (side, name) = match label.split_once(' ') {
@@ -64,48 +66,48 @@ impl Modifier {
             Some(_) => return None,
             None => ("", label.as_str()),
         };
+        let key = current().super_key();
         Some(match name {
             "CTRL" | "CONTROL" => (side, Self::Control),
             "SHIFT" => (side, Self::Shift),
             "ALT" => (side, Self::Alt),
-            "ALTGR" => ("R", Self::Alt),
-            "OS" => (side, Self::Os),
+            _ if name.eq_ignore_ascii_case(key.short) || name.eq_ignore_ascii_case(key.name) => {
+                (side, Self::Os)
+            }
             _ => return None,
         })
     }
 }
 
 impl Os {
-    /// The symbol shown for a modifier, where this system has one people know: the OS key's
-    /// mark everywhere and Option's on a Mac. The rest are written as words.
     pub fn icon(self, modifier: Modifier) -> Option<Glyph> {
         match (modifier, self) {
-            (Modifier::Os, _) => Some(self.super_icon()),
             (Modifier::Alt, Self::Mac) => Some(Glyph {
                 path: "M3 7h6l6 10h6M14 7h7",
                 size: [24.0, 24.0],
-                filled: false,
             }),
             _ => None,
         }
     }
 }
 
-/// SVG path data with its view box, either filled or stroked.
+/// SVG path data with its view box.
 #[derive(Clone, Copy)]
 pub struct Glyph {
     pub path: &'static str,
     pub size: [f32; 2],
-    pub filled: bool,
 }
 
 /// The system this build runs on. In a browser it comes from the user agent.
 pub fn current() -> Os {
     #[cfg(target_arch = "wasm32")]
     {
-        web_sys::window()
-            .and_then(|w| w.navigator().user_agent().ok())
-            .map_or(Os::Linux, |agent| Os::from_user_agent(&agent))
+        static OS: std::sync::OnceLock<Os> = std::sync::OnceLock::new();
+        *OS.get_or_init(|| {
+            web_sys::window()
+                .and_then(|w| w.navigator().user_agent().ok())
+                .map_or(Os::Linux, |agent| Os::from_user_agent(&agent))
+        })
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

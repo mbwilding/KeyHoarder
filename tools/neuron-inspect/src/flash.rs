@@ -23,6 +23,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+const KEY_WINDOW: Duration = Duration::from_secs(30);
+
+fn confirmation_prompt() -> String {
+    format!(
+        "{} You have {} seconds.",
+        keyboards::DYGMA_DEFY.flash_instructions,
+        KEY_WINDOW.as_secs()
+    )
+}
+
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
 cargo flash-neuron --check-stock-crc <release.hex> <radio.hex> [--port <bootloader-port>]
 cargo flash-neuron --guarded-trial <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <trial-sha256>]
@@ -250,7 +260,7 @@ fn main() -> Result<()> {
         .is_some_and(|a| a == "stock" || a == "persistence");
     if matches!(
         first,
-        Some("--identify" | "--backup" | "--restore" | "--save")
+        Some("--identify" | "--half-loaders" | "--backup" | "--restore" | "--save")
     ) || (first == Some("--enter-bootloader") && !text)
     {
         return hid::run(&args);

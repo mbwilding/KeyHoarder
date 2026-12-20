@@ -3,6 +3,13 @@ mod entry_tests;
 use super::*;
 use std::io;
 
+#[test]
+fn confirmation_uses_the_defy_manifest_and_deadline() {
+    let prompt = confirmation_prompt();
+    assert!(prompt.starts_with(keyboards::DYGMA_DEFY.flash_instructions));
+    assert!(prompt.ends_with(&format!("{} seconds.", KEY_WINDOW.as_secs())));
+}
+
 #[derive(Default)]
 struct Mock {
     sent: Vec<u8>,
@@ -711,9 +718,9 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
     guard.preflight(&mut prefix)?;
     let mut expected = IDENTIFICATION.to_vec();
     expected.extend_from_slice(rf_request(&stock).as_bytes());
-    expected.extend_from_slice(b"C0002e000,000148b0,53dba730#");
+    expected.extend_from_slice(b"C0002e000,00014878,0019b822#");
     assert_eq!(prefix.sent, expected);
-    for image in [persistence_image(), vec![0x5a; 0x14878]] {
+    for image in [persistence_image(), vec![0x5a; 0x14cb0]] {
         let plan = Plan::new(APP, &image)?;
         let mut link = guard_replies();
         assert!(
@@ -746,8 +753,8 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
     let guard = Guard::synthetic(Mode::Rollback, &stock)?;
     let stock_plan = Plan::new(APP, &stock[APP - RF..])?;
     let known = known_applications(&stock_plan);
-    assert_eq!(known[0].0, "C0002e000,00014878,0019b822#");
-    assert_eq!(known[1].0, "C0002e000,000148b0,53dba730#");
+    assert_eq!(known[0].0, "C0002e000,00014cb0,d54abd9a#");
+    assert_eq!(known[1].0, "C0002e000,00014878,0019b822#");
     assert_eq!(known[2].0, "C0002e000,00017778,a14167c5#");
     assert_eq!(known[3].0, "C0002e000,00017538,b7fbe253#");
     assert_eq!(known[4].0, "C0002e000,00017468,20e99ef4#");

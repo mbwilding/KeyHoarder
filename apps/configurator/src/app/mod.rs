@@ -5,7 +5,9 @@ mod backup;
 mod edit;
 mod flash;
 mod keyboard;
+pub(crate) mod manager;
 mod notice;
+pub(crate) mod panel;
 mod session;
 
 pub use flash::{Firmware, Flash};
@@ -100,15 +102,19 @@ pub enum ComboFocus {
 
 /// Selections and text fields of the editors.
 pub struct Ui {
+    pub expanded: bool,
+    pub follow: bool,
+    pub choosing_virtual: bool,
     pub layer: u8,
     pub selected: Option<usize>,
     pub picker: PickerTab,
-    pub dialog: Option<Dialog>,
+    pub dialog: Option<(Dialog, u8)>,
     pub layer_name: TextEdit,
     pub custom_code: TextEdit,
     /// Whether the picker shows its raw key code field.
     pub custom_open: bool,
     pub fn_menu: bool,
+    pub layout_menu: bool,
     /// Whether the Layout Editor paints LED colors instead of mapping keys.
     /// The palette entry the color tools paint with.
     pub color: u8,
@@ -125,8 +131,6 @@ pub struct Ui {
     pub macro_delay: TextEdit,
     /// Which action of the selected key the picker edits.
     pub slot: usize,
-    /// Whether the shown layer follows the layer the keyboard is on.
-    pub follow: bool,
     pub combo: usize,
     pub combo_focus: ComboFocus,
     pub prefs: PrefsTab,
@@ -137,6 +141,9 @@ pub struct Ui {
 impl Default for Ui {
     fn default() -> Self {
         Self {
+            expanded: false,
+            follow: true,
+            choosing_virtual: false,
             layer: 0,
             selected: None,
             picker: PickerTab::default(),
@@ -145,6 +152,7 @@ impl Default for Ui {
             custom_code: TextEdit::new(""),
             custom_open: false,
             fn_menu: false,
+            layout_menu: false,
             color: 0,
             color_hex: TextEdit::new(""),
             hsv: rune_kit::Hsv::new(0.0, 0.0, 0.0),
@@ -157,7 +165,6 @@ impl Default for Ui {
             macro_text: TextEdit::new(""),
             macro_delay: TextEdit::new("100"),
             slot: 0,
-            follow: false,
             combo: 0,
             combo_focus: ComboFocus::default(),
             prefs: PrefsTab::default(),
@@ -165,8 +172,6 @@ impl Default for Ui {
         }
     }
 }
-
-const EVENTS: usize = 40;
 
 pub struct State {
     pub page: Page,
@@ -185,15 +190,15 @@ pub struct State {
     /// The notice is for work still going, so it has no timer.
     pub notice_busy: bool,
     pub notice_clock: notice::Clock,
-    pub events: Vec<String>,
+
     pub handle: Option<rune::AppHandle<State>>,
     pub firmware: Option<Firmware>,
     pub flash: Flash,
     /// The settings record taken before an update, compared after it.
     pub flash_before: Option<Vec<u8>>,
-    /// Keyboards to choose from when a scan finds more than one.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub found: Vec<crate::device::native::Found>,
+    pub manager: manager::Manager,
+    pub id: usize,
+    pub device: Option<crate::device::Found>,
 }
 
 impl Default for State {
@@ -218,33 +223,30 @@ impl State {
             notice: None,
             notice_busy: false,
             notice_clock: notice::Clock::default(),
-            events: Vec::new(),
+
             handle: None,
             firmware: None,
             flash: Flash::Idle,
             flash_before: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            found: Vec::new(),
+            manager: manager::Manager::default(),
+            id: manager::next_id(),
+            device: None,
         }
     }
 
-    pub fn note(&mut self, line: impl Into<String>) {
-        if self.events.len() == EVENTS {
-            self.events.remove(0);
-        }
-        self.events.push(line.into());
+    pub fn close_menus(&mut self) {
+        self.manager.menu = false;
+        self.ui.menu = false;
+        self.ui.fn_menu = false;
+        self.ui.layout_menu = false;
     }
 
     pub fn go(&mut self, page: Page) {
-        // The keyboard view shows held keys, so the keyboard reports them while it is open.
-        let watched = self.page == Page::Layout;
         self.page = page;
+        self.ui.choosing_virtual = false;
         self.ui.dialog = None;
-        self.ui.menu = false;
+        self.close_menus();
         self.close_macros();
-        if watched != (page == Page::Layout) {
-            self.watch_keys(page == Page::Layout);
-        }
     }
 
     /// The keyboard once every setting has been read.

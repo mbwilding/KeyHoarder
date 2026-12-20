@@ -21,6 +21,11 @@ pub fn demo(s: &mut State) {
     s.ui.selected = Some(17);
 }
 
+fn demo_expanded(s: &mut State) {
+    demo_live(s);
+    s.toggle_expanded();
+}
+
 fn demo_live(s: &mut State) {
     demo(s);
     s.ui.selected = None;
@@ -38,7 +43,7 @@ fn demo_colors(s: &mut State) {
 pub(crate) fn poll(s: &mut State, t: f64, tx: &mut rune::Tx) -> bool {
     let (changed, again) = s.notice_tick(t);
     if let Some(at) = again {
-        tx.wake_at(at);
+        tx.wake_at(at.min(t + 1.0 / 30.0));
     }
     changed
 }
@@ -52,6 +57,16 @@ fn demo_notice(s: &mut State) {
 fn demo_paint(s: &mut State) {
     demo_colors(s);
     s.open_colors();
+    for strip in keyboards::DYGMA_DEFY
+        .strips
+        .iter()
+        .filter(|s| !s.outline.is_empty())
+    {
+        for i in 0..strip.count {
+            s.choose_color(1 + (i % 10) as u8);
+            s.paint_led(strip.first + i);
+        }
+    }
     s.choose_color(6);
 }
 
@@ -110,6 +125,13 @@ fn demo_settings(s: &mut State) {
     s.go(Page::Preferences);
 }
 
+fn demo_power(s: &mut State) {
+    demo_settings(s);
+    s.ui.prefs = app::PrefsTab::Wireless;
+    let (sleep, _) = s.ready().unwrap().scalar("idleleds.true_sleep").unwrap();
+    s.set_scalar(sleep, 1);
+}
+
 fn demo_firmware(s: &mut State) {
     demo(s);
     s.go(Page::Firmware);
@@ -117,6 +139,14 @@ fn demo_firmware(s: &mut State) {
 
 fn demo_keyboards(s: &mut State) {
     demo(s);
+    s.select_layer(1);
+    s.simulate_key(18);
+    s.go(Page::Devices);
+}
+
+fn demo_sessions(s: &mut State) {
+    demo_keyboards(s);
+    s.add_virtual(&keyboards::ZSA_VOYAGER);
     s.go(Page::Devices);
 }
 
@@ -131,6 +161,7 @@ pub fn start() {
         scenes: &[
             ("layout", demo),
             ("live", demo_live),
+            ("expanded", demo_expanded),
             ("colors", demo_colors),
             ("notice", demo_notice),
             ("paint", demo_paint),
@@ -143,8 +174,12 @@ pub fn start() {
             ("multi_actions", demo_multi_actions),
             ("combos", demo_combos),
             ("settings", demo_settings),
+            ("power", demo_power),
             ("firmware", demo_firmware),
             ("keyboards", demo_keyboards),
+            ("sessions", demo_sessions),
+            ("manager", |_| {}),
+            ("virtual", |s| s.ui.choosing_virtual = true),
             ("voyager", demo_voyager),
         ],
         fonts: &[
@@ -162,14 +197,47 @@ pub fn start() {
     #[cfg(target_arch = "wasm32")]
     let app = {
         let watch = handle.clone();
-        app.on_ready(move |_| device::web::watch_disconnects(watch.clone()))
+        app.on_ready(move |_| {
+            device::web::watch(watch.clone());
+            device::web::scan(watch.clone(), true);
+        })
+    };
+    #[cfg(target_os = "linux")]
+    let app = {
+        let startup = handle.clone();
+        app.on_ready(move |_| {
+            if let Err(err) = device::native::watch(startup.clone()) {
+                startup.update(move |s, _| {
+                    s.notify(
+                        app::Tone::Bad,
+                        format!("Automatic detection unavailable. Use Rescan. {err}"),
+                    )
+                });
+            }
+            startup.update(|state, _| {
+                if state.page == Page::Devices
+                    && !state.ui.choosing_virtual
+                    && !state.port.is_open()
+                {
+                    state.manager.found.clear();
+                    state.connect();
+                }
+            });
+        })
     };
     app.init(move || {
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut state = State {
+            manager: app::manager::Manager {
+                panel_height: app::panel::load_height(),
+                picker_layout: app::panel::load_layout(),
+                ..Default::default()
+            },
             handle: Some(handle.clone()),
             ..State::new()
         };
+        #[cfg(target_os = "linux")]
+        state.scan_keyboards();
         // Preloads an image for the Firmware Update page, for runs driven without dialogs.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = std::env::var_os("CONFIGURATOR_FIRMWARE") {

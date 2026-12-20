@@ -23,6 +23,18 @@ Two runs matched across 4,096 scenarios with 30 turns each. Checks include the p
 
 The comparison uses stable samples within each call. Timers are scripted. Reset returns to allow inspection of the next state. There is no radio execution, durable settings write, physical USB activity or timing measurement.
 
+## Rust wireless support
+
+**The installed controller still requires cables.** The regular build leaves the RF host idle. The `rf-replay` build compiles [Neuron callbacks](../keyboards/dygma/defy/neuron-wireless/src/rf_host.rs) but does not enable the transmitter at startup.
+
+The installer and [gateway library](../crates/dygma-rf-gateway/src/lib.rs) share the table verifier below. Binding requires a trusted RF image. Checking the tables alone cannot authenticate executable code. The [host adapter](../crates/dygma-rf-gateway/src/host.rs) assumes that the board already holds the external HF clock for USB and keeps it until reset. Neither vendor clock callback can stop it. The board must reserve the radio peripherals before initialisation and keep them across errors. Startup checks the host result and all three channel allocations before setting the address, applying power and opening the two pipes. On failure, stop and reset before using the radio again.
+
+The [stream adapter](../crates/dygma-rf-gateway/src/radio.rs) reads each side through the published receive and load functions. [Pipe::service](../crates/usb-composite/src/rf.rs) retains a partial frame, clears it on disconnect and retries a rejected write without repeating an accepted input. Disconnects are latched so a reconnect between turns still clears stale state. The board polls the gateway once and services each side independently.
+
+Run `cargo xtask connection` to exercise the vendor table in QEMU. The guest binds before replacing the directory for the stock comparison. Radio startup uses simulated peripherals. The vendor byte queues handled 2,320 frames at every ring offset across both sides, each read in two parts, and 4,640 rejected sends before successful retries. Run `cargo test -p dygma-neuron-wireless --test usb radio_retries` for the press and release test. The plain RF replay with stack tracing left 29,076 bytes spare in the guest. Check timing, interrupt routing and memory again on the integrated target before enabling RF.
+
+[Bluetooth HID](../crates/hid-reports/src/bluetooth.rs) shares the report map with USB. Each encrypted connection needs its own session and subscriptions. Report mode sends the payload without the report ID. A full keyboard report needs room for 29 bytes. If the transport cannot send it, keep the report pending until the payload limit permits it. Boot mode uses six key slots with rollover and three mouse bytes. Tests cover usages 4 through 221, subscriptions, suspend, LED writes and rejected sends. There is no Bluetooth stack or pairing on this build. Do not allocate bond storage over either settings slot.
+
 ## RF table layout
 
 The [package verifier](../tools/neuron-inspect/src/radio.rs) checks the four directory entries starting at `0x27200` against the pinned [JayLabs headers](https://github.com/Dygmalab/rf_host_device/tree/983721e1e6842bf4b51d4a8786db109f493c2fa5/includes). It checks the 16 byte markers and exact declared Thumb pointers after verifying the input hash. This is static inspection. The tool never calls an RF entry.

@@ -13,7 +13,14 @@ pub struct Identity {
 
 /// Board services the USB runtime reaches through the configuration.
 pub trait Platform {
+    const SELF_POWERED: bool = true;
+
     fn identity(&self) -> Identity;
+
+    #[cfg(feature = "half-probe")]
+    fn half_loaders(&self) -> Option<&[u8]> {
+        None
+    }
 
     fn prepare(&mut self, _config: &mut Configuration) {}
 

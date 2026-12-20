@@ -3,6 +3,8 @@ use keyboard_settings::Configuration;
 
 #[derive(Default)]
 pub struct Neuron {
+    #[cfg(feature = "half-probe")]
+    pub half_report: Option<[u8; defy_half_loader::survey::SIZE]>,
     #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
     pub(crate) loader: Option<crate::n2::N2<embassy_nrf::nvmc::Nvmc<'static>>>,
     #[cfg(feature = "settings-diagnostics")]
@@ -23,6 +25,11 @@ impl Neuron {
 }
 
 impl Platform for Neuron {
+    #[cfg(feature = "half-probe")]
+    fn half_loaders(&self) -> Option<&[u8]> {
+        self.half_report.as_ref().map(|v| v.as_slice())
+    }
+
     fn identity(&self) -> usb_composite::Identity {
         const KEYBOARD: keyboards::Keyboard = keyboards::DYGMA_DEFY;
         usb_composite::Identity {

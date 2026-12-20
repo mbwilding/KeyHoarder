@@ -22,11 +22,11 @@ const SECOND_HID: &str = "C0002e000,00017538,b7fbe253#";
 const THIRD_HID: &str = "C0002e000,00017778,a14167c5#";
 #[cfg(test)]
 pub(super) const INSTALLED_HID_SHA256: &str =
-    "3bbc555f3104e8214d4d02b1e098c75db514d610bd968398942954928d406764";
-const INSTALLED_HID: &str = "C0002e000,000148b0,53dba730#";
+    "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
+const INSTALLED_HID: &str = "C0002e000,00014878,0019b822#";
 /// The HID build that replaces it. Neither holds private data, so both are pinned here.
-const UPGRADE: &str = "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
-const UPGRADED: &str = "C0002e000,00014878,0019b822#";
+const UPGRADE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
+const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Mode {

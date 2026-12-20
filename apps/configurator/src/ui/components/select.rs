@@ -14,29 +14,35 @@ fn chevrons(p: &Palette) -> El {
 }
 
 /// The closed box. `key` names it for the list to anchor to.
-pub fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str) -> El {
+fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str, tool_count: usize) -> El {
     row()
         .key(key)
         .role("button")
         .label(kind)
         .focusable(true)
-        .w(240.0)
+        .w(match crate::ui::room() {
+            room if room < crate::ui::TOOLS_INLINE => {
+                (room - 4.0 - tool_count as f32 * 40.0).clamp(84.0, 240.0)
+            }
+            room => (168.0 + room - crate::ui::TOOLS_INLINE).min(240.0),
+        })
         .h(42.0)
-        .px(10.0)
-        .gap(12.0)
+        .px(if crate::ui::room() < 360. { 4. } else { 10. })
+        .gap(if crate::ui::room() < 360. { 2. } else { 12. })
         .items_center()
         .radius(theme::RADIUS)
         .on_press(|s: &mut State| s.ui.menu = !s.ui.menu)
         .child(
-            el().w(30.0).child(
-                text(if number == 0 {
-                    "#".into()
-                } else {
-                    format!("#{number}")
-                })
-                .font(theme::TOOL)
-                .color(p.muted),
-            ),
+            el().w(if crate::ui::room() < 360. { 24. } else { 30. })
+                .child(
+                    text(if number == 0 {
+                        "#".into()
+                    } else {
+                        format!("#{number}")
+                    })
+                    .font(theme::TOOL)
+                    .color(p.muted),
+                ),
         )
         .child(
             col()
@@ -50,7 +56,7 @@ pub fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str) ->
 
 /// The open list under the box keyed `anchor`. `entries` are element key, label and whether
 /// it is the current one; `choose` gets the index.
-pub fn list(
+fn list(
     p: &Palette,
     anchor: &str,
     entries: Vec<(String, String, bool)>,
@@ -58,7 +64,7 @@ pub fn list(
 ) -> El {
     let mut items = col()
         .key("menu")
-        .w(280.0)
+        .w(crate::ui::room().min(280.0))
         .padding(4.0)
         .radius(theme::RADIUS)
         .fill(p.raised)
@@ -104,15 +110,23 @@ pub fn list(
                 })),
         );
     }
-    el().raise()
-        .pin(Some(0.0), Some(0.0), None, None)
-        .child(
-            el().key("menu-backdrop")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .anchored_backdrop(anchor)
-                .on_press(|s: &mut State| s.ui.menu = false),
-        )
-        .child(items)
+    items
+}
+
+pub fn dropdown(trigger: El, items: Option<El>, dismiss: fn(&mut State)) -> El {
+    let root = el().child(trigger);
+    let Some(items) = items else { return root };
+    root.on_focus_within_change(move |s: &mut State, within, _| {
+        if !within {
+            dismiss(s);
+        }
+    })
+    .on_escape(move |s: &mut State, _| dismiss(s))
+    .child(
+        el().raise()
+            .pin(Some(0.0), Some(0.0), None, None)
+            .child(items),
+    )
 }
 
 /// The box with its tools inside and, while open, its list.
@@ -131,6 +145,7 @@ pub fn boxed(
         .and_then(|i| entries.get(i))
         .map_or("None", |e| e.1.as_str())
         .to_owned();
+    let items = (s.ui.menu && !entries.is_empty()).then(|| list(p, key, entries, choose));
     let mut out = row()
         .h(44.0)
         .pr(if tools.is_empty() { 0.0 } else { 4.0 })
@@ -139,12 +154,20 @@ pub fn boxed(
         .radius(theme::RADIUS)
         .fill(p.sidebar.alpha(0.2))
         .border(1.0, if s.ui.menu { p.accent } else { p.line })
-        .child(trigger(p, key, current.map_or(0, |i| i + 1), kind, &name));
+        .child(dropdown(
+            trigger(
+                p,
+                key,
+                current.map_or(0, |i| i + 1),
+                kind,
+                &name,
+                tools.len(),
+            ),
+            items,
+            |s| s.ui.menu = false,
+        ));
     for tool in tools {
         out = out.child(tool);
-    }
-    if s.ui.menu && !entries.is_empty() {
-        out = out.child(list(p, key, entries, choose));
     }
     out
 }

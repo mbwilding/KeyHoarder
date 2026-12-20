@@ -4,17 +4,39 @@ The Rune configurator for the Rust keyboard firmware, for the desktop and the br
 
 It talks only the [HID configuration protocol](../../docs/config-protocol.md). There is no Focus and no serial port. Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** writes back the settings as the app last read them clean or saved, as live edits; it cannot know about unsaved edits made before it connected.
 
+## Workspace
+
+The Layout Editor stays open behind Keyboard Manager, Settings and Firmware Update. Use the logo to manage keyboards. With several sessions open, use the keyboard name to switch between them. Each session keeps its own edits, active layer and live events. The manager shows the colours of each active layer. A virtual keyboard lasts until you remove it or close the app. Export a backup to keep its edits.
+
+Drag the divider above the action strip to resize the lower panel. Double click to restore automatic sizing. In Keys & Shortcuts choose QWERTY, Dvorak, Colemak or Workman above the number pad. This changes the picker only. The desktop app remembers both preferences in the local keyboard-configurator settings folder. The browser uses site storage. Use **Save changes** to keep keyboard edits after a power cycle.
+
+On the Defy, LED settings control the wired and wireless idle timeouts. Battery settings control energy saving and True sleep separately. With True sleep enabled, the delay starts when the wireless lights turn off automatically. The controller requests sleep only when at least one half is wireless. The experimental half firmware simulates the lighting response. Physical sleep and wake still need hardware testing.
+
+The shared interface palette is in [theme.rs](src/ui/theme.rs). LED colours come from the keyboard.
+
 ## Screens
 
 | Screen | What it does |
 | --- | --- |
-| Keyboard Manager | Connect, disconnect, read the settings again, see the device, both halves and the event log |
-| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The selected key shows its five actions (tap, hold, tap then hold, double tap, double tap then hold) above the picker; choose one, then pick what it does. A hold that is a modifier or a layer shift is stored as a tap-hold key code, anything more as a multi-action entry (up to 70) that the app allocates and frees. Held keys light up as you press them, the header shows the layer the keyboard is on, and Follow makes the shown layer track it. Each key is tinted and outlined in the color its layer gives its LED and the underglow is drawn around the halves. Drag a key onto another to swap what they send and their colors. The Combos tab lists the combos: choose one to mark its keys, click keys to add or remove them and click its result to pick what it does. The Colors tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a color picker, a hex field and, on RGBW boards, a white level |
+| Keyboard Manager | Choose an available keyboard, add a virtual model, check connection details, reload settings or disconnect |
+| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The selected key shows its five actions (tap, hold, tap then hold, double tap, double tap then hold) above the picker; choose one, then pick what it does. A hold that is a modifier or a layer shift is stored as a tap-hold key code, anything more as a multi-action entry (up to 70) that the app allocates and frees. Held keys light up automatically. The Follow eye is on by default. The layer list switches the keyboard and the editor follows physical switches. Turn it off to browse independently. Held keys and edits stay live. Keyboard Manager always shows the active layer’s colours. Expand hides the editor for a live, read only keyboard view. Press Escape or use the collapse button to restore the editor. The keyboard and underglow scale together to fit the window. Each key is tinted and outlined in the color its layer gives its LED and the underglow follows each half. The preview blends colours between LED centres. Clicking the outline paints one LED at a time. Drag a key onto another to swap what they send and their colors. The Combos tab lists the combos: choose one to mark its keys, click keys to add or remove them and click its result to pick what it does. The Colors tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a color picker, a hex field and, on RGBW boards, a white level |
 | Macro editor | Shown under the keyboard in place of the picker, with Back to keyboard to return. Opened from a key: the Macros tab of the picker makes a macro for the selected key or opens the one it runs. Step timeline, typed text, delays, picked keys, move, change and delete steps, memory meter, run on the keyboard |
-| Settings | Every scalar the firmware reports, default layer, LED effect, battery and radio, key scan interval, backup and restore |
+| Settings | Settings for supported features, default layer, LED effect, key scan interval, backup and restore |
 | Firmware Update | Shows the running firmware and installs an application image chosen from disk through the loader: top left key, checks, erase, write, CRC32, start, then a settings comparison. Web Serial in the browser |
 
+The rename field shows the number of UTF-8 bytes used and caps input at the keyboard's limit, currently 12 bytes. Rename, Copy and Clear keep the target layer they opened on. Dropdowns close on focus loss or Escape. Notifications stay above dialogs. The line along the bottom counts down for four seconds, or eight for errors. Hovering restarts the timer and holds it until the pointer leaves.
+
 The key picker has tabs for keys and shortcuts, layers and modifiers (layer shift, move, one shot, and tap-hold where a key's actions are not shown), macros, media and LED, mouse and wireless. Tabs follow the `[features]` of the keyboard manifest.
+
+The same modifier appears as **Super** on Linux, **Win** on Windows and **Cmd** on macOS. Keycaps, the picker and the shortcut bar follow the system running the Configurator. Tooltips use the full names. Switching systems leaves the saved key assignments unchanged.
+
+An **R** marks a modifier on the right, as in **R Ctrl**, **R Shift**, **R Alt** and **R Super**. Some host layouts use **R Alt** for AltGr. Shifted numbers and punctuation show their US symbols, so **Shift+1** appears as **!**. Select the key to see the underlying assignment in the picker. A different system input layout can produce different characters.
+
+For a tap and hold assignment, the hold appears above the tap. **Multi** means at least one additional gesture is assigned. Select the key to see all five actions.
+
+The action strip keeps the selected key and gesture visible in **Colors** and **Combos**. Click an action to resume editing that key. Keys pressed together share the same combo number on their layer. Hover over a numbered key to see the combinations and results. The number identifies a group, so the keys can be pressed in any order. The default combo window is 30 ms. A saved window takes precedence.
+
+**Meh** holds Ctrl, Alt and Shift together. **Hyper** adds Super, Win or Cmd. Both include Shift, so the keycap shows the chord name once even when the stored base key is Left Shift. A shortcut with another key still shows it, for example **Hyper+A**.
 
 A backup is the firmware settings record, the same file [`neuron-flash --backup`](../../docs/neuron-flash.md) writes. Restoring applies it as live edits and reads everything back; nothing reaches flash until it is saved.
 
@@ -35,28 +57,28 @@ The keyboard drawing comes from the [`keyboards`](../../docs/keyboards.md) regis
 ## Run
 
 ```sh
-cargo run
+cargo config-desktop
 ```
 
-Press **Connect keyboard**, or **Use a simulated keyboard** to try every screen without hardware. Desktop device access is hidraw on Linux and needs read and write access to the keyboard's configuration interface.
+Desktop scans at startup. One keyboard opens directly in the Layout Editor. If several are connected, the app reads them concurrently and shows their previews in Keyboard Manager. Keyboard Manager updates when keyboards are plugged in or removed. A newly attached keyboard opens automatically if it is the only one available. An existing session or open virtual chooser stays in place. **Rescan** remains available if automatic detection fails. **Disconnect** returns to the list without reconnecting automatically. Choose **Add virtual** and select a model to edit without hardware. Desktop device access is hidraw on Linux and needs read and write access to the keyboard's configuration interface.
 
 ### Browser
 
-Use Chrome or Edge. `localhost` counts as a secure context for WebHID.
+Use Chrome or Edge. `localhost` counts as a secure context for WebHID. Use **Connect USB** to grant access to a keyboard. On subsequent visits and when devices connect or disconnect, the Configurator checks for keyboards the browser still allows this site to use. It opens each approved keyboard automatically and shows the editor directly for a single match. New or revoked permissions require the chooser again.
 
 ```sh
-cargo web serve
+cargo config-web serve
 ```
 
-Open <http://localhost:8000/>. `cargo web build` writes the page to `target/web`. The [Pages workflow](../../.github/workflows/pages.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to GitHub Pages at `https://mbwilding.github.io/keyboard/`; it can also be started by hand. It has not run: Pages must first be enabled for the repository with GitHub Actions as the source, which GitHub offers for a private repository only on a paid plan. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
+Open <http://localhost:8000/>. `cargo config-web build` writes the page to `target/web`. The [Pages workflow](../../.github/workflows/pages.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to GitHub Pages at `https://mbwilding.github.io/keyboard/`; it can also be started by hand. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
 
 ## Checks
 
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo clippy --lib --target wasm32-unknown-unknown -- -D warnings
-cargo test -- --ignored attached --nocapture
+cargo test -p configurator
+cargo clippy -p configurator --all-targets -- -D warnings
+cargo clippy -p configurator --lib --target wasm32-unknown-unknown -- -D warnings
+cargo test -p configurator -- --ignored attached --nocapture
 ```
 
 The tests drive the views with pointer events against the simulated keyboard and read the results back from its settings. The last command reads every setting from an attached keyboard through the desktop transport. It sends no write, save or loader request.
@@ -64,8 +86,8 @@ The tests drive the views with pointer events against the simulated keyboard and
 Snapshots render without a window:
 
 ```sh
-cargo run -- --list-scenes
-cargo run -- --snap layout.png --scene layout --settle --size 1360x900 --scale 1
+cargo config-desktop --list-scenes
+cargo config-desktop --snap layout.png --scene layout --settle --size 1360x900 --scale 1
 ```
 
 The Nix shell puts the window system and Vulkan libraries on `LD_LIBRARY_PATH`, which the window and the snapshots both need on NixOS.
@@ -73,7 +95,7 @@ The Nix shell puts the window system and Vulkan libraries on `LD_LIBRARY_PATH`, 
 A debug build can also be driven in its real window through Rune's inspect socket, newline delimited JSON-RPC on a Unix socket:
 
 ```sh
-cargo run -- --inspect-socket /tmp/configurator.sock --inspect-background
+cargo config-desktop --inspect-socket /tmp/configurator.sock --inspect-background
 ```
 
 `find` looks an element up by `key` or `text`, `input` with `{"key": "connect-keyboard"}` taps it, `wait` blocks on a key, a text or `{"idle": true}` and `snap` writes the window to a PNG. Element keys are the ones the tests click, such as `nav/Layout`, `layer/9`, `key/17`, `pick/5` and `save`.
@@ -83,3 +105,6 @@ cargo run -- --inspect-socket /tmp/configurator.sock --inspect-background
 The application icon is drawn by `build.rs` into a PNG and a multi size `.ico`. On Windows the `.ico` is embedded as icon resource 1 with `embed-resource` and the windows load it through `set_app_icon_resource`; elsewhere `main.rs` passes the PNG to `set_app_icon`. The sidebar draws the same mark in `ui/components/nav.rs` and the web build ships `assets/icon.svg` as its favicon. Change all three together.
 
 Pinned to Rune `daff516`, which needs no `[patch.crates-io]` entries. Every Rune line must name the same revision. The browser build disables Rune's default features and enables `embedded-fonts`, `layer-effects` and `webgl`; without `layer-effects` the web renderer skips every shape, so keys and icons vanish. WebHID needs `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.
+
+
+Battery indicators, settings and key actions appear only for keyboards declaring `battery = true` in their manifest. Battery models must support [HID battery updates](../../docs/config-protocol.md#battery-events). The Configurator subscribes and reads the initial battery state before completing the connection. Split keyboards such as the Defy show left and right percentages. A single keyboard shows one percentage. The Voyager skips battery requests entirely. Radio controls use the separate `wireless` flag.

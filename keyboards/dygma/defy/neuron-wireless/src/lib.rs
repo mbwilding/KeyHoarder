@@ -2,9 +2,13 @@
 #![forbid(unsafe_code)]
 
 pub mod bridge;
+#[cfg(feature = "half-capture")]
+pub mod capture;
 #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 pub mod connection {
     pub use dygma_connection::*;
+    #[cfg(feature = "rf-replay")]
+    pub use dygma_rf_gateway as gateway;
     pub use usb_composite::rf;
 }
 #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
@@ -14,6 +18,8 @@ mod n2;
 mod neuron;
 #[cfg(any(test, target_arch = "arm"))]
 mod nvmc;
+#[cfg(all(feature = "rf-replay", target_os = "none"))]
+pub mod rf_host;
 pub mod rf_resources;
 pub mod vbus;
 

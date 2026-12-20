@@ -109,8 +109,8 @@ fn prepare_persistence(port: &mut (impl Link + ?Sized)) -> Result<()> {
             "key confirmation unavailable. Check the firmware and release the top left key.".into(),
         );
     }
-    eprintln!("Tap the physical top left key on the left half within 30 seconds.");
-    let deadline = Instant::now() + Duration::from_secs(30);
+    eprintln!("{}", crate::confirmation_prompt());
+    let deadline = Instant::now() + crate::KEY_WINDOW;
     for _ in 0..POLLS {
         if Instant::now() >= deadline {
             break;
@@ -130,7 +130,7 @@ fn prepare(port: &mut (impl Link + ?Sized)) -> Result<()> {
     if !reply(port, Duration::from_secs(10))?.is_empty() {
         return Err("unexpected stock activation reply".into());
     }
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + crate::KEY_WINDOW;
     for i in 0..POLLS {
         if Instant::now() >= deadline {
             break;
@@ -143,7 +143,7 @@ fn prepare(port: &mut (impl Link + ?Sized)) -> Result<()> {
             "true" => return Ok(()),
             "false" => {
                 if i == 0 {
-                    eprintln!("Press the top left key on the left half now.");
+                    eprintln!("{}", keyboards::DYGMA_DEFY.flash_instructions);
                 }
                 port.settle();
             }

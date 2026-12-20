@@ -25,6 +25,10 @@ impl Controller {
         self.wired.set_both_wired(both_wired);
     }
 
+    pub fn set_battery_saving(&mut self, mode: u8) {
+        self.wired.set_battery_saving(mode);
+    }
+
     pub fn set_keyscan_interval(&mut self, value: u8) {
         self.wired.set_keyscan_interval(value);
     }
@@ -60,10 +64,10 @@ impl Controller {
         }
     }
 
-    pub fn rearm(&self, port: Port) -> Option<(dygma_protocol::spi::Rearm, u32)> {
+    pub fn rearm(&self, port: Port) -> Option<(dygma_protocol::spi::Rearm, u32, u32)> {
         let last = self.wired.last_activity(port)?;
         let plan = self.links[port.index()].rearm();
-        Some((plan, last))
+        Some((plan, last, self.wired.disconnect_ms(port) / 2))
     }
 
     pub fn response(&self, port: Port) -> &[u8] {

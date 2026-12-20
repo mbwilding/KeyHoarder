@@ -15,6 +15,8 @@ pub struct Key {
     pub h: f32,
     /// Degrees clockwise about the key centre.
     pub r: f32,
+    /// Clockwise degrees relative to the key face, including any mirroring.
+    pub legend_angle: f32,
     /// The key's LED in a layer's color map.
     pub led: Option<u16>,
     /// Keycap outline in key units from the top left of the key's box, before rotation.
@@ -30,6 +32,7 @@ pub struct Features {
     pub combos: bool,
     pub mouse_keys: bool,
     pub lighting: bool,
+    pub battery: bool,
     pub wireless: bool,
     pub split: bool,
 }
@@ -52,6 +55,9 @@ pub struct Strip {
     pub count: u16,
     /// Where each LED is drawn, as a line between two points in key units; empty or one per LED.
     pub segments: &'static [[f32; 4]],
+    /// Closed path through LED centres in address order.
+    pub outline: &'static [[f32; 2]],
+    pub bends: &'static [(u16, f32, f32)],
 }
 
 /// A factory layer.
@@ -145,7 +151,8 @@ mod tests {
         assert_eq!((defy.usb_manufacturer, defy.name), ("Dygma", "Dygma Defy"));
         assert_eq!((defy.positions(), defy.keys.len()), (80, 70));
         assert_eq!(defy.index(&defy.keys[69]), 79);
-        assert!(defy.features.wireless && defy.features.combos);
+        assert!(defy.features.battery && defy.features.wireless && defy.features.combos);
+        assert!(!find("zsa", "voyager").unwrap().features.battery);
         assert_eq!(defy.firmware[0].board, "neuron-wireless");
         assert_eq!(defy.firmware[0].features, ["device"]);
         assert_eq!(

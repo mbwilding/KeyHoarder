@@ -1,5 +1,5 @@
-//! `cargo web build` compiles the Configurator for wasm32 and runs wasm-bindgen as a library.
-//! `cargo web serve [port]` also serves the page on localhost, a secure context for WebHID.
+//! `cargo config-web build` compiles the Configurator for wasm32 and runs wasm-bindgen as a library.
+//! `cargo config-web serve [port]` also serves the page on localhost, a secure context for WebHID.
 
 use std::{
     error::Error,
@@ -30,7 +30,8 @@ const PAGE: &str = r#"<!doctype html>
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
+        .ancestors()
+        .nth(3)
         .unwrap()
         .to_path_buf()
 }
@@ -76,7 +77,10 @@ fn build() -> Result<PathBuf> {
         .generate(&out)
         .map_err(|e| format!("wasm-bindgen: {e:#}"))?;
     fs::write(out.join("index.html"), PAGE)?;
-    fs::copy(root.join("assets/icon.svg"), out.join("icon.svg"))?;
+    fs::copy(
+        root.join("apps/configurator/assets/icon.svg"),
+        out.join("icon.svg"),
+    )?;
     let size = fs::metadata(out.join("app_bg.wasm"))?.len();
     println!("Built {} ({} KiB wasm)", out.display(), size / 1024);
     Ok(out)
@@ -156,6 +160,8 @@ fn main() -> Result<()> {
         ["build"] => build().map(drop),
         ["serve"] => serve(&build()?, 8000),
         ["serve", port] => serve(&build()?, port.parse()?),
-        _ => Err("usage: cargo web build | cargo web serve [port] [--offline]".into()),
+        _ => {
+            Err("usage: cargo config-web build | cargo config-web serve [port] [--offline]".into())
+        }
     }
 }

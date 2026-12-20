@@ -18,6 +18,7 @@ use std::{
 };
 
 pub const USAGE: &str = "cargo flash-neuron --identify [--device <hidraw>]
+cargo flash-neuron --half-loaders [--device <hidraw>]
 cargo flash-neuron --backup <output.record> [--device <hidraw>]
 cargo flash-neuron --restore <input.record> [--device <hidraw> --confirm-restore]
 cargo flash-neuron --save [--device <hidraw> --confirm-save]
@@ -75,8 +76,8 @@ fn enter<T: Transport>(client: &mut Client<T>) -> Result<()> {
         LoaderState::Waiting => {}
         state => return Err(format!("loader entry not armed: {state:?}").into()),
     }
-    println!("Press and release the top left key on the left half within 30 seconds.");
-    let deadline = Instant::now() + Duration::from_secs(30);
+    println!("{}", crate::confirmation_prompt());
+    let deadline = Instant::now() + crate::KEY_WINDOW;
     while Instant::now() < deadline {
         match client.loader(LoaderStep::Status)? {
             LoaderState::Confirmed => {
@@ -101,7 +102,12 @@ pub fn run(args: &[OsString]) -> Result<()> {
         .map(|a| a.to_str().ok_or(USAGE))
         .collect::<std::result::Result<_, _>>()?;
     match args.as_slice() {
-        ["--identify"] | ["--backup", _] | ["--save"] | ["--enter-bootloader"] => list(),
+        ["--identify"]
+        | ["--half-loaders"]
+        | ["--backup", _]
+        | ["--save"]
+        | ["--enter-bootloader"] => list(),
+        ["--half-loaders", "--device", device] => half_loaders(&mut open(device)?),
         ["--identify", "--device", device] => {
             let mut client = open(device)?;
             let device = client.describe()?;
@@ -165,4 +171,69 @@ pub fn run(args: &[OsString]) -> Result<()> {
         ] => enter(&mut open(device)?),
         _ => Err(USAGE.into()),
     }
+}
+
+fn half_loaders(client: &mut Client<impl Transport>) -> Result<()> {
+    use config_protocol::{Diagnostic, Request, Response};
+    use defy_half_loader::survey::{RECORD, SIZE, Snapshot};
+    let id = client.describe()?;
+    if id.vendor != "dygma" || id.model != "defy" || id.board != "neuron-wireless" {
+        return Err("expected a Defy wireless Neuron".into());
+    }
+    let records = client.call(&Request::Diagnostics(Diagnostic::HalfLoaders), |response| {
+        let Response::Table(bytes) = response else {
+            return None;
+        };
+        let data: &[u8; SIZE] = bytes.try_into().ok()?;
+        Some([
+            Snapshot::decode(&data[..RECORD])?,
+            Snapshot::decode(&data[RECORD..])?,
+        ])
+    })?;
+    let mut complete = true;
+    for (side, snapshot) in ["Left", "Right"].into_iter().zip(records) {
+        if let Some(fault) = snapshot.fault {
+            complete = false;
+            println!(
+                "{side} probe stopped at step {} ({fault:?})",
+                snapshot.stage
+            );
+            if snapshot.stage <= 3 && fault != defy_half_loader::survey::Fault::Layout {
+                continue;
+            }
+        }
+        let [
+            device,
+            loader,
+            hardware,
+            version,
+            base,
+            seal,
+            app,
+            available,
+            erase,
+            write,
+            max,
+        ] = snapshot.info;
+        println!(
+            "{side} device {device:#x}, loader {loader:#x}, hardware {hardware:#x}, version {version:#x}"
+        );
+        println!(
+            "Flash {base:#x}, seal {seal:#x}, application {app:#x}, available {available}, erase {erase}, write {write}, maximum {max}"
+        );
+        if snapshot.fault.is_none() {
+            if let Some((version, size, crc)) = snapshot.program() {
+                println!(
+                    "Seal reports version {version:#x}, {size} bytes, program CRC32 {crc:08x}"
+                );
+            } else {
+                complete = false;
+                println!("Invalid or unknown seal");
+            }
+        }
+    }
+    if !complete {
+        return Err("incomplete half loader survey".into());
+    }
+    Ok(())
 }

@@ -27,6 +27,8 @@ pub struct Manifest {
     /// top left of the key's own box, before its rotation.
     #[serde(default)]
     pub shapes: BTreeMap<String, Vec<[f32; 2]>>,
+    #[serde(default)]
+    pub legend_angles: BTreeMap<String, f32>,
     pub layout: Layout,
     /// The LEDs a layer's color map addresses and the factory palette.
     #[serde(default)]
@@ -61,6 +63,19 @@ pub struct Strip {
     /// leave the strip off the drawing, otherwise one per LED.
     #[serde(default)]
     pub segments: Vec<[f32; 4]>,
+    #[serde(default)]
+    pub outline: Vec<[f32; 2]>,
+    /// Extra path points as (preceding LED offset, x, y), in wiring order.
+    #[serde(default)]
+    pub bends: Vec<(u16, f32, f32)>,
+    pub mirror: Option<Mirror>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mirror {
+    pub first: u16,
+    pub axis: f32,
 }
 
 /// One factory layer.
@@ -107,7 +122,8 @@ pub struct Features {
     pub combos: bool,
     pub mouse_keys: bool,
     pub lighting: bool,
-    /// Battery, radio and Bluetooth settings.
+    pub battery: bool,
+    /// Radio and Bluetooth settings.
     pub wireless: bool,
     /// Two halves with their own connection state.
     pub split: bool,
@@ -223,7 +239,7 @@ impl fmt::Display for Error {
             }
             Self::Strip(name) => write!(
                 f,
-                "strip {name:?} is empty, outside the LED count or drawn with the wrong number of segments"
+                "strip {name:?} has an invalid LED range, drawing or mirror"
             ),
             Self::Grid { layer, what } => write!(
                 f,
@@ -248,9 +264,44 @@ impl std::error::Error for Error {}
 
 impl Manifest {
     pub fn parse(text: &str) -> Result<Self, Error> {
-        let manifest: Self = toml::from_str(text).map_err(Error::Parse)?;
+        let mut manifest: Self = toml::from_str(text).map_err(Error::Parse)?;
+        manifest.resolve_mirrors()?;
         manifest.validate()?;
         Ok(manifest)
+    }
+
+    fn resolve_mirrors(&mut self) -> Result<(), Error> {
+        let strips = &mut self.leds.strips;
+        for i in 0..strips.len() {
+            let strip = &strips[i];
+            let Some(mirror) = &strip.mirror else {
+                continue;
+            };
+            let source = strips
+                .iter()
+                .find(|s| s.first == mirror.first && s.mirror.is_none());
+            let Some(source) = source.filter(|s| {
+                !s.outline.is_empty()
+                    && s.count == strip.count
+                    && strip.outline.is_empty()
+                    && strip.bends.is_empty()
+                    && mirror.axis.is_finite()
+            }) else {
+                return Err(Error::Strip(strip.name.clone()));
+            };
+            let bends = source
+                .bends
+                .iter()
+                .map(|&(at, x, y)| (at, 2.0 * mirror.axis - x, y))
+                .collect();
+            strips[i].outline = source
+                .outline
+                .iter()
+                .map(|[x, y]| [2.0 * mirror.axis - x, *y])
+                .collect();
+            strips[i].bends = bends;
+        }
+        Ok(())
     }
 
     fn validate(&self) -> Result<(), Error> {
@@ -262,6 +313,11 @@ impl Manifest {
         }
         for (name, points) in &self.shapes {
             if points.len() < 3 || points.iter().flatten().any(|v| !v.is_finite()) {
+                return Err(Error::Outline(name.clone()));
+            }
+        }
+        for (name, degrees) in &self.legend_angles {
+            if !self.shapes.contains_key(name) || !degrees.is_finite() {
                 return Err(Error::Outline(name.clone()));
             }
         }
@@ -303,6 +359,34 @@ impl Manifest {
         for strip in &self.leds.strips {
             let end = strip.first.checked_add(strip.count);
             let drawn = strip.segments.len();
+            if strip
+                .bends
+                .windows(2)
+                .any(|w| w[0].0 > w[1].0 || w[0] == w[1])
+                || strip.bends.iter().any(|&(at, x, y)| {
+                    let i = usize::from(at);
+                    let points = &strip.outline;
+                    i >= points.len()
+                        || !x.is_finite()
+                        || !y.is_finite()
+                        || points[i] == [x, y]
+                        || points[(i + 1) % points.len()] == [x, y]
+                })
+            {
+                return Err(Error::Strip(strip.name.clone()));
+            }
+            let points = &strip.outline;
+            if !points.is_empty()
+                && (drawn != 0
+                    || points.len() < 3
+                    || points.len() != usize::from(strip.count)
+                    || points.iter().flatten().any(|n| !n.is_finite())
+                    || points.iter().enumerate().any(|(i, p)| {
+                        *p == points[(i + 1) % points.len()] || *p == points[(i + 2) % points.len()]
+                    }))
+            {
+                return Err(Error::Strip(strip.name.clone()));
+            }
             if strip.count == 0
                 || end.is_none_or(|end| end > self.leds.count)
                 || (drawn != 0 && drawn != usize::from(strip.count))
@@ -446,6 +530,17 @@ impl Manifest {
         usize::from(key.at[0]) * usize::from(self.matrix.columns) + usize::from(key.at[1])
     }
 
+    pub fn legend_angle(&self, key: &Key) -> f32 {
+        let Some(&angle) = key
+            .shape
+            .as_ref()
+            .and_then(|name| self.legend_angles.get(name))
+        else {
+            return 0.;
+        };
+        if key.flip { -angle } else { angle }
+    }
+
     /// The key's outline in key units from the top left of its box, mirrored when the key asks
     /// for it. Empty for a rectangular key.
     pub fn outline(&self, key: &Key) -> Vec<[f32; 2]> {
@@ -492,6 +587,85 @@ mod tests {
     }
 
     #[test]
+    fn legend_angles_require_a_known_shape_and_finite_degrees() {
+        let mut m = Manifest::parse(DEFY).unwrap();
+        for (name, angle) in [("missing", 10.), ("thumb-upper-1", f32::NAN)] {
+            m.legend_angles.insert(name.into(), angle);
+            assert!(matches!(m.validate(), Err(Error::Outline(n)) if n == name));
+            m.legend_angles.remove(name);
+        }
+    }
+
+    #[test]
+    fn defy_led_centres_mirror_in_wiring_order() {
+        let m = Manifest::parse(DEFY).unwrap();
+        let [left, right, controller] = m.leds.strips.as_slice() else {
+            panic!()
+        };
+        assert_eq!((left.first, right.first), (70, 123));
+        assert_eq!(left.outline[0], [5.5, 10.405]);
+        assert_eq!(left.outline[8], [7.71, 6.125]);
+        assert_eq!(left.outline[52], [4.835, 10.5]);
+        assert_eq!(right.outline.len(), 53);
+        for (i, &[x, y]) in left.outline.iter().enumerate() {
+            assert_eq!(right.outline[i], [16.21 - x, y]);
+        }
+        assert!(controller.outline.is_empty());
+        assert!(!left.bends.is_empty());
+        for (i, &(at, x, y)) in left.bends.iter().enumerate() {
+            assert_eq!(right.bends[i], (at, 16.21 - x, y));
+        }
+    }
+
+    #[test]
+    fn defy_notches_are_centred_on_the_highest_keys() {
+        let m = Manifest::parse(DEFY).unwrap();
+        for (strip, column) in m.leds.strips.iter().zip([3, 12]) {
+            let key = m.layout.keys.iter().find(|k| k.at == [0, column]).unwrap();
+            let centre = key.x + key.w / 2.;
+            let points = strip
+                .outline
+                .iter()
+                .copied()
+                .chain(strip.bends.iter().map(|&(_, x, y)| [x, y]));
+            let top = points.clone().map(|p| p[1]).reduce(f32::min).unwrap();
+            let (left, right) = points
+                .filter(|p| p[1] == top)
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(l, r), [x, _]| {
+                    (l.min(x), r.max(x))
+                });
+            assert!((0.95..=1.1).contains(&((right - left) / key.w)));
+            assert!((0.2..=0.25).contains(&(key.y - top)));
+            assert!(((left + right) / 2. - centre).abs() < 0.00001);
+        }
+    }
+
+    #[test]
+    fn several_distinct_bends_can_follow_the_same_led_in_path_order() {
+        let mut m = Manifest::parse(DEFY).unwrap();
+        m.leds.strips[0].bends = vec![(18, 6.35, 0.48), (18, 6.19, 0.29), (19, 5.82, 0.02)];
+        m.validate().unwrap();
+        m.leds.strips[0].bends.swap(1, 2);
+        assert!(matches!(m.validate(), Err(Error::Strip(_))));
+        m.leds.strips[0].bends = vec![(18, 6.35, 0.48); 2];
+        assert!(matches!(m.validate(), Err(Error::Strip(_))));
+    }
+
+    #[test]
+    fn invalid_strip_mirrors_are_rejected() {
+        for spec in [
+            "first = 123, axis = 8.105",
+            "first = 70, axis = nan",
+            "first = 176, axis = 8.105",
+        ] {
+            assert!(matches!(
+                Manifest::parse(&DEFY.replace("first = 70, axis = 8.105", spec)),
+                Err(Error::Strip(_))
+            ));
+        }
+    }
+
+    #[test]
     fn the_defy_manifest_is_valid() {
         let m = Manifest::parse(DEFY).unwrap();
         assert_eq!(
@@ -507,7 +681,7 @@ mod tests {
         assert_eq!(m.layout.keys.len(), 70);
         let thumbs = m.layout.keys.iter().filter(|k| k.at[0] == 4).count();
         assert_eq!(thumbs, 16);
-        assert!(m.features.wireless && m.features.split && m.features.macros);
+        assert!(m.features.battery && m.features.wireless && m.features.split && m.features.macros);
         assert_eq!(m.firmware[0].package, "dygma-neuron-wireless");
         let (w, h) = m.extent();
         assert!(w > 15.0 && w < 18.0 && h > 6.0 && h < 8.5, "{w} {h}");

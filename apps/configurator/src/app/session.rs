@@ -54,7 +54,7 @@ impl State {
             #[cfg(target_arch = "wasm32")]
             Port::Web => {
                 if let Some(handle) = self.handle.clone() {
-                    crate::device::web::send(handle, job);
+                    crate::device::web::send(handle, self.id, job);
                 }
             }
         }
@@ -65,7 +65,7 @@ impl State {
         let failure = match &reply {
             Ok(bytes) => match protocol::decode::<Response<'_>>(bytes) {
                 Some(Response::Rejected(reason)) => {
-                    format!("The keyboard rejected the change: {reason:?}.")
+                    format!("The keyboard rejected the request: {reason:?}.")
                 }
                 Some(response) => return then(self, response),
                 None => "The keyboard sent a reply this version does not understand.".into(),
@@ -73,8 +73,7 @@ impl State {
             Err(why) => why.clone(),
         };
         if self.loading {
-            self.close();
-            self.link = Link::Failed(failure.clone());
+            self.connect_failed(failure.clone());
         }
         self.saving = false;
         self.notify(Tone::Bad, failure);
@@ -98,8 +97,11 @@ impl State {
     pub(super) fn close(&mut self) {
         #[cfg(target_arch = "wasm32")]
         if matches!(self.port, Port::Web) {
-            crate::device::web::close();
+            crate::device::web::close(self.id);
         }
+        self.device = None;
+        self.id = super::manager::next_id();
+        self.pending = 0;
         self.port = Port::Closed;
         self.kb = None;
         self.baseline = None;
@@ -116,46 +118,48 @@ impl State {
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        self.close();
-        self.link = Link::Connecting;
         crate::device::web::connect(handle);
     }
 
-    /// Opens the keyboard that is plugged in, or lists them when there are several.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn connect(&mut self) {
         match crate::device::native::scan() {
+            Ok(found) => self.discovery_changed(found, true),
+            Err(why) => self.notify(Tone::Bad, why),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn scan_keyboards(&mut self) {
+        match crate::device::native::scan() {
             Ok(found) => self.scanned(found),
-            Err(why) => self.connect_failed(why),
+            Err(why) => self.notify(Tone::Bad, why),
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn scanned(&mut self, mut found: Vec<crate::device::native::Found>) {
-        self.close();
-        self.found.clear();
-        match found.len() {
-            0 => {
-                self.connect_failed("No keyboard with a configuration interface was found.".into())
-            }
-            1 => self.connect_to(&found.remove(0)),
-            _ => {
-                self.link = Link::Idle;
-                self.found = found;
-            }
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn connect_to(&mut self, found: &crate::device::native::Found) {
+    #[cfg(target_arch = "wasm32")]
+    pub fn connect_to(&mut self, found: &crate::device::Found) {
         let Some(handle) = self.handle.clone() else {
             return;
         };
         self.close();
-        self.found.clear();
+        self.device = Some(found.clone());
+        let id = self.id;
+        self.link = Link::Connecting;
+        crate::device::web::connect_known(handle, id, found.slot);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn connect_to(&mut self, found: &crate::device::Found) {
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        self.close();
+        self.device = Some(found.clone());
+        let id = self.id;
         self.link = Link::Connecting;
         let post: crate::device::native::Post =
-            Box::new(move |change| handle.update(move |s, _| change(s)));
+            Box::new(move |change| handle.update(move |s, _| s.route(id, change)));
         match crate::device::native::open(&found.path, post) {
             Ok((worker, name)) => self.opened(Port::Native(worker), name),
             Err(why) => self.connect_failed(why),
@@ -179,26 +183,30 @@ impl State {
     pub fn opened(&mut self, port: Port, name: String) {
         self.port = port;
         self.link = Link::Connecting;
-        self.note(format!("Opened {name}"));
         self.load(name, false);
     }
 
     pub fn connect_failed(&mut self, why: String) {
+        let device = self.device.take();
         self.close();
-        self.note(why.clone());
+        self.device = device;
         self.link = Link::Failed(why);
     }
 
     pub fn disconnect(&mut self) {
         self.close();
         self.link = Link::Idle;
-        self.note("Disconnected");
+        #[cfg(target_os = "linux")]
+        self.scan_keyboards();
+        #[cfg(target_arch = "wasm32")]
+        if let Some(handle) = self.handle.clone() {
+            crate::device::web::scan(handle, false);
+        }
     }
 
     pub fn disconnected(&mut self, why: &str) {
         if self.port.is_open() {
-            self.close();
-            self.link = Link::Idle;
+            self.disconnect();
             self.notify(Tone::Info, why);
         }
     }
@@ -206,38 +214,37 @@ impl State {
     pub fn device_event(&mut self, event: Event) {
         match event {
             Event::Layer(layer) => {
-                if let Some(kb) = &mut self.kb {
-                    kb.active_layer = Some(layer);
+                let Some(kb) = &mut self.kb else { return };
+                if layer >= kb.layers() || kb.active_layer == Some(layer) {
+                    return;
                 }
+                kb.active_layer = Some(layer);
                 if self.ui.follow && self.ui.layer != layer {
                     self.show_layer(layer);
                 }
-                self.note(format!("Layer {} active", u16::from(layer) + 1));
             }
-            Event::Lens { kind, value } => {
-                self.note(format!("Gesture event {kind} with value {value}"));
-            }
+            Event::Lens { .. } => {}
             Event::Save(state) => {
                 if let Some(kb) = &mut self.kb {
                     kb.save = Some(state);
                 }
-                self.note(format!("Save state {state:?}"));
+            }
+            Event::Battery(readings) => {
+                if let Some(kb) = self.kb.as_mut().filter(|kb| kb.has_battery())
+                    && let Some(sides) = &mut kb.sides
+                {
+                    for (side, reading) in sides.iter_mut().zip(readings) {
+                        side.connected = reading.connected;
+                        side.level = reading.level;
+                        side.status = reading.status;
+                    }
+                }
             }
             Event::Keys(held) => {
                 if let Some(kb) = &mut self.kb {
                     kb.held = held;
                 }
             }
-        }
-    }
-
-    /// Asks the keyboard to report its held keys, or to stop.
-    pub fn watch_keys(&mut self, on: bool) {
-        if let Some(kb) = &mut self.kb {
-            kb.held = Default::default();
-        }
-        if self.ready().is_some() {
-            self.send(&Request::WatchKeys { on }, |_, _| {});
         }
     }
 
@@ -273,10 +280,6 @@ impl State {
                 ));
             }
             let device = Device::from(d);
-            s.note(format!(
-                "{} {} on {}, firmware {}",
-                device.vendor, device.model, device.board, device.version
-            ));
             let kb = Keyboard::new(device);
             let (layers, scalars) = (kb.layers(), kb.device.scalars);
             let sizes = kb.device.tables;
@@ -333,15 +336,34 @@ impl State {
             });
             s.send(&Request::Layers, |s, r| {
                 if let (Response::Layers { top, .. }, Some(kb)) = (r, &mut s.kb) {
-                    kb.active_layer = Some(top);
+                    kb.active_layer = (top < kb.layers()).then_some(top);
                 }
             });
-            s.refresh_sides();
             s.send(&Request::SaveStatus, move |s, r| {
                 if let (Response::Save(state), Some(kb)) = (r, &mut s.kb) {
                     kb.save = Some(state);
                 }
-                s.loaded(name, unsaved);
+                if !s.kb.as_ref().is_some_and(Keyboard::has_battery) {
+                    return s.loaded(name, unsaved);
+                }
+                s.send(&Request::WatchBattery { on: true }, move |s, reply| {
+                    if reply != Response::Done {
+                        return s.connect_failed(
+                            "The keyboard did not confirm battery updates.".into(),
+                        );
+                    }
+                    s.send(&Request::Telemetry, move |s, reply| {
+                        let Response::Telemetry(sides) = reply else {
+                            return s.connect_failed(
+                                "The keyboard did not report its battery state.".into(),
+                            );
+                        };
+                        if let Some(kb) = &mut s.kb {
+                            kb.sides = Some(sides);
+                        }
+                        s.loaded(name, unsaved);
+                    });
+                });
             });
         });
     }
@@ -357,6 +379,11 @@ impl State {
     fn loaded(&mut self, name: String, unsaved: bool) {
         let Some(kb) = &mut self.kb else { return };
         kb.decode();
+        let layer = if self.ui.follow || self.ui.layer >= kb.layers() {
+            kb.active_layer.unwrap_or_default()
+        } else {
+            self.ui.layer
+        };
         let unsaved = unsaved && !std::mem::take(&mut self.discarding);
         kb.dirty = unsaved;
         let title = kb.layout.map_or_else(
@@ -367,32 +394,16 @@ impl State {
         if !unsaved {
             self.baseline = self.record().ok();
         }
-        self.ui = Ui::default();
-        self.note("Settings loaded");
+        self.ui = Ui {
+            follow: self.ui.follow,
+            layer,
+            ..Ui::default()
+        };
         if !matches!(self.link, Link::Connected(_)) {
             self.link = Link::Connected(format!("{title} ({name})"));
             self.page = Page::Layout;
         }
-        if self.page == Page::Layout {
-            self.watch_keys(true);
-        }
+        self.send(&Request::WatchKeys { on: true }, |_, _| {});
         self.settle_flash();
-    }
-
-    /// Reads connection and battery state of the halves.
-    pub fn refresh_sides(&mut self) {
-        self.send(&Request::Telemetry, |s, r| {
-            if let (Response::Telemetry(sides), Some(kb)) = (r, &mut s.kb) {
-                kb.sides = Some(sides);
-            }
-        });
-    }
-
-    /// Asks both halves for a fresh battery reading, then reads it back.
-    pub fn refresh_battery(&mut self) {
-        for right in [false, true] {
-            self.send(&Request::RefreshBattery { right }, |_, _| {});
-        }
-        self.refresh_sides();
     }
 }

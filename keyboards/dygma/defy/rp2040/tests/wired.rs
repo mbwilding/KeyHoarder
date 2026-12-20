@@ -1,0 +1,464 @@
+use defy_half::{
+    Half, Spi,
+    matrix::{Matrix, Pins},
+};
+use dygma_protocol::{Error, Side};
+use dygma_split_link::{controller::Controller, wired::Port};
+use keyboard_engine::{
+    delivery::Display,
+    geometry::KEYS,
+    keyboard::{Keyboard, Output},
+    layout::{Action, Layer},
+};
+use std::cell::Cell;
+
+struct Switches<'a> {
+    right: bool,
+    rows: &'a Cell<[u8; 5]>,
+    inputs: u32,
+    outputs: u32,
+    active: Option<usize>,
+    settled: bool,
+}
+
+impl Pins for Switches<'_> {
+    fn input_pull_up(&mut self, gpio: u8) {
+        self.inputs |= 1 << gpio;
+    }
+
+    fn output_high(&mut self, gpio: u8) {
+        self.outputs |= 1 << gpio;
+    }
+
+    fn set(&mut self, gpio: u8, high: bool) {
+        assert!(self.settled);
+        let row = (gpio - 8) as usize;
+        if high {
+            assert_eq!(self.active.take(), Some(row));
+        } else {
+            assert!(self.active.replace(row).is_none());
+        }
+        self.settled = false;
+    }
+
+    fn delay_us(&mut self, us: u32) {
+        assert_eq!(us, 2);
+        self.settled = true;
+    }
+
+    fn levels(&self) -> u32 {
+        assert!(self.settled);
+        assert_eq!(self.inputs, 0x020000ff);
+        assert_eq!(self.outputs, 0x1f00);
+        let keys = self.active.map_or(0, |row| self.rows.get()[row]);
+        ((self.right as u32) << 25) | 0x1f00 | u32::from(!keys)
+    }
+}
+
+fn board(right: bool, rows: &Cell<[u8; 5]>) -> (Matrix<Switches<'_>>, Side) {
+    Matrix::initialise(Switches {
+        right,
+        rows,
+        inputs: 0,
+        outputs: 0,
+        active: None,
+        settled: false,
+    })
+}
+
+#[test]
+fn every_switch_maps_directly_to_its_wire_bit_on_either_half() {
+    for right in [false, true] {
+        let rows = Cell::new([0; 5]);
+        let (mut matrix, side) = board(right, &rows);
+        assert_eq!(side, if right { Side::Right } else { Side::Left });
+        for bit in 0..40 {
+            let mut keys = [0; 5];
+            keys[bit / 8] = 1 << (bit % 8);
+            rows.set(keys);
+            assert_eq!(matrix.sample(), keys);
+        }
+        for keys in [[255; 5], [0x55, 0xaa, 1, 64, 7], [0; 5]] {
+            rows.set(keys);
+            assert_eq!(matrix.sample(), keys);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Neuron {
+    controller: Controller,
+    keyboard: Keyboard,
+    display: Display,
+    transfers: usize,
+    corrupt: bool,
+    sleep: Vec<(u32, bool)>,
+}
+
+fn power(display: &mut Display, sleep: &mut Vec<(u32, bool)>, now: u32, event: Output) {
+    match event {
+        Output::LightingEnabled(value) => display.set_enabled(value),
+        Output::Sleep(value) => {
+            sleep.push((now, value));
+            display.set_sleep(value);
+        }
+        _ => {}
+    }
+}
+
+struct Socket<'a>(&'a mut Neuron, Port, u32);
+
+impl Spi for Socket<'_> {
+    fn exchange(&mut self, bytes: &mut [u8]) -> Result<(), Error> {
+        self.transfer(bytes, bytes.len())
+    }
+}
+
+impl Socket<'_> {
+    fn transfer(&mut self, bytes: &mut [u8], count: usize) -> Result<(), Error> {
+        let Self(n, port, now) = self;
+        n.transfers += 1;
+        let response = n.controller.response(*port);
+        assert!(response.len() <= bytes.len());
+        let mut reply = [255; 34];
+        reply[..response.len()].copy_from_slice(response);
+        if response.len() == 34 && n.corrupt {
+            n.corrupt = false;
+            reply[5] ^= 1;
+        }
+        n.controller
+            .finish_lit(*port, *now, &bytes[..count], &mut n.display)?;
+        while let Some(result) = n.controller.dispatch_next(*port) {
+            result?;
+            n.keyboard.tick(*now);
+            n.keyboard.scan_rows(
+                n.controller.matrix().rows(),
+                || {},
+                |out| power(&mut n.display, &mut n.sleep, *now, out),
+            );
+            n.display.set_layer(n.keyboard.top_layer());
+        }
+        bytes.copy_from_slice(&reply[..bytes.len()]);
+        Ok(())
+    }
+}
+
+fn neuron() -> Neuron {
+    let mut n = Neuron::default();
+    n.controller.set_host_connected(true);
+    n.controller.set_both_wired(true);
+    let mut keys = [0; KEYS];
+    keys[0] = Action::MomentaryLayer(Layer::Numpad).code();
+    keys[15] = keys[0];
+    n.keyboard.configure_keymap(&keys);
+    n.display.state.palette[4..16].copy_from_slice(&[255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255]);
+    n.display.state.colors[..178].fill(1);
+    n.display.state.colors[178..356].fill(2);
+    n.display.state.colors[178 + 35 + 34] = 3;
+    n.display.state.colors[178 + 122] = 3;
+    n.display.state.brightness = [255, 127];
+    n
+}
+
+#[test]
+fn momentary_press_and_release_reach_the_idle_half_on_its_next_scan() {
+    for ports in [[Port::One, Port::Two], [Port::Two, Port::One]] {
+        for active in [0, 1] {
+            let mut n = neuron();
+            let switches = [Cell::new([0; 5]), Cell::new([0; 5])];
+            let (left, l) = board(false, &switches[0]);
+            let (right, r) = board(true, &switches[1]);
+            let mut matrices = [left, right];
+            let mut halves = [Half::new(l), Half::new(r)];
+            for now in 0..85 {
+                n.transfers = 0;
+                for i in [1 - active, active] {
+                    let held = i == active && (50..70).contains(&now);
+                    switches[i].set([held as u8, 0, 0, 0, 0]);
+                    halves[i]
+                        .scan(
+                            &mut Socket(&mut n, ports[i], now),
+                            now,
+                            matrices[i].sample(),
+                        )
+                        .unwrap();
+                }
+                if now >= 45 {
+                    assert!(n.transfers <= 12);
+                    let held = (55..75).contains(&now);
+                    assert_eq!(n.keyboard.top_layer(), held as u8);
+                    for (i, h) in halves.iter().enumerate() {
+                        assert!(h.online());
+                        let on = if i == active {
+                            held
+                        } else {
+                            (56..76).contains(&now)
+                        };
+                        assert_eq!(h.lights().layer(), Some(on as u8), "scan {now} side {i}");
+                        assert_eq!(
+                            h.lights().rgbw(0),
+                            if on { [0, 255, 0, 0] } else { [255, 0, 0, 0] }
+                        );
+                        if on {
+                            assert_eq!(
+                                h.lights().rgbw(34),
+                                if i == 1 {
+                                    [0, 0, 255, 255]
+                                } else {
+                                    [0, 255, 0, 0]
+                                }
+                            );
+                            assert_eq!(
+                                h.lights().rgbw(87),
+                                if i == 0 {
+                                    [0, 0, 127, 127]
+                                } else {
+                                    [0, 127, 0, 0]
+                                }
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn damaged_layer_packet_forces_a_new_handshake_and_repaint() {
+    let mut n = neuron();
+    let mut left = Half::new(Side::Left);
+    for now in 0..85 {
+        if now == 45 {
+            n.corrupt = true;
+            n.display.set_layer(1);
+        }
+        let result = left.scan(&mut Socket(&mut n, Port::Two, now), now, [0; 5]);
+        if now == 45 {
+            assert_eq!(result, Err(Error::InvalidCrc));
+            assert!(!left.online());
+            assert_eq!(left.lights().rgbw(0), [0; 4]);
+        } else {
+            result.unwrap();
+        }
+    }
+    assert!(left.online());
+    assert_eq!(left.lights().rgbw(0), [255, 0, 0, 0]);
+}
+
+#[test]
+fn held_switch_recovers_after_a_neuron_reset_across_clock_wrap() {
+    let mut n = neuron();
+    let mut right = Half::new(Side::Right);
+    for scan in 0..110 {
+        let now = (u32::MAX - 52).wrapping_add(scan);
+        if scan == 50 {
+            n = neuron();
+        }
+        let mut socket = Socket(&mut n, Port::One, now);
+        let result = right.scan(&mut socket, now, [2, 0, 0, 0, 0]);
+        if result.is_err() {
+            assert!((50..54).contains(&scan));
+        }
+    }
+    assert!(right.online());
+    assert_eq!(n.controller.matrix().rows()[0], 1 << 14);
+    assert_eq!(right.lights().layer(), Some(0));
+}
+
+#[test]
+fn paused_half_renews_its_session_and_resends_held_keys() {
+    for pause in [24, 25, 49, 50, 51, 220] {
+        let mut n = neuron();
+        let mut half = Half::new(Side::Left);
+        let port = Port::Two;
+        for t in 0..60 {
+            half.scan(&mut Socket(&mut n, port, t), t, [1; 5]).unwrap();
+        }
+        assert_eq!(n.controller.rearm(port).unwrap().2, 25);
+        let resume = 59 + pause;
+        n.controller.tick(resume);
+        assert_eq!(n.controller.connected(port).is_some(), pause < 50);
+        for t in resume..resume + 60 {
+            half.scan(&mut Socket(&mut n, port, t), t, [1; 5]).unwrap();
+            if t == resume {
+                assert_eq!(half.online(), pause < 25);
+            }
+        }
+        assert!(half.online());
+        assert_eq!(n.controller.matrix().rows(), [1; 5]);
+        assert_eq!(half.lights().layer(), Some(1));
+    }
+}
+
+#[path = "wired/interrupt.rs"]
+mod interrupt;
+
+#[test]
+fn wired_effects_and_idle_recover_across_wrap() {
+    for (side, port) in [(Side::Left, Port::Two), (Side::Right, Port::One)] {
+        let mut n = neuron();
+        let mut h = Half::new(side);
+        let mut wave = None;
+        for t in 0..780 {
+            let now = (u32::MAX - 200).wrapping_add(t);
+            match t {
+                50 => n.display.set_mode(1, false),
+                90 => n.display.set_mode(2, false),
+                130 => n.display.set_mode(3, false),
+                420..=460 if t % 10 == 0 => n.display.set_mode((t / 10 - 38) as u8, false),
+                470 => n.display.set_mode(4, false),
+                480 => n.display.set_enabled(false),
+                490 => n.display.set_enabled(true),
+                500 => n.display.set_mode(0, true),
+                _ => {}
+            }
+            let mut rows = [0; 5];
+            if (140..150).contains(&t) {
+                rows[4] = 128;
+            }
+            if (520..760).contains(&t) {
+                rows[0] = 1;
+            }
+            h.scan(&mut Socket(&mut n, port, now), now, rows).unwrap();
+            let lights = h.lights();
+            match t {
+                60 => {
+                    assert_ne!(lights.rgbw(0), lights.rgbw(1));
+                    wave = Some(lights.rgbw(0));
+                }
+                85 => assert_ne!(Some(lights.rgbw(0)), wave),
+                110 => assert_eq!(lights.rgbw(0), lights.rgbw(34)),
+                148 => {
+                    assert_eq!(lights.rgbw(34), [100, 0, 0, 100]);
+                    assert_eq!(lights.rgbw(0), [0; 4]);
+                }
+                260 => assert!((1..100).contains(&lights.rgbw(34)[0])),
+                419 | 465 | 485 => assert_eq!(lights.key_buffer(), [0; 198]),
+                425 | 475 | 495 | 510 => assert_eq!(lights.rgbw(0), [255, 0, 0, 0]),
+                435 => assert_eq!(lights.rgbw(0), [0, 255, 0, 0]),
+                445 => assert_eq!(lights.rgbw(0), [0, 0, 255, 0]),
+                455 => assert_eq!(lights.rgbw(0), [0, 0, 0, 255]),
+                526 => {
+                    assert_eq!(lights.layer(), Some(1));
+                    assert!((51..60).contains(&lights.rgbw(0)[1]));
+                }
+                625 => assert!((145..160).contains(&lights.rgbw(0)[1])),
+                750 => assert_eq!(lights.rgbw(0), [0, 255, 0, 0]),
+                775 => assert_eq!(lights.layer(), Some(0)),
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn firmware_status_overrides_wire_status_and_restores_the_latest_effect() {
+    use defy_half::{Battery, Status};
+    for (side, port) in [(Side::Left, Port::Two), (Side::Right, Port::One)] {
+        let mut n = neuron();
+        let mut h = Half::new(side);
+        for now in 0..130 {
+            match now {
+                50 => n.display.set_mode(9, false),
+                60 => h.set_battery(Some(Battery::Level(41))),
+                70 => n.display.set_mode(10, false),
+                80 => h.set_status(Some(Status::Battery)),
+                90 => n.display.set_mode(6, false),
+                100 => h.set_status(None),
+                110 => h.set_status(Some(Status::Battery)),
+                120 => h.set_status(None),
+                _ => {}
+            }
+            h.scan(&mut Socket(&mut n, port, now), now, [0; 5]).unwrap();
+            let l = h.lights();
+            match now {
+                55 => assert_eq!(l.key_buffer(), [0; 198]),
+                65 | 85 | 95 | 115 => {
+                    assert_eq!(l.rgbw(6), [0; 4]);
+                    assert_eq!(l.rgbw(13), [0, 255, 0, 0]);
+                    assert_eq!(l.rgbw(20), [0, 255, 0, 0]);
+                }
+                75 => {
+                    assert_eq!(
+                        l.rgbw(if side == Side::Left { 0 } else { 6 }),
+                        [150, 150, 0, 0]
+                    );
+                    assert_eq!(l.rgbw(1), [0, 0, 255, 0]);
+                }
+                105 | 125 => assert_eq!(l.rgbw(34), [0, 0, 255, 0]),
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn saving_only_blanks_the_strip_on_a_low_reading_and_sleep_keeps_the_wake_key() {
+    use defy_half::Battery;
+    for (side, port) in [(Side::Left, Port::Two), (Side::Right, Port::One)] {
+        let mut n = neuron();
+        let mut half = Half::new(side);
+        n.controller.set_battery_saving(1);
+        n.keyboard.idle.configure(0, 1, Some(1));
+        for now in 0..2100 {
+            n.controller.tick(now);
+            n.keyboard.tick_idle(now, now < 80, |out| {
+                power(&mut n.display, &mut n.sleep, now, out)
+            });
+            match now {
+                50 => half.set_battery(Some(Battery::Level(21))),
+                55 => half.set_battery(Some(Battery::Level(20))),
+                60 => n.controller.set_battery_saving(0),
+                65 => n.controller.set_battery_saving(1),
+                70 => half.set_battery(Some(Battery::Charging)),
+                75 => half.set_battery(None),
+                80 => n.controller.set_both_wired(false),
+                _ => {}
+            }
+            let mut keys = [0; 5];
+            if (2040..2065).contains(&now) {
+                keys[0] = 1;
+            }
+            half.scan(&mut Socket(&mut n, port, now), now, keys)
+                .unwrap();
+            let lights = half.lights();
+            match now {
+                54 | 64 | 74 | 79 => assert_ne!(lights.rgbw(35), [0; 4]),
+                59 | 69 => {
+                    assert_eq!(lights.strip_buffer(255), [0; 53]);
+                    assert_ne!(lights.rgbw(0), [0; 4]);
+                }
+                1010 | 2039 | 2044 => {
+                    assert_eq!(lights.key_buffer(), [0; 198]);
+                    assert_eq!(lights.strip_buffer(255), [0; 53]);
+                }
+                2050 => {
+                    assert_eq!(n.keyboard.top_layer(), 1, "wake on {side:?}");
+                    assert_ne!(lights.rgbw(0), [0; 4]);
+                }
+                2099 => assert_eq!(n.keyboard.top_layer(), 0),
+                _ => {}
+            }
+        }
+        assert_eq!(n.sleep, [(2002, true), (2045, false)]);
+    }
+}
+
+#[test]
+fn reconnect_reapplies_energy_saving_to_the_local_battery_sample() {
+    let mut n = neuron();
+    n.controller.set_battery_saving(1);
+    let mut half = Half::new(Side::Left);
+    half.set_battery(Some(defy_half::Battery::Level(18)));
+    for now in (0..60).chain(300..360) {
+        n.controller.tick(now);
+        half.scan(&mut Socket(&mut n, Port::One, now), now, [0; 5])
+            .unwrap();
+        if now == 59 || now == 359 {
+            assert!(half.online());
+            assert_ne!(half.lights().rgbw(0), [0; 4]);
+            assert_eq!(half.lights().strip_buffer(255), [0; 53]);
+        }
+    }
+}

@@ -200,30 +200,32 @@ The app does not check which build is installed and cannot tell whether an image
 
 | Item | Value |
 | --- | --- |
-| Source required before erase | fourth HID build `C0002e000,000148b0,53dba730#` |
-| Candidate | `0x2E000..0x42878`, 84,088 bytes, CRC32 `0019b822` |
-| Candidate SHA256 | `67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb` |
+| Source required before erase | fifth HID build `C0002e000,00014878,0019b822#` |
+| Candidate | `0x2E000..0x42CB0`, 85,168 bytes, CRC32 `d54abd9a` |
+| Candidate SHA256 | `739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca` |
 | Erase | `0x2E000..0x43000`, refused above `0x49000` |
 | Features | first save, key confirmation, N2 reboot, SPI and settings diagnostics, patched internal RC startup |
-| Changes | Ten editable layers, no fixed layers, USB name Dygma Defy. Back up the fourth build with the client from `81c0b15` before changing the settings protocol. |
+| Changes | Earlier letter releases during pending gestures and battery events. No half probe. |
 
-Build and rehearse it with the fourth HID build archived as the installed image:
+Build and rehearse it with the fifth HID build archived as the installed image:
 
 ```sh
 DYGMA_BACKUP=/private/path/export.json cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade
 ```
 
-The rehearsal seeds the installed build and occupied stock pages, checks the guard prefix with damaged application and RF controls, installs the candidate through historical N2 at both erase limits and interrupts it at 678 install states, then replays stock rollback over 1,204 states with blank and saved settings, 3,086 in all. The candidate is archived under `target/trial-candidate/<sha256>/`.
+The rehearsal seeds the installed build and occupied stock pages, checks the guard prefix with damaged application and RF controls, installs the candidate through historical N2 at both erase limits and interrupts it at 687 install states, then replays stock rollback over 1,204 states with blank and saved settings, 3,095 in all. The candidate is archived under `target/trial-candidate/<sha256>/`.
 
 ```sh
 cargo flash-neuron --enter-bootloader --device /dev/hidrawN --confirm-request-page
 cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> target/trial-candidate/<sha256>/neuron-wireless.elf \
-  --write <bootloader-port> 67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb
+  --write <bootloader-port> 739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca
 cargo flash-neuron --identify --device /dev/hidrawN
 ```
 
 The loader port can differ from any earlier one; list `/dev/serial/by-id` first. Every step needs separate approval on hardware.
+
+**Sixth HID build installed on 20 December 2026.** The first arm returned Unavailable. The second reached N2. The loader verified the application CRC32 and acknowledged start. USB enumeration was delayed. The controller returned as Dygma Defy with settings Loaded. All 7,852 bytes matched the backup and the attached Configurator test passed. Typing remains to be confirmed.
 
 **Fifth HID build installed on 20 December 2026.** Rebuilding `c9aeeed` reproduced the installed application digest. The owner tapped the top left key and N2 acknowledged the upgrade CRC32 and start. The Defy returned as Dygma Defy with settings `Loaded`. The Configurator read all ten layers and the 7,852 byte backup matched the one from before the upgrade exactly.
 

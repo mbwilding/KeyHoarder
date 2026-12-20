@@ -28,15 +28,12 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/configurator
       - name: Build the browser Configurator
-        working-directory: apps/configurator
-        run: cargo web build
+        run: cargo config-web build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: apps/configurator/target/web
+          path: target/web
 
   deploy:
     needs: build

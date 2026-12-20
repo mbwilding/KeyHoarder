@@ -15,14 +15,23 @@ name = "neuron-recovery"
 path = "src/recovery.rs"
 required-features = ["recovery"]
 
+[[bin]]
+name = "half-capture"
+path = "src/capture.rs"
+required-features = ["half-capture"]
+
 [features]
+half-capture = ["dep:keyboards", "dep:defy-half-loader", "dep:serialport"]
 recovery = ["dep:serde_json"]
-flash = ["dep:serialport", "dep:config-client", "dep:keyboard-settings"]
+flash = ["dep:keyboards", "config-protocol/half-probe", "dep:defy-half-loader", "dep:serialport", "dep:config-client", "dep:keyboard-settings"]
 
 [dependencies]
+dygma-rf-gateway.workspace = true
+keyboards = { workspace = true, optional = true }
+defy-half-loader = { workspace = true, optional = true }
 keyboard-settings = { workspace = true, optional = true }
 ihex = "3"
-config-protocol.workspace = true
+config-protocol = { workspace = true, optional = true }
 config-client = { workspace = true, optional = true, features = ["model"] }
 dygma-device.workspace = true
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
@@ -31,6 +40,7 @@ serialport = { version = "4.10.1", default-features = false, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
+config-protocol.workspace = true
 neuron-loader.workspace = true
 keyboard-settings.workspace = true
 settings-store.workspace = true

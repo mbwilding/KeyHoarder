@@ -7,15 +7,7 @@ const CHANNELS: usize = CALLS + 8;
 const FIRST: usize = CALLS + 12;
 const STOP: usize = FIRST + 4;
 
-#[repr(C)]
-struct Config {
-    start: Option<extern "C" fn()>,
-    stop: Option<extern "C" fn()>,
-    allocate: Option<extern "C" fn(*mut u8) -> u32>,
-    postpone: Option<extern "C" fn()>,
-    millis: Option<extern "C" fn() -> u32>,
-}
-const _: () = assert!(size_of::<Config>() == 20 && align_of::<Config>() == 4);
+use dygma_rf_gateway::{Api, Config};
 
 fn load(addr: usize) -> u32 {
     unsafe { core::ptr::read_volatile(addr as *const u32) }
@@ -29,7 +21,7 @@ extern "C" fn stop() {
 extern "C" fn postpone() {
     put(CALLS + 2, get(CALLS + 2) + 1)
 }
-extern "C" fn allocate(out: *mut u8) -> u32 {
+unsafe extern "C" fn allocate(out: *mut u8) -> u32 {
     let n = get(CALLS + 3);
     if n == 0 {
         word(FIRST, out as u32);
@@ -45,9 +37,7 @@ extern "C" fn allocate(out: *mut u8) -> u32 {
     0
 }
 
-fn install(bits: u8) {
-    let init: extern "C" fn(&Config) -> u32 =
-        unsafe { core::mem::transmute(load(load(0x27200) as usize + 16)) };
+fn install(api: &Api, bits: u8) {
     let mut config = Config {
         start: (bits & 1 != 0).then_some(start),
         stop: (bits & 2 != 0).then_some(stop),
@@ -58,7 +48,7 @@ fn install(bits: u8) {
     let expected: [u32; 5] = unsafe { core::mem::transmute_copy(&config) };
     word(COPY - 4, 0x1234);
     word(COPY + 20, 0x4321);
-    if init(&config) != 0 {
+    if unsafe { (api.init)(&config) } != 0 {
         fail(b"RF callback init\0");
     }
     unsafe { core::ptr::write_volatile(&mut config, core::mem::zeroed()) };
@@ -73,7 +63,7 @@ fn install(bits: u8) {
     }
 }
 
-fn reserve() {
+pub(super) fn reserve() {
     let run: extern "C" fn() = unsafe { core::mem::transmute(0x27695usize) };
     put(CALLS + 3, 0);
     run();
@@ -114,12 +104,12 @@ fn caller() {
     put(0x20007a24, 0);
 }
 
-pub(super) fn exercise() {
+pub(super) fn exercise(api: &Api) {
     word(NOW, 0x123456);
     for bits in 0..32 {
         word(CALLS, 0);
         put(STOP, 0);
-        install(bits);
+        install(api, bits);
         for (index, addr) in [0x28759usize, 0x28769, 0x27441].into_iter().enumerate() {
             let run: extern "C" fn() = unsafe { core::mem::transmute(addr) };
             run();
@@ -138,7 +128,7 @@ pub(super) fn exercise() {
             fail(b"RF allocator\0");
         }
     }
-    install(0b10111);
+    install(api, 0b10111);
     for fail_at in 0..3 {
         put(STOP, fail_at);
         for i in 0..8 {

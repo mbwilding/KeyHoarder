@@ -10,6 +10,25 @@ pub mod web;
 
 use crate::app::State;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub path: std::path::PathBuf,
+    #[cfg(target_arch = "wasm32")]
+    pub slot: usize,
+    pub name: String,
+    pub id: Option<(u16, u16)>,
+}
+
+impl Found {
+    pub fn description(&self) -> String {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.path.display().to_string();
+        #[cfg(target_arch = "wasm32")]
+        format!("USB keyboard {}", self.slot + 1)
+    }
+}
+
 pub type Reply = Result<Vec<u8>, String>;
 pub type Then = Box<dyn FnOnce(&mut State, Reply) + Send>;
 

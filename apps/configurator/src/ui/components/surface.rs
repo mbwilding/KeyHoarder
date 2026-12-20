@@ -39,7 +39,7 @@ fn icon(title: &str) -> Option<&'static str> {
         "Lighting" | "Effect" => {
             "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"
         }
-        "Battery" | "Halves" => "M3 8h15v8H3zM18 10.5h3v3h-3M6 11v2M9 11v2",
+        "Battery" | "Battery level" => "M3 8h15v8H3zM18 10.5h3v3h-3M6 11v2M9 11v2",
         "Radio" => "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0M12 20v.1",
         "Advanced" => "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
         "Backup" => "M12 4v10M8 10l4 4 4-4M4 15v4h16v-4",

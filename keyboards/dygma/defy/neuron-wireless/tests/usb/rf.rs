@@ -796,3 +796,92 @@ fn telemetry_batches_preserve_the_filter_and_stop_at_keys_errors_and_loss() {
         assert_eq!(pair.drain_telemetry(events, 15), [0; 2]);
     });
 }
+
+#[test]
+fn radio_retries_rejected_writes_without_replaying_received_keys() {
+    #[derive(Default)]
+    struct Radio {
+        bytes: Vec<u8>,
+        writes: Vec<Vec<u8>>,
+    }
+
+    impl rf::Radio for Radio {
+        type Error = ();
+
+        fn read(&mut self, side: Side, buffer: &mut [u8]) -> Result<usize, ()> {
+            assert_eq!(side, Right);
+            let n = buffer.len().min(self.bytes.len());
+            buffer[..n].copy_from_slice(&self.bytes[..n]);
+            self.bytes.drain(..n);
+            Ok(n)
+        }
+
+        fn free(&mut self, _: Side) -> Result<usize, ()> {
+            Ok(MAX_RF_SIZE)
+        }
+
+        fn send(&mut self, side: Side, frame: &[u8]) -> Result<(), ()> {
+            assert_eq!(side, Right);
+            self.writes.push(frame.to_vec());
+            if self.writes.len() == 1 {
+                Err(())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    session(|io, events, poll| {
+        let mut pair = Pair::default();
+        connect(&mut pair, events);
+        let mut radio = Radio::default();
+        let press = frame(Right, HAS_KEYS, P);
+        let release = frame(Right, HAS_KEYS, UP);
+        radio.bytes.extend_from_slice(&press[..4]);
+        assert_eq!(
+            pair.pipe(Right).service(&mut radio),
+            Ok(Some((Receive::Incomplete, Transmit::Idle)))
+        );
+        assert_eq!(
+            pair.send(Packet {
+                command: 42,
+                device: rf::side_device(Right),
+                more: false,
+                payload: &[1]
+            }),
+            [Ok(false), Ok(true)]
+        );
+        radio.bytes.extend_from_slice(&press[4..]);
+        radio.bytes.extend_from_slice(&release);
+        assert_eq!(pair.pipe(Right).service(&mut radio), Err(()));
+        assert_eq!(turn(&mut pair, events, 6), [None, Some(HAS_KEYS)]);
+        poll();
+        assert_eq!(
+            pair.pipe(Right).service(&mut radio),
+            Ok(Some((
+                Receive::Accepted(release.len()),
+                Transmit::Submitted(())
+            )))
+        );
+        assert_eq!(radio.writes.len(), 2);
+        assert_eq!(radio.writes[0], radio.writes[1]);
+        assert_eq!(turn(&mut pair, events, 7), [None, Some(HAS_KEYS)]);
+        poll();
+        assert_eq!(turn(&mut pair, events, 8), [None, None]);
+        reports(io, poll, &[(0, 8), (0, 0)]);
+        let pipe = pair.pipe(Right);
+        radio.bytes.extend_from_slice(&press[..4]);
+        assert_eq!(
+            pipe.service(&mut radio).unwrap().unwrap().0,
+            Receive::Incomplete
+        );
+        pipe.set_online(false);
+        assert_eq!(pipe.service(&mut radio), Ok(None));
+        pipe.set_online(true);
+        radio.bytes.extend_from_slice(&release);
+        assert_eq!(
+            pipe.service(&mut radio).unwrap().unwrap().0,
+            Receive::Accepted(release.len())
+        );
+    });
+}

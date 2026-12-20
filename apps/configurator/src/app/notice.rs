@@ -6,20 +6,26 @@ use super::{State, Tone};
 const SECS: f64 = 4.0;
 const SECS_BAD: f64 = 8.0;
 
-#[derive(Default)]
 pub struct Clock {
-    /// Changes with each notice and each restart of the bar, so the bar is built afresh.
-    pub id: u64,
     pub hover: bool,
+    pub remaining: f32,
     since: Option<f64>,
-    pub running: bool,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self {
+            hover: false,
+            remaining: 1.0,
+            since: None,
+        }
+    }
 }
 
 impl State {
-    /// Shows a message for a few seconds. It is also kept in the Keyboard Manager's events.
+    /// Shows a message for a few seconds.
     pub fn notify(&mut self, tone: Tone, text: impl Into<String>) {
         let text = text.into();
-        self.note(text.clone());
         self.show(tone, text, false);
     }
 
@@ -31,15 +37,13 @@ impl State {
     fn show(&mut self, tone: Tone, text: String, busy: bool) {
         self.notice = Some((tone, text));
         self.notice_busy = busy;
-        self.notice_clock = Clock {
-            id: self.notice_clock.id + 1,
-            ..Clock::default()
-        };
+        self.notice_clock = Clock::default();
     }
 
     pub fn dismiss_notice(&mut self) {
         self.notice = None;
         self.notice_busy = false;
+        self.notice_clock = Clock::default();
     }
 
     /// How long the notice shown now stays up.
@@ -50,40 +54,23 @@ impl State {
         }
     }
 
-    /// Moves the timer to the time `t`. Returns whether the view changed and when to look
-    /// again. The bar starts on the frame after the notice appears, and starts over each time
-    /// the pointer leaves.
     pub fn notice_tick(&mut self, t: f64) -> (bool, Option<f64>) {
+        if self.notice.is_none() || self.notice_busy {
+            return (false, None);
+        }
         let due = self.notice_secs();
-        let timed = self.notice.is_some() && !self.notice_busy;
         let clock = &mut self.notice_clock;
-        if !timed {
-            let changed = clock.running;
-            *clock = Clock {
-                id: clock.id,
-                hover: clock.hover && self.notice.is_some(),
-                ..Clock::default()
-            };
+        if clock.hover {
+            let changed = clock.since.take().is_some();
+            clock.remaining = 1.0;
             return (changed, None);
         }
-        if clock.hover {
-            let was = clock.running;
-            clock.since = Some(t);
-            clock.running = false;
-            if was {
-                clock.id += 1;
-            }
-            return (was, None);
+        let since = *clock.since.get_or_insert(t);
+        if t >= since + due {
+            self.dismiss_notice();
+            return (true, None);
         }
-        let Some(since) = clock.since.filter(|_| clock.running) else {
-            clock.since = Some(t);
-            clock.running = true;
-            return (true, Some(t + due));
-        };
-        if t - since < due {
-            return (false, Some(since + due));
-        }
-        self.dismiss_notice();
-        (true, None)
+        clock.remaining = (1.0 - (t - since) / due) as f32;
+        (true, Some(since + due))
     }
 }

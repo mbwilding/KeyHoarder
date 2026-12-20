@@ -55,7 +55,11 @@ pub(super) fn connect(bridge: &Bridge, port: Port, ms: u32) -> Vec<u8> {
     send(bridge, port, ms, 2, &[&[]]);
     read(bridge, port, ms, 2);
     read(bridge, port, ms, 51);
-    read(bridge, port, ms, 52)
+    let status = read(bridge, port, ms, 52);
+    if status[0] != 0 {
+        assert_eq!(read(bridge, port, ms, 42), [0]);
+    }
+    status
 }
 
 pub(super) fn reports(io: &Io, poll: &mut dyn FnMut(), keys: &[(u8, u8)]) {

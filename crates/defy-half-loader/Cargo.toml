@@ -1,0 +1,12 @@
+[package]
+name = "defy-half-loader"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+dygma-protocol.workspace = true
+settings-store.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true

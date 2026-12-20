@@ -8,8 +8,8 @@ All offline replays run through `cargo xtask` from the repository root inside `n
 | `cargo xtask connection --replay plain [--trace-stack]` | `tools/connection/replay.sh` with `TRACE_STACK` | `replay-guests` `rf-replay` example, traced by [`rf-trace`](../tools/neuron-inspect/examples/rf-trace.rs) |
 | `cargo xtask connection --samples` | `tools/connection/samples.sh` | firmware `rf-samples` example |
 | `cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]` | `tools/rearm/run.sh` | firmware `rearm` example with [`qemu/rearm/memory.x`](../qemu/rearm/memory.x) and [`rearm-count`](../tools/qemu-trace/src/bin/rearm-count.rs) |
-| `cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save --review-sha256 <hex>]` | `tools/trial/run.sh`, `loader.sh`, `historical.sh`, `bounded/{build,run,rc_cases}.sh` | [`qemu/trial-guest`](../qemu/trial-guest/src/bin/startup/main.rs) |
-| `cargo xtask rc` | `tools/trial/bounded/rc.sh` | `qemu/trial-guest` with `rc-replay` |
+| `cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save [--half-probe] --review-sha256 <hex>]` | `tools/trial/run.sh`, `loader.sh`, `historical.sh`, `bounded/{build,run,rc_cases}.sh` | [`qemu/trial-guest`](../qemu/trial-guest/src/bin/startup/main.rs) |
+| `cargo xtask rc [--half-probe]` | `tools/trial/bounded/rc.sh` | `qemu/trial-guest` with `rc-replay` |
 | `cargo xtask alarm [--first-save \| --entry legacy\|key]` | `tools/trial/alarm.sh` with `FIRST_SAVE`, `ENTRY` | firmware `rearm` example with [the alarm guest](../qemu/alarm/alarm.rs) and its [HID mock](../qemu/alarm/hid.rs) spliced in |
 | `cargo xtask check-guests` | none | Clippy for the guest packages in every feature set |
 

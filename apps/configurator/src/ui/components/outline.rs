@@ -68,16 +68,46 @@ pub fn rounded(points: &[Point], radius: f32) -> Vec<Point> {
     out
 }
 
-/// The leftmost x where the outline crosses the horizontal line at `y`.
-pub fn left_at(points: &[Point], y: f32) -> f32 {
-    let n = points.len();
-    (0..n)
-        .filter_map(|i| {
-            let (a, b) = (points[i], points[(i + 1) % n]);
-            let crosses = (a[1] <= y) != (b[1] <= y);
-            crosses.then(|| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
-        })
-        .fold(f32::INFINITY, f32::min)
+pub fn centre(points: &[Point]) -> Point {
+    let edges = points.iter().zip(points.iter().cycle().skip(1));
+    let mut centre = [0.; 2];
+    let mut weight = 0.;
+    for (a, b) in edges {
+        let cross = a[0] * b[1] - b[0] * a[1];
+        weight += cross;
+        for i in 0..2 {
+            centre[i] += (a[i] + b[i]) * cross;
+        }
+    }
+    if weight.abs() < f32::EPSILON {
+        return [0.; 2];
+    }
+    centre.map(|v| v / (3. * weight))
+}
+
+pub fn line_width(points: &[Point], centre: Point, rotation: f32, half_height: f32) -> f32 {
+    let (sin, cos) = rotation.sin_cos();
+    let project = |p: &Point| {
+        let (x, y) = (p[0] - centre[0], p[1] - centre[1]);
+        [x * cos + y * sin, y * cos - x * sin]
+    };
+    let mut room = f32::INFINITY;
+    for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
+        let ([x, y], [next_x, next_y]) = (project(a), project(b));
+        if y.abs() <= half_height {
+            room = room.min(x.abs());
+        }
+        if (next_y - y).abs() < f32::EPSILON {
+            continue;
+        }
+        for offset in [-half_height, half_height] {
+            let t = (offset - y) / (next_y - y);
+            if (0.0..=1.0).contains(&t) {
+                room = room.min((x + t * (next_x - x)).abs());
+            }
+        }
+    }
+    if room.is_finite() { 2. * room } else { 0. }
 }
 
 #[cfg(test)]
@@ -98,10 +128,27 @@ mod tests {
     }
 
     #[test]
-    fn left_edge_follows_a_slant() {
+    fn mirrored_slants_give_mirrored_centres_and_the_same_room() {
         let wedge = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [4.0, 10.0]];
-        assert_eq!(left_at(&wedge, 5.0), 2.0);
-        assert_eq!(left_at(&wedge, 20.0), f32::INFINITY);
+        let [x, y] = centre(&wedge);
+        let width = line_width(&wedge, [x, y], 0., 2.);
+        let mirror = wedge.map(|[x, y]| [10. - x, y]);
+        let [mx, my] = centre(&mirror);
+        let mirrored = line_width(&mirror, [mx, my], 0., 2.);
+        assert!(x > 5. && y < 5.);
+        assert!((mx + x - 10.).abs() < 0.001);
+        assert!((my - y).abs() < 0.001);
+        assert!((width - mirrored).abs() < 0.001);
+        assert!(width < line_width(&wedge, [x, y], 0., 0.));
+    }
+
+    #[test]
+    fn tall_face_can_fit_its_label_lengthways() {
+        let points = [[0., 0.], [10., 0.], [10., 20.], [0., 20.]];
+        let c = centre(&points);
+        assert_eq!(c, [5., 10.]);
+        assert_eq!(line_width(&points, c, std::f32::consts::FRAC_PI_2, 2.), 20.);
+        assert_eq!(line_width(&points, c, 0., 2.), 10.);
     }
 
     #[test]

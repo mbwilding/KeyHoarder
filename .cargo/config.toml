@@ -2,8 +2,13 @@
 neuron = "build --locked --release --target thumbv7em-none-eabihf -p dygma-neuron-wireless --features dygma-neuron-wireless/device"
 inspect-neuron = "run --locked --quiet -p neuron-inspect --"
 flash-neuron = "run --locked --quiet -p neuron-inspect --features flash --bin neuron-flash --"
-xtask = "run --locked --quiet -p xtask --"
 check-recovery = "run --locked --quiet -p neuron-inspect --features recovery --bin neuron-recovery --"
+xtask = "run --locked --quiet -p xtask --"
+config-desktop = "run -p configurator --"
+config-web = "run --quiet -p configurator-xtask --"
+
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg=web_sys_unstable_apis"]
 
 [target.thumbv7em-none-eabihf]
 rustflags = ["--cfg", 'sha2_backend_soft="compact"']

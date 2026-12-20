@@ -4,8 +4,8 @@
 use crate::{
     Result,
     harness::{
-        Expect, Guest, Load, RELEASE, TARGET, cargo, check, copy_tree, edit, pinned,
-        registry_crate, scratch, sed_lines, sha256, stock, thumb_dir,
+        Expect, Guest, Load, RELEASE, TARGET, cargo, check, copy_tree, copy_workspace, edit,
+        pinned, registry_crate, scratch, sed_lines, sha256, stock, thumb_dir,
     },
     image::flash_image,
 };
@@ -31,7 +31,7 @@ const N2_SHA256: &str = "a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3
 const HAL_LIB_SHA256: &str = "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a177d9fadc67314";
 const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f";
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
-const INSTALLED_HID: &str = "3bbc555f3104e8214d4d02b1e098c75db514d610bd968398942954928d406764";
+const INSTALLED_HID: &str = "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
 const TRIAL_SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
 const FORBIDDEN_STARTUP: [&str; 3] = ["78650", "78680", "7ca50"];
 
@@ -45,6 +45,7 @@ pub struct Options {
     pub spi_diagnostics: Option<bool>,
     pub settings_diagnostics: bool,
     pub first_save: bool,
+    pub half_probe: bool,
     pub upgrade: bool,
     pub review: Option<String>,
 }
@@ -63,6 +64,7 @@ impl Options {
                 "--spi-diagnostics" => o.spi_diagnostics = Some(true),
                 "--settings-diagnostics" => o.settings_diagnostics = true,
                 "--first-save" => o.first_save = true,
+                "--half-probe" => o.half_probe = true,
                 "--upgrade" => o.upgrade = true,
                 "--review-sha256" => {
                     o.review = Some(
@@ -839,20 +841,7 @@ impl Trial {
             }
             Ok(out)
         })?;
-        for item in ["Cargo.toml", "Cargo.lock"] {
-            fs::copy(root.join(item), work.join(item))?;
-        }
-        for dir in [
-            "keyboards",
-            "crates",
-            "fixtures",
-            "qemu",
-            "tools/neuron-inspect",
-            "tools/xtask",
-            "tools/qemu-trace",
-        ] {
-            copy_tree(&root.join(dir), &work.join(dir))?;
-        }
+        copy_workspace(root, &work)?;
         let mut manifest = fs::OpenOptions::new()
             .append(true)
             .open(work.join("Cargo.toml"))?;
@@ -901,6 +890,9 @@ impl Trial {
         }
         if self.o.first_save {
             features.push_str(",dygma-neuron-wireless/first-save");
+        }
+        if self.o.half_probe {
+            features.push_str(",dygma-neuron-wireless/half-probe");
         }
         if self.o.n2_reboot || rc {
             features.push_str(",dygma-neuron-wireless/n2-reboot");
@@ -968,6 +960,9 @@ fn fresh(root: &Path, name: &str) -> Result<PathBuf> {
 }
 
 pub fn run(root: &Path, o: Options) -> Result<()> {
+    if o.half_probe && !o.first_save {
+        return Err("--half-probe requires --first-save".into());
+    }
     if o.rc_trial && (!o.candidate || !o.n2_reboot || !o.spi()) {
         return Err("--rc-trial requires --candidate --n2-reboot --spi-diagnostics".into());
     }
@@ -1203,6 +1198,9 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "First save and key confirmation (1 enabled, 0 disabled) {}\n",
             flag(trial.o.first_save)
         ));
+        if trial.o.half_probe {
+            manifest.push_str("Half loader probe enabled. Resets both halves on startup.\n");
+        }
         manifest.push_str(&text);
         manifest.push_str(&format!(
             "Candidate ELF SHA256 {}\n",
@@ -1229,10 +1227,13 @@ pub fn historical_into(root: &Path, out: &Path) -> Result<()> {
 }
 
 /// The internal RC selector replay, formerly `tools/trial/bounded/rc.sh`.
-pub fn rc(root: &Path) -> Result<()> {
+pub fn rc(root: &Path, half_probe: bool) -> Result<()> {
     let o = Options {
         n2_reboot: true,
         spi_diagnostics: Some(true),
+        half_probe,
+        first_save: half_probe,
+        settings_diagnostics: half_probe,
         ..Options::default()
     };
     let trial = Trial {

@@ -306,6 +306,23 @@ fn effect_steps_send_only_the_selected_mode_to_both_hands() {
 }
 
 #[test]
+fn saving_mode_edits_reach_each_socket_and_leave_lighting_idle() {
+    with_halves(|io, bridge, halves, ms, poll| {
+        startup_both(halves, poll);
+        for mode in [1, 0] {
+            assert!(request(io, poll, &format!("wireless.battery.savingMode {mode}\n")).is_empty());
+            ms.set(ms.get() + 1);
+            bridge.tick(ms.get(), [true; 2]);
+            for hand in [RIGHT, LEFT] {
+                let mut peer = master(halves, hand, poll);
+                peer.clock(&POLL);
+                assert_eq!(peer.read(42, false), [mode]);
+            }
+        }
+    });
+}
+
+#[test]
 fn suspend_blanks_and_resume_restores_both_halves() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);

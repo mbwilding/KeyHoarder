@@ -27,8 +27,8 @@ extern "C" fn open(id: u32) -> u32 {
     u32::from(get(ERROR))
 }
 
-fn check_open(active: bool) {
-    let pipe_open: extern "C" fn(u32) -> u32 = unsafe { core::mem::transmute(0x273e5usize) };
+fn check_open(api: &dygma_rf_gateway::Gateway, active: bool) {
+    let pipe_open = |id| unsafe { (api.open)(id) };
     for result in 0..4 {
         put(ERROR, result);
         for id in 0..=255u8 {
@@ -69,37 +69,37 @@ fn reset() {
     word(0x20007ab4, 0);
 }
 
-pub(super) fn exercise() {
+pub(super) fn exercise(api: &dygma_rf_gateway::Gateway) {
     redirect(0x282f4, begin as *const ());
     redirect(0x28c54, stop as *const ());
     unsafe { core::arch::asm!("dsb", "isb") };
-    let enable: extern "C" fn() -> u32 = unsafe { core::mem::transmute(0x28429usize) };
-    let disable: extern "C" fn() -> u32 = unsafe { core::mem::transmute(0x27451usize) };
-    let poll: extern "C" fn() = unsafe { core::mem::transmute(0x28379usize) };
+    let enable = || unsafe { (api.enable)() };
+    let disable = || unsafe { (api.disable)() };
+    let poll = || unsafe { (api.poll)() };
     reset();
     put(ERROR, 1);
     if enable() != 1 || get(HOST) != 0 {
         fail(b"gateway failed start\0");
     }
     reset();
-    check_open(false);
+    check_open(api, false);
     if enable() != 0 {
         fail(b"enable before open\0");
     }
-    check_open(true);
+    check_open(api, true);
     poll();
-    check_open(true);
+    check_open(api, true);
     if disable() != 0 {
         fail(b"disable before open\0");
     }
-    check_open(true);
+    check_open(api, true);
     poll();
-    check_open(false);
+    check_open(api, false);
     put(DRIVER + 1, 0);
     poll();
-    check_open(false);
+    check_open(api, false);
     poll();
-    check_open(false);
+    check_open(api, false);
     for running in 1..=32 {
         for waiting in 0..=32 {
             reset();

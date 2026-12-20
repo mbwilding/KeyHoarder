@@ -15,6 +15,11 @@ pub const RADIUS: f32 = 6.0;
 pub const CARD_RADIUS: f32 = 6.0;
 
 pub struct Palette {
+    pub on_dark: Color,
+    pub shadow: Color,
+    pub selection: Color,
+    pub led_hover: Color,
+    pub logo_ink: Color,
     pub page: Color,
     pub glow: Color,
     pub sidebar: Color,
@@ -39,10 +44,10 @@ pub struct Palette {
     pub key_base: Color,
     pub key_hover: Color,
     pub key_line: Color,
+    pub key_outline: Color,
     pub scrim: Color,
     pub nav: Color,
     pub gray: Color,
-    pub nav_active: Color,
     pub well: Color,
 }
 
@@ -54,9 +59,14 @@ fn c((r, g, b): (u8, u8, u8)) -> Color {
     Color::srgb_u8(r, g, b)
 }
 
-pub fn dark() -> Palette {
+pub fn current() -> Palette {
     let gray500 = c(rgb(87, 97, 126));
     Palette {
+        on_dark: Color::WHITE,
+        shadow: Color::BLACK,
+        selection: Color::WHITE,
+        led_hover: Color::WHITE.alpha(0.25),
+        logo_ink: Color::WHITE,
         page: c(rgb(28, 29, 44)),
         glow: c(rgb(40, 35, 74)),
         sidebar: c(rgb(11, 2, 25)),
@@ -81,10 +91,10 @@ pub fn dark() -> Palette {
         key_base: c(rgb(40, 47, 62)),
         key_hover: c(rgb(70, 80, 102)),
         key_line: c(rgb(123, 134, 158)).alpha(0.9),
+        key_outline: c(rgb(18, 20, 28)).alpha(0.94),
         scrim: c(rgb(11, 2, 25)).alpha(0.7),
         nav: c(rgb(123, 134, 158)),
         gray: gray500,
-        nav_active: c(rgb(226, 228, 234)),
         well: c(rgb(18, 19, 36)).alpha(0.6),
     }
 }

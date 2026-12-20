@@ -1,20 +1,27 @@
 //! Key codes as the firmware stores them, decoded for labels and editing.
 
+use crate::platform;
+
 pub const NO_KEY: u16 = 0;
 pub const TRANSPARENT: u16 = 0xffff;
 
 pub const CTRL: u16 = 0x0100;
 pub const ALT: u16 = 0x0200;
-pub const ALTGR: u16 = 0x0400;
+pub const RIGHT_ALT: u16 = 0x0400;
+pub const RIGHT_ALT_LABEL: &str = "R Alt";
 pub const SHIFT: u16 = 0x0800;
 pub const GUI: u16 = 0x1000;
-pub const MODIFIERS: [(u16, &str, &str); 5] = [
-    (SHIFT, "Shift", "S"),
-    (CTRL, "Control", "C"),
-    (ALT, "Alt", "A"),
-    (ALTGR, "AltGr", "G"),
-    (GUI, "OS", "O"),
-];
+
+pub fn modifiers() -> [(u16, &'static str, &'static str); 5] {
+    let key = platform::current().super_key();
+    [
+        (SHIFT, "Shift", "S"),
+        (CTRL, "Control", "C"),
+        (ALT, "Alt", "A"),
+        (RIGHT_ALT, "Right Alt", RIGHT_ALT_LABEL),
+        (GUI, key.name, key.short),
+    ]
+}
 
 pub const LED_NEXT: u16 = 17152;
 pub const LAYER_SHIFT: u16 = 17450;
@@ -34,13 +41,15 @@ pub const TAP_HOLD_LAYERS: u8 = 8;
 pub const FIRST_MODIFIER: u8 = 224;
 
 /// Hold modifiers offered for tap-hold keys, as indexes from Left Control.
-pub const TAP_HOLD_MODIFIERS: [(u8, &str); 5] = [
-    (0, "Control"),
-    (1, "Shift"),
-    (2, "Alt"),
-    (3, "OS"),
-    (6, "AltGr"),
-];
+pub fn tap_hold_modifiers() -> [(u8, &'static str); 5] {
+    [
+        (0, "Control"),
+        (1, "Shift"),
+        (2, "Alt"),
+        (3, platform::current().super_key().name),
+        (6, RIGHT_ALT_LABEL),
+    ]
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -88,76 +97,80 @@ const fn special(code: u16, top: &'static str, label: &'static str, name: &'stat
 }
 
 pub const MEDIA: &[Special] = &[
-    special(22733, "MEDIA", "PLAY", "Play or pause"),
-    special(22711, "MEDIA", "STOP", "Stop"),
-    special(22710, "MEDIA", "PREV", "Previous track"),
-    special(22709, "MEDIA", "NEXT", "Next track"),
-    special(22713, "MEDIA", "SHUF", "Shuffle"),
-    special(19682, "MEDIA", "MUTE", "Mute"),
-    special(23786, "MEDIA", "VOL-", "Volume down"),
-    special(23785, "MEDIA", "VOL+", "Volume up"),
-    special(0x48ea, "MEDIA", "VOL-", "Volume down (factory)"),
-    special(0x48e9, "MEDIA", "VOL+", "Volume up (factory)"),
+    special(22733, "Media", "Play", "Play or pause"),
+    special(22711, "Media", "Stop", "Stop"),
+    special(22710, "Media", "Prev", "Previous track"),
+    special(22709, "Media", "Next", "Next track"),
+    special(22713, "Media", "Shuf", "Shuffle"),
+    special(19682, "Media", "Mute", "Mute"),
+    special(23786, "Media", "Vol-", "Volume down"),
+    special(23785, "Media", "Vol+", "Volume up"),
+    special(0x48ea, "Media", "Vol-", "Volume down (factory)"),
+    special(0x48e9, "Media", "Vol+", "Volume up (factory)"),
 ];
 
 pub const LED: &[Special] = &[
-    special(17154, "LED", "TOGGLE", "Toggle lighting"),
-    special(17153, "LED", "PREV", "Previous effect"),
-    special(17152, "LED", "NEXT", "Next effect"),
+    special(17154, "LED", "Toggle", "Toggle lighting"),
+    special(17153, "LED", "Prev", "Previous effect"),
+    special(17152, "LED", "Next", "Next effect"),
 ];
 
 pub const SYSTEM: &[Special] = &[
-    special(22712, "MEDIA", "EJECT", "Eject"),
-    special(18834, "APP", "CALC", "Calculator"),
-    special(18552, "APP", "CAMERA", "Camera"),
-    special(23664, "SCREEN", "DIM", "Screen brightness down"),
-    special(23663, "SCREEN", "BRIGHT", "Screen brightness up"),
-    special(20866, "SYSTEM", "SLEEP", "Sleep"),
-    special(20865, "SYSTEM", "POWER", "Shut down"),
+    special(22712, "Media", "Eject", "Eject"),
+    special(18834, "App", "Calc", "Calculator"),
+    special(18552, "App", "Camera", "Camera"),
+    special(23664, "Screen", "Dim", "Screen brightness down"),
+    special(23663, "Screen", "Bright", "Screen brightness up"),
+    special(20866, "System", "Sleep", "Sleep"),
+    special(20865, "System", "Power", "Shut down"),
 ];
 
 pub const MOUSE_BUTTONS: &[Special] = &[
-    special(20545, "MOUSE", "LEFT", "Left click"),
-    special(20548, "MOUSE", "MIDDLE", "Middle click"),
-    special(20546, "MOUSE", "RIGHT", "Right click"),
-    special(20552, "MOUSE", "BACK", "Back"),
-    special(20560, "MOUSE", "FWD", "Forward"),
+    special(20545, "Mouse", "Left", "Left click"),
+    special(20548, "Mouse", "Middle", "Middle click"),
+    special(20546, "Mouse", "Right", "Right click"),
+    special(20552, "Mouse", "Back", "Back"),
+    special(20560, "Mouse", "Fwd", "Forward"),
 ];
 
 pub const MOUSE_MOVE: &[Special] = &[
-    special(20481, "MOVE", "UP", "Pointer up"),
-    special(20482, "MOVE", "DOWN", "Pointer down"),
-    special(20484, "MOVE", "LEFT", "Pointer left"),
-    special(20488, "MOVE", "RIGHT", "Pointer right"),
+    special(20481, "Move", "Up", "Pointer up"),
+    special(20482, "Move", "Down", "Pointer down"),
+    special(20484, "Move", "Left", "Pointer left"),
+    special(20488, "Move", "Right", "Pointer right"),
 ];
 
 pub const MOUSE_WHEEL: &[Special] = &[
-    special(20497, "WHEEL", "UP", "Scroll up"),
-    special(20498, "WHEEL", "DOWN", "Scroll down"),
-    special(20500, "WHEEL", "LEFT", "Scroll left"),
-    special(20504, "WHEEL", "RIGHT", "Scroll right"),
+    special(20497, "Wheel", "Up", "Scroll up"),
+    special(20498, "Wheel", "Down", "Scroll down"),
+    special(20500, "Wheel", "Left", "Scroll left"),
+    special(20504, "Wheel", "Right", "Scroll right"),
+];
+
+pub const BATTERY: &[Special] = &[
+    special(54108, "Batt", "Level", "Show battery level"),
+    special(54111, "Energy", "Status", "Energy saving status"),
 ];
 
 pub const WIRELESS: &[Special] = &[
-    special(54108, "BATT", "LEVEL", "Show battery level"),
-    special(54109, "BT", "PAIR", "Bluetooth pairing mode"),
-    special(54111, "ENERGY", "STATUS", "Energy saving status"),
-    special(54112, "RF", "STATUS", "Radio status"),
+    special(54109, "BT", "Pair", "Bluetooth pairing mode"),
+    special(54112, "RF", "Status", "Radio status"),
 ];
 
 pub const OTHER: &[Special] = &[
-    special(CAPS_WORD, "CAPS", "WORD", "Caps Word"),
-    special(54113, "LENS", "TAP", "Layer Lens tap"),
-    special(54114, "LENS", "HOLD", "Layer Lens hold"),
+    special(CAPS_WORD, "Caps", "Word", "Caps Word"),
+    special(54113, "Lens", "Tap", "Layer Lens tap"),
+    special(54114, "Lens", "Hold", "Layer Lens hold"),
 ];
 
-const GROUPS: [&[Special]; 8] = [
+const GROUPS: [&[Special]; 9] = [
     MEDIA,
     LED,
     SYSTEM,
     MOUSE_BUTTONS,
     MOUSE_MOVE,
     MOUSE_WHEEL,
+    BATTERY,
     WIRELESS,
     OTHER,
 ];
@@ -240,11 +253,11 @@ pub fn tap_usage(code: u16) -> Option<u8> {
 }
 
 const NAMED: &[(u8, &str, &str)] = &[
-    (40, "ENTER", "Enter"),
-    (41, "ESC", "Escape"),
-    (42, "BKSP", "Backspace"),
-    (43, "TAB", "Tab"),
-    (44, "SPACE", "Space"),
+    (40, "Enter", "Enter"),
+    (41, "Esc", "Escape"),
+    (42, "Backspace", "Backspace"),
+    (43, "Tab", "Tab"),
+    (44, "Space", "Space"),
     (45, "-", "Minus"),
     (46, "=", "Equals"),
     (47, "[", "Left bracket"),
@@ -257,42 +270,40 @@ const NAMED: &[(u8, &str, &str)] = &[
     (54, ",", "Comma"),
     (55, ".", "Full stop"),
     (56, "/", "Slash"),
-    (57, "CAPS", "Caps Lock"),
-    (70, "PRINT", "Print Screen"),
-    (71, "SCROLL", "Scroll Lock"),
-    (72, "PAUSE", "Pause"),
-    (73, "INS", "Insert"),
-    (74, "HOME", "Home"),
-    (75, "PGUP", "Page Up"),
-    (76, "DEL", "Delete"),
-    (77, "END", "End"),
-    (78, "PGDN", "Page Down"),
+    (57, "Caps", "Caps Lock"),
+    (70, "Print", "Print Screen"),
+    (71, "Scroll", "Scroll Lock"),
+    (72, "Pause", "Pause"),
+    (73, "Ins", "Insert"),
+    (74, "Home", "Home"),
+    (75, "PgUp", "Page Up"),
+    (76, "Del", "Delete"),
+    (77, "End", "End"),
+    (78, "PgDn", "Page Down"),
     (79, "→", "Right arrow"),
     (80, "←", "Left arrow"),
     (81, "↓", "Down arrow"),
     (82, "↑", "Up arrow"),
-    (83, "NUM", "Num Lock"),
+    (83, "Num", "Num Lock"),
     (84, "KP /", "Keypad divide"),
     (85, "KP *", "Keypad multiply"),
     (86, "KP -", "Keypad minus"),
     (87, "KP +", "Keypad plus"),
-    (88, "KP ENT", "Keypad Enter"),
+    (88, "KP Ent", "Keypad Enter"),
     (99, "KP .", "Keypad point"),
     (100, "<>", "ISO backslash"),
-    (101, "MENU", "Menu"),
-    (102, "POWER", "Power"),
+    (101, "Menu", "Menu"),
+    (102, "Power", "Power"),
     (103, "KP =", "Keypad equals"),
-    (127, "MUTE", "Mute (keyboard page)"),
-    (128, "VOL+", "Volume up (keyboard page)"),
-    (129, "VOL-", "Volume down (keyboard page)"),
-    (224, "L CTRL", "Left Control"),
-    (225, "L SHIFT", "Left Shift"),
-    (226, "L ALT", "Left Alt"),
-    (227, "L OS", "Left OS"),
-    (228, "R CTRL", "Right Control"),
-    (229, "R SHIFT", "Right Shift"),
-    (230, "ALTGR", "AltGr"),
-    (231, "R OS", "Right OS"),
+    (127, "Mute", "Mute (keyboard page)"),
+    (128, "Vol+", "Volume up (keyboard page)"),
+    (129, "Vol-", "Volume down (keyboard page)"),
+    (224, "L Ctrl", "Left Control"),
+    (225, "L Shift", "Left Shift"),
+    (226, "L Alt", "Left Alt"),
+    (228, "R Ctrl", "Right Control"),
+    (229, "R Shift", "Right Shift"),
+    (230, RIGHT_ALT_LABEL, "Right Alt"),
 ];
 
 /// Short legend of a HID keyboard usage.
@@ -305,11 +316,19 @@ pub fn usage_label(usage: u8) -> Option<String> {
         104..=115 => format!("F{}", usage - 91),
         89..=97 => format!("KP {}", usage - 88),
         98 => "KP 0".into(),
+        227 | 231 => {
+            let side = if usage == 227 { "L" } else { "R" };
+            format!("{side} {}", platform::current().super_key().short)
+        }
         _ => NAMED.iter().find(|n| n.0 == usage)?.1.into(),
     })
 }
 
 pub fn usage_name(usage: u8) -> String {
+    if matches!(usage, 227 | 231) {
+        let side = if usage == 227 { "Left" } else { "Right" };
+        return format!("{side} {}", platform::current().super_key().name);
+    }
     NAMED
         .iter()
         .find(|n| n.0 == usage)
@@ -318,28 +337,51 @@ pub fn usage_name(usage: u8) -> String {
         .unwrap_or_else(|| format!("Usage {usage}"))
 }
 
-const MODIFIER_NAMES: [&str; 8] = [
-    "CTRL", "SHIFT", "ALT", "OS", "R CTRL", "R SHIFT", "ALTGR", "R OS",
-];
+fn modifier_name(index: u8) -> String {
+    let Some(label) = usage_label(FIRST_MODIFIER + index) else {
+        return "Mod".into();
+    };
+    label.trim_start_matches("L ").into()
+}
 
-fn modifier_name(index: u8) -> &'static str {
-    MODIFIER_NAMES
-        .get(usize::from(index))
-        .copied()
-        .unwrap_or("MOD")
+fn chord_name(mods: u16) -> Option<&'static str> {
+    const MEH: u16 = CTRL | ALT | SHIFT;
+    const HYPER: u16 = MEH | GUI;
+    match mods {
+        HYPER => Some("Hyper"),
+        MEH => Some("Meh"),
+        _ => None,
+    }
+}
+
+pub fn modified_label(usage: u8, mods: u16) -> Option<&'static str> {
+    if mods == SHIFT {
+        return super::text::symbols(usage).map(|(_, shifted)| shifted);
+    }
+    let base = match usage {
+        224 => CTRL,
+        225 => SHIFT,
+        226 => ALT,
+        227 => GUI,
+        _ => return None,
+    };
+    chord_name(mods | base)
 }
 
 /// Modifier flags as a short prefix such as `C+S+`.
 pub fn mods_prefix(mods: u16) -> String {
-    match mods & 0x1f00 {
-        m if m == CTRL | ALT | SHIFT | GUI => "Hyper+".into(),
-        m if m == CTRL | ALT | SHIFT => "Meh+".into(),
-        m => MODIFIERS
-            .iter()
-            .filter(|(flag, ..)| m & flag != 0)
-            .map(|(_, _, short)| format!("{short}+"))
-            .collect(),
+    let mods = mods & 0x1f00;
+    if mods == 0 {
+        return String::new();
     }
+    if let Some(chord) = chord_name(mods) {
+        return format!("{chord}+");
+    }
+    modifiers()
+        .iter()
+        .filter(|(flag, ..)| mods & flag != 0)
+        .map(|(_, _, short)| format!("{short}+"))
+        .collect()
 }
 
 /// The two lines drawn on a key: a small caption and the legend.
@@ -349,6 +391,24 @@ pub struct Legend {
     pub label: String,
 }
 
+impl Legend {
+    pub fn caption(&self) -> &str {
+        self.top.strip_suffix(" /").unwrap_or(&self.top)
+    }
+
+    pub fn compact(self) -> String {
+        if self.top.is_empty() {
+            self.label
+        } else if let Some(hold) = self.top.strip_suffix(" /") {
+            format!("{hold}/{}", self.label)
+        } else if self.top.ends_with('+') {
+            format!("{}{}", self.top, self.label)
+        } else {
+            format!("{} {}", self.top, self.label)
+        }
+    }
+}
+
 fn legend(top: impl Into<String>, label: impl Into<String>) -> Legend {
     Legend {
         top: top.into(),
@@ -356,27 +416,59 @@ fn legend(top: impl Into<String>, label: impl Into<String>) -> Legend {
     }
 }
 
+pub fn describe_actions([tap, hold, a, b, c]: [u16; 5]) -> Legend {
+    let tap = describe(tap);
+    if [a, b, c] != [NO_KEY; 3] {
+        return legend("Multi", tap.compact());
+    }
+    if hold == NO_KEY {
+        return tap;
+    }
+    let caption = match decode(hold) {
+        Action::Key { usage, mods: 0 } if usage >= FIRST_MODIFIER => {
+            modifier_name(usage - FIRST_MODIFIER)
+        }
+        Action::LayerShift(_) => describe(hold).label,
+        _ => describe(hold).compact(),
+    };
+    legend(format!("{caption} /"), tap.compact())
+}
+
 pub fn describe(code: u16) -> Legend {
     let tap = |usage| usage_label(usage).unwrap_or_else(|| format!("#{usage}"));
     match decode(code) {
         Action::None => Legend::default(),
-        Action::Transparent => legend("", "TRANS"),
-        Action::Key { usage, mods } => legend(mods_prefix(mods), tap(usage)),
-        Action::LayerShift(n) => legend("SHIFT TO", format!("L{}", u16::from(n) + 1)),
-        Action::LayerLock(n) => legend("MOVE TO", format!("L{}", u16::from(n) + 1)),
-        Action::OneShotLayer(n) => legend("ONESHOT", format!("L{}", u16::from(n) + 1)),
-        Action::OneShotModifier(n) => legend("ONESHOT", modifier_name(n)),
+        Action::Transparent => legend("", "Trans"),
+        Action::Key { usage, mods } => match modified_label(usage, mods) {
+            Some(label) => legend("", label),
+            None => legend(mods_prefix(mods), tap(usage)),
+        },
+        Action::LayerShift(n) => legend("Shift To", format!("L{}", u16::from(n) + 1)),
+        Action::LayerLock(n) => legend("Move To", format!("L{}", u16::from(n) + 1)),
+        Action::OneShotLayer(n) => legend("One Shot", format!("L{}", u16::from(n) + 1)),
+        Action::OneShotModifier(n) => legend("One Shot", modifier_name(n)),
         Action::TapHoldModifier { modifier, usage } => {
             legend(format!("{} /", modifier_name(modifier)), tap(usage & 0x7f))
         }
         Action::TapHoldLayer { layer, usage } => {
             legend(format!("L{} /", u16::from(layer) + 1), tap(usage & 0x7f))
         }
-        Action::Macro(n) => legend("MACRO", (u16::from(n) + 1).to_string()),
-        Action::MultiAction(n) => legend("MULTI", (u16::from(n) + 1).to_string()),
-        Action::AutoShift(usage) => legend("AUTOSHIFT", tap(usage)),
+        Action::Macro(n) => legend("Macro", (u16::from(n) + 1).to_string()),
+        Action::MultiAction(n) => legend("Multi", (u16::from(n) + 1).to_string()),
+        Action::AutoShift(usage) => legend("Auto Shift", tap(usage)),
         Action::Special(s) => legend(s.top, s.label),
-        Action::Unknown(code) => legend("CODE", format!("#{code}")),
+        Action::Unknown(code) => legend("Code", format!("#{code}")),
+    }
+}
+
+/// The wording for action cards and combo results.
+pub fn action_label(code: u16) -> String {
+    match decode(code) {
+        Action::Key { usage, mods } if usage >= FIRST_MODIFIER || mods & RIGHT_ALT != 0 => {
+            describe(code).compact()
+        }
+        Action::OneShotModifier(_) | Action::TapHoldModifier { .. } => describe(code).compact(),
+        _ => name(code),
     }
 }
 
@@ -386,7 +478,10 @@ pub fn name(code: u16) -> String {
         Action::None => "No key".into(),
         Action::Transparent => "Transparent".into(),
         Action::Key { usage, mods } => {
-            let held: Vec<&str> = MODIFIERS
+            if let Some(label) = modified_label(usage, mods) {
+                return label.into();
+            }
+            let held: Vec<&str> = modifiers()
                 .iter()
                 .filter(|(flag, ..)| mods & flag != 0)
                 .map(|m| m.1)
@@ -464,8 +559,8 @@ mod tests {
         assert_eq!(decode(53852), Action::Macro(0));
         assert_eq!(decode(53979), Action::Macro(127));
         assert_eq!(decode(53980), Action::MultiAction(0));
-        assert!(matches!(decode(17152), Action::Special(s) if s.label == "NEXT"));
-        assert!(matches!(decode(0x48e9), Action::Special(s) if s.label == "VOL+"));
+        assert!(matches!(decode(17152), Action::Special(s) if s.label == "Next"));
+        assert!(matches!(decode(0x48e9), Action::Special(s) if s.label == "Vol+"));
         assert_eq!(decode(54115 + 4), Action::AutoShift(4));
         assert_eq!(decode(30000), Action::Unknown(30000));
         assert_eq!(decode(3), Action::Unknown(3));
@@ -483,17 +578,105 @@ mod tests {
     }
 
     #[test]
+    fn keycap_captions_omit_the_separator_and_keep_slash_keys() {
+        assert_eq!(describe(224).label, "L Ctrl");
+        assert_eq!(describe(228).label, "R Ctrl");
+        assert_eq!(describe(tap_hold_modifier(0, 4)).caption(), "Ctrl");
+        assert_eq!(describe(tap_hold_modifier(4, 4)).caption(), "R Ctrl");
+        assert_eq!(describe(226).label, "L Alt");
+        assert_eq!(describe(230).label, "R Alt");
+        assert_eq!(name(230), "Right Alt");
+        assert_eq!(name(key(4, RIGHT_ALT)), "Right Alt + A");
+        assert_eq!(describe(tap_hold_modifier(2, 4)).caption(), "Alt");
+        assert_eq!(describe(tap_hold_modifier(6, 4)).caption(), "R Alt");
+        let shift_slash = describe(tap_hold_modifier(1, 56));
+        assert_eq!(shift_slash.caption(), "Shift");
+        assert_eq!(shift_slash.label, "/");
+        assert_eq!(describe(tap_hold_layer(2, 40)).caption(), "L3");
+        assert_eq!(
+            describe(tap_hold_modifier(7, 17)).caption(),
+            describe(231).label
+        );
+        assert_eq!(describe(17451).caption(), "Shift To");
+    }
+
+    #[test]
+    fn modifier_chords_show_once_and_keep_distinct_keys() {
+        for (code, label) in [
+            (0x1be1, "Hyper"),
+            (0x0be1, "Meh"),
+            (0x13e1, "Hyper"),
+            (0x03e1, "Meh"),
+            (0x0be3, "Hyper"),
+        ] {
+            assert_eq!(describe(code), legend("", label));
+            assert_eq!(name(code), label);
+            let Action::Key { usage, mods } = decode(code) else {
+                panic!()
+            };
+            assert_eq!(key(usage, mods), code);
+        }
+        assert_eq!(describe(0x1b04), legend("Hyper+", "A"));
+        assert_eq!(describe(0x0be5), legend("Meh+", "R Shift"));
+        assert_eq!(describe(0x1be6), legend("Hyper+", "R Alt"));
+        assert_eq!(describe(225), legend("", "L Shift"));
+    }
+
+    #[test]
+    fn shifted_symbols_match_typed_text_and_preserve_shortcuts() {
+        for symbol in "!@#$%^&*()_+{}|:\"~<>?".chars() {
+            let (usage, shifted) = crate::model::text::usage(symbol).unwrap();
+            assert!(shifted);
+            let code = usage | SHIFT;
+            assert_eq!(describe(code), legend("", symbol));
+            assert_eq!(name(code), symbol.to_string());
+        }
+        assert_eq!(describe(key(30, SHIFT | CTRL)), legend("S+C+", "1"));
+        assert_eq!(describe(key(4, SHIFT)), legend("S+", "A"));
+        assert_eq!(describe(key(44, SHIFT)), legend("S+", "Space"));
+    }
+
+    #[test]
+    fn action_legends_keep_both_assignments_and_mark_extra_gestures() {
+        let bang = key(30, SHIFT);
+        let question = key(56, SHIFT);
+        assert_eq!(describe_actions([bang, 0, 0, 0, 0]), describe(bang));
+        assert_eq!(
+            describe_actions([bang, 230, 0, 0, 0]),
+            legend("R Alt /", "!")
+        );
+        assert_eq!(
+            describe_actions([bang, question, 0, 0, 0]),
+            legend("? /", "!")
+        );
+        assert_eq!(
+            describe_actions([key(4, CTRL), MACRO, 0, 0, 0]),
+            legend("Macro 1 /", "C+A")
+        );
+        for i in 2..5 {
+            let mut slots = [question, 224, 0, 0, 0];
+            slots[i] = 4;
+            assert_eq!(describe_actions(slots), legend("Multi", "?"));
+        }
+    }
+
+    #[test]
     fn legends_and_names() {
         assert_eq!(describe(0), Legend::default());
         assert_eq!(describe(4).label, "A");
+        assert_eq!(describe(42).label, "Backspace");
+        assert_eq!(
+            describe(tap_hold_modifier(1, 42)),
+            legend("Shift /", "Backspace")
+        );
         assert_eq!(describe(69).label, "F12");
         assert_eq!(describe(104).label, "F13");
         assert_eq!(describe(39).label, "0");
         assert_eq!(describe(4 + 256 + 2048), legend("S+C+", "A"));
         assert_eq!(describe(4 + 2816), legend("Meh+", "A"));
-        assert_eq!(describe(17451), legend("SHIFT TO", "L2"));
-        assert_eq!(describe(49425 + 44), legend("SHIFT /", "SPACE"));
-        assert_eq!(describe(53853), legend("MACRO", "2"));
+        assert_eq!(describe(17451), legend("Shift To", "L2"));
+        assert_eq!(describe(49425 + 44), legend("Shift /", "Space"));
+        assert_eq!(describe(53853), legend("Macro", "2"));
         assert_eq!(name(4 + 256), "Control + A");
         assert_eq!(name(49425 + 44), "Space on tap, Left Shift on hold");
         assert_eq!(name(17492), "Move to layer 1");

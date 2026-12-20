@@ -2,7 +2,7 @@
 
 use super::Job;
 use crate::app::State;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
@@ -19,13 +19,7 @@ impl Worker {
     }
 }
 
-/// A connected keyboard with a configuration interface.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Found {
-    pub path: PathBuf,
-    pub name: String,
-    pub id: Option<(u16, u16)>,
-}
+pub use super::Found;
 
 #[cfg(target_os = "linux")]
 pub fn scan() -> Result<Vec<Found>, String> {
@@ -111,5 +105,72 @@ fn run<T: config_client::Transport>(
             }));
             return;
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn watch(handle: rune::AppHandle<State>) -> std::io::Result<()> {
+    let fd = watch_directory(Path::new("/dev"))?;
+    std::thread::Builder::new()
+        .name("hidraw discovery".into())
+        .spawn(move || {
+            let mut buf = [std::mem::MaybeUninit::uninit(); 4096];
+            let mut reader = rustix::fs::inotify::Reader::new(fd, &mut buf);
+            let mut changed = false;
+            while let Ok(event) = reader.next() {
+                changed |= is_hidraw_event(&event);
+                if !changed || !reader.is_buffer_empty() {
+                    continue;
+                }
+                changed = false;
+                // Let udev apply access permissions before opening a new node.
+                std::thread::sleep(Duration::from_millis(150));
+                if let Ok(found) = scan() {
+                    handle.update(move |s, _| s.discovery_changed(found, true));
+                }
+            }
+        })?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn watch_directory(path: &Path) -> std::io::Result<rustix::fd::OwnedFd> {
+    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+    let fd = inotify::init(CreateFlags::CLOEXEC)?;
+    inotify::add_watch(
+        &fd,
+        path,
+        WatchFlags::CREATE | WatchFlags::DELETE | WatchFlags::MOVED_FROM | WatchFlags::MOVED_TO,
+    )?;
+    Ok(fd)
+}
+
+#[cfg(target_os = "linux")]
+fn is_hidraw_event(event: &rustix::fs::inotify::Event<'_>) -> bool {
+    event
+        .events()
+        .contains(rustix::fs::inotify::ReadFlags::QUEUE_OVERFLOW)
+        || event
+            .file_name()
+            .is_some_and(|name| name.to_bytes().starts_with(b"hidraw"))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn hotplug_detects_hidraw_creation_and_removal() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("configurator-hotplug-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let fd = watch_directory(&dir).unwrap();
+    let mut buf = [std::mem::MaybeUninit::uninit(); 4096];
+    let mut reader = rustix::fs::inotify::Reader::new(fd, &mut buf);
+    for name in ["unrelated", "hidraw11"] {
+        let path = dir.join(name);
+        fs::write(&path, []).unwrap();
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir(dir).unwrap();
+    for relevant in [false, false, true, true] {
+        assert_eq!(is_hidraw_event(&reader.next().unwrap()), relevant);
     }
 }

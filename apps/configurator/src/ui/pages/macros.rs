@@ -14,10 +14,7 @@ use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
 
 fn step_text(step: &Step) -> (&'static str, String) {
-    let key = |code: u16| {
-        let legend = kc::describe(code);
-        format!("{}{}", legend.top.replace(" /", "/"), legend.label)
-    };
+    let key = |code: u16| kc::describe(code).compact();
     match step {
         Step::Delay(ms) => ("WAIT", format!("{ms} ms")),
         Step::Tap(code) => ("TAP", key(*code)),
@@ -46,51 +43,34 @@ pub fn summary(program: &Macro) -> String {
 /// The header tools while a macro is edited.
 pub fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let any = s.ui.macro_index < kb.macros.len();
-    row()
-        .gap(10.0)
-        .items_center()
-        .flex_wrap()
-        .shrink()
-        .child(controls::tool(
-            p,
-            "macro-back",
-            "Back to keyboard",
-            true,
-            State::close_macros,
-        ))
-        .child(select::boxed(
-            s,
-            p,
-            "macro-select",
-            "Macros",
-            any.then_some(s.ui.macro_index),
-            kb.macros
-                .iter()
-                .enumerate()
-                .map(|(i, m)| (format!("macro/{i}"), summary(m), i == s.ui.macro_index))
-                .collect(),
-            |s: &mut State, i| {
-                s.ui.macro_index = i;
-                s.ui.macro_step = None;
-            },
-            vec![
-                controls::tool(p, "macro-clone", "Clone", any, State::clone_macro),
-                controls::tool(p, "macro-delete", "Delete", any, State::delete_macro),
-            ],
-        ))
-        .child(controls::tool(
-            p,
-            "macro-new",
-            "New",
-            true,
-            State::add_macro,
-        ))
-        .child(controls::meter(
-            p,
-            "Memory",
-            macros::used(&kb.macros),
-            kb.macro_capacity(),
-        ))
+    select::boxed(
+        s,
+        p,
+        "macro-select",
+        "Macros",
+        any.then_some(s.ui.macro_index),
+        kb.macros
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (format!("macro/{i}"), summary(m), i == s.ui.macro_index))
+            .collect(),
+        |s: &mut State, i| {
+            s.ui.macro_index = i;
+            s.ui.macro_step = None;
+        },
+        vec![
+            controls::tool(p, "macro-new", "New", true, State::add_macro),
+            controls::tool(p, "macro-clone", "Clone", any, State::clone_macro),
+            controls::tool(p, "macro-delete", "Delete", any, State::delete_macro),
+            controls::tool(
+                p,
+                "macro-back",
+                "Back to keyboard",
+                true,
+                State::close_macros,
+            ),
+        ],
+    )
 }
 
 /// A small icon button on a timeline tile.
@@ -436,13 +416,18 @@ fn configure(s: &State, p: &Palette) -> El {
         .child(pane.key(format!("configure/{:?}", s.ui.macro_action)))
 }
 
-fn editor(s: &State, p: &Palette, program: &Macro) -> El {
+fn editor(s: &State, p: &Palette, kb: &Keyboard, program: &Macro) -> El {
     let stack = || if crate::ui::narrow() { col() } else { row() };
     let side = col()
         .w(240f32.min(crate::ui::room()))
         .padding(20.0)
         .gap(10.0)
-        .child(text("Timeline editor").font(theme::TITLE).color(p.text))
+        .child(controls::meter(
+            p,
+            "Memory",
+            macros::used(&kb.macros),
+            kb.macro_capacity(),
+        ))
         .child(controls::tool(
             p,
             "macro-clear",
@@ -490,7 +475,7 @@ pub fn panel(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
             "No macros yet",
             "Press New to create one, or go back and choose New macro on a key.",
         ),
-        Some(program) => editor(s, p, program),
+        Some(program) => editor(s, p, kb, program),
     };
     col()
         .key("macro-panel")

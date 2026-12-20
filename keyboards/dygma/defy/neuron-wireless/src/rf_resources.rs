@@ -1,4 +1,4 @@
-//! Resource preflight only. No gateway entry points are called.
+//! RF peripheral ownership and callback state.
 
 #[cfg(target_os = "none")]
 use embassy_nrf::{
@@ -68,8 +68,12 @@ impl Reservation {
         next
     }
 
+    pub(crate) fn ready(&self) -> bool {
+        self.requests == self.channels.len()
+    }
+
     pub fn finish(self, gateway_result: u32) -> Option<Resources> {
-        (gateway_result == 0 && self.requests == self.channels.len()).then_some(self.resources)
+        (gateway_result == 0 && self.ready()).then_some(self.resources)
     }
 }
 

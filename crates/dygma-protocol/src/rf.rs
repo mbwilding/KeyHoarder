@@ -1,6 +1,14 @@
 //! One receive turn on a stable view of the RF gateway ring.
 use super::{DELIMITER, Error, HEADER, MAX_RF_SIZE, MORE, Packet};
 
+pub trait Radio {
+    type Error;
+    fn read(&mut self, side: super::Side, buffer: &mut [u8]) -> Result<usize, Self::Error>;
+    fn free(&mut self, side: super::Side) -> Result<usize, Self::Error>;
+    /// An error means the gateway accepted no bytes.
+    fn send(&mut self, side: super::Side, frame: &[u8]) -> Result<(), Self::Error>;
+}
+
 pub const QUEUE_CAPACITY: usize = 127;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

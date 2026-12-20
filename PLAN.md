@@ -10,16 +10,18 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 | --- | --- |
 | `crates/dygma-protocol` | Shared `no_std` packet formats, CRC, SPI link messages, RF framing and versioned payloads. No hardware dependencies. |
 | `crates/hid-reports` | Vendor neutral HID usages and report builders. |
+| `crates/keyboard-lighting` | Shared effects, animation timing, trails, fades and RGBW conversion for controllers and independent LED processors. |
 | `crates/keyboard-engine` | Vendor neutral key processing, layers, roles, macros, combos, lighting state and delivery queues. Pass timestamps and events in, return actions for the board to perform. |
 | `crates/dygma-device` | Defy Neuron facts: USB identity, stock descriptors, memory map, CRC32, N2 request record and the stock Focus help used to identify stock firmware. |
 | `crates/dygma-split-link` | Defy split link: matrix halves, wired handshake, battery filters, lighting packets for the stock halves and RF delivery. |
+| `crates/dygma-rf-gateway` | Typed vendor RF tables, callbacks, startup and byte streams for compatible controllers. |
 | `crates/dygma-connection` | Offline model of the stock CommunicationsN2 connection selector: channels, hands, wired and RF link handshakes, input merge and battery samples. |
 | `crates/keyboard-settings` | The configuration `Model`, its versioned record, scalar table, session state (`Configuration`) and the boot key confirmation. |
 | `crates/settings-store` | Two slot, power cut safe storage for the settings record over any `NorFlash`. |
 | `crates/config-protocol` | Vendor HID configuration protocol: framing, postcard messages, requests, responses and events. |
 | `crates/config-client` | Host side of the configuration protocol, a Linux hidraw transport and whole model backup and restore. |
 | `crates/usb-composite` | USB keyboard runtime: `Events`, the keyboard and configuration HID interfaces, the report queue, HID tracking and the RF pair replay. Boards supply a `Platform` for loader entry, saved settings and diagnostics. |
-| `crates/split-matrix` | Vendor neutral split composition: two half row bitmaps joined by a per board column mapping, with release on disconnect. |
+| `crates/split-matrix` | Whole matrix and per key debounce, half row composition and release on disconnect. |
 | `crates/usb-sim` | Host `embassy-usb` driver mock with scripted control, endpoint and VBUS events, plus a polling executor for tests. |
 | `keyboards/dygma/defy/neuron-wireless` | Embassy entry point, memory map, pins, interrupts, VBUS, SPIS bridge, radio resources and the `Neuron` platform with the N2 loader request, first save and settings page scan. Keep each peripheral under one owner. |
 | `tools/neuron-inspect` | Offline checks of the HEX, ARM ELF and captured pointers. The separate `neuron-flash` binary shares the validated image builder and defaults to an offline plan. Keep serial dependencies on the host. |
@@ -27,6 +29,87 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 Add `firmware/neuron-wired` and a half firmware target only when those boards are being worked on. Share wire formats across endpoints. Share Neuron behaviour across controllers. Keep linker scripts, board pins and vendor interfaces local to the target.
 
 ## Progress
+
+**Combo window and editor, 21 December 2026.** Both boards default to 30 ms and respect saved values. The Configurator keeps all five actions visible and shows shared combo numbers. Both firmware builds, 570 host tests, 97 Configurator tests, both settings suites and 14 offline QEMU suites passed. No hardware test. Next, check how Bazecor restores stock half firmware through the Neuron.
+
+**Defy legends, 21 December 2026.** The [Configurator](apps/configurator/README.md) shows R on right modifiers, the actual hold above the tap and US symbols for shifted digits and punctuation. The owner's nine tap and hold keys looked identical in both storage formats in simulation. Passed 95 tests, both Clippy targets, formatting and desktop and web builds. No firmware changes or hardware access. System input layouts can differ from the preview. Next, confirm modifier labels in browsers on Windows and macOS.
+
+**Key names and punctuation, 21 December 2026.** Added distinct punctuation shapes, title case labels and the full Backspace name. The [Configurator](apps/configurator/README.md) recognises Hyper and Meh by their combined modifiers. The owner's simulated Dvorak record matched before and after preview. All 90 Configurator tests, Clippy, formatting and desktop and web builds passed. No firmware changes. Next, verify readability of the small thumb labels on a physical display.
+
+**Platform modifier, 21 December 2026.** A [single resolver](apps/configurator/src/platform.rs) supplies the textual modifier names on keycaps, the bottom keyboard, shortcut controls and descriptions. The shortcut bar and picker use the same casing as the keycap and hold labels for Ctrl, Super, Win, Cmd, Alt and AltGr. All 89 Configurator tests passed, including simulated HID code checks. Native and wasm Clippy and both app builds passed. Verified the Linux view and simulated Windows and macOS in the Dvorak preview. No firmware changes. Next, check detection in Windows and macOS browsers.
+
+**Keycap labels, 21 December 2026.** The [Defy thumb angles](keyboards/dygma/defy/keyboard.toml) mirror across layers, including the final degree of adjustment on Move to L4 and Delete. Main labels stay centred with or without a hold action. The hold caption stays fixed when a symbol is enlarged. Keycaps use outlined white text. Verified the saved Dvorak layer and temporary white key and thumb examples in simulated views from 412 × 900 to 2400 × 1500. The saved record stayed unchanged. Passed 88 Configurator tests, Clippy and desktop and web builds. Earlier host and board checks passed and the Neuron matched its baseline. No hardware changes. Next, check small outlined labels at desktop display scale.
+
+**Defy top edge, 21 December 2026.** Matched the [outline](keyboards/dygma/defy/keyboard.toml) to the owner's photo. The top now rounds into a flat section centred on each highest key. Multiple guide points can follow one LED without changing the 53 addresses per side. The owner approved the left preview. Checked both halves in simulated desktop and 4K views. All 82 Configurator and 11 manifest and registry tests passed, including every LED hit target. Native and wasm Clippy, builds, formatting and links passed. The standard Neuron image still matches its baseline exactly. The photo establishes the visible shape only. Next, compare individual LED positions with the powered board when available.
+
+**Defy service and power, 20 December 2026.** Both simulated halves now receive the saving setting on connection and on changes. The [sleep and wake replay](docs/defy-halves.md#energy-saving-and-wake) keeps the first layer key. All 14 QEMU suites passed, including replay of the private settings export. The standard Neuron is 72,976 bytes. Two builds of the 14,848 byte lab half matched and 248 interrupted candidate installs rolled back in simulation. The [optional capture diagnostic](docs/defy-halves.md#usb-stock-capture) and host receiver passed for both simulated 221,184 byte stock regions and eleven fault cases. No device access or real backups. The owner has no spare, no independent recovery and wants no disassembly. Keep the stock halves in service. The next physical milestone is to verify the loader, power limits and recovery on independently recoverable hardware before any half write. Battery sensing, charging, physical sleep, RF and Bluetooth are outstanding.
+
+**Configurator controls, 20 December 2026.** The Follow eye now controls layer changes in both directions and starts on. Expand hides editing controls until Escape or collapse. Both mirrored notches align with the highest key centres. The Tab arrow, Settings width and sleep delay controls were checked in simulated views. Passed 82 Configurator tests and native and web builds. Verify following, expanding and wake on the real hardware when available.
+
+**Configurator workspace, 20 December 2026.** The editor hosts Keyboard Manager, Settings and Firmware Update as dialogs. Desktop and WebHID open eligible keyboards concurrently with separate queues. Choose one from the toolbar. Manager previews follow each active layer. The centred picker remembers QWERTY, Dvorak, Colemak or Workman and the draggable panel height locally. The palette lives in `ui/theme.rs`. Refined the mirrored Defy top edge without changing LED order. Checked 79 Configurator tests, nine registry and manifest tests, native and wasm Clippy, formatting, web build, mock WebHID discovery, desktop preference reloads and snapshots from 320 to 3840 px. The simultaneous read test loaded both attached keyboards and switched between their settings without edits. Next, verify simultaneous live layer events on two real WebHID devices. Virtual sessions are temporary.
+
+**Wired keyscanner, 20 December 2026.** After initial sync, debounced changes immediately request a write. Idle polling still supplies SPI clocks. [Paired replay](docs/defy-halves.md) reduced worst simulated Neuron dispatch under load from 1900 to 900 µs after debounce and latest PWM completion from 4400 to 3400 µs. Maximum skew increased from 820 to 900 µs. All 32 bouncing transitions arrived once. Passed 90 host tests, 240 timing cases, 516 interruptions, 32 restarts, ARM replay, simulated rollbacks, host and ARM Clippy, formatting and Neuron baseline comparison. Both 14,592 byte builds matched. No flashing. Radio, charging and battery sensing remain open on custom halves. Next, establish independent recovery and electrical limits before measuring on hardware.
+
+* 20 December 2026. Follow now belongs only to the editor. Home always uses the connected keyboard’s active layer colours without pointer or held key effects. Passed 71 Configurator tests, Clippy, desktop and web builds. Next, check Home during a physical momentary layer change.
+
+* 20 December 2026. Follow is shared by Home and the layer toolbar. It tracks physical layers and shows colours and held keys on the connected preview. Live controls dropdown commands independently. Home keycaps no longer brighten on hover. Passed 70 Configurator tests, native and wasm Clippy and desktop and web builds. Next, check the preview while holding a physical layer key.
+
+* 20 December 2026. The Live switch sits beside Clear. Linux listens for hidraw changes through inotify and the browser listens for WebHID connections. A sole new keyboard opens from the manager without interrupting another session. Passed 68 Configurator tests, native and wasm Clippy, both builds and a mock Chrome hotplug trial. Next, plug in a real keyboard with the manager open to check udev timing.
+
+* 20 December 2026. Keyboard Manager scans on Linux startup and reuses existing browser HID grants. One match opens the editor, multiple matches show a centred list and Disconnect returns to the list. Add virtual opens a model chooser. Removed the event log and softened the Defy preview. Passed 66 Configurator tests, attached settings reads on both boards, native and wasm Clippy, desktop and web builds and Chrome tests with mock HID grants. Next, reload the published origin with a real authorised keyboard and check permission retention.
+
+* 20 December 2026. Live defaults on and synchronises the dropdown and keyboard both ways. With Live off the editor can browse independently. The keyboard stays visible while the lower controls scroll. Mirrored bends shape the Defy top edge and the preview blends in Oklab by distance. Passed 65 Configurator tests, nine manifest and registry tests, Clippy, formatting, desktop, web, both firmware builds and the Defy baseline check. Next, verify layer switching and the outline against a physical Defy.
+
+* 20 December 2026. The Defy declares 53 LED centres once and mirrors them across x = 8.115. The Configurator blends the preview around each closed curve. All 106 simulated clicks changed only the intended LED. Passed 63 Configurator and nine manifest and registry tests, desktop and web builds, Clippy, formatting, both firmware builds, the Defy baseline check and links. Next, compare the preview with the physical LED positions at the thumbs and wrist rests.
+
+* 20 December 2026. The owner confirmed the double hits are fixed. The [Configurator](apps/configurator/README.md) now watches held keys across pages and follows actual layer changes automatically. Added byte limited layer names, notifications above dialogs with a measured countdown, dropdown dismissal and scaling for the board and LEDs. Checked both layouts at eight sizes, 61 simulated tests, the attached Defy load, two firmware event tests, desktop and web builds, Clippy and formatting. Next, check physical momentary layer holds in the updated UI and continue RF integration.
+
+* 20 December 2026. Installed the [sixth HID build](docs/neuron-flash.md#guarded-hid-upgrade) after 3,095 simulated states per limit. It releases earlier letters during a pending hold and publishes battery changes. The attached Configurator passed and settings matched byte for byte. Confirm real typing on R, W, D and Y. The installer now reads the confirmation text from the Defy manifest.
+* 20 December 2026. Added [shared Bluetooth HID and RF bindings](docs/connection.md#rust-wireless-support). The RF guest exercised the vendor callback and byte transfer functions with simulated radio hardware. Both standard images built, the Defy matched its baseline, 556 host tests, 239 diagnostic USB tests, 58 installer and gateway tests and 14 QEMU suites passed. Next, connect the selector to the Neuron service loop in a separate build and verify clock and interrupt ownership. RF and Bluetooth remain disabled on the keyboard.
+
+* 20 December 2026. Removed the fallback for unsupported [battery events](docs/config-protocol.md#battery-events). The installed Defy needs the controller update before this Configurator can connect. Passed 54 simulated Configurator tests, native and wasm Clippy, fmt and links. No hardware access. Next, rehearse the guarded controller upgrade.
+
+* 20 December 2026. Removed manual battery refresh from the Configurator and used the manifest to choose zero, one or two [battery indicators](docs/config-protocol.md#battery-events). Passed 54 Configurator tests, native and wasm Clippy, fmt and links. The single keyboard was simulated. Next, verify live updates with the upgraded Defy controller.
+
+* 20 December 2026. Added [HID battery events](docs/config-protocol.md#battery-events) and gated the publisher and Configurator controls on the battery capability. Both board builds, 550 default tests, 238 diagnostic USB tests, 53 Configurator tests, 22 Voyager tests and 14 QEMU suites passed. No hardware access. Next, rehearse the controller upgrade and check live events with stock halves. Custom half sensing remains open.
+
+* 20 December 2026. [Shared lighting and debounce](README.md#sharing-code-across-keyboards) now serve both boards. Voyager positions come from its manifest. Both firmware builds, 548 default tests, 22 Voyager tests, 49 Configurator tests, 49 half and recovery tests and 14 QEMU suites passed. No hardware access. Next, check physical lighting and scan latency on the Voyager and verify recovery and LED current limits on the Defy.
+
+* 20 December 2026. Added [Defy battery and pairing displays](docs/defy-halves.md#firmware-status-displays) outside the nine ordinary effects on both keyboards. Simulated status, restoration, paired ARM replay and 240 interrupted installs passed. Live telemetry and physical checks remain open. Next, verify board recovery and electrical limits.
+
+* 20 December 2026. Built the [wired half lab package](docs/defy-halves.md#wired-lab-build) and ran two copies through the published loader in simulation against the Rust controller. Added lighting effects, 528 interrupted SPI cases and full page readback. All 220 simulated interrupted installs and both complete installs restored stock. A loader version check now distinguishes the installed program from the loader. All 14 QEMU suites passed. Next, verify independent scanner recovery and board power limits before a hardware trial. No hardware access. Charging and radio are outstanding.
+
+* 20 December 2026. [Momentary layer restart trials](docs/defy-halves.md#restart-during-a-momentary-layer) found stale keys during a watchdog outage. The new wired half identifies its 1 ms polling interval. Only those sessions expire after 50 ms. All 32 restart trials passed. Next, interrupt live SPI exchanges during a layer change and check stale replies and recovery.
+
+* 20 December 2026. [Standalone failure handling](docs/defy-halves.md#startup-and-exception-stops) passed 11 startup faults, 304 handler entries and 54 damaged metadata checks. The ELF has no loadable vectors. Next, test a watchdog restart of either half during a held momentary layer and verify release and LED recovery.
+
+* 20 December 2026. [Replayed the loader command window and watchdog recovery](docs/defy-halves.md#watchdog-recovery). The half permits one retry after its own watchdog expires. Both sides passed transient and persistent fault scenarios. Actual reset behaviour remains unverified. Next, test a standalone stop path for startup errors and exceptions offline.
+
+* 20 December 2026. [Resolved the loader offset difference](docs/defy-halves.md#loader-handoff-and-offline-layout). The published profile can read the seal. Rehearsal jumps using the validated program address. Replayed validation, command and normal boot, synthetic vectors and RAM clearing. The diagnostic Neuron passed 288 startup cases. Next, exercise reset after failed startup and check the watchdog recovery path offline.
+
+* 20 December 2026. [Replayed the published loader exit and ARM inspection entry](docs/defy-halves.md#loader-handoff-and-offline-layout). Restarted PLL_USB and released peripherals for the observed reset mask. Four runs and eleven fault cases passed. The survey rejects the published loader’s program offset. Next, simulate vector entry and RAM initialisation offline. Installed loader and recovery remain unknown.
+
+* 20 December 2026. Added [loader handoff checks and an offline RP2040 layout](docs/defy-halves.md#loader-handoff-and-offline-layout) for the wired loop. Clock and watchdog models passed. The 6,744 byte code section fits the provisional application window. The ELF lacks boot entry and vectors. Actual loader state and independent recovery remain open.
+
+* 20 December 2026. Implemented [optional RP2040 underglow](docs/defy-halves.md#underglow) with PIO0 and DMA channel 2. All 240 simulated timing trials passed with both LED paths active. Physical polarity, power, timing and independent recovery remain unverified.
+
+* 20 December 2026. Fixed [a lost layer key after a missed SPI write](docs/defy-halves.md#delayed-replies-and-recovery). All 160 USB delay simulations and 26 missed transfer cases passed. Physical fill bytes, rearm timing and independent recovery remain unverified.
+
+* 20 December 2026. Implemented [nonblocking Neuron transfers](docs/defy-halves.md#nonblocking-neuron-exchange). All 80 simulated combinations of scan offsets, hands and service intervals kept the 1 ms matrix cadence. The largest PWM completion gap was 820 µs. Real Neuron timing and physical recovery remain open.
+
+* 20 December 2026. Added [DMA for key LED writes](docs/defy-halves.md#dma-timing). Both simulated changes finished 300 µs apart across the halves. Matrix sampling continues during DMA. The synchronous Neuron exchange still overruns a tick on the active side. Hardware timing and recovery remain open.
+
+* 20 December 2026. Implemented [shared SPI0 and key LED output](docs/defy-halves.md#shared-spi-and-key-led-driver) for RP2040. Simulated register tests passed with both halves, timer wrap and transfer failures. LED writes can exceed the scan period. No hardware trial.
+
+* 20 December 2026. Traced the [scanner and key LED buffer](docs/defy-halves.md#scanner-and-key-leds) and implemented both in Rust. Simulated opposite half updates passed with GPIO inputs. All 1,834 interrupted restores recovered in memory. Board timing and independent recovery remain unverified.
+
+* 20 December 2026. Built the [optional Neuron loader survey](docs/defy-halves.md#neuron-loader-survey) with bounded I2C and cached HID results. Host tests and 288 QEMU startup cases passed. No physical trial. Independent half recovery and the guarded upgrade rehearsal remain open.
+
+* 20 December 2026. Verified the [Defy half package and source inventory](docs/defy-halves.md), rehearsed stock recovery in memory and tested the first wired Rust half library with the Neuron model. Physical recovery and board drivers remain open.
+
+* 20 December 2026. Installed the Voyager LED image. Application readback and both settings slots matched. The attached Configurator test reported `Loaded`. Physical LED, typing and power cycle checks remain open.
+
+* 20 December 2026. Built and host tested [Voyager lighting](docs/voyager.md#led-checks) for both halves. The installed image is unchanged. Physical lighting, power and typing checks remain open.
 
 * 20 December 2026. Firmware Update shows [flashing instructions](docs/keyboards.md#manifest) from each keyboard manifest. Voyager installation still uses DFU outside the app.
 * 20 December 2026. Installed the fifth Defy HID build through the [guarded upgrade](docs/neuron-flash.md#guarded-hid-upgrade). Settings matched after restart.
@@ -547,11 +630,11 @@ The owner's list on 20 December 2026. The Voyager comes first.
 - [x] Manifest with layout and factory layers; key names for tap-hold and modified keys; a virtual Voyager in the Configurator.
 - [x] The owner's unit is the wired model: 3297:1977, read from sysfs.
 - [x] The loader reports 3297:0791, the STM32 variant, with 124 writable pages of 2 KiB from `0x08002000`: 256 KiB of flash with the loader in the first 8 KiB. The reset button enters it, which is the recovery route's first half.
-- [x] The engine and settings take the board from the build (`KEYBOARD=<vendor>/<model>`, see [keyboards](docs/keyboards.md#building-for-a-board)): rows, columns, factory codes, palette and color maps. Color map strides and the lighting code are still the Defy's.
+- [x] The engine and settings take the board from the build (`KEYBOARD=<vendor>/<model>`, see [keyboards](docs/keyboards.md#building-for-a-board)): rows, columns, factory codes, palette and color maps. The Voyager uses 52 colour entries per layer.
 - [ ] Keys the factory layers need: lighting brightness, plain color mode, layer color toggle and a loader key; then check Caps Word.
 - [x] `keyboards/zsa/voyager/stm32f303` (package `zsa-voyager`) on `embassy-stm32`: clocks, USB as 3297:1977, `Platform`, the left GPIO matrix, the MCP23018 right half with unplug handling and a 5 ms debounce, and a tested mapping from the vendor's wiring to the logical matrix. It builds (67,024 bytes at `0x08002000`) and is host tested only.
 - [x] RAM: the image now fits 32 KiB plus 8 KiB of core coupled memory with about 6 KiB of stack to spare by calculation, see [the notes](docs/voyager.md#firmware-crate).
-- [ ] IS31FL3731 drivers for 52 RGB LEDs and the four status LEDs; per key colors from the layer color maps.
+- [x] IS31FL3731 drivers for 52 RGB LEDs and four layer indicators, with per key colours from the layer maps. Verified on simulated buses.
 - [x] Settings store on STM32 flash: two 8 KiB slots at `0x0801C000`, host tested with power cuts through a save. The Voyager loaded its saved settings after flashing.
 - [ ] Loader entry from the firmware and a DfuSe flasher in Rust for the desktop and WebUSB for the browser, with the application at `0x08002000` and the vendor loader never written.
 - [x] Recovery route: the reset button enters the vendor loader (observed). The owner does not want the current firmware backed up (20 December 2026); ZSA's configurator can build an image for the layout again if the vendor firmware is ever wanted back.
@@ -571,19 +654,19 @@ The owner's list on 20 December 2026. The Voyager comes first.
 
 ## Next: radio, halves and the Voyager
 
-The owner asked on 20 December 2026 for RF and Bluetooth, then the halves, and for the ZSA Voyager to join the firmware and Configurator. Two read only surveys that day found the following. Nothing here is started.
+The owner asked on 20 December 2026 for RF and Bluetooth, then the halves, and for the ZSA Voyager to join the firmware and Configurator. The original surveys and later progress are summarised below.
 
 ### RF and Bluetooth on the Neuron
 
 * **RF is a closed binary we already keep.** `rf_host_device.hex` (JayLabs, 23,760 bytes at `0x27000..0x2E000`) owns RADIO, TIMER3, SWI5 and three PPI channels and exposes a function table at `0x27200`. Its framing looks like Gazell on Enhanced ShockBurst (inferred from disassembly, no radio capture). Packets carry the same commands as the wired link behind a `0x5044` delimiter. Pairing is sent to the halves over the cable.
-* **We have models, not a radio.** `dygma-protocol::rf`, `usb-composite::rf` (feature `rf-replay`), `dygma-connection` and the QEMU connection guest cover parsing, the pair replay and the USB, RF and BLE selector offline. The device build calls nothing in the RF table.
+* **Offline testing.** `dygma-protocol::rf`, `usb-composite::rf` (feature `rf-replay`), `dygma-connection` and the QEMU connection guest cover parsing, the pair replay and the USB, RF and BLE selector offline. The device build calls nothing in the RF table.
 * **Order.** (1) A Rust ABI for `rfhdev_init` and the `rfgw_*` table with the HF clock shared with USB and the PPI channels from `rf_resources`, run against the pinned blob in QEMU before hardware. (2) Wire the selector in and report the connection mode. (3) Bluetooth: choose between the installed S140 7.2.0 and a Rust stack, then HID over GATT, bonds and the relay through the cabled half.
 * **Risks.** The RF gateway and an enabled SoftDevice are exclusive and switching needs a reset. Stock FDS bond pages at `0x72000..0x75000` coincide with our settings slot B, so stock bonds were probably overwritten and a Bluetooth port needs its own pages (inferred from two tables, not read from flash). Vendor source is GPL-3.0; the S140 terms forbid reverse engineering.
 
 ### The halves
 
 * Each half is an RP2040 running the vendor's closed key scanner (`keyscanner.bin`, 220,928 bytes, application at `0x10006000` behind the half's own loader). Only fragments of its source are public. It scans the matrix, drives its LEDs, manages the battery and talks to a separate closed RF module.
-* We have no port and no RP2040 target. The vendor updates halves from the stock Neuron over I2C, which our firmware does not implement.
+* The [RP2040 wired lab build and I2C recovery rehearsal](docs/defy-halves.md#wired-lab-build) pass offline tests. The optional Neuron survey has a physical I2C reader. The writer and half drivers remain untested on hardware. The vendor updates halves from the stock Neuron over I2C.
 * **Order.** First port the I2C updater so the stock image can be put back from our Neuron, and prove a recovery route (BOOTSEL). Then matrix, LEDs and the wired link against our Neuron model. Battery charging control and the RF module come last and need hardware; getting charging wrong is a safety risk.
 
 ### ZSA Voyager

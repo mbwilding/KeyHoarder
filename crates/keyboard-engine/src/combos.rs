@@ -1,5 +1,7 @@
 use crate::geometry::{COLUMNS, POSITIONS, ROWS};
 
+pub const DEFAULT_WINDOW_MS: u16 = 30;
+
 type Rows = [u16; ROWS];
 type State = (Rows, Option<u16>);
 
@@ -39,7 +41,7 @@ impl Default for Combos {
             layers: [0; 32],
             actions: [0; 32],
             count: 0,
-            window: 10,
+            window: DEFAULT_WINDOW_MS,
             idle: 100,
             flight: Flight::default(),
         }

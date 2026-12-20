@@ -155,7 +155,9 @@ impl Master<'_> {
         self.send(2, &[]);
         self.read(2, true);
         self.read(51, true);
-        self.read(52, true)
+        let status = self.read(52, true);
+        assert_eq!(self.read(42, true), [0]);
+        status
     }
 }
 

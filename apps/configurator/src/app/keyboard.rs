@@ -75,6 +75,23 @@ impl Keyboard {
         }
     }
 
+    pub fn has_battery(&self) -> bool {
+        self.layout.is_some_and(|l| l.features.battery)
+    }
+
+    pub fn has_radio(&self) -> bool {
+        self.layout.is_some_and(|l| l.features.wireless)
+    }
+
+    pub fn battery_sides(&self) -> Option<&[Side]> {
+        let features = self.layout?.features;
+        if !features.battery {
+            return None;
+        }
+        let count = if features.split { 2 } else { 1 };
+        Some(&self.sides.as_ref()?[..count])
+    }
+
     pub fn words(&self, table: Table) -> Vec<u16> {
         crate::model::words(&self.tables[table as usize])
     }
@@ -184,13 +201,9 @@ impl Keyboard {
     }
 
     /// The legend drawn for a key code.
-    /// A multi-action key shows what it does on a tap, marked as having more.
     pub fn legend(&self, code: u16) -> keycode::Legend {
         match keycode::decode(code) {
-            keycode::Action::MultiAction(_) => keycode::Legend {
-                top: "MULTI".into(),
-                label: keycode::describe(self.slots(code)[0]).label,
-            },
+            keycode::Action::MultiAction(_) => keycode::describe_actions(self.slots(code)),
             _ => keycode::describe(code),
         }
     }

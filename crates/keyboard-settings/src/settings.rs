@@ -21,7 +21,7 @@ const fn byte(name: &'static str, initial: u8) -> Scalar {
 }
 
 const FIELDS: &[Scalar] = &[
-    scalar("combos.window", 10, 5, 500),
+    scalar("combos.window", crate::combos::DEFAULT_WINDOW_MS, 5, 500),
     scalar("combos.idleTime", 100, 0, 1000),
     scalar("capsword.enabled", 1, 0, 1),
     scalar("capsword.timeout", 5000, 0, 30000),

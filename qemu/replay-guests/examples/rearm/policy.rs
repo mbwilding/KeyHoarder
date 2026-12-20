@@ -206,7 +206,7 @@ pub(super) fn measure(
                 .push(match event {
                     Event::Layer(layer) => Packet::Lens(2, layer),
                     Event::Lens { kind, value } => Packet::Lens(kind, value),
-                    Event::Save(_) | Event::Keys(_) => unreachable!(),
+                    Event::Save(_) | Event::Keys(_) | Event::Battery(_) => unreachable!(),
                 })
                 .unwrap();
         }

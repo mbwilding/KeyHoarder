@@ -1,10 +1,15 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod bluetooth;
 mod key;
 pub mod names;
 pub use key::Key;
 
+/// Keyboard, mouse, consumer and system reports without vendor report 5.
+pub const REPORT_MAP: &[u8] = include_bytes!("../../../fixtures/defy-usb/report_descriptor.bin")
+    .split_at(200)
+    .0;
 pub const KEYBOARD_REPORT_ID: u8 = 1;
 pub const KEYBOARD_REPORT_BYTES: usize = 30;
 const MOUSE: u8 = 2;

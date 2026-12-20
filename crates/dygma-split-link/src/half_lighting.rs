@@ -74,13 +74,7 @@ impl HalfLighting for Lighting {
 }
 
 fn mode_bytes(lighting: &Lighting, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize> {
-    const SOLIDS: [[u8; 4]; 5] = [
-        [255, 0, 0, 0],
-        [0, 255, 0, 0],
-        [0, 0, 255, 0],
-        [0, 0, 0, 255],
-        [0; 4],
-    ];
+    use keyboard_engine::lighting::SOLIDS;
     let layer = if lighting.layer < 10 {
         lighting.layer
     } else {

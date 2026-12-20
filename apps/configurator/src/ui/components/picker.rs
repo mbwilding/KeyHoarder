@@ -3,7 +3,7 @@
 
 use super::controls::{chip, field, tool};
 use super::surface::heading;
-use crate::app::{Keyboard, State};
+use crate::app::{Keyboard, State, panel::PickerLayout};
 use crate::model::keycode::{self as kc, Action, Special};
 use crate::platform::Modifier;
 use crate::ui::theme::{self, Palette};
@@ -38,103 +38,53 @@ impl PickerTab {
 }
 
 pub const HEIGHT: f32 = 340.0;
-/// The least width the drawn keyboard fits in without wrapping its number pad.
+pub const COMPACT: f32 = 286.0;
 pub const WIDTH: f32 = 1190.0;
-const KEY_W: f32 = 36.0;
 const KEY_H: f32 = 28.0;
 const KEY_GAP: f32 = 4.0;
 
-/// Rows of the main block as HID usages with widths in key units.
-const MAIN: [&[(u8, f32)]; 6] = [
-    &[
-        (41, 1.0),
-        (0, 1.0),
-        (58, 1.0),
-        (59, 1.0),
-        (60, 1.0),
-        (61, 1.0),
-        (0, 0.5),
-        (62, 1.0),
-        (63, 1.0),
-        (64, 1.0),
-        (65, 1.0),
-        (0, 0.5),
-        (66, 1.0),
-        (67, 1.0),
-        (68, 1.0),
-        (69, 1.0),
-    ],
-    &[
-        (53, 1.0),
-        (30, 1.0),
-        (31, 1.0),
-        (32, 1.0),
-        (33, 1.0),
-        (34, 1.0),
-        (35, 1.0),
-        (36, 1.0),
-        (37, 1.0),
-        (38, 1.0),
-        (39, 1.0),
-        (45, 1.0),
-        (46, 1.0),
-        (42, 2.0),
-    ],
-    &[
-        (43, 1.5),
-        (20, 1.0),
-        (26, 1.0),
-        (8, 1.0),
-        (21, 1.0),
-        (23, 1.0),
-        (28, 1.0),
-        (24, 1.0),
-        (12, 1.0),
-        (18, 1.0),
-        (19, 1.0),
-        (47, 1.0),
-        (48, 1.0),
-        (49, 1.5),
-    ],
-    &[
-        (57, 1.75),
-        (4, 1.0),
-        (22, 1.0),
-        (7, 1.0),
-        (9, 1.0),
-        (10, 1.0),
-        (11, 1.0),
-        (13, 1.0),
-        (14, 1.0),
-        (15, 1.0),
-        (51, 1.0),
-        (52, 1.0),
-        (40, 2.25),
-    ],
-    &[
-        (225, 2.25),
-        (29, 1.0),
-        (27, 1.0),
-        (6, 1.0),
-        (25, 1.0),
-        (5, 1.0),
-        (17, 1.0),
-        (16, 1.0),
-        (54, 1.0),
-        (55, 1.0),
-        (56, 1.0),
-        (229, 2.75),
-    ],
-    &[
-        (224, 1.25),
-        (227, 1.25),
-        (226, 1.25),
-        (44, 6.25),
-        (230, 1.25),
-        (231, 1.25),
-        (101, 1.25),
-        (228, 1.25),
-    ],
+const COLUMNS: f32 = 22.;
+const FIXED_WIDTH: f32 = 192. + 8. + 40. + 2. * 12. + (COLUMNS - 3.) * KEY_GAP;
+const MIN_KEY_WIDTH: f32 = 27.;
+const MIN_WIDTH: f32 = FIXED_WIDTH + COLUMNS * MIN_KEY_WIDTH;
+
+fn key_width() -> f32 {
+    if crate::ui::narrow() {
+        36.
+    } else {
+        ((crate::ui::room() - FIXED_WIDTH) / COLUMNS)
+            .floor()
+            .clamp(MIN_KEY_WIDTH, 36.)
+    }
+}
+
+const FUNCTION_KEYS: &[(u8, f32)] = &[
+    (41, 1.0),
+    (0, 1.0),
+    (58, 1.0),
+    (59, 1.0),
+    (60, 1.0),
+    (61, 1.0),
+    (0, 0.5),
+    (62, 1.0),
+    (63, 1.0),
+    (64, 1.0),
+    (65, 1.0),
+    (0, 0.5),
+    (66, 1.0),
+    (67, 1.0),
+    (68, 1.0),
+    (69, 1.0),
+];
+const MODIFIERS: &[(u8, f32)] = &[
+    (224, 1.25),
+    (227, 1.25),
+    (226, 1.25),
+    (44, 6.25),
+    (230, 1.25),
+    (231, 1.25),
+    (101, 1.25),
+    (228, 1.25),
 ];
 
 /// The cluster right of the main block. The F13 to F24 menu sits above it.
@@ -178,32 +128,13 @@ fn glyph(modifier: Modifier) -> Option<Legend> {
 
 fn legend(usage: u8) -> Legend {
     use Legend::{Icon, Name, One, Pair, Two};
+    if let Some((plain, shifted)) = crate::model::text::symbols(usage) {
+        return Pair(plain, shifted);
+    }
     match usage {
-        30 => Pair("1", "!"),
-        31 => Pair("2", "@"),
-        32 => Pair("3", "#"),
-        33 => Pair("4", "$"),
-        34 => Pair("5", "%"),
-        35 => Pair("6", "^"),
-        36 => Pair("7", "&"),
-        37 => Pair("8", "*"),
-        38 => Pair("9", "("),
-        39 => Pair("0", ")"),
         40 => Icon("M19 6v7H6M10 9l-4 4 4 4"),
-        42 => Icon("M9 6h11v12H9l-5-6zM12.5 10l4 4M16.5 10l-4 4"),
-        43 => Icon("M4 9h13M13 5l4 4-4 4M20 5v8M20 16H7M11 12l-4 4 4 4M4 12v8"),
+        43 => Icon("M3 12h13M10 6l6 6-6 6M21 5v14"),
         44 => Icon("M5 10v4h14v-4"),
-        45 => Pair("-", "_"),
-        46 => Pair("=", "+"),
-        47 => Pair("[", "{"),
-        48 => Pair("]", "}"),
-        49 => Pair("\\", "|"),
-        51 => Pair(";", ":"),
-        52 => Pair("'", "\""),
-        53 => Pair("`", "~"),
-        54 => Pair(",", "<"),
-        55 => Pair(".", ">"),
-        56 => Pair("/", "?"),
         57 => Icon("M12 4l8 9h-4.5v3h-7v-3H4zM8.5 20h7"),
         70 => Two("Print", "Scr"),
         71 => Two("Scroll", "Lock"),
@@ -236,25 +167,28 @@ fn legend(usage: u8) -> Legend {
         98 => Pair("0", "Ins"),
         99 => Pair(".", "Del"),
         101 => Icon("M5 7h14M5 12h14M5 17h14"),
-        224 | 228 => One("Ctrl"),
-        225 | 229 => Icon("M12 4l8 9h-4.5v6h-7v-6H4z"),
-        226 | 230 => glyph(Modifier::Alt).unwrap_or(One("Alt")),
-        227 | 231 => glyph(Modifier::Os).unwrap_or(One("OS")),
+        224 => One("Ctrl"),
+        225 => Icon("M12 4l8 9h-4.5v6h-7v-6H4z"),
+        226 => glyph(Modifier::Alt).unwrap_or(One("Alt")),
+        227 => One(crate::platform::current().super_key().short),
         _ => Name(kc::usage_label(usage).unwrap_or_default()),
     }
 }
 
 fn face(p: &Palette, usage: u8, width: f32, stacked: bool, color: rune::Color) -> El {
-    // Semi bold letters of this typeface run about two thirds of the size wide.
-    let fit = |text: &str, largest: f32| {
-        let count = text.chars().count().max(1) as f32;
-        ((width - 6.0) / (0.66 * count)).clamp(6.5, largest)
-    };
     let style = |size: f32| rune::TextStyle::new(size, 600.0);
+    let fit = |text: &str, largest: f32| {
+        if text.chars().count() <= 2 {
+            return largest;
+        }
+        let measured = rune::text::measure(text, &[], style(largest), None).0;
+        (largest * (width - 6.0) / measured.max(1.0)).clamp(6.5, largest)
+    };
     let line = |label: &str, size: f32, color| super::key_label(label, style(size), color);
     match legend(usage) {
         Legend::One(label) => line(label, fit(label, 12.0), color),
-        Legend::Name(label) => line(&label, fit(&label, 12.0), color),
+        Legend::Name(label) => super::modifier(&label, style(12.), color)
+            .unwrap_or_else(|| line(&label, fit(&label, 12.0), color)),
         Legend::Two(upper, lower) => col()
             .items_center()
             .child(line(upper, 8.5, color))
@@ -278,7 +212,7 @@ fn face(p: &Palette, usage: u8, width: f32, stacked: bool, color: rune::Color) -
 }
 
 fn key(p: &Palette, usage: u8, width: f32, rows: f32, current: Option<u8>, enabled: bool) -> El {
-    let w = width * KEY_W + (width - 1.0) * KEY_GAP;
+    let w = width * key_width() + (width - 1.0) * KEY_GAP;
     let h = rows * KEY_H + (rows - 1.0) * KEY_GAP;
     if usage == 0 {
         return el().size(w, h);
@@ -313,6 +247,91 @@ fn key(p: &Palette, usage: u8, width: f32, rows: f32, current: Option<u8>, enabl
     }
 }
 
+fn main_block(p: &Palette, layout: PickerLayout, current: Option<u8>, enabled: bool) -> El {
+    let draw = |(usage, width)| key(p, usage, width, 1., current, enabled);
+    let mut main = col().gap(KEY_GAP).child(
+        row()
+            .gap(KEY_GAP)
+            .children(FUNCTION_KEYS.iter().copied().map(draw)),
+    );
+    let edges = [
+        ((53, 1.), (42, 2.)),
+        ((43, 1.5), (49, 1.5)),
+        ((57, 1.75), (40, 2.25)),
+        ((225, 2.25), (229, 2.75)),
+    ];
+    for ((left, right), keys) in edges.into_iter().zip(layout.rows) {
+        let keys = keys.chars().map(|ch| {
+            let (usage, _) = crate::model::text::usage(ch).expect("valid picker layout");
+            draw((usage as u8, 1.))
+        });
+        main = main.child(
+            row()
+                .gap(KEY_GAP)
+                .child(draw(left))
+                .children(keys)
+                .child(draw(right)),
+        );
+    }
+    main.child(
+        row()
+            .gap(KEY_GAP)
+            .children(MODIFIERS.iter().copied().map(draw)),
+    )
+}
+
+#[test]
+fn right_modifiers_keep_their_side_in_the_picker_and_editor() {
+    let super_key = crate::platform::current().super_key().short;
+    for (usage, key) in [
+        (228, "Ctrl"),
+        (229, "Shift"),
+        (230, "Alt"),
+        (231, super_key),
+    ] {
+        let expected = format!("R {key}");
+        let Legend::Name(label) = legend(usage) else {
+            panic!("missing right modifier label for {usage}");
+        };
+        assert_eq!(label, expected);
+        assert_eq!(kc::action_label(usage.into()), expected);
+        let index = usage - kc::FIRST_MODIFIER;
+        assert_eq!(
+            kc::describe(kc::tap_hold_modifier(index, 4)).caption(),
+            expected
+        );
+        assert_eq!(
+            kc::describe(kc::ONESHOT_MODIFIER + u16::from(index)).label,
+            expected
+        );
+        assert!(kc::usage_name(usage).starts_with("Right "));
+    }
+    assert_eq!(kc::action_label(kc::RIGHT_ALT | 4), "R Alt+A");
+}
+
+#[test]
+fn every_picker_layout_offers_the_same_usages() {
+    let expected: Vec<_> = (4..=39)
+        .chain(45..=48)
+        .chain([51, 52, 54, 55, 56])
+        .collect();
+    for layout in PickerLayout::ALL {
+        assert_eq!(layout.rows.map(str::len), [12, 12, 11, 10]);
+        let mut usages: Vec<_> = layout
+            .rows
+            .into_iter()
+            .flat_map(str::chars)
+            .map(|ch| {
+                let (usage, shifted) = crate::model::text::usage(ch).unwrap();
+                assert!(!shifted);
+                usage
+            })
+            .collect();
+        usages.sort_unstable();
+        assert_eq!(usages, expected, "{}", layout.name);
+    }
+}
+
 fn block(p: &Palette, rows: &[&[(u8, f32)]], current: Option<u8>, enabled: bool) -> El {
     let mut block = col().gap(KEY_GAP);
     for keys in rows {
@@ -336,7 +355,7 @@ fn more(p: &Palette, open: bool, current: Option<u8>, enabled: bool) -> El {
         .label("F13 to F24")
         .focusable(enabled)
         .disabled(!enabled)
-        .size(2.0 * KEY_W + KEY_GAP, KEY_H)
+        .size(2.0 * key_width() + KEY_GAP, KEY_H)
         .center()
         .gap(6.0)
         .radius(5.0)
@@ -369,67 +388,123 @@ fn more(p: &Palette, open: bool, current: Option<u8>, enabled: bool) -> El {
     } else {
         toggle
     };
-    if !open || !enabled {
-        return toggle;
-    }
-    let mut items = col()
-        .key("pick/more-list")
-        .gap(KEY_GAP)
-        .padding(6.0)
-        .radius(theme::RADIUS)
-        .fill(p.raised)
-        .border(1.0, p.line)
-        .anchored("pick/more", rune::Side::Bottom, rune::Align::Start, 6.0);
-    for line in [104u8..=107, 108..=111, 112..=115] {
-        let mut keys = row().gap(KEY_GAP);
-        for usage in line {
-            keys = keys.child(key(p, usage, 1.0, 1.0, current, enabled));
+    let items = (open && enabled).then(|| {
+        let mut items = col()
+            .key("pick/more-list")
+            .gap(KEY_GAP)
+            .padding(6.0)
+            .radius(theme::RADIUS)
+            .fill(p.raised)
+            .border(1.0, p.line)
+            .anchored("pick/more", rune::Side::Bottom, rune::Align::Start, 6.0);
+        for line in [104u8..=107, 108..=111, 112..=115] {
+            let mut keys = row().gap(KEY_GAP);
+            for usage in line {
+                keys = keys.child(key(p, usage, 1.0, 1.0, current, enabled));
+            }
+            items = items.child(keys);
         }
-        items = items.child(keys);
-    }
-    el().child(toggle).child(
-        el().raise()
-            .child(
-                el().key("pick/more-backdrop")
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .anchored_backdrop("pick/more")
-                    .on_press(|s: &mut State| s.ui.fn_menu = false),
-            )
-            .child(items),
-    )
+        items
+    });
+    super::select::dropdown(toggle, items, |s| s.ui.fn_menu = false)
 }
 
-fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
+fn layout_selector(s: &State, p: &Palette) -> El {
+    let current = s.manager.picker_layout;
+    let width = 4. * key_width() + 3. * KEY_GAP;
+    let trigger = row()
+        .key("picker-layout")
+        .role("button")
+        .label(format!("Picker layout, {}", current.name))
+        .help("Change the layout of this picker")
+        .focusable(true)
+        .size(width, KEY_H)
+        .px(10.)
+        .items_center()
+        .justify_between()
+        .radius(5.)
+        .fill(p.chip)
+        .hover_fill(p.chip_hover)
+        .child(text(current.name).font(theme::TOOL).color(p.text))
+        .child(
+            el().size(14., 14.).shape(
+                rune::Shape::new()
+                    .stroke_svg("M2 4l5 5 5-5", 1.5, rune::LineCap::Round, p.soft)
+                    .view_box(14., 14.),
+            ),
+        )
+        .on_press(|s: &mut State| s.ui.layout_menu = !s.ui.layout_menu);
+    let items = s.ui.layout_menu.then(|| {
+        col()
+            .w(width)
+            .gap(2.)
+            .padding(4.)
+            .radius(theme::RADIUS)
+            .fill(p.raised)
+            .border(1., p.line)
+            .anchored(
+                "picker-layout",
+                rune::Side::Bottom,
+                rune::Align::Start,
+                KEY_GAP,
+            )
+            .children(PickerLayout::ALL.into_iter().map(|layout| {
+                chip(
+                    p,
+                    format!("picker-layout/{}", layout.name),
+                    layout.name,
+                    current == layout,
+                    true,
+                    move |s| s.set_picker_layout(layout),
+                )
+                .role("option")
+                .w_full()
+            }))
+    });
+    super::select::dropdown(trigger, items, |s| s.ui.layout_menu = false)
+}
+
+fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
     let enabled = code.is_some();
     let (current, mods) = match code.map(kc::decode) {
         Some(Action::Key { usage, mods }) => (Some(usage), mods),
         _ => (None, 0),
     };
-    let mut shortcut = row()
-        .gap(6.0)
-        .items_center()
-        .child(
-            text("Create a shortcut")
-                .font(theme::STRONG)
-                .color(if current.is_some() { p.text } else { p.faint }),
-        )
-        .child(el().w(2.0));
+    let room = crate::ui::room();
+    let compact = room < 388.;
+    let mut shortcut = row().gap(if compact { 4. } else { 6. }).items_center();
+    if room >= 1040. {
+        shortcut = shortcut
+            .child(
+                text("Create a shortcut")
+                    .font(theme::STRONG)
+                    .color(if current.is_some() { p.text } else { p.faint }),
+            )
+            .child(el().w(2.0));
+    }
+    let font = if compact { theme::SMALL } else { theme::STRONG };
+    let super_key = crate::platform::current().super_key();
     for (flag, name, label, modifier) in [
         (kc::SHIFT, "Shift", "Shift", Modifier::Shift),
-        (kc::CTRL, "Control", "CTRL", Modifier::Control),
-        (kc::GUI, "OS", "OS", Modifier::Os),
+        (kc::CTRL, "Control", "Ctrl", Modifier::Control),
+        (kc::GUI, super_key.name, super_key.short, Modifier::Os),
         (kc::ALT, "Alt", "Alt", Modifier::Alt),
-        (kc::ALTGR, "AltGr", "Alt Gr.", Modifier::Alt),
+        (
+            kc::RIGHT_ALT,
+            "Right Alt",
+            kc::RIGHT_ALT_LABEL,
+            Modifier::Alt,
+        ),
     ] {
         let can = current.is_some();
         let next = code.unwrap_or(0) ^ flag;
         let color = if can { p.text } else { p.faint };
-        let word = |label: &str| text(label.to_owned()).font(theme::STRONG).color(color);
+        let word = |label: &str| text(label.to_owned()).font(font).color(color);
         let shown = match crate::platform::current().icon(modifier) {
-            Some(glyph) if flag == kc::ALTGR => row()
+            Some(glyph) if flag == kc::RIGHT_ALT => row()
                 .gap(3.0)
                 .items_center()
-                .child(word("Right"))
+                .child(word("R"))
                 .child(super::mark(glyph, 18.0, color)),
             Some(glyph) => super::mark(glyph, 18.0, color),
             None => word(label),
@@ -511,16 +586,18 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
                 ),
             ),
     );
+    let compact_hint = !enabled && crate::ui::narrow();
     let mut well = col()
-        .gap(10.0)
-        .padding(10.0)
+        .px(10.)
+        .py(10. + (height - COMPACT).max(0.) * 0.5)
         .radius(theme::RADIUS)
         .fill(p.raised.alpha(0.6))
         .child(
             row()
                 .gap(12.0)
+                .justify_center()
                 .flex_wrap()
-                .child(block(p, &MAIN, current, enabled))
+                .child(main_block(p, s.manager.picker_layout, current, enabled))
                 .child(
                     col()
                         .gap(KEY_GAP)
@@ -528,36 +605,53 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
                         .child(block(p, &NAVIGATION, current, enabled)),
                 )
                 .child(
-                    row()
+                    col()
                         .gap(KEY_GAP)
-                        .items_end()
-                        .child(block(p, &NUMPAD, current, enabled))
+                        .child(if compact_hint {
+                            el().h(KEY_H)
+                        } else {
+                            layout_selector(s, p)
+                        })
                         .child(
-                            col()
+                            row()
                                 .gap(KEY_GAP)
-                                .child(key(p, 86, 1.0, 1.0, current, enabled))
-                                .child(key(p, 87, 1.0, 2.0, current, enabled))
-                                .child(key(p, 88, 1.0, 2.0, current, enabled)),
+                                .child(block(p, &NUMPAD, current, enabled))
+                                .child(
+                                    col()
+                                        .gap(KEY_GAP)
+                                        .child(key(p, 86, 1.0, 1.0, current, enabled))
+                                        .child(key(p, 87, 1.0, 2.0, current, enabled))
+                                        .child(key(p, 88, 1.0, 2.0, current, enabled)),
+                                ),
                         ),
                 ),
         );
     if !enabled {
-        well = well.child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .center()
-                .child(
-                    el().px(22.0)
-                        .py(12.0)
-                        .radius(theme::CARD_RADIUS)
-                        .fill(p.card)
-                        .border(1.0, p.line)
-                        .child(
-                            text("Select a key in the keyboard above to start")
-                                .font(theme::TITLE)
-                                .color(p.text),
-                        ),
-                ),
-        );
+        let mut hint = col()
+            .gap(10.)
+            .items_center()
+            .px(18.)
+            .py(12.)
+            .radius(theme::CARD_RADIUS)
+            .fill(p.card)
+            .border(1., p.line)
+            .child(
+                text("Select a key above to start")
+                    .font(if compact_hint {
+                        theme::STRONG
+                    } else {
+                        theme::TITLE
+                    })
+                    .color(p.text),
+            );
+        let overlay = if compact_hint {
+            hint = hint.child(layout_selector(s, p));
+            el().pin(Some(0.), Some(0.), None, Some(0.))
+                .w(crate::ui::room() - 20.)
+        } else {
+            el().pin(Some(0.), Some(44.), Some(0.), Some(44.))
+        };
+        well = well.child(overlay.center().child(hint));
     }
     col().gap(14.0).child(well).child(
         row()
@@ -669,7 +763,7 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
             modifier_chip(
                 p,
                 format!("pick/code/{target}"),
-                &kc::usage_name(kc::FIRST_MODIFIER + n),
+                &kc::usage_label(kc::FIRST_MODIFIER + n).unwrap(),
                 code == Some(target),
                 code.is_some(),
                 move |s: &mut State| s.pick(target),
@@ -680,7 +774,7 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
     let tap = code.and_then(kc::tap_usage);
     let plain = tap.map(u16::from);
     let mut hold_chips = row().gap(6.0).flex_wrap();
-    for (index, name) in kc::TAP_HOLD_MODIFIERS {
+    for (index, name) in kc::tap_hold_modifiers() {
         let target = tap.map(|t| kc::tap_hold_modifier(index, t));
         let on = target.is_some() && target == code;
         let next = if on { plain } else { target };
@@ -808,10 +902,7 @@ pub fn summary(codes: impl Iterator<Item = u16>) -> String {
     let parts: Vec<String> = codes
         .filter(|&c| c > 1)
         .take(4)
-        .map(|c| {
-            let legend = kc::describe(c);
-            format!("{}{}", legend.top.replace(" /", "/"), legend.label)
-        })
+        .map(|c| kc::describe(c).compact())
         .collect();
     if parts.is_empty() {
         "Empty".into()
@@ -839,6 +930,7 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, scope: Scope) -> El {
 
 /// Panels the Layout Editor adds to the picker as tabs of their own.
 pub struct Extras {
+    pub height: f32,
     pub colors: El,
     pub combos: Option<El>,
 }
@@ -850,9 +942,18 @@ pub fn with_extras(s: &State, p: &Palette, code: Option<u16>, extras: Extras) ->
 
 fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Option<Extras>) -> El {
     let layout = extras.is_some();
+    let height = extras.as_ref().map_or(HEIGHT, |e| e.height);
     let (colors, combos) = extras.map_or((None, None), |e| (Some(e.colors), e.combos));
     let Some(kb) = s.ready() else { return el() };
+    let power = kb.has_battery() || kb.has_radio();
     let shown = match (scope, s.ui.picker) {
+        (_, PickerTab::Wireless) if !power => {
+            if scope == Scope::Special {
+                PickerTab::Layers
+            } else {
+                PickerTab::Keys
+            }
+        }
         (Scope::Keys, _) => PickerTab::Keys,
         (Scope::Special, PickerTab::Keys | PickerTab::Colors | PickerTab::Combos) => {
             PickerTab::Layers
@@ -868,6 +969,37 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
     } else {
         col().w(192.0).gap(2.0)
     };
+    let picking = layout && s.picking_result();
+    if picking {
+        tabs = tabs.child(
+            row()
+                .key("combo-picking")
+                .items_center()
+                .justify_between()
+                .gap(6.)
+                .h(36.)
+                .px(6.)
+                .radius(theme::RADIUS)
+                .fill(p.accent.alpha(0.24))
+                .child(
+                    text(format!("Combo #{} result", s.ui.combo + 1))
+                        .font(theme::SMALL)
+                        .color(p.text),
+                )
+                .child(
+                    chip(
+                        p,
+                        "combo-pick-cancel",
+                        "Cancel",
+                        false,
+                        true,
+                        State::open_combos,
+                    )
+                    .px(8.),
+                ),
+        );
+    }
+    let tab_height = (height - 14. - if picking { 38. } else { 0. }) / 8.;
     for tab in [
         PickerTab::Keys,
         PickerTab::Layers,
@@ -882,7 +1014,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             PickerTab::Keys => scope != Scope::Special,
             PickerTab::Macros => features.is_none_or(|f| f.macros),
             PickerTab::Mouse => features.is_none_or(|f| f.mouse_keys),
-            PickerTab::Wireless => features.is_none_or(|f| f.wireless),
+            PickerTab::Wireless => power,
             PickerTab::Colors => colors.is_some(),
             PickerTab::Combos => combos.is_some(),
             _ => true,
@@ -890,18 +1022,23 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         if !offered {
             continue;
         }
+        let title = if tab == PickerTab::Wireless && !kb.has_radio() {
+            "Battery"
+        } else {
+            tab.title()
+        };
         let active = shown == tab;
         tabs = tabs.child(
             row()
                 .key(format!("picker-tab/{tab:?}"))
                 .role("tab")
-                .label(tab.title())
+                .label(title)
                 .focusable(true)
                 .min_w(if narrow { 0.0 } else { 192.0 })
                 .gap(8.0)
                 .items_center()
                 .px(10.0)
-                .h(if active { 40.0 } else { 36.0 })
+                .h(if narrow { 40.0 } else { tab_height.min(38.0) })
                 .radius(4.0)
                 .fill(if active { p.well } else { p.well.alpha(0.0) })
                 .hover_fill(p.well)
@@ -943,7 +1080,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                         )
                         .view_box(24.0, 24.0),
                 ))
-                .child(text(tab.title()).font(theme::STRONG).color(if active {
+                .child(text(title).font(theme::STRONG).color(if active {
                     p.text
                 } else {
                     p.soft
@@ -960,7 +1097,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         );
     }
     let content = match shown {
-        PickerTab::Keys => keys_tab(s, p, code),
+        PickerTab::Keys => keys_tab(s, p, code, if narrow { COMPACT } else { height }),
         PickerTab::Layers => layers_tab(kb, p, code, !layout),
         PickerTab::Macros => {
             let list = numbered_tab(
@@ -1010,13 +1147,20 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             .child(specials(p, "Wheel", kc::MOUSE_WHEEL, code)),
         PickerTab::Wireless => col()
             .gap(16.0)
-            .child(specials(p, "Wireless", kc::WIRELESS, code)),
+            .children(
+                kb.has_battery()
+                    .then(|| specials(p, "Battery", kc::BATTERY, code)),
+            )
+            .children(
+                kb.has_radio()
+                    .then(|| specials(p, "Wireless", kc::WIRELESS, code)),
+            ),
         PickerTab::Colors => col().children(colors),
         PickerTab::Combos => col().children(combos),
     };
     // The drawn keyboard does not wrap, so on a narrow screen it scrolls sideways.
     let content = content.key(format!("picker-tab-content/{shown:?}"));
-    let content = if narrow && shown == PickerTab::Keys {
+    let content = if crate::ui::room() < MIN_WIDTH && shown == PickerTab::Keys {
         row().w_full().scroll_x().child(content)
     } else {
         content
@@ -1024,7 +1168,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
     let mut shell = if narrow { col() } else { row() }
         .key("picker")
         .w_full()
-        .min_h(HEIGHT)
+        .min_h(height)
         .gap(8.0);
     if scope != Scope::Keys {
         shell = shell.child(tabs);

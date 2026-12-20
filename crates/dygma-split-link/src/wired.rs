@@ -5,7 +5,7 @@ use crate::{
     delivery::Delivery,
     lighting::{Lighting, RETRY_LAYERS},
 };
-use dygma_protocol::{Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
+use dygma_protocol::{BATTERY_SAVING, Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
 
 const PROBE_MS: u32 = 100;
 pub const DISCONNECT_MS: u32 = 1000;
@@ -96,7 +96,9 @@ struct Peer {
     side: Side,
     phase: Phase,
     info: Info,
+    fast: bool,
     interval_pending: bool,
+    saving_pending: bool,
     lighting: Delivery,
     status_filter: Filter,
 }
@@ -113,7 +115,9 @@ impl Peer {
                 connected: true,
                 ..Info::default()
             },
+            fast: false,
             interval_pending: false,
+            saving_pending: false,
             lighting: Delivery::default(),
             status_filter: Filter::default(),
         }
@@ -146,6 +150,7 @@ pub struct Wired {
     host_connected: bool,
     both_wired: bool,
     interval: [u8; 1],
+    saving: Option<[u8; 1]>,
 }
 
 impl Wired {
@@ -223,14 +228,26 @@ impl Wired {
     pub fn tick(&mut self, now_ms: u32) -> [bool; 2] {
         self.now_ms = now_ms;
         [Port::One, Port::Two].map(|port| {
+            let timeout = self.disconnect_ms(port);
             let last = &mut self.activity_ms[port.index()];
-            if last.is_some_and(|t| now_ms.wrapping_sub(t) >= DISCONNECT_MS) {
+            if last.is_some_and(|t| now_ms.wrapping_sub(t) >= timeout) {
                 *last = None;
                 self.disconnect(port);
                 return true;
             }
             false
         })
+    }
+
+    pub(crate) fn disconnect_ms(&self, port: Port) -> u32 {
+        if self.ports[port.index()]
+            .as_ref()
+            .is_some_and(|peer| peer.fast)
+        {
+            dygma_protocol::FAST_DISCONNECT_MS
+        } else {
+            DISCONNECT_MS
+        }
     }
 
     pub(crate) fn last_activity(&self, port: Port) -> Option<u32> {
@@ -286,8 +303,10 @@ impl Wired {
                 },
                 CONNECTED,
             ) => {
+                peer.fast = packet.payload == dygma_protocol::FAST_WIRED;
                 connected(*fresh, self.now_ms);
                 peer.phase = Phase::Connected(Some(Reply::Ack));
+                peer.saving_pending = self.saving.is_some();
                 peer.lighting.start();
                 self.broadcast(Reply::Configuration);
             }
@@ -403,6 +422,16 @@ impl Wired {
         Some(slot)
     }
 
+    pub fn set_battery_saving(&mut self, mode: u8) {
+        if self.saving == Some([mode]) {
+            return;
+        }
+        self.saving = Some([mode]);
+        for peer in self.ports.iter_mut().flatten() {
+            peer.saving_pending = matches!(peer.phase, Phase::Connected(_));
+        }
+    }
+
     pub fn set_keyscan_interval(&mut self, value: u8) {
         self.interval = [value];
         for peer in self.ports.iter_mut().flatten() {
@@ -421,6 +450,7 @@ impl Wired {
         now_ms: u32,
         status: &'static [u8; 4],
         interval: &'a [u8; 1],
+        saving: &'a Option<[u8; 1]>,
     ) -> Option<Packet<'a>> {
         let (command, payload, more): (u8, &[u8], bool) = match peer.phase {
             Phase::Waiting { sent_ms, .. }
@@ -430,10 +460,17 @@ impl Wired {
             }
             Phase::Connected(Some(Reply::Ack)) => (CONNECTED, &[], true),
             Phase::Connected(Some(Reply::Configuration)) => (CONFIGURATION, &[0], true),
-            Phase::Connected(Some(Reply::HostStatus)) => {
-                (HOST_CONNECTION, status, peer.interval_pending)
+            Phase::Connected(Some(Reply::HostStatus)) => (
+                HOST_CONNECTION,
+                status,
+                peer.interval_pending || peer.saving_pending,
+            ),
+            Phase::Connected(None) if peer.interval_pending => {
+                (KEYSCAN_INTERVAL, interval, peer.saving_pending)
             }
-            Phase::Connected(None) if peer.interval_pending => (KEYSCAN_INTERVAL, interval, false),
+            Phase::Connected(None) if peer.saving_pending => {
+                (BATTERY_SAVING, saving.as_ref()?, false)
+            }
             _ => return None,
         };
         Some(Packet {
@@ -450,16 +487,18 @@ impl Wired {
             self.now_ms,
             self.host_status(),
             &self.interval,
+            &self.saving,
         )
     }
 
     pub fn pop(&mut self, port: Port) -> Option<Packet<'_>> {
         let status = self.host_status();
         let peer = self.ports[port.index()].as_mut()?;
-        let packet = Self::next_packet(peer, self.now_ms, status, &self.interval)?;
+        let packet = Self::next_packet(peer, self.now_ms, status, &self.interval, &self.saving)?;
         match &mut peer.phase {
             Phase::Waiting { sent_ms, .. } => *sent_ms = Some(self.now_ms),
-            Phase::Connected(None) => peer.interval_pending = false,
+            Phase::Connected(None) if peer.interval_pending => peer.interval_pending = false,
+            Phase::Connected(None) => peer.saving_pending = false,
             Phase::Connected(next) => {
                 *next = match next {
                     Some(Reply::Ack) => Some(Reply::Configuration),

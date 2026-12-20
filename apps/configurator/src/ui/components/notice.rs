@@ -1,30 +1,26 @@
 //! The notification card every message uses, bottom right over the page. A bar along its foot
 //! runs down while it is up, and it stays while the pointer is on it. Work still going shows
-//! a bar that sweeps instead.
+//! a steady bar instead.
 
 use crate::app::State;
 use crate::ui::components::surface::tone_color;
 use crate::ui::theme::{self, Palette};
-use rune::{Curve, Easing, El, Transition, col, el, row, text};
+use rune::{El, Transition, col, el, row, text};
 
 const WIDTH: f32 = 380.0;
 const BAR: f32 = 3.0;
 
 fn bar(s: &State, p: &Palette, color: rune::Color, width: f32) -> El {
     let track = row().w_full().h(BAR).fill(p.line.alpha(0.6));
-    let clock = &s.notice_clock;
     let fill = el()
-        .key(format!("notice-bar-{}", clock.id))
+        .key("notice-bar")
         .h(BAR)
-        .fill(color);
-    if s.notice_busy {
-        return track.child(fill.w(width).opacity(0.45));
-    }
-    track.child(if clock.running {
-        fill.w(0.0)
-            .frame_motion(Curve::tween(s.notice_secs() as f32, Easing::LINEAR))
+        .fill(color)
+        .frame_motion(rune::Anim::INSTANT);
+    track.child(if s.notice_busy {
+        fill.w(width).opacity(0.45)
     } else {
-        fill.w_full()
+        fill.w(width * s.notice_clock.remaining)
     })
 }
 
@@ -65,6 +61,8 @@ pub fn view(s: &State, p: &Palette, room: f32) -> El {
         );
     }
     el().key("notice")
+        .raise()
+        .modal_exempt(true)
         .pin(None, None, Some(20.0), Some(20.0))
         .transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))
         .child(
@@ -74,7 +72,7 @@ pub fn view(s: &State, p: &Palette, room: f32) -> El {
                 .clip_rounded(theme::RADIUS + 2.0)
                 .fill(p.raised)
                 .border(1.0, color.alpha(0.55))
-                .shadow(8.0, 24.0, rune::Color::srgb_u8(0, 0, 0).alpha(0.45))
+                .shadow(8.0, 24.0, p.shadow.alpha(0.45))
                 .role("status")
                 .on_hover_change(|s: &mut State, on, _| s.notice_clock.hover = on)
                 .child(body)

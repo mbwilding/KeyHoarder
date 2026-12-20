@@ -247,6 +247,10 @@ pub fn handle<'s>(
             match config.model_mut().set_scalar(usize::from(index), value) {
                 Ok(()) => {
                     config.scalar_written(usize::from(index));
+                    #[cfg(has_battery)]
+                    if usize::from(index) == Configuration::SAVING_MODE {
+                        events.battery_saving.set(Some(config.saving_mode()));
+                    }
                     Response::Done
                 }
                 Err(_) => return reject(Reason::OutOfRange),
@@ -315,6 +319,15 @@ pub fn handle<'s>(
             events.watch_keys(on);
             Response::Done
         }
+        #[cfg(has_battery)]
+        Request::WatchBattery { on } => {
+            events.watch_battery(on);
+            Response::Done
+        }
+        #[cfg(not(has_battery))]
+        Request::WatchBattery { .. } | Request::RefreshBattery { .. } => {
+            return reject(Reason::Unsupported);
+        }
         Request::Telemetry => {
             let telemetry = config.telemetry();
             let side = |info: &dygma_split_link::wired::Info, cable| protocol::Side {
@@ -326,6 +339,7 @@ pub fn handle<'s>(
             };
             Response::Telemetry([side(&telemetry.left, 1), side(&telemetry.right, 2)])
         }
+        #[cfg(has_battery)]
         Request::RefreshBattery { right } => {
             config.battery_status_read(if right {
                 dygma_protocol::Side::Right
@@ -340,6 +354,17 @@ pub fn handle<'s>(
                 *pair = word.to_le_bytes();
             }
             Response::Table(&scratch[..2 * words.len()])
+        }
+        #[cfg(feature = "half-probe")]
+        Request::Diagnostics(protocol::Diagnostic::HalfLoaders) => {
+            let Some(bytes) = platform
+                .half_loaders()
+                .filter(|data| data.len() <= MAX_CHUNK)
+            else {
+                return reject(Reason::Unsupported);
+            };
+            scratch[..bytes.len()].copy_from_slice(bytes);
+            Response::Table(&scratch[..bytes.len()])
         }
         Request::Diagnostics(kind) => return diagnostics(kind, config, scratch),
         Request::Save => return save(config),
@@ -440,6 +465,8 @@ pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starti
     if starting {
         #[cfg(feature = "rf-replay")]
         events.rf.load(config);
+        #[cfg(has_battery)]
+        events.battery_saving.set(Some(config.saving_mode()));
         let previous = keyboard.top_layer();
         config.apply_keyboard(&mut keyboard);
         if keyboard.top_layer() != previous {
@@ -463,6 +490,8 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         config.reset_session();
         self.assembler = Assembler::default();
         events.watch_keys(false);
+        #[cfg(has_battery)]
+        events.watch_battery(false);
         #[cfg(feature = "key-confirm")]
         events.boot_key.cancel();
         platform.session(config);
@@ -543,4 +572,39 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn battery_subscription_matches_the_compiled_manifest() {
+    let events = Events::new();
+    let mut config = Configuration::new();
+    let mut bytes = [0; MAX_CHUNK];
+    let (reply, _) = handle(
+        Request::WatchBattery { on: true },
+        &mut config,
+        &events,
+        &crate::NoPlatform,
+        &mut bytes,
+    );
+    let mut t = dygma_split_link::wired::Telemetry::new();
+    t.left.level = Some(50);
+    events.set_telemetry(t);
+    if keyboards::BOARD.features.battery {
+        assert_eq!(reply, Response::Done);
+        assert!(matches!(
+            events.take_config_event(),
+            Some(protocol::Event::Battery(_))
+        ));
+    } else {
+        assert_eq!(reply, Response::Rejected(Reason::Unsupported));
+        assert_eq!(events.take_config_event(), None);
+    }
+    t.left.level = Some(49);
+    events.set_telemetry(t);
+    events.set_configured(false);
+    assert_eq!(events.take_config_event(), None);
+    t.left.level = Some(48);
+    events.set_telemetry(t);
+    assert_eq!(events.take_config_event(), None);
 }

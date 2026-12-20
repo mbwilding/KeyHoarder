@@ -60,18 +60,18 @@ fn check(pos: usize, free: usize, accepted: &[u8]) {
     }
 }
 
-pub fn exercise() {
+pub fn exercise(api: &mut dygma_rf_gateway::Gateway) {
+    use dygma_protocol::{Side, rf::Radio};
+    let mut radio = unsafe { dygma_rf_gateway::Radio::new(api) };
     redirect(0x2761c, lookup as *const ());
     unsafe { core::arch::asm!("dsb", "isb") };
     word(INSTANCE, RING as u32);
     word(INSTANCE + 4, TABLE as u32);
+    word(TABLE + 4, ring as *const () as u32);
     word(TABLE + 0x18, ring as *const () as u32);
     word(TABLE + 0x24, notify as *const () as u32);
     word(RING + 4, START as u32);
     set(8, SIZE);
-    let send: extern "C" fn(u32, *const u8, usize) -> u32 =
-        unsafe { core::mem::transmute(0x27c2dusize) };
-    let space: extern "C" fn(u32, *mut u16) -> u32 = unsafe { core::mem::transmute(0x2765dusize) };
     let mut queue = Transmitter::default();
     queue.set_connected(true);
     let mut cases = 0;
@@ -96,8 +96,9 @@ pub fn exercise() {
                 put(SIGNAL, 0);
                 put(ONLINE, id);
                 prepare(pos, expected.len());
-                let mut free = 0;
-                if space(id.into(), &mut free) != 0 || free as usize != expected.len() {
+                let side = if id == 1 { Side::Left } else { Side::Right };
+                let free = radio.free(side).unwrap_or_else(|_| fail(b"gateway free\0"));
+                if free != expected.len() {
                     fail(b"gateway space\0")
                 }
                 for (online, available, accepted) in [
@@ -107,13 +108,13 @@ pub fn exercise() {
                 ] {
                     put(ONLINE, online);
                     prepare(pos, available);
-                    let result = queue.try_transmit(free.into(), |bytes| {
+                    let result = queue.try_transmit(free, |bytes| {
                         if bytes != expected {
                             fail(b"gateway retry frame\0")
                         }
-                        match send(id.into(), bytes.as_ptr(), bytes.len()) {
-                            0 => Ok(()),
-                            1 => Err(()),
+                        match radio.send(side, bytes) {
+                            Ok(()) => Ok(()),
+                            Err(1) => Err(()),
                             _ => fail(b"gateway result\0"),
                         }
                     });
@@ -129,6 +130,20 @@ pub fn exercise() {
                     }
                     check(pos, available, if accepted { expected } else { &[] });
                 }
+                let len = expected.len();
+                prepare((pos + len) % SIZE, SIZE - 1 - len);
+                let mut received = [0; dygma_protocol::MAX_RF_SIZE];
+                let split = len / 2;
+                if radio.read(side, &mut received[..split]) != Ok(split)
+                    || radio.read(side, &mut received[split..]) != Ok(len - split)
+                    || radio.read(side, &mut received) != Ok(0)
+                    || received[..len] != *expected
+                    || value(10) != (pos + len) % SIZE
+                    || value(14) != 0
+                    || value(16) != SIZE - 1
+                {
+                    fail(b"gateway partial read\0")
+                }
                 cases += 1;
             }
         }
@@ -136,5 +151,6 @@ pub fn exercise() {
     if cases != 2320 {
         fail(b"gateway count\0")
     }
+    print(b"gateway read 2320 frames in two parts each\n\0");
     print(b"gateway passed 2320 retries after 4640 rejected writes\n\0");
 }

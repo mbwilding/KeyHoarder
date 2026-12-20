@@ -102,7 +102,7 @@ impl State {
 
     pub fn open_colors(&mut self) {
         self.ui.picker = crate::ui::components::picker::PickerTab::Colors;
-        self.ui.selected = None;
+        self.ui.combo_focus = ComboFocus::Keys;
         self.choose_color(self.ui.color);
     }
 
@@ -214,8 +214,12 @@ impl State {
         (layer < kb.layers()).then_some((from, from + kb.positions()))
     }
 
+    fn edit_layer(&self) -> u8 {
+        self.ui.dialog.map_or(self.ui.layer, |(_, layer)| layer)
+    }
+
     pub fn clear_layer(&mut self, fill: u16) {
-        let Some((from, to)) = self.layer_range(self.ui.layer) else {
+        let Some((from, to)) = self.layer_range(self.edit_layer()) else {
             return;
         };
         if let Some(kb) = &mut self.kb {
@@ -228,12 +232,12 @@ impl State {
     /// The factory layer the keyboard's manifest holds for the layer being edited.
     pub fn factory_layer(&self) -> Option<&'static keyboards::Layer> {
         let layout = self.kb.as_ref()?.layout?;
-        layout.layers.get(usize::from(self.ui.layer))
+        layout.layers.get(usize::from(self.edit_layer()))
     }
 
     pub fn restore_factory_layer(&mut self) {
         let (Some((from, to)), Some(factory)) =
-            (self.layer_range(self.ui.layer), self.factory_layer())
+            (self.layer_range(self.edit_layer()), self.factory_layer())
         else {
             return;
         };
@@ -247,9 +251,10 @@ impl State {
     }
 
     pub fn copy_layer(&mut self, source: u8) {
-        let (Some((from, to)), Some((src, _))) =
-            (self.layer_range(self.ui.layer), self.layer_range(source))
-        else {
+        let (Some((from, to)), Some((src, _))) = (
+            self.layer_range(self.edit_layer()),
+            self.layer_range(source),
+        ) else {
             return;
         };
         if let Some(kb) = &mut self.kb {
@@ -261,7 +266,7 @@ impl State {
 
     pub fn rename_layer(&mut self) {
         let name = self.ui.layer_name.text.trim().to_owned();
-        let layer = self.ui.layer;
+        let layer = self.edit_layer();
         let Some(kb) = &mut self.kb else { return };
         let limit = usize::from(kb.device.layer_name_bytes);
         if name.len() > limit {
@@ -284,17 +289,40 @@ impl State {
                 .unwrap_or_default();
             self.ui.layer_name = rune::TextEdit::new(name);
         }
-        self.ui.dialog = Some(dialog);
+        self.ui.dialog = Some((dialog, self.ui.layer));
     }
 
-    /// Shows a layer in the editor and on the keyboard.
+    /// Changes only the editor, without sending a layer command.
     pub fn show_layer(&mut self, layer: u8) {
         self.ui.layer = layer;
         self.ui.selected = None;
     }
 
-    pub fn move_keyboard_to_layer(&mut self, layer: u8) {
-        self.send(&Request::MoveToLayer { layer }, |_, _| {});
+    pub fn select_layer(&mut self, layer: u8) {
+        if !self.ui.follow {
+            self.show_layer(layer);
+            return;
+        }
+        self.send(&Request::MoveToLayer { layer }, move |s, _| {
+            if s.ui.follow && s.ui.layer != layer {
+                s.show_layer(layer);
+            }
+        });
+    }
+
+    pub fn toggle_expanded(&mut self) {
+        self.close_menus();
+        self.ui.expanded = !self.ui.expanded;
+    }
+
+    pub fn toggle_follow(&mut self) {
+        self.ui.follow = !self.ui.follow;
+        if self.ui.follow
+            && let Some(layer) = self.ready().and_then(|kb| kb.active_layer)
+            && layer != self.ui.layer
+        {
+            self.show_layer(layer);
+        }
     }
 
     /// Applies a picked key code to whatever the current page has selected.
@@ -612,6 +640,14 @@ impl State {
         true
     }
 
+    pub fn select_slot(&mut self, slot: usize) {
+        if self.coloring() || self.comboing() || self.picking_result() {
+            self.ui.picker = crate::ui::components::picker::PickerTab::Keys;
+            self.ui.combo_focus = ComboFocus::Keys;
+        }
+        self.ui.slot = slot;
+    }
+
     /// Sets one action of the selected key. A key with only a tap stays a plain key, a hold
     /// that is a modifier or a layer shift makes a tap-hold code, and anything more takes a
     /// multi-action entry, which is freed when the key no longer needs it.
@@ -745,7 +781,6 @@ impl State {
     pub fn open_combos(&mut self) {
         self.ui.picker = crate::ui::components::picker::PickerTab::Combos;
         self.ui.combo_focus = ComboFocus::Keys;
-        self.ui.selected = None;
     }
 
     /// Chooses a combo and shows the layer it is on.
@@ -765,7 +800,6 @@ impl State {
     pub fn pick_combo_result(&mut self) {
         self.ui.combo_focus = ComboFocus::Action;
         self.ui.picker = crate::ui::components::picker::PickerTab::Keys;
-        self.ui.selected = None;
     }
 
     /// Adds or removes a key of the selected combo.

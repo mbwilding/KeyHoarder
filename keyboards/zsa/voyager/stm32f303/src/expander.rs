@@ -20,15 +20,28 @@ const SETUP: [u8; 14] = [0x00, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x3f];
 pub struct Expander {
     up: bool,
     due: u32,
+    status: u8,
 }
 
 impl Expander {
+    pub fn status(&mut self, bus: &mut impl Bus, now: u32, bits: u8) {
+        if self.up && self.status != bits {
+            let pins = !bits.reverse_bits() & 0xc0;
+            if bus.write(ADDRESS, &[GPIOB, pins]) {
+                self.status = bits;
+            } else {
+                self.fail(now);
+            }
+        }
+    }
+
     pub fn up(&self) -> bool {
         self.up
     }
 
     pub fn fail(&mut self, now_ms: u32) {
         self.up = false;
+        self.status = 0;
         self.due = now_ms.wrapping_add(RETRY_MS);
     }
 

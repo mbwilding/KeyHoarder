@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+#[cfg(any(feature = "half-probe", feature = "half-capture"))]
+mod half_probe;
 mod power;
 mod spis;
 
@@ -29,9 +31,26 @@ async fn main(_spawner: Spawner) {
     config.hfclk_source = HfclkSource::ExternalXtal;
     config.time_interrupt_priority = Priority::P6;
     let p = embassy_nrf::init(config);
+    #[cfg(any(feature = "half-probe", feature = "half-capture"))]
+    let mut p = p;
 
     interrupt::USBD.set_priority(Priority::P2);
-    let vbus = StartupVbus::new(power::init(Irqs), &power::PULLUP_REMOVED, power::live_power);
+    let detector = power::init(Irqs);
+    #[cfg(all(feature = "half-capture", not(feature = "half-probe")))]
+    {
+        let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
+        half_probe::capture(
+            usb::Driver::new(p.USBD.reborrow(), Irqs, vbus),
+            p.TWISPI0,
+            p.P0_04,
+            p.P0_05,
+            p.P0_28.reborrow(),
+            p.P0_29.reborrow(),
+        )
+        .await;
+        Timer::after_millis(250).await;
+    }
+    let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
     let driver = usb::Driver::new(p.USBD, Irqs, vbus);
     let device_id = [pac::FICR.deviceid(0).read(), pac::FICR.deviceid(1).read()];
     let events = Events::new();
@@ -51,6 +70,19 @@ async fn main(_spawner: Spawner) {
     usb.platform.inspect_settings_pages(&mut flash);
     #[cfg(feature = "n2-reboot")]
     usb.platform.enable_n2_reboot(flash);
+    #[cfg(feature = "half-probe")]
+    {
+        usb.platform.half_report = Some(
+            half_probe::run(
+                p.TWISPI0,
+                p.P0_04,
+                p.P0_05,
+                p.P0_28.reborrow(),
+                p.P0_29.reborrow(),
+            )
+            .await,
+        );
+    }
     let bridge = Bridge::new(&events);
     let reset_one = Input::new(p.P0_28, Pull::None);
     let reset_two = Input::new(p.P0_29, Pull::None);

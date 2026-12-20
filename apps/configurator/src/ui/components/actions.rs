@@ -32,7 +32,7 @@ const HINTS: [&str; 5] = [
 
 /// One card per action. `slots` holds a key code per action with 0 for none; `shared` is how
 /// many other keys use the same actions.
-pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: usize, shared: usize) -> El {
+pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared: usize) -> El {
     let narrow = crate::ui::narrow();
     let mut cards = row().key("actions").w_full().h(HEIGHT).gap(4.0);
     if narrow {
@@ -40,11 +40,15 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: usize, shared: usize)
     }
     for i in 0..5 {
         let code = slots.map_or(kc::NO_KEY, |s| s[i]);
-        let on = slots.is_some() && chosen == i;
+        let on = slots.is_some() && chosen == Some(i);
         let (what, mods) = match kc::decode(code) {
             Action::None => (String::new(), 0),
-            Action::Key { usage, mods } if mods != 0 => (kc::name(u16::from(usage)), mods),
-            _ => (kc::name(code), 0),
+            Action::Key { usage, mods }
+                if mods != 0 && kc::modified_label(usage, mods).is_none() =>
+            {
+                (kc::action_label(u16::from(usage)), mods)
+            }
+            _ => (kc::action_label(code), 0),
         };
         let mut value = row().gap(6.0).items_center().child(if what.is_empty() {
             text(if i == 0 { "No key" } else { "Not set" })
@@ -53,8 +57,9 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: usize, shared: usize)
         } else {
             text(what).font(theme::STRONG).color(p.text)
         });
-        for (flag, name, _) in kc::MODIFIERS {
+        for (flag, name, short) in kc::modifiers() {
             if mods & flag != 0 {
+                let name = if flag == kc::RIGHT_ALT { short } else { name };
                 value = value.child(
                     el().px(6.0)
                         .py(1.0)
@@ -99,7 +104,7 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: usize, shared: usize)
         if slots.is_some() {
             card = card
                 .hover_fill(p.faint.alpha(0.22))
-                .on_press(move |s: &mut State| s.ui.slot = i);
+                .on_press(move |s: &mut State| s.select_slot(i));
         }
         cards = cards.child(if on {
             card.border_gradient(2.0, p.pink, p.violet)

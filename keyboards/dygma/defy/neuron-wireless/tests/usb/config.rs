@@ -345,3 +345,81 @@ fn client_backup_and_restore_round_trip_the_whole_model() {
         assert_eq!(first, &keys[..3]);
     });
 }
+
+#[cfg(feature = "half-probe")]
+#[test]
+fn half_loader_diagnostic_only_returns_cached_data() {
+    use crate::{Events, MockDriver, Usb, configure, drain};
+    use defy_half_loader::survey::SIZE;
+    let request = Request::Diagnostics(protocol::Diagnostic::HalfLoaders);
+    session(|io, _, poll| {
+        let bytes = Link::new(io).ask(poll, &request);
+        assert_eq!(response(&bytes), Response::Rejected(Reason::Unsupported));
+    });
+    let driver = MockDriver::default();
+    let io = driver.io();
+    let events = Events::new();
+    let mut device = Usb::new([1, 2], &events, &io);
+    let report: [u8; SIZE] = core::array::from_fn(|i| i as u8);
+    device.platform.half_report = Some(report);
+    let mut usb = std::pin::pin!(device.run(driver));
+    let mut poll = || drain(usb.as_mut());
+    configure(&io, &mut poll);
+    let mut link = Link::new(&io);
+    for _ in 0..2 {
+        let bytes = link.ask(&mut poll, &request);
+        assert_eq!(response(&bytes), Response::Table(&report));
+    }
+}
+
+#[test]
+fn battery_events_are_opt_in_and_coalesce_across_both_halves() {
+    session(|io, events, poll| {
+        let mut link = Link::new(io);
+        let mut t = dygma_split_link::wired::Telemetry::new();
+        t.left.connected = true;
+        t.left.level = Some(55);
+        events.set_telemetry(t);
+        link.listen(poll);
+        assert!(link.events.is_empty());
+        assert_eq!(
+            response(&link.ask(poll, &Request::WatchBattery { on: true })),
+            Response::Done
+        );
+        events.set_telemetry(t);
+        link.listen(poll);
+        assert!(link.events.is_empty());
+        t.left.level = Some(54);
+        events.set_telemetry(t);
+        t.right.connected = true;
+        t.right.level = Some(80);
+        events.set_telemetry(t);
+        link.listen(poll);
+        let [Event::Battery([left, right])] = link.events.as_slice() else {
+            panic!("{:?}", link.events)
+        };
+        assert_eq!((left.level, right.level), (Some(54), Some(80)));
+        link.events.clear();
+        t.left.version = Some(22);
+        events.set_telemetry(t);
+        link.listen(poll);
+        assert!(link.events.is_empty());
+        t.right.status = Some(1);
+        events.set_telemetry(t);
+        link.listen(poll);
+        assert!(matches!(link.events.as_slice(), [Event::Battery([_,r])] if r.status==Some(1)));
+        link.events.clear();
+        t.right = Default::default();
+        events.set_telemetry(t);
+        link.listen(poll);
+        assert!(
+            matches!(link.events.as_slice(), [Event::Battery([_,r])] if !r.connected && r.level.is_none())
+        );
+        link.events.clear();
+        link.ask(poll, &Request::WatchBattery { on: false });
+        t.left.level = Some(53);
+        events.set_telemetry(t);
+        link.listen(poll);
+        assert!(link.events.is_empty());
+    });
+}

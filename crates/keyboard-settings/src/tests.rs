@@ -65,7 +65,7 @@ fn configured() -> Model {
     model
         .set_multi_actions(0, &[8, 224, 1, 1, 1, 1, 5, 225, 1, 1, 1, 1])
         .unwrap();
-    let keys: Vec<u16> = (0..800u16)
+    let keys: Vec<u16> = (0..model.custom.len() as u16)
         .map(|i| match i % 11 {
             0 => entries::MULTI_ACTION + i % 5,
             3 => 53980,
@@ -78,7 +78,7 @@ fn configured() -> Model {
     model.set_macros(0, &macros).unwrap();
     let palette: Vec<u8> = (0..64).map(|i| (i * 3) as u8).collect();
     model.set_palette(0, &palette).unwrap();
-    let colors: Vec<u8> = (0..1780).map(|i| (i % 16) as u8).collect();
+    let colors: Vec<u8> = (0..model.colors().len()).map(|i| (i % 16) as u8).collect();
     model.set_colors(0, &colors).unwrap();
     model
         .set_combos(&[0, 1, 2, 255, 255, 255, 255, 4, 5])
@@ -204,10 +204,30 @@ fn a_session_reset_fails_a_pending_save_and_drops_requests() {
 }
 
 #[test]
+fn a_saved_combo_window_overrides_the_factory_default() {
+    let window = scalar("combos.window");
+    let mut model = Model::default();
+    model.set_scalar(window, 10).unwrap();
+    let mut record = std::vec![0u8; MAX_RECORD];
+    let len = model.encode_record(&mut record).unwrap();
+    let mut loaded = Model::decode_record(&record[..len]).unwrap();
+    let mut keyboard = Keyboard::default();
+    loaded.apply_settings(&mut keyboard, &mut |_| {});
+    assert_eq!(loaded.scalar(window), Some(10));
+    assert_eq!(keyboard.combos.status()[1], 10);
+}
+
+#[test]
 fn an_unsaved_keyboard_runs_the_settings_it_reports() {
     let model = Model::default();
     let get = |name| model.scalar(scalar(name)).unwrap();
     let keyboard = Keyboard::default();
+    assert_eq!(get("combos.window"), 30);
+    assert_eq!(keyboard.combos.status()[1], get("combos.window"));
+    assert_eq!(
+        Configuration::new().engine_state(0),
+        keyboard.combos.status()
+    );
     assert_eq!(get("autoshift.enabled"), 0);
     assert_eq!(
         keyboard.shift.auto_state()[..2],

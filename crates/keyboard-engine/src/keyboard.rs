@@ -619,6 +619,11 @@ impl Keyboard {
                 } else {
                     self.held[row][col]
                 };
+                // A pending gesture must not extend a reported key into host repeat.
+                if !down && visible[row] & mask != 0 && matches!(code, 4..=0xdd) {
+                    visible[row] &= !mask;
+                    continue;
+                }
                 // Lens keys are gestures of their own and do not wait.
                 if matches!(code, 54112..=54114) && (down || self.previous[row] & mask != 0) {
                     visible[row] = (visible[row] & !mask) | (rows[row] & mask);
@@ -1002,6 +1007,29 @@ mod tests {
             }
         }
         assert!(plain > 30);
+    }
+
+    #[test]
+    fn an_earlier_letter_releases_during_a_pending_hold() {
+        let mut k = entry_keyboard([4, 0xe1, 1, 1, 1]);
+        k.entries.timing.hold = 200;
+        k.entries.timing.prior = 100;
+        assert_eq!(reports(&mut k, 0, 2), [[0, 1 << 5]]);
+        assert!(reports(&mut k, 110, 3).is_empty());
+        assert_eq!(reports(&mut k, 120, 1), [[0, 0]]);
+        assert!(reports(&mut k, 309, 1).is_empty());
+        assert_eq!(reports(&mut k, 310, 1), [[2, 0]]);
+        assert_eq!(reports(&mut k, 320, 0), [[0, 0]]);
+    }
+
+    #[test]
+    fn releasing_a_queued_letter_preserves_its_press_and_release() {
+        let mut k = entry_keyboard([4, 0xe1, 1, 1, 1]);
+        assert!(reports(&mut k, 0, 1).is_empty());
+        assert!(reports(&mut k, 10, 3).is_empty());
+        assert!(reports(&mut k, 20, 1).is_empty());
+        assert_eq!(reports(&mut k, 30, 0).len(), 4);
+        assert_eq!(k.keys, [0; 29]);
     }
 
     #[test]

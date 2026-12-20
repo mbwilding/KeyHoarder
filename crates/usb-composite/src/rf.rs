@@ -6,7 +6,7 @@ use dygma_connection::{
     link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
 };
 use dygma_protocol::{
-    Error, HAS_KEYS, OwnedPacket, Packet, Side,
+    BATTERY_SAVING, Error, HAS_KEYS, MAX_RF_SIZE, OwnedPacket, Packet, Side,
     rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},
 };
 use dygma_split_link::radio_delivery::RadioLighting;
@@ -19,8 +19,6 @@ use keyboard_engine::lighting::{
     BRIGHTNESS, DEFAULT_LEVELS, Lighting, RETRY_LAYERS, SLEEP, Update,
 };
 use keyboard_settings::SideEvent;
-
-const BATTERY_SAVING: u8 = 42;
 
 #[derive(Default)]
 pub(crate) struct SideEvents {
@@ -66,6 +64,8 @@ pub struct Pipe {
     link: Link,
     rx: Deque<OwnedPacket, QUEUE_CAPACITY>,
     tx: Transmitter,
+    pending: [u8; MAX_RF_SIZE],
+    buffered: usize,
 }
 
 impl Pipe {
@@ -81,7 +81,14 @@ impl Pipe {
             link,
             rx: Deque::new(),
             tx: Transmitter::default(),
+            pending: [0; MAX_RF_SIZE],
+            buffered: 0,
         }
+    }
+
+    fn clear_rx(&mut self) {
+        self.rx.clear();
+        self.buffered = 0;
     }
 
     pub fn set_online(&mut self, online: bool) {
@@ -90,7 +97,7 @@ impl Pipe {
         self.online = online;
         self.tx.set_connected(online);
         if !online {
-            self.rx.clear();
+            self.clear_rx();
         }
     }
 
@@ -108,19 +115,53 @@ impl Pipe {
         if !self.online {
             return None;
         }
-        let received = rf::receive(rx[0], rx[1], max_load, |packet| {
+        let received = self.receive(rx, max_load);
+        let sent = self.tx.transmit(free, send);
+        self.finish(matches!(sent, Transmit::Submitted(_)));
+        Some((received, sent))
+    }
+
+    fn receive(&mut self, rx: [&[u8]; 2], max_load: usize) -> Receive {
+        rf::receive(rx[0], rx[1], max_load, |packet| {
             self.rx
                 .push_back(OwnedPacket::try_from(packet).expect("validated RF length"))
                 .is_ok()
-        });
-        let sent = self.tx.transmit(free, send);
+        })
+    }
+
+    fn finish(&mut self, submitted: bool) {
         if self.parked {
-            self.rx.clear();
-            if matches!(sent, Transmit::Submitted(_)) {
-                self.parked = false;
-            }
+            self.clear_rx();
+            self.parked = !submitted;
         }
-        Some((received, sent))
+    }
+
+    pub fn service<R: rf::Radio>(
+        &mut self,
+        radio: &mut R,
+    ) -> Result<Option<(Receive, Transmit<()>)>, R::Error> {
+        if !self.online {
+            return Ok(None);
+        }
+        let side = self.side;
+        let space = &mut self.pending[self.buffered..];
+        if !space.is_empty() {
+            self.buffered += radio.read(side, space)?;
+        }
+        let data = self.pending;
+        let received = self.receive([&data[..self.buffered], &[]], MAX_RF_SIZE + 1);
+        self.pending
+            .copy_within(received.consumed()..self.buffered, 0);
+        self.buffered -= received.consumed();
+        let sent = if self.tx.queued() == 0 {
+            Ok(Transmit::Idle)
+        } else {
+            radio
+                .free(side)
+                .and_then(|free| self.tx.try_transmit(free, |bytes| radio.send(side, bytes)))
+        };
+        self.finish(matches!(sent, Ok(Transmit::Submitted(_))));
+        Ok(Some((received, sent?)))
     }
 
     fn drain_samples(&mut self, battery: &mut Battery, limit: usize) -> usize {
@@ -147,7 +188,7 @@ impl Pipe {
         if cable && self.link.state == State::Detached {
             self.parked = release == Release::LatchedLoss;
             if self.parked {
-                self.rx.clear();
+                self.clear_rx();
             }
             return Ok((None, false));
         }
@@ -202,7 +243,7 @@ impl Pipe {
             if release != Release::Stock && effects.callback != Some(DISCONNECTED) {
                 hands.detach_rf(self.side);
             }
-            self.rx.clear();
+            self.clear_rx();
             self.tx.clear();
         }
         result.map(|_| (effects.callback, more))
@@ -409,7 +450,7 @@ impl Pair {
             .inputs
             .borrow_mut()
             .radio(&self.hands, callbacks.map(|c| c == Ok(Some(HAS_KEYS))));
-        events.telemetry.set(events.inputs.borrow().telemetry());
+        events.set_telemetry(events.inputs.borrow().telemetry());
         events.scan_rows(rows, &mut || {});
         self.cancel_sleep(events);
         callbacks
@@ -452,7 +493,7 @@ impl Pair {
             self.pipes[i].drain_samples(&mut inputs.battery[i], extra_per_hand)
         });
         if counts != [0; 2] {
-            events.telemetry.set(inputs.telemetry());
+            events.set_telemetry(inputs.telemetry());
         }
         counts
     }

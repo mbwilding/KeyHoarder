@@ -54,7 +54,9 @@ impl State {
     /// Asks for a firmware image to install.
     pub fn open_firmware(&mut self, tx: &mut Tx) {
         let options = FileDialogOptions::new().filter("Firmware image", &["bin"]);
-        tx.pick_file(options, |s: &mut State, file, _| match file {
+        let id = self.id;
+        tx.pick_file(options, move |s: &mut State, file, _| match file {
+            _ if s.id != id => (),
             Ok(Some(file)) => s.read_firmware(file),
             Ok(None) => {}
             Err(e) => s.notify(Tone::Bad, format!("No file dialog: {e}")),
@@ -67,9 +69,14 @@ impl State {
         self.take_firmware(name, file.read_bytes());
         #[cfg(target_arch = "wasm32")]
         if let Some(handle) = self.handle.clone() {
+            let id = self.id;
             wasm_bindgen_futures::spawn_local(async move {
                 let result = file.read().await;
-                handle.update(move |s, _| s.take_firmware(name, result));
+                handle.update(move |s, _| {
+                    if s.id == id {
+                        s.take_firmware(name, result)
+                    }
+                });
             });
         }
     }
@@ -194,7 +201,6 @@ impl State {
             Err(why) => self.fail_flash(&why),
             Ok(()) => {
                 self.flash = Flash::Restarting;
-                self.note("Firmware installed and started");
                 if simulated {
                     self.connect_demo();
                     self.page = super::Page::Firmware;

@@ -176,7 +176,6 @@ async fn profile(case: u32) {
     events.set_configured(true);
     let bridge = Bridge::new(&events);
     frames::connect(&bridge);
-    drain(&bridge);
     let traffic = Traffic::default();
     let mut device = Usb::new([0; 2], &events, &traffic::Power);
     let mut transport = pin!(device.run(usb::DriverMock {
@@ -234,6 +233,9 @@ async fn profile(case: u32) {
             blocked_since.get_or_insert_with(now);
         }
     };
+    usb();
+    bridge.tick(now(), [true; 2]);
+    drain(&bridge);
     for _ in 0..6 {
         service();
         usb();

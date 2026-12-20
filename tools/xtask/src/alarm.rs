@@ -4,8 +4,8 @@
 use crate::{
     Result,
     harness::{
-        Guest, Load, TARGET, cargo, copy_tree, edit, pinned, registry_crate, scratch, sed,
-        sed_lines,
+        Guest, Load, TARGET, cargo, copy_tree, copy_workspace, edit, pinned, registry_crate,
+        scratch, sed, sed_lines,
     },
     trial,
 };
@@ -50,20 +50,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
     let pac = registry_crate("nrf-pac-0.4.0")?;
     pinned(&hal.join("src/lib.rs"), HAL_LIB_SHA256)?;
     pinned(&hal.join("src/time_driver.rs"), HAL_TIME_SHA256)?;
-    for item in ["Cargo.toml", "Cargo.lock"] {
-        fs::copy(root.join(item), out.join(item))?;
-    }
-    for dir in [
-        "keyboards",
-        "crates",
-        "fixtures",
-        "qemu",
-        "tools/neuron-inspect",
-        "tools/xtask",
-        "tools/qemu-trace",
-    ] {
-        copy_tree(&root.join(dir), &out.join(dir))?;
-    }
+    copy_workspace(root, &out)?;
     let hal_copy = out.join("embassy-nrf-0.11.0");
     let pac_copy = out.join("nrf-pac-0.4.0");
     copy_tree(&hal, &hal_copy)?;

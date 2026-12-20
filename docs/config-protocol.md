@@ -22,12 +22,21 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `ReadKeyscan`, `WriteKeyscan` | Half scan interval |
 | `ActivateLayer`, `DeactivateLayer`, `SetLayers`, `StepMode`, `TriggerMacro` | Live actions |
 | `WatchKeys` | Starts or stops the `Keys` event. Off at the start of every session |
+| `WatchBattery` | Subscribe to or stop the `Battery` event on builds with a battery. Off at session start |
 | `Telemetry`, `RefreshBattery`, `State` | Side connection, battery and engine state readbacks |
 | `Diagnostics` | SPI and settings page snapshots in builds with those features |
 | `Save`, `SaveStatus` | The settings store state; a save replies once it has verified or failed |
 | `Loader(Status \| Arm \| Confirm)` | N2 entry; in key confirmed builds, arm, press the top left key, then confirm |
 
-Events are frames with the event flag and ID 0. The firmware pushes layer changes and the gesture events Layer Lens used to receive over report 5, with a bounded queue of eight that drops the oldest. The queue clears when the host configures the device again, and the current layer follows as a fresh event. While a client has asked with `WatchKeys`, the firmware also sends `Keys`: a bitmap of the held matrix positions, sixteen bytes with position 0 in bit 0 of the first byte. It is not queued. A change marks it pending and the next send carries the state at that moment, so a slow reader sees the latest state and never fills the queue. The Configurator's Live tab turns it on while it is open.
+Events are frames with the event flag and ID 0. The firmware pushes layer changes and the gesture events Layer Lens used to receive over report 5, with a bounded queue of eight that drops the oldest. The queue clears when the host configures the device again, and the current layer follows as a fresh event. While a client has asked with `WatchKeys`, the firmware also sends `Keys`: a bitmap of the held matrix positions, sixteen bytes with position 0 in bit 0 of the first byte. It is not queued. A change marks it pending and the next send carries the state at that moment, so a slow reader sees the latest state and never fills the queue. The Configurator subscribes after loading settings and keeps the subscription across page changes. It starts the editor on the layer returned by `Layers`. A new `Layer` event updates the editor without sending a command back. Repeated reports of the same layer leave a manual selection alone.
+
+### Battery events
+
+Set `battery = true` in the manifest’s `[features]` section for a board with battery readings. It defaults to false independently of `wireless`. The USB build includes the publisher and subscription state only for such boards. Other builds reject `WatchBattery` and `RefreshBattery` as unsupported. The shared protocol keeps the same numeric tags on both builds.
+
+Battery models must acknowledge `WatchBattery` and return the initial `Telemetry` snapshot before the Configurator finishes connecting. A rejected subscription fails the connection. A change in either half’s reported percentage, status or connection sends the latest values for both halves without another request. Repeated samples stay silent and pending changes share one snapshot. USB reconfiguration clears the subscription. This does not sample a battery or make a half report more frequently.
+
+For a split keyboard the two readings are left and right. A single keyboard reports its battery in the first slot. The Configurator ignores the second slot for that model in both the initial snapshot and later events.
 
 ## Firmware
 

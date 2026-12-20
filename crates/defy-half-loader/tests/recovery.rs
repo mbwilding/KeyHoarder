@@ -1,0 +1,407 @@
+use defy_half_loader::{Bus, Error, Image, restore, verify_installed};
+use dygma_protocol::Side;
+use settings_store::crc32;
+
+fn sample() -> Vec<u8> {
+    let mut bytes = vec![0; 4608];
+    bytes[0] = 1;
+    bytes[4] = 28;
+    bytes[13] = 0x60;
+    bytes[17] = 2;
+    bytes[4352..4360].copy_from_slice(&[0, 32, 4, 32, 247, 97, 0, 16]);
+    let program = crc32(&bytes[4096..]);
+    bytes[20..24].copy_from_slice(&program.to_le_bytes());
+    let seal = crc32(&bytes[..28]);
+    bytes[8..12].copy_from_slice(&seal.to_le_bytes());
+    bytes
+}
+
+#[derive(Default)]
+struct Loader {
+    address: u8,
+    command: u8,
+    info: [u32; 11],
+    flash: Vec<u8>,
+    cursor: usize,
+    fail: u8,
+    read_offset: usize,
+    damage: Option<usize>,
+    jumped: bool,
+    operations: usize,
+    cut: Option<(usize, bool)>,
+}
+
+impl Loader {
+    fn modify(&mut self, at: usize, size: usize, data: Option<&[u8]>) -> Result<(), Error> {
+        let stop = self.cut.filter(|&(op, _)| op == self.operations);
+        self.operations += 1;
+        let n = if matches!(stop, Some((_, true))) {
+            size / 2
+        } else {
+            size
+        };
+        let dst = &mut self.flash[at..at + n];
+        if let Some(src) = data {
+            assert!(dst.iter().all(|&b| b == 255));
+            dst.copy_from_slice(&src[..n]);
+        } else {
+            dst.fill(255);
+        }
+        if stop.is_some() {
+            Err(Error::Transfer)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn new(address: u8, n: usize) -> Self {
+        Self {
+            address,
+            flash: vec![0; n.next_multiple_of(4096)],
+            info: [
+                0,
+                0,
+                0,
+                0,
+                0x5000,
+                0x5000,
+                0x6000,
+                n.next_multiple_of(4096) as u32,
+                4096,
+                256,
+                256,
+            ],
+            ..Self::default()
+        }
+    }
+}
+impl Bus for Loader {
+    fn write(&mut self, address: u8, data: &[u8]) -> Result<(), Error> {
+        assert_eq!(address, self.address);
+        match data.len() {
+            1 => self.command = data[0],
+            8 => {
+                let at = u32::from_le_bytes(data[..4].try_into().unwrap()) as usize - 0x5000;
+                let n = u32::from_le_bytes(data[4..].try_into().unwrap()) as usize;
+                if self.command != b'R' {
+                    assert_eq!(at, self.cursor);
+                }
+                match self.command {
+                    b'R' if n == 28 => assert_eq!((at, self.cursor), (0, 0)),
+                    b'R' => assert_eq!((at, n), (self.read_offset, 256)),
+                    b'E' => {
+                        assert_eq!((at % 4096, n), (0, 4096));
+                        self.modify(at, n, None)?;
+                    }
+                    b'W' => assert_eq!(n, 256),
+                    _ => panic!(),
+                }
+            }
+            256 => {
+                assert_eq!(self.command, b'W');
+                self.modify(self.cursor, 256, Some(data))?;
+                self.cursor += 256;
+            }
+            4 => {
+                assert_eq!(self.command, b'J');
+                assert_eq!(data, 0x6000u32.to_le_bytes());
+                self.jumped = true;
+            }
+            _ => panic!(),
+        }
+        Ok(())
+    }
+
+    fn read_exact(&mut self, address: u8, data: &mut [u8]) -> Result<(), Error> {
+        assert_eq!(address, self.address);
+        match self.command {
+            b'I' => {
+                for (word, buf) in self.info.iter().zip(data.as_chunks_mut::<4>().0.iter_mut()) {
+                    buf.copy_from_slice(&word.to_le_bytes());
+                }
+            }
+            b'R' if data.len() == 28 => data.copy_from_slice(&self.flash[..28]),
+            b'R' => {
+                let region = self.read_offset..self.read_offset + data.len();
+                data.copy_from_slice(&self.flash[region.clone()]);
+                if let Some(index) = self.damage.filter(|i| region.contains(i)) {
+                    data[index - self.read_offset] ^= 1;
+                }
+                self.read_offset = region.end;
+            }
+            b'E' => data[0] = 1,
+            b'V' => {
+                assert_eq!(self.read_offset, self.cursor.next_multiple_of(4096));
+                data[0] = Image::parse(&self.flash[..self.cursor]).is_ok() as u8;
+            }
+            b'W' => data
+                .copy_from_slice(&crc32(&self.flash[self.cursor - 256..self.cursor]).to_le_bytes()),
+            _ => panic!(),
+        }
+        if self.command == self.fail {
+            data[0] ^= 1;
+        }
+        Ok(())
+    }
+}
+
+const PUBLISHED: [u32; 11] = [
+    0x4b534352, 1, 1, 0x01000000, 0x5000, 0x5000, 0x5100, 0x1fb000, 4096, 256, 1024,
+];
+
+#[test]
+fn alternate_offset_requires_the_exact_published_profile() {
+    let bytes = sample();
+    let image = Image::parse(&bytes).unwrap();
+    for i in (0..3).chain(4..11) {
+        let mut loader = Loader::new(0x5a, bytes.len());
+        loader.info = PUBLISHED;
+        loader.info[i] ^= 1;
+        assert_eq!(restore(&mut loader, Side::Left, &image), Err(Error::Layout));
+        assert_eq!(loader.operations, 0);
+        assert!(!loader.jumped);
+    }
+}
+
+#[test]
+fn program_version_is_not_loader_geometry() {
+    let bytes = sample();
+    let image = Image::parse(&bytes).unwrap();
+    for version in [0u32, 1, 0x01000000, 0x12345678, u32::MAX] {
+        let mut loader = Loader::new(0x5b, bytes.len());
+        loader.info = PUBLISHED;
+        loader.info[3] = version;
+        loader.flash[24..28].copy_from_slice(&version.to_le_bytes());
+        restore(&mut loader, Side::Right, &image).unwrap();
+        assert!(loader.jumped);
+    }
+}
+
+fn check(bytes: &[u8]) {
+    let image = Image::parse(bytes).unwrap();
+    for (side, address) in [(Side::Left, 0x5a), (Side::Right, 0x5b)] {
+        for published in [false, true] {
+            let mut loader = Loader::new(address, bytes.len());
+            if published {
+                loader.info = PUBLISHED;
+            }
+            restore(&mut loader, side, &image).unwrap();
+            assert!(loader.jumped);
+            assert_eq!(&loader.flash[..bytes.len()], bytes);
+            assert!(loader.flash[bytes.len()..].iter().all(|&v| v == 255));
+        }
+    }
+}
+#[test]
+fn both_addresses_and_failure_stops() {
+    let bytes = sample();
+    check(&bytes);
+    let image = Image::parse(&bytes).unwrap();
+    for i in 4..11 {
+        let mut loader = Loader::new(0x5a, bytes.len());
+        loader.info[i] = 0;
+        assert_eq!(restore(&mut loader, Side::Left, &image), Err(Error::Layout));
+        assert!(loader.flash.iter().all(|&v| v == 0));
+    }
+    for (cmd, error) in [
+        (b'E', Error::Erase),
+        (b'W', Error::Write),
+        (b'V', Error::Validate),
+    ] {
+        let mut loader = Loader::new(0x5a, bytes.len());
+        loader.fail = cmd;
+        assert_eq!(restore(&mut loader, Side::Left, &image), Err(error));
+        assert_eq!(loader.command, cmd);
+        assert!(!loader.jumped);
+    }
+}
+#[test]
+fn damaged_packages_are_rejected() {
+    let mut bytes = sample();
+    for i in [0, 4, 8, 12, 16, 20, 24, 28, 4096, 4352, 4607] {
+        bytes[i] ^= 1;
+        assert!(Image::parse(&bytes).is_err());
+        bytes[i] ^= 1;
+    }
+    for n in 0..bytes.len() {
+        assert!(Image::parse(&bytes[..n]).is_err());
+    }
+}
+#[test]
+#[ignore = "requires the published Defy 2.6.0 keyscanner.bin"]
+fn released_package() {
+    let bytes =
+        std::fs::read("../../official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin")
+            .unwrap();
+    assert_eq!(bytes.len(), 220928);
+    check(&bytes);
+    let image = Image::parse(&bytes).unwrap();
+    for (side, address) in [(Side::Left, 0x5a), (Side::Right, 0x5b)] {
+        let mut loader = published(address, bytes.clone());
+        verify_installed(&mut loader, side, &image).unwrap();
+        assert_eq!(loader.read_offset, bytes.len());
+        assert_eq!(loader.flash, bytes);
+        assert_eq!(loader.operations, 0);
+        assert!(!loader.jumped);
+    }
+}
+
+#[test]
+fn installed_comparison_checks_every_block_and_leaves_the_tail_alone() {
+    let bytes = sample();
+    let image = Image::parse(&bytes).unwrap();
+    let mut flash = bytes.clone();
+    flash.resize(8192, 0xa5);
+    let mut loader = published(0x5a, flash.clone());
+    verify_installed(&mut loader, Side::Left, &image).unwrap();
+    assert_eq!(loader.read_offset, bytes.len());
+    assert_eq!(loader.flash, flash);
+    assert_eq!(loader.command, b'R');
+    for index in (255..bytes.len()).step_by(256).chain([0, 27, 28, 4356]) {
+        let mut loader = published(0x5a, flash.clone());
+        loader.flash[index] ^= 1;
+        assert_eq!(
+            verify_installed(&mut loader, Side::Left, &image),
+            Err(Error::Readback)
+        );
+        let stop = if index < 28 {
+            0
+        } else {
+            (index + 1).next_multiple_of(256)
+        };
+        assert_eq!(loader.read_offset, stop);
+        assert_eq!(loader.command, b'R');
+        assert_eq!(loader.operations, 0);
+        assert!(!loader.jumped);
+    }
+}
+
+#[test]
+fn probing_reads_the_seal_without_changing_flash() {
+    let mut loader = Loader::new(0x5b, 8192);
+    let bytes = sample();
+    loader.flash[..bytes.len()].copy_from_slice(&bytes);
+    let before = loader.flash.clone();
+    let probe = defy_half_loader::probe(&mut loader, Side::Right).unwrap();
+    assert_eq!(probe.installed_seal, bytes[..28]);
+    assert_eq!(loader.flash, before);
+    assert!(!loader.jumped);
+}
+
+fn interruptions(bytes: &[u8]) {
+    let image = Image::parse(bytes).unwrap();
+    let operations = bytes.len().div_ceil(4096) + bytes.len() / 256;
+    for op in 0..operations {
+        for torn in [true, false] {
+            let mut loader = Loader::new(0x5a, bytes.len());
+            loader.flash.fill(0x5a);
+            loader.cut = Some((op, torn));
+            assert_eq!(
+                restore(&mut loader, Side::Left, &image),
+                Err(Error::Transfer)
+            );
+            assert_eq!(loader.operations, op + 1);
+            assert!(!loader.jumped);
+
+            let mut reboot = Loader::new(0x5a, bytes.len());
+            reboot.flash = loader.flash;
+            restore(&mut reboot, Side::Left, &image).unwrap();
+            assert!(reboot.jumped);
+            assert_eq!(reboot.operations, operations);
+            assert_eq!(&reboot.flash[..bytes.len()], bytes);
+            assert!(reboot.flash[bytes.len()..].iter().all(|&b| b == 255));
+        }
+    }
+}
+
+#[test]
+fn restart_after_partial_changes_and_lost_replies() {
+    interruptions(&sample());
+}
+
+#[test]
+#[ignore = "requires the published Defy 2.6.0 keyscanner.bin, run in release mode"]
+fn interrupted_release_restore() {
+    let bytes =
+        std::fs::read("../../official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin")
+            .unwrap();
+    assert_eq!(bytes.len(), 220928);
+    interruptions(&bytes);
+}
+
+fn published(address: u8, flash: Vec<u8>) -> Loader {
+    let mut info = PUBLISHED;
+    info[3] = u32::from_le_bytes(flash[24..28].try_into().unwrap());
+    Loader {
+        address,
+        info,
+        flash,
+        ..Loader::default()
+    }
+}
+
+fn rollback(stock: &[u8], candidate: &[u8]) {
+    let old = Image::parse(stock).unwrap();
+    let new = Image::parse(candidate).unwrap();
+    let extent = candidate.len().next_multiple_of(4096);
+    let operations = extent / 4096 + candidate.len() / 256;
+    assert!(extent < stock.len());
+    let mut original = vec![255; stock.len().next_multiple_of(4096)];
+    original[..stock.len()].copy_from_slice(stock);
+    for (side, address) in [(Side::Left, 0x5a), (Side::Right, 0x5b)] {
+        for state in 0..=2 * operations {
+            let mut loader = published(address, original.clone());
+            if state == 2 * operations {
+                restore(&mut loader, side, &new).unwrap();
+                assert!(loader.jumped);
+                assert_eq!(&loader.flash[..candidate.len()], candidate);
+                assert!(
+                    loader.flash[candidate.len()..extent]
+                        .iter()
+                        .all(|&b| b == 255)
+                );
+            } else {
+                loader.cut = Some((state / 2, state % 2 == 0));
+                assert_eq!(restore(&mut loader, side, &new), Err(Error::Transfer));
+                assert!(!loader.jumped);
+                assert_eq!(loader.operations, state / 2 + 1);
+            }
+            assert_eq!(loader.flash[extent..], original[extent..]);
+            let mut reboot = published(address, loader.flash);
+            restore(&mut reboot, side, &old).unwrap();
+            assert!(reboot.jumped);
+            assert_eq!(reboot.flash, original);
+        }
+    }
+    println!(
+        "{} interrupted installs and two complete installs rolled back",
+        4 * operations
+    );
+}
+
+#[test]
+#[ignore = "requires stock 2.6.0, optionally set DEFY_HALF_CANDIDATE to the wired test package"]
+fn rollback_to_stock() {
+    let stock =
+        std::fs::read("../../official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin")
+            .unwrap();
+    let candidate = std::env::var_os("DEFY_HALF_CANDIDATE")
+        .map_or_else(sample, |path| std::fs::read(path).unwrap());
+    rollback(&stock, &candidate);
+}
+
+#[test]
+fn any_readback_mismatch_stops_before_validation_and_jump() {
+    let bytes = sample();
+    let image = Image::parse(&bytes).unwrap();
+    for damage in [0, 27, 28, 4095, 4096, 4356, 4607, 4608, 8191] {
+        let mut loader = Loader::new(0x5a, bytes.len());
+        loader.damage = Some(damage);
+        assert_eq!(
+            restore(&mut loader, Side::Left, &image),
+            Err(Error::Readback)
+        );
+        assert_eq!(loader.command, b'R');
+        assert!(!loader.jumped);
+    }
+}

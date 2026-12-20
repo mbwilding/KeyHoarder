@@ -21,6 +21,7 @@ embassy-executor = { workspace = true, features = ["platform-cortex-m", "executo
 embassy-stm32 = { workspace = true, features = ["stm32f303cc", "time", "time-driver-any"] }
 
 [dependencies]
+split-matrix.workspace = true
 keyboards.workspace = true
 usb-composite = { workspace = true, features = ["first-save"] }
 settings-store.workspace = true
@@ -28,3 +29,4 @@ embedded-storage.workspace = true
 embedded-storage-async.workspace = true
 embassy-futures.workspace = true
 keyboard-settings.workspace = true
+keyboard-engine.workspace = true

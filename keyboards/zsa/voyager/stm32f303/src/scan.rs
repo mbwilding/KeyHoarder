@@ -30,6 +30,10 @@ pub struct Scanner {
 }
 
 impl Scanner {
+    pub fn status(&mut self, bus: &mut impl Bus, now: u32, layer: u8) {
+        self.expander.status(bus, now, layer >> 2);
+    }
+
     pub fn right_present(&self) -> bool {
         self.expander.up()
     }
@@ -103,6 +107,20 @@ mod tests {
             *now += 1;
         }
         rows
+    }
+
+    #[test]
+    fn layer_indicators_leave_the_sense_lines_alone() {
+        let mut scanner = Scanner::default();
+        let wires = Wires::default();
+        let mut now = 0;
+        wires.pressed.set(1 << 51);
+        for (layer, pins) in [(4, 0x40), (8, 0x80), (0, 0xc0)] {
+            scanner.begin(&mut &wires, now);
+            scanner.status(&mut &wires, now, layer);
+            assert_eq!(wires.status_pins(), pins);
+            assert_eq!(run(&mut scanner, &wires, &mut now, 10), only(51));
+        }
     }
 
     #[test]

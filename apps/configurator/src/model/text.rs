@@ -1,28 +1,36 @@
-//! Typed text as macro steps, for a US layout.
+//! US layout characters for key legends, the picker and typed macro steps.
 
 use super::macros::Step;
 
 const LEFT_SHIFT: u16 = 225;
 const PLAIN: &str = "-=[]\\#;'`,./";
 const SHIFTED: &str = "_+{}|~:\"~<>?";
-const DIGITS: &str = ")!@#$%^&*(";
+const DIGITS: &str = "1234567890";
+const SHIFTED_DIGITS: &str = "!@#$%^&*()";
+
+pub fn symbols(usage: u8) -> Option<(&'static str, &'static str)> {
+    let (plain, shifted, i) = match usage {
+        30..=39 => (DIGITS, SHIFTED_DIGITS, usize::from(usage - 30)),
+        45..=56 => (PLAIN, SHIFTED, usize::from(usage - 45)),
+        _ => return None,
+    };
+    Some((&plain[i..=i], &shifted[i..=i]))
+}
 
 /// The HID usage for a character and whether Shift is held.
 pub fn usage(c: char) -> Option<(u16, bool)> {
     Some(match c {
         'a'..='z' => (4 + (c as u16 - 'a' as u16), false),
         'A'..='Z' => (4 + (c as u16 - 'A' as u16), true),
-        '1'..='9' => (30 + (c as u16 - '1' as u16), false),
-        '0' => (39, false),
         '\n' => (40, false),
         '\t' => (43, false),
         ' ' => (44, false),
-        '`' => (53, false),
         '~' => (53, true),
-        '#' => (32, true),
         _ => {
             if let Some(i) = DIGITS.find(c) {
-                (if i == 0 { 39 } else { 29 + i as u16 }, true)
+                (30 + i as u16, false)
+            } else if let Some(i) = SHIFTED_DIGITS.find(c) {
+                (30 + i as u16, true)
             } else if let Some(i) = PLAIN.find(c) {
                 (45 + i as u16, false)
             } else {

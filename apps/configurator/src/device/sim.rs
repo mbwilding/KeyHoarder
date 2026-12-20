@@ -281,13 +281,16 @@ impl Sim {
                 self.model.set_keyscan(interval);
                 Response::Done
             }
-            Request::TriggerMacro { .. } | Request::RefreshBattery { .. } => Response::Done,
+            Request::TriggerMacro { .. } => Response::Done,
+            Request::RefreshBattery { .. } | Request::WatchBattery { .. } => {
+                done(self.board.features.battery, Reason::Unsupported)
+            }
             Request::Telemetry => {
                 let side = |device, level| Side {
                     connected: true,
                     device,
-                    level: Some(level),
-                    status: Some(0),
+                    level: self.board.features.battery.then_some(level),
+                    status: self.board.features.battery.then_some(0),
                     version: None,
                 };
                 Response::Telemetry([side(1, 86), side(2, 72)])

@@ -9,6 +9,7 @@ host-model = []
 wireless = []
 
 [dependencies]
+keyboard-lighting.workspace = true
 hid-reports.workspace = true
 keyboards.workspace = true
 

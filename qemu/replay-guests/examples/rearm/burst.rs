@@ -86,16 +86,25 @@ pub(super) fn run(stress: bool) -> ! {
         assert_eq!(get(base + RELEASE), 0);
     }
     service();
-    for base in BASE {
-        check(base, 0x85);
+    for expected in [52, dygma_protocol::BATTERY_SAVING] {
+        for base in BASE {
+            check(base, 0x85);
+        }
+        pair([&[2, 2]; 2]);
+        service();
+        for base in BASE {
+            assert_eq!(get(base + 0x548), 34);
+            let tx = get(base + 0x544) as *const u8;
+            let slot = unsafe { &*tx.add(2).cast::<[u8; 32]>() };
+            let packet = dygma_protocol::Packet::from_spi_slot(slot).unwrap();
+            assert_eq!(packet.command, expected);
+            if expected == dygma_protocol::BATTERY_SAVING {
+                assert_eq!(packet.payload, &[0]);
+            }
+        }
+        pair([&[0xff; 34]; 2]);
+        service();
     }
-    pair([&[2, 2]; 2]);
-    service();
-    for base in BASE {
-        assert_eq!(get(base + 0x548), 34);
-    }
-    pair([&[0xff; 34]; 2]);
-    service();
     for _ in 0..6 {
         usb();
     }

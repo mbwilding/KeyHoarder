@@ -86,6 +86,7 @@ fn connecting_reads_every_setting() {
     assert_eq!(kb.layout.unwrap().name, "Dygma Defy");
     assert_eq!(kb.scalars.len(), keyboard_settings::Model::scalar_count());
     assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 236);
+    assert_eq!(kb.scalar("combos.window").unwrap().1.value, 30);
     assert_eq!(kb.layer_names[..2], ["Base", "Numpad"]);
     assert_eq!(kb.layer_title(2), "Layer 3");
     assert_eq!(kb.keyscan, 15);
@@ -98,12 +99,17 @@ fn connecting_reads_every_setting() {
 fn editor_pages_need_a_keyboard() {
     let mut rt = runtime(State::new());
     assert_eq!(rt.state.page, Page::Devices);
-    click(&mut rt, "nav/Layout");
+    assert!(rt.find("nav/Layout").is_none());
     assert_eq!(rt.state.page, Page::Devices);
     click(&mut rt, "nav/Firmware");
     assert_eq!(rt.state.page, Page::Firmware);
     click(&mut rt, "nav/Devices");
-    click(&mut rt, "connect-demo");
+    assert!(rt.find("virtual/dygma/defy").is_none());
+    click(&mut rt, "add-virtual");
+    assert!(rt.find("virtual/zsa/voyager").is_some());
+    click(&mut rt, "virtual-back");
+    click(&mut rt, "add-virtual");
+    click(&mut rt, "virtual/dygma/defy");
     assert_eq!(rt.state.page, Page::Layout);
     assert!(rt.find("nav/Macros").is_none());
     click(&mut rt, "key/17");
@@ -184,6 +190,18 @@ fn a_hold_action_makes_a_tap_hold_key() {
 }
 
 #[test]
+fn tap_hold_legends_match_across_storage_formats() {
+    let mut state = connected();
+    let kb = state.kb.as_mut().unwrap();
+    let empty = multi_actions::NONE;
+    for hold in (224..=231).chain(kc::LAYER_SHIFT..kc::LAYER_SHIFT + 8) {
+        kb.multi_actions = vec![[4, hold, empty, empty, empty]];
+        let packed = kc::tap_hold(4, hold).unwrap();
+        assert_eq!(kb.legend(kc::MULTI_ACTION), kb.legend(packed));
+    }
+}
+
+#[test]
 fn more_actions_take_a_multi_action_entry_and_free_it_again() {
     let mut rt = runtime(connected());
     click(&mut rt, "key/17");
@@ -196,6 +214,7 @@ fn more_actions_take_a_multi_action_entry_and_free_it_again() {
     assert_eq!(kb.key(0, 17), kc::MULTI_ACTION);
     assert_eq!(kb.multi_actions, vec![[4, 5, none, none, none]]);
     assert_eq!(kb.legend(kc::MULTI_ACTION).label, "A");
+    assert_eq!(kb.legend(kc::MULTI_ACTION).caption(), "B");
 
     click(&mut rt, "key/18");
     click(&mut rt, "pick/6");
@@ -204,6 +223,7 @@ fn more_actions_take_a_multi_action_entry_and_free_it_again() {
     let kb = rt.state.ready().unwrap();
     assert_eq!(kb.key(0, 18), kc::MULTI_ACTION + 1);
     assert_eq!(kb.multi_actions[1], [6, none, none, 7, none]);
+    assert_eq!(kb.legend(kc::MULTI_ACTION + 1).caption(), "Multi");
     let words = device_words(&mut rt.state, Table::MultiActions, 12);
     assert_eq!(
         words,
@@ -243,7 +263,7 @@ fn more_actions_take_a_multi_action_entry_and_free_it_again() {
 #[test]
 fn the_keyboard_view_shows_held_keys_and_follows_layers() {
     let mut rt = runtime(connected());
-    assert!(rt.find("nav/Live").is_none() && rt.find("live-layer").is_some());
+    assert!(rt.find("nav/Live").is_none() && rt.find("live-layer").is_none());
     change(&mut rt, |s| s.set_key(0, 16, kc::LAYER_SHIFT + 1));
 
     // Keys take the color their layer's color map gives their LED.
@@ -270,23 +290,147 @@ fn the_keyboard_view_shows_held_keys_and_follows_layers() {
     change(&mut rt, |s| s.simulate_key(0));
     assert_eq!(rt.state.ready().unwrap().held, [0; 16]);
 
-    // A held layer key changes the keyboard's layer; the view follows only when asked.
+    assert!(rt.find("follow").is_some() && rt.state.ui.follow);
     change(&mut rt, |s| s.simulate_key(16));
     assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
-    assert_eq!(rt.state.ui.layer, 0);
-    change(&mut rt, |s| s.simulate_key(16));
-    click(&mut rt, "follow");
-    change(&mut rt, |s| s.simulate_key(16));
     assert_eq!((rt.state.ui.layer, rt.state.ui.selected), (1, None));
+    assert!(rt.state.ready().unwrap().is_held(16));
     change(&mut rt, |s| s.simulate_key(16));
     assert_eq!(rt.state.ui.layer, 0);
 
-    // Leaving the view stops the reports.
-    change(&mut rt, |s| s.simulate_key(3));
     click(&mut rt, "nav/Firmware");
+    change(&mut rt, |s| s.simulate_key(16));
+    assert!(rt.state.ready().unwrap().is_held(16));
+    assert_eq!(rt.state.ui.layer, 1);
+    change(&mut rt, State::reload);
+    assert_eq!(rt.state.ui.layer, 1);
+    assert!(rt.state.ready().unwrap().is_held(16));
+    change(&mut rt, |s| s.go(Page::Layout));
+    change(&mut rt, |s| s.simulate_key(16));
     assert_eq!(rt.state.ready().unwrap().held, [0; 16]);
-    change(&mut rt, |s| s.simulate_key(5));
-    assert_eq!(rt.state.ready().unwrap().held, [0; 16]);
+    assert_eq!(rt.state.ui.layer, 0);
+}
+
+#[test]
+fn follow_defaults_on_and_can_be_paused_for_independent_editing() {
+    let mut rt = runtime(connected());
+    assert!(rt.state.ui.follow);
+    assert!(rt.find("layer-live").is_none());
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer/1");
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer/0");
+    click(&mut rt, "follow");
+    assert!(!rt.state.ui.follow);
+    change(&mut rt, |s| s.set_key(0, 16, kc::LAYER_LOCK + 1));
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer/2");
+    change(&mut rt, |s| s.device_event(protocol::Event::Layer(0)));
+    assert_eq!(rt.state.ui.layer, 2);
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(0));
+    let before = rt.state.ready().unwrap().keys.clone();
+    click(&mut rt, "layer-clear");
+    change(&mut rt, |s| s.simulate_key(16));
+    assert_eq!(rt.state.ui.layer, 2);
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
+    assert!(rt.find("clear/factory").is_none());
+    click(&mut rt, "clear/transparent");
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(&kb.keys[..160], &before[..160]);
+    assert!(kb.keys[160..240].iter().all(|&k| k == kc::TRANSPARENT));
+    assert_eq!(kb.active_layer, Some(1));
+    click(&mut rt, "follow");
+    assert_eq!(rt.state.ui.layer, 1);
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
+}
+
+#[test]
+fn pausing_follow_keeps_the_editor_independent_during_events_and_reload() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "follow");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer/2");
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(0));
+    change(&mut rt, State::reload);
+    assert!(!rt.state.ui.follow);
+    assert_eq!(rt.state.ui.layer, 2);
+    click(&mut rt, "nav/Devices");
+    assert!(rt.find("home-preview").is_some());
+    assert!(rt.find("workspace-dialog").is_some());
+    change(&mut rt, |s| s.device_event(protocol::Event::Layer(1)));
+    assert_eq!(rt.state.ui.layer, 2);
+    click(&mut rt, "nav/Layout");
+    click(&mut rt, "follow");
+    assert!(rt.state.ui.follow);
+    assert_eq!(rt.state.ui.layer, 1);
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer/0");
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(0));
+}
+
+#[test]
+fn expanded_keyboard_tracks_events_and_returns_to_the_same_editor() {
+    let mut s = connected();
+    s.set_key(0, 16, kc::LAYER_SHIFT + 1);
+    s.manager.panel_height = Some(300.);
+    let mut rt = runtime(s);
+    click(&mut rt, "key/17");
+    let before = rt.presented("keyboard").unwrap().0;
+    click(&mut rt, "expand");
+    assert!(rt.find("picker").is_none() && rt.find("layer-select").is_none());
+    assert!(rt.find("panel-divider").is_none());
+    assert!(rt.presented("keyboard").unwrap().0[3] > before[3]);
+    let [x, y, w, h] = rt.presented("key/18").unwrap().0;
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    rt.pointer_up(x + w / 2., y + h / 2.);
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.selected, Some(17));
+    click(&mut rt, "collapse");
+    assert_eq!(rt.presented("keyboard").unwrap().0, before);
+    assert_eq!(rt.state.ui.selected, Some(17));
+    click(&mut rt, "expand");
+    change(&mut rt, |s| s.simulate_key(16));
+    assert_eq!(rt.state.ui.layer, 1);
+    assert!(rt.state.ready().unwrap().is_held(16));
+    change(&mut rt, |s| s.simulate_key(16));
+    assert_eq!(rt.state.ui.layer, 0);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
+    settle(&mut rt);
+    assert!(rt.find("picker").is_some());
+    assert_eq!(rt.state.manager.panel_height, Some(300.));
+    assert_eq!(rt.presented("keyboard").unwrap().0, before);
+}
+
+#[test]
+fn expanded_keyboard_fits_both_boards_and_leaves_the_exit_clear() {
+    for demo in [crate::demo, crate::demo_voyager] {
+        for size in [
+            (320., 700.),
+            (1240., 780.),
+            (1360., 768.),
+            (1600., 950.),
+            (3840., 2160.),
+        ] {
+            let mut s = State::new();
+            demo(&mut s);
+            let mut rt = sized(s, size);
+            click(&mut rt, "expand");
+            let [x, y, w, h] = rt.presented("keyboard").unwrap().0;
+            let [left, top, bw, bh] = rt.presented("collapse").unwrap().0;
+            assert!(left + bw <= size.0 && top >= 0.);
+            assert!(
+                x + w <= left || y >= top + bh,
+                "{size:?} board {x} {y} {w} {h}, exit {left} {top} {bw} {bh}"
+            );
+            assert!(x >= 11. && y >= 11. && x + w <= size.0 - 11. && y + h <= size.1 - 11.);
+            assert!(w >= size.0 - 25. || h >= size.1 - 69.);
+        }
+    }
 }
 
 #[test]
@@ -342,7 +486,7 @@ fn layers_switch_rename_copy_and_clear() {
     assert_eq!(rt.state.ready().unwrap().layer_title(2), "Symbols");
 
     click(&mut rt, "dialog-cancel");
-    click(&mut rt, "layer-show");
+    assert!(rt.find("layer-show").is_none());
     assert_eq!(rt.state.ready().unwrap().active_layer, Some(2));
 }
 
@@ -414,6 +558,42 @@ fn the_macro_memory_limit_is_enforced() {
 }
 
 #[test]
+fn the_action_strip_and_key_selection_stay_put_across_picker_tabs() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "key/17");
+    click(&mut rt, "action/1");
+    let keyboard = rt.presented("keyboard").unwrap().0;
+    let strip = rt.presented("actions").unwrap().0;
+    let key = rt.state.ready().unwrap().key(0, 17);
+    for target in [
+        "picker-tab/Colors",
+        "color/6",
+        "key/18",
+        "picker-tab/Combos",
+        "combo-new",
+        "key/17",
+        "key/18",
+        "combo-result",
+        "combo-pick-cancel",
+        "combo-result",
+        "pick/41",
+        "picker-tab/Colors",
+    ] {
+        click(&mut rt, target);
+        assert_eq!(rt.presented("keyboard").unwrap().0, keyboard, "{target}");
+        assert_eq!(rt.presented("actions").unwrap().0, strip, "{target}");
+        for i in 0..5 {
+            assert!(rt.find(&format!("action/{i}")).is_some());
+        }
+        assert_eq!((rt.state.ui.selected, rt.state.ui.slot), (Some(17), 1));
+    }
+    click(&mut rt, "action/0");
+    assert!(rt.find("pick/4").is_some());
+    assert_eq!(rt.state.picked(), Some(key));
+    assert_eq!(rt.state.ready().unwrap().combos[0].action, 41);
+}
+
+#[test]
 fn multi_actions_and_combos_survive_a_reload() {
     let mut rt = runtime(connected());
     click(&mut rt, "key/17");
@@ -428,7 +608,7 @@ fn multi_actions_and_combos_survive_a_reload() {
 
     assert!(rt.find("nav/Combos").is_none());
     click(&mut rt, "picker-tab/Combos");
-    assert!(rt.find("action/0").is_none());
+    assert!(rt.find("action/0").is_some());
     click(&mut rt, "combo-new");
     click(&mut rt, "key/17");
     click(&mut rt, "key/18");
@@ -479,6 +659,43 @@ fn settings_write_scalars_layout_and_mode() {
     assert_eq!(kb.scalar("autoshift.enabled").unwrap().1.value, 1);
     assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 300);
     assert_eq!(kb.scalar("wireless.rf.power").unwrap().1.value, 2);
+}
+
+#[test]
+fn battery_controls_keep_the_sleep_delay_separate_from_energy_saving() {
+    let mut rt = sized(connected(), (1360., 1240.));
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Wireless");
+    let delay = "setting/idleleds.true_sleep_time";
+    click(&mut rt, "setting/wireless.battery.savingMode");
+    assert!(rt.find(delay).is_none());
+    assert!(rt.find("sleep-summary").is_none());
+    click(&mut rt, "setting/idleleds.true_sleep");
+    assert!(rt.find("sleep-summary").is_some());
+    click(&mut rt, delay);
+    let saved = rt
+        .state
+        .ready()
+        .unwrap()
+        .scalar("idleleds.true_sleep_time")
+        .unwrap()
+        .1
+        .value;
+    assert!((120..3600).contains(&saved));
+    assert_eq!(saved % 60, 0);
+    click(&mut rt, "setting/idleleds.true_sleep");
+    assert!(rt.find(delay).is_none());
+    click(&mut rt, "setting/idleleds.true_sleep");
+    rt.state.save();
+    rt.state.reload();
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.scalar("wireless.battery.savingMode").unwrap().1.value, 1);
+    assert_eq!(kb.scalar("idleleds.true_sleep").unwrap().1.value, 1);
+    assert_eq!(
+        kb.scalar("idleleds.true_sleep_time").unwrap().1.value,
+        saved
+    );
+    assert_eq!(kb.scalar("idleleds.wireless").unwrap().1.value, 300);
 }
 
 #[test]
@@ -557,7 +774,7 @@ fn every_page_renders_at_small_and_large_sizes() {
             s.add_combo();
             s.go(page);
             let rt = sized(s, size);
-            assert!(rt.find(&format!("nav/{page:?}")).is_some());
+            assert_eq!(rt.find("workspace-dialog").is_some(), page != Page::Layout);
         }
         let mut s = connected();
         s.add_macro();
@@ -707,23 +924,74 @@ fn f13_menu_picks_a_key_and_closes() {
 fn only_known_modifier_symbols_replace_words() {
     use crate::platform::{Modifier, Os};
     assert_eq!(
-        Modifier::from_label("L CTRL"),
+        Modifier::from_label("L Ctrl"),
         Some(("L", Modifier::Control))
     );
     assert_eq!(
         Modifier::from_label("Right Shift"),
         Some(("R", Modifier::Shift))
     );
-    assert_eq!(Modifier::from_label("AltGr"), Some(("R", Modifier::Alt)));
-    assert_eq!(Modifier::from_label("OS"), Some(("", Modifier::Os)));
+    assert_eq!(
+        Modifier::from_label("Right Alt"),
+        Some(("R", Modifier::Alt))
+    );
+    let key = crate::platform::current().super_key();
+    assert_eq!(Modifier::from_label(key.short), Some(("", Modifier::Os)));
     assert_eq!(Modifier::from_label("L SPACE"), None);
     assert_eq!(Modifier::from_label("Layer 1"), None);
     assert!(Os::Mac.icon(Modifier::Alt).is_some() && Os::Linux.icon(Modifier::Alt).is_none());
     assert!(Os::Mac.icon(Modifier::Control).is_none() && Os::Mac.icon(Modifier::Shift).is_none());
+    for (os, short, name) in [
+        (Os::Linux, "Super", "Super"),
+        (Os::Windows, "Win", "Windows"),
+        (Os::Mac, "Cmd", "Command"),
+    ] {
+        assert_eq!((os.super_key().short, os.super_key().name), (short, name));
+        assert!(os.icon(Modifier::Os).is_none());
+    }
+}
+
+#[test]
+fn shifted_symbols_and_right_alt_keep_their_editable_key_codes() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "key/17");
+    click(&mut rt, "pick/30");
+    click(&mut rt, "mod/Shift");
+    assert_eq!(rt.state.picked(), Some(kc::SHIFT | 30));
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.legend(kb.key(0, 17)).label, "!");
+    click(&mut rt, "action/1");
+    click(&mut rt, "pick/230");
+    let kb = rt.state.ready().unwrap();
+    let code = kb.key(0, 17);
+    assert_eq!(kb.legend(code).caption(), "R Alt");
+    assert_eq!(kb.legend(code).label, "!");
+    assert_eq!(kb.slots(code), [kc::SHIFT | 30, 230, 0, 0, 0]);
+    click(&mut rt, "key/18");
+    click(&mut rt, "pick/4");
+    click(&mut rt, "mod/Right Alt");
+    assert_eq!(device_words(&mut rt.state, Table::Keys, 19)[18], 0x0404);
+}
+
+#[test]
+fn platform_shortcut_and_picker_keep_the_gui_key_codes() {
+    let key = crate::platform::current().super_key();
+    let mut rt = runtime(connected());
+    click(&mut rt, "key/17");
+    click(&mut rt, "pick/4");
+    click(&mut rt, &format!("mod/{}", key.name));
     assert_eq!(
-        Os::Windows.icon(Modifier::Os).map(|g| g.path),
-        Some(Os::Windows.super_icon().path)
+        device_words(&mut rt.state, Table::Keys, 18)[17],
+        kc::GUI | 4
     );
+    assert_eq!(kc::name(kc::GUI | 4), format!("{} + A", key.name));
+    assert_eq!(kc::mods_prefix(kc::GUI), format!("{}+", key.short));
+    click(&mut rt, &format!("mod/{}", key.name));
+    for (usage, side) in [(227, "Left"), (231, "Right")] {
+        click(&mut rt, &format!("pick/{usage}"));
+        assert_eq!(device_words(&mut rt.state, Table::Keys, 18)[17], usage);
+        assert_eq!(kc::name(usage), format!("{side} {}", key.name));
+    }
 }
 
 #[test]
@@ -761,6 +1029,24 @@ fn dragging_a_key_onto_another_swaps_mapping_and_color() {
     assert_eq!(rt.state.ui.selected, None);
     let keys = device_words(&mut rt.state, Table::Keys, 80 + 19);
     assert_eq!((keys[80 + 18], keys[80 + 2]), (b, a));
+}
+
+#[test]
+fn every_outline_led_can_be_painted_independently() {
+    let mut s = connected();
+    s.open_colors();
+    s.choose_color(6);
+    let mut rt = runtime(s);
+    let mut expected = device_table(&mut rt.state, Table::Colors, 178);
+    for led in 70..176 {
+        click(&mut rt, &format!("glow/{led}"));
+        expected[led] = 6;
+        assert_eq!(
+            device_table(&mut rt.state, Table::Colors, 178),
+            expected,
+            "LED {led}"
+        );
+    }
 }
 
 #[test]
@@ -920,6 +1206,60 @@ fn a_virtual_voyager_takes_a_backup_back_and_discards_changes() {
 }
 
 #[test]
+fn manager_centres_the_list_and_switches_to_the_virtual_chooser() {
+    for width in [320., 412., 1024., 1904.] {
+        let mut state = State::new();
+        state.scanned(vec![crate::device::Found {
+            name: "Dygma Defy".into(),
+            path: "/dev/hidraw9".into(),
+            id: Some((
+                keyboards::DYGMA_DEFY.usb_vendor,
+                keyboards::DYGMA_DEFY.usb_product,
+            )),
+        }]);
+        let mut rt = sized(state, (width, 700.));
+        let [x, _, w, _] = rt.presented("connect-found/0").unwrap().0;
+        assert!((x + w / 2. - width / 2.).abs() < 1. && w <= 960.);
+        assert!(rt.find("virtual/dygma/defy").is_none());
+        click(&mut rt, "add-virtual");
+        assert!(rt.find("connect-found/0").is_none());
+        for board in keyboards::ALL {
+            assert!(
+                rt.find(&format!("virtual/{}/{}", board.vendor, board.model))
+                    .is_some()
+            );
+        }
+        click(&mut rt, "virtual/zsa/voyager");
+        assert_eq!(rt.state.page, Page::Layout);
+        assert_eq!(
+            rt.state.ready().unwrap().layout.unwrap().name,
+            "ZSA Voyager"
+        );
+    }
+}
+
+#[test]
+fn hotplug_keeps_virtual_selection_and_open_sessions_intact() {
+    let mut rt = runtime(State::new());
+    let found = crate::device::Found {
+        name: "Dygma Defy".into(),
+        path: "/dev/hidraw9".into(),
+        id: None,
+    };
+    click(&mut rt, "add-virtual");
+    change(&mut rt, |s| s.discovery_changed(vec![found.clone()], true));
+    assert!(rt.find("virtual/dygma/defy").is_some());
+    click(&mut rt, "virtual-back");
+    assert!(rt.find("connect-found/0").is_some());
+    change(&mut rt, |s| s.discovery_changed(vec![], false));
+    assert!(rt.find("connect-found/0").is_none());
+    change(&mut rt, State::connect_demo);
+    change(&mut rt, |s| s.discovery_changed(vec![found], true));
+    assert!(matches!(rt.state.port, Port::Sim(_)));
+    assert_eq!(rt.state.page, Page::Layout);
+}
+
+#[test]
 fn several_keyboards_are_offered_by_name() {
     use crate::device::native::Found;
     let mut rt = runtime(State::new());
@@ -935,11 +1275,13 @@ fn several_keyboards_are_offered_by_name() {
     change(&mut rt, |s| {
         s.page = Page::Devices;
         s.scanned(both);
+        s.connect_single();
     });
     assert!(!rt.state.port.is_open());
     assert!(rt.find("connect-found/0").is_some() && rt.find("connect-found/1").is_some());
     change(&mut rt, |s| s.scanned(Vec::new()));
-    assert!(matches!(rt.state.link, Link::Failed(_)));
+    assert!(matches!(rt.state.link, Link::Idle));
+    assert!(rt.find("keyboard-empty").is_some());
     assert!(rt.find("connect-found/0").is_none());
 }
 
@@ -948,13 +1290,14 @@ fn a_notice_counts_down_unless_the_pointer_is_on_it() {
     let mut s = State::new();
     s.notify(Tone::Good, "Saved");
     assert_eq!(s.notice_tick(10.0), (true, Some(14.0)));
-    assert_eq!(s.notice_tick(11.0), (false, Some(14.0)));
+    assert_eq!(s.notice_tick(11.0), (true, Some(14.0)));
+    assert_eq!(s.notice_clock.remaining, 0.75);
     s.notice_clock.hover = true;
     assert_eq!(s.notice_tick(12.0), (true, None), "the bar fills again");
     assert_eq!(s.notice_tick(30.0), (false, None), "held while hovered");
     s.notice_clock.hover = false;
     assert_eq!(s.notice_tick(31.0), (true, Some(35.0)));
-    assert!(!s.notice_tick(34.9).0);
+    assert!(s.notice_tick(34.9).0);
     assert_eq!(s.notice_tick(35.0), (true, None));
     assert!(s.notice.is_none());
 }
@@ -995,13 +1338,10 @@ fn saving_ends_in_a_timed_notice_in_the_corner() {
 #[test]
 fn opening_the_layer_list_does_not_move_the_tools_beside_it() {
     let mut rt = runtime(connected());
-    let before = (
-        rt.find("layer-show").unwrap(),
-        rt.find("layer-rename").unwrap(),
-    );
+    let before = (rt.find("expand").unwrap(), rt.find("layer-rename").unwrap());
     click(&mut rt, "layer-select");
     assert!(rt.find("menu").is_some());
-    assert_eq!(rt.find("layer-show").unwrap(), before.0);
+    assert_eq!(rt.find("expand").unwrap(), before.0);
     assert_eq!(rt.find("layer-rename").unwrap(), before.1);
 }
 
@@ -1009,26 +1349,20 @@ fn opening_the_layer_list_does_not_move_the_tools_beside_it() {
 fn the_notice_bar_runs_down_waits_under_the_pointer_and_the_card_then_goes() {
     let mut rt = runtime(connected());
     rt.update(|s, _| s.notify(Tone::Good, "Saved"));
-    let bar = |rt: &Runtime<State>| {
-        let id = rt.state.notice_clock.id;
-        rt.find(&format!("notice-bar-{id}")).is_some()
-    };
-    assert!(
-        !rt.state.notice_clock.running,
-        "the bar is full before it starts"
-    );
+    let centre = |rt: &Runtime<State>| rt.find("notice-bar").unwrap().0;
     rt.frame(0.1);
-    assert!(rt.state.notice_clock.running && bar(&rt));
-    let id = rt.state.notice_clock.id;
-    rt.frame(3.9);
-    assert!(rt.state.notice.is_some());
+    let full = centre(&rt);
+    rt.frame(2.0);
+    let half = centre(&rt);
+    assert!((full - half - 95.0).abs() < 1.0, "{full} {half}");
+    rt.frame(1.9);
+    assert!(centre(&rt) < half && rt.state.notice.is_some());
 
     let (x, y) = rt.find("notice").unwrap();
     rt.pointer_move(x, y);
     rt.frame(0.3);
-    assert!(rt.state.notice_clock.hover && !rt.state.notice_clock.running);
-    assert_ne!(rt.state.notice_clock.id, id, "a full bar is built again");
-    assert!(bar(&rt));
+    assert!(rt.state.notice_clock.hover);
+    assert_eq!(centre(&rt), full);
     rt.frame(26.0);
     assert!(rt.state.notice.is_some(), "held while the pointer is on it");
     rt.pointer_move(5.0, 5.0);
@@ -1036,4 +1370,451 @@ fn the_notice_bar_runs_down_waits_under_the_pointer_and_the_card_then_goes() {
     assert!(rt.state.notice.is_some(), "counts again from the start");
     rt.frame(5.0);
     assert!(rt.state.notice.is_none() && rt.find("notice").is_none());
+}
+
+#[test]
+fn battery_events_update_the_defy_without_reading_again() {
+    let mut rt = runtime(connected());
+    let Port::Sim(sim) = &rt.state.port else {
+        unreachable!()
+    };
+    let before = sim.served;
+    let reading = protocol::Battery {
+        connected: true,
+        level: Some(53),
+        status: Some(1),
+    };
+    change(&mut rt, |s| {
+        s.device_event(protocol::Event::Battery([reading; 2]))
+    });
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.battery_sides().unwrap()[1].level, Some(53));
+    assert!(!kb.dirty);
+    let Port::Sim(sim) = &rt.state.port else {
+        unreachable!()
+    };
+    assert_eq!(sim.served, before);
+    click(&mut rt, "picker-tab/Wireless");
+    assert!(rt.find("pick/code/54108").is_some());
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Wireless");
+    assert!(rt.find("battery-refresh").is_none());
+    assert!(rt.find("battery/0").is_some() && rt.find("battery/1").is_some());
+    assert!(rt.find("side/Left half").is_some() && rt.find("side/Right half").is_some());
+}
+
+#[test]
+fn voyager_never_requests_or_displays_batteries() {
+    let mut s = State::new();
+    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    s.device_event(protocol::Event::Battery(
+        [protocol::Battery {
+            connected: true,
+            level: Some(45),
+            status: None,
+        }; 2],
+    ));
+    assert!(s.ready().unwrap().sides.is_none());
+    let mut rt = runtime(s);
+    assert!(rt.find("link-status").is_some());
+    assert!(rt.find("picker-tab/Wireless").is_none());
+    click(&mut rt, "nav/Preferences");
+    assert!(rt.find("prefs-tab/Wireless").is_none());
+    assert!(rt.find("battery-refresh").is_none());
+    click(&mut rt, "prefs-tab/Lighting");
+    assert!(rt.find("setting/led.brightness.wireless").is_none());
+    assert!(rt.find("setting/led.brightness").is_some());
+}
+
+#[test]
+fn a_required_battery_subscription_cannot_be_rejected_silently() {
+    const MISMATCH: keyboards::Keyboard = keyboards::Keyboard {
+        features: keyboards::Features {
+            battery: false,
+            ..keyboards::DYGMA_DEFY.features
+        },
+        ..keyboards::DYGMA_DEFY
+    };
+    let mut state = State::new();
+    state.connect_virtual(&MISMATCH);
+    assert!(matches!(state.link, Link::Failed(ref reason) if reason.contains("Unsupported")));
+    assert!(state.ready().is_none());
+    assert_eq!(state.pending, 0);
+}
+
+#[test]
+fn a_radio_does_not_imply_a_battery() {
+    const RADIO: keyboards::Keyboard = keyboards::Keyboard {
+        features: keyboards::Features {
+            battery: false,
+            ..keyboards::DYGMA_DEFY.features
+        },
+        ..keyboards::DYGMA_DEFY
+    };
+    let mut state = connected();
+    state.kb.as_mut().unwrap().layout = Some(&RADIO);
+    let mut rt = runtime(state);
+    assert!(rt.find("link-status").is_some());
+    click(&mut rt, "picker-tab/Wireless");
+    assert!(rt.find("pick/code/54108").is_none());
+    assert!(rt.find("pick/code/54109").is_some());
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Wireless");
+    assert!(rt.find("battery-refresh").is_none());
+    assert!(rt.find("setting/wireless.battery.savingMode").is_none());
+    assert!(rt.find("setting/wireless.rf.power/2").is_some());
+}
+
+#[test]
+fn single_battery_uses_one_unlabelled_percentage_and_one_card() {
+    const SINGLE: keyboards::Keyboard = keyboards::Keyboard {
+        features: keyboards::Features {
+            split: false,
+            ..keyboards::DYGMA_DEFY.features
+        },
+        ..keyboards::DYGMA_DEFY
+    };
+    let mut state = connected();
+    state.kb.as_mut().unwrap().layout = Some(&SINGLE);
+    let mut rt = sized(state, (1360.0, 2000.0));
+    let readings = rt.state.ready().unwrap().battery_sides().unwrap();
+    assert_eq!(readings.len(), 1);
+    assert_eq!(readings[0].level, Some(86));
+    let first = protocol::Battery {
+        connected: true,
+        level: Some(39),
+        status: None,
+    };
+    change(&mut rt, |s| {
+        s.device_event(protocol::Event::Battery([
+            first,
+            protocol::Battery {
+                level: Some(99),
+                ..first
+            },
+        ]))
+    });
+    assert_eq!(
+        rt.state.ready().unwrap().battery_sides().unwrap()[0].level,
+        Some(39)
+    );
+    assert!(rt.find("battery/0").is_some() && rt.find("battery/1").is_none());
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Wireless");
+    let check_card = |rt: &Runtime<State>| {
+        assert!(rt.find("side/Keyboard").is_some());
+        assert!(rt.find("side/Left half").is_none() && rt.find("side/Right half").is_none());
+        assert!(rt.find("battery-refresh").is_none());
+    };
+    check_card(&rt);
+    click(&mut rt, "nav/Layout");
+    click(&mut rt, "nav/Devices");
+    check_card(&rt);
+}
+
+#[test]
+fn dismissing_a_notice_above_a_modal_keeps_the_dialog_open() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "layer-rename");
+    change(&mut rt, |s| s.notify(Tone::Bad, "Try again"));
+    click(&mut rt, "notice-dismiss");
+    assert!(rt.state.notice.is_none());
+    assert!(rt.find("layer-name").is_some());
+}
+
+#[test]
+fn layer_name_limits_paste_and_typing_by_utf8_bytes() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "layer-rename");
+    click(&mut rt, "layer-name");
+    change(&mut rt, |s| {
+        s.ui.layer_name.anchor = 0;
+        s.ui.layer_name.focus = s.ui.layer_name.text.len();
+    });
+    rt.paste("12345678é🎉");
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.layer_name.text, "12345678é");
+    rt.ime(rune::Ime::Commit("é".into()));
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.layer_name.text, "12345678éé");
+    rt.paste("x");
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.layer_name.text, "12345678éé");
+    click(&mut rt, "layer-name-apply");
+    assert_eq!(rt.state.ready().unwrap().layer_title(0), "12345678éé");
+}
+
+#[test]
+fn inserting_into_a_layer_name_keeps_the_suffix() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "layer-rename");
+    click(&mut rt, "layer-name");
+    change(&mut rt, |s| {
+        s.ui.layer_name.anchor = 2;
+        s.ui.layer_name.focus = 2;
+    });
+    rt.paste("🎉🎉🎉");
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.layer_name.text, "Ba🎉🎉se");
+    rt.ime(rune::Ime::Commit("x".into()));
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.layer_name.text, "Ba🎉🎉se");
+}
+
+#[test]
+fn dropdowns_dismiss_without_consuming_an_outside_click() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-rename");
+    assert!(rt.find("menu").is_none());
+    assert!(rt.find("layer-name").is_some());
+    click(&mut rt, "dialog-cancel");
+    click(&mut rt, "layer-select");
+    rt.pointer_down(3.0, 3.0);
+    rt.pointer_up(3.0, 3.0);
+    settle(&mut rt);
+    assert!(rt.find("menu").is_none());
+    click(&mut rt, "key/17");
+    click(&mut rt, "pick/more");
+    click(&mut rt, "layer-select");
+    assert!(rt.find("pick/more-list").is_none());
+    assert!(rt.find("menu").is_some());
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
+    settle(&mut rt);
+    assert!(rt.find("menu").is_none());
+    click(&mut rt, "layer-select");
+    rt.window_focus(true);
+    rt.window_focus(false);
+    settle(&mut rt);
+    assert!(rt.find("menu").is_none());
+}
+
+#[test]
+fn the_macro_dropdown_closes_when_focus_tabs_away() {
+    let mut s = State::new();
+    crate::demo_macros(&mut s);
+    let mut rt = runtime(s);
+    click(&mut rt, "macro-select");
+    assert!(rt.find("menu").is_some());
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Tab,
+        mods: rune::Mods {
+            shift: true,
+            ..Default::default()
+        },
+    });
+    settle(&mut rt);
+    assert!(rt.find("menu").is_none());
+}
+
+#[test]
+fn drag_resizes_the_panel_and_keeps_it_through_a_reload() {
+    let mut rt = sized(connected(), (3840., 2160.));
+    let (x, y) = rt.find("panel-divider").unwrap();
+    let board = rt.presented("keyboard").unwrap().0;
+    rt.pointer_down(x, y);
+    for d in [20., 60., 120., 160.] {
+        rt.pointer_move(x, y + d);
+        settle(&mut rt);
+    }
+    rt.pointer_up(x, y + 160.);
+    settle(&mut rt);
+    let after = rt.presented("keyboard").unwrap().0;
+    assert!(
+        (after[3] - board[3] - 160.).abs() < 1.,
+        "{board:?} {after:?}"
+    );
+    change(&mut rt, State::reload);
+    assert_eq!(rt.presented("keyboard").unwrap().0, after);
+    assert!(rt.state.manager.panel_height.is_some());
+    let [x, _, w, _] = rt.presented("actions").unwrap().0;
+    assert!((x + w / 2. - 1920.).abs() < 1. && w <= 1200.);
+}
+
+#[test]
+fn scrolling_the_editor_keeps_the_whole_keyboard_in_view() {
+    for size in [(1903., 714.), (1024., 700.), (412., 760.)] {
+        let mut rt = sized(connected(), size);
+        let board = rt.presented("keyboard").unwrap().0;
+        let [x, y, w, h] = rt.presented("picker").unwrap().0;
+        if size.0 == 1903. {
+            assert!(y + h <= size.1 - 19., "{y} + {h}");
+        }
+        for delta in [120., -120.] {
+            rt.wheel(x + w / 2., y + 30., delta);
+            settle(&mut rt);
+            assert_eq!(rt.presented("keyboard").unwrap().0, board);
+        }
+    }
+}
+
+#[test]
+fn layout_fits_both_keyboards_and_their_leds_to_the_window() {
+    for demo in [crate::demo, crate::demo_voyager] {
+        for (width, height) in [
+            (320., 700.),
+            (412., 1100.),
+            (1024., 700.),
+            (1344., 900.),
+            (1360., 900.),
+            (1920., 1080.),
+            (2560., 1600.),
+            (1920., 2400.),
+        ] {
+            let mut s = State::new();
+            demo(&mut s);
+            let layout = s.ready().unwrap().layout.unwrap();
+            let [_, _, w, h] = crate::ui::components::keyboard::lit_bounds(layout);
+            let rt = sized(s, (width, height));
+            let ([x, y, bw, bh], _) = rt.presented("keyboard").unwrap();
+            let margin = if width < 760. { 12. } else { 42. };
+            let available = width - 2. * margin;
+            let ([_, top, _, ph], _) = rt.presented("picker").unwrap();
+            let ([clear, cy, cw, _], _) = rt.presented("layer-clear").unwrap();
+            let ([expand, ey, ew, _], _) = rt.presented("expand").unwrap();
+            let ([follow, fy, fw, _], _) = rt.presented("follow").unwrap();
+            assert!(
+                follow >= clear + cw
+                    && fy == cy
+                    && expand >= follow + fw
+                    && ey == fy
+                    && expand + ew <= width - margin + 1.
+            );
+            let info = format!(
+                "{} {width}x{height} at {x},{y} size {bw}x{bh}, picker at {top}",
+                layout.name
+            );
+            assert!(x >= margin - 1. && x + bw <= width - margin + 1., "{info}");
+            assert!((bw / w - bh / h).abs() < 0.25, "{info}");
+            assert!(bh + y <= top && y + bh <= height, "{info}");
+            assert!(clear + cw <= width - margin + 1., "{info}");
+            if height >= 900. && width >= 1344. {
+                assert!(top + ph <= height - 19., "{info}");
+                assert!(
+                    (bw - available).abs() < 2. || (top + ph - (height - 20.)).abs() < 2.,
+                    "{info}"
+                );
+            } else if width < 760. {
+                assert!((bw - available).abs() < 2., "{info}");
+            }
+        }
+    }
+}
+
+#[test]
+fn switching_sessions_keeps_edits_and_routes_background_events() {
+    let mut s = connected();
+    let a = s.id;
+    s.set_key(0, 17, 4);
+    s.add_virtual(&keyboards::ZSA_VOYAGER);
+    let b = s.id;
+    s.route(a, |s| s.device_event(protocol::Event::Layer(1)));
+    assert_ne!(s.ready().unwrap().active_layer, Some(1));
+    let mut rt = runtime(s);
+    click(&mut rt, "keyboard-select");
+    click(&mut rt, &format!("switch/{a}"));
+    assert_eq!(rt.state.id, a);
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.active_layer, Some(1));
+    assert_eq!(kb.key(0, 17), 4);
+    assert!(kb.dirty);
+    click(&mut rt, "nav/Devices");
+    assert!(rt.find("add-virtual").is_some());
+    assert!(rt.find(&format!("home-preview/{b}")).is_some());
+    click(&mut rt, &format!("edit-device/{b}"));
+    assert_eq!(rt.state.id, b);
+    rt.state.remove_session(a);
+    rt.state
+        .route(a, |_| panic!("closed session received a reply"));
+    assert_eq!(rt.state.sessions().count(), 1);
+}
+
+#[test]
+#[ignore = "needs two attached keyboards"]
+#[cfg(target_os = "linux")]
+fn two_attached_keyboards_load_concurrently() {
+    use std::{sync::mpsc::channel, time::Duration};
+    let (changes, queue) = channel();
+    let mut s = State::new();
+    for found in crate::device::native::scan().unwrap() {
+        let mut session = State::new();
+        let id = session.id;
+        let tx = changes.clone();
+        let post: crate::device::native::Post = Box::new(move |change| {
+            let _ = tx.send((id, change));
+        });
+        let (worker, name) = crate::device::native::open(&found.path, post).unwrap();
+        session.device = Some(found);
+        session.opened(Port::Native(worker), name);
+        s.manager.others.push(session);
+    }
+    let count = s.manager.others.len();
+    assert!(count >= 2);
+    while s.manager.others.iter().any(|k| k.loading || k.pending > 0) {
+        let (id, change) = queue.recv_timeout(Duration::from_secs(5)).unwrap();
+        s.route(id, change);
+    }
+    assert_eq!(s.sessions().count(), count);
+    let records: Vec<_> = s.sessions().map(|k| (k.id, k.record().unwrap())).collect();
+    for (id, record) in records {
+        s.edit_session(id);
+        assert_eq!(s.record().unwrap(), record);
+        assert!(!s.ready().unwrap().dirty);
+    }
+}
+
+#[test]
+fn picker_layout_rearranges_choices_without_editing_the_keyboard() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "key/17");
+    let q = rt.find("pick/20").unwrap();
+    click(&mut rt, "picker-layout");
+    click(&mut rt, "picker-layout/Dvorak");
+    assert_eq!(rt.find("pick/52"), Some(q));
+    assert!(!rt.state.ready().unwrap().dirty);
+    click(&mut rt, "pick/52");
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), 52);
+}
+
+#[test]
+fn dialogs_keep_their_controls_inside_the_window() {
+    for size in [(360., 740.), (760., 650.), (1360., 768.), (3840., 2160.)] {
+        let mut rt = sized(connected(), size);
+        for (page, key) in [
+            (Page::Devices, "add-virtual"),
+            (Page::Firmware, "firmware-version"),
+            (Page::Preferences, "prefs-tab/Keys"),
+        ] {
+            change(&mut rt, |s| s.go(page));
+            let [x, y, w, h] = rt.presented("workspace-dialog").unwrap().0;
+            assert!(x >= 0. && y >= 0. && x + w <= size.0 + 1. && y + h <= size.1 + 1.);
+            for name in ["nav/Layout", key] {
+                let [l, t, a, b] = rt
+                    .presented(name)
+                    .unwrap_or_else(|| panic!("missing {name}"))
+                    .0;
+                assert!(
+                    l >= x && t >= y && l + a <= x + w + 1. && t + b <= y + h + 1.,
+                    "{size:?} {name} {l} {t} {a} {b} in {x} {y} {w} {h}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn choose_a_picker_layout_before_selecting_any_key() {
+    for size in [(320., 900.), (412., 900.), (1360., 768.)] {
+        let mut rt = sized(connected(), size);
+        let (x, y) = rt.find("picker-layout").unwrap();
+        assert!(x < size.0 && y < size.1, "{size:?}: {x} {y}");
+        click(&mut rt, "picker-layout");
+        click(&mut rt, "picker-layout/Dvorak");
+        assert_eq!(rt.state.manager.picker_layout.name, "Dvorak");
+        assert!(rt.state.ui.selected.is_none());
+        assert!(!rt.state.ready().unwrap().dirty);
+    }
 }

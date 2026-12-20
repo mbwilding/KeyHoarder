@@ -102,7 +102,82 @@ pub fn install() {
     word(EEPROM + 4, 8192);
 }
 
-pub fn exercise() {
+const ALLOCATED: usize = IO + 60;
+const LINKS: usize = IO + 61;
+struct Host;
+
+impl dygma_rf_gateway::Host for Host {
+    fn millis() -> u32 {
+        42
+    }
+    fn allocate() -> Option<u8> {
+        let count = get(ALLOCATED);
+        if count >= 3 {
+            return None;
+        }
+        put(ALLOCATED, count + 1);
+        Some(3 + count)
+    }
+    fn channels_ready() -> bool {
+        get(ALLOCATED) == 3
+    }
+    fn connection(side: dygma_protocol::Side, online: bool) {
+        let bit = if side == dygma_protocol::Side::Left {
+            1
+        } else {
+            2
+        };
+        put(
+            LINKS,
+            if online {
+                get(LINKS) | bit
+            } else {
+                get(LINKS) & !bit
+            },
+        );
+    }
+}
+
+extern "C" fn connected(callback: extern "C" fn(u32)) {
+    for id in 1..=7 {
+        callback(id);
+    }
+}
+
+extern "C" fn disconnected(callback: extern "C" fn(u32)) {
+    callback(2);
+    callback(1);
+    if get(LINKS) != 0 {
+        fail(b"disconnect callback\0")
+    }
+}
+
+extern "C" fn initialise() -> u32 {
+    super::callbacks::reserve();
+    init()
+}
+
+pub fn exercise(device: &mut dygma_rf_gateway::Api) {
+    use dygma_rf_gateway::StartError;
+    let api = &mut device.gateway;
+    let original = (
+        api.connected,
+        api.disconnected,
+        api.init_host,
+        api.suggest_address,
+        api.set_address,
+        api.set_power,
+        api.enable,
+        api.open,
+    );
+    api.connected = connected;
+    api.disconnected = disconnected;
+    api.init_host = initialise;
+    api.suggest_address = suggest;
+    api.set_address = address;
+    api.set_power = power;
+    api.enable = enable;
+    api.open = open;
     let setup: extern "C" fn() -> u32 = unsafe { core::mem::transmute(0x431a9usize) };
     let start: extern "C" fn() = unsafe { core::mem::transmute(0x4323dusize) };
     for stored in 0..=255u8 {
@@ -125,9 +200,41 @@ pub fn exercise() {
             put(CALLS, 0);
             start();
             check();
+            put(ALLOCATED, 0);
+            put(LINKS, 3);
+            let result = unsafe { device.start::<Host>(radio_power_dbm(stored)) };
+            if get(LINKS) != 3 || get(ALLOCATED) != 3 {
+                fail(b"RF host callbacks\0")
+            }
+            if response == 0 {
+                if result.is_err() {
+                    fail(b"gateway startup\0")
+                }
+                check();
+            } else if result.err() != Some(StartError::Host) || get(CALLS) != 1 {
+                fail(b"accepted failed host\0")
+            }
         }
     }
     put(RESPONSE, 0);
+    let api = &mut device.gateway;
+    api.init_host = init;
+    put(ALLOCATED, 0);
+    if unsafe { device.start::<Host>(None) }.err() != Some(StartError::Channels) || get(CALLS) != 1
+    {
+        fail(b"accepted missing PPI\0")
+    }
+    let api = &mut device.gateway;
+    (
+        api.connected,
+        api.disconnected,
+        api.init_host,
+        api.suggest_address,
+        api.set_address,
+        api.set_power,
+        api.enable,
+        api.open,
+    ) = original;
     setters();
     print(b"radio passed 256 stored power bytes and 1024 gateway sequences\n\0");
 }

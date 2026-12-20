@@ -15,6 +15,7 @@ irq-replay = []
 historical = []
 
 [dependencies]
+dygma-rf-gateway.workspace = true
 dygma-connection.workspace = true
 dygma-protocol.workspace = true
 dygma-split-link.workspace = true

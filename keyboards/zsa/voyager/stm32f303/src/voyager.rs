@@ -9,6 +9,8 @@ pub struct Voyager<F> {
 }
 
 impl<F: NorFlash> Platform for Voyager<F> {
+    const SELF_POWERED: bool = false;
+
     fn identity(&self) -> Identity {
         Identity {
             vendor: BOARD.vendor,

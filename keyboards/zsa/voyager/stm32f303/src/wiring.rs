@@ -66,16 +66,11 @@ pub const ELECTRICAL: [(u8, u8); KEYS] = [
     (11, 6),
 ];
 
-/// The logical row and column of a key in the vendor's key order: four rows of six per half,
-/// then the thumb keys on the last row.
+pub const LEDS: keyboard_engine::lighting::KeyLeds<KEYS> =
+    keyboard_engine::lighting::KeyLeds::new(&keyboards::ZSA_VOYAGER, 20);
+
 pub const fn logical(key: usize) -> (u8, u8) {
-    let (half, key) = (key / 26, key % 26);
-    let (row, column) = if key < 24 {
-        (key / 6, key % 6)
-    } else {
-        (4, key - 20)
-    };
-    (row as u8, (column + half * 6 - half * (key / 24) * 4) as u8)
+    LEDS.position(key)
 }
 
 /// Columns that have a switch on each electrical row.

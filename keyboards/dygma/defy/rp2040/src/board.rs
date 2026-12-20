@@ -1,0 +1,396 @@
+use crate::{
+    Half, Step,
+    matrix::{Matrix, Pins},
+};
+use dygma_protocol::Error;
+
+mod boot;
+mod dma;
+mod strip;
+
+const SIO: usize = 0xd0000000;
+const IO: usize = 0x40014000;
+const PADS: usize = 0x4001c000;
+const TIMER: usize = 0x40054028;
+const RESET: usize = 0x4000c000;
+const SPI: usize = 0x4003c000;
+const STATUS: usize = SPI + 12;
+const DATA: usize = SPI + 8;
+const NEURON: u8 = 21;
+const LED: u8 = 19;
+const ENABLE: u8 = 15;
+
+trait Registers {
+    fn stage_strip(&mut self, frame: &[u32; 53]) -> u32;
+    fn stage(&mut self, frame: &[u8; 200]) -> (u32, u32);
+    fn read(&self, addr: usize) -> u32;
+    fn write(&mut self, addr: usize, value: u32);
+}
+
+#[derive(Default)]
+struct Shift {
+    start: u32,
+    sent: usize,
+    received: usize,
+}
+
+struct Port<R> {
+    shift: Option<Shift>,
+    strip: Option<strip::Strip>,
+    regs: R,
+    released: Option<u32>,
+    ready: bool,
+}
+
+impl<R: Registers> Port<R> {
+    fn function(&mut self, pin: u8, function: u32) {
+        self.regs.write(IO + 4 + 8 * usize::from(pin), function);
+    }
+
+    fn output(&mut self, pin: u8, high: bool) {
+        self.set(pin, high);
+        self.function(pin, 5);
+        self.regs.write(SIO + 36, 1 << pin);
+    }
+
+    fn reset_bus(&mut self) -> Result<(), Error> {
+        self.disable_strip();
+        self.ready = false;
+        let mask = (1 << 16) | (1 << 2);
+        self.regs.write(RESET + 0x2000, mask);
+        self.regs.write(RESET + 0x3000, mask);
+        for _ in 0..1024 {
+            if self.regs.read(RESET + 8) & mask == mask {
+                self.regs.write(SPI + 16, 2);
+                self.ready = true;
+                return Ok(());
+            }
+        }
+        Err(Error::Truncated)
+    }
+
+    fn setup(&mut self) -> Result<(), Error> {
+        self.output_high(NEURON);
+        self.output_high(LED);
+        self.output(ENABLE, false);
+        self.reset_bus()?;
+        for pin in [20, 22, 23] {
+            self.function(pin, 1);
+        }
+        Ok(())
+    }
+
+    fn select(&mut self, cs: u8) -> Result<(), Error> {
+        if !self.ready {
+            self.reset_bus()?;
+        }
+        let neuron = cs == NEURON;
+        self.regs.write(SPI + 4, 0);
+        self.regs.write(SPI, (11 << 8) | ((neuron as u32) << 7) | 7);
+        self.regs.write(SPI + 4, 2);
+        self.set(cs, false);
+        Ok(())
+    }
+
+    fn progress(&mut self, bytes: &mut [u8]) -> Result<bool, Error> {
+        let shift = self.shift.as_mut().unwrap();
+        if self.regs.read(TIMER).wrapping_sub(shift.start) >= 100 + 10 * bytes.len() as u32 {
+            return Err(Error::Truncated);
+        }
+        for _ in 0..8 {
+            let status = self.regs.read(STATUS);
+            if shift.received == bytes.len() && status & 16 == 0 {
+                return Ok(true);
+            }
+            let mut advanced = false;
+            if status & 4 != 0 && shift.received < shift.sent {
+                bytes[shift.received] = self.regs.read(DATA) as u8;
+                shift.received += 1;
+                advanced = true;
+            }
+            if status & 2 != 0 && shift.sent < bytes.len() && shift.sent - shift.received < 8 {
+                self.regs.write(DATA, u32::from(bytes[shift.sent]));
+                shift.sent += 1;
+                advanced = true;
+            }
+            if !advanced {
+                break;
+            }
+        }
+        Ok(false)
+    }
+
+    fn transfer(&mut self, cs: u8, bytes: &mut [u8]) -> Result<bool, Error> {
+        if self.shift.is_none() {
+            if cs == NEURON
+                && self
+                    .released
+                    .is_some_and(|last| self.regs.read(TIMER).wrapping_sub(last) < 131)
+            {
+                return Ok(false);
+            }
+            self.select(cs)?;
+            self.shift = Some(Shift {
+                start: self.regs.read(TIMER),
+                ..Shift::default()
+            });
+        }
+        let result = self.progress(bytes);
+        if result == Ok(false) {
+            return result;
+        }
+        self.shift = None;
+        self.set(cs, true);
+        if cs == NEURON {
+            self.released = Some(self.regs.read(TIMER));
+        }
+        if result.is_err() {
+            self.reset_bus()?;
+        }
+        result
+    }
+
+    fn startup_write(&mut self, bytes: &mut [u8]) -> Result<(), Error> {
+        while !self.transfer(LED, bytes)? {}
+        Ok(())
+    }
+
+    fn page(&mut self, page: u8, values: &[u8; 198]) -> Result<(), Error> {
+        let mut frame = [0; 200];
+        frame[..2].copy_from_slice(&[page, 1]);
+        frame[2..].copy_from_slice(values);
+        self.startup_write(&mut frame)
+    }
+
+    fn start_leds(&mut self, current: u8) -> Result<(), Error> {
+        self.set(ENABLE, true);
+        self.delay_us(1000);
+        self.startup_write(&mut [0x52, 0, 0x28])?;
+        self.startup_write(&mut [0x52, 2, 0xb3])?;
+        self.startup_write(&mut [0x52, 1, current])?;
+        self.page(0x51, &[255; 198])?;
+        self.page(0x50, &[0; 198])?;
+        self.startup_write(&mut [0x52, 0, 0x29])
+    }
+}
+
+impl<R: Registers> Pins for Port<R> {
+    fn input_pull_up(&mut self, gpio: u8) {
+        self.regs.write(SIO + 40, 1 << gpio);
+        self.regs.write(PADS + 4 + 4 * usize::from(gpio), 0x5a);
+        self.function(gpio, 5);
+    }
+
+    fn output_high(&mut self, gpio: u8) {
+        self.output(gpio, true);
+    }
+
+    fn set(&mut self, gpio: u8, high: bool) {
+        self.regs.write(SIO + if high { 20 } else { 24 }, 1 << gpio);
+    }
+
+    fn levels(&self) -> u32 {
+        self.regs.read(SIO + 4)
+    }
+
+    fn delay_us(&mut self, us: u32) {
+        let start = self.regs.read(TIMER);
+        while self.regs.read(TIMER).wrapping_sub(start) < us {}
+    }
+}
+
+struct Driver<R> {
+    matrix: Matrix<Port<R>>,
+    half: Half,
+    pending: Option<u32>,
+    due: Option<u32>,
+    displayed: Option<[u8; 198]>,
+}
+
+impl<R: Registers> Driver<R> {
+    fn new(regs: R, current: u8) -> Result<Self, Error> {
+        let mut port = Port {
+            regs,
+            released: None,
+            shift: None,
+            strip: None,
+            ready: false,
+        };
+        port.setup()?;
+        let (mut matrix, side) = Matrix::initialise(port);
+        if let Err(err) = matrix.0.start_leds(current) {
+            matrix.0.set(ENABLE, false);
+            return Err(err);
+        }
+        Ok(Self {
+            matrix,
+            half: Half::new(side),
+            pending: None,
+            due: None,
+            displayed: Some([0; 198]),
+        })
+    }
+
+    fn paint(&mut self, frame: [u8; 198]) -> Result<(), Error> {
+        if self.displayed.as_ref() != Some(&frame) {
+            self.displayed = None;
+            self.pending = Some(self.matrix.0.begin_pwm(&frame)?);
+            self.displayed = Some(frame);
+        }
+        Ok(())
+    }
+
+    fn poll_pwm(&mut self) -> Result<bool, Error> {
+        let Some(start) = self.pending else {
+            return Ok(true);
+        };
+        match self.matrix.0.finish_pwm(start) {
+            Ok(false) => Ok(false),
+            result => {
+                self.pending = None;
+                if result.is_err() {
+                    self.displayed = None;
+                }
+                result
+            }
+        }
+    }
+
+    fn poll_spi(&mut self) -> Result<bool, Error> {
+        if !self.poll_pwm()? {
+            return Ok(false);
+        }
+        if matches!(self.half.step, Step::Idle) {
+            let Some(now) = self.due.take() else {
+                return Ok(true);
+            };
+            self.half.begin(now)?;
+        }
+        let result = self
+            .half
+            .advance(|bytes| self.matrix.0.transfer(NEURON, bytes));
+        if result == Ok(false) {
+            return result;
+        }
+        if core::mem::take(&mut self.half.repaint) || self.displayed.is_none() {
+            if let Some(strip) = &mut self.matrix.0.strip {
+                strip.refresh();
+            }
+            self.paint(self.half.lights().key_buffer())?;
+        }
+        result.map(|_| self.due.is_none() && self.pending.is_none())
+    }
+
+    fn poll(&mut self) -> Result<bool, Error> {
+        let idle = self.poll_spi()?;
+        let strip_idle = self.matrix.0.poll_strip(self.half.lights())?;
+        Ok(idle && strip_idle)
+    }
+
+    fn scan(&mut self, now_ms: u32) -> Result<(), Error> {
+        let rows = self.matrix.sample();
+        self.half.keys.scan(now_ms, rows);
+        self.due = Some(now_ms);
+        self.poll().map(|_| ())
+    }
+}
+
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+#[allow(unsafe_code)]
+mod hardware {
+    use super::*;
+
+    struct Mmio;
+
+    static mut TX: [u8; 200] = [0; 200];
+    static mut STRIP: [u32; 53] = [0; 53];
+    static mut SINK: u8 = 0;
+
+    impl Registers for Mmio {
+        fn stage_strip(&mut self, frame: &[u32; 53]) -> u32 {
+            let tx = &raw mut STRIP;
+            unsafe { tx.write(*frame) };
+            tx as u32
+        }
+
+        fn stage(&mut self, frame: &[u8; 200]) -> (u32, u32) {
+            let tx = &raw mut TX;
+            unsafe { tx.write(*frame) };
+            (tx as u32, (&raw mut SINK) as u32)
+        }
+
+        fn read(&self, addr: usize) -> u32 {
+            unsafe { core::ptr::read_volatile(addr as *const u32) }
+        }
+
+        fn write(&mut self, addr: usize, value: u32) {
+            unsafe { core::ptr::write_volatile(addr as *mut u32, value) }
+        }
+    }
+
+    pub struct Board(Driver<Mmio>);
+
+    impl Board {
+        /// # Safety
+        /// Requires exclusive loader handoff on core 0 with interrupts masked, core 1 parked,
+        /// 12 MHz XOSC, idle peripherals, no other PLL_SYS users, initialised RAM and the
+        /// pin ownership and electrical limits required by the selected constructor.
+        pub unsafe fn run_wired(
+            current: u8,
+            strip_limit: Option<u8>,
+        ) -> Result<core::convert::Infallible, boot::StartupError> {
+            let attempt = boot::prepare(&mut Mmio)?;
+            boot::arm(&mut Mmio, attempt);
+            let mut board = match strip_limit {
+                Some(limit) => unsafe { Self::initialise_with_underglow(current, limit) },
+                None => unsafe { Self::initialise(current) },
+            }
+            .map_err(|_| boot::StartupError::Board)?;
+            let mut clock = boot::Schedule::new(Mmio.read(TIMER));
+            loop {
+                if let Some(now) = clock.scan_due(&Mmio) {
+                    let _ = board.scan(now);
+                    clock.feed(&mut Mmio);
+                } else {
+                    let _ = board.poll();
+                }
+            }
+        }
+
+        /// # Safety
+        /// Requires exclusive ownership of Defy half pins, SPI0 and the entire DMA controller, initialised IO and pads,
+        /// a running microsecond timer, 48 MHz peripheral clock and a verified LED current limit.
+        pub unsafe fn initialise(current: u8) -> Result<Self, Error> {
+            Driver::new(Mmio, current).map(Self)
+        }
+
+        /// # Safety
+        /// Requires the same guarantees as initialise plus exclusive PIO0, a 60 MHz system clock
+        /// and verified strip wiring, power sequencing and per-channel limit.
+        pub unsafe fn initialise_with_underglow(current: u8, limit: u8) -> Result<Self, Error> {
+            let mut driver = Driver::new(Mmio, current)?;
+            if let Err(error) = driver.matrix.0.enable_strip(limit) {
+                driver.matrix.0.set(ENABLE, false);
+                return Err(error);
+            }
+            Ok(Self(driver))
+        }
+
+        /// Call frequently between scans. Returns true when SPI and the protocol are idle.
+        pub fn poll(&mut self) -> Result<bool, Error> {
+            self.0.poll()
+        }
+
+        pub fn scan(&mut self, now_ms: u32) -> Result<(), Error> {
+            self.0.scan(now_ms)
+        }
+    }
+}
+
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+pub use boot::StartupError;
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+pub use hardware::Board;
+
+#[cfg(test)]
+mod tests;

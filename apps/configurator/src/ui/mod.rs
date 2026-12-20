@@ -17,17 +17,18 @@ pub struct Space {
 }
 
 const HEADER: f32 = 64.0;
+const TOOLS_INLINE: f32 = 1260.0;
 const MARGIN: f32 = 16.0;
 const SIDE: f32 = 42.0;
 const TOP: f32 = 20.0;
 /// Below this window width the views stack their panels, as on a phone.
 const NARROW: f32 = 760.0;
 
-static ROOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+thread_local! { static ROOM: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) }; }
 
 /// The width the page has, as of the frame being built.
 pub fn room() -> f32 {
-    f32::from_bits(ROOM.load(std::sync::atomic::Ordering::Relaxed))
+    ROOM.get()
 }
 
 /// Whether the window is narrow enough that panels stack.
@@ -37,23 +38,26 @@ pub fn narrow() -> bool {
 
 /// The header: navigation, the page's own selectors, then the keyboard's state and the save.
 pub fn header(s: &State, p: &Palette, tools: El) -> El {
+    let compact = room() < 360.;
+    let inset = if compact { 8. } else { 16. };
     let mut right = row()
-        .gap(12.0)
+        .gap(if compact { 6. } else { 12. })
         .items_center()
         .flex_wrap()
-        .max_w(room() - 32.0)
+        .max_w(room() - 2. * inset)
         .child(nav::status(s, p));
     // Always there, only hidden while idle, so a request in flight cannot make the header
     // wrap and move the page under it.
-    right = right.child(text("Working").font(theme::SMALL).color(if s.pending > 0 {
-        p.muted
-    } else {
-        p.muted.alpha(0.0)
-    }));
-    if let Some(kb) = s
-        .ready()
-        .filter(|_| !matches!(s.page, Page::Devices | Page::Firmware))
-    {
+    right = right.child(
+        text(if compact { "…" } else { "Working" })
+            .font(theme::SMALL)
+            .color(if s.pending > 0 {
+                p.muted
+            } else {
+                p.muted.alpha(0.0)
+            }),
+    );
+    if let Some(kb) = s.ready() {
         right = right
             .child(controls::outline(
                 p,
@@ -81,7 +85,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
     row()
         .w_full()
         .min_h(HEADER)
-        .px(16.0)
+        .px(inset)
         .py(10.0)
         .gap(if narrow() { 10.0 } else { 18.0 })
         .flex_wrap()
@@ -101,49 +105,122 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
 }
 
 fn page(s: &State, p: &Palette, space: &Space) -> El {
-    if s.loading || matches!(s.link, Link::Connecting) && s.page.needs_keyboard() {
-        return col()
-            .grow(1.0)
-            .gap(MARGIN)
-            .child(header(s, p, el()))
-            .child(surface::empty(
-                p,
-                "Reading the keyboard",
-                "Loading every setting.",
-            ));
+    if s.loading || matches!(s.link, Link::Connecting) {
+        return surface::empty(p, "Reading the keyboard", "Loading settings…");
     }
-    if s.page.needs_keyboard() && s.ready().is_none() {
-        return col()
-            .grow(1.0)
-            .gap(MARGIN)
-            .child(header(s, p, el()))
-            .child(surface::empty(
-                p,
-                "No keyboard connected",
-                "Connect one in the Keyboard Manager first.",
-            ));
-    }
-    match s.page {
-        Page::Devices => pages::devices::view(s, p),
-        Page::Layout => pages::layout::view(s, p, space),
-        Page::Preferences => pages::preferences::view(s, p),
-        Page::Firmware => pages::firmware::view(s, p),
+    if s.ready().is_some() {
+        pages::layout::view(s, p, space)
+    } else {
+        pages::devices::view(s, p)
     }
 }
 
+fn dismiss(s: &mut State) {
+    if !s.flash.busy() {
+        s.go(if s.ready().is_some() {
+            Page::Layout
+        } else {
+            Page::Devices
+        });
+    }
+}
+
+fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
+    let (max_w, max_h) = match s.page {
+        Page::Layout => return None,
+        Page::Devices if s.ready().is_none() => return None,
+        Page::Devices => (1000., 850.),
+        Page::Preferences if s.ready().is_some() => (1030., 1200.),
+        Page::Preferences => return None,
+        Page::Firmware => (800., 620.),
+    };
+    let padding = if narrow() { 10. } else { 20. };
+    let width = space.width.min(max_w);
+    let height = space.height.min(max_h);
+    let dialog = if s.page == Page::Preferences {
+        col().h(height)
+    } else {
+        col().max_h(height)
+    };
+    let old = ROOM.replace((width - 2. * padding).max(1.));
+    let body = match s.page {
+        Page::Devices => pages::devices::view(s, p),
+        Page::Preferences => pages::preferences::view(s, p),
+        Page::Firmware => pages::firmware::view(s, p),
+        Page::Layout => unreachable!(),
+    };
+    let close = if s.ready().is_some() {
+        "nav/Layout"
+    } else {
+        "nav/Devices"
+    };
+    let title = if s.page == Page::Devices && s.ui.choosing_virtual {
+        "Virtual keyboards".into()
+    } else if s.page != Page::Devices && s.ready().is_some() {
+        format!("{}  ·  {}", s.page.title(), s.session_name())
+    } else {
+        s.page.title().into()
+    };
+    let mut header = row().items_center().gap(10.).child(
+        text(title)
+            .font(theme::TITLE)
+            .color(p.text)
+            .grow(1.)
+            .shrink()
+            .truncate(),
+    );
+    if s.page == Page::Devices && !narrow() {
+        header = header.child(pages::devices::tools(s, p));
+    }
+    ROOM.set(old);
+    Some(
+        el().key("workspace-scrim")
+            .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+            .center()
+            .fill(p.scrim)
+            .on_press(dismiss)
+            .child(
+                dialog
+                    .key("workspace-dialog")
+                    .w(width)
+                    .padding(padding)
+                    .gap(12.)
+                    .fill(p.page)
+                    .border(1., p.line)
+                    .radius(14.)
+                    .modal(true, dismiss)
+                    .on_press(|_: &mut State| {})
+                    .child(header.child(controls::outline(
+                        p,
+                        close,
+                        "Close",
+                        !s.flash.busy(),
+                        dismiss,
+                    )))
+                    .child(body),
+            ),
+    )
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let p = theme::dark();
-    let side = if cx.window_width() < NARROW {
+    let p = theme::current();
+    let side = if s.ui.expanded || cx.window_width() < NARROW {
         12.0
     } else {
         SIDE
     };
+    let top = if s.ui.expanded { 12. } else { TOP };
     let space = Space {
         width: cx.window_width() - 2.0 * side,
-        height: cx.window_height() - 2.0 * TOP,
+        height: cx.window_height() - 2.0 * top,
     };
-    ROOM.store(space.width.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    ROOM.set(space.width);
     let mut root = row()
+        .on_window_focus(|s: &mut State, focused, _| {
+            if !focused {
+                s.close_menus();
+            }
+        })
         .w_full()
         .h_full()
         .fill(p.page)
@@ -159,13 +236,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h_full()
                 .min_h(0.0)
                 .px(side)
-                .py(TOP)
+                .py(top)
                 .gap(12.0)
                 .child(page(s, &p, &space)),
-        )
-        .child(components::notice::view(s, &p, space.width));
+        );
+    if let Some(dialog) = overlay(s, &p, &space) {
+        root = root.child(dialog);
+    }
     if let Some(dialog) = pages::layout::dialog(s, &p) {
         root = root.child(dialog);
     }
-    root
+    root.child(components::notice::view(s, &p, space.width))
 }

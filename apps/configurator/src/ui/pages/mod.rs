@@ -11,9 +11,13 @@ use rune::{El, ScrollSpec, col};
 
 /// The scrolling body under a page header.
 pub fn body(_p: &Palette, content: El) -> El {
+    scrolling(content).grow(1.)
+}
+
+fn scrolling(content: El) -> El {
     col()
         .key("page-body")
-        .grow(1.0)
+        .shrink()
         .min_h(0.0)
         .w_full()
         .scroll(ScrollSpec::default())

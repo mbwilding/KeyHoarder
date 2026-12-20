@@ -166,7 +166,7 @@ async fn run(settings: &'static mut Configuration) {
     // D+ has a fixed pull-up, so a start from the loader looks like the same device to the
     // host until the line is held low.
     let detach = Output::new(p.PA12.reborrow(), Level::Low, Speed::Low);
-    let _status = [
+    let mut status = [
         Output::new(p.PB5, Level::Low, Speed::Low),
         Output::new(p.PB4, Level::Low, Speed::Low),
     ];
@@ -216,6 +216,7 @@ async fn run(settings: &'static mut Configuration) {
     };
     let scan = async {
         let mut scanner = Scanner::default();
+        let mut lights = lighting::Lights::default();
         loop {
             let now = now_ms();
             scanner.begin(&mut bus, now);
@@ -223,7 +224,26 @@ async fn run(settings: &'static mut Configuration) {
                 scanner.step(&mut pins, &mut bus, now, step);
                 yield_now().await;
             }
-            events.scan_rows(scanner.finish(now), &mut || {});
+            let rows = scanner.finish(now);
+            events.scan_rows(rows, &mut || {});
+            let now = now_ms();
+            if events.online() {
+                events
+                    .keyboard
+                    .borrow_mut()
+                    .tick_idle(now, true, |out| events.output(out));
+            }
+            let layer = lights.update(
+                &mut bus,
+                now,
+                scanner.right_present(),
+                events.online().then_some(&events.display.borrow().state),
+                rows,
+            );
+            scanner.status(&mut bus, now, layer);
+            for (bit, pin) in status.iter_mut().enumerate() {
+                pin.set_level((layer & (1 << bit) != 0).into());
+            }
             Timer::after(SCAN_PAUSE).await;
         }
     };

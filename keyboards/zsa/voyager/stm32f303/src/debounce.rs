@@ -5,27 +5,7 @@ use crate::wiring::ROWS;
 
 pub const DEBOUNCE_MS: u32 = 5;
 
-#[derive(Default)]
-pub struct Debounce {
-    raw: [u16; ROWS],
-    settled: [u16; ROWS],
-    changed: u32,
-    pending: bool,
-}
-
-impl Debounce {
-    pub fn update(&mut self, raw: [u16; ROWS], now_ms: u32) -> [u16; ROWS] {
-        if raw != self.raw {
-            self.raw = raw;
-            self.changed = now_ms;
-            self.pending = true;
-        } else if self.pending && now_ms.wrapping_sub(self.changed) >= DEBOUNCE_MS {
-            self.settled = raw;
-            self.pending = false;
-        }
-        self.settled
-    }
-}
+pub type Debounce = split_matrix::debounce::Whole<[u16; ROWS], DEBOUNCE_MS>;
 
 #[cfg(test)]
 mod tests {

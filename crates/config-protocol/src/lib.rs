@@ -232,6 +232,10 @@ pub enum Request<'a> {
     WatchKeys {
         on: bool,
     },
+    /// Subscribe to changes after the initial telemetry snapshot.
+    WatchBattery {
+        on: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,6 +250,8 @@ pub enum Diagnostic {
     /// SPI link counters as little endian words, in the `diagnostic_wire` order.
     Spi,
     SettingsPages,
+    #[cfg(feature = "half-probe")]
+    HalfLoaders,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -332,6 +338,13 @@ pub enum Response<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Battery {
+    pub connected: bool,
+    pub level: Option<u8>,
+    pub status: Option<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
     Layer(u8),
     Lens {
@@ -342,6 +355,8 @@ pub enum Event {
     /// The keys held down, one bit per matrix position with position 0 in bit 0 of the first
     /// byte. Sent on each change while watching; only the latest state is kept.
     Keys([u8; KEY_BYTES]),
+    /// Latest left and right readings, only while subscribed.
+    Battery([Battery; 2]),
 }
 
 /// Bytes of the [`Event::Keys`] bitmap.

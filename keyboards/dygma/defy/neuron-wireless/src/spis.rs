@@ -9,7 +9,7 @@ use dygma_protocol::{
     SLOT_SIZE,
     spi::{MAX_TRANSFER, Rearm},
 };
-use dygma_split_link::wired::{DISCONNECT_MS, Port};
+use dygma_split_link::wired::Port;
 use embassy_nrf::{
     Peri, bind_interrupts,
     gpio::OutputDrive,
@@ -56,6 +56,7 @@ struct Flight {
     index: usize,
     plan: Rearm,
     last: u32,
+    limit_ms: u32,
     headers: usize,
 }
 
@@ -194,7 +195,7 @@ impl Shared {
             let rx = unsafe { core::slice::from_raw_parts(banks.rx(flight.index), len) };
             let now = embassy_time::Instant::now().as_millis() as u32;
             // Leave half the disconnect interval for a delayed handoff.
-            if now.wrapping_sub(flight.last) >= DISCONNECT_MS / 2 {
+            if now.wrapping_sub(flight.last) >= flight.limit_ms {
                 return None;
             }
             let reply = flight.plan.reply(rx, bridge::idle(self.port))?;
@@ -260,6 +261,7 @@ impl Bus {
                 index: 0,
                 plan: Rearm::Wait,
                 last: 0,
+                limit_ms: 0,
                 headers: 0,
             },
             next: Next::Arm,
@@ -309,8 +311,8 @@ pub fn two(
 }
 
 impl Socket for Bus {
-    fn prepare(&mut self, plan: Option<(Rearm, u32)>) {
-        (self.flight.plan, self.flight.last) = plan.unwrap_or_default();
+    fn prepare(&mut self, plan: Option<(Rearm, u32, u32)>) {
+        (self.flight.plan, self.flight.last, self.flight.limit_ms) = plan.unwrap_or_default();
     }
 
     async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {

@@ -19,17 +19,15 @@ pub enum Page {
     #[default]
     Devices,
     Layout,
-    Live,
     Macros,
     Preferences,
     Firmware,
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [
+    pub const ALL: [Page; 5] = [
         Page::Devices,
         Page::Layout,
-        Page::Live,
         Page::Macros,
         Page::Firmware,
         Page::Preferences,
@@ -39,7 +37,6 @@ impl Page {
         match self {
             Page::Devices => "Keyboard Manager",
             Page::Layout => "Layout Editor",
-            Page::Live => "Live",
             Page::Macros => "Macro Editor",
             Page::Preferences => "Settings",
             Page::Firmware => "Firmware Update",
@@ -128,6 +125,8 @@ pub struct Ui {
     pub macro_delay: TextEdit,
     /// Which action of the selected key the picker edits.
     pub slot: usize,
+    /// Whether the shown layer follows the layer the keyboard is on.
+    pub follow: bool,
     pub combo: usize,
     pub combo_focus: ComboFocus,
     pub prefs: PrefsTab,
@@ -157,6 +156,7 @@ impl Default for Ui {
             macro_text: TextEdit::new(""),
             macro_delay: TextEdit::new("100"),
             slot: 0,
+            follow: false,
             combo: 0,
             combo_focus: ComboFocus::default(),
             prefs: PrefsTab::default(),
@@ -231,12 +231,13 @@ impl State {
     }
 
     pub fn go(&mut self, page: Page) {
-        let watched = self.page == Page::Live;
+        // The keyboard view shows held keys, so the keyboard reports them while it is open.
+        let watched = self.page == Page::Layout;
         self.page = page;
         self.ui.dialog = None;
         self.ui.menu = false;
-        if watched != (page == Page::Live) {
-            self.watch_keys(page == Page::Live);
+        if watched != (page == Page::Layout) {
+            self.watch_keys(page == Page::Layout);
         }
     }
 

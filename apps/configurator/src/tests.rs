@@ -232,12 +232,10 @@ fn more_actions_take_a_multi_action_entry_and_free_it_again() {
 }
 
 #[test]
-fn live_view_follows_held_keys_and_layers() {
+fn the_keyboard_view_shows_held_keys_and_follows_layers() {
     let mut rt = runtime(connected());
+    assert!(rt.find("nav/Live").is_none() && rt.find("live-layer").is_some());
     change(&mut rt, |s| s.set_key(0, 16, kc::LAYER_SHIFT + 1));
-    change(&mut rt, |s| s.simulate_key(17));
-    assert!(!rt.state.ready().unwrap().is_held(17), "not watching yet");
-    change(&mut rt, |s| s.simulate_key(17));
 
     // Keys take the colour their layer's colour map gives their LED.
     let kb = rt.state.ready().unwrap();
@@ -245,26 +243,38 @@ fn live_view_follows_held_keys_and_layers() {
     assert_eq!(kb.led_color(1, 18), Some([0, 208, 255]));
     assert_eq!((kb.led_color(1, 17), kb.led_color(0, 7)), (None, None));
 
-    click(&mut rt, "nav/Live");
-    assert_eq!(rt.state.page, Page::Live);
-    assert!(rt.find("save").is_none() && rt.find("live-layer").is_some());
-    assert!(rt.find("live-held").is_none());
-    click(&mut rt, "key/17");
-    click(&mut rt, "key/0");
+    // The view watches held keys from the start, and editing another key leaves them alone.
+    change(&mut rt, |s| s.simulate_key(17));
+    change(&mut rt, |s| s.simulate_key(0));
     let kb = rt.state.ready().unwrap();
     assert!(kb.is_held(17) && kb.is_held(0) && !kb.is_held(1));
-    click(&mut rt, "key/17");
-    click(&mut rt, "key/0");
+    let before = kb.keys.clone();
+    click(&mut rt, "key/20");
+    click(&mut rt, "pick/4");
+    let kb = rt.state.ready().unwrap();
+    assert!(kb.is_held(17) && kb.is_held(0));
+    let changed: Vec<usize> = (0..before.len())
+        .filter(|&i| before[i] != kb.keys[i])
+        .collect();
+    assert_eq!(changed, [20]);
+    change(&mut rt, |s| s.simulate_key(17));
+    change(&mut rt, |s| s.simulate_key(0));
     assert_eq!(rt.state.ready().unwrap().held, [0; 16]);
 
-    // A held layer key shows its layer, and releasing it returns.
-    click(&mut rt, "key/16");
+    // A held layer key changes the keyboard's layer; the view follows only when asked.
+    change(&mut rt, |s| s.simulate_key(16));
     assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
-    click(&mut rt, "key/16");
-    assert_eq!(rt.state.ready().unwrap().active_layer, Some(0));
+    assert_eq!(rt.state.ui.layer, 0);
+    change(&mut rt, |s| s.simulate_key(16));
+    click(&mut rt, "follow");
+    change(&mut rt, |s| s.simulate_key(16));
+    assert_eq!((rt.state.ui.layer, rt.state.ui.selected), (1, None));
+    change(&mut rt, |s| s.simulate_key(16));
+    assert_eq!(rt.state.ui.layer, 0);
 
-    click(&mut rt, "key/3");
-    click(&mut rt, "nav/Layout");
+    // Leaving the view stops the reports.
+    change(&mut rt, |s| s.simulate_key(3));
+    click(&mut rt, "nav/Firmware");
     assert_eq!(rt.state.ready().unwrap().held, [0; 16]);
     change(&mut rt, |s| s.simulate_key(5));
     assert_eq!(rt.state.ready().unwrap().held, [0; 16]);

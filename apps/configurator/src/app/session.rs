@@ -173,6 +173,9 @@ impl State {
                 if let Some(kb) = &mut self.kb {
                     kb.active_layer = Some(layer);
                 }
+                if self.ui.follow && self.ui.layer != layer {
+                    self.show_layer(layer);
+                }
                 self.note(format!("Layer {} active", u16::from(layer) + 1));
             }
             Event::Lens { kind, value } => {
@@ -340,6 +343,9 @@ impl State {
         if !matches!(self.link, Link::Connected(_)) {
             self.link = Link::Connected(format!("{title} ({name})"));
             self.page = Page::Layout;
+        }
+        if self.page == Page::Layout {
+            self.watch_keys(true);
         }
         self.settle_flash();
     }

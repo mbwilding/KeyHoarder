@@ -3,7 +3,6 @@
 pub mod devices;
 pub mod firmware;
 pub mod layout;
-pub mod live;
 pub mod macros;
 pub mod preferences;
 

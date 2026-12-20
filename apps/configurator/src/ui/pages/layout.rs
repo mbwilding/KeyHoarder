@@ -81,6 +81,48 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             )
             .help("Switch the keyboard to this layer"),
         )
+        .children(kb.active_layer.map(|active| {
+            row()
+                .key("live-layer")
+                .gap(6.0)
+                .items_center()
+                .child(
+                    rune::text("Keyboard on")
+                        .font(crate::ui::theme::SMALL)
+                        .color(p.soft),
+                )
+                .child(
+                    el().size(24.0, 24.0)
+                        .center()
+                        .radius(crate::ui::theme::RADIUS)
+                        .fill(p.accent)
+                        .child(
+                            rune::text((u16::from(active) + 1).to_string())
+                                .font(crate::ui::theme::SMALL)
+                                .color(rune::Color::WHITE),
+                        ),
+                )
+        }))
+        .child(
+            row()
+                .gap(6.0)
+                .items_center()
+                .child(
+                    rune::text("Follow")
+                        .font(crate::ui::theme::SMALL)
+                        .color(p.soft),
+                )
+                .child(
+                    controls::switch(p, "follow", "Follow", s.ui.follow, |s: &mut State| {
+                        s.ui.follow = !s.ui.follow;
+                        let active = s.ready().and_then(|kb| kb.active_layer);
+                        if let Some(layer) = active.filter(|_| s.ui.follow) {
+                            s.show_layer(layer);
+                        }
+                    })
+                    .help("Show the layer the keyboard is on as it changes"),
+                ),
+        )
 }
 
 /// The keyboard with the legends of one layer.
@@ -128,7 +170,10 @@ fn lit_board(s: &State, p: &Palette, kb: &Keyboard, space: (f32, f32)) -> El {
         .then(|| kb.combos.get(s.ui.combo))
         .flatten()
         .filter(|c| c.layer == layer);
-    let marked = |i: usize| combo.is_some_and(|c| c.keys.iter().any(|&k| usize::from(k) == i));
+    // Held keys light up as well, whatever layer is shown.
+    let marked = |i: usize| {
+        kb.is_held(i) || combo.is_some_and(|c| c.keys.iter().any(|&k| usize::from(k) == i))
+    };
     let Some(layout) = kb.layout else {
         return board(p, kb, layer, space, |i| selected == Some(i), marked, press);
     };

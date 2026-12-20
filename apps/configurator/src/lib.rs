@@ -23,7 +23,7 @@ pub fn demo(s: &mut State) {
 
 fn demo_live(s: &mut State) {
     demo(s);
-    s.go(app::Page::Live);
+    s.ui.selected = None;
     for key in [35, 17, 68] {
         s.simulate_key(key);
     }

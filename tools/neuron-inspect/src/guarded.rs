@@ -17,14 +17,16 @@ const PERSISTENCE_END: usize = 0x489b8;
 const PERSISTENCE_ERASE_END: usize = 0x49000;
 /// The first HID build, which replaced the persistence build on 20 December 2026.
 const FIRST_HID: &str = "C0002e000,00017468,20e99ef4#";
+/// The second HID build, which replaced it the same day.
+const SECOND_HID: &str = "C0002e000,00017538,b7fbe253#";
 /// The HID build installed over it the same day.
 #[cfg(test)]
 pub(super) const INSTALLED_HID_SHA256: &str =
-    "6891701212880339fd37df221edbc9f03ad5485bc9f44d4f3da2ed572e799236";
-const INSTALLED_HID: &str = "C0002e000,00017538,b7fbe253#";
+    "ba4680e94aad53f5a801b62116b0fa2414af8010757915a63e1a2a9755cb4943";
+const INSTALLED_HID: &str = "C0002e000,00017778,a14167c5#";
 /// The HID build that replaces it. Neither holds private data, so both are pinned here.
-const UPGRADE: &str = "ba4680e94aad53f5a801b62116b0fa2414af8010757915a63e1a2a9755cb4943";
-const UPGRADED: &str = "C0002e000,00017778,a14167c5#";
+const UPGRADE: &str = "3bbc555f3104e8214d4d02b1e098c75db514d610bd968398942954928d406764";
+const UPGRADED: &str = "C0002e000,000148b0,53dba730#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Mode {
@@ -302,10 +304,11 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 /// Installed applications a CRC verified start may hand off to.
-pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 6] {
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 7] {
     [
         (UPGRADED.into(), "HID", Profile::Hid),
         (INSTALLED_HID.into(), "installed HID", Profile::Hid),
+        (SECOND_HID.into(), "second HID", Profile::Hid),
         (FIRST_HID.into(), "first HID", Profile::Hid),
         (PERSISTENCE_SOURCE.into(), "persistence", Profile::Embassy),
         (FOURTH_TRIAL.into(), "fourth trial", Profile::Embassy),

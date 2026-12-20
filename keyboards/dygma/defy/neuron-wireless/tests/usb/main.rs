@@ -278,9 +278,20 @@ fn restore_private<'a>(
     let mut seen = std::collections::HashSet::new();
     for item in document["backup"].as_array().expect("missing settings") {
         let name = item["command"].as_str().expect("missing command");
-        if name == "wireless.rf.syncPairing" {
-            continue;
-        }
+        // The export predates the single tap-hold timing group.
+        let name = match name {
+            "wireless.rf.syncPairing"
+            | "qukeys.holdTimeout"
+            | "superkeys.waitfor"
+            | "superkeys.repeat"
+            | "superkeys.overlap" => continue,
+            "superkeys.holdstart" => "taphold.hold",
+            "superkeys.timeout" => "taphold.tapWindow",
+            "qukeys.overlapThreshold" => "taphold.overlap",
+            "qukeys.minimumHoldTime" => "taphold.minimumHold",
+            "qukeys.minimumPriorInterval" => "taphold.priorInterval",
+            name => name,
+        };
         assert!(seen.insert(name));
         let data = item["data"].as_str().expect("missing data").trim();
         assert!(data.split(' ').all(|token| token.parse::<u16>().is_ok()));

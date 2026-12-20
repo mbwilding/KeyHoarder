@@ -200,14 +200,14 @@ The app does not check which build is installed and cannot tell whether an image
 
 | Item | Value |
 | --- | --- |
-| Source required before erase | second HID build `C0002e000,00017538,b7fbe253#` |
-| Candidate | `0x2E000..0x45778`, 96,120 bytes, CRC32 `a14167c5` |
-| Candidate SHA256 | `ba4680e94aad53f5a801b62116b0fa2414af8010757915a63e1a2a9755cb4943` |
-| Erase | `0x2E000..0x46000`, refused above `0x49000` |
+| Source required before erase | third HID build `C0002e000,00017778,a14167c5#` |
+| Candidate | `0x2E000..0x428B0`, 84,144 bytes, CRC32 `53dba730` |
+| Candidate SHA256 | `3bbc555f3104e8214d4d02b1e098c75db514d610bd968398942954928d406764` |
+| Erase | `0x2E000..0x43000`, refused above `0x49000` |
 | Features | first save, key confirmation, N2 reboot, SPI and settings diagnostics, patched internal RC startup |
-| Changes | factory layers, palette and colour maps from `keyboard.toml`; `WatchKeys` and the `Keys` event |
+| Changes | one tap-hold engine; five `taphold.*` scalars in record section 11, so the saved scalars fall back to defaults until a converted record is restored |
 
-Build and rehearse it with the second HID build archived as the installed image:
+Build and rehearse it with the third HID build archived as the installed image:
 
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
@@ -219,7 +219,7 @@ The rehearsal seeds the installed build and occupied stock pages, checks the gua
 ```sh
 cargo flash-neuron --enter-bootloader --device /dev/hidrawN --confirm-request-page
 cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> target/trial-candidate/<sha256>/neuron-wireless.elf \
-  --write <bootloader-port> ba4680e94aad53f5a801b62116b0fa2414af8010757915a63e1a2a9755cb4943
+  --write <bootloader-port> 3bbc555f3104e8214d4d02b1e098c75db514d610bd968398942954928d406764
 cargo flash-neuron --identify --device /dev/hidrawN
 ```
 

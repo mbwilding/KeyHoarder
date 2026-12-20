@@ -282,6 +282,9 @@ dependencies = [
 [[package]]
 name = "dygma-device"
 version = "0.1.0"
+dependencies = [
+ "keyboards",
+]
 
 [[package]]
 name = "dygma-neuron-wireless"
@@ -307,6 +310,7 @@ dependencies = [
  "hid-reports",
  "keyboard-engine",
  "keyboard-settings",
+ "keyboards",
  "serde_json",
  "settings-store",
  "sha2",

@@ -43,6 +43,7 @@ keyboard-settings.workspace = true
 dygma-split-link.workspace = true
 hid-reports.workspace = true
 dygma-device.workspace = true
+keyboards.workspace = true
 embassy-usb.workspace = true
 embassy-sync.workspace = true
 heapless = "0.9"

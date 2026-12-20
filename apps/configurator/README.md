@@ -70,7 +70,15 @@ cargo run -- --list-scenes
 cargo run -- --snap layout.png --scene layout --settle --size 1360x900 --scale 1
 ```
 
-On NixOS the GL fallback renders blank. Put the Vulkan loader on `LD_LIBRARY_PATH` first.
+The Nix shell puts the window system and Vulkan libraries on `LD_LIBRARY_PATH`, which the window and the snapshots both need on NixOS.
+
+A debug build can also be driven in its real window through Rune's inspect socket, newline delimited JSON-RPC on a Unix socket:
+
+```sh
+cargo run -- --inspect-socket /tmp/configurator.sock --inspect-background
+```
+
+`find` looks an element up by `key` or `text`, `input` with `{"key": "connect-keyboard"}` taps it, `wait` blocks on a key, a text or `{"idle": true}` and `snap` writes the window to a PNG. Element keys are the ones the tests click, such as `nav/Layout`, `layer/9`, `key/17`, `pick/5` and `save`.
 
 ## Rune
 

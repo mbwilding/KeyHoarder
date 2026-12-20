@@ -88,6 +88,7 @@ mod tests {
         assert!(defy.features.wireless && defy.features.combos);
         assert_eq!(defy.firmware[0].board, "neuron-wireless");
         assert_eq!(defy.firmware[0].features, ["device"]);
+        assert_eq!(*defy, DYGMA_DEFY);
         assert!(find("dygma", "raise").is_none());
     }
 }

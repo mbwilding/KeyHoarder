@@ -51,7 +51,7 @@ The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-ma
 
 ## Registry
 
-The [`keyboards`](../keyboards/src/lib.rs) crate reads every manifest in its build script and generates `keyboards::ALL`, a `no_std` table of constants. Use `keyboards::find(vendor, model)` from the host or from firmware. Nothing is parsed at run time.
+The [`keyboards`](../keyboards/src/lib.rs) crate reads every manifest in its build script and generates one constant per keyboard, such as `keyboards::DYGMA_DEFY`, and `keyboards::ALL`, a `no_std` table of them. Use `keyboards::find(vendor, model)` on the host. Firmware reads fields of its own constant so the key layout stays out of the image: the Neuron takes its `Describe` vendor, model and matrix size from `DYGMA_DEFY`, and `dygma-device` takes the USB vendor and product IDs from it. Nothing is parsed at run time.
 
 ```sh
 cargo xtask keyboards

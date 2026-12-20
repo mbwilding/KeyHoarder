@@ -8,3 +8,4 @@ publish.workspace = true
 settings-diagnostics = []
 
 [dependencies]
+keyboards.workspace = true

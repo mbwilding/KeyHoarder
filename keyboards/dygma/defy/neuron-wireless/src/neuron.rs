@@ -24,11 +24,14 @@ impl Neuron {
 
 impl Platform for Neuron {
     fn identity(&self) -> usb_composite::Identity {
+        const KEYBOARD: keyboards::Keyboard = keyboards::DYGMA_DEFY;
         usb_composite::Identity {
-            vendor: "dygma",
-            model: "defy",
+            vendor: KEYBOARD.vendor,
+            model: KEYBOARD.model,
             board: "neuron-wireless",
             version: env!("CARGO_PKG_VERSION"),
+            rows: KEYBOARD.rows,
+            columns: KEYBOARD.columns,
         }
     }
 

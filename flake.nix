@@ -41,6 +41,21 @@
         {
           default = pkgs.mkShell {
             packages = [ rust ];
+            LD_LIBRARY_PATH = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
+              pkgs.lib.makeLibraryPath (
+                with pkgs;
+                [
+                  wayland
+                  libxkbcommon
+                  libxcb
+                  libx11
+                  libxcursor
+                  libxi
+                  vulkan-loader
+                  libGL
+                ]
+              )
+            );
           };
         }
       );

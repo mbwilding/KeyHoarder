@@ -7,6 +7,8 @@ pub struct Identity {
     pub model: &'static str,
     pub board: &'static str,
     pub version: &'static str,
+    pub rows: u8,
+    pub columns: u8,
 }
 
 /// Board services the USB runtime reaches through the configuration.
@@ -50,6 +52,8 @@ impl Platform for NoPlatform {
             model: "none",
             board: "none",
             version: env!("CARGO_PKG_VERSION"),
+            rows: 5,
+            columns: 16,
         }
     }
 }

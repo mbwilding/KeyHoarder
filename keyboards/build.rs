@@ -19,7 +19,8 @@ fn directories(path: &PathBuf) -> Vec<PathBuf> {
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     println!("cargo::rerun-if-changed={}", root.display());
-    let mut out = String::from("pub static ALL: &[Keyboard] = &[\n");
+    let mut out = String::new();
+    let mut names = Vec::new();
     for vendor in directories(&root) {
         for model in directories(&vendor) {
             let path = model.join("keyboard.toml");
@@ -36,9 +37,12 @@ fn main() {
                 path.display()
             );
             let (width, height) = m.extent();
+            let name = format!("{}_{}", m.keyboard.vendor, m.keyboard.model)
+                .to_uppercase()
+                .replace('-', "_");
             writeln!(
                 out,
-                "Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, superkeys: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, superkeys: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.keyboard.model,
                 m.keyboard.name,
@@ -73,10 +77,16 @@ fn main() {
                 )
                 .unwrap();
             }
-            out.push_str("] },\n");
+            out.push_str("] };\n");
+            names.push(name);
         }
     }
-    out.push_str("];\n");
+    writeln!(
+        out,
+        "pub static ALL: &[Keyboard] = &[{}];",
+        names.join(", ")
+    )
+    .unwrap();
     let target = PathBuf::from(env::var("OUT_DIR").unwrap()).join("keyboards.rs");
     fs::write(target, out).unwrap();
 }

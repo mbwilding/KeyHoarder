@@ -1,7 +1,7 @@
 //! USB identity and descriptors captured from the stock Defy Wireless Neuron.
 
-pub const VENDOR: u16 = 0x35ef;
-pub const APPLICATION: u16 = 0x0012;
+pub const VENDOR: u16 = keyboards::DYGMA_DEFY.usb_vendor;
+pub const APPLICATION: u16 = keyboards::DYGMA_DEFY.usb_product;
 pub const LOADER: u16 = 0x0013;
 pub const RELEASE: u16 = 0x0100;
 pub const MANUFACTURER: &str = "DYGMA";

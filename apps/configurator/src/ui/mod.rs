@@ -1,5 +1,5 @@
-//! Views. The shell is a navigation rail, a page header and the page; pages are built from the
-//! parts in [`components`].
+//! Views. The shell is a header with the navigation and the page; pages are built from the parts
+//! in [`components`].
 
 pub mod components;
 pub mod pages;
@@ -21,9 +21,9 @@ const MARGIN: f32 = 16.0;
 const SIDE: f32 = 42.0;
 const TOP: f32 = 20.0;
 
-/// The page header: title, the page's own selectors, then the save state.
+/// The header: navigation, the page's own selectors, then the keyboard's state and the save.
 pub fn header(s: &State, p: &Palette, tools: El) -> El {
-    let mut right = row().gap(12.0).items_center();
+    let mut right = row().gap(12.0).items_center().child(nav::status(s, p));
     if s.pending > 0 {
         right = right.child(text("Working").font(theme::SMALL).color(p.muted));
     }
@@ -50,13 +50,13 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
     row()
         .w_full()
         .min_h(HEADER)
-        .px(24.0)
+        .px(16.0)
         .py(10.0)
-        .gap(24.0)
+        .gap(18.0)
         .items_center()
         .radius(theme::RADIUS)
         .fill(p.faint.alpha(0.15))
-        .child(text(s.page.title()).font(theme::TITLE).color(p.text))
+        .child(nav::bar(s, p))
         .child(
             row()
                 .grow(1.0)
@@ -134,7 +134,7 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let p = theme::dark();
     let space = Space {
-        width: cx.window_width() - nav::WIDTH - 2.0 * SIDE,
+        width: cx.window_width() - 2.0 * SIDE,
         height: cx.window_height() - 2.0 * TOP,
     };
     let mut root = row()
@@ -142,11 +142,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(p.page)
         .child(
-            el().pin(Some(nav::WIDTH), Some(0.0), Some(0.0), None)
+            el().pin(Some(0.0), Some(0.0), Some(0.0), None)
                 .h(620.0)
                 .gradient(p.glow, p.page),
         )
-        .child(nav::rail(s, &p))
         .child(
             col()
                 .grow(1.0)

@@ -1,10 +1,8 @@
-//! The navigation rail.
+//! Navigation: the mark, one button per view and the keyboard's state, drawn in the header.
 
 use crate::app::{Link, Page, State};
 use crate::ui::theme::{self, Palette};
 use rune::{Color, El, Shape, col, el, row, text};
-
-pub const WIDTH: f32 = 120.0;
 
 /// Line icons drawn here, so they need no symbol font in the browser.
 fn icon(page: Page, color: Color) -> El {
@@ -23,7 +21,7 @@ fn icon(page: Page, color: Color) -> El {
         Page::Devices => "M4 15 16 5l12 10M7 13v13h18V13M13 26v-8h6v8",
         Page::Preferences => "M8 4v24M16 4v24M24 4v24M5 10h6M13 20h6M21 13h6",
     };
-    el().size(38.0, 38.0).shape(
+    el().size(26.0, 26.0).shape(
         Shape::new()
             .stroke_svg(path, 1.5, rune::LineCap::Round, color)
             .view_box(32.0, 32.0),
@@ -41,49 +39,35 @@ fn item(s: &State, p: &Palette, page: Page) -> El {
     } else {
         p.nav
     };
-    let mut words = col().items_center();
-    for word in page.title().split(' ') {
-        words = words.child(text(word).font(theme::SMALL).color(color));
-    }
+    let bar = el().w(22.0).h(3.0).radius(2.0);
     let tile = col()
         .key(format!("nav/{page:?}"))
         .role("button")
         .label(page.title())
+        .help(page.title())
         .focusable(enabled)
         .disabled(!enabled)
-        .w(96.0)
-        .h(84.0)
-        .gap(4.0)
+        .size(44.0, 44.0)
+        .gap(2.0)
         .center()
         .radius(theme::RADIUS)
-        .fill(if active {
-            p.faint.alpha(0.15)
-        } else {
-            p.faint.alpha(0.0)
-        })
+        .fill(p.faint.alpha(if active { 0.15 } else { 0.0 }))
         .child(icon(page, color))
-        .child(words);
-    let tile = if enabled {
-        tile.hover_fill(p.faint.alpha(0.15))
-            .on_press(move |s: &mut State| s.go(page))
-    } else {
-        tile
-    };
-    let bar = el().w(3.0).h(42.0).radius(2.0);
-    row()
-        .w_full()
-        .items_center()
-        .justify_between()
-        .pl(12.0)
-        .child(tile)
         .child(if active {
             bar.gradient(p.pink, p.violet)
         } else {
             bar
-        })
+        });
+    if enabled {
+        tile.hover_fill(p.faint.alpha(0.15))
+            .on_press(move |s: &mut State| s.go(page))
+    } else {
+        tile
+    }
 }
 
-fn status(s: &State, p: &Palette) -> El {
+/// Whether a keyboard is connected, or its battery levels once they are known.
+pub fn status(s: &State, p: &Palette) -> El {
     let (dot, line) = match &s.link {
         Link::Idle => (p.faint, "No keyboard"),
         Link::Connecting => (p.warn, "Connecting"),
@@ -153,19 +137,20 @@ pub fn logo(p: &Palette, size: f32) -> El {
         )
 }
 
-pub fn rail(s: &State, p: &Palette) -> El {
-    let mut top = col().gap(2.0).w_full();
-    for page in [Page::Devices, Page::Layout, Page::Firmware] {
-        top = top.child(item(s, p, page));
+/// The mark and a button per view.
+pub fn bar(s: &State, p: &Palette) -> El {
+    let mut views = row()
+        .gap(4.0)
+        .items_center()
+        .child(logo(p, 36.0))
+        .child(el().w(6.0));
+    for page in [
+        Page::Devices,
+        Page::Layout,
+        Page::Firmware,
+        Page::Preferences,
+    ] {
+        views = views.child(item(s, p, page));
     }
-    col()
-        .w(WIDTH)
-        .h_full()
-        .pb(12.0)
-        .fill(p.sidebar)
-        .child(col().h(92.0).w_full().center().child(logo(p, 42.0)))
-        .child(top)
-        .child(el().grow(1.0))
-        .child(item(s, p, Page::Preferences))
-        .child(col().pt(10.0).w_full().items_center().child(status(s, p)))
+    views
 }

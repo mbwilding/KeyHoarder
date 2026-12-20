@@ -129,6 +129,22 @@ pub fn check(
     enabled: bool,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
+    let name = text(label)
+        .font(theme::STRONG)
+        .color(if enabled { p.text } else { p.faint });
+    check_with(p, key, label, name, on, enabled, action)
+}
+
+/// A tick box whose visible label is `shown`, such as an icon; `label` names it for readers.
+pub fn check_with(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    shown: El,
+    on: bool,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
     let tick = if on {
         rune::Shape::new().stroke_svg("M4 9 7.5 12.5 14 5", 2.0, rune::LineCap::Round, p.text)
     } else {
@@ -141,11 +157,7 @@ pub fn check(
         .px(4.0)
         .radius(theme::RADIUS)
         .checked(on)
-        .child(
-            text(label)
-                .font(theme::STRONG)
-                .color(if enabled { p.text } else { p.faint }),
-        )
+        .child(shown)
         .child(
             el().size(18.0, 18.0)
                 .radius(3.0)

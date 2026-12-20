@@ -26,3 +26,15 @@ pub fn key_label(label: &str, font: TextStyle, color: Color) -> El {
             .view_box(10.0, 10.0),
     )
 }
+
+/// A platform mark, such as the OS key's logo, drawn `height` tall.
+pub fn mark(glyph: crate::platform::Glyph, height: f32, color: Color) -> El {
+    let [w, h] = glyph.size;
+    let shape = if glyph.filled {
+        Shape::new().fill_svg(glyph.path, color)
+    } else {
+        Shape::new().stroke_svg(glyph.path, 1.6, rune::LineCap::Round, color)
+    };
+    el().size(height * w / h, height)
+        .shape(shape.view_box(w, h))
+}

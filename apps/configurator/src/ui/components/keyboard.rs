@@ -99,7 +99,22 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
     }
     if !face.legend.label.is_empty() {
         let label = &face.legend.label;
-        legend = legend.child(if label.is_ascii() {
+        let side = match label.as_str() {
+            "L OS" => Some("L"),
+            "R OS" => Some("R"),
+            _ => None,
+        };
+        legend = legend.child(if let Some(side) = side {
+            rune::row()
+                .gap(4.0 * px)
+                .items_center()
+                .child(text(side).font(main).color(p.text))
+                .child(super::mark(
+                    crate::platform::current().super_icon(),
+                    main.size * 1.3,
+                    p.text,
+                ))
+        } else if label.is_ascii() {
             text(label.clone()).font(main).color(p.text).wrap().w_full()
         } else {
             super::key_label(label, main, p.text)

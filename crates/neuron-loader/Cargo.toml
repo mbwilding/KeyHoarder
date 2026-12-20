@@ -1,0 +1,8 @@
+[package]
+name = "neuron-loader"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+dygma-device.workspace = true

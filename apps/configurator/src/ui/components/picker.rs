@@ -259,15 +259,7 @@ fn face(p: &Palette, usage: u8, width: f32, stacked: bool, color: rune::Color) -
             .items_end()
             .child(line(main, 12.0, color))
             .child(line(second, 8.5, p.faint)),
-        Legend::Glyph(glyph) => {
-            let [w, h] = glyph.size;
-            let shape = if glyph.filled {
-                rune::Shape::new().fill_svg(glyph.path, color)
-            } else {
-                rune::Shape::new().stroke_svg(glyph.path, 1.6, rune::LineCap::Round, color)
-            };
-            el().size(16.0 * w / h, 16.0).shape(shape.view_box(w, h))
-        }
+        Legend::Glyph(glyph) => super::mark(glyph, 16.0, color),
         Legend::Icon(path) => el().size(16.0, 16.0).shape(
             rune::Shape::new()
                 .stroke_svg(path, 1.6, rune::LineCap::Round, color)
@@ -422,14 +414,29 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
     ] {
         let can = current.is_some();
         let next = code.unwrap_or(0) ^ flag;
-        shortcut = shortcut.child(check(
-            p,
-            format!("mod/{name}"),
-            label,
-            mods & flag != 0,
-            can,
-            move |s: &mut State| s.pick(next),
-        ));
+        let toggle = move |s: &mut State| s.pick(next);
+        shortcut = shortcut.child(if flag == kc::GUI {
+            let color = if can { p.text } else { p.faint };
+            let icon = super::mark(crate::platform::current().super_icon(), 18.0, color);
+            super::controls::check_with(
+                p,
+                format!("mod/{name}"),
+                label,
+                icon,
+                mods & flag != 0,
+                can,
+                toggle,
+            )
+        } else {
+            check(
+                p,
+                format!("mod/{name}"),
+                label,
+                mods & flag != 0,
+                can,
+                toggle,
+            )
+        });
     }
     let basics = row()
         .gap(6.0)

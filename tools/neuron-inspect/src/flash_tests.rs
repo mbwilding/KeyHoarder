@@ -812,3 +812,32 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn the_shared_loader_script_sends_what_the_guarded_installer_sends() -> Result<()> {
+    use guarded::{Guard, Mode};
+    use neuron_loader::{Image, Op};
+    let stock = synthetic_stock();
+    let mut bytes = vec![0x5a; 2 * PAGE + 16];
+    bytes[..4].copy_from_slice(&0x2002_0000u32.to_le_bytes());
+    bytes[4..8].copy_from_slice(&0x0002_e101u32.to_le_bytes());
+    let image = Image::from_bin(&bytes).map_err(|f| f.text())?;
+    let plan = Plan::new(APP, image.bytes())?;
+    let mut link = guard_replies();
+    link.fragments.extend([&b"ACK\r\n"[..]; 10]);
+    Guard::synthetic(Mode::Rollback, &stock)?.preflight(&mut link)?;
+    program(&mut link, &plan)?;
+    let mut script = Vec::new();
+    for op in neuron_loader::script(&image) {
+        match op {
+            Op::Ask { text, .. } if text.starts_with("C00027000,") => {
+                script.extend_from_slice(rf_request(&stock).as_bytes());
+            }
+            Op::Ask { text, .. } => script.extend_from_slice(text.as_bytes()),
+            Op::Data(range) => script.extend_from_slice(&image.bytes()[range]),
+            Op::Settle => {}
+        }
+    }
+    assert_eq!(link.sent, script);
+    Ok(())
+}

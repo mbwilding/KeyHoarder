@@ -836,11 +836,19 @@ dependencies = [
  "embedded-storage-async",
  "ihex",
  "keyboard-settings",
+ "neuron-loader",
  "object",
  "serde_json",
  "serialport",
  "settings-store",
  "sha2",
+]
+
+[[package]]
+name = "neuron-loader"
+version = "0.1.0"
+dependencies = [
+ "dygma-device",
 ]
 
 [[package]]

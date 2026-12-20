@@ -27,6 +27,7 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 Add `firmware/neuron-wired` and a half firmware target only when those boards are being worked on. Share wire formats across endpoints. Share Neuron behaviour across controllers. Keep linker scripts, board pins and vendor interfaces local to the target.
 
 ## Progress
+* 20 December 2026. Flashed Voyager `0d42ef0` and verified all 78,496 bytes. The Configurator read the saved settings after restart. Typing and an unplugged power cycle remain unchecked.
 
 ### Replacement readiness
 
@@ -547,7 +548,7 @@ The owner's list on 20 December 2026. The Voyager comes first.
 - [x] `keyboards/zsa/voyager/stm32f303` (package `zsa-voyager`) on `embassy-stm32`: clocks, USB as 3297:1977, `Platform`, the left GPIO matrix, the MCP23018 right half with unplug handling and a 5 ms debounce, and a tested mapping from the vendor's wiring to the logical matrix. It builds (67,024 bytes at `0x08002000`) and is host tested only.
 - [x] RAM: the image now fits 32 KiB plus 8 KiB of core coupled memory with about 6 KiB of stack to spare by calculation, see [the notes](docs/voyager.md#firmware-crate).
 - [ ] IS31FL3731 drivers for 52 RGB LEDs and the four status LEDs; per key colors from the layer color maps.
-- [x] Settings store on STM32 flash: two 8 KiB slots at `0x0801C000`, host tested with power cuts through a save. Not run on hardware.
+- [x] Settings store on STM32 flash: two 8 KiB slots at `0x0801C000`, host tested with power cuts through a save. The Voyager loaded its saved settings after flashing.
 - [ ] Loader entry from the firmware and a DfuSe flasher in Rust for the desktop and WebUSB for the browser, with the application at `0x08002000` and the vendor loader never written.
 - [x] Recovery route: the reset button enters the vendor loader (observed). The owner does not want the current firmware backed up (20 December 2026); ZSA's configurator can build an image for the layout again if the vendor firmware is ever wanted back.
 - [ ] First install with the owner's approval, then typing, layers, lighting, Save and a power cycle.

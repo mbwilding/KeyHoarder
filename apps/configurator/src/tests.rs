@@ -587,7 +587,7 @@ fn an_attached_keyboard_loads() {
     let (worker, name) = crate::device::native::open(&found.path, post).expect("open the keyboard");
     let mut s = State::new();
     s.opened(Port::Native(worker), name);
-    while s.loading {
+    while s.loading || s.pending > 0 {
         let change = queue
             .recv_timeout(Duration::from_secs(5))
             .expect("the keyboard stopped answering");

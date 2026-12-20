@@ -54,3 +54,7 @@ Esc    F1     F2 F3 F4 F5       F6 F7 F8 F9 F10    F11
 [`keyboards/zsa/voyager/keyboard.toml`](../keyboards/zsa/voyager/keyboard.toml) holds the layout and the three layers. Its matrix is logical, five rows of twelve with the thumb keys on the last row, so the 60 positions fit the engine's tables; a board crate will map the wiring (12 by 7 in the vendor's firmware) to it. The Configurator's Keyboard Manager offers a virtual Voyager built from the manifest.
 
 Left out of the third layer because this firmware has no key for them yet: lighting brightness down and up, the plain colour mode, the layer colour toggle and the loader key. The palette and layer colours in the manifest are placeholders; the vendor's default lighting is an animation.
+
+## The owner's unit
+
+Device observations on 20 December 2026, read from sysfs with nothing sent. Running the vendor's firmware it enumerates as 3297:1977, product "Voyager", with three HID interfaces. After the owner pressed the reset button it enumerates as 3297:0791, "Voyager Bootloader", one DFU interface (class `fe/01/02`) whose memory string is `@Internal Flash   /0x08002000/124*0002Kg`. So it is the STM32 variant (the GD32 loader uses product 1791), the application area is 248 KiB in 2 KiB pages from `0x08002000`, and the loader keeps the first 8 KiB. The reset button reaches the loader without any firmware help. Not read: the chip's flash contents, crystal and option bytes.

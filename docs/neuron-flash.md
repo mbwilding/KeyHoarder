@@ -174,36 +174,38 @@ The historical limit uses `0x75000..0x77000` for settings. The lower simulation 
 
 ## Guarded HID upgrade
 
-`--guarded-upgrade` replaces the first HID build with the current one. Neither image holds private data, so both are pinned in the [installer](../tools/neuron-inspect/src/guarded.rs). The first HID build itself replaced the persistence build on 20 December 2026; that direction is recorded below and in the history of this file.
+`--guarded-upgrade` replaces the installed HID build with the current one. Neither image holds private data, so both are pinned in the [installer](../tools/neuron-inspect/src/guarded.rs). Earlier directions, from the persistence build to the first HID build and from that to the second, are recorded below and in the history of this file.
 
 | Item | Value |
 | --- | --- |
-| Source required before erase | first HID build `C0002e000,00017468,20e99ef4#` |
-| Candidate | `0x2E000..0x45538`, 95,544 bytes, CRC32 `b7fbe253` |
-| Candidate SHA256 | `6891701212880339fd37df221edbc9f03ad5485bc9f44d4f3da2ed572e799236` |
+| Source required before erase | second HID build `C0002e000,00017538,b7fbe253#` |
+| Candidate | `0x2E000..0x45778`, 96,120 bytes, CRC32 `a14167c5` |
+| Candidate SHA256 | `ba4680e94aad53f5a801b62116b0fa2414af8010757915a63e1a2a9755cb4943` |
 | Erase | `0x2E000..0x46000`, refused above `0x49000` |
 | Features | first save, key confirmation, N2 reboot, SPI and settings diagnostics, patched internal RC startup |
-| Changes | `Describe` reports vendor, model, board and version separately; layer names are 12 bytes |
+| Changes | factory layers, palette and colour maps from `keyboard.toml`; `WatchKeys` and the `Keys` event |
 
-Build and rehearse it with the first HID build archived as the installed image:
+Build and rehearse it with the second HID build archived as the installed image:
 
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade
 ```
 
-The rehearsal seeds the installed build and occupied stock pages, checks the guard prefix with damaged application and RF controls, installs the candidate through historical N2 at both erase limits and interrupts it at 771 install states, then replays stock rollback over 1,204 states with blank and saved settings, 3,179 in all. The candidate is archived under `target/trial-candidate/<sha256>/`.
+The rehearsal seeds the installed build and occupied stock pages, checks the guard prefix with damaged application and RF controls, installs the candidate through historical N2 at both erase limits and interrupts it at 775 install states, then replays stock rollback over 1,204 states with blank and saved settings, 3,183 in all. The candidate is archived under `target/trial-candidate/<sha256>/`.
 
 ```sh
 cargo flash-neuron --enter-bootloader --device /dev/hidrawN --confirm-request-page
 cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> target/trial-candidate/<sha256>/neuron-wireless.elf \
-  --write <bootloader-port> 6891701212880339fd37df221edbc9f03ad5485bc9f44d4f3da2ed572e799236
+  --write <bootloader-port> ba4680e94aad53f5a801b62116b0fa2414af8010757915a63e1a2a9755cb4943
 cargo flash-neuron --identify --device /dev/hidrawN
 ```
 
 The loader port can differ from any earlier one; list `/dev/serial/by-id` first. Every step needs separate approval on hardware.
 
-**Installed on 20 December 2026.** HID loader entry with the top left key worked first time, the guard matched the first HID build and the loader acknowledged CRC32 and start. `--identify` then reported settings `Failed`: shrinking layer names lowered `MAX_RECORD` below the 7,980 byte record saved by the previous build, so the store refused it and the keyboard served defaults. Nothing was overwritten. Restoring the private record over HID and saving it in the new 7,860 byte form fixed it. Any change that shrinks `MAX_RECORD` needs a restore and save after install, and the rehearsal does not yet load a record saved by the previous build. After an unplugged power cycle the firmware reported `Loaded` and every section matched the private record.
+**Third HID build installed on 20 December 2026.** HID loader entry with the top left key worked first time, the guard matched the second HID build and the loader acknowledged CRC32 and start on `ttyACM0`. The firmware reported settings `Loaded` and a backup matched the one taken just before the flash byte for byte; the record format did not change. The desktop Configurator then opened its Live tab against the keyboard without a rejection.
+
+**Second HID build installed on 20 December 2026.** HID loader entry with the top left key worked first time, the guard matched the first HID build and the loader acknowledged CRC32 and start. `--identify` then reported settings `Failed`: shrinking layer names lowered `MAX_RECORD` below the 7,980 byte record saved by the previous build, so the store refused it and the keyboard served defaults. Nothing was overwritten. Restoring the private record over HID and saving it in the new 7,860 byte form fixed it. Any change that shrinks `MAX_RECORD` needs a restore and save after install, and the rehearsal does not yet load a record saved by the previous build. After an unplugged power cycle the firmware reported `Loaded` and every section matched the private record.
 
 ### Hardware install on 20 December 2026
 

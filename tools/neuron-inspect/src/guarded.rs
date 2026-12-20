@@ -15,14 +15,16 @@ const STOCK: &str = "03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c53
 const REVIEW_COMMITMENT: &str = "c64c25f3eb16e603630e61c251cc4d2fc4976c20bd77c5188cd779023ae7d5fe";
 const PERSISTENCE_END: usize = 0x489b8;
 const PERSISTENCE_ERASE_END: usize = 0x49000;
-/// The first HID build, installed over the persistence build on 20 December 2026.
+/// The first HID build, which replaced the persistence build on 20 December 2026.
+const FIRST_HID: &str = "C0002e000,00017468,20e99ef4#";
+/// The HID build installed over it the same day.
 #[cfg(test)]
 pub(super) const INSTALLED_HID_SHA256: &str =
-    "ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef";
-const INSTALLED_HID: &str = "C0002e000,00017468,20e99ef4#";
+    "6891701212880339fd37df221edbc9f03ad5485bc9f44d4f3da2ed572e799236";
+const INSTALLED_HID: &str = "C0002e000,00017538,b7fbe253#";
 /// The HID build that replaces it. Neither holds private data, so both are pinned here.
-const UPGRADE: &str = "6891701212880339fd37df221edbc9f03ad5485bc9f44d4f3da2ed572e799236";
-const UPGRADED: &str = "C0002e000,00017538,b7fbe253#";
+const UPGRADE: &str = "ba4680e94aad53f5a801b62116b0fa2414af8010757915a63e1a2a9755cb4943";
+const UPGRADED: &str = "C0002e000,00017778,a14167c5#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Mode {
@@ -300,10 +302,11 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 /// Installed applications a CRC verified start may hand off to.
-pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 5] {
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 6] {
     [
         (UPGRADED.into(), "HID", Profile::Hid),
-        (INSTALLED_HID.into(), "first HID", Profile::Hid),
+        (INSTALLED_HID.into(), "installed HID", Profile::Hid),
+        (FIRST_HID.into(), "first HID", Profile::Hid),
         (PERSISTENCE_SOURCE.into(), "persistence", Profile::Embassy),
         (FOURTH_TRIAL.into(), "fourth trial", Profile::Embassy),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),

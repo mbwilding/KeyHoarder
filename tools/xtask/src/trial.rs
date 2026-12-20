@@ -31,7 +31,7 @@ const N2_SHA256: &str = "a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3
 const HAL_LIB_SHA256: &str = "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a177d9fadc67314";
 const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f";
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
-const FIRST_HID: &str = "ea2437f05fa724f3e1844ee04249fa8a536d26458e2348e05f1eeb2a60bffcef";
+const INSTALLED_HID: &str = "6891701212880339fd37df221edbc9f03ad5485bc9f44d4f3da2ed572e799236";
 const TRIAL_SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
 const FORBIDDEN_STARTUP: [&str; 3] = ["78650", "78680", "7ca50"];
 
@@ -417,7 +417,7 @@ impl Trial {
         fs::write(self.p("prior.bin"), [])?;
         if self.o.settings_diagnostics {
             let prior = if self.o.upgrade {
-                FIRST_HID
+                INSTALLED_HID
             } else if self.o.first_save {
                 TRIAL_SETTINGS
             } else {

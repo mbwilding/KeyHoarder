@@ -20,8 +20,8 @@ const ERASES: usize = BASE + 0xe4;
 const CEILING: usize = BASE + 0xe8;
 const STOP: usize = BASE + 0xec;
 pub(super) const PRIOR: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.bin"));
-/// A Rust build with saved settings is installed: the fourth trial or the first HID build.
-const OCCUPIED: bool = PRIOR.len() == 99_248 || PRIOR.len() == 95_336;
+/// A Rust build with saved settings is installed: the fourth trial or the installed HID build.
+const OCCUPIED: bool = PRIOR.len() == 99_248 || PRIOR.len() == 95_544;
 
 pub(super) fn seed_prior() {
     if PRIOR.is_empty() {

@@ -5,7 +5,7 @@ use crate::model::{
     keycode as kc,
     superkeys::{ACTION_NAMES, NONE, Superkey},
 };
-use crate::ui::components::{controls, picker, surface};
+use crate::ui::components::{controls, picker, select, surface};
 use crate::ui::theme::{self, Palette};
 use crate::ui::{header, pages::body};
 use rune::{El, col, el, row, text};
@@ -19,34 +19,38 @@ const HINTS: [&str; 5] = [
 ];
 
 fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    let mut chips = row().gap(4.0).flex_wrap().shrink();
-    for (i, key) in kb.superkeys.iter().enumerate() {
-        chips = chips.child(
-            controls::chip(
-                p,
-                format!("superkey/{i}"),
-                &(i + 1).to_string(),
-                i == s.ui.superkey,
-                true,
-                move |s: &mut State| s.ui.superkey = i,
-            )
-            .help(picker::summary(key.iter().copied())),
-        );
-    }
     row()
         .gap(10.0)
         .items_center()
         .flex_wrap()
         .shrink()
-        .child(chips)
-        .child(controls::outline(
+        .child(select::selector(
+            s,
+            p,
+            "superkey-select",
+            "Superkeys",
+            (s.ui.superkey < kb.superkeys.len()).then_some(s.ui.superkey),
+            kb.superkeys
+                .iter()
+                .enumerate()
+                .map(|(i, k)| {
+                    (
+                        format!("superkey/{i}"),
+                        picker::summary(k.iter().copied()),
+                        i == s.ui.superkey,
+                    )
+                })
+                .collect(),
+            |s: &mut State, i| s.ui.superkey = i,
+        ))
+        .child(controls::tool(
             p,
             "superkey-new",
             "New",
             true,
             State::add_superkey,
         ))
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "superkey-delete",
             "Delete",

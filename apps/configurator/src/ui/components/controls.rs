@@ -230,25 +230,30 @@ pub fn meter(p: &Palette, label: &str, used: usize, total: usize) -> El {
     } else {
         p.good
     };
+    let lit = (fraction * 14.0).ceil() as usize;
+    let mut ticks = row().gap(2.0).items_center();
+    for i in 0..14 {
+        ticks =
+            ticks.child(
+                el().size(2.0, 10.0)
+                    .radius(1.0)
+                    .fill(if i < lit { fill } else { p.line }),
+            );
+    }
     col()
-        .gap(4.0)
-        .w(160.0)
+        .h(44.0)
+        .px(12.0)
+        .gap(3.0)
+        .justify_center()
+        .radius(4.0)
+        .border(1.0, p.line)
+        .help(format!("{used} of {total}"))
+        .child(text(label).font(theme::TINY).color(p.text))
         .child(
-            row()
-                .justify_between()
-                .child(text(label).font(theme::SMALL).color(p.muted))
-                .child(
-                    text(format!("{used} / {total}"))
-                        .font(theme::SMALL)
-                        .color(p.soft),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .h(4.0)
-                .radius(2.0)
-                .fill(p.line)
-                .child(el().w_frac(fraction).h(4.0).radius(2.0).fill(fill)),
+            row().gap(8.0).items_center().child(ticks).child(
+                text(format!("{:.0}%", fraction * 100.0))
+                    .font(theme::TINY)
+                    .color(p.text),
+            ),
         )
 }

@@ -5,11 +5,11 @@ use crate::model::keycode as kc;
 use crate::ui::components::{
     controls,
     keyboard::{self, Face},
-    picker, surface,
+    picker, select, surface,
 };
-use crate::ui::theme::{self, Palette};
+use crate::ui::theme::Palette;
 use crate::ui::{Space, header};
-use rune::{El, col, el, row, text};
+use rune::{El, col, el, row};
 
 /// Layer chips shared with the combo editor.
 pub fn layer_chips(
@@ -45,19 +45,17 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .items_center()
         .flex_wrap()
         .shrink()
-        .child(layer_chips(p, kb, layer, "layer", State::show_layer))
-        .child(
-            col()
-                .w(96.0)
-                .child(text("Layer").font(theme::SMALL).color(p.muted))
-                .child(
-                    text(kb.layer_title(layer))
-                        .key("layer-title")
-                        .font(theme::STRONG)
-                        .color(p.text)
-                        .truncate(),
-                ),
-        )
+        .child(select::selector(
+            s,
+            p,
+            "layer-select",
+            "Layers",
+            Some(usize::from(layer)),
+            (0..kb.layers())
+                .map(|l| (format!("layer/{l}"), kb.layer_title(l), l == layer))
+                .collect(),
+            |s: &mut State, i| s.show_layer(i as u8),
+        ))
         .child(controls::tool(
             p,
             "layer-rename",

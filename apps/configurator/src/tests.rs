@@ -167,6 +167,7 @@ fn layer_and_dual_function_choices() {
 #[test]
 fn layers_switch_rename_copy_and_clear() {
     let mut rt = runtime(connected());
+    click(&mut rt, "layer-select");
     click(&mut rt, "layer/2");
     assert_eq!(rt.state.ui.layer, 2);
     click(&mut rt, "layer-copy");
@@ -229,6 +230,7 @@ fn macros_are_written_assigned_and_renumbered_on_delete() {
     );
 
     // Step editing on the first macro.
+    click(&mut rt, "macro-select");
     click(&mut rt, "macro/0");
     click(&mut rt, "step/3");
     click(&mut rt, "step-cycle");

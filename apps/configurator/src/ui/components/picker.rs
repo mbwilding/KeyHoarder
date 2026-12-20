@@ -180,15 +180,15 @@ fn key(p: &Palette, usage: u8, width: f32, current: Option<u8>, enabled: bool) -
         .center()
         .radius(5.0)
         .fill(if selected { p.accent } else { p.chip })
-        .child(
-            text(short(usage))
-                .font(if short(usage).chars().count() > 3 {
-                    theme::TINY
-                } else {
-                    theme::SMALL
-                })
-                .color(if enabled { p.text } else { p.faint }),
-        );
+        .child(super::key_label(
+            &short(usage),
+            if short(usage).chars().count() > 3 {
+                theme::TINY
+            } else {
+                theme::SMALL
+            },
+            if enabled { p.text } else { p.faint },
+        ));
     if enabled {
         b.hover_fill(if selected { p.accent } else { p.chip_hover })
             .on_press(move |s: &mut State| s.pick(u16::from(usage)))

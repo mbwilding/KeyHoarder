@@ -3,40 +3,38 @@
 use super::layout::{board, layer_chips};
 use crate::app::{ComboFocus, Keyboard, State};
 use crate::model::{combos::Combo, keycode as kc};
-use crate::ui::components::{controls, picker, surface};
+use crate::ui::components::{controls, picker, select, surface};
 use crate::ui::theme::{self, Palette};
 use crate::ui::{Space, header, pages::body};
 use rune::{El, col, el, row, text};
 
 fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    let mut chips = row().gap(4.0).flex_wrap().shrink();
-    for (i, combo) in kb.combos.iter().enumerate() {
-        chips = chips.child(
-            controls::chip(
-                p,
-                format!("combo/{i}"),
-                &format!("C{}", i + 1),
-                i == s.ui.combo,
-                true,
-                move |s: &mut State| s.ui.combo = i,
-            )
-            .help(kc::name(combo.action)),
-        );
-    }
     row()
         .gap(10.0)
         .items_center()
         .flex_wrap()
         .shrink()
-        .child(chips)
-        .child(controls::outline(
+        .child(select::selector(
+            s,
+            p,
+            "combo-select",
+            "Combos",
+            (s.ui.combo < kb.combos.len()).then_some(s.ui.combo),
+            kb.combos
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (format!("combo/{i}"), kc::name(c.action), i == s.ui.combo))
+                .collect(),
+            |s: &mut State, i| s.ui.combo = i,
+        ))
+        .child(controls::tool(
             p,
             "combo-new",
             "New",
             true,
             State::add_combo,
         ))
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "combo-delete",
             "Delete",

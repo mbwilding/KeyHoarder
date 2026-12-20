@@ -110,6 +110,8 @@ pub struct Ui {
     pub combo: usize,
     pub combo_focus: ComboFocus,
     pub prefs: PrefsTab,
+    /// Whether the header selector's list is open.
+    pub menu: bool,
 }
 
 impl Default for Ui {
@@ -130,6 +132,7 @@ impl Default for Ui {
             combo: 0,
             combo_focus: ComboFocus::default(),
             prefs: PrefsTab::default(),
+            menu: false,
         }
     }
 }
@@ -190,6 +193,7 @@ impl State {
     pub fn go(&mut self, page: Page) {
         self.page = page;
         self.ui.dialog = None;
+        self.ui.menu = false;
     }
 
     /// The keyboard once every setting has been read.

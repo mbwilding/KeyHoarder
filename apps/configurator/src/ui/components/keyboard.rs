@@ -76,13 +76,12 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
         );
     }
     if !face.legend.label.is_empty() {
-        legend = legend.child(
-            text(face.legend.label.clone())
-                .font(main)
-                .color(p.text)
-                .wrap()
-                .w_full(),
-        );
+        let label = &face.legend.label;
+        legend = legend.child(if label.is_ascii() {
+            text(label.clone()).font(main).color(p.text).wrap().w_full()
+        } else {
+            super::key_label(label, main, p.text)
+        });
     }
     el().size(w, h)
         .shape(shape)

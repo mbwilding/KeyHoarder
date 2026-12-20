@@ -5,7 +5,7 @@ use crate::model::{
     keycode as kc,
     macros::{self, Macro, Step},
 };
-use crate::ui::components::{controls, picker, surface};
+use crate::ui::components::{controls, picker, select, surface};
 use crate::ui::theme::{self, Palette};
 use crate::ui::{header, pages::body};
 use rune::{El, col, el, row, text};
@@ -41,45 +41,43 @@ pub fn summary(program: &Macro) -> String {
 }
 
 fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    let mut chips = row().gap(4.0).flex_wrap().shrink();
-    for (i, program) in kb.macros.iter().enumerate() {
-        chips = chips.child(
-            controls::chip(
-                p,
-                format!("macro/{i}"),
-                &(i + 1).to_string(),
-                i == s.ui.macro_index,
-                true,
-                move |s: &mut State| {
-                    s.ui.macro_index = i;
-                    s.ui.macro_step = None;
-                },
-            )
-            .help(summary(program)),
-        );
-    }
     let any = s.ui.macro_index < kb.macros.len();
     row()
         .gap(10.0)
         .items_center()
         .flex_wrap()
         .shrink()
-        .child(chips)
-        .child(controls::outline(
+        .child(select::selector(
+            s,
+            p,
+            "macro-select",
+            "Macros",
+            any.then_some(s.ui.macro_index),
+            kb.macros
+                .iter()
+                .enumerate()
+                .map(|(i, m)| (format!("macro/{i}"), summary(m), i == s.ui.macro_index))
+                .collect(),
+            |s: &mut State, i| {
+                s.ui.macro_index = i;
+                s.ui.macro_step = None;
+            },
+        ))
+        .child(controls::tool(
             p,
             "macro-new",
             "New",
             true,
             State::add_macro,
         ))
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "macro-clone",
             "Clone",
             any,
             State::clone_macro,
         ))
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "macro-delete",
             "Delete",

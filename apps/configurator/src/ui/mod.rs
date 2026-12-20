@@ -127,7 +127,6 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
         Page::Layout => pages::layout::view(s, p, space),
         Page::Live => pages::live::view(s, p, space),
         Page::Macros => pages::macros::view(s, p),
-        Page::Combos => pages::combos::view(s, p, space),
         Page::Preferences => pages::preferences::view(s, p),
         Page::Firmware => pages::firmware::view(s, p),
     }

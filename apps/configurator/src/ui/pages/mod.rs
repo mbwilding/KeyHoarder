@@ -1,6 +1,5 @@
 //! One module per page.
 
-pub mod combos;
 pub mod devices;
 pub mod firmware;
 pub mod layout;

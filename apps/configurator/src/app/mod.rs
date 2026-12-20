@@ -21,18 +21,16 @@ pub enum Page {
     Layout,
     Live,
     Macros,
-    Combos,
     Preferences,
     Firmware,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 6] = [
         Page::Devices,
         Page::Layout,
         Page::Live,
         Page::Macros,
-        Page::Combos,
         Page::Firmware,
         Page::Preferences,
     ];
@@ -43,7 +41,6 @@ impl Page {
             Page::Layout => "Layout Editor",
             Page::Live => "Live",
             Page::Macros => "Macro Editor",
-            Page::Combos => "Combo Editor",
             Page::Preferences => "Settings",
             Page::Firmware => "Firmware Update",
         }

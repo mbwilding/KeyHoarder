@@ -17,7 +17,6 @@ fn icon(page: Page, color: Color) -> El {
             "M9 8h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z \
              M3 12v8M29 12v8M12 13h2v2h-2zM18 13h2v2h-2zM12 20h8"
         }
-        Page::Combos => "M4 6h12v12H4zM16 14h12v12H16zM10 22v4h2M22 6h4v4",
         Page::Live => "M2 17h6l3-9 5 17 4-12 2 4h8",
         Page::Firmware => {
             "M10 10h12v12H10zM14 14h4v4h-4zM13 10V5M19 10V5M13 27v-5M19 27v-5M10 13H5M10 19H5M27 13h-5M27 19h-5"
@@ -157,23 +156,8 @@ pub fn logo(p: &Palette, size: f32) -> El {
 
 pub fn rail(s: &State, p: &Palette) -> El {
     let mut top = col().gap(2.0).w_full();
-    for page in [
-        Page::Devices,
-        Page::Layout,
-        Page::Live,
-        Page::Combos,
-        Page::Firmware,
-    ] {
-        let supported =
-            s.kb.as_ref()
-                .and_then(|kb| kb.layout)
-                .is_none_or(|l| match page {
-                    Page::Combos => l.features.combos,
-                    _ => true,
-                });
-        if supported {
-            top = top.child(item(s, p, page));
-        }
+    for page in [Page::Devices, Page::Layout, Page::Live, Page::Firmware] {
+        top = top.child(item(s, p, page));
     }
     col()
         .w(WIDTH)

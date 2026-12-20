@@ -18,6 +18,7 @@ pub enum PickerTab {
     Media,
     Mouse,
     Wireless,
+    Combos,
     Colors,
 }
 
@@ -30,6 +31,7 @@ impl PickerTab {
             Self::Media => "Media & LED",
             Self::Mouse => "Mouse",
             Self::Wireless => "Wireless",
+            Self::Combos => "Combos",
             Self::Colors => "Colours",
         }
     }
@@ -826,17 +828,28 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, scope: Scope) -> El {
     tabbed(s, p, code, scope, None)
 }
 
-/// The picker with a Colours tab that shows `colors`.
-pub fn with_colors(s: &State, p: &Palette, code: Option<u16>, colors: El) -> El {
-    tabbed(s, p, code, Scope::All, Some(colors))
+/// Panels the Layout Editor adds to the picker as tabs of their own.
+pub struct Extras {
+    pub colors: El,
+    pub combos: Option<El>,
 }
 
-fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Option<El>) -> El {
+/// The picker with the Layout Editor's Combos and Colours tabs.
+pub fn with_extras(s: &State, p: &Palette, code: Option<u16>, extras: Extras) -> El {
+    tabbed(s, p, code, Scope::All, Some(extras))
+}
+
+fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Option<Extras>) -> El {
+    let layout = extras.is_some();
+    let (colors, combos) = extras.map_or((None, None), |e| (Some(e.colors), e.combos));
     let Some(kb) = s.ready() else { return el() };
     let shown = match (scope, s.ui.picker) {
         (Scope::Keys, _) => PickerTab::Keys,
-        (Scope::Special, PickerTab::Keys | PickerTab::Colors) => PickerTab::Layers,
+        (Scope::Special, PickerTab::Keys | PickerTab::Colors | PickerTab::Combos) => {
+            PickerTab::Layers
+        }
         (_, PickerTab::Colors) if colors.is_none() => PickerTab::Keys,
+        (_, PickerTab::Combos) if combos.is_none() => PickerTab::Keys,
         (_, tab) => tab,
     };
     let features = kb.layout.map(|l| l.features);
@@ -848,6 +861,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Optio
         PickerTab::Media,
         PickerTab::Mouse,
         PickerTab::Wireless,
+        PickerTab::Combos,
         PickerTab::Colors,
     ] {
         let offered = match tab {
@@ -856,6 +870,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Optio
             PickerTab::Mouse => features.is_none_or(|f| f.mouse_keys),
             PickerTab::Wireless => features.is_none_or(|f| f.wireless),
             PickerTab::Colors => colors.is_some(),
+            PickerTab::Combos => combos.is_some(),
             _ => true,
         };
         if !offered {
@@ -879,6 +894,8 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Optio
                 .on_press(move |s: &mut State| {
                     if tab == PickerTab::Colors {
                         s.open_colors();
+                    } else if tab == PickerTab::Combos {
+                        s.open_combos();
                     } else {
                         s.ui.picker = tab;
                     }
@@ -901,6 +918,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Optio
                                 PickerTab::Wireless => {
                                     "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0"
                                 }
+                                PickerTab::Combos => "M4 5h9v9H4zM11 10h9v9h-9z",
                                 PickerTab::Colors => {
                                     "M12 3a9 9 0 1 0 0 18c1.2 0 1.8-1.4 1-2.3-.9-1 0-2.7 1.4-2.7H17a4 4 0 0 0 4-4c0-5-4-9-9-9zM7.5 12h.01M9.5 8h.01M14.5 8h.01"
                                 }
@@ -929,7 +947,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Optio
     }
     let content = match shown {
         PickerTab::Keys => keys_tab(s, p, code),
-        PickerTab::Layers => layers_tab(kb, p, code, colors.is_none()),
+        PickerTab::Layers => layers_tab(kb, p, code, !layout),
         PickerTab::Macros => {
             let list = numbered_tab(
                 p,
@@ -947,7 +965,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Optio
             col()
                 .gap(16.0)
                 .child(list)
-                .children(colors.is_some().then(|| {
+                .children((layout && !s.picking_result()).then(|| {
                     row()
                         .gap(8.0)
                         .child(tool(
@@ -980,6 +998,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Optio
             .gap(16.0)
             .child(specials(p, "Wireless", kc::WIRELESS, code)),
         PickerTab::Colors => col().children(colors),
+        PickerTab::Combos => col().children(combos),
     };
     let mut shell = row().key("picker").w_full().h(HEIGHT).gap(8.0);
     if scope != Scope::Keys {

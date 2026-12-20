@@ -407,16 +407,20 @@ fn superkeys_and_combos_survive_a_reload() {
     assert_eq!(rt.state.ready().unwrap().superkeys, vec![key]);
     assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::SUPERKEY);
 
-    click(&mut rt, "nav/Combos");
+    assert!(rt.find("nav/Combos").is_none());
+    click(&mut rt, "picker-tab/Combos");
+    assert!(rt.find("action/0").is_none());
     click(&mut rt, "combo-new");
     click(&mut rt, "key/17");
     click(&mut rt, "key/18");
     click(&mut rt, "key/19");
     click(&mut rt, "key/19");
     assert!(rt.find("combo-warning").is_some());
-    click(&mut rt, "combo-focus/Action");
+    click(&mut rt, "combo-result");
+    assert!(rt.find("combo-picking").is_some());
     click(&mut rt, "pick/41");
-    assert!(rt.find("combo-warning").is_none());
+    assert!(rt.find("combo-warning").is_none() && rt.find("combos").is_some());
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::SUPERKEY);
     click(&mut rt, "combo-layer/1");
     let combo = combos::Combo {
         keys: vec![17, 18],
@@ -431,7 +435,7 @@ fn superkeys_and_combos_survive_a_reload() {
     assert_eq!(kb.superkeys, vec![key]);
     assert_eq!(kb.combos, vec![combo]);
     assert!(matches!(rt.state.link, Link::Connected(_)));
-    assert_eq!(rt.state.page, Page::Combos);
+    assert_eq!(rt.state.page, Page::Layout);
 }
 
 #[test]

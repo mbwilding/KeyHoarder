@@ -83,7 +83,7 @@ fn demo_superkeys(s: &mut State) {
 
 fn demo_combos(s: &mut State) {
     demo(s);
-    s.go(Page::Combos);
+    s.open_combos();
     s.add_combo();
     s.toggle_combo_key(17);
     s.toggle_combo_key(18);

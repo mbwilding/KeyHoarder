@@ -300,8 +300,11 @@ impl State {
     /// Applies a picked key code to whatever the current page has selected.
     pub fn pick(&mut self, code: u16) {
         match self.page {
+            Page::Layout if self.picking_result() => {
+                self.set_combo_action(code);
+                self.open_combos();
+            }
             Page::Layout => self.set_slot(code),
-            Page::Combos => self.set_combo_action(code),
             Page::Macros => self.add_steps(vec![Step::Tap(code)]),
             _ => {}
         }
@@ -311,11 +314,11 @@ impl State {
     pub fn picked(&self) -> Option<u16> {
         let kb = self.kb.as_ref()?;
         match self.page {
+            Page::Layout if self.picking_result() => kb.combos.get(self.ui.combo).map(|c| c.action),
             Page::Layout => {
                 let slots = kb.slots(kb.key(self.ui.layer, self.ui.selected?));
                 Some(slots[self.ui.slot.min(4)])
             }
-            Page::Combos => kb.combos.get(self.ui.combo).map(|c| c.action),
             _ => None,
         }
     }
@@ -709,6 +712,48 @@ impl State {
         if self.kb.as_ref().is_some_and(|kb| index < kb.combos.len()) {
             self.edit_combos(|c| change(&mut c[index]));
         }
+    }
+
+    /// Whether clicks on the Layout Editor's keyboard choose the keys of a combo.
+    pub fn comboing(&self) -> bool {
+        self.ui.picker == crate::ui::components::picker::PickerTab::Combos
+    }
+
+    /// Whether the picker is choosing what the selected combo does.
+    pub fn picking_result(&self) -> bool {
+        self.ui.combo_focus == ComboFocus::Action
+            && !self.comboing()
+            && !self.coloring()
+            && self
+                .kb
+                .as_ref()
+                .is_some_and(|kb| self.ui.combo < kb.combos.len())
+    }
+
+    pub fn open_combos(&mut self) {
+        self.ui.picker = crate::ui::components::picker::PickerTab::Combos;
+        self.ui.combo_focus = ComboFocus::Keys;
+        self.ui.selected = None;
+    }
+
+    /// Chooses a combo and shows the layer it is on.
+    pub fn choose_combo(&mut self, index: usize) {
+        let layer = self
+            .kb
+            .as_ref()
+            .and_then(|kb| kb.combos.get(index))
+            .map(|c| c.layer);
+        if let Some(layer) = layer {
+            self.ui.combo = index;
+            self.ui.layer = layer;
+        }
+    }
+
+    /// Sends the picker to its keys so the next pick becomes the combo's result.
+    pub fn pick_combo_result(&mut self) {
+        self.ui.combo_focus = ComboFocus::Action;
+        self.ui.picker = crate::ui::components::picker::PickerTab::Keys;
+        self.ui.selected = None;
     }
 
     /// Adds or removes a key of the selected combo.

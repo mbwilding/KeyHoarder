@@ -115,27 +115,28 @@ fn lit_board(s: &State, p: &Palette, kb: &Keyboard, space: (f32, f32)) -> El {
     let press = |s: &mut State, index: usize| {
         if s.coloring() {
             s.paint_key(index);
+        } else if s.comboing() {
+            s.toggle_combo_key(index as u8);
         } else {
+            s.ui.combo_focus = crate::app::ComboFocus::Keys;
             s.ui.selected = (s.ui.selected != Some(index)).then_some(index);
             s.ui.slot = 0;
         }
     };
+    // The keys of the chosen combo, while combos are edited on its layer.
+    let combo = (s.comboing() || s.picking_result())
+        .then(|| kb.combos.get(s.ui.combo))
+        .flatten()
+        .filter(|c| c.layer == layer);
+    let marked = |i: usize| combo.is_some_and(|c| c.keys.iter().any(|&k| usize::from(k) == i));
     let Some(layout) = kb.layout else {
-        return board(
-            p,
-            kb,
-            layer,
-            space,
-            |i| selected == Some(i),
-            |_| false,
-            press,
-        );
+        return board(p, kb, layer, space, |i| selected == Some(i), marked, press);
     };
     let face = |index: usize| Face {
         legend: kb.legend(kb.key(layer, index)),
         selected: selected == Some(index),
+        marked: marked(index),
         led: kb.led_color(layer, index),
-        ..Face::default()
     };
     let [_, _, width, height] = keyboard::lit_bounds(layout);
     let unit = (space.0 / width).min(space.1 / height).clamp(20.0, 64.0);
@@ -256,6 +257,147 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
         )
 }
 
+/// The combos, shown in place of the key picker: keys pressed together that produce another.
+fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
+    let mut list = col().w(250.0).gap(6.0);
+    for (i, combo) in kb.combos.iter().enumerate() {
+        let what = if combo.action == 0 {
+            "no result".to_owned()
+        } else {
+            kc::name(combo.action)
+        };
+        list = list.child(controls::chip(
+            p,
+            format!("combo/{i}"),
+            &format!("#{}  layer {}  {what}", i + 1, combo.layer + 1),
+            i == s.ui.combo,
+            true,
+            move |s: &mut State| s.choose_combo(i),
+        ));
+    }
+    list = list.child(
+        row()
+            .gap(8.0)
+            .child(controls::tool(
+                p,
+                "combo-new",
+                "New",
+                true,
+                State::add_combo,
+            ))
+            .child(controls::tool(
+                p,
+                "combo-delete",
+                "Delete",
+                s.ui.combo < kb.combos.len(),
+                State::delete_combo,
+            )),
+    );
+    let Some(combo) = kb.combos.get(s.ui.combo) else {
+        return row().key("combos").gap(28.0).px(10.0).child(list).child(
+            rune::text("Press New, click the keys to press together, then pick the result.")
+                .font(crate::ui::theme::BODY)
+                .color(p.soft),
+        );
+    };
+    let slot = |label: String, filled: bool| {
+        el().px(12.0)
+            .py(8.0)
+            .radius(crate::ui::theme::RADIUS)
+            .fill(if filled { p.raised } else { p.chip })
+            .border(1.0, p.line)
+            .child(
+                rune::text(label)
+                    .font(crate::ui::theme::STRONG)
+                    .color(if filled { p.text } else { p.faint }),
+            )
+    };
+    let sign = |sign: &str| {
+        rune::text(sign.to_owned())
+            .font(crate::ui::theme::HEADING)
+            .color(p.muted)
+    };
+    let mut line = row().gap(8.0).items_center().flex_wrap();
+    for (i, &position) in combo.keys.iter().enumerate() {
+        if i > 0 {
+            line = line.child(sign("+"));
+        }
+        let legend = kb.legend(kb.key(combo.layer, position.into()));
+        line = line.child(slot(
+            if legend.label.is_empty() {
+                format!("Key {position}")
+            } else {
+                format!("{}{}", legend.top.replace(" /", "/"), legend.label)
+            },
+            true,
+        ));
+    }
+    if combo.keys.is_empty() {
+        line = line.child(slot("Click keys above".into(), false));
+    }
+    line = line.child(sign("=")).child(
+        slot(
+            if combo.action == 0 {
+                "Pick a result".into()
+            } else {
+                kc::name(combo.action)
+            },
+            combo.action != 0,
+        )
+        .key("combo-result")
+        .role("button")
+        .label("Pick the result")
+        .focusable(true)
+        .hover_brightness(1.2)
+        .on_press(State::pick_combo_result),
+    );
+    let mut detail = col().grow(1.0).min_w(0.0).gap(14.0).child(line).child(
+        row()
+            .gap(16.0)
+            .items_center()
+            .flex_wrap()
+            .child(surface::heading(p, "On layer"))
+            .child(layer_chips(
+                p,
+                kb,
+                combo.layer,
+                "combo-layer",
+                |s: &mut State, layer| {
+                    s.set_combo_layer(layer);
+                    s.ui.layer = layer;
+                },
+            ))
+            .child(surface::heading(p, "Enabled"))
+            .child(controls::switch(
+                p,
+                "combo-enabled",
+                "Enabled",
+                combo.enabled,
+                State::toggle_combo,
+            )),
+    );
+    if !combo.complete() {
+        detail = detail.child(
+            rune::text("A combo needs at least two keys and a result.")
+                .key("combo-warning")
+                .font(crate::ui::theme::SMALL)
+                .color(p.warn),
+        );
+    }
+    detail = detail.child(
+        rune::text("Click keys above to add or remove them. Click the result to change it.")
+            .font(crate::ui::theme::SMALL)
+            .color(p.soft)
+            .wrap(),
+    );
+    row()
+        .key("combos")
+        .gap(28.0)
+        .px(10.0)
+        .child(list)
+        .child(detail)
+}
+
 pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let Some(kb) = s.ready() else { return el() };
     let room = (
@@ -274,15 +416,45 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
                 .justify_center()
                 .child(lit_board(s, p, kb, room)),
         )
-        .children((!s.coloring()).then(|| {
+        .child(if s.picking_result() {
+            row()
+                .key("combo-picking")
+                .h(actions::HEIGHT)
+                .gap(12.0)
+                .items_center()
+                .child(surface::callout(
+                    p,
+                    format!("Pick what combo {} does.", s.ui.combo + 1),
+                ))
+                .child(controls::outline(
+                    p,
+                    "combo-pick-cancel",
+                    "Cancel",
+                    true,
+                    State::open_combos,
+                ))
+        } else if s.coloring() || s.comboing() {
+            el().h(actions::HEIGHT)
+        } else {
             let code = s.ui.selected.map(|i| kb.key(s.ui.layer, i));
             let shared = code.map_or(0, |c| match kc::decode(c) {
                 kc::Action::Superkey(_) => kb.uses(c).saturating_sub(1),
                 _ => 0,
             });
             actions::strip(p, code.map(|c| kb.slots(c)), s.ui.slot, shared)
-        }))
-        .child(picker::with_colors(s, p, s.picked(), colors(s, p, kb)))
+        })
+        .child(picker::with_extras(
+            s,
+            p,
+            s.picked(),
+            picker::Extras {
+                colors: colors(s, p, kb),
+                combos: kb
+                    .layout
+                    .is_none_or(|l| l.features.combos)
+                    .then(|| combos(s, p, kb)),
+            },
+        ))
 }
 
 /// The open dialog of the layout editor, drawn over the whole window.

@@ -1740,7 +1740,10 @@ dependencies = [
  "embassy-futures",
  "embassy-stm32",
  "embassy-time",
+ "embedded-storage",
+ "embedded-storage-async",
  "keyboard-settings",
  "keyboards",
+ "settings-store",
  "usb-composite",
 ]

@@ -547,7 +547,7 @@ The owner's list on 20 December 2026. The Voyager comes first.
 - [x] `keyboards/zsa/voyager/stm32f303` (package `zsa-voyager`) on `embassy-stm32`: clocks, USB as 3297:1977, `Platform`, the left GPIO matrix, the MCP23018 right half with unplug handling and a 5 ms debounce, and a tested mapping from the vendor's wiring to the logical matrix. It builds (67,024 bytes at `0x08002000`) and is host tested only.
 - [x] RAM: the image now fits 32 KiB plus 8 KiB of core coupled memory with about 6 KiB of stack to spare by calculation, see [the notes](docs/voyager.md#firmware-crate).
 - [ ] IS31FL3731 drivers for 52 RGB LEDs and the four status LEDs; per key colours from the layer colour maps.
-- [ ] Settings store on STM32 flash, sized from the real flash size.
+- [x] Settings store on STM32 flash: two 8 KiB slots at `0x0801C000`, host tested with power cuts through a save. Not run on hardware.
 - [ ] Loader entry from the firmware and a DfuSe flasher in Rust for the desktop and WebUSB for the browser, with the application at `0x08002000` and the vendor loader never written.
 - [x] Recovery route: the reset button enters the vendor loader (observed). The owner does not want the current firmware backed up (20 December 2026); ZSA's configurator can build an image for the layout again if the vendor firmware is ever wanted back.
 - [ ] First install with the owner's approval, then typing, layers, lighting, Save and a power cycle.

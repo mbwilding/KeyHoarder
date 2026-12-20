@@ -1,10 +1,14 @@
+use crate::store::Store;
+use embedded_storage::nor_flash::NorFlash;
+use keyboard_settings::{Configuration, SaveState};
 use keyboards::BOARD;
 use usb_composite::{Identity, Platform, SessionPower};
 
-#[derive(Default)]
-pub struct Voyager;
+pub struct Voyager<F> {
+    pub store: Store<F>,
+}
 
-impl Platform for Voyager {
+impl<F: NorFlash> Platform for Voyager<F> {
     fn identity(&self) -> Identity {
         Identity {
             vendor: BOARD.vendor,
@@ -14,6 +18,10 @@ impl Platform for Voyager {
             rows: BOARD.rows,
             columns: BOARD.columns,
         }
+    }
+
+    async fn save(&mut self, config: &mut Configuration) -> SaveState {
+        self.store.save(config).await
     }
 }
 

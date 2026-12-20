@@ -873,3 +873,31 @@ fn a_virtual_voyager_loads_its_factory_layers() {
     rt.state.go(Page::Layout);
     settle(&mut rt);
 }
+
+#[test]
+fn a_virtual_voyager_takes_a_backup_back_and_discards_changes() {
+    let mut s = State::new();
+    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    let kb = s.ready().unwrap();
+    assert_eq!((kb.device.tables[0], kb.device.tables[5]), (1200, 520));
+    let before = (kb.keys.clone(), kb.tables.clone());
+    let record = s.record().unwrap();
+    let same = |s: &State| {
+        let kb = s.ready().unwrap();
+        kb.keys == before.0 && kb.tables == before.1
+    };
+    for restore in [false, true] {
+        for (key, code) in [(0, 5), (599, 6)] {
+            s.kb.as_mut().unwrap().keys[key] = code;
+            s.write_keys(key, key + 1);
+        }
+        assert!(!same(&s));
+        if restore {
+            s.restore(&record);
+        } else {
+            s.discard();
+        }
+        assert!(same(&s), "restore {restore}");
+        assert_eq!(s.pending, 0);
+    }
+}

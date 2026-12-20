@@ -118,11 +118,14 @@ async fn header<F: ReadNorFlash>(
     Ok(Header::decode(&bytes))
 }
 
+/// Produces the part of a payload that starts at an offset.
+type Fill<'a> = dyn FnMut(usize, &mut [u8]) + 'a;
+
 async fn payload_crc<F: ReadNorFlash>(
     flash: &mut F,
     start: u32,
     len: usize,
-    mut compare: Option<&[u8]>,
+    mut compare: Option<&mut Fill<'_>>,
 ) -> Result<Option<u32>, Error> {
     let mut chunk = [0u8; 64];
     let mut crc = !0;
@@ -134,10 +137,12 @@ async fn payload_crc<F: ReadNorFlash>(
             .read(start + done as u32, part)
             .await
             .map_err(|_| Error::Flash)?;
-        if let Some(expected) = compare.as_mut()
-            && expected[done..done + n] != *part
-        {
-            return Ok(None);
+        if let Some(fill) = compare.as_mut() {
+            let mut expected = [0u8; 64];
+            fill(done, &mut expected[..n]);
+            if expected[..n] != *part {
+                return Ok(None);
+            }
         }
         crc = crc32_update(crc, part);
         done += n;
@@ -150,6 +155,19 @@ pub async fn load<F: ReadNorFlash>(
     flash: &mut F,
     layout: Layout,
     out: &mut [u8],
+) -> Result<Option<Found>, Error> {
+    newest(flash, layout, Some(out)).await
+}
+
+/// Finds the newest valid record without copying it, for flash that can be read in place.
+pub async fn find<F: ReadNorFlash>(flash: &mut F, layout: Layout) -> Result<Option<Found>, Error> {
+    newest(flash, layout, None).await
+}
+
+async fn newest<F: ReadNorFlash>(
+    flash: &mut F,
+    layout: Layout,
+    mut out: Option<&mut [u8]>,
 ) -> Result<Option<Found>, Error> {
     check(flash.capacity(), layout, 1)?;
     let mut candidates = [None, None];
@@ -170,10 +188,12 @@ pub async fn load<F: ReadNorFlash>(
         if payload_crc(flash, start, len, None).await? != Some(h.payload_crc) {
             continue;
         }
-        let dst = out.get_mut(..len).ok_or(Error::TooLarge)?;
-        flash.read(start, dst).await.map_err(|_| Error::Flash)?;
-        if crc32(dst) != h.payload_crc {
-            continue;
+        if let Some(out) = out.as_mut() {
+            let dst = out.get_mut(..len).ok_or(Error::TooLarge)?;
+            flash.read(start, dst).await.map_err(|_| Error::Flash)?;
+            if crc32(dst) != h.payload_crc {
+                continue;
+            }
         }
         return Ok(Some(Found {
             slot,
@@ -191,8 +211,23 @@ pub async fn save<F: NorFlash>(
     current: Option<Found>,
     payload: &[u8],
 ) -> Result<Found, Error> {
+    save_with(flash, layout, current, payload.len(), |at, out| {
+        out.copy_from_slice(&payload[at..at + out.len()])
+    })
+    .await
+}
+
+/// Writes a payload of `len` bytes that `fill` produces in parts. `fill` is asked for every
+/// part again to verify, so it must keep giving the same bytes.
+pub async fn save_with<F: NorFlash>(
+    flash: &mut F,
+    layout: Layout,
+    current: Option<Found>,
+    len: usize,
+    mut fill: impl FnMut(usize, &mut [u8]),
+) -> Result<Found, Error> {
     check(flash.capacity(), layout, F::ERASE_SIZE)?;
-    if payload.len() > layout.capacity() || !payload.len().is_multiple_of(F::WRITE_SIZE.max(4)) {
+    if len > layout.capacity() || !len.is_multiple_of(F::WRITE_SIZE.max(4)) {
         return Err(Error::TooLarge);
     }
     let slot = current.map_or(0, |c| 1 - c.slot);
@@ -202,19 +237,23 @@ pub async fn save<F: NorFlash>(
         .erase(start, start + layout.slot_size)
         .await
         .map_err(|_| Error::Flash)?;
+    let mut chunk = [0u8; 256];
+    let mut crc = !0;
     let mut done = 0;
-    while done < payload.len() {
-        let n = (payload.len() - done).min(256);
+    while done < len {
+        let part = &mut chunk[..(len - done).min(256)];
+        fill(done, part);
+        crc = crc32_update(crc, part);
         flash
-            .write(start + PAYLOAD + done as u32, &payload[done..done + n])
+            .write(start + PAYLOAD + done as u32, part)
             .await
             .map_err(|_| Error::Flash)?;
-        done += n;
+        done += part.len();
     }
     let header = Header {
         sequence,
-        len: payload.len() as u32,
-        payload_crc: crc32(payload),
+        len: len as u32,
+        payload_crc: crc ^ !0,
     };
     let bytes = header.encode();
     flash.write(start, &bytes).await.map_err(|_| Error::Flash)?;
@@ -224,7 +263,7 @@ pub async fn save<F: NorFlash>(
         .await
         .map_err(|_| Error::Flash)?;
     if back != bytes
-        || payload_crc(flash, start + PAYLOAD, payload.len(), Some(payload)).await?
+        || payload_crc(flash, start + PAYLOAD, len, Some(&mut fill)).await?
             != Some(header.payload_crc)
     {
         return Err(Error::Verify);
@@ -232,7 +271,7 @@ pub async fn save<F: NorFlash>(
     Ok(Found {
         slot,
         sequence,
-        len: payload.len(),
+        len,
     })
 }
 

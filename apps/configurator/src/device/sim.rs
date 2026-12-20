@@ -7,7 +7,17 @@ use config_protocol::{
 };
 use keyboard_settings::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, Model};
 
-const TABLES: [usize; 6] = [800 * 2, 774 * 2, 289 * 2, 2048, 64, 1780];
+/// Table sizes in bytes as firmware built for this board has them.
+fn tables(board: &keyboards::Keyboard) -> [usize; 6] {
+    [
+        LAYER_NAMES_COUNT * board.positions() * 2,
+        774 * 2,
+        289 * 2,
+        2048,
+        64,
+        LAYER_NAMES_COUNT * usize::from(board.leds),
+    ]
+}
 
 pub struct Sim {
     board: &'static keyboards::Keyboard,
@@ -138,12 +148,12 @@ impl Sim {
         .is_ok()
     }
 
-    fn bounds(table: Table, offset: u16, len: usize) -> bool {
+    fn bounds(&self, table: Table, offset: u16, len: usize) -> bool {
         let offset = usize::from(offset);
         len <= MAX_CHUNK
             && offset.is_multiple_of(unit(table))
             && len.is_multiple_of(unit(table))
-            && offset + len <= TABLES[table as usize]
+            && offset + len <= tables(self.board)[table as usize]
     }
 
     fn respond(&mut self, request: Request<'_>, scratch: &mut Vec<u8>) -> Vec<u8> {
@@ -166,13 +176,13 @@ impl Sim {
                 columns: self.board.columns,
                 layers: LAYER_NAMES_COUNT as u8,
                 scalars: Model::scalar_count() as u16,
-                tables: TABLES.map(|n| n as u16),
+                tables: tables(self.board).map(|n| n as u16),
                 layer_name_bytes: LAYER_NAME_BYTES as u8,
                 chip_id: None,
                 chip_info: None,
             }),
             Request::ReadTable { table, offset, len } => {
-                if !Self::bounds(table, offset, len.into()) {
+                if !self.bounds(table, offset, len.into()) {
                     Response::Rejected(Reason::OutOfRange)
                 } else {
                     let at = usize::from(offset);
@@ -185,7 +195,7 @@ impl Sim {
                 offset,
                 data,
             } => {
-                let ok = Self::bounds(table, offset, data.len())
+                let ok = self.bounds(table, offset, data.len())
                     && self.write(table, offset.into(), data);
                 done(ok, Reason::OutOfRange)
             }

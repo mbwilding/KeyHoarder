@@ -31,7 +31,7 @@ impl State {
     }
 
     /// Writes keymap positions `from..to` from the local copy.
-    fn write_keys(&mut self, from: usize, to: usize) {
+    pub(crate) fn write_keys(&mut self, from: usize, to: usize) {
         let Some(kb) = &mut self.kb else { return };
         let Some(words) = kb.keys.get(from..to) else {
             return;

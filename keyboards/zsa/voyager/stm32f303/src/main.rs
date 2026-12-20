@@ -5,6 +5,7 @@ use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
 use embassy_executor::Executor;
 use embassy_futures::{join::join3, yield_now};
+use embassy_stm32::flash::Flash;
 use embassy_stm32::{
     Config, bind_interrupts,
     gpio::{Input, Level, Output, Pull, Speed},
@@ -18,8 +19,9 @@ use embassy_time::{Duration, Instant, Ticker, Timer};
 use keyboard_settings::Configuration;
 use keyboards::{BOARD, ZSA_VOYAGER};
 use zsa_voyager::{
-    Bus, BusPowered, Events, Usb, lighting,
+    Bus, BusPowered, Events, Usb, Voyager, lighting,
     scan::{Left, STEPS, Scanner},
+    store::{END, LAYOUT, Store},
     wiring::{ELECTRICAL_COLUMNS, HALF_ROWS, ROWS},
 };
 
@@ -125,6 +127,12 @@ fn settings() -> &'static mut Configuration {
     unsafe { (*core::ptr::addr_of_mut!(SETTINGS)).write(const { Configuration::new() }) }
 }
 
+/// The settings slots as mapped flash. Only for start-up, before anything can save.
+fn saved() -> &'static [u8] {
+    let base = embassy_stm32::flash::FLASH_BASE + LAYOUT.base as usize;
+    unsafe { core::slice::from_raw_parts(base as *const u8, (END - LAYOUT.base) as usize) }
+}
+
 fn now_ms() -> u32 {
     Instant::now().as_millis() as u32
 }
@@ -194,7 +202,10 @@ async fn run(settings: &'static mut Configuration) {
     let id = uid::uid();
     let word = |at: usize| u32::from_le_bytes([id[at], id[at + 1], id[at + 2], id[at + 3]]);
     let events = Events::new();
-    let mut usb = Usb::new([word(0) ^ word(8), word(4)], &events, &BusPowered);
+    let mut store = Store::new(Flash::new_blocking(p.FLASH));
+    store.boot(settings, saved());
+    let id = [word(0) ^ word(8), word(4)];
+    let mut usb = Usb::with_platform(id, &events, &BusPowered, Voyager { store });
 
     let tick = async {
         let mut ticker = Ticker::every(Duration::from_millis(1));

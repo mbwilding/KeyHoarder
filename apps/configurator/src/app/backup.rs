@@ -83,10 +83,11 @@ impl State {
         }
         let layers = kb.layer_names.len();
         let positions = kb.keys.len();
+        let sizes = kb.device.tables;
         let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
         let keys: Vec<u16> = (0..positions).map(|i| model.key(i).unwrap_or(0)).collect();
         for table in TABLES {
-            let data = match table {
+            let mut data = match table {
                 Table::MultiActions => bytes(model.multi_actions()),
                 Table::Keys => bytes(&keys),
                 Table::Combos => bytes(model.combos()),
@@ -94,6 +95,7 @@ impl State {
                 Table::Palette => model.palette().to_vec(),
                 Table::Colors => model.colors().to_vec(),
             };
+            data.truncate(sizes[table as usize].into());
             self.write_table(table, data);
         }
         for index in 0..Model::scalar_count() {

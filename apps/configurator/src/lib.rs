@@ -110,7 +110,9 @@ pub fn start() {
         on_key: Some(|s, event, _| s.record_key(event)),
         ..rune::AppSpec::new("Configurator", (1360.0, 900.0), State::new, ui::view)
     };
-    let app = rune::App::new(spec);
+    // Registers the renderer's layer effects before the first frame. Without it a layer drawn
+    // before any view has built a rotated key trips a debug assertion in Rune.
+    let app = rune::App::new(spec).prewarm_effects(rune::PrewarmEffects::ISOLATION);
     let handle = app.handle();
     #[cfg(target_arch = "wasm32")]
     let app = {

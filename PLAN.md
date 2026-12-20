@@ -27,6 +27,8 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 Add `firmware/neuron-wired` and a half firmware target only when those boards are being worked on. Share wire formats across endpoints. Share Neuron behaviour across controllers. Keep linker scripts, board pins and vendor interfaces local to the target.
 
 ## Progress
+
+* 20 December 2026. Added the [build and flash guide](README.md) for the Voyager and Defy. The Defy upgrade still needs updated pins and a rehearsal.
 * 20 December 2026. Flashed Voyager `0d42ef0` and verified all 78,496 bytes. The Configurator read the saved settings after restart. Typing and an unplugged power cycle remain unchecked.
 
 ### Replacement readiness

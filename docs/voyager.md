@@ -86,7 +86,7 @@ The two references disagree in three places. The community port drives PB8 high 
 
 ## Firmware crate
 
-[`keyboards/zsa/voyager/stm32f303`](../keyboards/zsa/voyager/stm32f303) is the package `zsa-voyager`, built by `cargo xtask firmware zsa/voyager`. It has never been installed.
+[`keyboards/zsa/voyager/stm32f303`](../keyboards/zsa/voyager/stm32f303) is the package `zsa-voyager`, built by `cargo xtask firmware zsa/voyager`. See the [build and flash guide](../README.md#zsa-voyager) for the verified STM32 procedure.
 
 * **Memory.** [`memory.x`](../keyboards/zsa/voyager/stm32f303/memory.x) links the application at `0x08002000..0x0801C000` (104 KiB) and leaves `0x0801C000..0x08020000` (16 KiB, two slots of four pages) for the settings. The loader's first 8 KiB are outside the region. Everything stays inside the 128 KiB both references assume, although the owner's loader advertises 256 KiB. Statics and the stack share the 32 KiB of RAM. The settings (6,820 bytes) live in the 8 KiB of core coupled memory and are copied there from flash before the executor starts.
 * **Start.** The reset code sets the stack pointer and vector table itself, then masks and clears every interrupt and the SysTick the loader may have left. The community port does the same and says the loader jumps without resetting them; the vendor's start-up code is in a submodule that is not checked out, so its handling is unread. D+ is held low for 20 ms so the host sees the loader's device leave.

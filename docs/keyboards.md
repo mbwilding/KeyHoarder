@@ -126,7 +126,7 @@ cargo xtask firmware dygma/defy
 cargo xtask firmware dygma/defy/neuron-wireless
 ```
 
-`keyboards` lists what the registry holds. `firmware` builds every matching `[[firmware]]` entry in release mode. For the Defy this is the same build as `cargo neuron`. `cargo xtask firmware zsa/voyager` builds the [Voyager's controller](voyager.md#firmware-crate), which has not run on hardware.
+`keyboards` lists what the registry holds. `firmware` builds every matching `[[firmware]]` entry in release mode. For the Defy this is the same build as `cargo neuron`. `cargo xtask firmware zsa/voyager` builds the [Voyager's controller](voyager.md#firmware-crate). See the [build and flash guide](../README.md) for both keyboards.
 
 ## Add a keyboard
 

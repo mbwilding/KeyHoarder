@@ -1,0 +1,50 @@
+# ZSA Voyager layout measurements
+
+Measured on 20 December 2026 from the drawing Oryx shows for the public layout `E5AmY` ("Voyager default layout"), read from the page's element positions. These are facts about the drawing, not copied code or assets. Nothing here has been checked against a physical board.
+
+## Key order
+
+Oryx numbers the keys 0 to 51: left half rows top to bottom (0 to 23, six per row), left thumbs (24, 25), right half rows (26 to 49), right thumbs (50, 51). This is the same order as the keymap and LED order in ZSA's firmware source.
+
+## Geometry
+
+One unit is the column pitch. A finger key is drawn 0.95 wide and 0.98 high. Rows are 1.024 apart.
+
+| Column, left half from the outside | 0 | 1 | 2 | 3 | 4 | 5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Offset down from the highest column | 0.292 | 0.292 | 0.146 | 0 | 0.146 | 0.292 |
+
+The right half mirrors the left. In the drawing the inner columns of the two halves are 5.90 apart, centre to centre, which is a drawing choice.
+
+Thumb keys, as centres relative to the centre of the innermost bottom row key (B on the left), both turned 30 degrees clockwise on the left and anticlockwise on the right, mirrored in x on the right:
+
+| Key | x | y | Width | Height |
+| --- | --- | --- | --- | --- |
+| Inner thumb (24, 51) | 0.148 | 1.352 | 0.89 | 0.94 |
+| Outer thumb (25, 50) | 0.845 | 2.021 | 0.89 | 1.40 |
+
+## Layers
+
+The layout has three layers named Main, Sym+Num and Brd+Sys. A key that passes through shows the legend of the layer below and is not marked in the page, so take which keys are transparent from `keymaps/default/keymap.c` in the local `official/zsa-qmk_firmware` checkout.
+
+**Main.** Tap and hold pairs are written tap/hold.
+
+```
+=/Esc  1      2  3  4  5        6  7  8  9  0      -
+CapsWd Q      W  E  R  T        Y  U  I  O  P      \
+Bsp/Sh A      S  D  F  G        H  J  K  L  ;      '/RSh
+OS     Z/LAlt X  C  V  B        N  M  ,  .  //RAlt RCtl
+        Enter/L1  Tab/LCtl    Bsp/Sh  Space/L2
+```
+
+**Sym+Num.**
+
+```
+Esc    F1     F2 F3 F4 F5       F6 F7 F8 F9 F10    F11
+`      !      @  #  $  %        7  8  9  -  /      F12
+(below) ^     &  *  (  )        4  5  6  +  *      Bsp
+(below)(below) [  ]  {  }        1  2  3  .  =      Enter
+        (below)   (below)     (below)  0
+```
+
+**Brd+Sys.** Top left six are lighting keys: toggle lighting, toggle layer colours, next animation, pause animation, brightness down, brightness up. Left middle rows hold volume down, volume up, mute, then previous track, next track, stop, play. Three bottom row keys (C, V, B positions) are layer colour keys. Right half: Reset at the top right, PgUp Home Up End on the second row, PgDn Left Down Right on the third, and Prev Tab and Next Tab on the M and comma positions.

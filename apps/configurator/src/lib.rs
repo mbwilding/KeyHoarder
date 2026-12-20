@@ -6,6 +6,7 @@
 pub mod app;
 pub mod device;
 pub mod model;
+pub mod platform;
 pub mod ui;
 
 pub use app::{Page, State};

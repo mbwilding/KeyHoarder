@@ -598,3 +598,27 @@ fn recording_adds_typed_keys_to_the_macro() {
         ]
     );
 }
+
+#[test]
+fn f13_menu_picks_a_key_and_closes() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "key/17");
+    assert!(rt.find("pick/104").is_none());
+    click(&mut rt, "pick/more");
+    click(&mut rt, "pick/110");
+    assert!(!rt.state.ui.fn_menu && rt.find("pick/110").is_none());
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.key(rt.state.ui.layer, 17), 110);
+}
+
+#[test]
+fn user_agents_name_their_system() {
+    use crate::platform::Os;
+    for (agent, os) in [
+        ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", Os::Windows),
+        ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", Os::Mac),
+        ("Mozilla/5.0 (X11; Linux x86_64)", Os::Linux),
+    ] {
+        assert_eq!(Os::from_user_agent(agent), os);
+    }
+}

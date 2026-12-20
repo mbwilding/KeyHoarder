@@ -117,6 +117,7 @@ pub struct Ui {
     pub custom_code: TextEdit,
     /// Whether the picker shows its raw key code field.
     pub custom_open: bool,
+    pub fn_menu: bool,
     pub macro_index: usize,
     pub macro_step: Option<usize>,
     pub macro_action: MacroAction,
@@ -142,6 +143,7 @@ impl Default for Ui {
             layer_name: TextEdit::new(""),
             custom_code: TextEdit::new(""),
             custom_open: false,
+            fn_menu: false,
             macro_index: 0,
             macro_step: None,
             macro_action: MacroAction::default(),

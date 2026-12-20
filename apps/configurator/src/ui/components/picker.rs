@@ -34,7 +34,7 @@ impl PickerTab {
     }
 }
 
-pub const HEIGHT: f32 = 372.0;
+pub const HEIGHT: f32 = 340.0;
 const KEY_W: f32 = 36.0;
 const KEY_H: f32 = 28.0;
 const KEY_GAP: f32 = 4.0;
@@ -132,76 +132,158 @@ const MAIN: [&[(u8, f32)]; 6] = [
     ],
 ];
 
-const NAVIGATION: [&[(u8, f32)]; 6] = [
+/// The cluster right of the main block. The F13 to F24 menu sits above it.
+const NAVIGATION: [&[(u8, f32)]; 5] = [
     &[(70, 1.0), (71, 1.0), (72, 1.0)],
     &[(73, 1.0), (74, 1.0), (75, 1.0)],
     &[(76, 1.0), (77, 1.0), (78, 1.0)],
-    &[(0, 1.0)],
     &[(0, 1.0), (82, 1.0)],
     &[(80, 1.0), (81, 1.0), (79, 1.0)],
 ];
 
-const NUMPAD: [&[(u8, f32)]; 6] = [
-    &[(0, 1.0)],
-    &[(83, 1.0), (84, 1.0), (85, 1.0), (86, 1.0)],
-    &[(95, 1.0), (96, 1.0), (97, 1.0), (87, 1.0)],
+/// The number pad without its right column, which holds the two tall keys.
+const NUMPAD: [&[(u8, f32)]; 5] = [
+    &[(83, 1.0), (84, 1.0), (85, 1.0)],
+    &[(95, 1.0), (96, 1.0), (97, 1.0)],
     &[(92, 1.0), (93, 1.0), (94, 1.0)],
-    &[(89, 1.0), (90, 1.0), (91, 1.0), (88, 1.0)],
+    &[(89, 1.0), (90, 1.0), (91, 1.0)],
     &[(98, 2.0), (99, 1.0)],
 ];
 
-/// Keys without a place on the drawn blocks.
-const EXTRA: [u8; 15] = [
-    104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 50, 100, 102,
-];
-
-fn short(usage: u8) -> String {
-    let label = kc::usage_label(usage).unwrap_or_default();
-    label
-        .strip_prefix("KP ")
-        .map(str::to_owned)
-        .unwrap_or(label)
+/// What a picker key shows.
+enum Legend {
+    One(&'static str),
+    /// Two lines of the same size.
+    Two(&'static str, &'static str),
+    /// A main legend with a fainter second one, such as a digit and its shifted symbol.
+    Pair(&'static str, &'static str),
+    Icon(&'static str),
+    Glyph(crate::platform::Glyph),
+    Name(String),
 }
 
-/// Labels too long for one line of a picker key, split in two.
-const STACKED: [(&str, [&str; 2]); 8] = [
-    ("PRINT", ["Print", "Scr"]),
-    ("SCROLL", ["Scroll", "Lock"]),
-    ("PAUSE", ["Pause", "Break"]),
-    ("HOME", ["Home", ""]),
-    ("PGUP", ["Page", "Up"]),
-    ("PGDN", ["Page", "Down"]),
-    ("POWER", ["Power", ""]),
-    ("ALTGR", ["Alt", "Gr"]),
-];
+const UP: &str = "M12 19V5M6 11l6-6 6 6";
+const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
+const LEFT: &str = "M19 12H5M11 6l-6 6 6 6";
+const RIGHT: &str = "M5 12h14M13 6l6 6-6 6";
 
-/// A picker key's label, sized to stay inside a key `width` wide.
-fn legend(label: &str, width: f32, color: rune::Color) -> El {
-    // Semi bold capitals of this typeface run about two thirds of the size wide.
-    let fit = |text: &str, largest: f32| {
-        let count = text.chars().count().max(1) as f32;
-        ((width - 6.0) / (0.68 * count)).clamp(7.0, largest)
-    };
-    let style = |size: f32| rune::TextStyle::new(size, 600.0);
-    match STACKED.iter().find(|(name, _)| *name == label) {
-        Some((_, [upper, lower])) if width <= KEY_W => {
-            let size = fit(upper, 9.0).min(fit(lower, 9.0));
-            let mut lines = col()
-                .items_center()
-                .child(text(*upper).font(style(size)).color(color));
-            if !lower.is_empty() {
-                lines = lines.child(text(*lower).font(style(size)).color(color));
-            }
-            lines
-        }
-        _ => super::key_label(label, style(fit(label, 12.0)), color),
+fn legend(usage: u8) -> Legend {
+    use Legend::{Icon, Name, One, Pair, Two};
+    match usage {
+        30 => Pair("1", "!"),
+        31 => Pair("2", "@"),
+        32 => Pair("3", "#"),
+        33 => Pair("4", "$"),
+        34 => Pair("5", "%"),
+        35 => Pair("6", "^"),
+        36 => Pair("7", "&"),
+        37 => Pair("8", "*"),
+        38 => Pair("9", "("),
+        39 => Pair("0", ")"),
+        40 => Icon("M19 6v7H6M10 9l-4 4 4 4"),
+        42 => Icon("M9 6h11v12H9l-5-6zM12.5 10l4 4M16.5 10l-4 4"),
+        43 => Icon("M4 9h13M13 5l4 4-4 4M20 5v8M20 16H7M11 12l-4 4 4 4M4 12v8"),
+        44 => Icon("M5 10v4h14v-4"),
+        45 => Pair("-", "_"),
+        46 => Pair("=", "+"),
+        47 => Pair("[", "{"),
+        48 => Pair("]", "}"),
+        49 => Pair("\\", "|"),
+        51 => Pair(";", ":"),
+        52 => Pair("'", "\""),
+        53 => Pair("`", "~"),
+        54 => Pair(",", "<"),
+        55 => Pair(".", ">"),
+        56 => Pair("/", "?"),
+        57 => Icon("M12 4l8 9h-4.5v3h-7v-3H4zM8.5 20h7"),
+        70 => Two("Print", "Scr"),
+        71 => Two("Scroll", "Lock"),
+        72 => Two("Pause", "Break"),
+        73 => One("Ins"),
+        74 => One("Home"),
+        75 => Two("Page", "Up"),
+        76 => One("Del"),
+        77 => One("End"),
+        78 => Two("Page", "Dwn"),
+        79 => Icon(RIGHT),
+        80 => Icon(LEFT),
+        81 => Icon(DOWN),
+        82 => Icon(UP),
+        83 => Two("Num", "Lock"),
+        84 => One("/"),
+        85 => One("*"),
+        86 => One("-"),
+        87 => One("+"),
+        88 => One("Enter"),
+        89 => Pair("1", "End"),
+        90 => Pair("2", "\u{2193}"),
+        91 => Pair("3", "PgDw"),
+        92 => Pair("4", "\u{2190}"),
+        93 => One("5"),
+        94 => Pair("6", "\u{2192}"),
+        95 => Pair("7", "Home"),
+        96 => Pair("8", "\u{2191}"),
+        97 => Pair("9", "PgUp"),
+        98 => Pair("0", "Ins"),
+        99 => Pair(".", "Del"),
+        101 => Icon("M5 7h14M5 12h14M5 17h14"),
+        224 | 228 => One("Ctrl"),
+        225 | 229 => Icon("M12 4l8 9h-4.5v6h-7v-6H4z"),
+        226 | 230 => One("Alt"),
+        227 | 231 => Legend::Glyph(crate::platform::current().super_icon()),
+        _ => Name(kc::usage_label(usage).unwrap_or_default()),
     }
 }
 
-fn key(p: &Palette, usage: u8, width: f32, current: Option<u8>, enabled: bool) -> El {
+fn face(p: &Palette, usage: u8, width: f32, stacked: bool, color: rune::Color) -> El {
+    // Semi bold letters of this typeface run about two thirds of the size wide.
+    let fit = |text: &str, largest: f32| {
+        let count = text.chars().count().max(1) as f32;
+        ((width - 6.0) / (0.66 * count)).clamp(6.5, largest)
+    };
+    let style = |size: f32| rune::TextStyle::new(size, 600.0);
+    let line = |label: &str, size: f32, color| super::key_label(label, style(size), color);
+    match legend(usage) {
+        Legend::One(label) => line(label, fit(label, 12.0), color),
+        Legend::Name(label) => line(&label, fit(&label, 12.0), color),
+        Legend::Two(upper, lower) => {
+            let size = fit(upper, 9.0).min(fit(lower, 9.0));
+            col()
+                .items_center()
+                .child(line(upper, size, color))
+                .child(line(lower, size, color))
+        }
+        Legend::Pair(main, second) if stacked => col()
+            .items_center()
+            .child(line(main, 11.0, color))
+            .child(line(second, fit(second, 8.0), p.faint)),
+        Legend::Pair(main, second) => row()
+            .gap(3.0)
+            .items_end()
+            .child(line(main, 12.0, color))
+            .child(line(second, 8.5, p.faint)),
+        Legend::Glyph(glyph) => {
+            let [w, h] = glyph.size;
+            let shape = if glyph.filled {
+                rune::Shape::new().fill_svg(glyph.path, color)
+            } else {
+                rune::Shape::new().stroke_svg(glyph.path, 1.6, rune::LineCap::Round, color)
+            };
+            el().size(16.0 * w / h, 16.0).shape(shape.view_box(w, h))
+        }
+        Legend::Icon(path) => el().size(16.0, 16.0).shape(
+            rune::Shape::new()
+                .stroke_svg(path, 1.6, rune::LineCap::Round, color)
+                .view_box(24.0, 24.0),
+        ),
+    }
+}
+
+fn key(p: &Palette, usage: u8, width: f32, rows: f32, current: Option<u8>, enabled: bool) -> El {
     let w = width * KEY_W + (width - 1.0) * KEY_GAP;
+    let h = rows * KEY_H + (rows - 1.0) * KEY_GAP;
     if usage == 0 {
-        return el().size(w, KEY_H);
+        return el().size(w, h);
     }
     let selected = current == Some(usage);
     let b = el()
@@ -211,18 +293,23 @@ fn key(p: &Palette, usage: u8, width: f32, current: Option<u8>, enabled: bool) -
         .help(kc::usage_name(usage))
         .focusable(enabled)
         .disabled(!enabled)
-        .size(w, KEY_H)
+        .size(w, h)
         .center()
         .radius(5.0)
         .fill(if selected { p.accent } else { p.chip })
-        .child(legend(
-            &short(usage),
+        .child(face(
+            p,
+            usage,
             w,
+            (83..=99).contains(&usage),
             if enabled { p.text } else { p.faint },
         ));
     if enabled {
         b.hover_fill(if selected { p.accent } else { p.chip_hover })
-            .on_press(move |s: &mut State| s.pick(u16::from(usage)))
+            .on_press(move |s: &mut State| {
+                s.ui.fn_menu = false;
+                s.pick(u16::from(usage));
+            })
     } else {
         b
     }
@@ -233,11 +320,85 @@ fn block(p: &Palette, rows: &[&[(u8, f32)]], current: Option<u8>, enabled: bool)
     for keys in rows {
         let mut line = row().gap(KEY_GAP);
         for &(usage, width) in *keys {
-            line = line.child(key(p, usage, width, current, enabled));
+            line = line.child(key(p, usage, width, 1.0, current, enabled));
         }
         block = block.child(line);
     }
     block
+}
+
+/// The F13+ key above the navigation cluster and, while open, its list of F13 to F24.
+fn more(p: &Palette, open: bool, current: Option<u8>, enabled: bool) -> El {
+    let held = current.filter(|u| (104..=115).contains(u));
+    let label = held.map_or("F13+".to_owned(), |u| format!("F{}", u - 91));
+    let color = if enabled { p.text } else { p.faint };
+    let toggle = row()
+        .key("pick/more")
+        .role("button")
+        .label("F13 to F24")
+        .focusable(enabled)
+        .disabled(!enabled)
+        .size(2.0 * KEY_W + KEY_GAP, KEY_H)
+        .center()
+        .gap(6.0)
+        .radius(5.0)
+        .fill(if held.is_some() { p.accent } else { p.chip })
+        .child(
+            text(label)
+                .font(rune::TextStyle::new(11.0, 600.0))
+                .color(color),
+        )
+        .child(
+            el().size(8.0, 12.0).shape(
+                rune::Shape::new()
+                    .stroke_svg(
+                        "M1 4.5 4 1.5 7 4.5M1 7.5 4 10.5 7 7.5",
+                        1.2,
+                        rune::LineCap::Round,
+                        color,
+                    )
+                    .view_box(8.0, 12.0),
+            ),
+        );
+    let toggle = if enabled {
+        toggle
+            .hover_fill(if held.is_some() {
+                p.accent
+            } else {
+                p.chip_hover
+            })
+            .on_press(|s: &mut State| s.ui.fn_menu = !s.ui.fn_menu)
+    } else {
+        toggle
+    };
+    if !open || !enabled {
+        return toggle;
+    }
+    let mut items = col()
+        .key("pick/more-list")
+        .gap(KEY_GAP)
+        .padding(6.0)
+        .radius(theme::RADIUS)
+        .fill(p.raised)
+        .border(1.0, p.line)
+        .anchored("pick/more", rune::Side::Bottom, rune::Align::Start, 6.0);
+    for line in [104u8..=107, 108..=111, 112..=115] {
+        let mut keys = row().gap(KEY_GAP);
+        for usage in line {
+            keys = keys.child(key(p, usage, 1.0, 1.0, current, enabled));
+        }
+        items = items.child(keys);
+    }
+    el().child(toggle).child(
+        el().raise()
+            .child(
+                el().key("pick/more-backdrop")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .anchored_backdrop("pick/more")
+                    .on_press(|s: &mut State| s.ui.fn_menu = false),
+            )
+            .child(items),
+    )
 }
 
 fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
@@ -246,10 +407,6 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
         Some(Action::Key { usage, mods }) => (Some(usage), mods),
         _ => (None, 0),
     };
-    let mut extra = row().gap(KEY_GAP).flex_wrap();
-    for usage in EXTRA {
-        extra = extra.child(key(p, usage, 1.0, current, enabled));
-    }
     let mut shortcut = row()
         .gap(6.0)
         .items_center()
@@ -354,10 +511,26 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
                 .gap(12.0)
                 .flex_wrap()
                 .child(block(p, &MAIN, current, enabled))
-                .child(block(p, &NAVIGATION, current, enabled))
-                .child(block(p, &NUMPAD, current, enabled)),
-        )
-        .child(extra);
+                .child(
+                    col()
+                        .gap(KEY_GAP)
+                        .child(more(p, s.ui.fn_menu, current, enabled))
+                        .child(block(p, &NAVIGATION, current, enabled)),
+                )
+                .child(
+                    row()
+                        .gap(KEY_GAP)
+                        .items_end()
+                        .child(block(p, &NUMPAD, current, enabled))
+                        .child(
+                            col()
+                                .gap(KEY_GAP)
+                                .child(key(p, 86, 1.0, 1.0, current, enabled))
+                                .child(key(p, 87, 1.0, 2.0, current, enabled))
+                                .child(key(p, 88, 1.0, 2.0, current, enabled)),
+                        ),
+                ),
+        );
     if !enabled {
         well = well.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

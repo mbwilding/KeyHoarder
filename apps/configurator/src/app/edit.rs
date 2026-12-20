@@ -261,6 +261,72 @@ impl State {
         }
     }
 
+    pub fn toggle_recording(&mut self) {
+        self.ui.macro_recording = !self.ui.macro_recording;
+    }
+
+    /// Adds a key typed in the window to the macro while recording. Returns whether the key
+    /// was taken. The window reports presses only, so each key becomes a tap inside the
+    /// modifiers held with it, without timing.
+    pub fn record_key(&mut self, event: &rune::KeyEvent) -> bool {
+        use rune::Key;
+        if !self.ui.macro_recording || self.page != Page::Macros {
+            return false;
+        }
+        let mods = &event.mods;
+        let mut shift = mods.shift;
+        let usage = match &event.key {
+            Key::Escape => {
+                self.ui.macro_recording = false;
+                return true;
+            }
+            Key::Text(t) if !(mods.ctrl || mods.alt || mods.logo) => {
+                let (steps, _) = text::steps(t);
+                if !steps.is_empty() {
+                    self.add_steps(steps);
+                }
+                return true;
+            }
+            Key::Text(t) => t.chars().next().and_then(text::usage).map(|(u, s)| {
+                shift |= s;
+                u
+            }),
+            Key::Command(c) => text::usage(*c).map(|(u, s)| {
+                shift |= s;
+                u
+            }),
+            Key::Enter => Some(40),
+            Key::Backspace => Some(42),
+            Key::Tab => Some(43),
+            Key::Insert => Some(73),
+            Key::Home => Some(74),
+            Key::PageUp => Some(75),
+            Key::Delete => Some(76),
+            Key::End => Some(77),
+            Key::PageDown => Some(78),
+            Key::Right => Some(79),
+            Key::Left => Some(80),
+            Key::Down => Some(81),
+            Key::Up => Some(82),
+            _ => None,
+        };
+        let Some(usage) = usage else { return true };
+        let held: Vec<u16> = [
+            (mods.ctrl, 224),
+            (shift, 225),
+            (mods.alt, 226),
+            (mods.logo, 227),
+        ]
+        .into_iter()
+        .filter_map(|(on, code)| on.then_some(code))
+        .collect();
+        let mut steps: Vec<Step> = held.iter().map(|&m| Step::Down(m)).collect();
+        steps.push(Step::Tap(usage));
+        steps.extend(held.iter().rev().map(|&m| Step::Up(m)));
+        self.add_steps(steps);
+        true
+    }
+
     pub fn add_delay(&mut self) {
         match self.ui.macro_delay.text.trim().parse::<u16>() {
             Ok(ms) if ms > 0 => self.add_steps(vec![Step::Delay(ms)]),

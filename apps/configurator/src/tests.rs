@@ -508,3 +508,34 @@ fn discard_changes_writes_the_loaded_settings_back() {
         rt.state.ready().unwrap().key(0, 17)
     );
 }
+
+#[test]
+fn recording_adds_typed_keys_to_the_macro() {
+    let mut s = connected();
+    s.go(Page::Macros);
+    s.add_macro();
+    let key = |key, ctrl| rune::KeyEvent {
+        key,
+        mods: rune::Mods {
+            ctrl,
+            ..Default::default()
+        },
+    };
+    assert!(!s.record_key(&key(rune::Key::Text("a".into()), false)));
+    s.toggle_recording();
+    assert!(s.record_key(&key(rune::Key::Text("a".into()), false)));
+    assert!(s.record_key(&key(rune::Key::Text("c".into()), true)));
+    assert!(s.record_key(&key(rune::Key::Enter, false)));
+    assert!(s.record_key(&key(rune::Key::Escape, false)));
+    assert!(!s.ui.macro_recording);
+    assert_eq!(
+        s.ready().unwrap().macros[0],
+        vec![
+            macros::Step::Tap(4),
+            macros::Step::Down(224),
+            macros::Step::Tap(6),
+            macros::Step::Up(224),
+            macros::Step::Tap(40),
+        ]
+    );
+}

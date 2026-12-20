@@ -273,6 +273,9 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
 
 fn icon(p: &Palette, action: MacroAction, on: bool) -> El {
     let path = match action {
+        MacroAction::Record => {
+            "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"
+        }
         MacroAction::Text => "M6 17 12 4l6 13M8.3 12h7.4M5 21h14",
         MacroAction::Keys => "M3 6h18v12H3zM6.5 10h1M10 10h1M13.5 10h1M17 10h.5M7 14h10",
         MacroAction::Special => {
@@ -298,6 +301,7 @@ fn actions(s: &State, p: &Palette) -> El {
             .child(text("Actions").font(theme::BIG).color(p.text)),
     );
     for (action, title) in [
+        (MacroAction::Record, "Record macro"),
         (MacroAction::Text, "Text"),
         (MacroAction::Keys, "Keys"),
         (MacroAction::Special, "Special functions"),
@@ -343,6 +347,37 @@ fn configure(s: &State, p: &Palette) -> El {
             .child(controls::primary(p, key, "Add to timeline", true, run))
     };
     let (hint, pane) = match s.ui.macro_action {
+        MacroAction::Record => (
+            "Type in this window while recording. Each key is added as a tap with the modifiers held with it; timing and separate presses are not recorded. Escape stops.",
+            col()
+                .gap(14.0)
+                .child(
+                    text(if s.ui.macro_recording {
+                        "Recording. Press keys now."
+                    } else {
+                        "Not recording"
+                    })
+                    .key("record-state")
+                    .font(theme::HEADING)
+                    .color(if s.ui.macro_recording { p.pink } else { p.soft }),
+                )
+                .child(
+                    row().w_full().justify_end().child(
+                        controls::primary(
+                            p,
+                            "macro-record",
+                            if s.ui.macro_recording {
+                                "Stop recording"
+                            } else {
+                                "Start recording"
+                            },
+                            true,
+                            State::toggle_recording,
+                        )
+                        .chain_on_press(|_: &mut State, tx: &mut rune::Tx| tx.blur()),
+                    ),
+                ),
+        ),
         MacroAction::Text => (
             "Type text and the macro gets every key press needed to write it.",
             col()

@@ -107,6 +107,7 @@ pub fn start() {
             include_bytes!("../assets/fonts/LibreFranklin-Bold.ttf"),
         ],
         families: ("Libre Franklin", "ui-monospace"),
+        on_key: Some(|s, event, _| s.record_key(event)),
         ..rune::AppSpec::new("Configurator", (1360.0, 900.0), State::new, ui::view)
     };
     let app = rune::App::new(spec);

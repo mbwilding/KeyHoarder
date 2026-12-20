@@ -88,6 +88,7 @@ pub enum Dialog {
 /// What the Macro Editor's Configure pane adds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MacroAction {
+    Record,
     #[default]
     Text,
     Keys,
@@ -116,6 +117,7 @@ pub struct Ui {
     pub macro_index: usize,
     pub macro_step: Option<usize>,
     pub macro_action: MacroAction,
+    pub macro_recording: bool,
     pub macro_text: TextEdit,
     pub macro_delay: TextEdit,
     pub superkey: usize,
@@ -140,6 +142,7 @@ impl Default for Ui {
             macro_index: 0,
             macro_step: None,
             macro_action: MacroAction::default(),
+            macro_recording: false,
             macro_text: TextEdit::new(""),
             macro_delay: TextEdit::new("100"),
             superkey: 0,

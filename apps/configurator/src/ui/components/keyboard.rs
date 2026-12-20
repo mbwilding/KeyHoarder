@@ -16,6 +16,8 @@ pub struct Face {
     pub selected: bool,
     /// A second highlight, such as the members of a combo.
     pub marked: bool,
+    /// The colour of the key's LED on this layer, when it is lit.
+    pub led: Option<[u8; 3]>,
 }
 
 /// The largest key unit that fits the layout in `width` by `height`.
@@ -50,6 +52,13 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
         (p.accent.alpha(0.5), p.key_base, p.accent_soft, 1.5)
     } else {
         (p.key, p.key_base, p.key_line, 1.5)
+    };
+    let (base_fill, line) = match face.led {
+        Some([r, g, b]) if !face.selected => {
+            let led = rune::Color::srgb_u8(r, g, b);
+            (led.alpha(0.3), led)
+        }
+        _ => (base_fill, line),
     };
     let base = outline::rounded(&base, 5.0 * px);
     let top = outline::rounded(&top, 4.0 * px);

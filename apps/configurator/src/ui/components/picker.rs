@@ -163,6 +163,41 @@ fn short(usage: u8) -> String {
         .unwrap_or(label)
 }
 
+/// Labels too long for one line of a picker key, split in two.
+const STACKED: [(&str, [&str; 2]); 8] = [
+    ("PRINT", ["Print", "Scr"]),
+    ("SCROLL", ["Scroll", "Lock"]),
+    ("PAUSE", ["Pause", "Break"]),
+    ("HOME", ["Home", ""]),
+    ("PGUP", ["Page", "Up"]),
+    ("PGDN", ["Page", "Down"]),
+    ("POWER", ["Power", ""]),
+    ("ALTGR", ["Alt", "Gr"]),
+];
+
+/// A picker key's label, sized to stay inside a key `width` wide.
+fn legend(label: &str, width: f32, color: rune::Color) -> El {
+    // Semi bold capitals of this typeface run about two thirds of the size wide.
+    let fit = |text: &str, largest: f32| {
+        let count = text.chars().count().max(1) as f32;
+        ((width - 6.0) / (0.68 * count)).clamp(7.0, largest)
+    };
+    let style = |size: f32| rune::TextStyle::new(size, 600.0);
+    match STACKED.iter().find(|(name, _)| *name == label) {
+        Some((_, [upper, lower])) if width <= KEY_W => {
+            let size = fit(upper, 9.0).min(fit(lower, 9.0));
+            let mut lines = col()
+                .items_center()
+                .child(text(*upper).font(style(size)).color(color));
+            if !lower.is_empty() {
+                lines = lines.child(text(*lower).font(style(size)).color(color));
+            }
+            lines
+        }
+        _ => super::key_label(label, style(fit(label, 12.0)), color),
+    }
+}
+
 fn key(p: &Palette, usage: u8, width: f32, current: Option<u8>, enabled: bool) -> El {
     let w = width * KEY_W + (width - 1.0) * KEY_GAP;
     if usage == 0 {
@@ -180,13 +215,9 @@ fn key(p: &Palette, usage: u8, width: f32, current: Option<u8>, enabled: bool) -
         .center()
         .radius(5.0)
         .fill(if selected { p.accent } else { p.chip })
-        .child(super::key_label(
+        .child(legend(
             &short(usage),
-            if short(usage).chars().count() > 3 {
-                theme::TINY
-            } else {
-                theme::SMALL
-            },
+            w,
             if enabled { p.text } else { p.faint },
         ));
     if enabled {

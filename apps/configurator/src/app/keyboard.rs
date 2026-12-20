@@ -105,6 +105,18 @@ impl Keyboard {
             .unwrap_or(0)
     }
 
+    /// The colour a layer lights the key at a matrix position with, as red, green and blue.
+    /// `None` when the key has no LED or the layer leaves it dark.
+    pub fn led_color(&self, layer: u8, index: usize) -> Option<[u8; 3]> {
+        let layout = self.layout?;
+        let key = layout.keys.iter().find(|k| layout.index(k) == index)?;
+        let led = usize::from(layer) * usize::from(layout.leds) + usize::from(key.led?);
+        let entry = usize::from(*self.tables[5].get(led)?);
+        let &[r, g, b, w] = self.tables[4].as_chunks::<4>().0.get(entry)?;
+        let lit = [r, g, b].map(|c| c.saturating_add(w));
+        (lit != [0; 3]).then_some(lit)
+    }
+
     /// Whether the keyboard last reported the key at a matrix position as held.
     pub fn is_held(&self, index: usize) -> bool {
         self.held

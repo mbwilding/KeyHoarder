@@ -97,6 +97,7 @@ pub fn board(
         legend: kb.legend(kb.key(layer, index)),
         selected: selected(index),
         marked: marked(index),
+        led: kb.led_color(layer, index),
     };
     match kb.layout {
         Some(layout) => {

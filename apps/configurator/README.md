@@ -10,7 +10,7 @@ It talks only the [HID configuration protocol](../../docs/config-protocol.md). T
 | --- | --- |
 | Keyboard Manager | Connect, disconnect, read the settings again, see the device, both halves and the event log |
 | Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer |
-| Live | The keyboard as it is used: held keys light up and the legends follow the active layer. It changes no setting. On the simulated keyboard, click a key to hold it |
+| Live | The keyboard as it is used: held keys light up and the legends follow the active layer. It changes no setting. On the simulated keyboard, click a key to hold it. Here and in the Layout Editor each key is outlined in the colour its layer's colour map gives its LED; underglow is not drawn |
 | Macro Editor | Step timeline, typed text, delays, picked keys, move, change and delete steps, memory meter, run on the keyboard |
 | Superkeys Editor | Five actions per Superkey, up to 70 |
 | Combo Editor | Two to six keys on a layer that produce another key, up to 32 |

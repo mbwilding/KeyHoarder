@@ -10,49 +10,28 @@ use rune::{El, col, el, row, text};
 pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let Some(kb) = s.ready() else { return el() };
     let layer = kb.active_layer.unwrap_or(0);
-    let positions = kb.positions();
-    let held: Vec<String> = (0..positions)
-        .filter(|&i| kb.is_held(i))
-        .map(|i| {
-            let legend = kb.legend(kb.key(layer, i));
-            [legend.top, legend.label].join(" ").trim().to_owned()
-        })
-        .collect();
-    let status = row()
-        .gap(12.0)
-        .items_center()
-        .child(
-            row()
-                .key("live-layer")
-                .gap(8.0)
-                .items_center()
-                .child(
-                    el().size(34.0, 34.0)
-                        .center()
-                        .radius(theme::RADIUS)
-                        .fill(p.accent)
-                        .child(
-                            text((u16::from(layer) + 1).to_string())
-                                .font(theme::STRONG)
-                                .color(rune::Color::WHITE),
-                        ),
-                )
-                .child(
-                    text(kb.layer_title(layer))
-                        .font(theme::HEADING)
-                        .color(p.text),
-                ),
-        )
-        .child(
-            text(if held.is_empty() {
-                "No keys held".to_owned()
-            } else {
-                held.join("  ")
-            })
-            .key("live-held")
-            .font(theme::BODY)
-            .color(p.muted),
-        );
+    let status = row().child(
+        row()
+            .key("live-layer")
+            .gap(8.0)
+            .items_center()
+            .child(
+                el().size(34.0, 34.0)
+                    .center()
+                    .radius(theme::RADIUS)
+                    .fill(p.accent)
+                    .child(
+                        text((u16::from(layer) + 1).to_string())
+                            .font(theme::STRONG)
+                            .color(rune::Color::WHITE),
+                    ),
+            )
+            .child(
+                text(kb.layer_title(layer))
+                    .font(theme::HEADING)
+                    .color(p.text),
+            ),
+    );
     let room = (space.width, space.height - 64.0 - 120.0);
     let board = layout::board(
         p,

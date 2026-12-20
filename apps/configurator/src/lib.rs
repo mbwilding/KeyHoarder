@@ -28,6 +28,11 @@ fn demo_live(s: &mut State) {
     }
 }
 
+fn demo_colors(s: &mut State) {
+    demo(s);
+    s.show_layer(1);
+}
+
 fn demo_layers(s: &mut State) {
     demo(s);
     s.ui.picker = ui::components::picker::PickerTab::Layers;
@@ -98,6 +103,7 @@ pub fn start() {
         scenes: &[
             ("layout", demo),
             ("live", demo_live),
+            ("colors", demo_colors),
             ("layers", demo_layers),
             ("media", demo_media),
             ("mouse", demo_mouse),

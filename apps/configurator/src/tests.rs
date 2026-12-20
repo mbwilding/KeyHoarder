@@ -172,9 +172,16 @@ fn live_view_follows_held_keys_and_layers() {
     assert!(!rt.state.ready().unwrap().is_held(17), "not watching yet");
     change(&mut rt, |s| s.simulate_key(17));
 
+    // Keys take the colour their layer's colour map gives their LED.
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.led_color(0, 0), Some([255; 3]));
+    assert_eq!(kb.led_color(1, 18), Some([0, 208, 255]));
+    assert_eq!((kb.led_color(1, 17), kb.led_color(0, 7)), (None, None));
+
     click(&mut rt, "nav/Live");
     assert_eq!(rt.state.page, Page::Live);
     assert!(rt.find("save").is_none() && rt.find("live-layer").is_some());
+    assert!(rt.find("live-held").is_none());
     click(&mut rt, "key/17");
     click(&mut rt, "key/0");
     let kb = rt.state.ready().unwrap();

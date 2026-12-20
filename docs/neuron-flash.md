@@ -200,30 +200,32 @@ The app does not check which build is installed and cannot tell whether an image
 
 | Item | Value |
 | --- | --- |
-| Source required before erase | third HID build `C0002e000,00017778,a14167c5#` |
-| Candidate | `0x2E000..0x428B0`, 84,144 bytes, CRC32 `53dba730` |
-| Candidate SHA256 | `3bbc555f3104e8214d4d02b1e098c75db514d610bd968398942954928d406764` |
+| Source required before erase | fourth HID build `C0002e000,000148b0,53dba730#` |
+| Candidate | `0x2E000..0x42878`, 84,088 bytes, CRC32 `0019b822` |
+| Candidate SHA256 | `67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb` |
 | Erase | `0x2E000..0x43000`, refused above `0x49000` |
 | Features | first save, key confirmation, N2 reboot, SPI and settings diagnostics, patched internal RC startup |
-| Changes | one tap-hold engine; five `taphold.*` scalars in record section 11, so the saved scalars fall back to defaults until a converted record is restored |
+| Changes | Ten editable layers, no fixed layers, USB name Dygma Defy. Back up the fourth build with the client from `81c0b15` before changing the settings protocol. |
 
-Build and rehearse it with the third HID build archived as the installed image:
+Build and rehearse it with the fourth HID build archived as the installed image:
 
 ```sh
-cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
+DYGMA_BACKUP=/private/path/export.json cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade
 ```
 
-The rehearsal seeds the installed build and occupied stock pages, checks the guard prefix with damaged application and RF controls, installs the candidate through historical N2 at both erase limits and interrupts it at 775 install states, then replays stock rollback over 1,204 states with blank and saved settings, 3,183 in all. The candidate is archived under `target/trial-candidate/<sha256>/`.
+The rehearsal seeds the installed build and occupied stock pages, checks the guard prefix with damaged application and RF controls, installs the candidate through historical N2 at both erase limits and interrupts it at 678 install states, then replays stock rollback over 1,204 states with blank and saved settings, 3,086 in all. The candidate is archived under `target/trial-candidate/<sha256>/`.
 
 ```sh
 cargo flash-neuron --enter-bootloader --device /dev/hidrawN --confirm-request-page
 cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> target/trial-candidate/<sha256>/neuron-wireless.elf \
-  --write <bootloader-port> 3bbc555f3104e8214d4d02b1e098c75db514d610bd968398942954928d406764
+  --write <bootloader-port> 67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb
 cargo flash-neuron --identify --device /dev/hidrawN
 ```
 
 The loader port can differ from any earlier one; list `/dev/serial/by-id` first. Every step needs separate approval on hardware.
+
+**Fifth HID build installed on 20 December 2026.** Rebuilding `c9aeeed` reproduced the installed application digest. The owner tapped the top left key and N2 acknowledged the upgrade CRC32 and start. The Defy returned as Dygma Defy with settings `Loaded`. The Configurator read all ten layers and the 7,852 byte backup matched the one from before the upgrade exactly.
 
 **Fourth HID build installed on 20 December 2026.** With the owner's approval and the owner at the keyboard. A backup was taken first with the client built from the commit that matched the installed 35 scalars, because the current client cannot build a record from the older firmware. HID loader entry with the top left key worked first time, the loader came up on `ttyACM0`, the guard matched the third HID build and the loader acknowledged CRC32 and start. The firmware identified with 31 scalars and settings `Loaded`, the key maps having loaded from the old record with its scalars skipped. The backup, converted with the `convert-record` example and with auto shift turned off at the owner's request, was restored, verified by readback and saved; a fresh backup matched the restored 7,852 byte record byte for byte and the firmware reported `Saved`. Not yet done: an unplugged power cycle and the owner's typing trial of tap-hold keys.
 

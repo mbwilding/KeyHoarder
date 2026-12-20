@@ -58,7 +58,7 @@ This produces `target/thumbv7em-none-eabihf/release/dygma-neuron-wireless`. **Do
 
 ### Prepare an upgrade
 
-**Current limitation, 20 December 2026.** The [guarded installer](tools/neuron-inspect/src/guarded.rs) still targets the previous upgrade from CRC32 `a14167c5` to `53dba730`. The owner's Defy already runs `53dba730`. Its settings protocol requires a backup client built from `81c0b15`. The next upgrade needs updated source and candidate pins and a successful rehearsal before entering the loader. Do not reuse the historical write command.
+**Verified upgrade, 20 December 2026.** The [guarded installer](tools/neuron-inspect/src/guarded.rs) pins CRC32 `53dba730` to `0019b822`. The owner's Defy now runs the latter. For a later upgrade, update the source and candidate pins and rehearse again before entering the loader. The older build needs the backup client from `81c0b15`.
 
 1. Close Bazecor and the Configurator. Check access to the Neuron's internal recovery button. Use the matching client to [identify the device and back up settings](docs/neuron-flash.md#settings-backup-and-restore).
 2. Prepare the [offline harness](docs/harness.md) with `qemu-system-arm`, cached Cargo dependencies, the pinned local `official/` inputs and the installed ELF archived as `target/trial-candidate/<installed-application-sha256>/neuron-wireless.elf`. The [trial code](tools/xtask/src/trial.rs) checks the application digest. Set `DYGMA_BACKUP` to the private Bazecor JSON export, separate from the HID settings record.

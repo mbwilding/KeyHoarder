@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+**Defy updated, 20 December 2026.** Reproduced the fourth build from `c9aeeed`, backed up with `81c0b15` and installed the [fifth build](docs/neuron-flash.md#guarded-hid-upgrade) after 3,086 simulated states per erase limit. CRC32 `0019b822`, settings `Loaded`, private records `~/Documents/Dygma/defy-2026-12-20-{before,after}-usb-name.record` identical. The attached Configurator test, 58 inspector tests, Clippy and fmt passed. Next, check typing and a power cycle.
+
 **Firmware guide, 20 December 2026.** [README](README.md) covers both boards. Both standard builds passed and the exported Voyager binary matched the flashed image. Checked links, shell syntax and simulated DFU success and mismatch. No further hardware writes. The Defy rehearsal needs the installed ELF archive, absent locally, and fresh pins. Next, recover or reproduce the installed ELF and verify its digest before rehearsing the upgrade.
 
 **Voyager flashed, 20 December 2026.** Installed `0d42ef0` through the STM32 loader at `0x08002000`. All 78,496 bytes matched on readback (SHA256 `dd24bad1254e2e184939e08af7d8736b14426ff3ab92e656c2f62253ae65fabc`). Use `dfu-util -d 3297:0791 -a 0 -s 0x08002000:leave` without a file to start after verification. USB now says ZSA Voyager. The attached Configurator test passed with store `Loaded`, 10 layers, one macro, seven multi-action keys, no combos and 31 scalars. Typing and an unplugged power cycle remain unchecked. Next, check those before LED work.

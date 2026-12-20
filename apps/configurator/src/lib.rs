@@ -141,6 +141,7 @@ pub fn start() {
         app.on_ready(move |_| device::web::watch_disconnects(watch.clone()))
     };
     app.init(move || {
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut state = State {
             handle: Some(handle.clone()),
             ..State::new()

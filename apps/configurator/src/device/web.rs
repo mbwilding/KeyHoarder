@@ -75,6 +75,42 @@ async fn open(handle: AppHandle<State>) -> Result<String, String> {
         .get(0)
         .dyn_into()
         .map_err(|_| "No keyboard was chosen.".to_string())?;
+    attach(handle, device).await
+}
+
+/// Opens a keyboard the page was already allowed to use, without the chooser. Used after a
+/// firmware update, when the keyboard comes back as the same device.
+pub async fn reopen(handle: AppHandle<State>) -> bool {
+    let Some(navigator) = navigator() else {
+        return false;
+    };
+    let Ok(known) = JsFuture::from(navigator.hid().get_devices()).await else {
+        return false;
+    };
+    let known: Array = known.unchecked_into();
+    let device = known.iter().find_map(|d| {
+        let device: HidDevice = d.dyn_into().ok()?;
+        let ours = device.collections().iter().any(|c| {
+            let c: web_sys::HidCollectionInfo = c.unchecked_into();
+            (c.get_usage_page(), c.get_usage())
+                == (
+                    Some(config_protocol::USAGE_PAGE),
+                    Some(config_protocol::USAGE),
+                )
+        });
+        ours.then_some(device)
+    });
+    let Some(device) = device else { return false };
+    match attach(handle.clone(), device).await {
+        Ok(name) => {
+            handle.update(move |s, _| s.opened(Port::Web, name));
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+async fn attach(handle: AppHandle<State>, device: HidDevice) -> Result<String, String> {
     if !device.opened() {
         JsFuture::from(device.open()).await.map_err(message)?;
     }

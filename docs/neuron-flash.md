@@ -192,7 +192,7 @@ cargo xtask image bin <application.elf> <output.bin>
 
 The app does not check which build is installed and cannot tell whether an image includes loader entry by key; an image without it leaves the internal button as the only way back into the loader. Setting `CONFIGURATOR_FIRMWARE` to a path preloads the image on the desktop.
 
-**First install on 20 December 2026.** The desktop app reinstalled the image already on the keyboard (CRC32 `a14167c5`) with the owner's approval. Key entry, the checks, erase, write, CRC32 and start all passed, the app reconnected and reported the settings unchanged, and an independent backup matched the one from before byte for byte. The browser build has not been tried on hardware.
+**First install on 20 December 2026.** The desktop app reinstalled the image already on the keyboard (CRC32 `a14167c5`) with the owner's approval. Key entry, the checks, erase, write, CRC32 and start all passed, the app reconnected and reported the settings unchanged, and an independent backup matched the one from before byte for byte. The owner then ran the same install from the Pages build in Chrome over WebHID and Web Serial; it passed and an independent backup again matched. The loader is a separate USB device, so the browser asks for its serial port on the first install; later installs reuse the allowed port, and the keyboard is reopened without the chooser.
 
 ## Guarded HID upgrade
 

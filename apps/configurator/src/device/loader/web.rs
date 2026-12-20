@@ -78,10 +78,24 @@ async fn run(image: &Image, handle: &AppHandle<State>) -> Result<(), String> {
     filter.set_usb_product_id(PRODUCT_ID);
     let options = SerialPortRequestOptions::new();
     options.set_filters(&[filter]);
-    let port: SerialPort = JsFuture::from(serial.request_port_with_options(&options))
+    // A loader port allowed on an earlier update is used without asking again.
+    let known: js_sys::Array = JsFuture::from(serial.get_ports())
         .await
-        .map_err(|_| nothing("No loader port was chosen."))?
-        .unchecked_into();
+        .map_or_else(|_| js_sys::Array::new(), JsCast::unchecked_into);
+    let allowed = known.iter().find_map(|p| {
+        let port: SerialPort = p.dyn_into().ok()?;
+        let info = port.get_info();
+        ((info.get_usb_vendor_id(), info.get_usb_product_id())
+            == (Some(VENDOR_ID), Some(PRODUCT_ID)))
+            .then_some(port)
+    });
+    let port: SerialPort = match allowed {
+        Some(port) => port,
+        None => JsFuture::from(serial.request_port_with_options(&options))
+            .await
+            .map_err(|_| nothing("No loader port was chosen."))?
+            .unchecked_into(),
+    };
     JsFuture::from(port.open(&SerialOptions::new(115_200)))
         .await
         .map_err(|_| nothing("The loader port did not open."))?;
@@ -131,6 +145,17 @@ async fn run(image: &Image, handle: &AppHandle<State>) -> Result<(), String> {
 pub fn install(image: Arc<Image>, handle: AppHandle<State>) {
     spawn_local(async move {
         let result = run(&image, &handle).await;
+        let ok = result.is_ok();
         handle.update(move |s, _| s.flashed(result, false));
+        if !ok {
+            return;
+        }
+        // The keyboard comes back as the device the page may already use.
+        for _ in 0..10 {
+            let _ = JsFuture::from(sleep(1000)).await;
+            if crate::device::web::reopen(handle.clone()).await {
+                return;
+            }
+        }
     });
 }

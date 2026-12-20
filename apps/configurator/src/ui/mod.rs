@@ -125,7 +125,6 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
     match s.page {
         Page::Devices => pages::devices::view(s, p),
         Page::Layout => pages::layout::view(s, p, space),
-        Page::Macros => pages::macros::view(s, p),
         Page::Preferences => pages::preferences::view(s, p),
         Page::Firmware => pages::firmware::view(s, p),
     }

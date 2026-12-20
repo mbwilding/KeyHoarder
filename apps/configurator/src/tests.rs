@@ -109,12 +109,15 @@ fn editor_pages_need_a_keyboard() {
     click(&mut rt, "key/17");
     click(&mut rt, "picker-tab/Macros");
     click(&mut rt, "macro-new-here");
-    assert_eq!(rt.state.page, Page::Macros);
+    assert!(rt.state.ui.macro_open && rt.find("macro-panel").is_some());
+    assert!(rt.find("key/17").is_some(), "the keyboard stays in view");
     assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::MACRO);
     click(&mut rt, "macro-back");
-    assert_eq!(rt.state.page, Page::Layout);
+    assert!(!rt.state.ui.macro_open && rt.find("macro-panel").is_none());
     click(&mut rt, "macro-edit");
-    assert_eq!((rt.state.page, rt.state.ui.macro_index), (Page::Macros, 0));
+    assert_eq!((rt.state.ui.macro_open, rt.state.ui.macro_index), (true, 0));
+    click(&mut rt, "nav/Firmware");
+    assert!(!rt.state.ui.macro_open);
 }
 
 #[test]
@@ -340,7 +343,7 @@ fn layers_switch_rename_copy_and_clear() {
 #[test]
 fn macros_are_written_assigned_and_renumbered_on_delete() {
     let mut rt = runtime(connected());
-    change(&mut rt, |s| s.go(Page::Macros));
+    change(&mut rt, |s| s.open_macros());
     click(&mut rt, "macro-new");
     change(&mut rt, |s| s.ui.macro_text = rune::TextEdit::new("Hi"));
     click(&mut rt, "macro-text-add");
@@ -393,7 +396,7 @@ fn macros_are_written_assigned_and_renumbered_on_delete() {
 #[test]
 fn the_macro_memory_limit_is_enforced() {
     let mut s = connected();
-    s.go(Page::Macros);
+    s.open_macros();
     s.add_macro();
     s.ui.macro_text = rune::TextEdit::new("a".repeat(1020));
     s.add_text();
@@ -554,12 +557,13 @@ fn every_page_renders_at_small_and_large_sizes() {
             s.add_combo();
             s.go(page);
             let rt = sized(s, size);
-            let key = match page {
-                Page::Macros => "macro-back".to_owned(),
-                page => format!("nav/{page:?}"),
-            };
-            assert!(rt.find(&key).is_some());
+            assert!(rt.find(&format!("nav/{page:?}")).is_some());
         }
+        let mut s = connected();
+        s.add_macro();
+        s.open_macros();
+        let rt = sized(s, size);
+        assert!(rt.find("macro-back").is_some() && rt.find("timeline").is_some());
     }
 }
 
@@ -654,7 +658,7 @@ fn discard_changes_writes_the_loaded_settings_back() {
 #[test]
 fn recording_adds_typed_keys_to_the_macro() {
     let mut s = connected();
-    s.go(Page::Macros);
+    s.open_macros();
     s.add_macro();
     let key = |key, ctrl| rune::KeyEvent {
         key,

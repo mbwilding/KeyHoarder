@@ -19,16 +19,14 @@ pub enum Page {
     #[default]
     Devices,
     Layout,
-    Macros,
     Preferences,
     Firmware,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [
+    pub const ALL: [Page; 4] = [
         Page::Devices,
         Page::Layout,
-        Page::Macros,
         Page::Firmware,
         Page::Preferences,
     ];
@@ -37,7 +35,6 @@ impl Page {
         match self {
             Page::Devices => "Keyboard Manager",
             Page::Layout => "Layout Editor",
-            Page::Macros => "Macro Editor",
             Page::Preferences => "Settings",
             Page::Firmware => "Firmware Update",
         }
@@ -121,6 +118,8 @@ pub struct Ui {
     pub macro_step: Option<usize>,
     pub macro_action: MacroAction,
     pub macro_recording: bool,
+    /// Whether the macro editor takes the panel under the keyboard.
+    pub macro_open: bool,
     pub macro_text: TextEdit,
     pub macro_delay: TextEdit,
     /// Which action of the selected key the picker edits.
@@ -153,6 +152,7 @@ impl Default for Ui {
             macro_step: None,
             macro_action: MacroAction::default(),
             macro_recording: false,
+            macro_open: false,
             macro_text: TextEdit::new(""),
             macro_delay: TextEdit::new("100"),
             slot: 0,
@@ -236,6 +236,7 @@ impl State {
         self.page = page;
         self.ui.dialog = None;
         self.ui.menu = false;
+        self.close_macros();
         if watched != (page == Page::Layout) {
             self.watch_keys(page == Page::Layout);
         }

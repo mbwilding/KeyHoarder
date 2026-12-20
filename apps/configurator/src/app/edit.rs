@@ -300,12 +300,12 @@ impl State {
     /// Applies a picked key code to whatever the current page has selected.
     pub fn pick(&mut self, code: u16) {
         match self.page {
+            Page::Layout if self.ui.macro_open => self.add_steps(vec![Step::Tap(code)]),
             Page::Layout if self.picking_result() => {
                 self.set_combo_action(code);
                 self.open_combos();
             }
             Page::Layout => self.set_slot(code),
-            Page::Macros => self.add_steps(vec![Step::Tap(code)]),
             _ => {}
         }
     }
@@ -364,13 +364,25 @@ impl State {
         }
     }
 
+    /// Shows the macro editor under the keyboard.
+    pub fn open_macros(&mut self) {
+        self.go(Page::Layout);
+        self.ui.macro_open = true;
+    }
+
+    /// Returns the panel under the keyboard to the key picker.
+    pub fn close_macros(&mut self) {
+        self.ui.macro_open = false;
+        self.ui.macro_recording = false;
+    }
+
     /// Creates a macro, gives it to the selected key's chosen action and opens it.
     pub fn add_macro_here(&mut self) {
         let count = self.kb.as_ref().map_or(0, |kb| kb.macros.len());
         self.add_macro();
         if self.kb.as_ref().is_some_and(|kb| kb.macros.len() > count) {
             self.pick(keycode::MACRO + count as u16);
-            self.go(Page::Macros);
+            self.open_macros();
         }
     }
 
@@ -379,7 +391,7 @@ impl State {
         if let Some(keycode::Action::Macro(n)) = self.picked().map(keycode::decode) {
             self.ui.macro_index = usize::from(n);
             self.ui.macro_step = None;
-            self.go(Page::Macros);
+            self.open_macros();
         }
     }
 
@@ -455,7 +467,7 @@ impl State {
     /// modifiers held with it, without timing.
     pub fn record_key(&mut self, event: &rune::KeyEvent) -> bool {
         use rune::Key;
-        if !self.ui.macro_recording || self.page != Page::Macros {
+        if !self.ui.macro_recording || !self.ui.macro_open {
             return false;
         }
         let mods = &event.mods;

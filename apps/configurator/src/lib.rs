@@ -67,7 +67,7 @@ fn demo_rename(s: &mut State) {
 
 fn demo_macros(s: &mut State) {
     demo(s);
-    s.go(Page::Macros);
+    s.open_macros();
     s.add_macro();
     s.ui.macro_text = rune::TextEdit::new("Hello!");
     s.add_text();

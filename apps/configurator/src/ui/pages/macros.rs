@@ -1,4 +1,4 @@
-//! Macro Editor: a timeline of steps and the ways to add them.
+//! The macro editor, shown under the keyboard: a timeline of steps and the ways to add them.
 
 use crate::app::{Keyboard, MacroAction, State};
 use crate::model::{
@@ -11,7 +11,6 @@ use crate::ui::components::{
     select, surface,
 };
 use crate::ui::theme::{self, Palette};
-use crate::ui::{header, pages::body};
 use rune::{El, col, el, row, text};
 
 fn step_text(step: &Step) -> (&'static str, String) {
@@ -44,7 +43,8 @@ pub fn summary(program: &Macro) -> String {
     if out.is_empty() { "Empty".into() } else { out }
 }
 
-fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
+/// The header tools while a macro is edited.
+pub fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let any = s.ui.macro_index < kb.macros.len();
     row()
         .gap(10.0)
@@ -56,7 +56,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             "macro-back",
             "Back to keyboard",
             true,
-            |s: &mut State| s.go(crate::app::Page::Layout),
+            State::close_macros,
         ))
         .child(select::boxed(
             s,
@@ -303,10 +303,7 @@ fn icon(p: &Palette, action: MacroAction, on: bool) -> El {
 }
 
 fn actions(s: &State, p: &Palette) -> El {
-    let mut list = col().w(240.0).padding(20.0).gap(4.0).child(
-        el().pb(14.0)
-            .child(text("Actions").font(theme::BIG).color(p.text)),
-    );
+    let mut list = col().w(240.0).padding(12.0).gap(4.0);
     for (action, title) in [
         (MacroAction::Record, "Record macro"),
         (MacroAction::Text, "Text"),
@@ -322,7 +319,7 @@ fn actions(s: &State, p: &Palette) -> El {
                 .label(title)
                 .focusable(true)
                 .w_full()
-                .h(44.0)
+                .h(40.0)
                 .pl(10.0)
                 .gap(10.0)
                 .items_center()
@@ -430,9 +427,8 @@ fn configure(s: &State, p: &Palette) -> El {
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .padding(20.0)
-        .gap(14.0)
-        .child(text("Configure").font(theme::BIG).color(p.text))
+        .padding(12.0)
+        .gap(12.0)
         .child(surface::callout(p, hint))
         .child(pane.key(format!("configure/{:?}", s.ui.macro_action)))
 }
@@ -482,26 +478,20 @@ fn editor(s: &State, p: &Palette, program: &Macro) -> El {
         )
 }
 
-pub fn view(s: &State, p: &Palette) -> El {
-    let Some(kb) = s.ready() else { return el() };
+/// The editor for the chosen macro, scrolling inside the room under the keyboard.
+pub fn panel(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
     let content = match kb.macros.get(s.ui.macro_index) {
         None => surface::empty(
             p,
             "No macros yet",
             "Press New to create one, or go back and choose New macro on a key.",
         ),
-        Some(program) => col()
-            .gap(16.0)
-            .child(surface::callout(
-                p,
-                "A macro is a sequence of key presses, releases and delays that one key plays back.",
-            ))
-            .child(editor(s, p, program)),
+        Some(program) => editor(s, p, program),
     };
     col()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(16.0)
-        .child(header(s, p, tools(s, p, kb)))
-        .child(body(p, content))
+        .key("macro-panel")
+        .w_full()
+        .h(height)
+        .scroll(rune::ScrollSpec::default())
+        .child(content)
 }

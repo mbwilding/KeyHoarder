@@ -443,24 +443,51 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .child(detail)
 }
 
+/// The least height the keyboard is drawn in; a shorter window scrolls instead.
+const BOARD: f32 = 300.0;
+/// Below this width the page's tools take a row of their own under the header.
+const WIDE: f32 = 1240.0;
+
 pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let Some(kb) = s.ready() else { return el() };
-    let room = (
-        space.width,
-        space.height - 64.0 - picker::HEIGHT - actions::HEIGHT - 3.0 * 16.0,
-    );
+    let tools = if s.ui.macro_open {
+        super::macros::tools(s, p, kb)
+    } else {
+        tools(s, p, kb)
+    };
+    let wide = space.width >= WIDE;
+    let bar = if wide { 0.0 } else { 44.0 + 16.0 };
+    let fits = space.height - 64.0 - bar - picker::HEIGHT - actions::HEIGHT - 3.0 * 16.0;
+    let board = col()
+        .justify_center()
+        .child(lit_board(s, p, kb, (space.width, fits.max(BOARD))));
+    let panel = if s.ui.macro_open {
+        super::macros::panel(s, p, kb, actions::HEIGHT + picker::HEIGHT + 16.0)
+    } else {
+        lower(s, p, kb)
+    };
+    let mut page = col().grow(1.0).min_h(0.0).gap(16.0);
+    if wide {
+        page = page.child(header(s, p, tools));
+    } else {
+        page = page
+            .child(header(s, p, el()))
+            .child(row().key("tools").h(44.0).items_center().child(tools));
+    }
+    if fits >= BOARD {
+        page.child(board.grow(1.0).min_h(0.0)).child(panel)
+    } else {
+        page.child(super::body(
+            p,
+            col().gap(16.0).child(board.h(BOARD)).child(panel),
+        ))
+    }
+}
+
+/// The selected key's actions and the picker.
+fn lower(s: &State, p: &Palette, kb: &Keyboard) -> El {
     col()
-        .grow(1.0)
-        .min_h(0.0)
         .gap(16.0)
-        .child(header(s, p, tools(s, p, kb)))
-        .child(
-            col()
-                .grow(1.0)
-                .min_h(0.0)
-                .justify_center()
-                .child(lit_board(s, p, kb, room)),
-        )
         .child(if s.picking_result() {
             row()
                 .key("combo-picking")

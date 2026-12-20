@@ -11,10 +11,6 @@ fn icon(page: Page, color: Color) -> El {
             "M4 9h24a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z \
              M7 14h2M12 14h2M17 14h2M22 14h3M7 18h2M12 18h2M17 18h2M22 18h3M10 22h12"
         }
-        Page::Macros => {
-            "M9 8h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z \
-             M3 12v8M29 12v8M12 13h2v2h-2zM18 13h2v2h-2zM12 20h8"
-        }
         Page::Firmware => {
             "M10 10h12v12H10zM14 14h4v4h-4zM13 10V5M19 10V5M13 27v-5M19 27v-5M10 13H5M10 19H5M27 13h-5M27 19h-5"
         }
@@ -29,8 +25,7 @@ fn icon(page: Page, color: Color) -> El {
 }
 
 fn item(s: &State, p: &Palette, page: Page) -> El {
-    // A macro is edited from its key, so its editor counts as the Layout Editor.
-    let active = s.page == page || (page == Page::Layout && s.page == Page::Macros);
+    let active = s.page == page;
     let enabled = !page.needs_keyboard() || s.ready().is_some();
     let color = if !enabled {
         p.line

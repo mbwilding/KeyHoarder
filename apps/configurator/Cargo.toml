@@ -26,6 +26,10 @@ keyboard-settings = { path = "../../crates/keyboard-settings" }
 keyboards = { path = "../../keyboards" }
 config-protocol = { path = "../../crates/config-protocol" }
 
+[build-dependencies]
+embed-resource = "3.0"
+png = "0.18"
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "fce063c1019d95e6bb77bd4b757d515cbf3872f9" }
 

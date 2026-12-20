@@ -570,6 +570,9 @@ impl State {
                 kb.save = Some(state);
                 kb.dirty = state != SaveState::Saved;
             }
+            if state == SaveState::Saved {
+                s.baseline = s.record().ok();
+            }
             match state {
                 SaveState::Saved => s.notify(Tone::Good, "Saved to the keyboard."),
                 SaveState::Disabled => s.notify(

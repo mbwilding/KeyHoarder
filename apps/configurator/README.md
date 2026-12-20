@@ -2,7 +2,7 @@
 
 The Rune configurator for the Rust keyboard firmware, for the desktop and the browser. It follows the Bazecor screens and workflows. Bazecor is the visual reference only: its palette values are reused, and none of its code or assets.
 
-It talks only the [HID configuration protocol](../../docs/config-protocol.md). There is no Focus and no serial port. Edits apply on the keyboard at once and last until it restarts. **Save to keyboard** writes them to flash.
+It talks only the [HID configuration protocol](../../docs/config-protocol.md). There is no Focus and no serial port. Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** writes back the settings as the app last read them clean or saved, as live edits; it cannot know about unsaved edits made before it connected.
 
 ## Screens
 

@@ -88,13 +88,36 @@ fn status(s: &State, p: &Palette) -> El {
         Link::Connected(_) => (p.good, "Connected"),
         Link::Failed(_) => (p.bad, "Failed"),
     };
-    row()
+    let link = row()
         .key("link-status")
         .gap(6.0)
         .items_center()
         .justify_center()
         .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
-        .child(text(line).font(theme::SMALL).color(p.muted))
+        .child(text(line).font(theme::SMALL).color(p.muted));
+    let Some(sides) = s.ready().and_then(|kb| kb.sides.as_ref()) else {
+        return link;
+    };
+    let mut pills = row().gap(4.0);
+    for (name, side) in ["L", "R"].into_iter().zip(sides) {
+        let (level, ink) = match side.level {
+            Some(level) if level <= 15 => (format!("{level}%"), p.bad),
+            Some(level) => (format!("{level}%"), p.text),
+            None => ("?".into(), p.warn),
+        };
+        pills = pills.child(
+            row()
+                .w(46.0)
+                .h(22.0)
+                .gap(4.0)
+                .center()
+                .radius(3.0)
+                .fill(p.faint.alpha(0.25))
+                .child(text(name).font(theme::TINY).color(p.muted))
+                .child(text(level).font(theme::TINY).color(ink)),
+        );
+    }
+    col().gap(8.0).items_center().child(link).child(pills)
 }
 
 /// The application mark: a keycap carrying two sliders. Matches `assets/icon.svg`.

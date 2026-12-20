@@ -6,6 +6,7 @@ use rune::{El, col, el, row, text};
 
 pub fn card(p: &Palette, title: &str, body: El) -> El {
     let mut c = col()
+        .w_full()
         .padding(20.0)
         .gap(14.0)
         .radius(theme::CARD_RADIUS)
@@ -136,6 +137,23 @@ pub fn dialog(p: &Palette, title: &str, body: El, dismiss: fn(&mut State)) -> El
 }
 
 /// A row with a label and hint on the left and a control on the right.
+/// A slider setting as Bazecor lays it out: name and value above a full width slider.
+pub fn slider_row(p: &Palette, label: &str, hint: &str, value: &str, control: El) -> El {
+    let mut c = col().w_full().gap(6.0).child(
+        row()
+            .w_full()
+            .justify_between()
+            .items_center()
+            .child(text(label).font(theme::STRONG).color(p.text))
+            .child(text(value).font(theme::STRONG).color(p.accent_soft)),
+    );
+    c = c.child(row().w_full().items_center().child(control));
+    if !hint.is_empty() {
+        c = c.child(text(hint).font(theme::SMALL).color(p.muted).wrap().w_full());
+    }
+    c
+}
+
 pub fn setting_row(p: &Palette, label: &str, hint: &str, value: &str, control: El) -> El {
     let mut texts = col()
         .gap(3.0)

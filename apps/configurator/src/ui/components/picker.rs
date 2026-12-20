@@ -547,25 +547,52 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Sc
                 .w_full()
                 .gap(8.0)
                 .items_center()
-                .px(10.0)
+                .pl(10.0)
                 .h(if active { 40.0 } else { 36.0 })
                 .radius(4.0)
                 .fill(if active { p.well } else { p.well.alpha(0.0) })
                 .hover_fill(p.well)
                 .on_press(move |s: &mut State| s.ui.picker = tab)
-                .child(el().w(3.0).h(16.0).radius(2.0).gradient(
+                .child(el().size(20.0, 20.0).shape(
+                    rune::Shape::new()
+                        .stroke_svg(
+                            match tab {
+                                PickerTab::Keys => {
+                                    "M3 6h18v12H3zM6.5 10h1M10 10h1M13.5 10h1M17 10h.5M7 14h10"
+                                }
+                                PickerTab::Layers => "M12 4 3 9l9 5 9-5zM3 14l9 5 9-5",
+                                PickerTab::Macros => {
+                                    "M5 6h14v12H5zM2 9v6M22 9v6M9 10h.01M15 10h.01M9 14h6"
+                                }
+                                PickerTab::Superkeys => "M13 2 5 13h6l-1 9 8-11h-6z",
+                                PickerTab::Media => {
+                                    "M9 18V6l9-2v3M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"
+                                }
+                                PickerTab::Mouse => "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5",
+                                PickerTab::Wireless => {
+                                    "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0"
+                                }
+                            },
+                            1.5,
+                            rune::LineCap::Round,
+                            if active { p.text } else { p.soft },
+                        )
+                        .view_box(24.0, 24.0),
+                ))
+                .child(text(tab.title()).font(theme::STRONG).color(if active {
+                    p.text
+                } else {
+                    p.soft
+                }))
+                .child(el().grow(1.0))
+                .child(el().w(3.0).h(20.0).radius(2.0).gradient(
                     if active { p.pink } else { p.pink.alpha(0.0) },
                     if active {
                         p.violet
                     } else {
                         p.violet.alpha(0.0)
                     },
-                ))
-                .child(text(tab.title()).font(theme::STRONG).color(if active {
-                    p.text
-                } else {
-                    p.soft
-                })),
+                )),
         );
     }
     let content = match shown {

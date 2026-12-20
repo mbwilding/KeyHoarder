@@ -42,14 +42,17 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                     .font(theme::SMALL)
                     .color(state.1),
             )
+            .child(controls::outline(
+                p,
+                "discard",
+                "Discard changes",
+                kb.dirty && s.baseline.is_some() && !s.saving && !s.loading,
+                State::discard,
+            ))
             .child(controls::primary(
                 p,
                 "save",
-                if s.saving {
-                    "Saving"
-                } else {
-                    "Save to keyboard"
-                },
+                if s.saving { "Saving" } else { "Save changes" },
                 kb.dirty && !s.saving,
                 State::save,
             ));

@@ -476,3 +476,35 @@ fn an_attached_keyboard_loads() {
         kb.save,
     );
 }
+
+#[test]
+fn discard_changes_writes_the_loaded_settings_back() {
+    let mut rt = runtime(connected());
+    let before = rt.state.record().unwrap();
+    assert!(rt.find("discard").is_some());
+    click(&mut rt, "key/17");
+    click(&mut rt, "pick/4");
+    change(&mut rt, |s| {
+        let scalar = &s.ready().unwrap().scalars[0];
+        let other = if scalar.value == scalar.min {
+            scalar.max
+        } else {
+            scalar.min
+        };
+        s.set_scalar(0, other);
+        s.ui.layer_name = rune::TextEdit::new("Scratch");
+        s.rename_layer();
+    });
+    assert_ne!(rt.state.record().unwrap(), before);
+    assert!(rt.state.ready().unwrap().dirty);
+    click(&mut rt, "discard");
+    settle(&mut rt);
+    let kb = rt.state.ready().unwrap();
+    assert!(!kb.dirty);
+    assert_ne!(kb.key(0, 17), 4);
+    assert_eq!(rt.state.record().unwrap(), before);
+    assert_eq!(
+        device_words(&mut rt.state, Table::Keys, 18)[17],
+        rt.state.ready().unwrap().key(0, 17)
+    );
+}

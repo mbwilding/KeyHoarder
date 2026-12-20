@@ -68,6 +68,17 @@ pub fn outline(
 }
 
 /// A smaller outlined button for a page header.
+/// The icon a header tool shows in place of its label.
+fn tool_icon(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "Rename" => "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
+        "Copy from" | "Clone" => "M9 9h10v10H9zM5 15V5h10",
+        "Clear" | "Delete" => "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6",
+        "New" => "M12 5v14M5 12h14",
+        _ => return None,
+    })
+}
+
 pub fn tool(
     p: &Palette,
     key: impl Into<String>,
@@ -75,18 +86,33 @@ pub fn tool(
     enabled: bool,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
+    let ink = if enabled { p.text } else { p.faint };
     let b = pressable(el(), key.into(), label, enabled)
-        .px(12.0)
         .h(36.0)
         .center()
-        .radius(theme::RADIUS)
-        .border(1.0, p.line)
-        .fill(p.sidebar.alpha(0.2))
-        .child(
-            text(label)
-                .font(theme::TOOL)
-                .color(if enabled { p.text } else { p.faint }),
-        );
+        .radius(theme::RADIUS);
+    let b = match tool_icon(label) {
+        Some(path) => {
+            let b = b.w(36.0).help(label).child(
+                el().size(22.0, 22.0).shape(
+                    rune::Shape::new()
+                        .stroke_svg(path, 1.5, rune::LineCap::Round, ink)
+                        .view_box(24.0, 24.0),
+                ),
+            );
+            if label == "New" && enabled {
+                b.fill(p.sidebar.alpha(0.5))
+                    .border_gradient(2.0, p.pink, p.violet)
+            } else {
+                b.fill(p.gray.alpha(0.35))
+            }
+        }
+        None => b
+            .px(12.0)
+            .border(1.0, p.line)
+            .fill(p.sidebar.alpha(0.2))
+            .child(text(label).font(theme::TOOL).color(ink)),
+    };
     if enabled {
         b.hover_fill(p.chip).on_press(action)
     } else {

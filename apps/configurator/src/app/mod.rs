@@ -160,6 +160,9 @@ pub struct State {
     pub pending: usize,
     pub loading: bool,
     pub saving: bool,
+    /// The settings as last read clean or saved, which Discard changes writes back.
+    pub baseline: Option<Vec<u8>>,
+    pub discarding: bool,
     pub ui: Ui,
     pub notice: Option<(Tone, String)>,
     pub events: Vec<String>,
@@ -182,6 +185,8 @@ impl State {
             pending: 0,
             loading: false,
             saving: false,
+            baseline: None,
+            discarding: false,
             ui: Ui::default(),
             notice: None,
             events: Vec::new(),

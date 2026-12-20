@@ -102,6 +102,7 @@ impl State {
         }
         self.port = Port::Closed;
         self.kb = None;
+        self.baseline = None;
         self.loading = false;
         self.saving = false;
         self.ui = Ui::default();
@@ -190,6 +191,7 @@ impl State {
     fn load(&mut self, name: String, unsaved: bool) {
         self.loading = true;
         self.kb = None;
+        self.baseline = None;
         self.send(&Request::Describe, move |s, response| {
             let Response::Description(d) = response else {
                 return s.connect_failed("The keyboard did not describe itself.".into());
@@ -293,12 +295,16 @@ impl State {
     fn loaded(&mut self, name: String, unsaved: bool) {
         let Some(kb) = &mut self.kb else { return };
         kb.decode();
+        let unsaved = unsaved && !std::mem::take(&mut self.discarding);
         kb.dirty = unsaved;
         let title = kb.layout.map_or_else(
             || format!("{} {}", kb.device.vendor, kb.device.model),
             |l| l.name.to_string(),
         );
         self.loading = false;
+        if !unsaved {
+            self.baseline = self.record().ok();
+        }
         self.ui = Ui::default();
         self.note("Settings loaded");
         if !matches!(self.link, Link::Connected(_)) {

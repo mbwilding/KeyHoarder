@@ -288,7 +288,7 @@ pub fn view(s: &State, p: &Palette) -> El {
     page = page
         .child(surface::note(
             p,
-            "Edits apply at once and stay until the keyboard restarts. Save to keyboard writes them to flash.",
+            "Edits apply at once and stay until the keyboard restarts. Save changes writes them to flash.",
         ))
         .child(surface::card(p, "Events", log(s, p)));
     col()

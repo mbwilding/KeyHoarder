@@ -2,13 +2,15 @@
 
 use crate::app::{Keyboard, State};
 use crate::model::{
-    keycode as kc,
+    keycode::{self as kc, Action},
     superkeys::{ACTION_NAMES, NONE, Superkey},
 };
 use crate::ui::components::{controls, picker, select, surface};
 use crate::ui::theme::{self, Palette};
 use crate::ui::{header, pages::body};
 use rune::{El, col, el, row, text};
+
+const TITLES: [&str; 5] = ["TAP", "HOLD", "TAP & HOLD", "2TAP", "2TAP & HOLD"];
 
 const HINTS: [&str; 5] = [
     "Press and release once.",
@@ -70,21 +72,36 @@ fn actions(s: &State, p: &Palette, key: &Superkey) -> El {
     for (i, &code) in key.iter().enumerate() {
         let chosen = s.ui.super_action == i;
         let assigned = code != NONE && code != kc::NO_KEY;
-        let what = if assigned {
-            kc::name(code)
-        } else {
-            "Nothing".into()
+        let (what, mods) = match kc::decode(code) {
+            Action::Key { usage, mods } if assigned && mods != 0 => {
+                (kc::name(u16::from(usage)), mods)
+            }
+            _ => (kc::name(code), 0),
         };
         let mut keycap = col()
-            .w(124.0)
+            .w(132.0)
             .h(60.0)
-            .px(12.0)
-            .py(8.0)
+            .px(10.0)
+            .py(6.0)
+            .justify_between()
             .radius(theme::RADIUS)
             .fill(p.accent.alpha(if assigned { 0.45 } else { 0.25 }))
             .border(2.0, p.accent.alpha(0.9));
         if assigned {
-            keycap = keycap.child(text(what).font(theme::STRONG).color(p.text).wrap().w_full());
+            keycap = keycap.child(text(what).font(theme::STRONG).color(p.text));
+            let mut pills = row().gap(3.0);
+            for (flag, name, _) in kc::MODIFIERS {
+                if mods & flag != 0 {
+                    pills = pills.child(
+                        el().px(6.0)
+                            .py(1.0)
+                            .radius(8.0)
+                            .fill(p.sidebar.alpha(0.45))
+                            .child(text(name).font(theme::TINY).color(p.text)),
+                    );
+                }
+            }
+            keycap = keycap.child(pills);
         }
         let card = col()
             .key(format!("super-action/{i}"))
@@ -101,11 +118,7 @@ fn actions(s: &State, p: &Palette, key: &Superkey) -> El {
             .fill(p.faint.alpha(if chosen { 0.22 } else { 0.12 }))
             .hover_fill(p.faint.alpha(0.22))
             .on_press(move |s: &mut State| s.ui.super_action = i)
-            .child(
-                text(ACTION_NAMES[i].to_uppercase())
-                    .font(theme::STRONG)
-                    .color(p.text),
-            )
+            .child(text(TITLES[i]).font(theme::STRONG).color(p.text))
             .child(keycap);
         cards = cards.child(if chosen {
             card.border_gradient(2.0, p.pink, p.violet)

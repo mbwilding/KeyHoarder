@@ -76,13 +76,12 @@ fn control(p: &Palette, kb: &Keyboard, name: &str, shown: &Control) -> Option<(S
 
 fn setting_row(p: &Palette, kb: &Keyboard, setting: &Setting) -> Option<El> {
     let (value, control) = control(p, kb, setting.name, &setting.control)?;
-    Some(surface::setting_row(
-        p,
-        setting.label,
-        setting.hint,
-        &value,
-        control,
-    ))
+    let row = if matches!(setting.control, Control::Slider { .. }) {
+        surface::slider_row
+    } else {
+        surface::setting_row
+    };
+    Some(row(p, setting.label, setting.hint, &value, control))
 }
 
 fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
@@ -273,7 +272,7 @@ pub fn view(s: &State, p: &Palette) -> El {
         .gap(4.0)
         .padding(20.0)
         .radius(theme::CARD_RADIUS)
-        .fill(p.card);
+        .linear_gradient(200.0, [(0.0, p.glow), (0.55, p.card)]);
     if let Some(layout) = kb.layout {
         tabs = tabs
             .child(el().pb(10.0).child(keyboard::keyboard(
@@ -320,16 +319,36 @@ pub fn view(s: &State, p: &Palette) -> El {
                 .h(44.0)
                 .pl(12.0)
                 .items_center()
-                .justify_between()
                 .radius(4.0)
                 .fill(if active { p.well } else { p.well.alpha(0.0) })
                 .hover_fill(p.well)
                 .on_press(move |s: &mut State| s.ui.prefs = tab)
+                .gap(10.0)
+                .child(el().size(22.0, 22.0).shape(
+                    rune::Shape::new()
+                        .stroke_svg(
+                            match tab {
+                                PrefsTab::Keys => {
+                                    "M3 6h18v12H3zM6.5 10h1M10 10h1M13.5 10h1M17 10h.5M7 14h10"
+                                }
+                                PrefsTab::Lighting => {
+                                    "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v3M12 19v3M2 12h3M19 12h3"
+                                }
+                                PrefsTab::Wireless => "M3 8h15v8H3zM18 10.5h3v3h-3M6 11v2M9 11v2",
+                                PrefsTab::Advanced => "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
+                            },
+                            1.5,
+                            rune::LineCap::Round,
+                            if active { p.text } else { p.soft },
+                        )
+                        .view_box(24.0, 24.0),
+                ))
                 .child(
                     text(title)
                         .font(theme::STRONG)
                         .color(if active { p.text } else { p.soft }),
                 )
+                .child(el().grow(1.0))
                 .child(el().w(3.0).h(24.0).radius(2.0).gradient(
                     if active { p.pink } else { p.pink.alpha(0.0) },
                     if active {
@@ -375,10 +394,14 @@ pub fn view(s: &State, p: &Palette) -> El {
             row().grow(1.0).min_h(0.0).gap(16.0).child(tabs).child(
                 body(
                     p,
-                    el().key(format!("prefs/{:?}", s.ui.prefs))
-                        .max_w(760.0)
+                    col()
+                        .key(format!("prefs/{:?}", s.ui.prefs))
                         .w_full()
-                        .child(content),
+                        .items_center()
+                        .py(12.0)
+                        .radius(theme::CARD_RADIUS)
+                        .fill(p.card)
+                        .child(el().max_w(680.0).w_full().child(content)),
                 )
                 .shrink(),
             ),

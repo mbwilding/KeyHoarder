@@ -120,8 +120,22 @@ impl State {
         self.reload();
         self.notify(
             Tone::Good,
-            "Backup restored and live. Save to keyboard to keep it.",
+            "Backup restored and live. Save changes to keep it.",
         );
+    }
+
+    /// Writes back the settings as they were last read clean or saved, as live edits.
+    pub fn discard(&mut self) {
+        let Some(record) = self.baseline.clone() else {
+            return;
+        };
+        self.discarding = true;
+        self.restore(&record);
+        if !self.loading && self.ready().is_none_or(|kb| kb.dirty) {
+            self.discarding = false;
+        } else {
+            self.notify(Tone::Good, "Changes discarded.");
+        }
     }
 
     fn wrote(&mut self, result: std::io::Result<()>) {

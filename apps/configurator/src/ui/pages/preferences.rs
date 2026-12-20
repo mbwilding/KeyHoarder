@@ -115,39 +115,23 @@ fn sections(p: &Palette, kb: &Keyboard, list: &[Section]) -> El {
 }
 
 fn layers(p: &Palette, kb: &Keyboard) -> El {
-    let only = kb.only_custom;
     let default = kb.default_layer;
     surface::card(
         p,
         "Layers",
-        col()
-            .gap(16.0)
-            .child(surface::setting_row(
+        col().gap(16.0).child(surface::setting_row(
+            p,
+            "Default layer",
+            "The layer the keyboard starts on.",
+            "",
+            layer_chips(
                 p,
-                "Default layer",
-                "The layer the keyboard starts on.",
-                "",
-                layer_chips(
-                    p,
-                    kb,
-                    default,
-                    "default-layer",
-                    move |s: &mut State, layer| s.set_layout(only, layer),
-                ),
-            ))
-            .child(surface::setting_row(
-                p,
-                "Use only custom layers",
-                "Hide the two factory layers built into the firmware.",
-                "",
-                row().grow(1.0).child(controls::switch(
-                    p,
-                    "only-custom",
-                    "Use only custom layers",
-                    only,
-                    move |s: &mut State| s.set_layout(!only, default),
-                )),
-            )),
+                kb,
+                default,
+                "default-layer",
+                move |s: &mut State, layer| s.set_default_layer(layer),
+            ),
+        )),
     )
 }
 

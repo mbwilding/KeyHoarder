@@ -129,7 +129,7 @@ mod tests {
         let mut keyboard = Keyboard::default();
         let mut map = [u16::MAX; crate::geometry::KEYS];
         map[..codes.len()].copy_from_slice(codes);
-        keyboard.configure_keymap(&map, true);
+        keyboard.configure_keymap(&map);
         keyboard
     }
 

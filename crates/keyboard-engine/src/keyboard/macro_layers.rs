@@ -133,14 +133,12 @@ mod tests {
 
     #[test]
     fn all_layer_operands_follow_the_stock_activation_order() {
-        for limit in [10, 12] {
+        let limit = LAYERS as u8;
+        {
             for top in 0..limit {
                 for operand in 0..=255 {
                     for down in [false, true] {
-                        let mut map = Keymap {
-                            only_custom: limit == 10,
-                            ..Keymap::default()
-                        };
+                        let mut map = Keymap::default();
                         map.activate(top, &mut |_| {});
                         let mut order = map.order[..map.count].to_vec();
                         let notify = stock(&mut order, limit, operand, down);

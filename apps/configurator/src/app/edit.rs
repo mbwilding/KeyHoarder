@@ -866,13 +866,12 @@ impl State {
         self.write(&Request::WriteMode { mode });
     }
 
-    pub fn set_layout(&mut self, only_custom: bool, default_layer: u8) {
+    pub fn set_default_layer(&mut self, default_layer: u8) {
         if let Some(kb) = &mut self.kb {
-            (kb.only_custom, kb.default_layer) = (only_custom, default_layer);
+            kb.default_layer = default_layer;
         }
-        self.write(&Request::WriteLayout {
-            only_custom,
-            default_layer,
+        self.write(&Request::WriteDefaultLayer {
+            layer: default_layer,
         });
     }
 

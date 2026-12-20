@@ -172,6 +172,12 @@ fn add_keyboard(s: &State, p: &Palette) -> El {
         Link::Connected(_) => ("Disconnect first to use another keyboard".to_string(), p.muted),
         Link::Failed(why) => (why.clone(), p.bad),
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let (line, color) = if s.found.is_empty() {
+        (line, color)
+    } else {
+        ("Choose which keyboard to use".to_string(), p.muted)
+    };
     let open = s.port.is_open();
     let mut card = col()
         .w(400f32.min(crate::ui::room()))
@@ -183,37 +189,51 @@ fn add_keyboard(s: &State, p: &Palette) -> El {
         .child(text("Add keyboard").font(theme::BIG).color(p.text));
     let line = text(line).font(theme::HEADING).color(color).wrap().w_full();
     card = card.child(if open { line } else { line.key("link-line") });
-    card.child(el().grow(1.0))
-        .child(action(
-            p,
-            "connect-keyboard",
-            if cfg!(target_arch = "wasm32") {
-                "Choose keyboard"
-            } else {
-                "Scan keyboards"
-            },
-            if cfg!(target_arch = "wasm32") {
-                "The browser asks which keyboard to share"
-            } else {
-                "Check for connected keyboards"
-            },
-            !open && device::supported(),
-            State::connect,
-        ))
-        .children(keyboards::ALL.iter().map(|board| {
+    card = card.child(el().grow(1.0));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        card = card.children(s.found.iter().enumerate().map(|(i, found)| {
+            let found = found.clone();
             action(
                 p,
-                &if board == &keyboards::DYGMA_DEFY {
-                    "connect-demo".to_string()
-                } else {
-                    format!("connect-demo/{}/{}", board.vendor, board.model)
-                },
-                &format!("Add virtual {}", board.name),
-                "Use without keyboard",
+                &format!("connect-found/{i}"),
+                &format!("Connect {}", found.name),
+                &found.path.display().to_string(),
                 !open,
-                move |s: &mut State| s.connect_virtual(board),
+                move |s: &mut State| s.connect_to(&found),
             )
-        }))
+        }));
+    }
+    card.child(action(
+        p,
+        "connect-keyboard",
+        if cfg!(target_arch = "wasm32") {
+            "Choose keyboard"
+        } else {
+            "Scan keyboards"
+        },
+        if cfg!(target_arch = "wasm32") {
+            "The browser asks which keyboard to share"
+        } else {
+            "Check for connected keyboards"
+        },
+        !open && device::supported(),
+        State::connect,
+    ))
+    .children(keyboards::ALL.iter().map(|board| {
+        action(
+            p,
+            &if board == &keyboards::DYGMA_DEFY {
+                "connect-demo".to_string()
+            } else {
+                format!("connect-demo/{}/{}", board.vendor, board.model)
+            },
+            &format!("Add virtual {}", board.name),
+            "Use without keyboard",
+            !open,
+            move |s: &mut State| s.connect_virtual(board),
+        )
+    }))
 }
 
 fn details(s: &State, p: &Palette) -> El {

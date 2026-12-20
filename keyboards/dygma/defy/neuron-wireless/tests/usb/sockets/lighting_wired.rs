@@ -235,7 +235,6 @@ fn momentary_layer_and_next_effect_update_both_hands_without_reuploading_tables(
         startup_both(halves, poll);
         let keys = format!("17451 17152 {}", "0 ".repeat(798));
         request(io, poll, &format!("keymap.custom {keys}\n"));
-        request(io, poll, "keymap.onlyCustom 1\n");
         for bits in [1, 0, 2] {
             master(halves, LEFT, poll).send(HAS_KEYS, &[bits, 0, 0, 0, 0]);
             ms.set(ms.get() + 1);

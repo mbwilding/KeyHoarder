@@ -197,10 +197,9 @@ pub enum Request<'a> {
     Save,
     SaveStatus,
     Loader(LoaderStep),
-    ReadLayout,
-    WriteLayout {
-        only_custom: bool,
-        default_layer: u8,
+    ReadDefaultLayer,
+    WriteDefaultLayer {
+        layer: u8,
     },
     ReadKeyscan,
     WriteKeyscan {
@@ -319,24 +318,14 @@ pub enum Response<'a> {
     Rejected(Reason),
     Description(Description<'a>),
     Table(&'a [u8]),
-    ScalarInfo {
-        name: &'a str,
-        min: u16,
-        max: u16,
-    },
+    ScalarInfo { name: &'a str, min: u16, max: u16 },
     Scalar(u16),
     LayerName(&'a str),
     Mode(u8),
-    Layers {
-        active: u32,
-        top: u8,
-    },
+    Layers { active: u32, top: u8 },
     Save(SaveState),
     Loader(LoaderState),
-    Layout {
-        only_custom: bool,
-        default_layer: u8,
-    },
+    DefaultLayer(u8),
     Keyscan(u8),
     Telemetry([Side; 2]),
     Pages(Pages),

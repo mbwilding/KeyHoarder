@@ -18,7 +18,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `ReadLayerName`, `WriteLayerName` | Up to 12 bytes of UTF-8 per layer |
 | `ReadMode`, `WriteMode` | LED mode, 0 to 10 |
 | `Layers`, `MoveToLayer` | Displayed layer and active mask, or a move |
-| `ReadLayout`, `WriteLayout` | Only custom layers and the default layer |
+| `ReadDefaultLayer`, `WriteDefaultLayer` | The layer the keyboard starts on |
 | `ReadKeyscan`, `WriteKeyscan` | Half scan interval |
 | `ActivateLayer`, `DeactivateLayer`, `SetLayers`, `StepMode`, `TriggerMacro` | Live actions |
 | `WatchKeys` | Starts or stops the `Keys` event. Off at the start of every session |

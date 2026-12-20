@@ -248,7 +248,6 @@ fn mapped_macro_stops_on_usb_reset_and_requires_another_press() {
         request(io, poll, "macros.map 6 4 2 0 10 8 5 0 0\n");
         let keys = format!("53852 {}", "0 ".repeat(799));
         request(io, poll, &format!("keymap.custom {keys}\n"));
-        request(io, poll, "keymap.onlyCustom 1\n");
         let mut matrix = dygma_split_link::Matrix::default();
         matrix.update(dygma_protocol::Side::Left, [1, 0, 0, 0, 0]);
         events.scan(&matrix);
@@ -339,7 +338,6 @@ fn pointer_bindings_drag_repeat_and_release() {
             poll,
             &format!("keymap.custom {} {} {}\n", 0x5041, 0x5008, "0 ".repeat(798)),
         );
-        request(io, poll, "keymap.onlyCustom 1\n");
         request(io, poll, "mouse.speed 112\n");
         request(io, poll, "mouse.speedDelay 4\n");
         let mut matrix = dygma_split_link::Matrix::default();

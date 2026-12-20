@@ -2,6 +2,7 @@
 
 use super::Job;
 use crate::app::State;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
@@ -18,14 +19,44 @@ impl Worker {
     }
 }
 
+/// A connected keyboard with a configuration interface.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub path: PathBuf,
+    pub name: String,
+    pub id: Option<(u16, u16)>,
+}
+
 #[cfg(target_os = "linux")]
-pub fn open(post: Post) -> Result<(Worker, String), String> {
-    use config_client::{Client, hidraw};
+pub fn scan() -> Result<Vec<Found>, String> {
+    use config_client::hidraw;
 
     let paths = hidraw::devices().map_err(|e| e.to_string())?;
-    let Some(path) = paths.first() else {
-        return Err("No keyboard with a configuration interface was found.".into());
-    };
+    Ok(paths
+        .into_iter()
+        .map(|path| {
+            let id = hidraw::usb_id(&path);
+            let board = keyboards::ALL
+                .iter()
+                .find(|b| id == Some((b.usb_vendor, b.usb_product)));
+            Found {
+                name: board.map_or("Keyboard", |b| b.name).into(),
+                path,
+                id,
+            }
+        })
+        .collect())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn scan() -> Result<Vec<Found>, String> {
+    Err("Desktop device access is only implemented on Linux so far. Use the browser build.".into())
+}
+
+#[cfg(target_os = "linux")]
+pub fn open(path: &Path, post: Post) -> Result<(Worker, String), String> {
+    use config_client::{Client, hidraw};
+
     let device = hidraw::Hidraw::open(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
             format!(
@@ -46,7 +77,7 @@ pub fn open(post: Post) -> Result<(Worker, String), String> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn open(_post: Post) -> Result<(Worker, String), String> {
+pub fn open(_path: &Path, _post: Post) -> Result<(Worker, String), String> {
     Err("Desktop device access is only implemented on Linux so far. Use the browser build.".into())
 }
 

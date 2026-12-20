@@ -75,7 +75,6 @@ enum LayerEdit {
     Deactivate(u8),
     Move(u8),
     State,
-    Limit,
 }
 
 enum Remap {
@@ -153,12 +152,8 @@ impl Configuration {
         (self.layer, self.active)
     }
 
-    pub fn layer_limit(&self) -> u8 {
-        if self.model.only_custom { 10 } else { 12 }
-    }
-
     pub fn move_to_layer(&mut self, layer: u8) -> bool {
-        if layer >= self.layer_limit() {
+        if layer >= LAYER_NAMES_COUNT as u8 {
             return false;
         }
         self.active = 1 << layer;
@@ -166,24 +161,8 @@ impl Configuration {
         true
     }
 
-    pub fn set_only_custom(&mut self, on: bool) {
-        self.model.only_custom = on;
-        self.model.default_layer = self.model.default_layer.min(NO_LAYER.into());
-        self.model.keymap_dirty = true;
-        if on {
-            self.active &= 0x3ff;
-            if self.active == 0 {
-                self.active = 1;
-            }
-            if (10..u16::from(NO_LAYER)).contains(&self.model.default_layer) {
-                self.model.default_layer = 0;
-            }
-            self.layer_edit = Some(LayerEdit::Limit);
-        }
-    }
-
     pub fn set_default_layer(&mut self, layer: u8) {
-        if layer < self.layer_limit() {
+        if layer < LAYER_NAMES_COUNT as u8 {
             self.model.default_layer = layer.into();
             self.active = 1 << layer;
             self.layer_edit = Some(LayerEdit::Move(layer));
@@ -231,12 +210,12 @@ impl Configuration {
         self.id
     }
 
-    pub fn layout(&self) -> (bool, u8) {
-        (self.model.only_custom, self.model.default_layer as u8)
+    pub fn default_layer(&self) -> u8 {
+        self.model.default_layer as u8
     }
 
     pub fn activate_layer(&mut self, layer: u8) -> bool {
-        if layer >= self.layer_limit() {
+        if layer >= LAYER_NAMES_COUNT as u8 {
             return false;
         }
         self.active |= 1 << layer;
@@ -245,7 +224,7 @@ impl Configuration {
     }
 
     pub fn deactivate_layer(&mut self, layer: u8) -> bool {
-        if layer >= self.layer_limit() {
+        if layer >= LAYER_NAMES_COUNT as u8 {
             return false;
         }
         self.active &= !(1 << layer);
@@ -254,7 +233,7 @@ impl Configuration {
     }
 
     pub fn set_layer_mask(&mut self, mask: u32) -> bool {
-        if mask >> self.layer_limit() != 0 {
+        if mask >> LAYER_NAMES_COUNT as u8 != 0 {
             return false;
         }
         self.active = mask;
@@ -424,7 +403,6 @@ impl Configuration {
         if let Some(id) = self.trigger.take() {
             keyboard.focus_macro(id, &mut emit);
         }
-        let previous = keyboard.active_layers();
         self.model.apply_keymap(keyboard);
         match self.layer_edit.take() {
             None => return,
@@ -438,13 +416,6 @@ impl Configuration {
                 while selected != 0 {
                     keyboard.activate(selected.trailing_zeros() as u8, &mut emit);
                     selected &= selected - 1;
-                }
-            }
-            Some(LayerEdit::Limit) => {
-                if keyboard.active_layers() == 0 {
-                    keyboard.activate(0, emit);
-                } else if previous != keyboard.active_layers() {
-                    emit(Output::Lens([0xaa, 2, keyboard.top_layer()]));
                 }
             }
         }

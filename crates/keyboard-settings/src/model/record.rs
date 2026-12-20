@@ -108,7 +108,8 @@ impl Model {
             b.words((0..Settings::COUNT).map(|i| self.settings.scalar_at(i)))
         });
         w.section(LAYOUT, |b| {
-            b.bytes(&[u8::from(self.only_custom), self.keyscan]);
+            // The first byte once hid two fixed layers and is kept so saved records still match.
+            b.bytes(&[1, self.keyscan]);
             b.words([self.default_layer]);
         });
         w.section(LAYER_NAMES, |b| {
@@ -188,8 +189,7 @@ impl Model {
                 }
             }
             LAYOUT => {
-                if let [only, keyscan, lo, hi, ..] = *data {
-                    self.only_custom = only == 1;
+                if let [_, keyscan, lo, hi, ..] = *data {
                     self.keyscan = keyscan;
                     self.default_layer = u16::from_le_bytes([lo, hi]);
                 }

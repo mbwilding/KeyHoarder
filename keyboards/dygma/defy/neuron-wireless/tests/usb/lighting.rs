@@ -42,7 +42,6 @@ fn colour_indices_project_to_two_stock_half_layouts() {
         };
         for line in [
             format!("keymap.custom {keys}\n"),
-            "keymap.onlyCustom 1\n".into(),
             format!("colormap.map {}\n", fields(&colours)),
             format!("palette {}\n", fields(&palette)),
         ] {
@@ -111,7 +110,6 @@ pub(super) fn map_keys(io: &Io, poll: &mut dyn FnMut(), keys: &[u16]) {
     let map = keys.iter().map(|key| format!("{key} ")).collect::<String>()
         + &"0 ".repeat(800 - keys.len());
     request(io, poll, &format!("keymap.custom {map}\n"));
-    request(io, poll, "keymap.onlyCustom 1\n");
 }
 
 fn scan(events: &Events, now: u32, bits: u8) {

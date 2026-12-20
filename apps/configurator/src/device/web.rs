@@ -98,7 +98,10 @@ pub async fn reopen(handle: AppHandle<State>) -> bool {
                     Some(config_protocol::USAGE),
                 )
         });
-        ours.then_some(device)
+        let board = &keyboards::DYGMA_DEFY;
+        let same =
+            (device.vendor_id(), device.product_id()) == (board.usb_vendor, board.usb_product);
+        (ours && same).then_some(device)
     });
     let Some(device) = device else { return false };
     match attach(handle.clone(), device).await {

@@ -135,19 +135,6 @@ fn layer_tap_forces_a_hidden_keyboard_group_even_when_the_layer_is_already_activ
 }
 
 #[test]
-fn factory_layers_extend_the_custom_limit_by_two() {
-    session(|io, events, poll| {
-        request(io, poll, "keymap.onlyCustom 0\n");
-        request(io, poll, "macros.map 5 68 10 5 68 95 5 68 12 5 68 54 0 0\n");
-        request(io, poll, "macros.trigger 0\n");
-        for now in 100..120 {
-            scan(events, now, 0);
-        }
-        layers(io, poll, &[10, 11], &[11]);
-    });
-}
-
-#[test]
 fn only_physical_layer_holds_restore_on_the_scan_after_an_injected_release() {
     for oneshot in [false, true] {
         for focus in [false, true] {

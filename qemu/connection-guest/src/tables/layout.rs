@@ -78,51 +78,38 @@ pub(super) fn exercise() {
     let mut rust = Configuration::default();
     let mut keyboard = Keyboard::default();
     upload(&mut rust, &mut keyboard, &custom);
-    for only in [0, 1] {
-        toggle(&mut rust, &mut keyboard, only);
-        let limit = if only == 0 { 12 } else { 10 };
-        for descending in [false, true] {
-            for mask in 0..1u32 << limit {
-                select(&mut keyboard, limit, mask, descending);
-                compare(&keyboard);
-            }
-        }
-        for descending in [false, true] {
-            for mask in 1..1024 {
-                select(&mut keyboard, 10, mask, descending);
-                toggle(&mut rust, &mut keyboard, 1 - only);
-                compare(&keyboard);
-                toggle(&mut rust, &mut keyboard, only);
-                compare(&keyboard);
-                assert_eq!(keyboard.active_layers(), mask);
-            }
-        }
-        for a in 0..limit {
-            for b in 0..limit {
-                if a == b {
-                    continue;
-                }
-                let mask = (1 << a) | (1 << b);
-                select(&mut keyboard, limit, mask, a > b);
-                for phase in [a, b] {
-                    let keys = core::array::from_fn(|i| match (i + i / 80 + phase) % 5 {
-                        0 => 0,
-                        1 => 4 + (i % 22) as u16,
-                        2 => 0x104,
-                        _ => u16::MAX,
-                    });
-                    upload(&mut rust, &mut keyboard, &keys);
-                    compare(&keyboard);
-                }
-                cold(&rust, limit, mask, a > b);
-                select(&mut keyboard, limit, mask, a > b);
-                compare(&keyboard);
-            }
+    only_custom();
+    let limit = 10;
+    for descending in [false, true] {
+        for mask in 0..1u32 << limit {
+            select(&mut keyboard, limit, mask, descending);
+            compare(&keyboard);
         }
     }
-    print(b"layout matched 8184 live mode switches\n\0");
-    print(b"layout matched 222 double edits and cold rebuilds\n\0");
-    print(b"layout matched 160 factory words and 10240 layer stacks\n\0");
+    for a in 0..limit {
+        for b in 0..limit {
+            if a == b {
+                continue;
+            }
+            let mask = (1 << a) | (1 << b);
+            select(&mut keyboard, limit, mask, a > b);
+            for phase in [a, b] {
+                let keys = core::array::from_fn(|i| match (i + i / 80 + phase) % 5 {
+                    0 => 0,
+                    1 => 4 + (i % 22) as u16,
+                    2 => 0x104,
+                    _ => u16::MAX,
+                });
+                upload(&mut rust, &mut keyboard, &keys);
+                compare(&keyboard);
+            }
+            cold(&rust, limit, mask, a > b);
+            select(&mut keyboard, limit, mask, a > b);
+            compare(&keyboard);
+        }
+    }
+    print(b"layout matched 90 double edits and cold rebuilds\n\0");
+    print(b"layout matched 160 factory words and 2048 layer stacks\n\0");
 }
 
 fn select(keyboard: &mut Keyboard, limit: usize, mask: u32, descending: bool) {
@@ -149,24 +136,22 @@ fn cold(live: &Configuration, limit: usize, mask: u32, descending: bool) {
     let mut rust = Configuration::default();
     let keys: [u16; KEYS] = core::array::from_fn(|i| live.model().key(i).unwrap());
     rust.model_mut().set_keys(0, &keys).unwrap();
-    rust.set_only_custom(live.layer_limit() == 10);
     let mut keyboard = Keyboard::default();
     rust.apply_keyboard(&mut keyboard);
     select(&mut keyboard, limit, mask, descending);
     compare(&keyboard);
 }
 
-fn toggle(rust: &mut Configuration, keyboard: &mut Keyboard, only: u16) {
+/// The firmware has no fixed layers, so stock is compared with its own hidden.
+fn only_custom() {
     let focus: extern "C" fn(usize, *const u8) -> u32 =
         unsafe { core::mem::transmute(0x48025usize) };
     put(INPUT, 0);
-    put(INPUT + 1, only as u8);
+    put(INPUT + 1, 1);
     word(INDEX, 0);
     word(LENGTH, 1);
     put(COMMIT, 0);
     focus(0, c"keymap.onlyCustom".as_ptr().cast());
     assert_eq!(get(COMMIT), 1);
-    assert_eq!(get(IMAGE) >> 7, only as u8);
-    rust.set_only_custom(only == 1);
-    rust.apply_keyboard(keyboard);
+    assert_eq!(get(IMAGE) >> 7, 1);
 }

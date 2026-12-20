@@ -189,7 +189,6 @@ fn lens_hold_wakes_then_reports_once_after_resume() {
     staggered_session(|io, events, bridge, halves, poll| {
         let keys = format!("keymap.custom 54114 {}\n", "0 ".repeat(799));
         crate::request(io, poll, &keys);
-        crate::request(io, poll, "keymap.onlyCustom 1\n");
         remote_wake(io, poll, true);
         io.event(Event::Suspend);
         poll();

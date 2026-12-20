@@ -147,17 +147,7 @@ fn run(client: &mut Client<Sim<'_, '_>>, line: &str) -> Vec<u8> {
             })
             .unwrap()
     };
-    let layout = |client: &mut Client<Sim<'_, '_>>| {
-        client
-            .call(&Request::ReadLayout, |r| match r {
-                Response::Layout {
-                    only_custom,
-                    default_layer,
-                } => Some((only_custom, default_layer)),
-                _ => None,
-            })
-            .unwrap()
-    };
+    let default_layer = |client: &mut Client<Sim<'_, '_>>| client.default_layer().unwrap();
     match (name, args.as_slice()) {
         ("led.mode", []) if rest.is_empty() => numbers([u16::from(client.mode().unwrap())]),
         ("led.mode", []) => {
@@ -195,28 +185,10 @@ fn run(client: &mut Client<Sim<'_, '_>>, line: &str) -> Vec<u8> {
                 .fold(0u32, |acc, (i, &v)| acc | (u32::from(v != 0) << i));
             ok(client.call(&Request::SetLayers { mask }, done))
         }
-        ("keymap.onlyCustom", []) => numbers([u16::from(layout(client).0)]),
-        ("keymap.onlyCustom", [n]) => {
-            let (_, default_layer) = layout(client);
-            ok(client.call(
-                &Request::WriteLayout {
-                    only_custom: *n == 1,
-                    default_layer,
-                },
-                done,
-            ))
-        }
-        ("settings.defaultLayer", []) => numbers([u16::from(layout(client).1)]),
-        ("settings.defaultLayer", [layer]) => {
-            let (only_custom, _) = layout(client);
-            ok(client.call(
-                &Request::WriteLayout {
-                    only_custom,
-                    default_layer: *layer as u8,
-                },
-                done,
-            ))
-        }
+        // Stock exports carry this setting, and the firmware has no other mode.
+        ("keymap.onlyCustom", [] | [1]) => numbers([1]),
+        ("settings.defaultLayer", []) => numbers([u16::from(default_layer(client))]),
+        ("settings.defaultLayer", [layer]) => ok(client.write_default_layer(*layer as u8)),
         ("hardware.keyscanInterval", []) => numbers([u16::from(
             client
                 .call(&Request::ReadKeyscan, |r| match r {

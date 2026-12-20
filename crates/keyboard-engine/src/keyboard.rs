@@ -5,7 +5,7 @@ mod macro_layers;
 mod macro_reports;
 mod oneshot;
 
-use crate::geometry::{COLUMNS, KEYS, POSITIONS, ROWS};
+use crate::geometry::{COLUMNS, KEYS, LAYERS, POSITIONS, ROWS};
 #[cfg(test)]
 use crate::layout::{MOVE, SHIFT, TOGGLE};
 use crate::{
@@ -60,8 +60,6 @@ pub struct Keyboard {
     consumer: [u16; 4],
 }
 
-const LAYERS: usize = 12;
-
 pub(crate) fn led_control(code: u16) -> bool {
     code >> 8 == Action::NextEffect.code() >> 8
 }
@@ -101,9 +99,8 @@ impl Transparency {
 
 struct Keymap {
     transparency: Transparency,
-    frozen: Option<(bool, Transparency)>,
+    frozen: Option<Transparency>,
     custom: Option<[u16; KEYS]>,
-    only_custom: bool,
     order: [u8; LAYERS],
     count: usize,
     active: u32,
@@ -117,7 +114,6 @@ impl Default for Keymap {
             transparency: Transparency::default(),
             frozen: None,
             custom: None,
-            only_custom: false,
             order: [0; LAYERS],
             count: 1,
             active: 1,
@@ -128,16 +124,12 @@ impl Default for Keymap {
 }
 
 impl Keymap {
-    fn limit(&self) -> u8 {
-        if self.only_custom { 10 } else { 12 }
-    }
-
     fn top(&self) -> u8 {
         self.order[self.count.saturating_sub(1)]
     }
 
     pub fn activate(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
-        if layer < self.limit() && self.active & (1 << layer) == 0 {
+        if layer < LAYERS as u8 && self.active & (1 << layer) == 0 {
             self.temporary.reactivated(layer);
             self.order[self.count] = layer;
             self.count += 1;
@@ -166,48 +158,25 @@ impl Keymap {
     }
 
     fn lookup(&self, position: usize) -> u16 {
-        if self.active <= 1 {
-            return if self.only_custom {
-                self.custom_code(position)
-            } else {
-                default_code(position)
-            };
-        }
-        self.lookup_with(position, default_code)
-    }
-
-    fn lookup_with(&self, position: usize, factory: impl Fn(usize) -> u16) -> u16 {
         for &layer in self.order[..self.count].iter().rev() {
             let index = layer as usize * POSITIONS + position;
-            let code = if self.only_custom {
-                self.custom_code(index)
-            } else if layer < 2 {
-                factory(index)
-            } else {
-                self.custom_code(index - 160)
-            };
+            let code = self.custom_code(index);
             let transparent = match &self.frozen {
                 None => code == Action::Trans.code(),
-                Some((true, mask)) => mask.contains(index),
-                Some((false, _)) if layer < 2 => factory(index) == Action::Trans.code(),
-                Some((false, mask)) => mask.contains(index - 160),
+                Some(mask) => mask.contains(index),
             };
             if !transparent {
                 return code;
             }
         }
-        if self.only_custom {
-            self.custom_code(position)
-        } else {
-            factory(position)
-        }
+        self.custom_code(position)
     }
 
     pub fn move_to(&mut self, layer: u8, emit: &mut impl FnMut(Output)) {
         self.temporary.clear();
         self.count = 0;
         self.active = 0;
-        self.activate(if layer < self.limit() { layer } else { 0 }, emit);
+        self.activate(if layer < LAYERS as u8 { layer } else { 0 }, emit);
     }
 
     fn layer_edge(&mut self, action: LayerAction, pressed: bool, emit: &mut impl FnMut(Output)) {
@@ -215,7 +184,7 @@ impl Keymap {
         match (action, pressed) {
             (Move(layer), true) => self.move_to(layer, emit),
             (Toggle(layer), true) => {
-                if layer > 0 && layer < self.limit() && self.active & (1 << layer) != 0 {
+                if layer > 0 && layer < LAYERS as u8 && self.active & (1 << layer) != 0 {
                     self.deactivate(layer, emit);
                 } else {
                     self.activate(layer, emit);
@@ -231,7 +200,7 @@ impl Keymap {
 
     fn press_layer(&mut self, action: LayerAction, emit: &mut impl FnMut(Output)) -> bool {
         if let LayerAction::Shift(target) = action {
-            if target >= self.limit() {
+            if target >= LAYERS as u8 {
                 return false;
             }
             self.shifted[target as usize] += 1;
@@ -376,33 +345,27 @@ impl Keyboard {
             || (!self.playback.active() && self.lens.due(now))
     }
 
-    pub fn configure_keymap(&mut self, custom: &[u16; KEYS], only_custom: bool) {
+    pub fn configure_keymap(&mut self, custom: &[u16; KEYS]) {
         let mut transparency = Transparency::default();
         for (index, &code) in custom.iter().enumerate() {
             transparency.set(index, code);
         }
-        self.install_keymap(custom, only_custom, transparency);
+        self.install_keymap(custom, transparency);
     }
 
-    pub fn install_keymap(
-        &mut self,
-        custom: &[u16; KEYS],
-        only_custom: bool,
-        transparency: Transparency,
-    ) {
+    pub fn install_keymap(&mut self, custom: &[u16; KEYS], transparency: Transparency) {
         // Stock refreshes the source layer for each position only on a layer change.
         if self.map.active > 1 && self.map.frozen.is_none() {
-            self.map.frozen = Some((self.map.only_custom, self.map.transparency));
+            self.map.frozen = Some(self.map.transparency);
         }
         self.map.transparency = transparency;
         self.map.custom = Some(*custom);
-        self.map.only_custom = only_custom;
         self.set_active_layers(self.active_layers());
     }
 
     pub fn set_active_layers(&mut self, mask: u32) {
         for layer in 0..LAYERS as u8 {
-            if layer < self.map.limit() && mask & (1 << layer) != 0 {
+            if layer < LAYERS as u8 && mask & (1 << layer) != 0 {
                 self.map.activate(layer, &mut |_| {});
             } else {
                 self.map.deactivate(layer, &mut |_| {});
@@ -978,7 +941,7 @@ mod tests {
         let mut map = [u16::MAX; KEYS];
         map[..3].copy_from_slice(&[53980, 5, 0xd367]);
         map[81] = 6;
-        keyboard.configure_keymap(&map, true);
+        keyboard.configure_keymap(&map);
         let mut multi_actions = [u16::MAX; 774];
         multi_actions[..5].copy_from_slice(&actions);
         keyboard.entries.set_map(&multi_actions);
@@ -1112,7 +1075,7 @@ mod tests {
         let mut k = entry_keyboard([4, 0xe0, 1, 1, 1]);
         let mut map = [u16::MAX; KEYS];
         map[..2].copy_from_slice(&[53980, 0xe1]);
-        k.configure_keymap(&map, true);
+        k.configure_keymap(&map);
         assert_eq!(reports(&mut k, 0, 2), [[2, 0]]);
         assert!(reports(&mut k, 10, 3).is_empty());
         assert!(reports(&mut k, 20, 1).is_empty(), "shift waits its turn");
@@ -1155,53 +1118,27 @@ mod tests {
     }
 
     #[test]
-    fn extended_and_custom_only_layers_follow_activation_order() {
+    fn layers_start_from_the_factory_and_follow_activation_order() {
+        use crate::hid::Key;
         let mut k = Keyboard::default();
         assert_eq!(k.active_layers(), 1);
-        k.set_active_layers(1 << 3);
-        assert_eq!(k.map.lookup(1), 0x3a);
+        k.set_active_layers(1 << 1);
+        assert_eq!(k.map.lookup(1), default_code(POSITIONS + 1));
+        let mut map = [Action::Trans.code(); KEYS];
+        map[0] = Action::Key(Key::A).code();
+        map[1] = Action::Key(Key::B).code();
+        map[POSITIONS] = Action::Key(Key::C).code();
+        map[POSITIONS + 1] = Action::None.code();
+        map[9 * POSITIONS] = Action::Key(Key::D).code();
         k.set_active_layers(1);
-        let mut map = [0xffff; KEYS];
-        map[0] = 4;
-        map[80] = 5;
-        map[9 * POSITIONS] = 6;
-        k.configure_keymap(&map, false);
-        assert_eq!(k.map.lookup(0), 0x29);
-        k.set_active_layers(1 << 11);
-        assert_eq!(k.map.lookup(0), 6);
-        k.set_active_layers((1 << 11) | (1 << 2));
-        assert_eq!(k.map.lookup(0), 4);
-        assert_eq!(k.map.lookup(1), 0x1e);
-        k.configure_keymap(&map, true);
-        assert_eq!(k.active_layers(), 1 << 2);
-        assert_eq!(k.map.lookup(0), 4);
+        k.configure_keymap(&map);
+        assert_eq!(k.map.lookup(0), map[0]);
         k.set_active_layers(u32::MAX);
         assert_eq!(k.active_layers(), 0x3ff);
-        assert_eq!(k.map.lookup(0), 6);
-        k.set_active_layers(3);
-        assert_eq!(k.map.lookup(0), 5);
-    }
-
-    #[test]
-    fn transparent_factory_keys_follow_activation_order_then_fall_back_to_layer_zero() {
-        use crate::hid::Key;
-        let mut map = Keymap {
-            custom: Some([Action::Key(Key::B).code(); KEYS]),
-            ..Keymap::default()
-        };
-        map.activate(2, &mut |_| {});
-        map.activate(1, &mut |_| {});
-        let factory = |index| match index {
-            80 => Action::Trans.code(),
-            81 => Action::None.code(),
-            _ => Action::Key(Key::A).code(),
-        };
-        assert_eq!(Action::Trans.code(), 0xffff);
-        assert_eq!(map.lookup_with(0, factory), Action::Key(Key::B).code());
-        assert_eq!(map.lookup_with(1, factory), 0);
-        map.move_to(1, &mut |_| {});
-        assert_eq!(map.lookup_with(0, factory), Action::Key(Key::A).code());
-        assert_eq!(map.lookup_with(0, |_| Action::Trans.code()), 0xffff);
+        assert_eq!(k.map.lookup(0), map[9 * POSITIONS]);
+        assert_eq!(k.map.lookup(1), Action::None.code());
+        k.move_to(5, |_| {});
+        assert_eq!(k.map.lookup(0), map[0], "falls back to the first layer");
     }
 
     #[test]
@@ -1219,7 +1156,7 @@ mod tests {
         let mut map = [Action::Trans.code(); KEYS];
         map[..3].copy_from_slice(&codes);
         let mut k = Keyboard::default();
-        k.configure_keymap(&map, true);
+        k.configure_keymap(&map);
         for (keys, layers) in [(1, 3), (0, 1), (2, 3), (0, 3), (4, 1), (0, 1)] {
             scan(&mut k, keys);
             assert_eq!(k.active_layers(), layers);
@@ -1233,7 +1170,7 @@ mod tests {
         map[..4].copy_from_slice(&[TOGGLE + 1, 4, 5, MOVE + 2]);
         map[81] = 0;
         map[163] = MOVE;
-        k.configure_keymap(&map, true);
+        k.configure_keymap(&map);
         scan(&mut k, 1);
         scan(&mut k, 1);
         assert_eq!(k.active_layers(), 3);
@@ -1255,13 +1192,13 @@ mod tests {
         map[..4].copy_from_slice(&[SHIFT + 1, SHIFT + 1, 4, 5]);
         map[82] = 6;
         map[83] = 7;
-        k.configure_keymap(&map, true);
+        k.configure_keymap(&map);
         scan(&mut k, 3);
         scan(&mut k, 6);
         assert_eq!(k.active_layers(), 3);
         assert_eq!(k.keys[1], 1 << 6);
         map[2] = 7;
-        k.configure_keymap(&map, true);
+        k.configure_keymap(&map);
         scan(&mut k, 12);
         assert_eq!(k.active_layers(), 1);
         assert_eq!(k.keys[1], (1 << 5) | (1 << 6));
@@ -1276,7 +1213,7 @@ mod tests {
         let mut k = Keyboard::default();
         let mut map = [0; KEYS];
         map[..4].copy_from_slice(&[0x0904, 0x1605, 0x4a23, 0xe4]);
-        k.configure_keymap(&map, true);
+        k.configure_keymap(&map);
         scan(&mut k, 15);
         assert_eq!(k.keys[..2], [0x5f, 0x30]);
         assert_eq!(k.consumer, [0x223, 0, 0, 0]);
@@ -1288,16 +1225,14 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_shift_is_ignored_across_mode_changes() {
+    fn unavailable_shift_is_ignored() {
         let mut k = Keyboard::default();
         let mut map = [0; KEYS];
         map[0] = SHIFT + 11;
-        k.configure_keymap(&map, true);
+        k.configure_keymap(&map);
         scan(&mut k, 1);
         assert_eq!(k.active_layers(), 1);
-        k.configure_keymap(&map, false);
-        k.set_active_layers(1 << 11);
         scan(&mut k, 0);
-        assert_eq!(k.active_layers(), 1 << 11);
+        assert_eq!(k.active_layers(), 1);
     }
 }

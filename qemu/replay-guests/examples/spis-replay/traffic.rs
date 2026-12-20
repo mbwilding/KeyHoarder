@@ -149,11 +149,8 @@ impl Script {
         self.words(Table::Keys, &keys)
     }
 
-    pub fn only_custom(self) -> Self {
-        self.push(Request::WriteLayout {
-            only_custom: true,
-            default_layer: 0,
-        })
+    pub fn default_layer(self) -> Self {
+        self.push(Request::WriteDefaultLayer { layer: 0 })
     }
 
     /// Reads the whole colour map, built once per guest.

@@ -461,7 +461,6 @@ fn multi_actions_and_combos_survive_a_reload() {
 fn settings_write_scalars_layout_and_mode() {
     let mut rt = sized(connected(), (1360.0, 2600.0));
     click(&mut rt, "nav/Preferences");
-    click(&mut rt, "only-custom");
     click(&mut rt, "default-layer/3");
     click(&mut rt, "setting/autoshift.enabled");
     let (index, _) = rt.state.ready().unwrap().scalar("taphold.hold").unwrap();
@@ -476,7 +475,7 @@ fn settings_write_scalars_layout_and_mode() {
 
     rt.state.reload();
     let kb = rt.state.ready().unwrap();
-    assert_eq!((kb.only_custom, kb.default_layer, kb.mode), (true, 3, 2));
+    assert_eq!((kb.default_layer, kb.mode), (3, 2));
     assert_eq!(kb.scalar("autoshift.enabled").unwrap().1.value, 1);
     assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 300);
     assert_eq!(kb.scalar("wireless.rf.power").unwrap().1.value, 2);
@@ -497,7 +496,7 @@ fn a_backup_restores_every_setting() {
     s.ui.layer_name = rune::TextEdit::new("Games");
     s.rename_layer();
     s.set_mode(3);
-    s.set_layout(true, 2);
+    s.set_default_layer(2);
     s.set_keyscan(20);
     let (index, _) = s.ready().unwrap().scalar("taphold.hold").unwrap();
     s.set_scalar(index, 321);
@@ -518,8 +517,8 @@ fn a_backup_restores_every_setting() {
     assert_eq!((&a.macros, &a.multi_actions), (&b.macros, &b.multi_actions));
     assert_eq!(a.layer_names, b.layer_names);
     assert_eq!(
-        (a.mode, a.only_custom, a.default_layer, a.keyscan),
-        (b.mode, b.only_custom, b.default_layer, b.keyscan)
+        (a.mode, a.default_layer, a.keyscan),
+        (b.mode, b.default_layer, b.keyscan)
     );
     assert_eq!(b.scalar("taphold.hold").unwrap().1.value, 321);
     assert_eq!(b.key(0, 17), 4);
@@ -577,10 +576,15 @@ fn an_attached_keyboard_loads() {
     use std::{sync::mpsc::channel, time::Duration};
 
     let (changes, queue) = channel();
-    let (worker, name) = crate::device::native::open(Box::new(move |change| {
+    let found = crate::device::native::scan()
+        .expect("look for keyboards")
+        .into_iter()
+        .find(|f| std::env::var("ATTACHED").map_or(true, |name| f.name == name))
+        .expect("an attached keyboard");
+    let post: crate::device::native::Post = Box::new(move |change| {
         let _ = changes.send(change);
-    }))
-    .expect("open the keyboard");
+    });
+    let (worker, name) = crate::device::native::open(&found.path, post).expect("open the keyboard");
     let mut s = State::new();
     s.opened(Port::Native(worker), name);
     while s.loading {
@@ -900,4 +904,28 @@ fn a_virtual_voyager_takes_a_backup_back_and_discards_changes() {
         assert!(same(&s), "restore {restore}");
         assert_eq!(s.pending, 0);
     }
+}
+
+#[test]
+fn several_keyboards_are_offered_by_name() {
+    use crate::device::native::Found;
+    let mut rt = runtime(State::new());
+    let found = |name: &str, path: &str| Found {
+        path: path.into(),
+        name: name.into(),
+        id: None,
+    };
+    let both = vec![
+        found("Dygma Defy", "/dev/hidraw9"),
+        found("ZSA Voyager", "/dev/hidraw11"),
+    ];
+    change(&mut rt, |s| {
+        s.page = Page::Devices;
+        s.scanned(both);
+    });
+    assert!(!rt.state.port.is_open());
+    assert!(rt.find("connect-found/0").is_some() && rt.find("connect-found/1").is_some());
+    change(&mut rt, |s| s.scanned(Vec::new()));
+    assert!(matches!(rt.state.link, Link::Failed(_)));
+    assert!(rt.find("connect-found/0").is_none());
 }

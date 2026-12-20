@@ -319,24 +319,17 @@ impl<T: Transport> Client<T> {
         })
     }
 
-    pub fn layout(&mut self) -> Result<(bool, u8)> {
-        self.call(&Request::ReadLayout, |r| match r {
-            Response::Layout {
-                only_custom,
-                default_layer,
-            } => Some((only_custom, default_layer)),
+    pub fn default_layer(&mut self) -> Result<u8> {
+        self.call(&Request::ReadDefaultLayer, |r| match r {
+            Response::DefaultLayer(layer) => Some(layer),
             _ => None,
         })
     }
 
-    pub fn write_layout(&mut self, only_custom: bool, default_layer: u8) -> Result<()> {
-        self.call(
-            &Request::WriteLayout {
-                only_custom,
-                default_layer,
-            },
-            |r| (r == Response::Done).then_some(()),
-        )
+    pub fn write_default_layer(&mut self, layer: u8) -> Result<()> {
+        self.call(&Request::WriteDefaultLayer { layer }, |r| {
+            (r == Response::Done).then_some(())
+        })
     }
 
     pub fn keyscan(&mut self) -> Result<u8> {

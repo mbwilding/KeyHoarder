@@ -262,7 +262,7 @@ async fn profile(case: u32) {
             0,
         ),
     };
-    upload(&traffic, &mut usb, script.only_custom());
+    upload(&traffic, &mut usb, script.default_layer());
     #[cfg(feature = "rearm-tracked")]
     if let Some(index) = expiry_case {
         yield_now().await;

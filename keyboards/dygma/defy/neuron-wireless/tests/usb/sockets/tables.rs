@@ -87,7 +87,15 @@ fn staggered_chords_survive_backpressure_during_maximum_table_readback() {
 #[test]
 fn interrupted_table_io_leaves_no_partial_edits_or_stale_replies() {
     staggered_session(|io, _, _, halves, poll| {
-        let values = table("keymap.custom");
+        // The first layer keeps its factory keys so that the typed ones are known.
+        let values: String = table("keymap.custom")
+            .split_ascii_whitespace()
+            .enumerate()
+            .map(|(i, word)| match i {
+                0..80 => format!("{} ", keyboard_engine::layout::default_code(i)),
+                _ => format!("{word} "),
+            })
+            .collect();
         request(io, poll, &format!("keymap.custom {values}\n"));
         let (_, current) = table_bytes("keymap.custom", &values);
         for reading in [false, true] {
@@ -146,7 +154,6 @@ fn dense_layout(io: &crate::Io, poll: &mut dyn FnMut()) {
     }
     keys.push_str(&"0 ".repeat(720));
     request(io, poll, &format!("keymap.custom {keys}\n"));
-    request(io, poll, "keymap.onlyCustom 1\n");
 }
 
 /// Writes and reads back the colour map one frame per typing turn, returning the turn count.
@@ -365,7 +372,6 @@ fn multi_action_holds_and_cross_hand_combos_survive_colour_map_transfers() {
         request(io, poll, "taphold.hold 0\n");
         let keys = format!("53980 {}", "4 ".repeat(799));
         request(io, poll, &format!("keymap.custom {keys}\n"));
-        request(io, poll, "keymap.onlyCustom 1\n");
         request(io, poll, "combos.idleTime 0\n");
         let combos = format!("1 1 15 255 255 255 255 0 1 102 {}", "0 ".repeat(279));
         request(io, poll, &format!("combos.map {combos}\n"));

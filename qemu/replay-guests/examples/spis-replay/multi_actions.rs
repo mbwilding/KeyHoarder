@@ -200,7 +200,7 @@ pub(crate) fn run() {
                 &[19, 21, 22, 23, 24, 1],
             )
             .keymap(&keys, 0)
-            .only_custom()
+            .default_layer()
     };
     let scripts = [setup(21, 225), setup(225, 21)];
     for swapped in [false, true] {

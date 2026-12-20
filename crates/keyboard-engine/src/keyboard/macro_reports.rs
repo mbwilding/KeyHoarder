@@ -145,7 +145,7 @@ fn compare<const N: usize>(held: u16, program: [Edge; N], boundaries: u32, impli
     let mut k = Keyboard::default();
     let mut map = [0; crate::geometry::KEYS];
     map[0] = held;
-    k.configure_keymap(&map, true);
+    k.configure_keymap(&map);
     k.playback.replace(&bytes);
     let mut actual = Vec::new();
     let mut capture = |out| {

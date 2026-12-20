@@ -121,10 +121,12 @@ pub fn install(image: Arc<Image>, handle: AppHandle<State>) {
             // The application needs a moment to enumerate before it can be opened.
             for _ in 0..10 {
                 std::thread::sleep(Duration::from_secs(1));
-                let found = config_client::hidraw::devices().is_ok_and(|d| !d.is_empty());
-                if found {
+                let board = &keyboards::DYGMA_DEFY;
+                let id = Some((board.usb_vendor, board.usb_product));
+                let found = crate::device::native::scan().unwrap_or_default();
+                if let Some(found) = found.into_iter().find(|f| f.id == id) {
                     std::thread::sleep(Duration::from_millis(500));
-                    handle.update(|s, _| s.connect());
+                    handle.update(move |s, _| s.connect_to(&found));
                     return;
                 }
             }

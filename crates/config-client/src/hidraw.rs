@@ -38,6 +38,21 @@ pub fn devices() -> io::Result<Vec<PathBuf>> {
     find(Path::new("/sys/class/hidraw"))
 }
 
+/// The USB vendor and product IDs behind a hidraw node.
+pub fn usb_id(path: &Path) -> Option<(u16, u16)> {
+    let uevent = Path::new("/sys/class/hidraw")
+        .join(path.file_name()?)
+        .join("device/uevent");
+    parse_usb_id(&fs::read_to_string(uevent).ok()?)
+}
+
+pub(crate) fn parse_usb_id(uevent: &str) -> Option<(u16, u16)> {
+    let id = uevent.lines().find_map(|l| l.strip_prefix("HID_ID="))?;
+    let mut parts = id.split(':').skip(1);
+    let mut next = || u32::from_str_radix(parts.next()?, 16).ok()?.try_into().ok();
+    Some((next()?, next()?))
+}
+
 pub struct Hidraw(File);
 
 impl Hidraw {

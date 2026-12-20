@@ -8,7 +8,6 @@ pub struct Model {
     pub(crate) lighting: LightingEdits,
     pub(crate) custom: [u16; keyboard_engine::geometry::KEYS],
     pub(crate) transparency: Transparency,
-    pub(crate) only_custom: bool,
     pub(crate) default_layer: u16,
     pub(crate) combo_dirty: bool,
     pub(crate) entry_map_dirty: bool,
@@ -41,7 +40,6 @@ impl Model {
             lighting: LightingEdits::new(),
             custom: keyboard_engine::layout::default_keys(),
             transparency: Transparency::new(),
-            only_custom: false,
             default_layer: 0,
             combo_dirty: false,
             entry_map_dirty: false,
@@ -62,14 +60,12 @@ impl Model {
         }
     }
 
-    /// Only custom layers and the default layer, as stored.
-    pub fn layout(&self) -> (bool, u16) {
-        (self.only_custom, self.default_layer)
+    pub fn default_layer(&self) -> u16 {
+        self.default_layer
     }
 
-    pub fn set_layout(&mut self, only_custom: bool, default_layer: u16) {
-        self.only_custom = only_custom;
-        self.default_layer = default_layer;
+    pub fn set_default_layer(&mut self, layer: u16) {
+        self.default_layer = layer;
         self.keymap_dirty = true;
     }
 
@@ -178,7 +174,7 @@ impl Model {
 
     pub fn apply_keymap(&mut self, keyboard: &mut Keyboard) {
         if core::mem::take(&mut self.keymap_dirty) {
-            keyboard.install_keymap(&self.custom, self.only_custom, self.transparency);
+            keyboard.install_keymap(&self.custom, self.transparency);
         }
     }
 

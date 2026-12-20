@@ -206,7 +206,7 @@ pub fn handle<'s>(
                 version: identity.version,
                 rows: identity.rows,
                 columns: identity.columns,
-                layers: config.layer_limit(),
+                layers: keyboard_engine::geometry::LAYERS as u8,
                 scalars: Model::scalar_count() as u16,
                 tables: TABLES.map(|n| n as u16),
                 layer_name_bytes: keyboard_settings::LAYER_NAME_BYTES as u8,
@@ -285,23 +285,10 @@ pub fn handle<'s>(
             Response::Done
         }
         Request::SaveStatus => Response::Save(save_state(config)),
-        Request::ReadLayout => {
-            let (only_custom, default_layer) = config.layout();
-            Response::Layout {
-                only_custom,
-                default_layer,
-            }
-        }
-        Request::WriteLayout {
-            only_custom,
-            default_layer,
-        } => {
-            let (was_custom, was_default) = config.layout();
-            if only_custom != was_custom {
-                config.set_only_custom(only_custom);
-            }
-            if default_layer != was_default {
-                config.set_default_layer(default_layer);
+        Request::ReadDefaultLayer => Response::DefaultLayer(config.default_layer()),
+        Request::WriteDefaultLayer { layer } => {
+            if layer != config.default_layer() {
+                config.set_default_layer(layer);
             }
             Response::Done
         }

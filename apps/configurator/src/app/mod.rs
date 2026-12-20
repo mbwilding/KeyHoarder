@@ -187,6 +187,9 @@ pub struct State {
     pub flash: Flash,
     /// The settings record taken before an update, compared after it.
     pub flash_before: Option<Vec<u8>>,
+    /// Keyboards to choose from when a scan finds more than one.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub found: Vec<crate::device::native::Found>,
 }
 
 impl Default for State {
@@ -214,6 +217,8 @@ impl State {
             firmware: None,
             flash: Flash::Idle,
             flash_before: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            found: Vec::new(),
         }
     }
 

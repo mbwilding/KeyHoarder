@@ -269,21 +269,12 @@ impl Sim {
                 };
                 Response::Loader(self.loader)
             }
-            Request::ReadLayout => {
-                let (only_custom, default_layer) = self.model.layout();
-                Response::Layout {
-                    only_custom,
-                    default_layer: default_layer as u8,
+            Request::ReadDefaultLayer => Response::DefaultLayer(self.model.default_layer() as u8),
+            Request::WriteDefaultLayer { layer } => {
+                if layer_ok(layer) {
+                    self.model.set_default_layer(layer.into());
                 }
-            }
-            Request::WriteLayout {
-                only_custom,
-                default_layer,
-            } => {
-                if layer_ok(default_layer) {
-                    self.model.set_layout(only_custom, default_layer.into());
-                }
-                done(layer_ok(default_layer), Reason::OutOfRange)
+                done(layer_ok(layer), Reason::OutOfRange)
             }
             Request::ReadKeyscan => Response::Keyscan(self.model.keyscan()),
             Request::WriteKeyscan { interval } => {

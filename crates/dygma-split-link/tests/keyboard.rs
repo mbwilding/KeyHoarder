@@ -83,7 +83,7 @@ fn effect_keys_use_both_shifts_from_the_completed_scan() {
         let mut k = Keyboard::default();
         let mut map = [0; 800];
         map[..4].copy_from_slice(&[key, 0xe1, 0xe5, 0xe0]);
-        k.configure_keymap(&map, true);
+        k.configure_keymap(&map);
         let mut m = Matrix::default();
         for (bits, modifier, direction) in [
             (3, 2, reversed),
@@ -112,7 +112,7 @@ fn only_the_last_effect_press_in_a_scan_is_applied() {
     let mut k = Keyboard::default();
     let mut map = [0; 800];
     map[..2].copy_from_slice(&[0x4300, 0x4301]);
-    k.configure_keymap(&map, true);
+    k.configure_keymap(&map);
     let mut m = Matrix::default();
     m.update(Left, [3, 0, 0, 0, 0]);
     assert_eq!(scan(&mut k, &m), [Output::Effect(Previous)]);

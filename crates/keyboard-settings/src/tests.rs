@@ -85,7 +85,6 @@ fn configured() -> Model {
         .unwrap();
     model.set_mode(4).unwrap();
     model.set_scalar(scalar("mouse.speedLimit"), 90).unwrap();
-    model.only_custom = true;
     model.keyscan = 9;
     while model.remap_step() {}
     model.set_layer_name(2, "Gaming").unwrap();
@@ -108,7 +107,6 @@ fn records_round_trip_the_configured_model() {
     assert_eq!(loaded.settings.colors, model.settings.colors);
     assert_eq!(loaded.settings.combos, model.settings.combos);
     assert_eq!(loaded.settings.mode, 4);
-    assert_eq!(loaded.only_custom, model.only_custom);
     assert_eq!(loaded.keyscan, 9);
     assert_eq!(loaded.layer_name(2), Some("Gaming"));
     assert_eq!(loaded.layer_name(0), Some(""));
@@ -182,16 +180,13 @@ fn tables_reject_writes_past_their_end() {
 #[test]
 fn layer_edits_respect_the_layer_limit() {
     let mut config = Configuration::default();
-    assert_eq!(config.layer_limit(), 12);
-    assert!(config.move_to_layer(11));
-    config.set_only_custom(true);
-    assert_eq!(config.layer_limit(), 10);
+    assert!(config.move_to_layer(9));
     assert!(!config.move_to_layer(10));
     assert!(!config.set_layer_mask(1 << 10));
     assert!(config.set_layer_mask(0b101));
     assert_eq!(config.layers().1, 0b101);
     config.set_default_layer(0x7f);
-    assert_eq!(config.layout(), (true, 0x7e));
+    assert_eq!(config.default_layer(), 0x7e);
 }
 
 #[test]

@@ -111,24 +111,55 @@ impl State {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub fn connect(&mut self) {
         let Some(handle) = self.handle.clone() else {
             return;
         };
         self.close();
         self.link = Link::Connecting;
-        #[cfg(not(target_arch = "wasm32"))]
-        match crate::device::native::open(Box::new(move |change| {
-            handle.update(move |s, _| change(s))
-        })) {
-            Ok((worker, name)) => self.opened(Port::Native(worker), name),
-            Err(why) => {
-                self.link = Link::Failed(why.clone());
-                self.note(why);
+        crate::device::web::connect(handle);
+    }
+
+    /// Opens the keyboard that is plugged in, or lists them when there are several.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn connect(&mut self) {
+        match crate::device::native::scan() {
+            Ok(found) => self.scanned(found),
+            Err(why) => self.connect_failed(why),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn scanned(&mut self, mut found: Vec<crate::device::native::Found>) {
+        self.close();
+        self.found.clear();
+        match found.len() {
+            0 => {
+                self.connect_failed("No keyboard with a configuration interface was found.".into())
+            }
+            1 => self.connect_to(&found.remove(0)),
+            _ => {
+                self.link = Link::Idle;
+                self.found = found;
             }
         }
-        #[cfg(target_arch = "wasm32")]
-        crate::device::web::connect(handle);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn connect_to(&mut self, found: &crate::device::native::Found) {
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        self.close();
+        self.found.clear();
+        self.link = Link::Connecting;
+        let post: crate::device::native::Post =
+            Box::new(move |change| handle.update(move |s, _| change(s)));
+        match crate::device::native::open(&found.path, post) {
+            Ok((worker, name)) => self.opened(Port::Native(worker), name),
+            Err(why) => self.connect_failed(why),
+        }
     }
 
     /// Connects to the built in simulated keyboard.
@@ -290,16 +321,9 @@ impl State {
                     }
                 });
             }
-            s.send(&Request::ReadLayout, |s, r| {
-                if let (
-                    Response::Layout {
-                        only_custom,
-                        default_layer,
-                    },
-                    Some(kb),
-                ) = (r, &mut s.kb)
-                {
-                    (kb.only_custom, kb.default_layer) = (only_custom, default_layer);
+            s.send(&Request::ReadDefaultLayer, |s, r| {
+                if let (Response::DefaultLayer(layer), Some(kb)) = (r, &mut s.kb) {
+                    kb.default_layer = layer;
                 }
             });
             s.send(&Request::ReadKeyscan, |s, r| {

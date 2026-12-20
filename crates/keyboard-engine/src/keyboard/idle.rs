@@ -204,7 +204,7 @@ mod tests {
         k.idle.configure(0, 0, Some(0));
         let mut custom = [0; crate::geometry::KEYS];
         custom[..2].copy_from_slice(&[0x4302, 4]);
-        k.configure_keymap(&custom, true);
+        k.configure_keymap(&custom);
         assert!(tick(&mut k, 900_000, true).is_empty());
         assert_eq!(scan(&mut k, 1), [LightingEnabled(false)]);
         scan(&mut k, 0);
@@ -226,7 +226,7 @@ mod tests {
         let mut k = Keyboard::default();
         let mut custom = [0; crate::geometry::KEYS];
         custom[..2].copy_from_slice(&[0x4300, 0xe1]);
-        k.configure_keymap(&custom, true);
+        k.configure_keymap(&custom);
         assert_eq!(tick(&mut k, 300_001, false), [LightingEnabled(false)]);
         assert!(scan(&mut k, 1).is_empty());
         assert!(scan(&mut k, 0).is_empty());
@@ -259,7 +259,7 @@ mod tests {
         let mut k = Keyboard::default();
         let mut custom = [0; crate::geometry::KEYS];
         custom[..keys.len()].copy_from_slice(keys);
-        k.configure_keymap(&custom, true);
+        k.configure_keymap(&custom);
         k.idle.configure(1, 1, Some(1));
         assert_eq!(tick(&mut k, 1001, true), [LightingEnabled(false)]);
         k

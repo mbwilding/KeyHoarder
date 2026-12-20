@@ -55,7 +55,7 @@ impl State {
                 .set_layer_name(layer, name)
                 .map_err(|_| reject("layer names"))?;
         }
-        model.set_layout(kb.only_custom, kb.default_layer.into());
+        model.set_default_layer(kb.default_layer.into());
         model.set_keyscan(kb.keyscan);
         while model.remap_step() {}
         let mut out = vec![0; MAX_RECORD];
@@ -111,10 +111,8 @@ impl State {
                 name: model.layer_name(layer).unwrap_or(""),
             });
         }
-        let (only_custom, default_layer) = model.layout();
-        self.write(&Request::WriteLayout {
-            only_custom,
-            default_layer: default_layer.min(u16::from(u8::MAX)) as u8,
+        self.write(&Request::WriteDefaultLayer {
+            layer: model.default_layer().min(u16::from(u8::MAX)) as u8,
         });
         self.write(&Request::WriteKeyscan {
             interval: model.keyscan(),

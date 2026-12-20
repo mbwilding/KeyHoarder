@@ -361,6 +361,25 @@ impl State {
         }
     }
 
+    /// Creates a macro, gives it to the selected key's chosen action and opens it.
+    pub fn add_macro_here(&mut self) {
+        let count = self.kb.as_ref().map_or(0, |kb| kb.macros.len());
+        self.add_macro();
+        if self.kb.as_ref().is_some_and(|kb| kb.macros.len() > count) {
+            self.pick(keycode::MACRO + count as u16);
+            self.go(Page::Macros);
+        }
+    }
+
+    /// Opens the macro the selected key's chosen action runs.
+    pub fn edit_macro_here(&mut self) {
+        if let Some(keycode::Action::Macro(n)) = self.picked().map(keycode::decode) {
+            self.ui.macro_index = usize::from(n);
+            self.ui.macro_step = None;
+            self.go(Page::Macros);
+        }
+    }
+
     pub fn clone_macro(&mut self) {
         let index = self.ui.macro_index;
         let count = self.kb.as_ref().map_or(0, |kb| kb.macros.len());

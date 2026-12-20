@@ -105,8 +105,16 @@ fn editor_pages_need_a_keyboard() {
     click(&mut rt, "nav/Devices");
     click(&mut rt, "connect-demo");
     assert_eq!(rt.state.page, Page::Layout);
-    click(&mut rt, "nav/Macros");
+    assert!(rt.find("nav/Macros").is_none());
+    click(&mut rt, "key/17");
+    click(&mut rt, "picker-tab/Macros");
+    click(&mut rt, "macro-new-here");
     assert_eq!(rt.state.page, Page::Macros);
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::MACRO);
+    click(&mut rt, "macro-back");
+    assert_eq!(rt.state.page, Page::Layout);
+    click(&mut rt, "macro-edit");
+    assert_eq!((rt.state.page, rt.state.ui.macro_index), (Page::Macros, 0));
 }
 
 #[test]
@@ -322,7 +330,7 @@ fn layers_switch_rename_copy_and_clear() {
 #[test]
 fn macros_are_written_assigned_and_renumbered_on_delete() {
     let mut rt = runtime(connected());
-    click(&mut rt, "nav/Macros");
+    change(&mut rt, |s| s.go(Page::Macros));
     click(&mut rt, "macro-new");
     change(&mut rt, |s| s.ui.macro_text = rune::TextEdit::new("Hi"));
     click(&mut rt, "macro-text-add");
@@ -532,7 +540,11 @@ fn every_page_renders_at_small_and_large_sizes() {
             s.add_combo();
             s.go(page);
             let rt = sized(s, size);
-            assert!(rt.find(&format!("nav/{page:?}")).is_some());
+            let key = match page {
+                Page::Macros => "macro-back".to_owned(),
+                page => format!("nav/{page:?}"),
+            };
+            assert!(rt.find(&key).is_some());
         }
     }
 }

@@ -33,7 +33,8 @@ fn icon(page: Page, color: Color) -> El {
 }
 
 fn item(s: &State, p: &Palette, page: Page) -> El {
-    let active = s.page == page;
+    // A macro is edited from its key, so its editor counts as the Layout Editor.
+    let active = s.page == page || (page == Page::Layout && s.page == Page::Macros);
     let enabled = !page.needs_keyboard() || s.ready().is_some();
     let color = if !enabled {
         p.line
@@ -160,7 +161,6 @@ pub fn rail(s: &State, p: &Palette) -> El {
         Page::Devices,
         Page::Layout,
         Page::Live,
-        Page::Macros,
         Page::Combos,
         Page::Firmware,
     ] {
@@ -168,7 +168,6 @@ pub fn rail(s: &State, p: &Palette) -> El {
             s.kb.as_ref()
                 .and_then(|kb| kb.layout)
                 .is_none_or(|l| match page {
-                    Page::Macros => l.features.macros,
                     Page::Combos => l.features.combos,
                     _ => true,
                 });

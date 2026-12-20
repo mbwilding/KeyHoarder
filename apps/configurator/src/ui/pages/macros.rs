@@ -51,6 +51,13 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .items_center()
         .flex_wrap()
         .shrink()
+        .child(controls::tool(
+            p,
+            "macro-back",
+            "Back to keyboard",
+            true,
+            |s: &mut State| s.go(crate::app::Page::Layout),
+        ))
         .child(select::boxed(
             s,
             p,
@@ -481,7 +488,7 @@ pub fn view(s: &State, p: &Palette) -> El {
         None => surface::empty(
             p,
             "No macros yet",
-            "Press New to create one, then assign it to a key in the Layout Editor.",
+            "Press New to create one, or go back and choose New macro on a key.",
         ),
         Some(program) => col()
             .gap(16.0)

@@ -930,17 +930,42 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, colors: Optio
     let content = match shown {
         PickerTab::Keys => keys_tab(s, p, code),
         PickerTab::Layers => layers_tab(kb, p, code, colors.is_none()),
-        PickerTab::Macros => numbered_tab(
-            p,
-            "Run a macro",
-            "No macros yet. Create one in the Macro Editor.",
-            kc::MACRO,
-            kb.macros
-                .iter()
-                .map(crate::ui::pages::macros::summary)
-                .collect(),
-            code,
-        ),
+        PickerTab::Macros => {
+            let list = numbered_tab(
+                p,
+                "Run a macro",
+                "No macros yet.",
+                kc::MACRO,
+                kb.macros
+                    .iter()
+                    .map(crate::ui::pages::macros::summary)
+                    .collect(),
+                code,
+            );
+            // Macros are made and edited from the key that runs them.
+            let runs = matches!(code.map(kc::decode), Some(Action::Macro(_)));
+            col()
+                .gap(16.0)
+                .child(list)
+                .children(colors.is_some().then(|| {
+                    row()
+                        .gap(8.0)
+                        .child(tool(
+                            p,
+                            "macro-new-here",
+                            "New macro",
+                            code.is_some(),
+                            State::add_macro_here,
+                        ))
+                        .child(tool(
+                            p,
+                            "macro-edit",
+                            "Edit macro",
+                            runs,
+                            State::edit_macro_here,
+                        ))
+                }))
+        }
         PickerTab::Media => col()
             .gap(16.0)
             .child(specials(p, "Media", &kc::MEDIA[..8], code))

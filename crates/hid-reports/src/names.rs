@@ -12,6 +12,20 @@ pub const MOMENTARY_LAYER: u16 = TOGGLE_LAYER + 42;
 pub const MOVE_TO_LAYER: u16 = MOMENTARY_LAYER + 42;
 /// Layers a layer key can name.
 pub const LAYERS: u16 = 32;
+pub const TAP_HOLD_MODIFIER: u16 = 49169;
+pub const TAP_HOLD_LAYER: u16 = 51218;
+/// Layers a tap-hold key can hold.
+pub const TAP_HOLD_LAYERS: u16 = 8;
+pub const CAPS_WORD: u16 = 54371;
+const FIRST_MODIFIER: u16 = 0xe0;
+
+const MODIFIERS: &[(&str, u16)] = &[
+    ("Ctrl", 0x0100),
+    ("Alt", 0x0200),
+    ("AltGr", 0x0400),
+    ("Shift", 0x0800),
+    ("Gui", 0x1000),
+];
 
 const SHORT: &[(&str, u16)] = &[
     ("__", NONE),
@@ -20,6 +34,12 @@ const SHORT: &[(&str, u16)] = &[
     ("NextEffect", NEXT_EFFECT),
     ("PreviousEffect", PREVIOUS_EFFECT),
     ("ToggleLeds", TOGGLE_LEDS),
+    ("CapsWord", CAPS_WORD),
+    ("MediaPlay", 22733),
+    ("MediaStop", 22711),
+    ("MediaPrevious", 22710),
+    ("MediaNext", 22709),
+    ("MediaMute", 19682),
     ("1", Key::N1 as u16),
     ("2", Key::N2 as u16),
     ("3", Key::N3 as u16),
@@ -45,10 +65,7 @@ fn number(text: &str) -> Option<u16> {
     }
 }
 
-/// The key code a layer cell names: a [`Key`] variant such as `Esc`, a digit, `__` for no
-/// key, `Trans`, a lighting key, `MoveTo(n)`, `Toggle(n)` or `Momentary(n)` with a layer
-/// counted from one, or a raw code such as `0x4300`.
-pub fn code(name: &str) -> Option<u16> {
+fn plain(name: &str) -> Option<u16> {
     if let Some(&(_, code)) = SHORT.iter().find(|(n, _)| *n == name) {
         return Some(code);
     }
@@ -66,6 +83,37 @@ pub fn code(name: &str) -> Option<u16> {
         }
     }
     name.starts_with("0x").then(|| number(name)).flatten()
+}
+
+fn usage(name: &str) -> Option<u16> {
+    plain(name).filter(|code| (1..FIRST_MODIFIER).contains(code))
+}
+
+/// The key code a layer cell names: a [`Key`] variant such as `Esc`, a digit, `__` for no
+/// key, `Trans`, a lighting or media key, `CapsWord`, `MoveTo(n)`, `Toggle(n)` or
+/// `Momentary(n)` with a layer counted from one, or a raw code such as `0x4300`. `Shift+1`
+/// holds modifiers with a key, and `Enter/LShift` or `Space/Momentary(2)` is a key when
+/// tapped and a modifier or layer when held.
+pub fn code(name: &str) -> Option<u16> {
+    if let Some((tap, hold)) = name.split_once('/') {
+        let tap = usage(tap)?;
+        let hold = plain(hold)?;
+        return if (FIRST_MODIFIER..FIRST_MODIFIER + 8).contains(&hold) {
+            Some(TAP_HOLD_MODIFIER + ((hold - FIRST_MODIFIER) << 8) + tap)
+        } else if (MOMENTARY_LAYER..MOMENTARY_LAYER + TAP_HOLD_LAYERS).contains(&hold) {
+            Some(TAP_HOLD_LAYER + ((hold - MOMENTARY_LAYER) << 8) + tap)
+        } else {
+            None
+        };
+    }
+    if let Some((held, key)) = name.rsplit_once('+') {
+        let mut code = usage(key)?;
+        for part in held.split('+') {
+            code |= MODIFIERS.iter().find(|(n, _)| *n == part)?.1;
+        }
+        return Some(code);
+    }
+    plain(name)
 }
 
 #[cfg(test)]
@@ -87,5 +135,20 @@ mod tests {
         assert_eq!(code("MoveTo(33)"), None);
         assert_eq!(code("Escape"), None);
         assert_eq!(code("12"), None);
+    }
+
+    #[test]
+    fn cells_name_modified_and_tap_hold_keys() {
+        assert_eq!(code("Shift+1"), Some(0x081e));
+        assert_eq!(code("Ctrl+Shift+Tab"), Some(0x092b));
+        assert_eq!(code("Hyper+Tab"), None);
+        assert_eq!(code("Shift+LShift"), None);
+        assert_eq!(code("Backspace/LShift"), Some(49169 + 0x100 + 0x2a));
+        assert_eq!(code("Slash/RAlt"), Some(49169 + 0x600 + 0x38));
+        assert_eq!(code("Enter/Momentary(2)"), Some(51218 + 0x100 + 0x28));
+        assert_eq!(code("Enter/Momentary(9)"), None);
+        assert_eq!(code("LShift/LCtrl"), None);
+        assert_eq!(code("Enter/A"), None);
+        assert_eq!(code("CapsWord"), Some(54371));
     }
 }

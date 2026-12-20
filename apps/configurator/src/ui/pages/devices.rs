@@ -55,7 +55,7 @@ fn action(
     title: &str,
     line: &str,
     enabled: bool,
-    run: fn(&mut State),
+    run: impl Fn(&mut State) + 'static,
 ) -> El {
     let b = row()
         .key(key)
@@ -71,7 +71,7 @@ fn action(
         .radius(theme::RADIUS)
         .fill(p.faint.alpha(0.15))
         .child(el().size(24.0, 24.0).shape(rune::Shape::new().stroke_svg(
-            if key == "connect-demo" {
+            if key.starts_with("connect-demo") {
                 "M12 3v18M3 12h18"
             } else {
                 "M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5"
@@ -200,14 +200,20 @@ fn add_keyboard(s: &State, p: &Palette) -> El {
             !open && device::supported(),
             State::connect,
         ))
-        .child(action(
-            p,
-            "connect-demo",
-            "Add virtual keyboard",
-            "Use without keyboard",
-            !open,
-            State::connect_demo,
-        ))
+        .children(keyboards::ALL.iter().map(|board| {
+            action(
+                p,
+                &if board == &keyboards::DYGMA_DEFY {
+                    "connect-demo".to_string()
+                } else {
+                    format!("connect-demo/{}/{}", board.vendor, board.model)
+                },
+                &format!("Add virtual {}", board.name),
+                "Use without keyboard",
+                !open,
+                move |s: &mut State| s.connect_virtual(board),
+            )
+        }))
 }
 
 fn details(s: &State, p: &Palette) -> El {

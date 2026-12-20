@@ -858,3 +858,18 @@ fn the_simulated_loader_reports_progress_through_every_stage() {
         ]
     );
 }
+
+#[test]
+fn a_virtual_voyager_loads_its_factory_layers() {
+    let mut s = State::new();
+    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    let mut rt = runtime(s);
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.layout.unwrap().name, "ZSA Voyager");
+    assert_eq!(kb.positions(), 60);
+    assert_eq!(kb.keys[..60], *keyboards::ZSA_VOYAGER.layers[0].keys);
+    assert_eq!(kb.keys[60..120], *keyboards::ZSA_VOYAGER.layers[1].keys);
+    assert_eq!(kb.keys[52], 51218 + 0x100 + 0x28);
+    rt.state.go(Page::Layout);
+    settle(&mut rt);
+}

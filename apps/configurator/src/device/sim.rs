@@ -10,6 +10,7 @@ use keyboard_settings::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, Model};
 const TABLES: [usize; 6] = [800 * 2, 774 * 2, 289 * 2, 2048, 64, 1780];
 
 pub struct Sim {
+    board: &'static keyboards::Keyboard,
     model: Model,
     top: u8,
     save: SaveState,
@@ -27,11 +28,33 @@ pub struct Sim {
 
 impl Default for Sim {
     fn default() -> Self {
+        Self::new(&keyboards::DYGMA_DEFY)
+    }
+}
+
+impl Sim {
+    /// A keyboard of this model with its factory layers.
+    pub fn new(board: &'static keyboards::Keyboard) -> Self {
         let mut model = Model::default();
-        for (layer, name) in ["Base", "Numpad"].into_iter().enumerate() {
-            let _ = model.set_layer_name(layer, name);
+        if board == &keyboards::DYGMA_DEFY {
+            for (layer, name) in ["Base", "Numpad"].into_iter().enumerate() {
+                let _ = model.set_layer_name(layer, name);
+            }
+        } else {
+            let positions = board.positions();
+            let leds = usize::from(board.leds);
+            let _ = model.set_keys(0, &[0; 800]);
+            let _ = model.set_colors(0, &[0; 1780]);
+            let palette: Vec<u8> = board.palette.iter().flatten().copied().collect();
+            let _ = model.set_palette(0, &palette[..palette.len().min(64)]);
+            for (at, layer) in board.layers.iter().enumerate() {
+                let _ = model.set_keys(at * positions, layer.keys);
+                let _ = model.set_colors(at * leds, layer.colors);
+                let _ = model.set_layer_name(at, layer.name);
+            }
         }
         Self {
+            board,
             model,
             top: 0,
             save: SaveState::Ready,
@@ -66,7 +89,7 @@ impl Sim {
         let down = *byte & (1 << (index % 8)) != 0;
         let code = self
             .model
-            .key(usize::from(self.top) * 80 + index)
+            .key(usize::from(self.top) * self.board.positions() + index)
             .unwrap_or(0);
         let target = |base: u16| u8::try_from(code - base).ok().filter(|&layer| layer < 10);
         let top = match (down, self.below) {
@@ -135,12 +158,12 @@ impl Sim {
         let response = match request {
             Request::Describe => Response::Description(Description {
                 protocol: protocol::VERSION,
-                vendor: "dygma",
-                model: "defy",
+                vendor: self.board.vendor,
+                model: self.board.model,
                 board: "simulated",
                 version: env!("CARGO_PKG_VERSION"),
-                rows: 5,
-                columns: 16,
+                rows: self.board.rows,
+                columns: self.board.columns,
                 layers: LAYER_NAMES_COUNT as u8,
                 scalars: Model::scalar_count() as u16,
                 tables: TABLES.map(|n| n as u16),

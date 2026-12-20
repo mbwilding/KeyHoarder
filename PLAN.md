@@ -532,6 +532,36 @@ Use a shared configuration protocol and a nonvolatile storage adapter for each b
 
 **Pass when** each keyboard passes the same tests through both clients. Remap a key while typing, check the next press and verify every supported editor by live readback. Save, close Rune and power cycle the keyboard. Verify the new behaviour before reconnecting Rune, then read the settings back in a fresh session. Interrupt saves and confirm that the keyboard loads either the previous or the new complete configuration. Check that the firmware image stays unchanged throughout.
 
+## To do
+
+The owner's list on 20 December 2026. The Voyager comes first.
+
+**ZSA Voyager** (details in [the notes](#zsa-voyager) and [measurements](docs/voyager.md))
+
+- [x] Clone the vendor sources and measure the layout and factory layers.
+- [x] Manifest with layout and factory layers; key names for tap-hold and modified keys; a virtual Voyager in the Configurator.
+- [ ] Ask the owner which unit they have: wired (USB 3297:1977) or another model, and read the chip (STM32F303 or GD32) from the loader's USB identity. Read only.
+- [ ] Make the engine and settings model take the board from the build instead of `DYGMA_DEFY`, with factory codes, palette and colour maps per board.
+- [ ] Keys the factory layers need: lighting brightness, plain colour mode, layer colour toggle and a loader key; then check Caps Word.
+- [ ] `keyboards/zsa/voyager/<board>` crate on `embassy-stm32`: clocks, USB with the two HID interfaces, `Platform`, GPIO matrix for the left half with debounce.
+- [ ] MCP23018 driver for the right half over I2C, with unplug and replug handling.
+- [ ] IS31FL3731 drivers for 52 RGB LEDs and the four status LEDs; per key colours from the layer colour maps.
+- [ ] Settings store on STM32 flash, sized from the real flash size.
+- [ ] Loader entry from the firmware and a DfuSe flasher in Rust for the desktop and WebUSB for the browser, with the application at `0x08002000` and the vendor loader never written.
+- [ ] A recovery route proven before the first flash: the vendor loader entered from the reset button, and the vendor's firmware image kept to put back.
+- [ ] First install with the owner's approval, then typing, layers, lighting, Save and a power cycle.
+
+**Defy**
+
+- [ ] Owner: typing trial of tap-hold keys on the installed build and an unplugged power cycle.
+- [ ] Owner at the keyboard: held keys and Follow in the keyboard view, an edit from the new view, colour edits and a swap.
+- [ ] Next install: carries the auto shift default and the renames; decide then whether to rename the remaining stored setting names.
+- [ ] Install a different image from the browser.
+- [ ] Review the stock parity items in [IMPROVEMENTS.md](IMPROVEMENTS.md) that the engine merge made obsolete.
+- [ ] Remove the `convert-record` example once no old record is needed.
+- [ ] RF through the vendor's radio binary, then the connection selector, then Bluetooth (below).
+- [ ] Halves: the I2C updater first, then a key scanner port (below).
+
 ## Next: radio, halves and the Voyager
 
 The owner asked on 20 December 2026 for RF and Bluetooth, then the halves, and for the ZSA Voyager to join the firmware and Configurator. Two read only surveys that day found the following. Nothing here is started.

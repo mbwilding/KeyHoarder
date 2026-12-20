@@ -105,6 +105,11 @@ fn demo_keyboards(s: &mut State) {
     s.go(Page::Devices);
 }
 
+fn demo_voyager(s: &mut State) {
+    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    s.go(Page::Layout);
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
 pub fn start() {
     let spec = rune::AppSpec::<State> {
@@ -124,6 +129,7 @@ pub fn start() {
             ("settings", demo_settings),
             ("firmware", demo_firmware),
             ("keyboards", demo_keyboards),
+            ("voyager", demo_voyager),
         ],
         fonts: &[
             include_bytes!("../assets/fonts/LibreFranklin-Medium.ttf"),

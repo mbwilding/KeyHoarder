@@ -133,9 +133,14 @@ impl State {
 
     /// Connects to the built in simulated keyboard.
     pub fn connect_demo(&mut self) {
+        self.connect_virtual(&keyboards::DYGMA_DEFY);
+    }
+
+    /// Connects to a simulated keyboard of this model.
+    pub fn connect_virtual(&mut self, board: &'static keyboards::Keyboard) {
         self.close();
         self.opened(
-            Port::Sim(Box::<Sim>::default()),
+            Port::Sim(Box::new(Sim::new(board))),
             "Simulated keyboard".into(),
         );
     }

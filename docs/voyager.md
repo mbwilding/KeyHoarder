@@ -48,3 +48,9 @@ Esc    F1     F2 F3 F4 F5       F6 F7 F8 F9 F10    F11
 ```
 
 **Brd+Sys.** Top left six are lighting keys: toggle lighting, toggle layer colours, next animation, pause animation, brightness down, brightness up. Left middle rows hold volume down, volume up, mute, then previous track, next track, stop, play. Three bottom row keys (C, V, B positions) are layer colour keys. Right half: Reset at the top right, PgUp Home Up End on the second row, PgDn Left Down Right on the third, and Prev Tab and Next Tab on the M and comma positions.
+
+## In this repository
+
+[`keyboards/zsa/voyager/keyboard.toml`](../keyboards/zsa/voyager/keyboard.toml) holds the layout and the three layers. Its matrix is logical, five rows of twelve with the thumb keys on the last row, so the 60 positions fit the engine's tables; a board crate will map the wiring (12 by 7 in the vendor's firmware) to it. The Configurator's Keyboard Manager offers a virtual Voyager built from the manifest.
+
+Left out of the third layer because this firmware has no key for them yet: lighting brightness down and up, the plain colour mode, the layer colour toggle and the loader key. The palette and layer colours in the manifest are placeholders; the vendor's default lighting is an animation.

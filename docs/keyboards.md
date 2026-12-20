@@ -105,7 +105,7 @@ keys = 0
 strips = [7, 7, 7]
 ```
 
-A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `Esc` or `VolumeUp`, a digit, `__` for no key, `Trans`, `NextEffect`, `PreviousEffect`, `ToggleLeds`, `MoveTo(n)`, `Toggle(n)` or `Momentary(n)` with layers counted from one, or a raw code such as `0x4300`. [`hid_reports::names::code`](../crates/hid-reports/src/names.rs) resolves them. A position with no key in `[layout]` must be `__`.
+A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `Esc` or `VolumeUp`, a digit, `__` for no key, `Trans`, `NextEffect`, `PreviousEffect`, `ToggleLeds`, `MoveTo(n)`, `Toggle(n)` or `Momentary(n)` with layers counted from one, `CapsWord`, a media key (`MediaPlay`, `MediaStop`, `MediaPrevious`, `MediaNext`, `MediaMute`), or a raw code such as `0x4300`. `Shift+1` or `Ctrl+Shift+Tab` holds modifiers (`Ctrl`, `Alt`, `AltGr`, `Shift`, `Gui`) with a key. `Enter/LShift` or `Space/Momentary(2)` is a tap-hold key: the key when tapped, a modifier or one of the first eight layers when held. [`hid_reports::names::code`](../crates/hid-reports/src/names.rs) resolves them. A position with no key in `[layout]` must be `__`.
 
 `[layers.colors]` lights the layer. `keys` is one palette entry for every key, or a block shaped like the layer's keys with one hexadecimal palette entry per position. `strips` has one entry per strip. Anything left out uses palette entry 0.
 

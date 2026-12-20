@@ -502,6 +502,18 @@ Names. The merged key type is a **multi-action key**: one tap action and up to f
 
 Do the steps in order and keep each one shippable: the old page stays until its replacement passes. Check each on the simulated keyboard, then by a read only session on the Defy; any write on hardware needs the owner's approval as before.
 
+#### One tap-hold engine
+
+The owner chose the full merge on 20 December 2026, without per key timing for now. Tap-hold (dual function) keys and multi-action keys become one gesture engine, `keyboard_engine::gestures`, replacing both paths in `roles`. This gives up stock gesture timing parity on purpose. Formats change in place.
+
+The design: a key is bound to an entry of five actions (tap, hold, tap then hold, double tap, double tap then hold) and a mode. Edges wait in one queue and leave it in the order typed, so a key pressed after an undecided one never overtakes it. One timing set applies to every key: hold time, double tap window, overlap share, minimum hold and prior typing interval. Modes: `Timed` decides by those times; `Press` holds as soon as another key goes down and never by time; `Chord` holds when another key is pressed and released inside the press, so rolling onto the next key stays a tap. The owner asked for the untimed kind for a space bar that shifts.
+
+1. **Engine alone.** Done on 20 December 2026: `gestures.rs` with 16 host tests, not wired in, firmware image unchanged.
+2. **Wire it in.** `Keyboard` feeds scans to `Gestures` and turns `Out` into reports, replacing `Roles::decide`, the burst queue's dual function handling and the multi-action timeline. Keep the modifier snapshot for taps, layer shifts as hold actions, macros and one shot keys as actions, Lens and idle events, and the release of holds on disconnect. **Pass when** new host tests cover each of those through `Keyboard`, and the QEMU suites that do not assert stock gesture timing still pass.
+3. **Retire the old paths.** Remove `roles`, its aliases and conversion, and the tests that pin stock gesture timing, listing what was removed. **Pass when** the image builds, the size change is recorded and no test refers to the old settings.
+4. **Settings.** One timing group replaces the `qukeys.*` and `superkeys.*` scalars; a packed tap-hold code stays as the compact form of a two action entry; the mode is stored per entry or per packed code (to be decided with the owner, since packed codes have no spare bits). Convert the owner's record once. **Pass when** the record round trips and the Configurator shows one Tap-hold settings card and a mode choice on the key.
+5. **Install.** With the owner's approval, through the guarded upgrade, then typing trials of each mode on hardware.
+
 #### Keyboard capabilities
 
 Refactor the firmware so each board selects its features at build time. Separate matrix input and shared key processing from split links, RF communication between halves and the controller, Bluetooth host connections, battery monitoring and lighting. Select each independently where hardware permits. Check dependencies at build time. Use optional Rust dependencies and compile only the modules selected by the board. Omit unused drivers, tasks, command handlers, settings and buffers entirely. A USB keyboard with one matrix must build without split or wireless dependencies and reserve no flash or RAM for those features.

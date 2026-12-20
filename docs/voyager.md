@@ -58,3 +58,7 @@ Left out of the third layer because this firmware has no key for them yet: light
 ## The owner's unit
 
 Device observations on 20 December 2026, read from sysfs with nothing sent. Running the vendor's firmware it enumerates as 3297:1977, product "Voyager", with three HID interfaces. After the owner pressed the reset button it enumerates as 3297:0791, "Voyager Bootloader", one DFU interface (class `fe/01/02`) whose memory string is `@Internal Flash   /0x08002000/124*0002Kg`. So it is the STM32 variant (the GD32 loader uses product 1791), the application area is 248 KiB in 2 KiB pages from `0x08002000`, and the loader keeps the first 8 KiB. The reset button reaches the loader without any firmware help. Not read: the chip's flash contents, crystal and option bytes.
+
+## Other Rust firmware
+
+RMK has no Voyager example of its own but lists a community port, `jpds/rmk-zsa-voyager` (Apache-2.0 or MIT), and has a `zsa_voyager_bl` feature for the vendor loader. A copy is under the ignored `official/rmk-zsa-voyager` at `69527d6` as a reference for hardware facts: it runs `embassy-stm32` with an 8 MHz crystal multiplied to 72 MHz, I2C at 400 kHz, and its own MCP23018 and IS31FL3731 drivers. Its linker script assumes 128 KiB of flash, less than the owner's loader advertises. Not tried on the owner's board.

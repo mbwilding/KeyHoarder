@@ -161,7 +161,7 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let mut palette = row().gap(8.0).flex_wrap();
     for entry in 0..kb.palette_len() as u8 {
         palette = palette.child(
-            swatch(p, kb.shown(entry), 40.0, entry == chosen)
+            swatch(p, kb.shown(entry), 36.0, entry == chosen)
                 .key(format!("color/{entry}"))
                 .role("button")
                 .label(format!("Colour {}", entry + 1))

@@ -26,7 +26,7 @@ const FIELDS: &[Scalar] = &[
     scalar("capsword.enabled", 1, 0, 1),
     scalar("capsword.timeout", 5000, 0, 30000),
     scalar("capsword.continuation", 7, 0, 7),
-    scalar("autoshift.enabled", 1, 0, 1),
+    scalar("autoshift.enabled", 0, 0, 1),
     scalar("autoshift.timeout", 175, 50, 2000),
     scalar("taphold.hold", 236, 0, 65535),
     scalar("taphold.tapWindow", 144, 0, 65535),

@@ -47,6 +47,108 @@ impl State {
         }
     }
 
+    /// Writes part of a table from `at` and mirrors it in the raw copy.
+    fn write_bytes(&mut self, table: Table, at: usize, data: &[u8]) {
+        let Some(kb) = &mut self.kb else { return };
+        let Some(slot) = kb.tables[table as usize].get_mut(at..at + data.len()) else {
+            return;
+        };
+        if slot == data {
+            return;
+        }
+        slot.copy_from_slice(data);
+        for (i, chunk) in data.chunks(MAX_CHUNK).enumerate() {
+            self.write(&Request::WriteTable {
+                table,
+                offset: (at + i * MAX_CHUNK) as u16,
+                data: chunk,
+            });
+        }
+    }
+
+    /// Selects the palette entry to paint with and shows it in the colour field.
+    pub fn choose_color(&mut self, entry: u8) {
+        let Some(kb) = &self.kb else { return };
+        let Some([r, g, b, w]) = kb.palette_entry(entry) else {
+            return;
+        };
+        self.ui.color = entry;
+        self.ui.color_hex = rune::TextEdit::new(&if w == 0 {
+            format!("#{r:02x}{g:02x}{b:02x}")
+        } else {
+            format!("#{r:02x}{g:02x}{b:02x}{w:02x}")
+        });
+    }
+
+    /// Changes the selected palette entry to the colour typed as `#rrggbb` or `#rrggbbww`.
+    pub fn apply_color(&mut self) {
+        let text = self
+            .ui
+            .color_hex
+            .text
+            .trim()
+            .trim_start_matches('#')
+            .to_owned();
+        let parsed = match text.len() {
+            6 | 8 if text.is_ascii() => (0..text.len() / 2)
+                .map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok())
+                .collect::<Option<Vec<u8>>>(),
+            _ => None,
+        };
+        let Some(mut color) = parsed else {
+            self.notify(Tone::Bad, "Write a colour as #rrggbb or #rrggbbww");
+            return;
+        };
+        color.resize(4, 0);
+        self.write_bytes(Table::Palette, usize::from(self.ui.color) * 4, &color);
+    }
+
+    /// Gives LEDs `first..first + count` of the shown layer the selected palette entry.
+    fn paint(&mut self, leds: impl Fn(usize) -> bool) {
+        let Some(kb) = &self.kb else { return };
+        let (count, from) = (kb.leds(), usize::from(self.ui.layer) * kb.leds());
+        let Some(map) = kb.tables[Table::Colors as usize].get(from..from + count) else {
+            return;
+        };
+        let mut map = map.to_vec();
+        for (led, entry) in map.iter_mut().enumerate() {
+            if leds(led) {
+                *entry = self.ui.color;
+            }
+        }
+        self.write_bytes(Table::Colors, from, &map);
+    }
+
+    pub fn paint_key(&mut self, index: usize) {
+        let led = self.kb.as_ref().and_then(|kb| {
+            let layout = kb.layout?;
+            layout.keys.iter().find(|k| layout.index(k) == index)?.led
+        });
+        if let Some(led) = led {
+            self.paint(|l| l == usize::from(led));
+        }
+    }
+
+    pub fn paint_keys(&mut self) {
+        let Some(layout) = self.kb.as_ref().and_then(|kb| kb.layout) else {
+            return;
+        };
+        self.paint(|l| {
+            layout
+                .keys
+                .iter()
+                .any(|k| k.led.map(usize::from) == Some(l))
+        });
+    }
+
+    pub fn paint_strip(&mut self, strip: usize) {
+        let Some(strip) = self.kb.as_ref().and_then(|kb| kb.layout?.strips.get(strip)) else {
+            return;
+        };
+        let (first, count) = (usize::from(strip.first), usize::from(strip.count));
+        self.paint(|l| (first..first + count).contains(&l));
+    }
+
     pub fn set_key(&mut self, layer: u8, index: usize, code: u16) {
         let Some(kb) = &mut self.kb else { return };
         let at = usize::from(layer) * kb.positions() + index;

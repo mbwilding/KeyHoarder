@@ -110,11 +110,40 @@ impl Keyboard {
     pub fn led_color(&self, layer: u8, index: usize) -> Option<[u8; 3]> {
         let layout = self.layout?;
         let key = layout.keys.iter().find(|k| layout.index(k) == index)?;
-        let led = usize::from(layer) * usize::from(layout.leds) + usize::from(key.led?);
-        let entry = usize::from(*self.tables[5].get(led)?);
-        let &[r, g, b, w] = self.tables[4].as_chunks::<4>().0.get(entry)?;
-        let lit = [r, g, b].map(|c| c.saturating_add(w));
+        let lit = self.shown(self.led_entry(layer, key.led?)?);
         (lit != [0; 3]).then_some(lit)
+    }
+
+    /// LEDs in one layer's colour map.
+    pub fn leds(&self) -> usize {
+        self.layout.map_or(0, |l| usize::from(l.leds))
+    }
+
+    /// The palette entry a layer gives an LED.
+    pub fn led_entry(&self, layer: u8, led: u16) -> Option<u8> {
+        let at = usize::from(layer) * self.leds() + usize::from(led);
+        (usize::from(led) < self.leds())
+            .then(|| self.tables[5].get(at).copied())
+            .flatten()
+    }
+
+    /// A palette entry as red, green, blue and white.
+    pub fn palette_entry(&self, entry: u8) -> Option<[u8; 4]> {
+        self.tables[4]
+            .as_chunks::<4>()
+            .0
+            .get(usize::from(entry))
+            .copied()
+    }
+
+    pub fn palette_len(&self) -> usize {
+        self.tables[4].len() / 4
+    }
+
+    /// A palette entry as drawn on screen, with the white LED folded into the colour.
+    pub fn shown(&self, entry: u8) -> [u8; 3] {
+        let [r, g, b, w] = self.palette_entry(entry).unwrap_or_default();
+        [r, g, b].map(|c| c.saturating_add(w))
     }
 
     /// Whether the keyboard last reported the key at a matrix position as held.

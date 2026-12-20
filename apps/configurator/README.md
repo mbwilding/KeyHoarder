@@ -9,7 +9,7 @@ It talks only the [HID configuration protocol](../../docs/config-protocol.md). T
 | Screen | What it does |
 | --- | --- |
 | Keyboard Manager | Connect, disconnect, read the settings again, see the device, both halves and the event log |
-| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer |
+| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The Color switch swaps the picker for the palette and paint tools: click keys to paint them, fill all keys or a strip, and edit a palette entry as hex |
 | Live | The keyboard as it is used: held keys light up and the legends follow the active layer. It changes no setting. On the simulated keyboard, click a key to hold it. Here and in the Layout Editor each key is tinted and outlined in the colour its layer's colour map gives its LED; underglow is not drawn |
 | Macro Editor | Step timeline, typed text, delays, picked keys, move, change and delete steps, memory meter, run on the keyboard |
 | Superkeys Editor | Five actions per Superkey, up to 70 |

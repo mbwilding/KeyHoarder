@@ -622,3 +622,47 @@ fn user_agents_name_their_system() {
         assert_eq!(Os::from_user_agent(agent), os);
     }
 }
+
+#[test]
+fn colour_mode_paints_keys_strips_and_edits_the_palette() {
+    let mut rt = runtime(connected());
+    assert!(rt.find("colors").is_none());
+    click(&mut rt, "mode/color");
+    assert!(rt.find("colors").is_some() && rt.find("pick/4").is_none());
+    click(&mut rt, "color/6");
+    assert_eq!(rt.state.ui.color_hex.text, "#00d0ff");
+    click(&mut rt, "key/0");
+    let kb = rt.state.ready().unwrap();
+    assert_eq!((kb.led_entry(0, 0), kb.led_entry(0, 1)), (Some(6), Some(0)));
+    assert!(kb.dirty && rt.state.ui.selected.is_none());
+    assert_eq!(device_table(&mut rt.state, Table::Colors, 2), [6, 0]);
+
+    click(&mut rt, "paint/strip/0");
+    let colors = device_table(&mut rt.state, Table::Colors, 178);
+    assert!(colors[70..123].iter().all(|&c| c == 6) && colors[123] == 7);
+    click(&mut rt, "color/1");
+    click(&mut rt, "paint/keys");
+    let colors = device_table(&mut rt.state, Table::Colors, 356);
+    assert!(colors[..70].iter().all(|&c| c == 1) && colors[70] == 6);
+    assert_eq!(colors[178], 0, "other layers keep their colours");
+
+    rt.state.ui.color_hex = rune::TextEdit::new("#10203040");
+    click(&mut rt, "color-set");
+    assert_eq!(
+        device_table(&mut rt.state, Table::Palette, 8)[4..],
+        [0x10, 0x20, 0x30, 0x40]
+    );
+    assert_eq!(
+        rt.state.ready().unwrap().led_color(0, 0),
+        Some([0x50, 0x60, 0x70])
+    );
+    rt.state.ui.color_hex = rune::TextEdit::new("red");
+    click(&mut rt, "color-set");
+    assert_eq!(
+        device_table(&mut rt.state, Table::Palette, 8)[4..],
+        [0x10, 0x20, 0x30, 0x40]
+    );
+
+    click(&mut rt, "mode/keys");
+    assert!(rt.find("colors").is_none() && rt.find("pick/more").is_some());
+}

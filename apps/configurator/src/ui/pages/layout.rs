@@ -72,6 +72,33 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             ],
         ))
         .child(
+            row()
+                .gap(4.0)
+                .padding(3.0)
+                .radius(crate::ui::theme::RADIUS)
+                .border(1.0, p.line)
+                .child(controls::chip(
+                    p,
+                    "mode/keys",
+                    "Keys",
+                    !s.ui.coloring,
+                    true,
+                    |s: &mut State| s.ui.coloring = false,
+                ))
+                .child(controls::chip(
+                    p,
+                    "mode/color",
+                    "Color",
+                    s.ui.coloring,
+                    kb.leds() > 0,
+                    |s: &mut State| {
+                        s.ui.coloring = true;
+                        s.ui.selected = None;
+                        s.choose_color(s.ui.color);
+                    },
+                )),
+        )
+        .child(
             controls::tool(
                 p,
                 "layer-show",
@@ -108,6 +135,97 @@ pub fn board(
     }
 }
 
+fn swatch(p: &Palette, [r, g, b]: [u8; 3], size: f32, selected: bool) -> El {
+    el().size(size, size)
+        .radius(6.0)
+        .fill(rune::Color::srgb_u8(r, g, b))
+        .border(
+            if selected { 2.0 } else { 1.0 },
+            if selected { p.text } else { p.line },
+        )
+}
+
+/// The palette and paint tools shown in place of the key picker.
+fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
+    let chosen = s.ui.color;
+    let mut palette = row().gap(8.0).flex_wrap();
+    for entry in 0..kb.palette_len() as u8 {
+        palette = palette.child(
+            swatch(p, kb.shown(entry), 40.0, entry == chosen)
+                .key(format!("color/{entry}"))
+                .role("button")
+                .label(format!("Colour {}", entry + 1))
+                .focusable(true)
+                .hover_brightness(1.15)
+                .on_press(move |s: &mut State| s.choose_color(entry)),
+        );
+    }
+    let mut fills = row().gap(8.0).items_center().flex_wrap().child(
+        controls::outline(p, "paint/keys", "All keys", true, State::paint_keys)
+            .help("Give every key of this layer the selected colour"),
+    );
+    for (i, strip) in kb.layout.map_or(&[][..], |l| l.strips).iter().enumerate() {
+        let now = kb.led_entry(s.ui.layer, strip.first).unwrap_or(0);
+        fills = fills.child(
+            row()
+                .gap(6.0)
+                .items_center()
+                .child(swatch(p, kb.shown(now), 18.0, false))
+                .child(controls::outline(
+                    p,
+                    format!("paint/strip/{i}"),
+                    strip.name,
+                    true,
+                    move |s: &mut State| s.paint_strip(i),
+                )),
+        );
+    }
+    let text = |label: &str| {
+        rune::text(label.to_owned())
+            .font(crate::ui::theme::STRONG)
+            .color(p.text)
+    };
+    col()
+        .key("colors")
+        .h(picker::HEIGHT)
+        .gap(18.0)
+        .padding(20.0)
+        .radius(crate::ui::theme::RADIUS)
+        .fill(p.raised.alpha(0.6))
+        .child(text("Palette"))
+        .child(palette)
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(controls::field(
+                    p,
+                    "color-hex",
+                    "Colour",
+                    &s.ui.color_hex,
+                    120.0,
+                    |s: &mut State| &mut s.ui.color_hex,
+                    State::apply_color,
+                ))
+                .child(controls::tool(
+                    p,
+                    "color-set",
+                    "Set colour",
+                    true,
+                    State::apply_color,
+                )),
+        )
+        .child(text("Paint"))
+        .child(fills)
+        .child(
+            rune::text(
+                "Pick a colour, then click keys to paint them. Changing a palette colour changes every key that uses it, on every layer.",
+            )
+            .font(crate::ui::theme::SMALL)
+            .color(p.soft),
+        )
+}
+
 pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let Some(kb) = s.ready() else { return el() };
     let room = (
@@ -115,6 +233,23 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
         space.height - 64.0 - picker::HEIGHT - 2.0 * 16.0,
     );
     let selected = s.ui.selected;
+    if s.ui.coloring {
+        return col()
+            .grow(1.0)
+            .min_h(0.0)
+            .gap(16.0)
+            .child(header(s, p, tools(s, p, kb)))
+            .child(col().grow(1.0).min_h(0.0).justify_center().child(board(
+                p,
+                kb,
+                s.ui.layer,
+                room,
+                |_| false,
+                |_| false,
+                |s: &mut State, index| s.paint_key(index),
+            )))
+            .child(colors(s, p, kb));
+    }
     col()
         .grow(1.0)
         .min_h(0.0)

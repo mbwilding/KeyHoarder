@@ -76,16 +76,24 @@ fn control(p: &Palette, kb: &Keyboard, name: &str, shown: &Control) -> Option<(S
 
 fn setting_row(p: &Palette, kb: &Keyboard, setting: &Setting) -> Option<El> {
     let (value, control) = control(p, kb, setting.name, &setting.control)?;
-    let row = if matches!(setting.control, Control::Slider { .. }) {
-        surface::slider_row
-    } else {
-        surface::setting_row
-    };
-    Some(row(p, setting.label, setting.hint, &value, control))
+    Some(match (setting.control, kb.scalar(setting.name)) {
+        (shown @ Control::Slider { min, max, .. }, Some((_, scalar))) => surface::slider_row(
+            p,
+            setting.label,
+            setting.hint,
+            &value,
+            (
+                &settings::display(&shown, min.max(scalar.min)),
+                &settings::display(&shown, max.min(scalar.max)),
+            ),
+            control,
+        ),
+        _ => surface::setting_row(p, setting.label, setting.hint, &value, control),
+    })
 }
 
 fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
-    let mut rows = col().gap(16.0);
+    let mut rows = col().gap(22.0);
     let mut any = false;
     for setting in settings::SETTINGS.iter().filter(|s| s.section == section) {
         if let Some(line) = setting_row(p, kb, setting) {
@@ -388,7 +396,7 @@ pub fn view(s: &State, p: &Palette) -> El {
     col()
         .grow(1.0)
         .min_h(0.0)
-        .gap(24.0)
+        .gap(16.0)
         .child(header(s, p, el()))
         .child(
             row().grow(1.0).min_h(0.0).gap(16.0).child(tabs).child(

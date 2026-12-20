@@ -26,7 +26,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .items_center()
         .flex_wrap()
         .shrink()
-        .child(select::selector(
+        .child(select::boxed(
             s,
             p,
             "superkey-select",
@@ -44,6 +44,13 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
                 })
                 .collect(),
             |s: &mut State, i| s.ui.superkey = i,
+            vec![controls::tool(
+                p,
+                "superkey-delete",
+                "Delete",
+                s.ui.superkey < kb.superkeys.len(),
+                State::delete_superkey,
+            )],
         ))
         .child(controls::tool(
             p,
@@ -51,13 +58,6 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             "New",
             true,
             State::add_superkey,
-        ))
-        .child(controls::tool(
-            p,
-            "superkey-delete",
-            "Delete",
-            s.ui.superkey < kb.superkeys.len(),
-            State::delete_superkey,
         ))
         .child(controls::meter(
             p,
@@ -150,7 +150,7 @@ pub fn view(s: &State, p: &Palette) -> El {
     col()
         .grow(1.0)
         .min_h(0.0)
-        .gap(24.0)
+        .gap(16.0)
         .child(header(s, p, tools(s, p, kb)))
         .child(body(p, content))
 }

@@ -45,7 +45,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .items_center()
         .flex_wrap()
         .shrink()
-        .child(select::selector(
+        .child(select::boxed(
             s,
             p,
             "layer-select",
@@ -55,27 +55,17 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
                 .map(|l| (format!("layer/{l}"), kb.layer_title(l), l == layer))
                 .collect(),
             |s: &mut State, i| s.show_layer(i as u8),
-        ))
-        .child(controls::tool(
-            p,
-            "layer-rename",
-            "Rename",
-            true,
-            |s: &mut State| s.open_dialog(Dialog::RenameLayer),
-        ))
-        .child(controls::tool(
-            p,
-            "layer-copy",
-            "Copy from",
-            true,
-            |s: &mut State| s.open_dialog(Dialog::CopyLayer),
-        ))
-        .child(controls::tool(
-            p,
-            "layer-clear",
-            "Clear",
-            true,
-            |s: &mut State| s.open_dialog(Dialog::ClearLayer),
+            vec![
+                controls::tool(p, "layer-rename", "Rename", true, |s: &mut State| {
+                    s.open_dialog(Dialog::RenameLayer)
+                }),
+                controls::tool(p, "layer-copy", "Copy from", true, |s: &mut State| {
+                    s.open_dialog(Dialog::CopyLayer)
+                }),
+                controls::tool(p, "layer-clear", "Clear", true, |s: &mut State| {
+                    s.open_dialog(Dialog::ClearLayer)
+                }),
+            ],
         ))
         .child(
             controls::tool(
@@ -117,13 +107,13 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let Some(kb) = s.ready() else { return el() };
     let room = (
         space.width,
-        space.height - 64.0 - picker::HEIGHT - 2.0 * 24.0,
+        space.height - 64.0 - picker::HEIGHT - 2.0 * 16.0,
     );
     let selected = s.ui.selected;
     col()
         .grow(1.0)
         .min_h(0.0)
-        .gap(24.0)
+        .gap(16.0)
         .child(header(s, p, tools(s, p, kb)))
         .child(col().grow(1.0).min_h(0.0).justify_center().child(board(
             p,

@@ -14,7 +14,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .items_center()
         .flex_wrap()
         .shrink()
-        .child(select::selector(
+        .child(select::boxed(
             s,
             p,
             "combo-select",
@@ -26,6 +26,13 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
                 .map(|(i, c)| (format!("combo/{i}"), kc::name(c.action), i == s.ui.combo))
                 .collect(),
             |s: &mut State, i| s.ui.combo = i,
+            vec![controls::tool(
+                p,
+                "combo-delete",
+                "Delete",
+                s.ui.combo < kb.combos.len(),
+                State::delete_combo,
+            )],
         ))
         .child(controls::tool(
             p,
@@ -33,13 +40,6 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             "New",
             true,
             State::add_combo,
-        ))
-        .child(controls::tool(
-            p,
-            "combo-delete",
-            "Delete",
-            s.ui.combo < kb.combos.len(),
-            State::delete_combo,
         ))
         .child(controls::meter(
             p,
@@ -177,7 +177,7 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     col()
         .grow(1.0)
         .min_h(0.0)
-        .gap(24.0)
+        .gap(16.0)
         .child(header(s, p, tools(s, p, kb)))
         .child(body(p, content))
 }

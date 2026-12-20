@@ -51,7 +51,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .items_center()
         .flex_wrap()
         .shrink()
-        .child(select::selector(
+        .child(select::boxed(
             s,
             p,
             "macro-select",
@@ -66,6 +66,10 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
                 s.ui.macro_index = i;
                 s.ui.macro_step = None;
             },
+            vec![
+                controls::tool(p, "macro-clone", "Clone", any, State::clone_macro),
+                controls::tool(p, "macro-delete", "Delete", any, State::delete_macro),
+            ],
         ))
         .child(controls::tool(
             p,
@@ -73,20 +77,6 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             "New",
             true,
             State::add_macro,
-        ))
-        .child(controls::tool(
-            p,
-            "macro-clone",
-            "Clone",
-            any,
-            State::clone_macro,
-        ))
-        .child(controls::tool(
-            p,
-            "macro-delete",
-            "Delete",
-            any,
-            State::delete_macro,
         ))
         .child(controls::meter(
             p,
@@ -98,8 +88,10 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
 
 fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     let mut steps = row()
+        .key("timeline")
         .gap(4.0)
-        .flex_wrap()
+        .scroll_x()
+        .scroll_x_wheel(true)
         .w_full()
         .padding(8.0)
         .min_h(132.0)
@@ -379,7 +371,7 @@ pub fn view(s: &State, p: &Palette) -> El {
     col()
         .grow(1.0)
         .min_h(0.0)
-        .gap(24.0)
+        .gap(16.0)
         .child(header(s, p, tools(s, p, kb)))
         .child(body(p, content))
 }

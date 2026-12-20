@@ -25,8 +25,11 @@ fn icon(page: Page, color: Color) -> El {
         Page::Devices => "M4 15 16 5l12 10M7 13v13h18V13M13 26v-8h6v8",
         Page::Preferences => "M8 4v24M16 4v24M24 4v24M5 10h6M13 20h6M21 13h6",
     };
-    el().size(32.0, 32.0)
-        .shape(Shape::new().stroke_svg(path, 1.6, rune::LineCap::Round, color))
+    el().size(38.0, 38.0).shape(
+        Shape::new()
+            .stroke_svg(path, 1.5, rune::LineCap::Round, color)
+            .view_box(32.0, 32.0),
+    )
 }
 
 fn item(s: &State, p: &Palette, page: Page) -> El {
@@ -50,9 +53,9 @@ fn item(s: &State, p: &Palette, page: Page) -> El {
         .focusable(enabled)
         .disabled(!enabled)
         .w(96.0)
-        .py(12.0)
-        .gap(6.0)
-        .items_center()
+        .h(96.0)
+        .gap(4.0)
+        .center()
         .radius(theme::RADIUS)
         .fill(if active {
             p.faint.alpha(0.15)
@@ -117,7 +120,7 @@ fn status(s: &State, p: &Palette) -> El {
                 .child(text(level).font(theme::TINY).color(ink)),
         );
     }
-    col().gap(8.0).items_center().child(link).child(pills)
+    pills
 }
 
 /// The application mark: a keycap carrying two sliders. Matches `assets/icon.svg`.
@@ -179,15 +182,7 @@ pub fn rail(s: &State, p: &Palette) -> El {
         .h_full()
         .pb(12.0)
         .fill(p.sidebar)
-        .child(
-            col()
-                .h(104.0)
-                .w_full()
-                .center()
-                .gap(6.0)
-                .child(logo(p, 44.0))
-                .child(text("Configurator").font(theme::SMALL).color(p.text)),
-        )
+        .child(col().h(104.0).w_full().center().child(logo(p, 42.0)))
         .child(top)
         .child(el().grow(1.0))
         .child(item(s, p, Page::Preferences))

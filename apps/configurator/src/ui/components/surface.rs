@@ -22,7 +22,7 @@ pub fn card(p: &Palette, title: &str, body: El) -> El {
                 ),
             );
         }
-        c = c.child(head.child(text(title).font(theme::HEADING).color(p.text)));
+        c = c.child(head.child(text(title).font(theme::HEADING).color(p.soft)));
     }
     c.child(body)
 }
@@ -137,21 +137,50 @@ pub fn dialog(p: &Palette, title: &str, body: El, dismiss: fn(&mut State)) -> El
 }
 
 /// A row with a label and hint on the left and a control on the right.
-/// A slider setting as Bazecor lays it out: name and value above a full width slider.
-pub fn slider_row(p: &Palette, label: &str, hint: &str, value: &str, control: El) -> El {
-    let mut c = col().w_full().gap(6.0).child(
-        row()
-            .w_full()
-            .justify_between()
-            .items_center()
-            .child(text(label).font(theme::STRONG).color(p.text))
-            .child(text(value).font(theme::STRONG).color(p.accent_soft)),
-    );
-    c = c.child(row().w_full().items_center().child(control));
+/// A slider setting as Bazecor lays it out: name and value above a slider between its ends.
+pub fn slider_row(
+    p: &Palette,
+    label: &str,
+    hint: &str,
+    value: &str,
+    ends: (&str, &str),
+    control: El,
+) -> El {
+    let mut name = row()
+        .gap(8.0)
+        .items_center()
+        .child(text(label).font(theme::STRONG).color(p.soft));
     if !hint.is_empty() {
-        c = c.child(text(hint).font(theme::SMALL).color(p.muted).wrap().w_full());
+        name = name.child(
+            el().size(18.0, 18.0)
+                .radius(9.0)
+                .border(1.0, p.muted)
+                .center()
+                .help(hint)
+                .child(text("i").font(theme::TINY).color(p.muted)),
+        );
     }
-    c
+    let end = |t: &str| text(t.to_owned()).font(theme::SMALL).color(p.muted);
+    col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .child(name)
+                .child(text(value).font(theme::SMALL).color(p.soft)),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .items_center()
+                .child(end(ends.0))
+                .child(control)
+                .child(end(ends.1)),
+        )
 }
 
 pub fn setting_row(p: &Palette, label: &str, hint: &str, value: &str, control: El) -> El {

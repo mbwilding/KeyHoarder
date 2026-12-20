@@ -228,7 +228,13 @@ pub fn slider(
         .items_center()
         .fill(p.line)
         .child(el().w_frac(fraction).h(6.0).radius(3.0).fill(p.accent))
-        .child(el().size(14.0, 14.0).ml(-7.0).radius(7.0).fill(p.text));
+        .child(
+            el().size(16.0, 16.0)
+                .ml(-8.0)
+                .radius(8.0)
+                .fill(p.card)
+                .border(2.5, p.accent_soft),
+        );
     row()
         .key(key.into())
         .role("slider")

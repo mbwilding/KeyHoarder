@@ -14,21 +14,18 @@ fn chevrons(p: &Palette) -> El {
 }
 
 /// The closed box. `key` names it for the list to anchor to.
-pub fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str, open: bool) -> El {
+pub fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str) -> El {
     row()
         .key(key)
         .role("button")
         .label(kind)
         .focusable(true)
-        .w(250.0)
-        .h(44.0)
+        .w(240.0)
+        .h(42.0)
         .px(10.0)
         .gap(12.0)
         .items_center()
         .radius(theme::RADIUS)
-        .fill(p.sidebar.alpha(0.2))
-        .border(1.0, if open { p.accent } else { p.line })
-        .hover_border(p.accent)
         .on_press(|s: &mut State| s.ui.menu = !s.ui.menu)
         .child(
             el().w(30.0).child(
@@ -108,8 +105,9 @@ pub fn list(
         .child(items)
 }
 
-/// The box and, while open, its list.
-pub fn selector(
+/// The box with its tools inside and, while open, its list.
+#[allow(clippy::too_many_arguments)]
+pub fn boxed(
     s: &State,
     p: &Palette,
     key: &str,
@@ -117,19 +115,24 @@ pub fn selector(
     current: Option<usize>,
     entries: Vec<(String, String, bool)>,
     choose: impl Fn(&mut State, usize) + Clone + 'static,
+    tools: Vec<El>,
 ) -> El {
     let name = current
         .and_then(|i| entries.get(i))
         .map_or("None", |e| e.1.as_str())
         .to_owned();
-    let mut out = row().child(trigger(
-        p,
-        key,
-        current.map_or(0, |i| i + 1),
-        kind,
-        &name,
-        s.ui.menu,
-    ));
+    let mut out = row()
+        .h(44.0)
+        .pr(if tools.is_empty() { 0.0 } else { 4.0 })
+        .gap(4.0)
+        .items_center()
+        .radius(theme::RADIUS)
+        .fill(p.sidebar.alpha(0.2))
+        .border(1.0, if s.ui.menu { p.accent } else { p.line })
+        .child(trigger(p, key, current.map_or(0, |i| i + 1), kind, &name));
+    for tool in tools {
+        out = out.child(tool);
+    }
     if s.ui.menu && !entries.is_empty() {
         out = out.child(list(p, key, entries, choose));
     }

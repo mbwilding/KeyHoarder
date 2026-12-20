@@ -35,7 +35,7 @@ impl PickerTab {
 }
 
 pub const HEIGHT: f32 = 372.0;
-const KEY_W: f32 = 38.0;
+const KEY_W: f32 = 36.0;
 const KEY_H: f32 = 28.0;
 const KEY_GAP: f32 = 4.0;
 
@@ -228,13 +228,19 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
                 .color(if current.is_some() { p.text } else { p.faint }),
         )
         .child(el().w(2.0));
-    for (flag, name, _) in kc::MODIFIERS {
+    for (flag, name, label) in [
+        (kc::SHIFT, "Shift", "Shift"),
+        (kc::CTRL, "Control", "CTRL"),
+        (kc::GUI, "OS", "OS"),
+        (kc::ALT, "Alt", "Alt"),
+        (kc::ALTGR, "AltGr", "Alt Gr."),
+    ] {
         let can = current.is_some();
         let next = code.unwrap_or(0) ^ flag;
         shortcut = shortcut.child(check(
             p,
             format!("mod/{name}"),
-            name,
+            label,
             mods & flag != 0,
             can,
             move |s: &mut State| s.pick(next),
@@ -243,22 +249,23 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
     let basics = row()
         .gap(6.0)
         .items_center()
-        .child(chip(
+        .child(solid(
             p,
             "pick/none",
-            "No key",
-            code == Some(kc::NO_KEY),
+            "No Key",
+            p.accent,
             enabled,
             |s: &mut State| s.pick(kc::NO_KEY),
         ))
-        .child(chip(
+        .child(solid(
             p,
             "pick/transparent",
             "Transparent",
-            code == Some(kc::TRANSPARENT),
+            p.chip,
             enabled,
             |s: &mut State| s.pick(kc::TRANSPARENT),
         ))
+        .child(el().w(1.0).h(28.0).mx(6.0).fill(p.line))
         .child(field(
             p,
             "custom-code",
@@ -282,7 +289,7 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
         .fill(p.raised.alpha(0.6))
         .child(
             row()
-                .gap(16.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(block(p, &MAIN, current, enabled))
                 .child(block(p, &NAVIGATION, current, enabled))
@@ -309,6 +316,38 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
             .child(shortcut)
             .child(basics),
     )
+}
+
+/// A filled button of the picker's bottom row.
+fn solid(
+    p: &Palette,
+    key: &str,
+    label: &str,
+    fill: rune::Color,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let b = el()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(enabled)
+        .disabled(!enabled)
+        .h(36.0)
+        .px(28.0)
+        .center()
+        .radius(theme::RADIUS)
+        .fill(if enabled { fill } else { fill.alpha(0.45) })
+        .child(
+            text(label)
+                .font(theme::STRONG)
+                .color(if enabled { p.text } else { p.soft }),
+        );
+    if enabled {
+        b.hover_brightness(1.15).on_press(action)
+    } else {
+        b
+    }
 }
 
 fn group(p: &Palette, title: &str, chips: El) -> El {
@@ -634,10 +673,6 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Sc
             .gap(16.0)
             .child(specials(p, "Wireless", kc::WIRELESS, code)),
     };
-    let current = match code {
-        Some(code) => kc::name(code),
-        None => "Select a key to start".into(),
-    };
     let mut shell = row().key("picker").w_full().h(HEIGHT).gap(8.0);
     if scope != Scope::Keys {
         shell = shell.child(tabs);
@@ -649,20 +684,6 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Sc
             .h_full()
             .radius(theme::RADIUS)
             .fill(p.card)
-            .child(
-                row()
-                    .px(10.0)
-                    .pt(14.0)
-                    .gap(8.0)
-                    .items_center()
-                    .child(heading(p, "Assigned"))
-                    .child(
-                        text(current)
-                            .key("picker-current")
-                            .font(theme::STRONG)
-                            .color(p.accent_soft),
-                    ),
-            )
             .child(
                 col()
                     .key("picker-content")

@@ -17,7 +17,9 @@ pub struct Space {
 }
 
 const HEADER: f32 = 64.0;
-const MARGIN: f32 = 24.0;
+const MARGIN: f32 = 16.0;
+const SIDE: f32 = 42.0;
+const TOP: f32 = 20.0;
 
 /// The page header: title, the page's own selectors, then the save state.
 pub fn header(s: &State, p: &Palette, tools: El) -> El {
@@ -26,22 +28,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
         right = right.child(text("Working").font(theme::SMALL).color(p.muted));
     }
     if let Some(kb) = s.ready() {
-        let state = if s.saving {
-            ("Saving", p.warn)
-        } else if kb.dirty {
-            ("Live, not saved", p.warn)
-        } else if kb.save == Some(config_protocol::SaveState::Saved) {
-            ("Saved", p.good)
-        } else {
-            ("No changes", p.muted)
-        };
         right = right
-            .child(
-                text(state.0)
-                    .key("save-state")
-                    .font(theme::SMALL)
-                    .color(state.1),
-            )
             .child(controls::outline(
                 p,
                 "discard",
@@ -146,8 +133,8 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let p = theme::dark();
     let space = Space {
-        width: cx.window_width() - nav::WIDTH - 2.0 * MARGIN,
-        height: cx.window_height() - 2.0 * MARGIN,
+        width: cx.window_width() - nav::WIDTH - 2.0 * SIDE,
+        height: cx.window_height() - 2.0 * TOP,
     };
     let mut root = row()
         .w_full()
@@ -165,7 +152,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .shrink()
                 .h_full()
                 .min_h(0.0)
-                .padding(MARGIN)
+                .px(SIDE)
+                .py(TOP)
                 .gap(12.0)
                 .child(page(s, &p, &space))
                 .child(notice(s, &p)),

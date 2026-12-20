@@ -187,8 +187,16 @@ fn add_keyboard(s: &State, p: &Palette) -> El {
         .child(action(
             p,
             "connect-keyboard",
-            "Scan keyboards",
-            "Connect over the HID configuration interface",
+            if cfg!(target_arch = "wasm32") {
+                "Choose keyboard"
+            } else {
+                "Scan keyboards"
+            },
+            if cfg!(target_arch = "wasm32") {
+                "The browser asks which keyboard to share"
+            } else {
+                "Check for connected keyboards"
+            },
             !open && device::supported(),
             State::connect,
         ))
@@ -294,7 +302,7 @@ pub fn view(s: &State, p: &Palette) -> El {
     col()
         .grow(1.0)
         .min_h(0.0)
-        .gap(24.0)
+        .gap(16.0)
         .child(header(s, p, el()))
         .child(body(p, page))
 }

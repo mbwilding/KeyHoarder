@@ -45,7 +45,7 @@ pub fn view(s: &State, p: &Palette) -> El {
     col()
         .grow(1.0)
         .min_h(0.0)
-        .gap(24.0)
+        .gap(16.0)
         .child(header(s, p, el()))
         .child(body(
             p,

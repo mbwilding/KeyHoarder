@@ -34,6 +34,22 @@ fn bar(p: &Palette, done: usize, total: usize) -> El {
 
 fn update(s: &State, p: &Palette) -> El {
     let note = |words: &str| surface::note(p, words.to_owned());
+    let instructions = s
+        .ready()
+        .and_then(|kb| kb.layout)
+        .map(|board| board.flash_instructions);
+    if !s.supports_flash() && !s.flash.busy() {
+        return match instructions {
+            None => match &s.flash {
+                Flash::Failed(why) => note(why).key("flash-failed"),
+                _ => note("Connect a supported keyboard to install firmware."),
+            },
+            Some(words) => col()
+                .gap(8.0)
+                .child(note("Use an external tool to install the firmware."))
+                .child(note(words).key("flash-instructions")),
+        };
+    }
     let chosen = match &s.firmware {
         Some(firmware) => text(format!(
             "{}: {} bytes, CRC32 {:08x}, erases up to {:#x}",
@@ -53,7 +69,7 @@ fn update(s: &State, p: &Palette) -> El {
     let mut card = col()
         .gap(12.0)
         .child(note(
-            "Installs an application image built for the Defy's wireless controller, as a .bin linked for 0x2E000. The image must include loader entry by key, or the next update needs the button inside the controller. Unsaved changes are lost.",
+            "Choose a Defy wireless controller .bin linked at 0x2E000. Without key entry, the next update requires the internal button. Save your changes first.",
         ))
         .child(chosen)
         .child(
@@ -82,11 +98,16 @@ fn update(s: &State, p: &Palette) -> El {
                     State::ask_flash,
                 )),
         );
+    if matches!(s.flash, Flash::Idle | Flash::Confirm)
+        && let Some(words) = instructions
+    {
+        card = card.child(note(&format!("Wait for the prompt. {words}")).key("flash-instructions"));
+    }
     card = match &s.flash {
         Flash::Idle => card,
         Flash::Confirm => card
             .child(note(
-                "The keyboard restarts into its loader and stops typing until the install ends. Keep it plugged in. If the install is interrupted the keyboard stays in its loader, and installing again recovers it.",
+                "Keep the keyboard plugged in. Typing pauses during installation.",
             ))
             .child(
                 row()
@@ -107,7 +128,7 @@ fn update(s: &State, p: &Palette) -> El {
                     )),
             ),
         Flash::Key => card.child(
-            text("Press and release the top left key on the left half within 30 seconds.")
+            text(format!("{} You have 30 seconds.", instructions.unwrap_or("Confirm on the keyboard.")))
                 .key("flash-key")
                 .font(theme::BIG)
                 .color(p.text)

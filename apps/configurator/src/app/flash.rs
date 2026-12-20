@@ -92,14 +92,16 @@ impl State {
     }
 
     /// Whether the connected keyboard is one this loader script was written for.
+    pub fn supports_flash(&self) -> bool {
+        self.ready().is_some_and(|kb| {
+            let device = &kb.device;
+            (device.vendor.as_str(), device.model.as_str()) == ("dygma", "defy")
+                && (device.board == "neuron-wireless" || self.simulated())
+        })
+    }
+
     pub fn can_flash(&self) -> bool {
-        self.firmware.is_some()
-            && !self.flash.busy()
-            && self.ready().is_some_and(|kb| {
-                let device = &kb.device;
-                (device.vendor.as_str(), device.model.as_str()) == ("dygma", "defy")
-                    && (device.board == "neuron-wireless" || self.simulated())
-            })
+        self.firmware.is_some() && !self.flash.busy() && self.supports_flash()
     }
 
     pub fn ask_flash(&mut self) {
@@ -116,7 +118,7 @@ impl State {
 
     /// Arms loader entry. Nothing changes on the keyboard until the key is pressed.
     pub fn start_flash(&mut self) {
-        if self.flash != Flash::Confirm || !self.can_flash_now() {
+        if self.flash != Flash::Confirm || !self.can_flash() {
             return;
         }
         self.flash_before = self.baseline.clone();
@@ -128,21 +130,17 @@ impl State {
         });
     }
 
-    fn can_flash_now(&self) -> bool {
-        self.firmware.is_some() && self.ready().is_some()
-    }
-
     fn poll_key(&mut self, left: u32) {
         if self.flash != Flash::Key {
             return;
         }
         if left == 0 {
-            return self.fail_flash("The top left key was not pressed in time. Nothing changed.");
+            return self.fail_flash("Confirmation timed out. Nothing changed.");
         }
         self.send(&Request::Loader(LoaderStep::Status), move |s, r| match r {
             Response::Loader(LoaderState::Waiting) => s.poll_key(left - 1),
             Response::Loader(LoaderState::Confirmed) => s.enter_loader(),
-            _ => s.fail_flash("The top left key was not pressed in time. Nothing changed."),
+            _ => s.fail_flash("Confirmation timed out. Nothing changed."),
         });
     }
 

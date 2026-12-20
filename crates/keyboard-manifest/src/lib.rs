@@ -132,6 +132,7 @@ pub struct Identity {
     pub vendor: String,
     pub model: String,
     pub name: String,
+    pub flash_instructions: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -486,7 +487,7 @@ mod tests {
 
     fn small(keys: &str) -> String {
         format!(
-            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nname = \"n\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[layout]\nkeys = [{keys}]\n"
+            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nname = \"n\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[layout]\nkeys = [{keys}]\n"
         )
     }
 

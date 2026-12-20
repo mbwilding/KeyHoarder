@@ -28,6 +28,7 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+* 20 December 2026. Firmware Update shows [flashing instructions](docs/keyboards.md#manifest) from each keyboard manifest. Voyager installation still uses DFU outside the app.
 * 20 December 2026. Installed the fifth Defy HID build through the [guarded upgrade](docs/neuron-flash.md#guarded-hid-upgrade). Settings matched after restart.
 * 20 December 2026. Added the [build and flash guide](README.md) for the Voyager and Defy. The Defy upgrade still needs updated pins and a rehearsal.
 * 20 December 2026. Flashed Voyager `0d42ef0` and verified all 78,496 bytes. The Configurator read the saved settings after restart. Typing and an unplugged power cycle remain unchecked.

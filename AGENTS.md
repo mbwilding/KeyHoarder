@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+**Flashing instructions, 20 December 2026.** Firmware Update reads `keyboard.flash_instructions` from each manifest. The Voyager shows its button and needs an external tool. The Defy shows its key before and during confirmation. Both standard firmware builds matched their previous binaries. Seven manifest and registry tests, 49 Configurator tests, native and wasm Clippy, fmt and links passed. The new screens were tested with simulated boards. Next, verify typing and power cycling on both boards.
+
 **Defy updated, 20 December 2026.** Reproduced the fourth build from `c9aeeed`, backed up with `81c0b15` and installed the [fifth build](docs/neuron-flash.md#guarded-hid-upgrade) after 3,086 simulated states per erase limit. CRC32 `0019b822`, settings `Loaded`, private records `~/Documents/Dygma/defy-2026-12-20-{before,after}-usb-name.record` identical. The attached Configurator test, 58 inspector tests, Clippy and fmt passed. Next, check typing and a power cycle.
 
 **Firmware guide, 20 December 2026.** [README](README.md) covers both boards. Both standard builds passed and the exported Voyager binary matched the flashed image. Checked links, shell syntax and simulated DFU success and mismatch. No further hardware writes. The Defy rehearsal needs the installed ELF archive, absent locally, and fresh pins. Next, recover or reproduce the installed ELF and verify its digest before rehearsing the upgrade.

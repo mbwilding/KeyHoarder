@@ -9,6 +9,7 @@ schema = 1
 vendor = "dygma"
 model = "defy"
 name = "Dygma Defy"
+flash_instructions = "Tap the top left key on the left half."
 
 [usb]
 vendor_id = 0x35ef

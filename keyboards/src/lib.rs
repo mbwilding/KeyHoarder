@@ -70,6 +70,7 @@ pub struct Keyboard {
     pub vendor: &'static str,
     pub model: &'static str,
     pub name: &'static str,
+    pub flash_instructions: &'static str,
     pub usb_vendor: u16,
     pub usb_product: u16,
     /// The USB manufacturer string. The product string is `name`.

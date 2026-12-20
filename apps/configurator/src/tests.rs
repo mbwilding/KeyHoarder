@@ -817,6 +817,7 @@ fn firmware_image(len: usize) -> Vec<u8> {
 fn firmware_update_installs_on_the_simulated_keyboard_and_checks_settings() {
     let mut rt = runtime(connected());
     click(&mut rt, "nav/Firmware");
+    assert!(rt.find("flash-instructions").is_some());
     assert!(!rt.state.can_flash());
     change(&mut rt, |s| {
         s.take_firmware("bad.bin".into(), Ok(vec![0; 64]))
@@ -861,6 +862,18 @@ fn the_simulated_loader_reports_progress_through_every_stage() {
             Stage::Start
         ]
     );
+}
+
+#[test]
+fn voyager_shows_its_flash_instructions_without_the_defy_installer() {
+    let mut s = State::new();
+    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    let mut rt = runtime(s);
+    click(&mut rt, "nav/Firmware");
+    assert!(rt.find("flash-instructions").is_some());
+    assert!(rt.find("firmware-choose").is_none());
+    assert!(rt.find("firmware-install").is_none());
+    assert!(!rt.state.supports_flash());
 }
 
 #[test]

@@ -4,6 +4,8 @@ Every keyboard lives in `keyboards/<vendor>/<model>/`. Its `keyboard.toml` manif
 
 ## Manifest
 
+Set `keyboard.flash_instructions` to one short sentence explaining how to enter the loader. The Configurator shows it on Firmware Update. The instruction does not enable installation support.
+
 ```toml
 schema = 1
 
@@ -11,6 +13,7 @@ schema = 1
 vendor = "dygma"
 model = "defy"
 name = "Dygma Defy"
+flash_instructions = "Tap the top left key on the left half."
 
 [usb]
 vendor_id = 0x35ef

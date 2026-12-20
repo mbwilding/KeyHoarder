@@ -10,6 +10,7 @@ schema = 1
 vendor = "zsa"
 model = "voyager"
 name = "ZSA Voyager"
+flash_instructions = "Press the button on top of the left half once."
 
 [usb]
 vendor_id = 0x3297

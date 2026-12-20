@@ -27,19 +27,18 @@ pub fn key_label(label: &str, font: TextStyle, color: Color) -> El {
     )
 }
 
-/// A modifier named by a legend such as `L CTRL`, as its side letter and this system's symbol.
+/// A modifier named by a legend such as `L OS`, as its side letter and this system's symbol.
+/// `None` when the system writes that modifier as a word.
 pub fn modifier(label: &str, font: rune::TextStyle, color: Color) -> Option<El> {
     let (side, modifier) = crate::platform::Modifier::from_label(label)?;
-    let icon = mark(
-        crate::platform::current().icon(modifier),
-        font.size * 1.3,
-        color,
-    );
+    let glyph = crate::platform::current().icon(modifier)?;
     let mut shown = rune::row().gap(font.size * 0.3).items_center();
+    // The side is written as the legend wrote it: `L` on a keycap, `Left` on a chip.
+    let side = label.split_once(' ').map_or(side, |(word, _)| word);
     if !side.is_empty() {
-        shown = shown.child(rune::text(side).font(font).color(color));
+        shown = shown.child(rune::text(side.to_owned()).font(font).color(color));
     }
-    Some(shown.child(icon))
+    Some(shown.child(mark(glyph, font.size * 1.3, color)))
 }
 
 /// A platform mark, such as the OS key's logo, drawn `height` tall.

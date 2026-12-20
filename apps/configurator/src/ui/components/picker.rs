@@ -170,8 +170,8 @@ const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
 const LEFT: &str = "M19 12H5M11 6l-6 6 6 6";
 const RIGHT: &str = "M5 12h14M13 6l6 6-6 6";
 
-fn glyph(modifier: Modifier) -> Legend {
-    Legend::Glyph(crate::platform::current().icon(modifier))
+fn glyph(modifier: Modifier) -> Option<Legend> {
+    crate::platform::current().icon(modifier).map(Legend::Glyph)
 }
 
 fn legend(usage: u8) -> Legend {
@@ -234,10 +234,10 @@ fn legend(usage: u8) -> Legend {
         98 => Pair("0", "Ins"),
         99 => Pair(".", "Del"),
         101 => Icon("M5 7h14M5 12h14M5 17h14"),
-        224 | 228 => glyph(Modifier::Control),
-        225 | 229 => glyph(Modifier::Shift),
-        226 | 230 => glyph(Modifier::Alt),
-        227 | 231 => glyph(Modifier::Os),
+        224 | 228 => One("Ctrl"),
+        225 | 229 => Icon("M12 4l8 9h-4.5v6h-7v-6H4z"),
+        226 | 230 => glyph(Modifier::Alt).unwrap_or(One("Alt")),
+        227 | 231 => glyph(Modifier::Os).unwrap_or(One("OS")),
         _ => Name(kc::usage_label(usage).unwrap_or_default()),
     }
 }
@@ -412,25 +412,26 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
                 .color(if current.is_some() { p.text } else { p.faint }),
         )
         .child(el().w(2.0));
-    for (flag, name, modifier) in [
-        (kc::SHIFT, "Shift", Modifier::Shift),
-        (kc::CTRL, "Control", Modifier::Control),
-        (kc::GUI, "OS", Modifier::Os),
-        (kc::ALT, "Alt", Modifier::Alt),
-        (kc::ALTGR, "AltGr", Modifier::Alt),
+    for (flag, name, label, modifier) in [
+        (kc::SHIFT, "Shift", "Shift", Modifier::Shift),
+        (kc::CTRL, "Control", "CTRL", Modifier::Control),
+        (kc::GUI, "OS", "OS", Modifier::Os),
+        (kc::ALT, "Alt", "Alt", Modifier::Alt),
+        (kc::ALTGR, "AltGr", "Alt Gr.", Modifier::Alt),
     ] {
         let can = current.is_some();
         let next = code.unwrap_or(0) ^ flag;
         let color = if can { p.text } else { p.faint };
-        let mut shown = row().gap(3.0).items_center();
-        if flag == kc::ALTGR {
-            shown = shown.child(text("R").font(theme::STRONG).color(color));
-        }
-        shown = shown.child(super::mark(
-            crate::platform::current().icon(modifier),
-            18.0,
-            color,
-        ));
+        let word = |label: &str| text(label.to_owned()).font(theme::STRONG).color(color);
+        let shown = match crate::platform::current().icon(modifier) {
+            Some(glyph) if flag == kc::ALTGR => row()
+                .gap(3.0)
+                .items_center()
+                .child(word("Right"))
+                .child(super::mark(glyph, 18.0, color)),
+            Some(glyph) => super::mark(glyph, 18.0, color),
+            None => word(label),
+        };
         shortcut = shortcut.child(super::controls::check_with(
             p,
             format!("mod/{name}"),

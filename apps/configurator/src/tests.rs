@@ -612,7 +612,7 @@ fn f13_menu_picks_a_key_and_closes() {
 }
 
 #[test]
-fn modifier_legends_become_symbols() {
+fn only_known_modifier_symbols_replace_words() {
     use crate::platform::{Modifier, Os};
     assert_eq!(
         Modifier::from_label("L CTRL"),
@@ -626,13 +626,11 @@ fn modifier_legends_become_symbols() {
     assert_eq!(Modifier::from_label("OS"), Some(("", Modifier::Os)));
     assert_eq!(Modifier::from_label("L SPACE"), None);
     assert_eq!(Modifier::from_label("Layer 1"), None);
-    assert_ne!(
-        Os::Mac.icon(Modifier::Alt).path,
-        Os::Linux.icon(Modifier::Alt).path
-    );
+    assert!(Os::Mac.icon(Modifier::Alt).is_some() && Os::Linux.icon(Modifier::Alt).is_none());
+    assert!(Os::Mac.icon(Modifier::Control).is_none() && Os::Mac.icon(Modifier::Shift).is_none());
     assert_eq!(
-        Os::Windows.icon(Modifier::Os).path,
-        Os::Windows.super_icon().path
+        Os::Windows.icon(Modifier::Os).map(|g| g.path),
+        Some(Os::Windows.super_icon().path)
     );
 }
 

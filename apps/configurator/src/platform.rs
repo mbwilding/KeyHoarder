@@ -76,19 +76,17 @@ impl Modifier {
 }
 
 impl Os {
-    /// The symbol this system's keyboards use for a modifier.
-    pub fn icon(self, modifier: Modifier) -> Glyph {
-        let stroked = |path| Glyph {
-            path,
-            size: [24.0, 24.0],
-            filled: false,
-        };
+    /// The symbol shown for a modifier, where this system has one people know: the OS key's
+    /// mark everywhere and Option's on a Mac. The rest are written as words.
+    pub fn icon(self, modifier: Modifier) -> Option<Glyph> {
         match (modifier, self) {
-            (Modifier::Os, _) => self.super_icon(),
-            (Modifier::Shift, _) => stroked("M12 4l8 9h-4.5v6h-7v-6H4z"),
-            (Modifier::Control, _) => stroked("M6 12l6-6 6 6"),
-            (Modifier::Alt, Self::Mac) => stroked("M3 7h6l6 10h6M14 7h7"),
-            (Modifier::Alt, _) => stroked("M3 17h5l6-10h6M17 4l3 3-3 3M14 17h6"),
+            (Modifier::Os, _) => Some(self.super_icon()),
+            (Modifier::Alt, Self::Mac) => Some(Glyph {
+                path: "M3 7h6l6 10h6M14 7h7",
+                size: [24.0, 24.0],
+                filled: false,
+            }),
+            _ => None,
         }
     }
 }

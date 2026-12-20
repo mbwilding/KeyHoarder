@@ -75,7 +75,7 @@ impl Default for Settings {
         for item in combos[1..].as_chunks_mut::<9>().0 {
             item[..6].fill(255);
         }
-        Self {
+        let mut settings = Self {
             mode: 0,
             values: core::array::from_fn(|i| FIELDS[i].initial),
             combos,
@@ -83,7 +83,10 @@ impl Default for Settings {
             macros: [0; 2048],
             palette: [0; 64],
             colors: [0; 1780],
-        }
+        };
+        keyboard_engine::layout::default_palette(&mut settings.palette);
+        keyboard_engine::layout::default_colors(&mut settings.colors);
+        settings
     }
 }
 

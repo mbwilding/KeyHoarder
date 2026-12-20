@@ -10,4 +10,5 @@ wireless = []
 
 [dependencies]
 hid-reports.workspace = true
+keyboards.workspace = true
 

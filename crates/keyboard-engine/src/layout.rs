@@ -1,5 +1,4 @@
-use crate::geometry::ROWS;
-use crate::hid::{Key as KeyCode, Key::*};
+use crate::hid::Key as KeyCode;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -24,7 +23,6 @@ pub enum Action {
 }
 
 use Action::{Key, MoveToLayer, NextEffect, None as No, Trans};
-use Layer::Qwerty;
 
 pub(crate) const TOGGLE: u16 = 0x4400;
 pub(crate) const SHIFT: u16 = TOGGLE + 42;
@@ -54,48 +52,30 @@ impl LayerAction {
     }
 }
 
-type Layout = [[Action; 16]; ROWS];
+/// The factory key code at an index counted across the layers of `keyboard.toml`.
+pub fn default_code(index: usize) -> u16 {
+    keyboards::DYGMA_DEFY.factory_code(index)
+}
 
-// HID usages in matrix order after expanding PER_KEY_DATA_STACKED for Defy 2.6.0.
-#[rustfmt::skip]
-const QWERTY: Layout = [
-    [Key(Esc),       Key(N1),   Key(N2),        Key(N3),     Key(N4),    Key(N5),    Key(N6),         No,          No,         Key(N7),   Key(N8),   Key(N9),    Key(N0),    Key(Minus),     Key(Equal),    Key(Backspace)],
-    [Key(Tab),       Key(Q),    Key(W),         Key(E),      Key(R),     Key(T),     Key(VolumeUp),   No,          No,         Key(Y),    Key(U),    Key(I),     Key(O),     Key(P),         Key(LBracket), Key(RBracket)],
-    [Key(CapsLock),  Key(A),    Key(S),         Key(D),      Key(F),     Key(G),     Key(VolumeDown), No,          No,         Key(H),    Key(J),    Key(K),     Key(L),     Key(Semicolon), Key(Quote),    Key(RShift)],
-    [Key(Backslash), Key(Z),    Key(X),         Key(C),      Key(V),     Key(B),     No,              No,          No,         No,        Key(N),    Key(M),     Key(Comma), Key(Dot),       Key(Slash),    Key(RShift)],
-    [Key(LCtrl),     Key(LGui), Key(Backspace), Key(Delete), Key(Space), Key(Enter), Key(LAlt),       Key(LShift), Key(Right), Key(Down), Key(Left), Key(Enter), NextEffect, Key(Home),      Key(Up),       Key(End)],
-];
-
-#[rustfmt::skip]
-const NUMPAD: Layout = [
-    [Key(Esc),      Key(F1),        Key(F2),   Key(F3),    Key(F4),     Key(F5),    Key(F6),        No,         No,         Key(F7),      Key(F8),     Key(F9),             Key(F10), Key(F11),        Key(F12),  Key(Backspace)],
-    [Key(Tab),      No,             Key(Up),   No,         No,          No,         No,             No,         No,         Key(KpMinus), Key(N7),     Key(N8),             Key(N9),  Key(KpDivide),   No,        Key(Enter)],
-    [Key(CapsLock), Key(Left),      Key(Down), Key(Right), No,          No,         No,             No,         No,         Key(KpPlus),  Key(N4),     Key(N5),             Key(N6),  Key(KpMultiply), No,        Key(Backslash)],
-    [Key(LShift),   Key(Backslash), No,        No,         No,          No,         No,             No,         No,         No,           Key(KpDot),  Key(N1),             Key(N2),  Key(N3),         Key(Up),   Key(RShift)],
-    [Key(LCtrl),    Key(LGui),      Key(LAlt), Key(Space), Key(Delete), Key(Enter), Key(Backspace), Key(Space), Key(Right), Key(RCtrl),   Key(Delete), MoveToLayer(Qwerty), Key(N0),  Key(Space),      Key(Left), Key(Down)],
-];
-
-impl Layer {
-    pub fn action(self, row: usize, column: usize) -> Action {
-        let layout = match self {
-            Self::Qwerty => &QWERTY,
-            Self::Numpad => &NUMPAD,
-        };
-        layout
-            .get(row)
-            .and_then(|r| r.get(column))
-            .copied()
-            .unwrap_or(Action::None)
+/// Writes the factory palette of `keyboard.toml` as RGBW bytes.
+pub fn default_palette(out: &mut [u8]) {
+    for (out, colour) in out
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(keyboards::DYGMA_DEFY.palette)
+    {
+        *out = *colour;
     }
 }
 
-pub fn default_code(index: usize) -> u16 {
-    let layer = match index {
-        0..80 => Layer::Qwerty,
-        80..160 => Layer::Numpad,
-        _ => return 0,
-    };
-    layer.action(index % 80 / 16, index % 16).code()
+/// Writes the factory colour maps of `keyboard.toml`, a palette entry per LED and layer.
+pub fn default_colors(out: &mut [u8]) {
+    let board = &keyboards::DYGMA_DEFY;
+    let lit = board.layers.len() * usize::from(board.leds);
+    for (i, out) in out.iter_mut().enumerate().take(lit) {
+        *out = board.factory_color(i);
+    }
 }
 
 impl Action {
@@ -117,6 +97,7 @@ impl Action {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hid::Key::*;
 
     #[test]
     fn focus_defaults_use_kaleidoscope_key_codes() {
@@ -134,25 +115,37 @@ mod tests {
 
     #[test]
     fn thumb_groups_follow_scanner_order() {
-        assert_eq!(Layer::Qwerty.action(4, 4), Key(Space));
-        assert_eq!(Layer::Qwerty.action(4, 7), Key(LShift));
-        assert_eq!(Layer::Qwerty.action(4, 8), Key(Right));
-        assert_eq!(Layer::Qwerty.action(4, 12), NextEffect);
-        assert_eq!(Layer::Numpad.action(4, 11), MoveToLayer(Qwerty));
-        assert_eq!(Layer::Numpad.action(4, 12), Key(N0));
+        let thumb = |column: usize| default_code(64 + column);
+        assert_eq!(thumb(4), Key(Space).code());
+        assert_eq!(thumb(7), Key(LShift).code());
+        assert_eq!(thumb(8), Key(Right).code());
+        assert_eq!(thumb(12), NextEffect.code());
+        assert_eq!(
+            default_code(80 + 64 + 11),
+            MoveToLayer(Layer::Qwerty).code()
+        );
+        assert_eq!(default_code(80 + 64 + 12), Key(N0).code());
     }
 
     #[test]
-    fn qwerty_has_seventy_positions_and_no_out_of_bounds_actions() {
-        assert_eq!(
-            QWERTY.iter().flatten().filter(|&&key| key != No).count(),
-            70
-        );
-        for layer in [Layer::Qwerty, Layer::Numpad] {
-            assert_eq!(layer.action(0, 7), No);
-            assert_eq!(layer.action(3, 9), No);
-            assert_eq!(layer.action(5, 0), No);
-            assert_eq!(layer.action(0, 16), No);
+    fn qwerty_has_seventy_positions_and_gaps_hold_no_key() {
+        assert_eq!((0..80).filter(|&i| default_code(i) != 0).count(), 70);
+        for layer in [0, 80] {
+            assert_eq!(default_code(layer + 7), No.code());
+            assert_eq!(default_code(layer + 3 * 16 + 9), No.code());
         }
+    }
+
+    #[test]
+    fn lighting_defaults_come_from_the_manifest() {
+        let mut palette = [0; 64];
+        default_palette(&mut palette);
+        assert_eq!(palette[..8], [0, 0, 0, 255, 255, 0, 0, 0]);
+        let mut colors = [0; 1780];
+        default_colors(&mut colors);
+        assert_eq!(
+            (colors[0], colors[70], colors[178 + 1], colors[2 * 178]),
+            (0, 7, 13, 0)
+        );
     }
 }

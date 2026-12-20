@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
 //! The `keyboard.toml` schema. Each keyboard under `keyboards/<vendor>/<model>/` describes its
-//! identity, matrix and physical key layout once, for the firmware tooling and the Configurator.
+//! identity, matrix, physical key layout, lighting and factory layers once, for the firmware
+//! and the Configurator.
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -27,6 +28,69 @@ pub struct Manifest {
     #[serde(default)]
     pub shapes: BTreeMap<String, Vec<[f32; 2]>>,
     pub layout: Layout,
+    /// The LEDs a layer's colour map addresses and the factory palette.
+    #[serde(default)]
+    pub leds: Leds,
+    /// Factory layers, first layer first.
+    #[serde(default)]
+    pub layers: Vec<Layer>,
+}
+
+/// A keyboard's LEDs. A layer's colour map has `count` entries and each picks a palette colour.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Leds {
+    pub count: u16,
+    /// Factory colours as `#rrggbb` or `#rrggbbww`.
+    pub palette: Vec<String>,
+    /// LEDs that sit under no key, such as underglow.
+    pub strips: Vec<Strip>,
+}
+
+/// A run of LEDs under no key.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Strip {
+    pub name: String,
+    /// Index of its first LED in a layer's colour map.
+    pub first: u16,
+    pub count: u16,
+}
+
+/// One factory layer.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layer {
+    pub name: String,
+    /// One key name per matrix position, a matrix row per line, separated by spaces. See
+    /// `hid_reports::names::code` for the names.
+    pub keys: String,
+    #[serde(default)]
+    pub colors: Colors,
+}
+
+/// The palette entries a factory layer lights its LEDs with.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Colors {
+    pub keys: KeyColors,
+    /// One palette entry per strip, in the order of `leds.strips`.
+    pub strips: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum KeyColors {
+    /// Every key takes this palette entry.
+    All(u8),
+    /// One hexadecimal palette entry per matrix position, laid out like the layer's keys.
+    Each(String),
+}
+
+impl Default for KeyColors {
+    fn default() -> Self {
+        Self::All(0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -109,6 +173,9 @@ pub struct Key {
     /// Mirrors the outline left to right, for the other half of a split keyboard.
     #[serde(default)]
     pub flip: bool,
+    /// Index of the LED under the key in a layer's colour map.
+    #[serde(default)]
+    pub led: Option<u16>,
 }
 
 #[derive(Debug)]
@@ -121,6 +188,13 @@ pub enum Error {
     Shape([u8; 2]),
     UnknownShape([u8; 2]),
     Outline(String),
+    Led(u16),
+    Palette(String),
+    Strip(String),
+    Grid { layer: String, what: &'static str },
+    Cell { layer: String, cell: String },
+    NoKey { layer: String, at: [u8; 2] },
+    Color { layer: String, entry: u8 },
 }
 
 impl fmt::Display for Error {
@@ -134,6 +208,26 @@ impl fmt::Display for Error {
             Self::Shape(at) => write!(f, "key {at:?} has an invalid position or size"),
             Self::UnknownShape(at) => write!(f, "key {at:?} names a shape that is not defined"),
             Self::Outline(name) => write!(f, "shape {name:?} needs three or more finite points"),
+            Self::Led(led) => write!(f, "LED {led} is outside the LED count or used twice"),
+            Self::Palette(colour) => {
+                write!(f, "palette colour {colour:?} is not #rrggbb or #rrggbbww")
+            }
+            Self::Strip(name) => write!(f, "strip {name:?} is empty or outside the LED count"),
+            Self::Grid { layer, what } => write!(
+                f,
+                "layer {layer:?}: {what} need one entry per matrix position, a matrix row per line"
+            ),
+            Self::Cell { layer, cell } => write!(f, "layer {layer:?}: {cell:?} is not a key name"),
+            Self::NoKey { layer, at } => write!(
+                f,
+                "layer {layer:?}: position {at:?} has no key in the layout, so it must be __"
+            ),
+            Self::Color { layer, entry } => {
+                write!(
+                    f,
+                    "layer {layer:?}: palette entry {entry} is not in the palette"
+                )
+            }
         }
     }
 }
@@ -183,7 +277,147 @@ impl Manifest {
                 return Err(Error::Duplicate(key.at));
             }
         }
+        let mut lit = vec![false; usize::from(self.leds.count)];
+        let mut light = |led: u16| match lit.get_mut(usize::from(led)) {
+            Some(used) if !*used => {
+                *used = true;
+                Ok(())
+            }
+            _ => Err(Error::Led(led)),
+        };
+        for led in self.layout.keys.iter().filter_map(|k| k.led) {
+            light(led)?;
+        }
+        for strip in &self.leds.strips {
+            let end = strip.first.checked_add(strip.count);
+            if strip.count == 0 || end.is_none_or(|end| end > self.leds.count) {
+                return Err(Error::Strip(strip.name.clone()));
+            }
+            for led in strip.first..strip.first + strip.count {
+                light(led)?;
+            }
+        }
+        self.palette()?;
+        for layer in 0..self.layers.len() {
+            self.layer_keys(layer)?;
+            self.layer_colors(layer)?;
+        }
         Ok(())
+    }
+
+    /// The factory palette as red, green, blue and white bytes.
+    pub fn palette(&self) -> Result<Vec<[u8; 4]>, Error> {
+        self.leds
+            .palette
+            .iter()
+            .map(|text| {
+                let bad = || Error::Palette(text.clone());
+                let hex = text.strip_prefix('#').ok_or_else(bad)?;
+                if !matches!(hex.len(), 6 | 8) || !hex.is_ascii() {
+                    return Err(bad());
+                }
+                let mut colour = [0; 4];
+                for (out, i) in colour.iter_mut().zip((0..hex.len()).step_by(2)) {
+                    *out = u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| bad())?;
+                }
+                Ok(colour)
+            })
+            .collect()
+    }
+
+    fn grid<'a>(
+        &self,
+        layer: &Layer,
+        text: &'a str,
+        what: &'static str,
+    ) -> Result<Vec<&'a str>, Error> {
+        let rows: Vec<Vec<&str>> = text
+            .lines()
+            .map(|line| line.split_whitespace().collect::<Vec<_>>())
+            .filter(|row| !row.is_empty())
+            .collect();
+        let columns = usize::from(self.matrix.columns);
+        if rows.len() != usize::from(self.matrix.rows) || rows.iter().any(|r| r.len() != columns) {
+            return Err(Error::Grid {
+                layer: layer.name.clone(),
+                what,
+            });
+        }
+        Ok(rows.into_iter().flatten().collect())
+    }
+
+    /// A factory layer as one key code per matrix position.
+    pub fn layer_keys(&self, layer: usize) -> Result<Vec<u16>, Error> {
+        let layer = &self.layers[layer];
+        let mut keyed = vec![false; self.positions()];
+        for key in &self.layout.keys {
+            keyed[self.index(key)] = true;
+        }
+        let columns = usize::from(self.matrix.columns);
+        self.grid(layer, &layer.keys, "keys")?
+            .into_iter()
+            .enumerate()
+            .map(|(i, cell)| {
+                let code = hid_reports::names::code(cell).ok_or_else(|| Error::Cell {
+                    layer: layer.name.clone(),
+                    cell: cell.into(),
+                })?;
+                if code != hid_reports::names::NONE && !keyed[i] {
+                    return Err(Error::NoKey {
+                        layer: layer.name.clone(),
+                        at: [(i / columns) as u8, (i % columns) as u8],
+                    });
+                }
+                Ok(code)
+            })
+            .collect()
+    }
+
+    /// A factory layer's colour map: one palette entry per LED.
+    pub fn layer_colors(&self, layer: usize) -> Result<Vec<u8>, Error> {
+        let layer = &self.layers[layer];
+        let entry = |entry: u8| {
+            if usize::from(entry) < self.leds.palette.len() {
+                Ok(entry)
+            } else {
+                Err(Error::Color {
+                    layer: layer.name.clone(),
+                    entry,
+                })
+            }
+        };
+        let mut map = vec![0; usize::from(self.leds.count)];
+        let each = match &layer.colors.keys {
+            KeyColors::All(_) => None,
+            KeyColors::Each(text) => Some(self.grid(layer, text, "colours")?),
+        };
+        for key in &self.layout.keys {
+            let Some(led) = key.led else { continue };
+            let value = match (&layer.colors.keys, &each) {
+                (KeyColors::All(all), _) => *all,
+                (_, Some(cells)) => {
+                    let cell = cells[self.index(key)];
+                    u8::from_str_radix(cell, 16).map_err(|_| Error::Cell {
+                        layer: layer.name.clone(),
+                        cell: cell.into(),
+                    })?
+                }
+                _ => 0,
+            };
+            map[usize::from(led)] = entry(value)?;
+        }
+        if layer.colors.strips.len() > self.leds.strips.len() {
+            return Err(Error::Grid {
+                layer: layer.name.clone(),
+                what: "strip colours",
+            });
+        }
+        for (strip, &value) in self.leds.strips.iter().zip(&layer.colors.strips) {
+            let value = entry(value)?;
+            let first = usize::from(strip.first);
+            map[first..first + usize::from(strip.count)].fill(value);
+        }
+        Ok(map)
     }
 
     /// Matrix positions per layer.
@@ -260,6 +494,95 @@ mod tests {
     }
 
     #[test]
+    fn the_defy_layers_and_lighting_resolve() {
+        let m = Manifest::parse(DEFY).unwrap();
+        assert_eq!((m.leds.count, m.palette().unwrap().len()), (178, 16));
+        assert_eq!(m.palette().unwrap()[0], [0, 0, 0, 255]);
+        let leds: Vec<u16> = m.layout.keys.iter().filter_map(|k| k.led).collect();
+        assert_eq!(leds.len(), 70);
+        let led = |at: [u8; 2]| m.layout.keys.iter().find(|k| k.at == at).unwrap().led;
+        assert_eq!(
+            (led([0, 0]), led([0, 15]), led([4, 7]), led([4, 8])),
+            (Some(0), Some(35), Some(34), Some(69))
+        );
+        assert_eq!(m.layers.len(), 2);
+        let base = m.layer_keys(0).unwrap();
+        assert_eq!(
+            (base[0], base[1], base[7], base[76]),
+            (0x29, 0x1e, 0, 0x4300)
+        );
+        assert_eq!(m.layer_keys(1).unwrap()[75], 0x4454);
+        let glow = m.layer_colors(0).unwrap();
+        assert_eq!((glow[0], glow[69], glow[70], glow[177]), (0, 0, 7, 7));
+        let pad = m.layer_colors(1).unwrap();
+        assert_eq!(
+            (pad[0], pad[1], pad[35], pad[122], pad[123]),
+            (0, 13, 0, 4, 4)
+        );
+    }
+
+    fn lit(extra: &str) -> Result<Manifest, Error> {
+        let text = small(
+            "{ at = [0, 0], x = 0.0, y = 0.0, led = 0 }, { at = [0, 1], x = 1.0, y = 0.0, led = 1 }",
+        );
+        Manifest::parse(&format!(
+            "{text}[leds]\ncount = 4\npalette = [\"#102030\", \"#10203040\"]\nstrips = [{{ name = \"glow\", first = 2, count = 2 }}]\n{extra}"
+        ))
+    }
+
+    #[test]
+    fn layers_and_colours_are_checked() {
+        let layer = |keys: &str, colors: &str| {
+            lit(&format!(
+                "[[layers]]\nname = \"one\"\nkeys = \"\"\"\n{keys}\n\"\"\"\n{colors}"
+            ))
+        };
+        let m = layer(
+            "A Momentary(2)\n__ __",
+            "[layers.colors]\nkeys = \"\"\"\n1 0\n0 0\n\"\"\"\nstrips = [1]",
+        )
+        .unwrap();
+        assert_eq!(m.palette().unwrap(), [[16, 32, 48, 0], [16, 32, 48, 64]]);
+        assert_eq!(m.layer_keys(0).unwrap(), [4, 0x442b, 0, 0]);
+        assert_eq!(m.layer_colors(0).unwrap(), [1, 0, 1, 1]);
+        assert!(matches!(
+            layer("A B", ""),
+            Err(Error::Grid { what: "keys", .. })
+        ));
+        assert!(
+            matches!(layer("A Bee\n__ __", ""), Err(Error::Cell { cell, .. }) if cell == "Bee")
+        );
+        assert!(matches!(
+            layer("A B\nC __", ""),
+            Err(Error::NoKey { at: [1, 0], .. })
+        ));
+        assert!(matches!(
+            layer("A B\n__ __", "[layers.colors]\nkeys = 2"),
+            Err(Error::Color { entry: 2, .. })
+        ));
+        assert!(matches!(
+            layer("A B\n__ __", "[layers.colors]\nstrips = [0, 0]"),
+            Err(Error::Grid {
+                what: "strip colours",
+                ..
+            })
+        ));
+        assert!(matches!(
+            lit("")
+                .map(|_| ())
+                .and(Manifest::parse(&lit_text_with_bad_strip())),
+            Err(Error::Strip(_))
+        ));
+    }
+
+    fn lit_text_with_bad_strip() -> String {
+        format!(
+            "{}[leds]\ncount = 2\nstrips = [{{ name = \"glow\", first = 1, count = 2 }}]\n",
+            small("{ at = [0, 0], x = 0.0, y = 0.0 }")
+        )
+    }
+
+    #[test]
     fn defaults_and_indexes() {
         let m = Manifest::parse(&small("{ at = [1, 1], x = 2.0, y = 1.0 }")).unwrap();
         let key = m.layout.keys[0].clone();
@@ -305,8 +628,12 @@ mod tests {
             Error::Shape([0, 0])
         ));
         assert!(matches!(
-            bad("{ at = [0, 0], x = 0.0, y = 0.0, led = 1 }"),
+            bad("{ at = [0, 0], x = 0.0, y = 0.0, colour = 1 }"),
             Error::Parse(_)
+        ));
+        assert!(matches!(
+            bad("{ at = [0, 0], x = 0.0, y = 0.0, led = 1 }"),
+            Error::Led(1)
         ));
         assert!(matches!(
             bad("{ at = [0, 0], x = 0.0, y = 0.0, shape = \"wedge\" }"),

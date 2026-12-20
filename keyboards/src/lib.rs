@@ -15,6 +15,8 @@ pub struct Key {
     pub h: f32,
     /// Degrees clockwise about the key centre.
     pub r: f32,
+    /// The key's LED in a layer's colour map.
+    pub led: Option<u16>,
     /// Keycap outline in key units from the top left of the key's box, before rotation.
     /// Empty for a rectangle.
     pub shape: &'static [[f32; 2]],
@@ -41,6 +43,25 @@ pub struct Firmware {
     pub features: &'static [&'static str],
 }
 
+/// A run of LEDs under no key, such as underglow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Strip {
+    pub name: &'static str,
+    /// Index of its first LED in a layer's colour map.
+    pub first: u16,
+    pub count: u16,
+}
+
+/// A factory layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layer {
+    pub name: &'static str,
+    /// One key code per matrix position.
+    pub keys: &'static [u16],
+    /// One palette entry per LED.
+    pub colors: &'static [u8],
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Keyboard {
     /// Directory names under `keyboards/`, as the firmware reports them.
@@ -56,6 +77,13 @@ pub struct Keyboard {
     pub height: f32,
     pub features: Features,
     pub firmware: &'static [Firmware],
+    /// Entries in one layer's colour map.
+    pub leds: u16,
+    /// Factory colours as red, green, blue and white.
+    pub palette: &'static [[u8; 4]],
+    pub strips: &'static [Strip],
+    /// Factory layers, first layer first.
+    pub layers: &'static [Layer],
     pub keys: &'static [Key],
 }
 
@@ -68,6 +96,27 @@ impl Keyboard {
     /// The key's index into a layer of the keymap.
     pub const fn index(&self, key: &Key) -> usize {
         key.row as usize * self.columns as usize + key.column as usize
+    }
+
+    /// The factory key code at an index counted across the factory layers, or no key past
+    /// them.
+    pub const fn factory_code(&self, index: usize) -> u16 {
+        let positions = self.positions();
+        if index / positions < self.layers.len() {
+            self.layers[index / positions].keys[index % positions]
+        } else {
+            0
+        }
+    }
+
+    /// The factory palette entry of an LED at an index counted across the factory layers.
+    pub const fn factory_color(&self, index: usize) -> u8 {
+        let leds = self.leds as usize;
+        if leds != 0 && index / leds < self.layers.len() {
+            self.layers[index / leds].colors[index % leds]
+        } else {
+            0
+        }
     }
 }
 
@@ -91,6 +140,22 @@ mod tests {
         assert!(defy.features.wireless && defy.features.combos);
         assert_eq!(defy.firmware[0].board, "neuron-wireless");
         assert_eq!(defy.firmware[0].features, ["device"]);
+        assert_eq!(
+            (defy.leds, defy.palette.len(), defy.strips.len()),
+            (178, 16, 3)
+        );
+        assert_eq!((defy.keys[0].led, defy.keys[69].led), (Some(0), Some(62)));
+        assert_eq!(defy.layers[1].name, "Numpad");
+        assert_eq!(
+            (defy.factory_code(0), defy.factory_code(155)),
+            (0x29, 0x4454)
+        );
+        assert_eq!(defy.factory_code(160), 0);
+        assert_eq!(
+            (defy.factory_color(70), defy.factory_color(178 + 70)),
+            (7, 4)
+        );
+        assert_eq!(defy.factory_color(2 * 178), 0);
         assert_eq!(*defy, DYGMA_DEFY);
         assert!(find("dygma", "raise").is_none());
     }

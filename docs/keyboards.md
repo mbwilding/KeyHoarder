@@ -62,7 +62,50 @@ keys = [
 
 The outline includes half the gap to the neighbouring keys, like the box of a rectangular key. `r` turns the outline and the legend together. The Defy positions and thumb outlines were measured from the keyboard drawing in Bazecor 1.14.0 at 66 px per key unit and simplified to corner points.
 
-The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions and empty layouts are build errors. The manifest holds no LED map: per key colours are not edited.
+### Lighting
+
+`[leds]` describes what a layer's colour map addresses. The map has `count` entries, one per LED, and each entry picks a palette colour. A key names its LED with `led` in its layout entry. `strips` are the LEDs under no key. `palette` is the factory palette as `#rrggbb`, or `#rrggbbww` to drive a white LED too.
+
+```toml
+[layout]
+keys = [
+  { at = [0, 0], x = 0.00, y = 0.61, led = 0 },
+]
+
+[leds]
+count = 178
+palette = ["#000000ff", "#ff0000", "#0055ff"]
+strips = [
+  { name = "Left underglow", first = 70, count = 53 },
+]
+```
+
+The Defy numbers follow the stock colour map: 0 to 34 are the left keys in matrix order, 35 to 69 the right keys mirrored, 70 to 122 and 123 to 175 the underglow and 176 to 177 the Neuron. An LED outside `count`, used twice or shared between a key and a strip is a build error.
+
+### Factory layers
+
+Each `[[layers]]` entry is one factory layer, first layer first. `keys` is a block of text with one name per matrix position and a matrix row per line, so it reads like the keyboard: the left half, the right half, and the thumb keys on the last row.
+
+```toml
+[[layers]]
+name = "Qwerty"
+keys = """
+Esc   1     2    __    __   9     0      Backspace
+LCtrl LGui  Space LShift    Right Enter  MoveTo(2) End
+"""
+
+[layers.colors]
+keys = 0
+strips = [7, 7, 7]
+```
+
+A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `Esc` or `VolumeUp`, a digit, `__` for no key, `Trans`, `NextEffect`, `PreviousEffect`, `ToggleLeds`, `MoveTo(n)`, `Toggle(n)` or `Momentary(n)` with layers counted from one, or a raw code such as `0x4300`. [`hid_reports::names::code`](../crates/hid-reports/src/names.rs) resolves them. A position with no key in `[layout]` must be `__`.
+
+`[layers.colors]` lights the layer. `keys` is one palette entry for every key, or a block shaped like the layer's keys with one hexadecimal palette entry per position. `strips` has one entry per strip. Anything left out uses palette entry 0.
+
+The firmware takes its factory key codes, palette and colour maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. The Configurator offers the same layer in the Clear layer dialog. The engine still reads the Defy constant directly and sizes its tables for the Defy matrix, so a second board needs that choice moved to the board crate.
+
+The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions, empty layouts, unknown key names and palette entries outside the palette are build errors. The Configurator does not edit per key colours.
 
 ## Registry
 
@@ -79,7 +122,7 @@ cargo xtask firmware dygma/defy/neuron-wireless
 
 ## Add a keyboard
 
-1. Create `keyboards/<vendor>/<model>/keyboard.toml` with the identity, USB IDs, matrix, features and one layout entry per key.
+1. Create `keyboards/<vendor>/<model>/keyboard.toml` with the identity, USB IDs, matrix, features, one layout entry per key, the LEDs and the factory layers.
 2. Add one thin crate per firmware binary beside it, add it to the workspace members and name it in a `[[firmware]]` entry.
 3. Make the firmware report the same `vendor` and `model` in `Describe`.
 4. Run `cargo test -p keyboards`, `cargo xtask keyboards` and `cargo xtask firmware <vendor>/<model>`.

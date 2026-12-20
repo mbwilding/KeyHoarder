@@ -1,7 +1,7 @@
 # Dygma Defy. Read by the firmware tooling and the Configurator.
 # Key positions are in key units from the top left of the layout. `at` is the matrix
 # position as [row, column]. `w` and `h` default to 1 and `r` is degrees clockwise
-# about the key centre.
+# about the key centre. `led` is the key's LED in a layer's colour map.
 
 schema = 1
 
@@ -50,74 +50,147 @@ thumb-upper-4 = [[0.12, 1.13], [0.49, 1.14], [0.84, 1.21], [0.90, 1.02], [1.15, 
 
 [layout]
 keys = [
-  { at = [0, 0], x = 0.00, y = 0.61 },
-  { at = [0, 1], x = 1.00, y = 0.61 },
-  { at = [0, 2], x = 1.98, y = 0.26 },
-  { at = [0, 3], x = 2.97, y = 0.00 },
-  { at = [0, 4], x = 3.95, y = 0.26 },
-  { at = [0, 5], x = 4.94, y = 0.26 },
-  { at = [0, 6], x = 5.94, y = 0.76 },
-  { at = [0, 9], x = 9.29, y = 0.76 },
-  { at = [0, 10], x = 10.27, y = 0.26 },
-  { at = [0, 11], x = 11.26, y = 0.26 },
-  { at = [0, 12], x = 12.24, y = 0.00 },
-  { at = [0, 13], x = 13.23, y = 0.26 },
-  { at = [0, 14], x = 14.21, y = 0.61 },
-  { at = [0, 15], x = 15.18, y = 0.61 },
-  { at = [1, 0], x = 0.00, y = 1.59 },
-  { at = [1, 1], x = 1.00, y = 1.59 },
-  { at = [1, 2], x = 1.98, y = 1.24 },
-  { at = [1, 3], x = 2.97, y = 1.00 },
-  { at = [1, 4], x = 3.95, y = 1.24 },
-  { at = [1, 5], x = 4.94, y = 1.24 },
-  { at = [1, 6], x = 5.94, y = 1.74 },
-  { at = [1, 9], x = 9.29, y = 1.74 },
-  { at = [1, 10], x = 10.27, y = 1.24 },
-  { at = [1, 11], x = 11.26, y = 1.24 },
-  { at = [1, 12], x = 12.24, y = 1.00 },
-  { at = [1, 13], x = 13.23, y = 1.24 },
-  { at = [1, 14], x = 14.21, y = 1.59 },
-  { at = [1, 15], x = 15.18, y = 1.59 },
-  { at = [2, 0], x = 0.00, y = 2.58 },
-  { at = [2, 1], x = 1.00, y = 2.58 },
-  { at = [2, 2], x = 1.98, y = 2.21 },
-  { at = [2, 3], x = 2.97, y = 2.00 },
-  { at = [2, 4], x = 3.95, y = 2.21 },
-  { at = [2, 5], x = 4.94, y = 2.21 },
-  { at = [2, 6], x = 5.94, y = 2.74 },
-  { at = [2, 9], x = 9.29, y = 2.74 },
-  { at = [2, 10], x = 10.27, y = 2.21 },
-  { at = [2, 11], x = 11.26, y = 2.21 },
-  { at = [2, 12], x = 12.24, y = 2.00 },
-  { at = [2, 13], x = 13.23, y = 2.21 },
-  { at = [2, 14], x = 14.21, y = 2.58 },
-  { at = [2, 15], x = 15.18, y = 2.58 },
-  { at = [3, 0], x = 0.00, y = 3.56 },
-  { at = [3, 1], x = 1.00, y = 3.56 },
-  { at = [3, 2], x = 1.98, y = 3.20 },
-  { at = [3, 3], x = 2.97, y = 2.98 },
-  { at = [3, 4], x = 3.95, y = 3.20 },
-  { at = [3, 5], x = 4.94, y = 3.20 },
-  { at = [3, 10], x = 10.27, y = 3.20 },
-  { at = [3, 11], x = 11.26, y = 3.20 },
-  { at = [3, 12], x = 12.24, y = 2.98 },
-  { at = [3, 13], x = 13.23, y = 3.20 },
-  { at = [3, 14], x = 14.21, y = 3.56 },
-  { at = [3, 15], x = 15.18, y = 3.56 },
-  { at = [4, 0], x = 2.98, y = 4.24, w = 1.39, h = 0.92, shape = "thumb-upper-1" },
-  { at = [4, 1], x = 4.33, y = 4.20, w = 1.07, h = 1.00, r = 3, shape = "thumb-upper-2" },
-  { at = [4, 2], x = 5.26, y = 4.29, w = 1.18, h = 1.17, r = 10, shape = "thumb-upper-3" },
-  { at = [4, 3], x = 6.01, y = 4.74, w = 1.15, h = 1.21, r = 37, shape = "thumb-upper-4" },
-  { at = [4, 4], x = 6.21, y = 5.37, w = 1.00, h = 2.07, r = 54, shape = "thumb-lower-4" },
-  { at = [4, 5], x = 5.14, y = 5.40, w = 1.27, h = 1.21, r = 15, shape = "thumb-lower-3" },
-  { at = [4, 6], x = 4.27, y = 5.18, w = 1.05, h = 0.96, r = 5, shape = "thumb-lower-2" },
-  { at = [4, 7], x = 2.97, y = 5.15, w = 1.36, h = 0.92, shape = "thumb-lower-1" },
-  { at = [4, 8], x = 11.87, y = 5.15, w = 1.36, h = 0.92, shape = "thumb-lower-1", flip = true },
-  { at = [4, 9], x = 10.88, y = 5.16, w = 1.05, h = 0.96, r = -5, shape = "thumb-lower-2", flip = true },
-  { at = [4, 10], x = 9.80, y = 5.38, w = 1.27, h = 1.21, r = -15, shape = "thumb-lower-3", flip = true },
-  { at = [4, 11], x = 9.00, y = 5.37, w = 1.00, h = 2.07, r = -54, shape = "thumb-lower-4", flip = true },
-  { at = [4, 12], x = 9.04, y = 4.73, w = 1.15, h = 1.21, r = -37, shape = "thumb-upper-4", flip = true },
-  { at = [4, 13], x = 9.76, y = 4.28, w = 1.18, h = 1.17, r = -10, shape = "thumb-upper-3", flip = true },
-  { at = [4, 14], x = 10.78, y = 4.18, w = 1.07, h = 1.00, r = -3, shape = "thumb-upper-2", flip = true },
-  { at = [4, 15], x = 11.83, y = 4.21, w = 1.39, h = 0.92, shape = "thumb-upper-1", flip = true },
+  { at = [0, 0], x = 0.00, y = 0.61, led = 0 },
+  { at = [0, 1], x = 1.00, y = 0.61, led = 1 },
+  { at = [0, 2], x = 1.98, y = 0.26, led = 2 },
+  { at = [0, 3], x = 2.97, y = 0.00, led = 3 },
+  { at = [0, 4], x = 3.95, y = 0.26, led = 4 },
+  { at = [0, 5], x = 4.94, y = 0.26, led = 5 },
+  { at = [0, 6], x = 5.94, y = 0.76, led = 6 },
+  { at = [0, 9], x = 9.29, y = 0.76, led = 41 },
+  { at = [0, 10], x = 10.27, y = 0.26, led = 40 },
+  { at = [0, 11], x = 11.26, y = 0.26, led = 39 },
+  { at = [0, 12], x = 12.24, y = 0.00, led = 38 },
+  { at = [0, 13], x = 13.23, y = 0.26, led = 37 },
+  { at = [0, 14], x = 14.21, y = 0.61, led = 36 },
+  { at = [0, 15], x = 15.18, y = 0.61, led = 35 },
+  { at = [1, 0], x = 0.00, y = 1.59, led = 7 },
+  { at = [1, 1], x = 1.00, y = 1.59, led = 8 },
+  { at = [1, 2], x = 1.98, y = 1.24, led = 9 },
+  { at = [1, 3], x = 2.97, y = 1.00, led = 10 },
+  { at = [1, 4], x = 3.95, y = 1.24, led = 11 },
+  { at = [1, 5], x = 4.94, y = 1.24, led = 12 },
+  { at = [1, 6], x = 5.94, y = 1.74, led = 13 },
+  { at = [1, 9], x = 9.29, y = 1.74, led = 48 },
+  { at = [1, 10], x = 10.27, y = 1.24, led = 47 },
+  { at = [1, 11], x = 11.26, y = 1.24, led = 46 },
+  { at = [1, 12], x = 12.24, y = 1.00, led = 45 },
+  { at = [1, 13], x = 13.23, y = 1.24, led = 44 },
+  { at = [1, 14], x = 14.21, y = 1.59, led = 43 },
+  { at = [1, 15], x = 15.18, y = 1.59, led = 42 },
+  { at = [2, 0], x = 0.00, y = 2.58, led = 14 },
+  { at = [2, 1], x = 1.00, y = 2.58, led = 15 },
+  { at = [2, 2], x = 1.98, y = 2.21, led = 16 },
+  { at = [2, 3], x = 2.97, y = 2.00, led = 17 },
+  { at = [2, 4], x = 3.95, y = 2.21, led = 18 },
+  { at = [2, 5], x = 4.94, y = 2.21, led = 19 },
+  { at = [2, 6], x = 5.94, y = 2.74, led = 20 },
+  { at = [2, 9], x = 9.29, y = 2.74, led = 55 },
+  { at = [2, 10], x = 10.27, y = 2.21, led = 54 },
+  { at = [2, 11], x = 11.26, y = 2.21, led = 53 },
+  { at = [2, 12], x = 12.24, y = 2.00, led = 52 },
+  { at = [2, 13], x = 13.23, y = 2.21, led = 51 },
+  { at = [2, 14], x = 14.21, y = 2.58, led = 50 },
+  { at = [2, 15], x = 15.18, y = 2.58, led = 49 },
+  { at = [3, 0], x = 0.00, y = 3.56, led = 21 },
+  { at = [3, 1], x = 1.00, y = 3.56, led = 22 },
+  { at = [3, 2], x = 1.98, y = 3.20, led = 23 },
+  { at = [3, 3], x = 2.97, y = 2.98, led = 24 },
+  { at = [3, 4], x = 3.95, y = 3.20, led = 25 },
+  { at = [3, 5], x = 4.94, y = 3.20, led = 26 },
+  { at = [3, 10], x = 10.27, y = 3.20, led = 61 },
+  { at = [3, 11], x = 11.26, y = 3.20, led = 60 },
+  { at = [3, 12], x = 12.24, y = 2.98, led = 59 },
+  { at = [3, 13], x = 13.23, y = 3.20, led = 58 },
+  { at = [3, 14], x = 14.21, y = 3.56, led = 57 },
+  { at = [3, 15], x = 15.18, y = 3.56, led = 56 },
+  { at = [4, 0], x = 2.98, y = 4.24, led = 27, w = 1.39, h = 0.92, shape = "thumb-upper-1" },
+  { at = [4, 1], x = 4.33, y = 4.20, led = 28, w = 1.07, h = 1.00, r = 3, shape = "thumb-upper-2" },
+  { at = [4, 2], x = 5.26, y = 4.29, led = 29, w = 1.18, h = 1.17, r = 10, shape = "thumb-upper-3" },
+  { at = [4, 3], x = 6.01, y = 4.74, led = 30, w = 1.15, h = 1.21, r = 37, shape = "thumb-upper-4" },
+  { at = [4, 4], x = 6.21, y = 5.37, led = 31, w = 1.00, h = 2.07, r = 54, shape = "thumb-lower-4" },
+  { at = [4, 5], x = 5.14, y = 5.40, led = 32, w = 1.27, h = 1.21, r = 15, shape = "thumb-lower-3" },
+  { at = [4, 6], x = 4.27, y = 5.18, led = 33, w = 1.05, h = 0.96, r = 5, shape = "thumb-lower-2" },
+  { at = [4, 7], x = 2.97, y = 5.15, led = 34, w = 1.36, h = 0.92, shape = "thumb-lower-1" },
+  { at = [4, 8], x = 11.87, y = 5.15, led = 69, w = 1.36, h = 0.92, shape = "thumb-lower-1", flip = true },
+  { at = [4, 9], x = 10.88, y = 5.16, led = 68, w = 1.05, h = 0.96, r = -5, shape = "thumb-lower-2", flip = true },
+  { at = [4, 10], x = 9.80, y = 5.38, led = 67, w = 1.27, h = 1.21, r = -15, shape = "thumb-lower-3", flip = true },
+  { at = [4, 11], x = 9.00, y = 5.37, led = 66, w = 1.00, h = 2.07, r = -54, shape = "thumb-lower-4", flip = true },
+  { at = [4, 12], x = 9.04, y = 4.73, led = 65, w = 1.15, h = 1.21, r = -37, shape = "thumb-upper-4", flip = true },
+  { at = [4, 13], x = 9.76, y = 4.28, led = 64, w = 1.18, h = 1.17, r = -10, shape = "thumb-upper-3", flip = true },
+  { at = [4, 14], x = 10.78, y = 4.18, led = 63, w = 1.07, h = 1.00, r = -3, shape = "thumb-upper-2", flip = true },
+  { at = [4, 15], x = 11.83, y = 4.21, led = 62, w = 1.39, h = 0.92, shape = "thumb-upper-1", flip = true },
 ]
+
+# Lighting. A layer's colour map has `count` entries, one per LED, and each entry picks a
+# palette colour. Keys name their LED with `led` in the layout above; strips are the LEDs
+# under no key.
+[leds]
+count = 178
+# Factory palette as "#rrggbb", or "#rrggbbww" to drive the white LED as well.
+palette = [
+  "#000000ff", # 0 white
+  "#ff0000",   # 1 red
+  "#ff6a00",   # 2 orange
+  "#ffd000",   # 3 yellow
+  "#3cff00",   # 4 green
+  "#00ffb3",   # 5 mint
+  "#00d0ff",   # 6 cyan
+  "#0055ff",   # 7 blue
+  "#5a00ff",   # 8 violet
+  "#c800ff",   # 9 purple
+  "#ff00a0",   # a pink
+  "#ff3c5a",   # b rose
+  "#7a3cff",   # c lilac
+  "#ffffff40", # d warm white
+  "#202020",   # e dim
+  "#000000",   # f off
+]
+strips = [
+  { name = "Left underglow", first = 70, count = 53 },
+  { name = "Right underglow", first = 123, count = 53 },
+  { name = "Neuron", first = 176, count = 2 },
+]
+
+# Factory layers, first layer first. `keys` has one name per matrix position with a matrix
+# row per line: the left half, then the right half, and the thumb keys on the last row.
+# Names are the keys in crates/hid-reports/src/key.rs, a digit, __ for no key, Trans,
+# NextEffect, PreviousEffect, ToggleLeds, MoveTo(n), Toggle(n), Momentary(n) with layers
+# counted from one, or a raw code such as 0x4300.
+#
+# In `[layers.colors]`, `keys` is one palette entry for every key, or a grid shaped like the
+# layer's keys with one hexadecimal palette entry per position. `strips` has one entry per
+# strip.
+[[layers]]
+name = "Qwerty"
+keys = """
+Esc        1     2          3       4      5      6           __        __     7     8     9      0           Minus      Equal     Backspace
+Tab        Q     W          E       R      T      VolumeUp    __        __     Y     U     I      O           P          LBracket  RBracket
+CapsLock   A     S          D       F      G      VolumeDown  __        __     H     J     K      L           Semicolon  Quote     RShift
+Backslash  Z     X          C       V      B      __          __        __     __    N     M      Comma       Dot        Slash     RShift
+LCtrl      LGui  Backspace  Delete  Space  Enter  LAlt        LShift    Right  Down  Left  Enter  NextEffect  Home       Up        End
+"""
+
+[layers.colors]
+keys = 0
+strips = [7, 7, 7]
+
+[[layers]]
+name = "Numpad"
+keys = """
+Esc       F1         F2    F3     F4      F5     F6         __       __     F7       F8      F9         F10  F11         F12   Backspace
+Tab       __         Up    __     __      __     __         __       __     KpMinus  7       8          9    KpDivide    __    Enter
+CapsLock  Left       Down  Right  __      __     __         __       __     KpPlus   4       5          6    KpMultiply  __    Backslash
+LShift    Backslash  __    __     __      __     __         __       __     __       KpDot   1          2    3           Up    RShift
+LCtrl     LGui       LAlt  Space  Delete  Enter  Backspace  Space    Right  RCtrl    Delete  MoveTo(1)  0    Space       Left  Down
+"""
+
+[layers.colors]
+strips = [4, 4, 4]
+keys = """
+0 d d d d d d f    f d d d d d d 0
+0 f 6 f f f f f    f 2 4 4 4 2 f 0
+0 6 6 6 f f f f    f 2 4 4 4 2 f 0
+0 0 f f f f f f    f f 2 4 4 4 6 0
+0 0 0 0 0 0 0 0    6 0 0 1 4 0 6 6
+"""

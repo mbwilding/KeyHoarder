@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod key;
+pub mod names;
 pub use key::Key;
 
 pub const KEYBOARD_REPORT_ID: u8 = 1;

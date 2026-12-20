@@ -42,7 +42,7 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, superkeys: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, superkeys: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.keyboard.model,
                 m.keyboard.name,
@@ -66,13 +66,33 @@ fn main() {
                         f.board, f.package, f.target, f.features
                     ))
                     .collect::<Vec<_>>()
+                    .join(", "),
+                m.leds.count,
+                m.palette().unwrap(),
+                m.leds
+                    .strips
+                    .iter()
+                    .map(|s| format!(
+                        "Strip {{ name: {:?}, first: {}, count: {} }}",
+                        s.name, s.first, s.count
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                (0..m.layers.len())
+                    .map(|i| format!(
+                        "Layer {{ name: {:?}, keys: &{:?}, colors: &{:?} }}",
+                        m.layers[i].name,
+                        m.layer_keys(i).unwrap(),
+                        m.layer_colors(i).unwrap()
+                    ))
+                    .collect::<Vec<_>>()
                     .join(", ")
             )
             .unwrap();
             for k in &m.layout.keys {
                 writeln!(
                     out,
-                    "Key {{ row: {}, column: {}, x: {:?}, y: {:?}, w: {:?}, h: {:?}, r: {:?}, shape: &{:?} }},",
+                    "Key {{ row: {}, column: {}, x: {:?}, y: {:?}, w: {:?}, h: {:?}, r: {:?}, led: {:?}, shape: &{:?} }},",
                     k.at[0],
                     k.at[1],
                     k.x,
@@ -80,6 +100,7 @@ fn main() {
                     k.w,
                     k.h,
                     k.r,
+                    k.led,
                     m.outline(k)
                 )
                 .unwrap();

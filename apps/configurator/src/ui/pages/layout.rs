@@ -226,7 +226,17 @@ pub fn dialog(s: &State, p: &Palette) -> Option<El> {
                             false,
                             true,
                             |s: &mut State| s.clear_layer(kc::TRANSPARENT),
-                        )),
+                        ))
+                        .children(s.factory_layer().map(|factory| {
+                            controls::chip(
+                                p,
+                                "clear/factory",
+                                &format!("Factory {}", factory.name),
+                                false,
+                                true,
+                                |s: &mut State| s.restore_factory_layer(),
+                            )
+                        })),
                 )
                 .child(row().justify_end().child(cancel)),
             close,

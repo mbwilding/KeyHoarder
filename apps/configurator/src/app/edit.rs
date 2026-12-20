@@ -77,6 +77,27 @@ impl State {
         self.ui.dialog = None;
     }
 
+    /// The factory layer the keyboard's manifest holds for the layer being edited.
+    pub fn factory_layer(&self) -> Option<&'static keyboards::Layer> {
+        let layout = self.kb.as_ref()?.layout?;
+        layout.layers.get(usize::from(self.ui.layer))
+    }
+
+    pub fn restore_factory_layer(&mut self) {
+        let (Some((from, to)), Some(factory)) =
+            (self.layer_range(self.ui.layer), self.factory_layer())
+        else {
+            return;
+        };
+        if let Some(kb) = &mut self.kb
+            && factory.keys.len() == to - from
+        {
+            kb.keys[from..to].copy_from_slice(factory.keys);
+        }
+        self.write_keys(from, to);
+        self.ui.dialog = None;
+    }
+
     pub fn copy_layer(&mut self, source: u8) {
         let (Some((from, to)), Some((src, _))) =
             (self.layer_range(self.ui.layer), self.layer_range(source))

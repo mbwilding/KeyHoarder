@@ -1,7 +1,20 @@
-/// Kaleidoscope key codes for keyboard, keypad and consumer controls.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u16)]
-pub enum Key {
+macro_rules! keys {
+    ($($name:ident = $code:literal,)*) => {
+        /// Kaleidoscope key codes for keyboard, keypad and consumer controls.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u16)]
+        pub enum Key {
+            $($name = $code,)*
+        }
+
+        impl Key {
+            /// Every key with the name a `keyboard.toml` layer uses for it.
+            pub const ALL: &[(&str, Key)] = &[$((stringify!($name), Key::$name),)*];
+        }
+    };
+}
+
+keys! {
     A = 0x04,
     B = 0x05,
     C = 0x06,

@@ -719,12 +719,14 @@ name = "keyboard-engine"
 version = "0.1.0"
 dependencies = [
  "hid-reports",
+ "keyboards",
 ]
 
 [[package]]
 name = "keyboard-manifest"
 version = "0.1.0"
 dependencies = [
+ "hid-reports",
  "serde",
  "toml",
 ]

@@ -182,6 +182,26 @@ fn layers_switch_rename_copy_and_clear() {
     assert!(words[160..240].iter().all(|&k| k == kc::TRANSPARENT));
     assert_eq!(words[159], 0x51);
 
+    // Layer 3 has no factory layer in the manifest; layer 2 does.
+    click(&mut rt, "layer-clear");
+    assert!(rt.find("clear/factory").is_none());
+    click(&mut rt, "dialog-cancel");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer/1");
+    click(&mut rt, "layer-clear");
+    click(&mut rt, "clear/none");
+    assert!(
+        device_words(&mut rt.state, Table::Keys, 800)[80..160]
+            .iter()
+            .all(|&k| k == 0)
+    );
+    click(&mut rt, "layer-clear");
+    click(&mut rt, "clear/factory");
+    let words = device_words(&mut rt.state, Table::Keys, 800);
+    assert_eq!(words[80..160], *keyboards::DYGMA_DEFY.layers[1].keys);
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer/2");
+
     click(&mut rt, "layer-rename");
     change(&mut rt, |s| {
         s.ui.layer_name = rune::TextEdit::new("Symbols")

@@ -110,9 +110,7 @@ pub fn start() {
         on_key: Some(|s, event, _| s.record_key(event)),
         ..rune::AppSpec::new("Configurator", (1360.0, 900.0), State::new, ui::view)
     };
-    // Rune fades every mounted or removed element with children through a layer, but at the
-    // pinned revision only explicit modifiers register the layer renderer.
-    let app = rune::App::new(spec).prewarm_effects(rune::PrewarmEffects::ISOLATION);
+    let app = rune::App::new(spec);
     let handle = app.handle();
     #[cfg(target_arch = "wasm32")]
     let app = {

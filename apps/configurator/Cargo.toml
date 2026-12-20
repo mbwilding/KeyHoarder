@@ -31,10 +31,10 @@ embed-resource = "3.0"
 png = "0.18"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "fce063c1019d95e6bb77bd4b757d515cbf3872f9" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962006d8b5b48de7760ea07157" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "fce063c1019d95e6bb77bd4b757d515cbf3872f9", default-features = false, features = ["embedded-fonts", "webgl"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962006d8b5b48de7760ea07157", default-features = false, features = ["embedded-fonts", "webgl"] }
 js-sys = "0.3"
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
@@ -58,12 +58,6 @@ web-sys = { version = "0.3", features = [
   "WritableStream",
   "WritableStreamDefaultWriter",
 ] }
-
-[patch.crates-io]
-wgpu = { git = "https://github.com/anomalyco/rune", rev = "fce063c1019d95e6bb77bd4b757d515cbf3872f9" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "fce063c1019d95e6bb77bd4b757d515cbf3872f9" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "fce063c1019d95e6bb77bd4b757d515cbf3872f9" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "fce063c1019d95e6bb77bd4b757d515cbf3872f9" }
 
 [profile.rune-hot]
 inherits = "dev"

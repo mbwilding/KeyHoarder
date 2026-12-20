@@ -18,6 +18,13 @@ fn saved(actions: [u16; 5], test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
     });
 }
 
+/// Scans every millisecond so that a test does not depend on the exact decision time.
+fn run(events: &Events, from: u32, to: u32, bits: u8) {
+    for now in from..=to {
+        scan(events, now, bits);
+    }
+}
+
 #[test]
 fn held_actions_do_not_repeat_and_release_with_the_physical_binding() {
     for slot in [1, 2, 4] {
@@ -33,19 +40,12 @@ fn held_actions_do_not_repeat_and_release_with_the_physical_binding() {
                 for now in 1..=start {
                     scan(events, now, (now % 2) as u8);
                 }
-                scan(events, start + 10, 1);
+                run(events, start + 1, start + 8, 1);
                 gestures(io, poll, &[]);
-                scan(events, start + 11, 1);
-                if action == SMART {
-                    scan(events, start + 211, 1);
-                    gestures(io, poll, &[]);
-                    scan(events, start + 212, 1);
-                }
+                run(events, start + 10, start + 300, 1);
                 gestures(io, poll, &[(kind, value)]);
-                for now in [213, 214, 300, 600, 1200] {
-                    scan(events, start + now, 1);
-                    gestures(io, poll, &[]);
-                }
+                run(events, start + 301, start + 1200, 1);
+                gestures(io, poll, &[]);
                 scan(events, start + 1201, 0);
                 gestures(io, poll, &[(kind, 0)]);
             });
@@ -54,22 +54,20 @@ fn held_actions_do_not_repeat_and_release_with_the_physical_binding() {
 }
 
 #[test]
-fn double_tap_fallback_injects_two_complete_pairs() {
+fn a_double_tap_without_its_own_action_taps_twice() {
     for (action, kind, value) in [(SMART, 1, 3), (TAP, 3, 1), (HOLD, 4, 2)] {
         saved([action, 5, 6, 1, 8], |io, events, poll| {
             for now in 1..=4 {
                 scan(events, now, (now % 2) as u8);
             }
-            scan(events, 24, 0);
-            gestures(io, poll, &[]);
-            scan(events, 25, 0);
+            run(events, 5, 300, 0);
             let pair = [(kind, value), (kind, 0)];
             if action == SMART {
                 gestures(io, poll, &pair);
             } else {
                 gestures(io, poll, &pair.repeat(2));
             }
-            scan(events, 300, 0);
+            run(events, 301, 600, 0);
             gestures(io, poll, &[]);
         });
     }
@@ -86,18 +84,15 @@ fn timed_out_taps_close_overlay_actions_without_another_physical_release() {
                 for now in 1..=end {
                     scan(events, now, (now % 2) as u8);
                 }
-                scan(events, end + 20, 0);
+                run(events, end + 1, end + 19, 0);
                 gestures(io, poll, &[]);
-                scan(events, end + 21, 0);
+                run(events, end + 20, end + 300, 0);
                 if action == SMART {
-                    scan(events, end + 121, 0);
-                    gestures(io, poll, &[]);
-                    scan(events, end + 122, 0);
                     gestures(io, poll, &[(kind, value)]);
                 } else {
                     gestures(io, poll, &[(kind, value), (kind, 0)]);
                 }
-                scan(events, end + 500, 0);
+                run(events, end + 301, end + 600, 0);
                 gestures(io, poll, &[]);
             });
         }

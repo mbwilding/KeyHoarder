@@ -341,7 +341,7 @@ mod tests {
 
     #[test]
     fn delayed_keys_wake_at_the_decision_and_keep_resolved_holds_active() {
-        for (code, limit) in [(0xc015, 250), (0xd367, 175), (53980, 236)] {
+        for (code, limit) in [(0xc015, 235), (0xd367, 175), (53980, 235)] {
             let mut k = blanked(&[code]);
             let mut bindings = [u16::MAX; 774];
             bindings[..6].copy_from_slice(&[4, 5, 6, 7, 8, 1]);

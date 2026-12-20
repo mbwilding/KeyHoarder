@@ -112,7 +112,6 @@ pub struct Gestures {
     pub timing: Timing,
     queue: [Edge; QUEUE],
     len: usize,
-    down: u128,
     typed: Option<u32>,
     force: bool,
 }
@@ -127,7 +126,6 @@ impl Default for Gestures {
                 kind: Kind::Up,
             }; QUEUE],
             len: 0,
-            down: 0,
             typed: None,
             force: false,
         }
@@ -142,9 +140,15 @@ impl Gestures {
 
     pub fn reset(&mut self) {
         self.len = 0;
-        self.down = 0;
         self.typed = None;
         self.force = false;
+    }
+
+    /// Records a key that was pressed without going through the queue.
+    pub fn typed(&mut self, code: u16, now: u32) {
+        if typing(code) {
+            self.typed = Some(now);
+        }
     }
 
     /// Queues a key going down. Returns false when there was no room: take everything
@@ -190,15 +194,10 @@ impl Gestures {
         while self.len != 0 {
             let head = self.queue[0];
             let position = head.position;
-            let bit = 1u128 << (position & 127);
             let entry = match head.kind {
                 Kind::Up => {
                     self.remove(0);
-                    if self.down & bit != 0 {
-                        self.down &= !bit;
-                        return Some(Out::Release { position });
-                    }
-                    continue;
+                    return Some(Out::Release { position });
                 }
                 Kind::Down(Some(entry)) => entry,
                 Kind::Down(None) => {
@@ -221,7 +220,6 @@ impl Gestures {
                 if typing(entry[0]) {
                     self.typed = Some(head.time);
                 }
-                self.down |= bit;
                 return Some(Out::Press {
                     position,
                     code: entry[0],
@@ -245,7 +243,6 @@ impl Gestures {
                 Decision::Hold { code, down } => {
                     self.drop_key(position, down);
                     if !none(code) {
-                        self.down |= bit;
                         return Some(Out::Press { position, code });
                     }
                 }
@@ -342,10 +339,38 @@ impl Gestures {
             };
             taps += 1;
             if taps == 2 {
-                return Decision::Tap {
+                let double = Decision::Tap {
                     code: or(entry[3], entry[0]),
                     twice: none(entry[3]),
                     last: up,
+                };
+                if none(entry[4]) || other.is_some() {
+                    return double;
+                }
+                // A third press that stays down is the double tap then hold action.
+                return match self.find(up + 1, |e| matches!(e.kind, Kind::Down(_))) {
+                    Some(i)
+                        if self.queue[i].position == key
+                            && self.queue[i].time.wrapping_sub(released)
+                                <= u32::from(t.tap_window) =>
+                    {
+                        let lifted =
+                            self.find(i + 1, |e| e.position == key && matches!(e.kind, Kind::Up));
+                        let held = now.wrapping_sub(self.queue[i].time);
+                        if lifted.is_some() {
+                            double
+                        } else if held >= u32::from(t.hold) {
+                            Decision::Hold {
+                                code: entry[4],
+                                down: i,
+                            }
+                        } else {
+                            Decision::Wait
+                        }
+                    }
+                    Some(_) => double,
+                    None if now.wrapping_sub(released) > u32::from(t.tap_window) => double,
+                    None => Decision::Wait,
                 };
             }
             let tap = Decision::Tap {
@@ -561,11 +586,13 @@ mod tests {
         b.up(0, 2400);
         assert_eq!(b.take(), [release(0)]);
 
-        // Double tap, decided on the second release.
+        // Double tap: waits out the window, because a third press could be held.
         b.down(0, 3000, FULL)
             .up(0, 3050)
             .down(0, 3100, FULL)
             .up(0, 3150);
+        assert!(b.take().is_empty());
+        b.at(3151 + window);
         assert_eq!(b.take(), [tap(0, C)]);
         assert!(!b.g.pending());
     }
@@ -667,6 +694,27 @@ mod tests {
     }
 
     #[test]
+    fn a_third_press_held_is_the_double_tap_then_hold_action() {
+        const FIVE: Entry = [A, SHIFT, B, C, 0xe0];
+        let mut b = Bench::default();
+        b.down(0, 0, FIVE).up(0, 10).down(0, 20, FIVE).up(0, 30);
+        assert!(b.take().is_empty(), "a third press may follow");
+        b.down(0, 40, FIVE).at(275);
+        assert!(b.take().is_empty());
+        b.at(276).up(0, 300);
+        assert_eq!(b.take(), [press(0, 0xe0), release(0)]);
+
+        b.down(0, 1000, FIVE)
+            .up(0, 1010)
+            .down(0, 1020, FIVE)
+            .up(0, 1030);
+        b.at(1174);
+        assert!(b.take().is_empty());
+        b.at(1175);
+        assert_eq!(b.take(), [tap(0, C)]);
+    }
+
+    #[test]
     fn times_wrap() {
         let mut b = Bench::default();
         let start = u32::MAX - 100;
@@ -679,7 +727,10 @@ mod tests {
         let mut b = Bench::default();
         b.down(0, 0, TAP_HOLD).down(1, 5, PLAIN_B).up(1, 6);
         b.g.reset();
-        b.at(1000).up(0, 1001).up(1, 1002);
+        b.at(1000);
         assert!(b.take().is_empty() && !b.g.pending());
+        // Releases always pass through, pressed or not.
+        b.up(0, 1001);
+        assert_eq!(b.take(), [release(0)]);
     }
 }

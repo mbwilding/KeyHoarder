@@ -23,8 +23,6 @@ fn with_shifted_a(program: &str, check: impl FnOnce(&Io, &Events, &mut dyn FnMut
         check(io, events, poll);
         scan(events, 180, QUKEY);
         scan(events, 190, 0);
-        keyboard_reports(io, poll, &[]);
-        scan(events, 191, 0);
         keyboard_reports(io, poll, &[(0, 0)]);
     });
 }

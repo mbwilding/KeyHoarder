@@ -420,7 +420,7 @@ The [trace checker](../tools/neuron-inspect/examples/superkey-trace.rs) requires
 
 ### HID host polling
 
-The [host test](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired/superkeys.rs) at `cdb36c7` models the [advertised 1 ms interval](defy-2.6.0.md#embassy-usb-comparison) with one packet of capacity on IN 0x83. Each of 16 sessions runs 150 simulated frames, varying socket assignments, prior dispatch priority, event order and zero or three missed initial reads. Both halves remain active. All physical keys are released at frame 2.
+The host test at `cdb36c7` models the [advertised 1 ms interval](defy-2.6.0.md#embassy-usb-comparison) with one packet of capacity on IN 0x83. Each of 16 sessions runs 150 simulated frames, varying socket assignments, prior dispatch priority, event order and zero or three missed initial reads. Both halves remain active. All physical keys are released at frame 2.
 
 | Order | Reports on consecutive reads | First through last frame | With three missed reads |
 | --- | --- | --- | --- |

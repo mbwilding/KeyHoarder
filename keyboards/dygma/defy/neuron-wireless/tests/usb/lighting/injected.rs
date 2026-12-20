@@ -5,10 +5,6 @@ const B: u8 = 1 << Key::B as u8;
 const C: u8 = 1 << Key::C as u8;
 const SHIFT: u8 = 2;
 const CTRL: u8 = 1;
-const PLAIN_B: u16 = Key::B as u16;
-const CTRL_B: u16 = 0x0100 | PLAIN_B;
-const SHIFT_B: u16 = 0x0800 | PLAIN_B;
-const PLAIN_A: u16 = Key::A as u16;
 const QUKEY: u8 = 1;
 const TRIGGER: u8 = 2;
 
@@ -26,74 +22,11 @@ fn shifted_a(io: &Io, events: &Events, poll: &mut dyn FnMut(), trigger: u16) {
 fn release(io: &Io, events: &Events, poll: &mut dyn FnMut(), shifted: bool) {
     scan(events, 180, QUKEY);
     scan(events, 190, 0);
-    keyboard_reports(io, poll, &[]);
-    scan(events, 191, 0);
     if shifted {
         keyboard_reports(io, poll, &[(SHIFT, 0), (0, 0)]);
     } else {
         keyboard_reports(io, poll, &[(0, 0)]);
     }
-}
-
-#[test]
-fn delayed_superkey_tap_replaces_the_mask_without_an_injected_release() {
-    let cases: &[(u16, &[(u8, u8)])] = &[
-        (PLAIN_B, &[(0, A), (0, A | B), (0, A)]),
-        (CTRL_B, &[(CTRL, A), (CTRL, A | B), (CTRL, A), (0, A)]),
-        (SHIFT_B, &[(SHIFT, A | B), (SHIFT, A)]),
-        (PLAIN_A, &[(SHIFT, 0), (0, 0), (0, A)]),
-    ];
-    for &(tap, reports) in cases {
-        session(|io, events, poll| {
-            request(
-                io,
-                poll,
-                &format!("superkeys.map 2052 224 1 1 1 1 {tap} 5 6 7 8 1\n"),
-            );
-            request(io, poll, "superkeys.timeout 20\n");
-            shifted_a(io, events, poll, 53981);
-            scan(events, 120, QUKEY | TRIGGER);
-            scan(events, 130, QUKEY);
-            scan(events, 150, QUKEY);
-            keyboard_reports(io, poll, &[]);
-            scan(events, 151, QUKEY);
-            scan(events, 152, QUKEY);
-            keyboard_reports(io, poll, reports);
-            release(io, events, poll, tap == SHIFT_B);
-        });
-    }
-}
-
-#[test]
-fn double_superkey_fallback_releases_the_shared_shift_flag_between_taps() {
-    session(|io, events, poll| {
-        request(io, poll, "superkeys.map 2052 224 1 1 1 1 2053 5 6 1 8 1\n");
-        request(io, poll, "superkeys.timeout 20\n");
-        shifted_a(io, events, poll, 53981);
-        scan(events, 120, QUKEY | TRIGGER);
-        scan(events, 130, QUKEY);
-        scan(events, 131, QUKEY);
-        scan(events, 140, QUKEY | TRIGGER);
-        scan(events, 146, QUKEY);
-        scan(events, 166, QUKEY);
-        keyboard_reports(io, poll, &[]);
-        scan(events, 167, QUKEY);
-        scan(events, 168, QUKEY);
-        keyboard_reports(
-            io,
-            poll,
-            &[
-                (SHIFT, A | B),
-                (SHIFT, A),
-                (0, A),
-                (SHIFT, A),
-                (SHIFT, A | B),
-                (SHIFT, A),
-                (0, A),
-            ],
-        );
-        release(io, events, poll, false);
-    });
 }
 
 #[test]

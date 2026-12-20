@@ -89,41 +89,6 @@ fn a_short_keymap_edit_preserves_aliases_to_the_last_position_for_replacement() 
 }
 
 #[test]
-fn updating_flags_alone_changes_a_pending_tap_without_changing_the_numeric_code() {
-    session(|io, events, poll| {
-        request(io, poll, COLLIDING_ROWS);
-        map_keys(io, poll, &[FLAGGED_A_CTRL, 53981]);
-        scan(events, 100, 1);
-        request(io, poll, "superkeys.map 4100\n");
-        readback(io, poll, &[53980, 53980]);
-        scan(events, 101, 0);
-        scan(events, 102, 0);
-        scan(events, 103, 0);
-        keyboard_reports(io, poll, &[(8, 0), (8, A), (8, 0), (0, 0)]);
-        tap(events, 200, 2);
-        keyboard_reports(io, poll, &[(8, 0), (8, A), (8, 0), (0, 0)]);
-    });
-}
-
-#[test]
-fn pending_numeric_qukey_picks_up_right_shift_and_ctrl_at_the_original_deadline() {
-    session(|io, events, poll| {
-        map_keys(io, poll, &[0xc515]);
-        scan(events, 1, 1);
-        scan(events, 200, 1);
-        request(io, poll, "superkeys.map 4 481 1 1 1 1\n");
-        readback(io, poll, &[53980]);
-        scan(events, 251, 1);
-        keyboard_reports(io, poll, &[]);
-        scan(events, 252, 1);
-        keyboard_reports(io, poll, &[(0x21, 0)]);
-        scan(events, 253, 0);
-        scan(events, 254, 0);
-        keyboard_reports(io, poll, &[(0, 0)]);
-    });
-}
-
-#[test]
 fn numeric_layer_qukey_restores_tap_flags_for_shift_but_never_aliases_a_lock() {
     session(|io, events, poll| {
         request(

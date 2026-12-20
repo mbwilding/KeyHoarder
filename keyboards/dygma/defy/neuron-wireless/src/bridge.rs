@@ -222,10 +222,7 @@ impl<'a> Bridge<'a> {
                     paired = true;
                     continue;
                 }
-                if paired {
-                    paired = false;
-                    self.events.keyboard.borrow_mut().begin_paired_scan();
-                }
+                paired = false;
                 let rows = self.rows(&mut controller);
                 drop(controller);
                 self.events.scan_rows(rows, &mut || {

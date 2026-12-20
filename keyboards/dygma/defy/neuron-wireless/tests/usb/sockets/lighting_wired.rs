@@ -1,5 +1,4 @@
 mod remap;
-mod superkeys;
 
 use super::{Bridge, Half, Master, POLL, typing};
 use crate::commands::{config_events, frames, post_reads, table_bytes, table_reads, table_writes};

@@ -316,56 +316,6 @@ fn stalled_nested_taps_keep_overlay_and_keyboard_edges_in_order() {
 }
 
 #[test]
-fn filling_the_qukey_queue_starts_playback_before_the_overlay_timer_check() {
-    for dual in [false, true] {
-        for extra in [0, 0xe0, 54113] {
-            session(|io, events, poll| {
-                let mut keys = [0xe0; 18];
-                keys[0] = 53852;
-                keys[6] = if dual { 0xc015 } else { 0xe0 };
-                keys[16] = 54112;
-                keys[17] = extra;
-                map_keys(io, poll, &keys);
-                request(io, poll, "macros.map 5 211 96 0 0\n");
-                let mut matrix = dygma_split_link::Matrix::default();
-                for (time, down) in [(100, 1), (110, 0)] {
-                    matrix.update(dygma_protocol::Side::Left, [0, down, 0, 0, 0]);
-                    events.tick(time);
-                    events.scan(&matrix);
-                }
-                matrix.update(
-                    dygma_protocol::Side::Left,
-                    [127, if extra == 0 { 0 } else { 2 }, 0, 0, 0],
-                );
-                let mut overlay = Vec::new();
-                let mut simple = 0;
-                for now in 211..=325 {
-                    events.tick(now);
-                    events.scan(&matrix);
-                    poll();
-                    for event in incoming(io).events {
-                        match event {
-                            crate::ConfigEvent::Lens { kind: 3, value: 1 } => simple += 1,
-                            crate::ConfigEvent::Lens { kind, value } => {
-                                assert_eq!(kind, 1);
-                                overlay.push(value);
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                assert_eq!(simple, usize::from(extra == 54113));
-                assert_eq!(
-                    overlay,
-                    if extra == 0xe0 { [3, 0] } else { [1, 1] },
-                    "dual={dual}, extra={extra}"
-                );
-            });
-        }
-    }
-}
-
-#[test]
 fn cancelling_a_macro_cannot_send_a_lens_release_before_its_queued_hold() {
     run("3 211 98 2 1 44", |io, events, poll, focus| {
         let bits = start(io, events, poll, focus, START, 0);

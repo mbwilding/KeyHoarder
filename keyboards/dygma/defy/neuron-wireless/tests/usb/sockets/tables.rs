@@ -385,8 +385,8 @@ fn superkey_holds_and_cross_hand_combos_survive_colour_map_transfers() {
             let hold = 1 << (101 % 8);
             let combo = 1 << (102 % 8);
             let expected: &[u8] = match phase {
-                0 => &[],
-                1 => &[hold, hold | combo],
+                0 => &[hold],
+                1 => &[hold | combo],
                 2 => &[hold],
                 _ => &[0],
             };

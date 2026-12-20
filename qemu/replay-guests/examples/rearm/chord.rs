@@ -21,20 +21,20 @@ impl Case {
         let variant = index % 7;
         // Calibrated from simultaneous arrivals. Five guest instructions per SysTick tick.
         let (keys, grouped, wide, batch, span) = [
-            (2, false, false, 0, 9058u32),
-            (8, false, false, 0, 18847),
-            (16, false, false, 0, 31908),
-            (32, false, false, 0, 58130),
-            (32, true, false, 0, 13668),
-            (2, false, false, 8, 5937),
-            (8, false, false, 8, 6077),
-            (16, false, false, 8, 6268),
-            (32, false, false, 8, 6655),
-            (32, true, false, 8, 6570),
-            (32, false, true, 0, 60592),
-            (32, true, true, 0, 14258),
-            (32, false, true, 8, 6662),
-            (32, true, true, 8, 6577),
+            (2, false, false, 0, 8140u32),
+            (8, false, false, 0, 17925),
+            (16, false, false, 0, 30975),
+            (32, false, false, 0, 57180),
+            (32, true, false, 0, 12690),
+            (2, false, false, 8, 5055),
+            (8, false, false, 8, 5195),
+            (16, false, false, 8, 5385),
+            (32, false, false, 8, 5775),
+            (32, true, false, 8, 5690),
+            (32, false, true, 0, 59645),
+            (32, true, true, 0, 13280),
+            (32, false, true, 8, 5780),
+            (32, true, true, 8, 5695),
         ][index / 7];
         let tenth = [0, 1, 5, 9][variant.div_ceil(2)];
         let reload = span * tenth / 50;

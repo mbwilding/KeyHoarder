@@ -58,8 +58,6 @@ fn check(held: Held, program: &str, expected: &[(u8, u8)]) {
             scan(events, 380, QUKEY);
             scan(events, 381, QUKEY);
             scan(events, 390, 0);
-            keyboard_reports(io, poll, &[]);
-            scan(events, 391, 0);
             if matches!(held, Held::ShiftA | Held::CapsShiftA)
                 && expected.last().is_none_or(|&r| r == (SHIFT, A))
             {
@@ -212,4 +210,22 @@ fn raw_keyboard_padding_and_out_of_range_usages_follow_stock_nkro() {
     shifted("3 8 0 4 8 0", &[(SHIFT, A | 1), (SHIFT, A), (0, A)]);
     shifted("6 222 7 222", &[(0, A)]);
     shifted("3 32 5 4 32 5", &[(0, A), (0, A | B), (0, A)]);
+}
+
+#[test]
+fn a_macro_runs_as_the_hold_action_of_a_key() {
+    session(|io, events, poll| {
+        request(io, poll, "superkeys.map 5 53852 1 1 1 1\n");
+        request(io, poll, "macros.map 8 4 0 0\n");
+        map_keys(io, poll, &[53980]);
+        scan(events, 100, 1);
+        scan(events, 335, 1);
+        keyboard_reports(io, poll, &[]);
+        for now in 336..=360 {
+            scan(events, now, 1);
+        }
+        keyboard_reports(io, poll, &[(0, A), (0, 0)]);
+        scan(events, 400, 0);
+        keyboard_reports(io, poll, &[]);
+    });
 }

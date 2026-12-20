@@ -1,10 +1,8 @@
-mod burst;
-#[cfg(test)]
-mod macro_reports;
-use burst::Pass;
 pub mod idle;
 mod lens;
 mod macro_layers;
+#[cfg(test)]
+mod macro_reports;
 mod oneshot;
 
 use crate::geometry::ROWS;
@@ -15,7 +13,7 @@ use crate::{
     layout::{Action, Layer, LayerAction, default_code},
     lighting::Direction,
     macros::Control,
-    roles::{RoleEvent, Roles, first_column},
+    roles::{Roles, first_column},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +29,10 @@ pub enum Output {
 
 #[derive(Default)]
 pub struct Keyboard {
-    burst: burst::Burst,
+    pub gestures: crate::gestures::Gestures,
+    /// The matrix as last scanned; `previous` is what the gestures have let through.
+    target: [u16; ROWS],
+    resolved: Option<u16>,
     map: Keymap,
     oneshot: oneshot::OneShot,
     lens: lens::Lens,
@@ -304,7 +305,8 @@ impl Keyboard {
     }
 
     pub fn superkey_edge(&self, position: usize) -> bool {
-        self.burst.pending() || self.roles.superkey_edge(self.map.lookup(position))
+        self.gestures.pending()
+            || crate::gestures::gesture(&self.roles.entry(self.map.lookup(position)))
     }
 
     pub fn mouse_report(&mut self, changed: bool) -> Option<[u8; 6]> {
@@ -362,10 +364,9 @@ impl Keyboard {
             }
         }
         changed
-            || self.burst.pending()
             || self.injected_modifiers != 0
             || self.combos.pending()
-            || self.roles.pending()
+            || self.gestures.pending()
             || self.oneshot.pending(now, self.playback.active())
             || (self.restore_layers && !self.playback.active())
             || (!self.playback.active() && self.lens.due(now))
@@ -480,17 +481,9 @@ impl Keyboard {
             self.idle.input(self.now, &mut emit);
         }
         while let Some((prior, action)) = self.combos.take_deferred() {
-            if self.needs_queue(&prior) {
-                resolve_overlay &= !self.process_burst(prior, action, &mut service, &mut emit);
-            } else {
-                self.process(prior, action, Pass::Matrix, &mut service, &mut emit);
-            }
+            resolve_overlay &= !self.feed(prior, action, &mut service, &mut emit);
         }
-        if self.needs_queue(&effective) {
-            resolve_overlay &= !self.process_burst(effective, combo, &mut service, &mut emit);
-        } else {
-            self.process(effective, combo, Pass::Matrix, service, &mut emit);
-        }
+        resolve_overlay &= !self.feed(effective, combo, &mut service, &mut emit);
         if resolve_overlay {
             self.lens.resolve(self.now, &mut emit);
         }
@@ -607,71 +600,140 @@ impl Keyboard {
         }
     }
 
-    fn super_tap(&mut self, code: u16, cached: u8, twice: bool, emit: &mut impl FnMut(Output)) {
-        for _ in 0..=usize::from(twice) {
-            if !(1..=0x1fff).contains(&code) {
-                self.tap(code, emit);
-                continue;
+    /// Passes a scan through the gestures, which let its edges through in order once each is
+    /// decided. Returns whether a macro was running when edges had to wait.
+    fn feed(
+        &mut self,
+        rows: [u16; ROWS],
+        combo: Option<u16>,
+        service: &mut dyn FnMut(),
+        emit: &mut dyn FnMut(Output),
+    ) -> bool {
+        self.gestures.timing = self.roles.timing();
+        let old = self.target;
+        self.target = rows;
+        if !self.gestures.pending() && old == self.previous {
+            let plain = (0..ROWS).all(|row| {
+                let mut pressed = rows[row] & !old[row];
+                core::iter::from_fn(|| {
+                    (pressed != 0).then(|| {
+                        let col = pressed.trailing_zeros() as usize;
+                        pressed &= pressed - 1;
+                        row * 16 + col
+                    })
+                })
+                .all(|position| {
+                    let entry = self.roles.entry(self.map.lookup(position));
+                    let plain = !crate::gestures::gesture(&entry);
+                    if plain {
+                        self.gestures.typed(entry[0], self.now);
+                    }
+                    plain
+                })
+            });
+            if plain {
+                self.process(rows, combo, &mut *service, &mut *emit);
+                return false;
             }
-            self.idle.input(self.now, emit);
-            self.allowed_flags = (code >> 8) as u8;
-            let mut base = self.keys;
-            base[0] = self.direct_modifiers | cached;
-            let mut pressed = base;
-            pressed[0] |= hid_modifiers(self.allowed_flags);
-            press_usage(code as u8, &mut pressed);
-            self.send_keys(pressed, code as u8, emit);
-
-            // Only the double tap fallback injects an explicit release.
-            if twice {
-                self.allowed_flags = 0;
-                let usage = code as u8;
-                if (4..=0xdd).contains(&usage) {
-                    base[1 + usize::from(usage / 8)] &= !(1 << (usage % 8));
-                }
-            } else {
-                base[0] |= hid_modifiers(self.requested_flags & self.allowed_flags);
-            }
-            self.send_keys(base, 0, emit);
         }
+        let playing = self.playback.active();
+        let mut visible = self.previous;
+        let mut ran = false;
+        for row in 0..ROWS {
+            let mut changes = rows[row] ^ old[row];
+            while changes != 0 {
+                let col = first_column(changes);
+                let mask = 1 << col;
+                changes &= !mask;
+                let position = row * 16 + col;
+                let down = rows[row] & mask != 0;
+                let code = if down {
+                    self.map.lookup(position)
+                } else {
+                    self.held[row][col]
+                };
+                // Lens keys are gestures of their own and do not wait.
+                if matches!(code, 54112..=54114) && (down || self.previous[row] & mask != 0) {
+                    visible[row] = (visible[row] & !mask) | (rows[row] & mask);
+                    continue;
+                }
+                let push = |g: &mut crate::gestures::Gestures, now| {
+                    if down {
+                        g.press(position as u8, now)
+                    } else {
+                        g.release(position as u8, now)
+                    }
+                };
+                if !push(&mut self.gestures, self.now) {
+                    ran |= self.drain(&mut visible, combo, service, emit);
+                    push(&mut self.gestures, self.now);
+                }
+            }
+        }
+        ran |= self.drain(&mut visible, combo, service, emit);
+        if !ran {
+            self.process(visible, combo, &mut *service, &mut *emit);
+        }
+        playing
     }
 
-    fn role_events(&mut self, emit: &mut impl FnMut(Output)) -> bool {
-        let mut changed = false;
-        let mut cached = 0;
-        while let Some(event) = self.roles.pop() {
-            match event {
-                RoleEvent::Modifiers(modifiers) => {
-                    cached = modifiers;
-                    let mut keys = self.keys;
-                    self.allowed_flags = 0;
-                    keys[0] = self.direct_modifiers | modifiers;
-                    self.update_keys(keys, emit);
+    /// Handles every edge the gestures have settled. Returns whether there was any.
+    fn drain(
+        &mut self,
+        visible: &mut [u16; ROWS],
+        combo: Option<u16>,
+        service: &mut dyn FnMut(),
+        emit: &mut dyn FnMut(Output),
+    ) -> bool {
+        use crate::gestures::Out;
+        let mut ran = false;
+        loop {
+            let (roles, map) = (&self.roles, &self.map);
+            let Some(out) = self
+                .gestures
+                .next(self.now, |p| roles.entry(map.lookup(usize::from(p))))
+            else {
+                return ran;
+            };
+            ran = true;
+            let (position, code, times) = match out {
+                Out::Press { position, code } => (position, Some(code), 0),
+                Out::Release { position } => (position, None, 0),
+                Out::Tap {
+                    position,
+                    code,
+                    twice,
+                } => (position, Some(code), 1 + usize::from(twice)),
+            };
+            let (row, mask) = (usize::from(position) / 16, 1 << (position % 16));
+            match code {
+                None => {
+                    visible[row] &= !mask;
+                    self.process(*visible, combo, &mut *service, &mut *emit);
                 }
-                RoleEvent::Tap(code) | RoleEvent::TapTwice(code) => {
-                    self.super_tap(code, cached, matches!(event, RoleEvent::TapTwice(_)), emit);
-                    cached = 0;
-                }
-                RoleEvent::Hold(position, code) => {
-                    self.injected_modifiers |= core::mem::take(&mut cached);
-                    let action = if code == u16::MAX {
-                        self.map.lookup(position)
-                    } else {
-                        code
-                    };
-                    self.hold(position, action, emit);
-                    changed = true;
+                Some(code) => {
+                    for tap in 0..times.max(1) {
+                        if tap != 0 {
+                            service();
+                        }
+                        visible[row] |= mask;
+                        self.resolved = Some(code);
+                        self.process(*visible, combo, &mut *service, &mut *emit);
+                        if times != 0 {
+                            visible[row] &= !mask;
+                            self.process(*visible, combo, &mut *service, &mut *emit);
+                        }
+                    }
                 }
             }
+            service();
         }
-        changed
     }
 
     fn process(
         &mut self,
         rows: [u16; ROWS],
         combo: Option<u16>,
-        pass: Pass,
         mut service: impl FnMut(),
         mut emit: impl FnMut(Output),
     ) {
@@ -681,23 +743,10 @@ impl Keyboard {
         let mut processed = 0;
         let mut requested = 0;
         self.injected_modifiers = 0;
-        self.roles.scan_mapped(
-            self.now,
-            &rows,
-            || match pass {
-                Pass::Matrix => crate::roles::first_change(&self.previous, &rows),
-                Pass::Queued(first) => first,
-            },
-            |pos| self.map.lookup(pos),
-        );
-        self.role_events(&mut emit);
         for (row, &now) in rows.iter().enumerate() {
             let mut released = self.previous[row] & !now;
             while released != 0 {
                 let col = first_column(released);
-                self.roles.release_modifier(self.held[row][col]);
-                self.roles.release(row * 16 + col, self.now);
-                self.role_events(&mut emit);
                 self.shift.release(row * 16 + col, self.now);
                 if let Some(tap) = self.shift.take_tap() {
                     self.tap(tap, &mut emit);
@@ -722,7 +771,6 @@ impl Keyboard {
                 }
             }
         }
-        let mut rebuild = false;
         for (row, mut bits) in rows.into_iter().enumerate() {
             while bits != 0 {
                 let column = first_column(bits);
@@ -730,28 +778,25 @@ impl Keyboard {
                 bits &= !mask;
                 if self.previous[row] & mask == 0 {
                     let position = row * 16 + column;
-                    let (mapped, original) = self
-                        .burst
+                    let mapped = self
                         .resolved
                         .take()
-                        .unwrap_or_else(|| (self.map.lookup(position), self.now));
+                        .unwrap_or_else(|| self.map.lookup(position));
                     let code = if matches!(mapped, 54112..=54114) {
                         mapped
                     } else {
-                        self.shift
-                            .set_role_pending(self.roles.pending() || self.burst.pending());
+                        self.shift.set_role_pending(self.gestures.pending());
                         let action = self.shift.transform(mapped, position, self.now);
                         if let Some(tap) = self.shift.take_tap() {
                             self.tap(tap, &mut emit);
                             self.oneshot.consume_tap(tap, &mut self.map, &mut emit);
                         }
-                        self.roles.press_at(action, position, self.now, original)
+                        action
                     };
-                    if mapped == 0 && !self.roles.pending() {
+                    if mapped == 0 && !self.gestures.pending() {
                         self.idle.press(position);
                     }
                     self.hold(position, code, &mut emit);
-                    rebuild |= self.role_events(&mut emit);
                 }
                 if self.oneshot.armed() {
                     self.oneshot.ordinary(self.held[row][column]);
@@ -768,28 +813,6 @@ impl Keyboard {
                     processed = 0;
                 }
             }
-        }
-        if rebuild {
-            requested = 0;
-            keys.fill(0);
-            consumer.fill(0);
-            media = consumer.iter_mut();
-            for (row, mut bits) in rows.into_iter().enumerate() {
-                while bits != 0 {
-                    let column = bits.trailing_zeros() as usize;
-                    bits &= bits - 1;
-                    add_held(
-                        self.held[row][column],
-                        &mut keys,
-                        &mut media,
-                        &mut requested,
-                    );
-                }
-                service();
-            }
-        }
-        if self.burst.restored != 0 {
-            add_held(self.burst.restored, &mut keys, &mut media, &mut requested);
         }
         if self.combo != combo {
             if let Some(old) = self.combo {
@@ -865,14 +888,14 @@ impl Keyboard {
     }
 
     pub fn reconnect(&mut self, mut emit: impl FnMut(Output)) {
-        self.burst = burst::Burst::default();
+        self.gestures.reset();
+        self.resolved = None;
         self.pointer.update(self.now, core::iter::empty());
         self.oneshot.reset(&mut self.map, &mut emit);
         self.map.cancel_layers(&mut emit);
         self.playback.cancel();
         self.lens = lens::Lens::default();
         self.shift.reset();
-        self.roles.reset();
         self.injected_modifiers = 0;
         self.allowed_flags = 0;
         self.direct_modifiers = 0;
@@ -938,6 +961,7 @@ impl Keyboard {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
 
     fn scan(keyboard: &mut Keyboard, bits: u16) {
@@ -956,54 +980,56 @@ mod tests {
         keyboard
     }
 
+    /// Scans at a time and returns the keyboard reports sent, as modifier and second key byte.
+    fn reports(k: &mut Keyboard, time: u32, bits: u16) -> std::vec::Vec<[u8; 2]> {
+        let mut sent = std::vec::Vec::new();
+        k.tick(time);
+        k.scan_rows(
+            [bits, 0, 0, 0, 0],
+            || {},
+            |out| {
+                if let Output::Keyboard(_) = out {
+                    sent.push(());
+                }
+            },
+        );
+        let count = sent.len();
+        let mut out = std::vec![[0xff; 2]; count.saturating_sub(1)];
+        if count != 0 {
+            out.push([k.keys[0], k.keys[1]]);
+        }
+        out
+    }
+
     #[test]
-    fn dual_role_taps_and_holds_reach_keyboard_reports() {
+    fn taps_and_holds_reach_keyboard_reports() {
         let mut k = role_keyboard([4, 0xe1, 1, 1, 1]);
-        scan(&mut k, 1);
-        assert!(k.tick(20));
-        scan(&mut k, 0);
-        assert_eq!(k.keys[1], 1 << 4);
-        assert!(k.tick(21));
-        scan(&mut k, 0);
-        assert_eq!(k.keys[1], 1 << 4);
-        assert!(k.tick(22));
-        scan(&mut k, 0);
+        assert!(reports(&mut k, 0, 1).is_empty(), "undecided");
+        // The tap is a press and a release in one scan.
+        assert_eq!(reports(&mut k, 20, 0).len(), 2);
         assert_eq!(k.keys, [0; 29]);
-        k.tick(100);
-        scan(&mut k, 1);
-        assert!(k.tick(351));
-        scan(&mut k, 1);
-        assert_eq!(k.keys[0], 2);
-        scan(&mut k, 3);
-        assert_eq!(k.keys[..2], [2, 1 << 5]);
-        scan(&mut k, 2);
-        assert_eq!(k.keys[..2], [2, 1 << 5]);
-        scan(&mut k, 2);
-        assert_eq!(k.keys[..2], [0, 1 << 5]);
-        scan(&mut k, 0);
+
+        assert!(reports(&mut k, 100, 1).is_empty());
+        assert!(reports(&mut k, 335, 1).is_empty());
+        assert_eq!(reports(&mut k, 336, 1), [[2, 0]]);
+        assert_eq!(reports(&mut k, 340, 3), [[2, 1 << 5]]);
+        assert_eq!(reports(&mut k, 350, 2), [[0, 1 << 5]]);
+        reports(&mut k, 360, 0);
         assert_eq!(k.keys, [0; 29]);
     }
 
     #[test]
-    fn pending_layer_replays_deferred_key_once_then_releases_shift() {
+    fn a_key_waiting_behind_a_layer_hold_is_read_from_that_layer() {
         let mut k = role_keyboard([4, SHIFT + 1, 1, 1, 1]);
-        scan(&mut k, 1);
-        k.tick(100);
-        scan(&mut k, 3);
-        assert_eq!(k.keys, [0; 29]);
-        k.tick(251);
-        scan(&mut k, 3);
-        assert_eq!(k.active_layers(), 3);
-        assert_eq!(k.keys, [0; 29]);
-        assert!(k.tick(252));
-        scan(&mut k, 3);
-        assert_eq!(k.keys[1], 1 << 6);
-        scan(&mut k, 2);
+        reports(&mut k, 0, 1);
+        assert!(reports(&mut k, 100, 3).is_empty());
         assert_eq!(k.active_layers(), 1);
-        assert_eq!(k.keys[1], 1 << 6);
-        scan(&mut k, 0);
-        scan(&mut k, 2);
-        assert_eq!(k.keys[1], 1 << 5);
+        assert_eq!(reports(&mut k, 236, 3), [[0, 1 << 6]]);
+        assert_eq!(k.active_layers(), 3);
+        reports(&mut k, 240, 2);
+        assert_eq!((k.active_layers(), k.keys[1]), (1, 1 << 6));
+        reports(&mut k, 250, 0);
+        assert_eq!(reports(&mut k, 400, 2), [[0, 1 << 5]]);
     }
 
     #[test]
@@ -1026,50 +1052,66 @@ mod tests {
     }
 
     #[test]
-    fn pending_roles_bypass_autoshift_and_preserve_short_chords() {
-        let mut k = role_keyboard([5, 0xe0, 1, 1, 1]);
-        scan(&mut k, 1);
-        k.tick(60);
-        scan(&mut k, 5);
-        assert_eq!(k.shift.auto_state()[6], 0);
-        k.tick(80);
-        scan(&mut k, 1);
-        assert_eq!(k.keys[..2], [1, 0]);
-        scan(&mut k, 1);
-        assert_eq!(k.shift.auto_state()[6], 1);
-        assert_eq!(k.keys[..2], [1, 1 << 4]);
-        scan(&mut k, 1);
-        assert_eq!(k.keys[..2], [1, 1 << 4]);
-        scan(&mut k, 1);
-        assert_eq!(k.keys[..2], [1, 0]);
-        scan(&mut k, 0);
-        scan(&mut k, 0);
+    fn a_key_typed_inside_the_press_makes_the_hold_at_once() {
+        for (hold, expected) in [(0xe5, [32, 1 << 5]), (SHIFT + 1, [0, 1 << 6])] {
+            let mut k = role_keyboard([4, hold, 1, 1, 1]);
+            reports(&mut k, 0, 1);
+            assert!(reports(&mut k, 80, 3).is_empty());
+            // Hold, the typed key going down and its release, all in order in one scan.
+            let sent = reports(&mut k, 120, 1);
+            assert_eq!(sent.last(), Some(&[expected[0], 0]));
+            assert!(sent.len() >= 2);
+            reports(&mut k, 130, 0);
+            assert_eq!(k.keys, [0; 29]);
+            assert_eq!(k.active_layers(), 1);
+        }
+    }
+
+    #[test]
+    fn a_late_tap_is_typed_with_the_modifiers_held_when_it_was_pressed() {
+        let mut k = role_keyboard([4, 0xe0, 1, 1, 1]);
+        let mut map = [u16::MAX; 800];
+        map[..2].copy_from_slice(&[53980, 0xe1]);
+        k.configure_keymap(&map, true);
+        assert_eq!(reports(&mut k, 0, 2), [[2, 0]]);
+        assert!(reports(&mut k, 10, 3).is_empty());
+        assert!(reports(&mut k, 20, 1).is_empty(), "shift waits its turn");
+        k.tick(30);
+        let mut sent = std::vec::Vec::new();
+        k.scan_rows(
+            [0; ROWS],
+            || {},
+            |out| {
+                if let Output::Keyboard(report) = out {
+                    sent.push([report[1], report[2]]);
+                }
+            },
+        );
+        assert_eq!(sent, [[2, 1 << 4], [2, 0], [0, 0]]);
+    }
+
+    #[test]
+    fn a_one_shot_modifier_works_as_a_tap_action() {
+        let mut k = role_keyboard([0xc001, 0xe1, 1, 1, 1]);
+        reports(&mut k, 0, 1);
+        reports(&mut k, 20, 0);
+        assert_eq!(reports(&mut k, 400, 2).last(), Some(&[1, 1 << 5]));
+        reports(&mut k, 410, 0);
         assert_eq!(k.keys, [0; 29]);
     }
 
     #[test]
-    fn released_chords_retain_right_modifiers_and_transient_layers() {
-        for (hold, expected) in [(0xe5, [32, 1 << 5]), (SHIFT + 1, [0, 1 << 6])] {
-            let mut k = role_keyboard([4, hold, 1, 1, 1]);
-            scan(&mut k, 1);
-            k.tick(80);
-            scan(&mut k, 3);
-            k.tick(120);
-            scan(&mut k, 2);
-            assert_eq!(k.keys, [0; 29]);
-            k.tick(125);
-            scan(&mut k, 0);
-            assert_eq!(k.keys[..2], [expected[0], 0]);
-            scan(&mut k, 0);
-            assert_eq!(k.keys[..2], expected);
-            scan(&mut k, 0);
-            assert_eq!(k.keys[..2], expected);
-            assert_eq!(k.active_layers(), 1);
-            scan(&mut k, 0);
-            assert_eq!(k.keys[..2], [0, expected[1]]);
-            scan(&mut k, 0);
-            assert_eq!(k.keys, [0; 29]);
-        }
+    fn a_rollover_is_a_tap_followed_by_the_next_key() {
+        let mut k = role_keyboard([4, 0xe1, 1, 1, 1]);
+        reports(&mut k, 0, 1);
+        reports(&mut k, 80, 3);
+        assert!(
+            reports(&mut k, 100, 2).is_empty(),
+            "the next key may still come up"
+        );
+        let sent = reports(&mut k, 106, 2);
+        assert_eq!(sent.last(), Some(&[0, 1 << 5]));
+        assert_eq!(sent.len(), 3, "tap down, tap up, next key down");
     }
 
     #[test]

@@ -51,7 +51,7 @@ Use Chrome or Edge. `localhost` counts as a secure context for WebHID.
 cargo web serve
 ```
 
-Open <http://localhost:8000/>. `cargo web build` writes the page to `target/web`. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
+Open <http://localhost:8000/>. `cargo web build` writes the page to `target/web`. The [Pages workflow](../../.github/workflows/pages.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to GitHub Pages at `https://mbwilding.github.io/keyboard/`; it can also be started by hand. It has not run: Pages must first be enabled for the repository with GitHub Actions as the source, which GitHub offers for a private repository only on a paid plan. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
 
 ## Checks
 

@@ -4,7 +4,7 @@ The [2.6.0 application](https://github.com/Dygmalab/NeuronWireless_defy/blob/2fa
 
 ## Hardware queries
 
-The [Focus handler](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/universalModules/Focus.cpp#L96-L135) sends a decimal value for each bare query. Each setter reads one unsigned byte and returns an empty frame. [dygma-focus 0.5.1](https://github.com/mbwilding/dygma-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L891-L896) marks both calls as TODO. [Bazecor backup](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L173-L215) excludes hardware commands.
+The [Focus handler](https://github.com/Dygmalab/Kaleidoscope-Dygma/blob/9b1fc45010916327337cd3275094ed904bab3cbd/src/kaleidoscope/device/dygma/keyboardManager/universalModules/Focus.cpp#L96-L135) sends a decimal value for each bare query. Each setter reads one unsigned byte and returns an empty frame. [dygma-focus 0.5.1](https://github.com/mbwilding/keyboard-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L891-L896) marks both calls as TODO. [Bazecor backup](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L173-L215) excludes hardware commands.
 
 ### `hardware.side_power`
 
@@ -24,7 +24,7 @@ The initialisation check reserves one byte but reads a 16 bit temporary and comp
 
 * [Bazecor 1.13.0](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/FOCUS_API.md#L1597-L1600) expects both sides connected by cable. The firmware handler has no such guard. [Preferences](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/renderer/views/Preferences.tsx#L696-L714) displays success when the call resolves without checking a result. [Device.command](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/comms/Device.ts#L281-L312) can return a cached value.
 * Bazecor [calls selected names without arguments](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/backup/Backup.ts#L250-L257) during backup. This explains the [empty entry in the public Defy export](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/defaultBackups/Defy-wireless-backup.json#L747-L750). Omit this action from automatic discovery and restore.
-* The [legacy method](https://github.com/mbwilding/dygma-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L1200-L1205) sends the bare command and [expects a boolean](https://github.com/mbwilding/dygma-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L247-L259). It can report `EmptyResponseError` after a real pairing request. Never retry based on this error.
+* The [legacy method](https://github.com/mbwilding/keyboard-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L1200-L1205) sends the bare command and [expects a boolean](https://github.com/mbwilding/keyboard-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L247-L259). It can report `EmptyResponseError` after a real pairing request. Never retry based on this error.
 
 ## SPI and half evidence
 

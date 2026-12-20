@@ -31,7 +31,7 @@ The [start handler][start] can enable flashing automatically if the left program
 
 ## Rust replies
 
-The [Rust updater handlers](https://github.com/mbwilding/dygma/blob/0bbc045/crates/focus-protocol/src/upgrade.rs) leave the stock update path disabled. Only `upgrade.keyscanner.isConnected` appears in help among these twelve names. [Parser tests](../../crates/keyboard-settings/src/tests.rs) cover the following cases.
+The [Rust updater handlers](https://github.com/mbwilding/keyboard/blob/0bbc045/crates/focus-protocol/src/upgrade.rs) leave the stock update path disabled. Only `upgrade.keyscanner.isConnected` appears in help among these twelve names. [Parser tests](../../crates/keyboard-settings/src/tests.rs) cover the following cases.
 
 * For either valid side, `upgrade.keyscanner.isConnected` returns false even when both SPI peers are typing. No upgrade handshake has succeeded. `upgrade.keyscanner.isBootloader` returns an empty frame for unknown status. This deliberately avoids reporting the stock default true for an unprobed side.
 * `upgrade.isReady` returns false. `upgrade.keyscanner.isReady`, `getInfo` and the extra `getWriteSize` probe return empty frames.
@@ -59,8 +59,8 @@ The [Rust parser](../../crates/keyboard-settings/src/lib.rs) switches to binary 
 [bus]: https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/KeyScannerFlasher.cpp#L26-L119
 [defaults]: https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.h#L37-L46
 [packet]: https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/include/ApiBootloaderKeyscanner.h#L35-L38
-[clientenum]: https://github.com/mbwilding/dygma-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/enums.rs#L49-L52
-[client]: https://github.com/mbwilding/dygma-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L419-L467
+[clientenum]: https://github.com/mbwilding/keyboard-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/enums.rs#L49-L52
+[client]: https://github.com/mbwilding/keyboard-focus/blob/c5fe46e7977a522d292b0e022c5195c177f890dc/crates/focus/src/api.rs#L419-L467
 [help]: https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L53-L69
 [start]: https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L76-L128
 [control]: https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L130-L148

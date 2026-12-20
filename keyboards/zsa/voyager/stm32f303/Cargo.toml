@@ -1,0 +1,26 @@
+[package]
+name = "zsa-voyager"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "zsa-voyager"
+test = false
+bench = false
+required-features = ["device"]
+
+[features]
+device = []
+
+[target.thumbv7em-none-eabihf.dependencies]
+embassy-time = { workspace = true, features = ["tick-hz-32_768"] }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = { version = "0.7", features = ["set-sp", "set-vtor"] }
+embassy-executor = { workspace = true, features = ["platform-cortex-m", "executor-thread"] }
+embassy-stm32 = { workspace = true, features = ["stm32f303cc", "time", "time-driver-any"] }
+embassy-futures.workspace = true
+
+[dependencies]
+keyboards.workspace = true
+usb-composite.workspace = true

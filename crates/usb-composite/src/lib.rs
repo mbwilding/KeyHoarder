@@ -37,6 +37,7 @@ use keyboard_engine::{
     keyboard::{Keyboard, Output},
 };
 use keyboard_settings::Configuration;
+use keyboards::BOARD;
 use reports::{Report, Reports};
 
 pub trait SessionPower {
@@ -503,11 +504,11 @@ impl<'a, P: Platform> Usb<'a, P> {
         self.platform.prepare(settings);
         settings.set_device_id(self.device_id);
         settings.chip_info = self.chip_info;
-        let mut config = Config::new(usb::VENDOR, usb::APPLICATION);
+        let mut config = Config::new(BOARD.usb_vendor, BOARD.usb_product);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = usb::RELEASE;
-        config.manufacturer = Some(usb::MANUFACTURER);
-        config.product = Some(usb::PRODUCT);
+        config.manufacturer = Some(BOARD.usb_manufacturer);
+        config.product = Some(BOARD.usb_product_name);
         config.serial_number = Some(core::str::from_utf8(&self.serial).unwrap());
         config.self_powered = true;
         config.supports_remote_wakeup = true;

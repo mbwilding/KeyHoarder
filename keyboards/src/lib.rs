@@ -72,6 +72,9 @@ pub struct Keyboard {
     pub name: &'static str,
     pub usb_vendor: u16,
     pub usb_product: u16,
+    /// The USB manufacturer and product strings.
+    pub usb_manufacturer: &'static str,
+    pub usb_product_name: &'static str,
     pub rows: u8,
     pub columns: u8,
     /// Extent of the layout in key units, rotated corners included.
@@ -139,6 +142,10 @@ mod tests {
         let defy = find("dygma", "defy").unwrap();
         assert_eq!(defy.name, "Dygma Defy");
         assert_eq!((defy.usb_vendor, defy.usb_product), (0x35ef, 0x0012));
+        assert_eq!(
+            (defy.usb_manufacturer, defy.usb_product_name),
+            ("DYGMA", "DEFY")
+        );
         assert_eq!((defy.positions(), defy.keys.len()), (80, 70));
         assert_eq!(defy.index(&defy.keys[69]), 79);
         assert!(defy.features.wireless && defy.features.combos);

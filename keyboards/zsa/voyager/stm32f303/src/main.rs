@@ -1,0 +1,206 @@
+#![no_std]
+#![no_main]
+
+use core::panic::PanicInfo;
+use embassy_executor::Spawner;
+use embassy_futures::{join::join3, yield_now};
+use embassy_stm32::{
+    Config, bind_interrupts,
+    gpio::{Input, Level, Output, Pull, Speed},
+    i2c::{self, I2c, Master},
+    mode::Blocking,
+    peripherals, rcc,
+    time::Hertz,
+    uid, usb,
+};
+use embassy_time::{Duration, Instant, Ticker, Timer};
+use keyboards::{BOARD, ZSA_VOYAGER};
+use zsa_voyager::{
+    Bus, BusPowered, Events, Usb, lighting,
+    scan::{Left, STEPS, Scanner},
+    wiring::{ELECTRICAL_COLUMNS, HALF_ROWS, ROWS},
+};
+
+const _: () = assert!(
+    BOARD.usb_vendor == ZSA_VOYAGER.usb_vendor
+        && BOARD.usb_product == ZSA_VOYAGER.usb_product
+        && BOARD.rows as usize == ROWS,
+    "build with KEYBOARD=zsa/voyager"
+);
+
+const CORE_HZ: u32 = 72_000_000;
+/// Time for a driven row to reach the columns when the right half is absent.
+const SETTLE_CYCLES: u32 = CORE_HZ / 1_000_000 * 30;
+const I2C_TIMEOUT: Duration = Duration::from_millis(5);
+const SCAN_PAUSE: Duration = Duration::from_micros(500);
+/// How long D+ is held low so the host sees the loader's device leave.
+const DETACH: Duration = Duration::from_millis(20);
+
+bind_interrupts!(struct Irqs {
+    USB_LP_CAN_RX0 => usb::InterruptHandler<peripherals::USB>;
+});
+
+// The vendor loader jumps here with whatever it left running. Before memory is set up: move
+// the still empty stack to the core coupled memory, stop the loader's SysTick, mask and clear
+// every interrupt it may have enabled, drop pending SysTick and PendSV, then allow interrupts
+// and faults again.
+core::arch::global_asm!(
+    ".section .text.__pre_init, \"ax\"",
+    ".global __pre_init",
+    ".type __pre_init,%function",
+    ".thumb_func",
+    "__pre_init:",
+    "ldr r0, =_ccm_stack_start",
+    "msr msp, r0",
+    "movs r1, #0",
+    "ldr r0, =0xe000e010",
+    "str r1, [r0]",
+    "msr basepri, r1",
+    "mvn r1, #0",
+    "ldr r0, =0xe000e180",
+    "ldr r2, =0xe000e280",
+    "movs r3, #8",
+    "1:",
+    "str r1, [r0], #4",
+    "str r1, [r2], #4",
+    "subs r3, #1",
+    "bne 1b",
+    "ldr r0, =0xe000ed04",
+    "ldr r1, =0x0a000000",
+    "str r1, [r0]",
+    "cpsie f",
+    "cpsie i",
+    "bx lr",
+    ".ltorg",
+);
+
+struct Pins {
+    rows: [Output<'static>; HALF_ROWS],
+    columns: [Input<'static>; ELECTRICAL_COLUMNS],
+}
+
+impl Left for Pins {
+    fn drive(&mut self, row: usize, high: bool) {
+        self.rows[row].set_level(high.into());
+    }
+
+    fn columns(&mut self) -> u8 {
+        self.columns
+            .iter()
+            .enumerate()
+            .fold(0, |bits, (column, pin)| {
+                bits | u8::from(pin.is_high()) << column
+            })
+    }
+
+    fn settle(&mut self) {
+        cortex_m::asm::delay(SETTLE_CYCLES);
+    }
+}
+
+struct Wire(I2c<'static, Blocking, Master>);
+
+impl Bus for Wire {
+    fn write(&mut self, address: u8, bytes: &[u8]) -> bool {
+        self.0.blocking_write(address, bytes).is_ok()
+    }
+
+    fn read(&mut self, address: u8, register: u8, out: &mut [u8]) -> bool {
+        self.0
+            .blocking_write_read(address, &[register], out)
+            .is_ok()
+    }
+}
+
+fn now_ms() -> u32 {
+    Instant::now().as_millis() as u32
+}
+
+#[embassy_executor::main]
+async fn main(_spawner: Spawner) {
+    let mut config = Config::default();
+    config.rcc.hse = Some(rcc::Hse {
+        freq: Hertz::mhz(8),
+        mode: rcc::HseMode::Oscillator,
+    });
+    config.rcc.pll = Some(rcc::Pll {
+        src: rcc::PllSource::HSE,
+        prediv: rcc::PllPreDiv::DIV1,
+        mul: rcc::PllMul::MUL9,
+    });
+    config.rcc.sys = rcc::Sysclk::PLL1_P;
+    config.rcc.ahb_pre = rcc::AHBPrescaler::DIV1;
+    config.rcc.apb1_pre = rcc::APBPrescaler::DIV2;
+    config.rcc.apb2_pre = rcc::APBPrescaler::DIV2;
+    let mut p = embassy_stm32::init(config);
+
+    // D+ has a fixed pull-up, so a start from the loader looks like the same device to the
+    // host until the line is held low.
+    let detach = Output::new(p.PA12.reborrow(), Level::Low, Speed::Low);
+    let _status = [
+        Output::new(p.PB5, Level::Low, Speed::Low),
+        Output::new(p.PB4, Level::Low, Speed::Low),
+    ];
+    let mut pins = Pins {
+        rows: [
+            Output::new(p.PB10, Level::Low, Speed::Low),
+            Output::new(p.PB11, Level::Low, Speed::Low),
+            Output::new(p.PB12, Level::Low, Speed::Low),
+            Output::new(p.PB13, Level::Low, Speed::Low),
+            Output::new(p.PB14, Level::Low, Speed::Low),
+            Output::new(p.PB15, Level::Low, Speed::Low),
+        ],
+        columns: [
+            Input::new(p.PA0, Pull::Down),
+            Input::new(p.PA1, Pull::Down),
+            Input::new(p.PA2, Pull::Down),
+            Input::new(p.PA3, Pull::Down),
+            Input::new(p.PA6, Pull::Down),
+            Input::new(p.PA7, Pull::Down),
+            Input::new(p.PB0, Pull::Down),
+        ],
+    };
+    let mut i2c = i2c::Config::default();
+    i2c.frequency = Hertz::khz(400);
+    i2c.timeout = I2C_TIMEOUT;
+    let mut bus = Wire(I2c::new_blocking(p.I2C1, p.PB6, p.PB7, i2c));
+    lighting::shut_down(&mut bus, lighting::LEFT);
+    lighting::shut_down(&mut bus, lighting::RIGHT);
+
+    Timer::after(DETACH).await;
+    drop(detach);
+    let driver = usb::Driver::new(p.USB, Irqs, p.PA12, p.PA11);
+    let id = uid::uid();
+    let word = |at: usize| u32::from_le_bytes([id[at], id[at + 1], id[at + 2], id[at + 3]]);
+    let events = Events::new();
+    let mut usb = Usb::new([word(0) ^ word(8), word(4)], &events, &BusPowered);
+
+    let tick = async {
+        let mut ticker = Ticker::every(Duration::from_millis(1));
+        loop {
+            events.tick(now_ms());
+            ticker.next().await;
+        }
+    };
+    let scan = async {
+        let mut scanner = Scanner::default();
+        loop {
+            let now = now_ms();
+            scanner.begin(&mut bus, now);
+            for step in 0..STEPS {
+                scanner.step(&mut pins, &mut bus, now, step);
+                yield_now().await;
+            }
+            events.scan_rows(scanner.finish(now), &mut || {});
+            Timer::after(SCAN_PAUSE).await;
+        }
+    };
+    join3(tick, scan, usb.run(driver)).await;
+}
+
+#[panic_handler]
+fn panic(_: &PanicInfo<'_>) -> ! {
+    loop {
+        cortex_m::asm::wfe();
+    }
+}

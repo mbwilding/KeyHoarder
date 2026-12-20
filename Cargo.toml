@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 exclude = ["official"]
-members = ["crates/config-client", "crates/config-protocol", "crates/dygma-connection", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "crates/keyboard-manifest", "crates/keyboard-settings", "crates/neuron-loader", "crates/settings-store", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "keyboards", "keyboards/dygma/defy/neuron-wireless", "qemu/connection-guest", "qemu/replay-guests", "qemu/trial-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
-default-members = ["crates/config-client", "crates/config-protocol", "crates/dygma-connection", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "crates/keyboard-manifest", "crates/keyboard-settings", "crates/neuron-loader", "crates/settings-store", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "keyboards", "keyboards/dygma/defy/neuron-wireless", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
+members = ["crates/config-client", "crates/config-protocol", "crates/dygma-connection", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "crates/keyboard-manifest", "crates/keyboard-settings", "crates/neuron-loader", "crates/settings-store", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "keyboards", "keyboards/dygma/defy/neuron-wireless", "keyboards/zsa/voyager/stm32f303", "qemu/connection-guest", "qemu/replay-guests", "qemu/trial-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
+default-members = ["crates/config-client", "crates/config-protocol", "crates/dygma-connection", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "crates/keyboard-manifest", "crates/keyboard-settings", "crates/neuron-loader", "crates/settings-store", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "keyboards", "keyboards/dygma/defy/neuron-wireless", "keyboards/zsa/voyager/stm32f303", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,7 +30,8 @@ keyboards = { path = "keyboards" }
 embassy-executor = "0.10"
 embassy-futures = "0.1"
 embassy-nrf = "0.11"
-# embassy-nrf 0.11 uses sync 0.8 and USB driver 0.2.
+# embassy-nrf 0.11 and embassy-stm32 0.6 use sync 0.8 and USB driver 0.2.
+embassy-stm32 = "0.6"
 embassy-sync = "0.8"
 embassy-time = "0.5"
 embassy-usb = { version = "0.6", default-features = false }

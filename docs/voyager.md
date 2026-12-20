@@ -62,3 +62,37 @@ Device observations on 20 December 2026, read from sysfs with nothing sent. Runn
 ## Other Rust firmware
 
 RMK has no Voyager example of its own but lists a community port, `jpds/rmk-zsa-voyager` (Apache-2.0 or MIT), and has a `zsa_voyager_bl` feature for the vendor loader. A copy is under the ignored `official/rmk-zsa-voyager` at `69527d6` as a reference for hardware facts: it runs `embassy-stm32` with an 8 MHz crystal multiplied to 72 MHz, I2C at 400 kHz, and its own MCP23018 and IS31FL3731 drivers. Its linker script assumes 128 KiB of flash, less than the owner's loader advertises. Not tried on the owner's board.
+
+## Wiring
+
+Read on 20 December 2026 from the two local reference checkouts for facts only: the vendor's QMK tree at `official/zsa-qmk_firmware/keyboards/zsa/voyager/` (`matrix.c`, `keyboard.json`, `config.h`, `voyager.c`, `voyager.h`, `rules.mk`, `ld/voyager.ld`) with its platform files, and the community port at `official/rmk-zsa-voyager` (`src/main.rs`, `src/mcp23018.rs`, `src/is31fl3731.rs`, `memory.x`). Nothing here has been tried on the owner's board.
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Controller | STM32F303, application linked at `0x08002000`, 128 KiB of flash and 32 KiB of RAM assumed by both, 8 KiB of core coupled memory at `0x10000000` | `keyboard.json`, `ld/voyager.ld`; `memory.x` |
+| Clock | 8 MHz crystal, PLL times 9 to 72 MHz, APB1 at 36 MHz, USB clock divided by 1.5 | `platforms/chibios/boards/GENERIC_STM32_F303XC/configs/{mcuconf,board}.h`; `main.rs` |
+| USB | Full speed on PA11 and PA12. D+ has no switchable pull-up: the vendor's board file detaches by driving PA12 low as an output and attaches by handing it back to the USB function | `GENERIC_STM32_F303XC/configs/board.h`; `main.rs` holds PA12 low at start for the same reason |
+| Left half | Rows PB10 to PB15 are outputs driven high one at a time; columns PA0, PA1, PA2, PA3, PA6, PA7 and PB0 are inputs with pull-downs, so a closed switch reads high (`ROW2COL`) | `matrix.c`, `keyboard.json`; `main.rs` |
+| Right half | MCP23018 at `0x20` on I2C1, PB6 clock and PB7 data, 400 kHz, 5 ms timeout. Port A bits 0 to 6 strobe, low when selected; port B bits 0 to 5 sense with pull-ups, low when a switch is closed. Sense bit `b` is electrical row `11 - b` and strobe `a` is electrical column `6 - a` | `matrix.c`, `voyager.h`, `config.h`, `platforms/chibios/drivers/i2c_master.c`; `mcp23018.rs` |
+| Expander setup | Registers `0x00` to `0x0d` as `00 3f 00 00 00 00 00 00 00 00 00 00 00 3f`; the vendor reads them back every 100 ms and treats a column with no switch as lost configuration | `matrix.c` |
+| Key order | The 52 electrical positions in vendor key order, in [`wiring.rs`](../keyboards/zsa/voyager/stm32f303/src/wiring.rs). Two keys sit off the grid: key 23 is at row 4, column 4 and key 44 at row 10, column 2 | `keyboard.json`, `rgb_matrix.layout` |
+| Debounce | 5 ms, one timer for the whole matrix (`sym_defer_g`), the QMK defaults; the board sets neither | `quantum/debounce/sym_defer_g.c`, `builddefs/common_features.mk` |
+| Status LEDs | PB5 and PB4 light when high; the other two are port B bits 7 and 6 of the expander and light when low | `voyager.h`, `matrix.c`; `main.rs`, `mcp23018.rs` |
+| LED drivers | IS31FL3731 at `0x74` (left) and `0x77` (right); function page `0x0b` through command register `0xfd`, shutdown register `0x0a` | `config.h`, `drivers/led/issi/is31fl3731.h`; `is31fl3731.rs` |
+| Loader entry | The vendor's firmware charges a capacitor on PA8 through PA9 and resets; the loader looks for PA8 high for 100 ms at power on | `voyager.c` |
+| Flashing | `dfu-util -d 3297:0791 -a 0 -s 0x08002000:leave` with a plain binary; the vendor's build adds only the DFU file suffix | `rules.mk` |
+
+The two references disagree in three places. The community port drives PB8 high as an expander reset line; the vendor's firmware never touches PB8, and the four wire cable has no conductor for it, so this firmware leaves PB8 alone. The community port runs APB2 undivided where the vendor divides it by two; nothing here depends on it and the vendor's setting is used. The community port's notes speak of the GD32 controller and an internal pull-up, while the owner's unit reports the STM32 loader.
+
+## Firmware crate
+
+[`keyboards/zsa/voyager/stm32f303`](../keyboards/zsa/voyager/stm32f303) is the package `zsa-voyager`, built by `cargo xtask firmware zsa/voyager`. It has never been installed.
+
+* **Memory.** [`memory.x`](../keyboards/zsa/voyager/stm32f303/memory.x) links the application at `0x08002000..0x0801A000` (96 KiB) and leaves `0x0801A000..0x08020000` (24 KiB, twelve pages, the size of the Defy's two settings slots) for a settings store that does not exist yet. The loader's first 8 KiB are outside the region. Everything stays inside the 128 KiB both references assume, although the owner's loader advertises 256 KiB. Statics use the 32 KiB of RAM and start-up moves the stack to the 8 KiB of core coupled memory; the vector table keeps a stack pointer in RAM as the vendor's images have.
+* **Start.** The reset code sets the stack pointer and vector table itself, then masks and clears every interrupt and the SysTick the loader may have left. The community port does the same and says the loader jumps without resetting them; the vendor's start-up code is in a submodule that is not checked out, so its handling is unread. D+ is held low for 20 ms so the host sees the loader's device leave.
+* **Scan.** One pass drives the six left rows in turn and strobes the expander in step, by estimate 1.3 ms with the right half and 0.2 ms without, with a 0.5 ms pause between passes. I2C transfers block for at most 5 ms each and the task yields between strobes. The wiring is mapped to the manifest's logical matrix and debounced as above before `Events::scan_rows`.
+* **Right half.** Any failed transfer, a failed readback every 100 ms, or a key that cannot exist marks the half absent: its keys are released through the debounce and set up is retried every 100 ms with one transfer per attempt while it is away.
+* **Lighting.** Not driven. Both LED drivers are put into software shutdown at start and the right one again whenever its half returns; the four status LEDs are held off.
+* **Not there.** Settings storage, loader entry (`loader_available` is false and Save reports disabled), LEDs and idle lighting.
+
+**The image links but cannot run yet.** Measured with `-Zemit-stack-sizes`: the main task's poll has a 14,952 byte frame, because `Usb::run` builds the settings (`Configuration::default()`, about 8.5 KiB) on the stack on its way into the task. The task itself is 30,752 bytes of static RAM (`Events` is 18,012). Static RAM plus that stack is about 47 KiB, more than the 32 KiB and 8 KiB assumed here and a poor fit even for the 40 KiB and 8 KiB of an STM32F303xC. With `Configuration::default()` called out of line its own frame is 7,848 bytes, the figure the Defy build has, and `Usb::run`'s poll falls to 544. The shared crates need the settings and events built in place, or smaller tables for a 60 position board, before a first flash.

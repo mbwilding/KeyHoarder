@@ -14,6 +14,8 @@ name = "ZSA Voyager"
 [usb]
 vendor_id = 0x3297
 product_id = 0x1977
+manufacturer = "ZSA Technology Labs"
+product = "Voyager"
 
 [matrix]
 rows = 5
@@ -25,6 +27,13 @@ multi_actions = true
 combos = true
 mouse_keys = true
 lighting = true
+
+# One entry per controller. `cargo xtask firmware zsa/voyager` builds them.
+[[firmware]]
+board = "stm32f303"
+package = "zsa-voyager"
+target = "thumbv7em-none-eabihf"
+features = ["device"]
 
 [layout]
 keys = [

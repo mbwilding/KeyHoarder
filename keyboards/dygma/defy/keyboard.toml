@@ -13,6 +13,8 @@ name = "Dygma Defy"
 [usb]
 vendor_id = 0x35ef
 product_id = 0x0012
+manufacturer = "DYGMA"
+product = "DEFY"
 
 [matrix]
 rows = 5

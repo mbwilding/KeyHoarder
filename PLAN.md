@@ -544,8 +544,8 @@ The owner's list on 20 December 2026. The Voyager comes first.
 - [x] The loader reports 3297:0791, the STM32 variant, with 124 writable pages of 2 KiB from `0x08002000`: 256 KiB of flash with the loader in the first 8 KiB. The reset button enters it, which is the recovery route's first half.
 - [x] The engine and settings take the board from the build (`KEYBOARD=<vendor>/<model>`, see [keyboards](docs/keyboards.md#building-for-a-board)): rows, columns, factory codes, palette and colour maps. Colour map strides and the lighting code are still the Defy's.
 - [ ] Keys the factory layers need: lighting brightness, plain colour mode, layer colour toggle and a loader key; then check Caps Word.
-- [ ] `keyboards/zsa/voyager/<board>` crate on `embassy-stm32`: clocks, USB with the two HID interfaces, `Platform`, GPIO matrix for the left half with debounce.
-- [ ] MCP23018 driver for the right half over I2C, with unplug and replug handling.
+- [x] `keyboards/zsa/voyager/stm32f303` (package `zsa-voyager`) on `embassy-stm32`: clocks, USB as 3297:1977, `Platform`, the left GPIO matrix, the MCP23018 right half with unplug handling and a 5 ms debounce, and a tested mapping from the vendor's wiring to the logical matrix. It builds (67,024 bytes at `0x08002000`) and is host tested only.
+- [ ] **Blocker: RAM.** The image needs about 47 KiB of RAM and stack against 32 KiB plus 8 KiB of core coupled memory: `Events` is 18 KiB, the task 30.7 KiB, and `Configuration::default()` is built on the stack (7.8 KiB). Build the settings in place and size the tables for the board before any flash.
 - [ ] IS31FL3731 drivers for 52 RGB LEDs and the four status LEDs; per key colours from the layer colour maps.
 - [ ] Settings store on STM32 flash, sized from the real flash size.
 - [ ] Loader entry from the firmware and a DfuSe flasher in Rust for the desktop and WebUSB for the browser, with the application at `0x08002000` and the vendor loader never written.

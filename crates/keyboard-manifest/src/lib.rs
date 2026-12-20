@@ -134,11 +134,14 @@ pub struct Identity {
     pub name: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Usb {
     pub vendor_id: u16,
     pub product_id: u16,
+    /// The manufacturer and product strings the firmware gives the host.
+    pub manufacturer: String,
+    pub product: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -484,7 +487,7 @@ mod tests {
 
     fn small(keys: &str) -> String {
         format!(
-            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nname = \"n\"\n[usb]\nvendor_id = 1\nproduct_id = 2\n[matrix]\nrows = 2\ncolumns = 2\n[layout]\nkeys = [{keys}]\n"
+            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nname = \"n\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\nproduct = \"m\"\n[matrix]\nrows = 2\ncolumns = 2\n[layout]\nkeys = [{keys}]\n"
         )
     }
 
@@ -496,6 +499,10 @@ mod tests {
             ("dygma", "defy")
         );
         assert_eq!((m.usb.vendor_id, m.usb.product_id), (0x35ef, 0x0012));
+        assert_eq!(
+            (m.usb.manufacturer.as_str(), m.usb.product.as_str()),
+            ("DYGMA", "DEFY")
+        );
         assert_eq!(m.positions(), 80);
         assert_eq!(m.layout.keys.len(), 70);
         let thumbs = m.layout.keys.iter().filter(|k| k.at[0] == 4).count();

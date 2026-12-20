@@ -112,6 +112,16 @@ mod tests {
             selected(None).unwrap().len(),
             ALL.iter().map(|k| k.firmware.len()).sum::<usize>()
         );
-        assert!(selected(Some("zsa")).is_err());
+        assert!(selected(Some("zsa/moonlander")).is_err());
+    }
+
+    #[test]
+    fn the_voyager_has_its_own_build() {
+        let builds = selected(Some("zsa")).unwrap();
+        assert_eq!(builds, selected(Some("zsa/voyager/stm32f303")).unwrap());
+        assert_eq!(
+            arguments(builds[0].1).join(" "),
+            "build --locked --release --target thumbv7em-none-eabihf -p zsa-voyager --features zsa-voyager/device"
+        );
     }
 }

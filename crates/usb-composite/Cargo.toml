@@ -28,3 +28,4 @@ heapless = "0.9"
 hid-reports.workspace = true
 keyboard-engine.workspace = true
 keyboard-settings.workspace = true
+keyboards.workspace = true

@@ -42,12 +42,14 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, multi_actions: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, usb_product_name: {:?}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, multi_actions: {}, combos: {}, mouse_keys: {}, lighting: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.keyboard.model,
                 m.keyboard.name,
                 m.usb.vendor_id,
                 m.usb.product_id,
+                m.usb.manufacturer,
+                m.usb.product,
                 m.matrix.rows,
                 m.matrix.columns,
                 width,

@@ -53,29 +53,42 @@ impl LayerAction {
 }
 
 /// The factory key code at an index counted across the layers of `keyboard.toml`.
-pub fn default_code(index: usize) -> u16 {
+pub const fn default_code(index: usize) -> u16 {
     keyboards::BOARD.factory_code(index)
 }
 
-/// Writes the factory palette of `keyboard.toml` as RGBW bytes.
-pub fn default_palette(out: &mut [u8]) {
-    for (out, colour) in out
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(keyboards::BOARD.palette)
-    {
-        *out = *colour;
+/// The factory key table of `keyboard.toml`.
+pub const fn default_keys() -> [u16; crate::geometry::KEYS] {
+    let mut keys = [0; crate::geometry::KEYS];
+    let mut i = 0;
+    while i < keys.len() {
+        keys[i] = default_code(i);
+        i += 1;
     }
+    keys
 }
 
-/// Writes the factory colour maps of `keyboard.toml`, a palette entry per LED and layer.
-pub fn default_colors(out: &mut [u8]) {
-    let board = &keyboards::BOARD;
-    let lit = board.layers.len() * usize::from(board.leds);
-    for (i, out) in out.iter_mut().enumerate().take(lit) {
-        *out = board.factory_color(i);
+/// The factory palette of `keyboard.toml` as RGBW bytes.
+pub const fn default_palette() -> [u8; 64] {
+    let palette = keyboards::BOARD.palette;
+    let mut out = [0; 64];
+    let mut i = 0;
+    while i < out.len() && i / 4 < palette.len() {
+        out[i] = palette[i / 4][i % 4];
+        i += 1;
     }
+    out
+}
+
+/// The factory colour maps of `keyboard.toml`, a palette entry per LED and layer.
+pub const fn default_colors() -> [u8; crate::geometry::COLORS] {
+    let mut out = [0; crate::geometry::COLORS];
+    let mut i = 0;
+    while i < out.len() {
+        out[i] = keyboards::BOARD.factory_color(i);
+        i += 1;
+    }
+    out
 }
 
 impl Action {
@@ -138,11 +151,9 @@ mod tests {
 
     #[test]
     fn lighting_defaults_come_from_the_manifest() {
-        let mut palette = [0; 64];
-        default_palette(&mut palette);
+        let palette = default_palette();
         assert_eq!(palette[..8], [0, 0, 0, 255, 255, 0, 0, 0]);
-        let mut colors = [0; 1780];
-        default_colors(&mut colors);
+        let colors = default_colors();
         assert_eq!(
             (colors[0], colors[70], colors[178 + 1], colors[2 * 178]),
             (0, 7, 13, 0)

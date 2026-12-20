@@ -21,11 +21,11 @@ pub const LAYER_NAMES_COUNT: usize = 10;
 
 /// The largest record the current model can produce.
 pub const MAX_RECORD: usize = 10 * 4
-    + 800 * 2
+    + keyboard_engine::geometry::KEYS * 2
     + 774 * 2
     + 2048
     + 64
-    + 1780
+    + keyboard_engine::geometry::COLORS
     + 289 * 2
     + 2
     + Settings::COUNT * 2
@@ -156,7 +156,7 @@ impl Model {
                 }
             }
             KEYS => {
-                let mut keys = [0u16; 800];
+                let mut keys = [0u16; keyboard_engine::geometry::KEYS];
                 let count = words(data)
                     .zip(keys.iter_mut())
                     .map(|(w, k)| *k = w)

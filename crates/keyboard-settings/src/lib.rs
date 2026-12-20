@@ -9,7 +9,7 @@ use dygma_device::diagnostic_wire;
 #[cfg(feature = "spi-diagnostics")]
 use dygma_split_link::diagnostics;
 use dygma_split_link::wired;
-use keyboard_engine::{combos, delivery, entries, keyboard, layout, lighting};
+use keyboard_engine::{combos, delivery, entries, keyboard, lighting};
 
 use crate::entries::{
     MULTI_ACTION,
@@ -25,7 +25,6 @@ mod settings;
 use crate::{
     delivery::Display,
     keyboard::{Keyboard, Output, Transparency},
-    layout::default_code,
     lighting::Direction,
 };
 use settings::Settings;
@@ -58,6 +57,17 @@ struct LightingEdits {
     colors: bool,
     brightness: bool,
     mode: bool,
+}
+
+impl LightingEdits {
+    const fn new() -> Self {
+        Self {
+            palette: false,
+            colors: false,
+            brightness: false,
+            mode: false,
+        }
+    }
 }
 
 enum LayerEdit {
@@ -98,20 +108,28 @@ pub struct Configuration {
 
 impl Default for Configuration {
     fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Configuration {
+    /// The factory settings. As a constant they can be copied straight to where they live,
+    /// which spares a board without the stack to build them.
+    pub const fn new() -> Self {
         Self {
-            model: model::Model::default(),
+            model: model::Model::new(),
             layer: 0,
             active: 1,
             combo_state: [0, 10, 0, 0, 0, 100],
-            auto_state: [1, 175, 0, 0, 0, 0, 0, 0],
+            auto_state: [0, 175, 0, 0, 0, 0, 0, 0],
             caps_state: [1, 0, 5000, 7],
             trigger: None,
             layer_edit: None,
             #[cfg(feature = "spi-diagnostics")]
             spi_sampler: None,
             #[cfg(feature = "settings-diagnostics")]
-            settings_pages: Default::default(),
-            telemetry: Default::default(),
+            settings_pages: crate::diagnostic_wire::SettingsPages::Unknown,
+            telemetry: crate::wired::Telemetry::new(),
             id: None,
             chip_info: None,
             reboot_available: false,
@@ -121,9 +139,7 @@ impl Default for Configuration {
             pending_side: None,
         }
     }
-}
 
-impl Configuration {
     pub fn model(&self) -> &Model {
         &self.model
     }

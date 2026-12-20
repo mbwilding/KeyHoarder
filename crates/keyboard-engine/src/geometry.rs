@@ -6,3 +6,10 @@ pub const COLUMNS: usize = keyboards::BOARD.columns as usize;
 pub const POSITIONS: usize = ROWS * COLUMNS;
 
 const _: () = assert!(COLUMNS <= 16 && POSITIONS <= 80);
+
+/// Layers the key and colour tables hold.
+pub const LAYERS: usize = 10;
+/// Words in the key table.
+pub const KEYS: usize = LAYERS * POSITIONS;
+/// Bytes in the colour table: a palette entry per LED and layer.
+pub const COLORS: usize = LAYERS * keyboards::BOARD.leds as usize;

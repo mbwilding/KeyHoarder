@@ -34,7 +34,7 @@ impl Direction {
 #[repr(C, align(4))]
 pub struct Lighting {
     pub palette: [u8; 64],
-    pub colors: [u8; 1780],
+    pub colors: [u8; crate::geometry::COLORS],
     pub brightness: [u8; 2],
     pub wireless: [u8; 2],
     pub mode: u8,
@@ -47,7 +47,7 @@ impl Default for Lighting {
     fn default() -> Self {
         Self {
             palette: [0; 64],
-            colors: [0; 1780],
+            colors: [0; crate::geometry::COLORS],
             brightness: DEFAULT_LEVELS[0],
             wireless: DEFAULT_LEVELS[1],
             mode: 0,

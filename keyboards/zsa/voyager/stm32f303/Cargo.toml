@@ -24,3 +24,4 @@ embassy-futures.workspace = true
 [dependencies]
 keyboards.workspace = true
 usb-composite.workspace = true
+keyboard-settings.workspace = true

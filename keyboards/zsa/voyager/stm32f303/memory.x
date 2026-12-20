@@ -7,6 +7,11 @@ MEMORY
   CCM   : ORIGIN = 0x10000000, LENGTH = 0x2000
 }
 
-/* Statics fill most of RAM, so start-up moves the stack to the core coupled memory. The
-   vector table keeps a stack pointer in RAM, as the vendor's images have. */
-_ccm_stack_start = ORIGIN(CCM) + LENGTH(CCM);
+/* The core coupled memory holds the settings, written at start, so it is not loaded. */
+SECTIONS
+{
+  .ccm (NOLOAD) : ALIGN(4)
+  {
+    *(.ccm .ccm.*);
+  } > CCM
+} INSERT AFTER .got;

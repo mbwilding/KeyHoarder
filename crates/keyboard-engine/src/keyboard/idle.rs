@@ -202,7 +202,7 @@ mod tests {
     fn zero_lighting_limits_allow_manual_off_and_delayed_sleep_after_unplug() {
         let mut k = Keyboard::default();
         k.idle.configure(0, 0, Some(0));
-        let mut custom = [0; 800];
+        let mut custom = [0; crate::geometry::KEYS];
         custom[..2].copy_from_slice(&[0x4302, 4]);
         k.configure_keymap(&custom, true);
         assert!(tick(&mut k, 900_000, true).is_empty());
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn pending_effect_only_wakes_on_ordinary_input_and_uses_current_shift() {
         let mut k = Keyboard::default();
-        let mut custom = [0; 800];
+        let mut custom = [0; crate::geometry::KEYS];
         custom[..2].copy_from_slice(&[0x4300, 0xe1]);
         k.configure_keymap(&custom, true);
         assert_eq!(tick(&mut k, 300_001, false), [LightingEnabled(false)]);
@@ -257,7 +257,7 @@ mod tests {
 
     fn blanked(keys: &[u16]) -> Keyboard {
         let mut k = Keyboard::default();
-        let mut custom = [0; 800];
+        let mut custom = [0; crate::geometry::KEYS];
         custom[..keys.len()].copy_from_slice(keys);
         k.configure_keymap(&custom, true);
         k.idle.configure(1, 1, Some(1));
@@ -344,6 +344,7 @@ mod tests {
     fn delayed_keys_wake_at_the_decision_and_keep_resolved_holds_active() {
         for (code, limit) in [(0xc015, 235), (0xd367, 175), (53980, 235)] {
             let mut k = blanked(&[code]);
+            k.shift.configure(true, 175, true, 5000, 7);
             let mut bindings = [u16::MAX; 774];
             bindings[..6].copy_from_slice(&[4, 5, 6, 7, 8, 1]);
             k.entries.set_map(&bindings);
@@ -361,6 +362,7 @@ mod tests {
     fn delayed_taps_and_consumed_triggers_are_distinct_from_an_unbound_key() {
         for code in [0xc015, 0xd367] {
             let mut k = blanked(&[code]);
+            k.shift.configure(true, 175, true, 5000, 7);
             assert!(scan(&mut k, 1).is_empty());
             let events = cycle(&mut k, 1020, 0);
             assert_eq!(

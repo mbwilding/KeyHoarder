@@ -1,8 +1,9 @@
 #![no_std]
 #![no_main]
 
+use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
-use embassy_executor::Spawner;
+use embassy_executor::Executor;
 use embassy_futures::{join::join3, yield_now};
 use embassy_stm32::{
     Config, bind_interrupts,
@@ -14,6 +15,7 @@ use embassy_stm32::{
     uid, usb,
 };
 use embassy_time::{Duration, Instant, Ticker, Timer};
+use keyboard_settings::Configuration;
 use keyboards::{BOARD, ZSA_VOYAGER};
 use zsa_voyager::{
     Bus, BusPowered, Events, Usb, lighting,
@@ -40,8 +42,8 @@ bind_interrupts!(struct Irqs {
     USB_LP_CAN_RX0 => usb::InterruptHandler<peripherals::USB>;
 });
 
-// The vendor loader jumps here with whatever it left running. Before memory is set up: move
-// the still empty stack to the core coupled memory, stop the loader's SysTick, mask and clear
+// The vendor loader jumps here with whatever it left running. Before memory is set up: stop
+// the loader's SysTick, mask and clear
 // every interrupt it may have enabled, drop pending SysTick and PendSV, then allow interrupts
 // and faults again.
 core::arch::global_asm!(
@@ -50,8 +52,6 @@ core::arch::global_asm!(
     ".type __pre_init,%function",
     ".thumb_func",
     "__pre_init:",
-    "ldr r0, =_ccm_stack_start",
-    "msr msp, r0",
     "movs r1, #0",
     "ldr r0, =0xe000e010",
     "str r1, [r0]",
@@ -112,12 +112,33 @@ impl Bus for Wire {
     }
 }
 
+/// The settings live in the core coupled memory, which nothing else uses, so main RAM keeps
+/// room for the stack.
+#[unsafe(link_section = ".ccm")]
+static mut SETTINGS: MaybeUninit<Configuration> = MaybeUninit::uninit();
+
+const _: () = assert!(size_of::<Configuration>() <= 0x2000);
+
+#[inline(never)]
+fn settings() -> &'static mut Configuration {
+    // Called once, before the executor.
+    unsafe { (*core::ptr::addr_of_mut!(SETTINGS)).write(const { Configuration::new() }) }
+}
+
 fn now_ms() -> u32 {
     Instant::now().as_millis() as u32
 }
 
-#[embassy_executor::main]
-async fn main(_spawner: Spawner) {
+#[cortex_m_rt::entry]
+fn main() -> ! {
+    static mut EXECUTOR: MaybeUninit<Executor> = MaybeUninit::uninit();
+    let settings = settings();
+    let executor = EXECUTOR.write(Executor::new());
+    executor.run(|spawner| spawner.spawn(run(settings).unwrap()))
+}
+
+#[embassy_executor::task]
+async fn run(settings: &'static mut Configuration) {
     let mut config = Config::default();
     config.rcc.hse = Some(rcc::Hse {
         freq: Hertz::mhz(8),
@@ -195,7 +216,7 @@ async fn main(_spawner: Spawner) {
             Timer::after(SCAN_PAUSE).await;
         }
     };
-    join3(tick, scan, usb.run(driver)).await;
+    join3(tick, scan, usb.run_with(driver, settings)).await;
 }
 
 #[panic_handler]

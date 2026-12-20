@@ -57,7 +57,7 @@ const FIELDS: &[Scalar] = &[
 #[repr(C, align(4))]
 pub(super) struct Settings {
     pub(super) macros: [u8; 2048],
-    pub(super) colors: [u8; 1780],
+    pub(super) colors: [u8; keyboard_engine::geometry::COLORS],
     pub(super) palette: [u8; 64],
     pub(super) multi_actions: [u16; 774],
     pub(super) mode: u8,
@@ -65,28 +65,33 @@ pub(super) struct Settings {
     pub(super) combos: [u16; 289],
 }
 
-impl Default for Settings {
-    fn default() -> Self {
+impl Settings {
+    pub(super) const fn new() -> Self {
         let mut combos = [0; 289];
-        for item in combos[1..].as_chunks_mut::<9>().0 {
-            item[..6].fill(255);
+        let mut i = 1;
+        while i < combos.len() {
+            if (i - 1) % 9 < 6 {
+                combos[i] = 255;
+            }
+            i += 1;
         }
-        let mut settings = Self {
+        let mut values = [0; FIELDS.len()];
+        let mut i = 0;
+        while i < values.len() {
+            values[i] = FIELDS[i].initial;
+            i += 1;
+        }
+        Self {
             mode: 0,
-            values: core::array::from_fn(|i| FIELDS[i].initial),
+            values,
             combos,
             multi_actions: [0; 774],
             macros: [0; 2048],
-            palette: [0; 64],
-            colors: [0; 1780],
-        };
-        keyboard_engine::layout::default_palette(&mut settings.palette);
-        keyboard_engine::layout::default_colors(&mut settings.colors);
-        settings
+            palette: keyboard_engine::layout::default_palette(),
+            colors: keyboard_engine::layout::default_colors(),
+        }
     }
-}
 
-impl Settings {
     pub(super) fn brightness(&self) -> [[u8; 2]; 2] {
         const CHANNELS: [[usize; 2]; 2] = [
             [

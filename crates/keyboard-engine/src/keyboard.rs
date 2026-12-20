@@ -5,7 +5,7 @@ mod macro_layers;
 mod macro_reports;
 mod oneshot;
 
-use crate::geometry::{COLUMNS, POSITIONS, ROWS};
+use crate::geometry::{COLUMNS, KEYS, POSITIONS, ROWS};
 #[cfg(test)]
 use crate::layout::{MOVE, SHIFT, TOGGLE};
 use crate::{
@@ -75,11 +75,15 @@ pub struct Transparency([u16; 50]);
 
 impl Default for Transparency {
     fn default() -> Self {
-        Self([0; 50])
+        Self::new()
     }
 }
 
 impl Transparency {
+    pub const fn new() -> Self {
+        Self([0; 50])
+    }
+
     pub fn set(&mut self, index: usize, code: u16) {
         let bit = 1 << (index % 16);
         let row = &mut self.0[index / 16];
@@ -98,7 +102,7 @@ impl Transparency {
 struct Keymap {
     transparency: Transparency,
     frozen: Option<(bool, Transparency)>,
-    custom: Option<[u16; 800]>,
+    custom: Option<[u16; KEYS]>,
     only_custom: bool,
     order: [u8; LAYERS],
     count: usize,
@@ -372,7 +376,7 @@ impl Keyboard {
             || (!self.playback.active() && self.lens.due(now))
     }
 
-    pub fn configure_keymap(&mut self, custom: &[u16; 800], only_custom: bool) {
+    pub fn configure_keymap(&mut self, custom: &[u16; KEYS], only_custom: bool) {
         let mut transparency = Transparency::default();
         for (index, &code) in custom.iter().enumerate() {
             transparency.set(index, code);
@@ -382,7 +386,7 @@ impl Keyboard {
 
     pub fn install_keymap(
         &mut self,
-        custom: &[u16; 800],
+        custom: &[u16; KEYS],
         only_custom: bool,
         transparency: Transparency,
     ) {
@@ -971,7 +975,7 @@ mod tests {
 
     fn entry_keyboard(actions: [u16; 5]) -> Keyboard {
         let mut keyboard = Keyboard::default();
-        let mut map = [u16::MAX; 800];
+        let mut map = [u16::MAX; KEYS];
         map[..3].copy_from_slice(&[53980, 5, 0xd367]);
         map[81] = 6;
         keyboard.configure_keymap(&map, true);
@@ -1106,7 +1110,7 @@ mod tests {
     #[test]
     fn a_late_tap_is_typed_with_the_modifiers_held_when_it_was_pressed() {
         let mut k = entry_keyboard([4, 0xe0, 1, 1, 1]);
-        let mut map = [u16::MAX; 800];
+        let mut map = [u16::MAX; KEYS];
         map[..2].copy_from_slice(&[53980, 0xe1]);
         k.configure_keymap(&map, true);
         assert_eq!(reports(&mut k, 0, 2), [[2, 0]]);
@@ -1157,10 +1161,10 @@ mod tests {
         k.set_active_layers(1 << 3);
         assert_eq!(k.map.lookup(1), 0x3a);
         k.set_active_layers(1);
-        let mut map = [0xffff; 800];
+        let mut map = [0xffff; KEYS];
         map[0] = 4;
         map[80] = 5;
-        map[720] = 6;
+        map[9 * POSITIONS] = 6;
         k.configure_keymap(&map, false);
         assert_eq!(k.map.lookup(0), 0x29);
         k.set_active_layers(1 << 11);
@@ -1182,7 +1186,7 @@ mod tests {
     fn transparent_factory_keys_follow_activation_order_then_fall_back_to_layer_zero() {
         use crate::hid::Key;
         let mut map = Keymap {
-            custom: Some([Action::Key(Key::B).code(); 800]),
+            custom: Some([Action::Key(Key::B).code(); KEYS]),
             ..Keymap::default()
         };
         map.activate(2, &mut |_| {});
@@ -1212,7 +1216,7 @@ mod tests {
         ]
         .map(Action::code);
         assert_eq!(codes, [0x442b, 0x4401, 0x4454]);
-        let mut map = [Action::Trans.code(); 800];
+        let mut map = [Action::Trans.code(); KEYS];
         map[..3].copy_from_slice(&codes);
         let mut k = Keyboard::default();
         k.configure_keymap(&map, true);
@@ -1225,7 +1229,7 @@ mod tests {
     #[test]
     fn toggle_and_move_are_edges_and_transparent_differs_from_empty() {
         let mut k = Keyboard::default();
-        let mut map = [0xffff; 800];
+        let mut map = [0xffff; KEYS];
         map[..4].copy_from_slice(&[TOGGLE + 1, 4, 5, MOVE + 2]);
         map[81] = 0;
         map[163] = MOVE;
@@ -1247,7 +1251,7 @@ mod tests {
     #[test]
     fn duplicate_shifts_and_held_keys_survive_remapping() {
         let mut k = Keyboard::default();
-        let mut map = [0xffff; 800];
+        let mut map = [0xffff; KEYS];
         map[..4].copy_from_slice(&[SHIFT + 1, SHIFT + 1, 4, 5]);
         map[82] = 6;
         map[83] = 7;
@@ -1270,7 +1274,7 @@ mod tests {
     #[test]
     fn chords_and_ten_bit_consumer_codes_release_independently() {
         let mut k = Keyboard::default();
-        let mut map = [0; 800];
+        let mut map = [0; KEYS];
         map[..4].copy_from_slice(&[0x0904, 0x1605, 0x4a23, 0xe4]);
         k.configure_keymap(&map, true);
         scan(&mut k, 15);
@@ -1286,7 +1290,7 @@ mod tests {
     #[test]
     fn unavailable_shift_is_ignored_across_mode_changes() {
         let mut k = Keyboard::default();
-        let mut map = [0; 800];
+        let mut map = [0; KEYS];
         map[0] = SHIFT + 11;
         k.configure_keymap(&map, true);
         scan(&mut k, 1);

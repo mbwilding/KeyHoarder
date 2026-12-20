@@ -15,9 +15,10 @@ use embassy_usb::{
     class::hid::{self, HidReader, HidReaderWriter, HidWriter, ReadError},
     driver::{Driver, EndpointError},
 };
+use keyboard_engine::geometry::{COLORS, KEYS};
 use keyboard_settings::{Configuration, Model};
 
-const TABLES: [usize; 6] = [800 * 2, 774 * 2, 289 * 2, 2048, 64, 1780];
+const TABLES: [usize; 6] = [KEYS * 2, 774 * 2, 289 * 2, 2048, 64, COLORS];
 
 pub struct Config<'d, D: Driver<'d>> {
     reader: HidReader<'d, D, REPORT>,

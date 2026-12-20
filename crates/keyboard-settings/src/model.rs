@@ -6,7 +6,7 @@ pub use record::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD};
 pub struct Model {
     pub(crate) settings: Settings,
     pub(crate) lighting: LightingEdits,
-    pub(crate) custom: [u16; 800],
+    pub(crate) custom: [u16; keyboard_engine::geometry::KEYS],
     pub(crate) transparency: Transparency,
     pub(crate) only_custom: bool,
     pub(crate) default_layer: u16,
@@ -30,18 +30,24 @@ pub struct Model {
 
 impl Default for Model {
     fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Model {
+    pub const fn new() -> Self {
         Self {
-            settings: Settings::default(),
-            lighting: LightingEdits::default(),
-            custom: core::array::from_fn(default_code),
-            transparency: Transparency::default(),
+            settings: Settings::new(),
+            lighting: LightingEdits::new(),
+            custom: keyboard_engine::layout::default_keys(),
+            transparency: Transparency::new(),
             only_custom: false,
             default_layer: 0,
             combo_dirty: false,
             entry_map_dirty: false,
             entry_end: 0,
             pending_entry_end: 0,
-            aliases: Aliases::default(),
+            aliases: Aliases::new(),
             remap_remaining: None,
             tap_hold_dirty: false,
             pointer_dirty: false,
@@ -55,9 +61,7 @@ impl Default for Model {
             layer_names: [[0; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT],
         }
     }
-}
 
-impl Model {
     /// Only custom layers and the default layer, as stored.
     pub fn layout(&self) -> (bool, u16) {
         (self.only_custom, self.default_layer)

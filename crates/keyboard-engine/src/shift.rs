@@ -37,7 +37,7 @@ pub struct Shift {
 impl Default for Shift {
     fn default() -> Self {
         Self {
-            auto_enabled: true,
+            auto_enabled: false,
             auto_ms: 175,
             auto: Auto::Idle,
             tap: None,
@@ -227,9 +227,15 @@ impl Shift {
 mod tests {
     use super::*;
 
+    fn enabled() -> Shift {
+        let mut shift = Shift::default();
+        shift.configure(true, 175, true, 5000, 7);
+        shift
+    }
+
     #[test]
     fn rollover_taps_in_order_and_holds_once_across_timer_wrap() {
-        let mut shift = Shift::default();
+        let mut shift = enabled();
         assert_eq!(shift.auto_state(), [1, 175, 0, 0, 0, 0, 0, 0]);
         let start = u32::MAX - 100;
         assert_eq!(shift.transform(AUTO_FIRST + 4, 0, start), 0);
@@ -251,7 +257,7 @@ mod tests {
 
     #[test]
     fn taps_before_interrupting_modifier_and_on_early_release() {
-        let mut shift = Shift::default();
+        let mut shift = enabled();
         assert_eq!(shift.transform(AUTO_FIRST + 0x38, 79, 100), 0);
         assert_eq!(shift.transform(0xe1, 0, 111), 0xe1);
         assert_eq!(shift.take_tap(), Some(0x38));
@@ -265,7 +271,7 @@ mod tests {
 
     #[test]
     fn invalid_disabled_and_unresolved_gestures_degrade_to_plain_keys() {
-        let mut shift = Shift::default();
+        let mut shift = enabled();
         assert_eq!(shift.transform(AUTO_FIRST + 0x39, 1, 10), 0x39);
         shift.set_gesture_pending(true);
         assert_eq!(shift.transform(AUTO_FIRST + 6, 2, 12), 6);
@@ -281,7 +287,7 @@ mod tests {
 
     #[test]
     fn caps_word_shifts_letters_only_and_preserves_hyphenated_words() {
-        let mut shift = Shift::default();
+        let mut shift = enabled();
         assert_eq!(shift.transform(CAPS_WORD, 0, 20), 0);
         assert_eq!(shift.caps_state(), [1, 1, 5000, 7]);
         assert_eq!(shift.transform(AUTO_FIRST + 0x1d, 1, 21), SHIFT | 0x1d);
@@ -310,7 +316,7 @@ mod tests {
 
     #[test]
     fn modifiers_and_synthetic_codes_do_not_extend_idle_timer() {
-        let mut shift = Shift::default();
+        let mut shift = enabled();
         shift.configure(true, 60, true, 20, 1);
         shift.transform(CAPS_WORD, 0, u32::MAX - 20);
         shift.transform(0x27, 1, u32::MAX - 10);

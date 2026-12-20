@@ -32,6 +32,17 @@ pub struct Info {
 }
 
 impl Info {
+    pub const fn new() -> Self {
+        Self {
+            #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+            wireless_device: None,
+            connected: false,
+            level: None,
+            status: None,
+            version: None,
+        }
+    }
+
     pub fn device(&self, cable: u16) -> u16 {
         #[cfg(any(feature = "host-model", feature = "rf-replay"))]
         if let Some(device) = self.wireless_device {
@@ -45,6 +56,15 @@ impl Info {
 pub struct Telemetry {
     pub left: Info,
     pub right: Info,
+}
+
+impl Telemetry {
+    pub const fn new() -> Self {
+        Self {
+            left: Info::new(),
+            right: Info::new(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

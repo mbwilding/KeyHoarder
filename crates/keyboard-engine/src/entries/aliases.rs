@@ -21,10 +21,7 @@ pub struct Rebuild {
 
 impl Default for Aliases {
     fn default() -> Self {
-        Self {
-            entries: [Entry::default(); ACTIVE],
-            used: 0,
-        }
+        Self::new()
     }
 }
 
@@ -37,6 +34,17 @@ pub fn store(code: u16, map: &[u16; 774]) -> u16 {
 }
 
 impl Aliases {
+    pub const fn new() -> Self {
+        Self {
+            entries: [Entry {
+                numeric: 0,
+                binding: 0,
+                flags: [0; 2],
+            }; ACTIVE],
+            used: 0,
+        }
+    }
+
     #[cfg(any(test, feature = "host-model"))]
     pub fn rebuild(&mut self, map: &[u16; 774]) {
         let mut cursor = Rebuild::default();

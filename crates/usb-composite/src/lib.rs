@@ -498,9 +498,13 @@ impl<'a, P: Platform> Usb<'a, P> {
     }
 
     pub async fn run<D: Driver<'a>>(&'a mut self, driver: D) {
-        let Session { events, power } = self.bus;
         let mut settings = Configuration::default();
-        let settings = &mut settings;
+        self.run_with(driver, &mut settings).await;
+    }
+
+    /// Runs with settings the board keeps, for a board without the stack to hold them.
+    pub async fn run_with<D: Driver<'a>>(&'a mut self, driver: D, settings: &mut Configuration) {
+        let Session { events, power } = self.bus;
         self.platform.prepare(settings);
         settings.set_device_id(self.device_id);
         settings.chip_info = self.chip_info;

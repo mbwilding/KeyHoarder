@@ -207,3 +207,20 @@ fn a_session_reset_fails_a_pending_save_and_drops_requests() {
     assert!(!config.take_bootloader_request());
     assert!(config.trigger.is_none());
 }
+
+#[test]
+fn an_unsaved_keyboard_runs_the_settings_it_reports() {
+    let model = Model::default();
+    let get = |name| model.scalar(scalar(name)).unwrap();
+    let keyboard = Keyboard::default();
+    assert_eq!(get("autoshift.enabled"), 0);
+    assert_eq!(
+        keyboard.shift.auto_state()[..2],
+        [get("autoshift.enabled"), get("autoshift.timeout")]
+    );
+    let timing = keyboard.entries.timing;
+    assert_eq!(
+        [timing.hold, timing.tap_window].map(u32::from),
+        [get("taphold.hold"), get("taphold.tapWindow")].map(u32::from)
+    );
+}

@@ -97,7 +97,7 @@ impl Display {
         self.mark(PALETTE | MODE);
     }
 
-    pub fn set_colors(&mut self, colors: &[u8; 1780]) {
+    pub fn set_colors(&mut self, colors: &[u8; crate::geometry::COLORS]) {
         self.state.colors.copy_from_slice(colors);
         self.mark(KEYS | GLOW | MODE);
     }

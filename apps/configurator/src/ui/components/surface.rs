@@ -31,8 +31,8 @@ pub fn card(p: &Palette, title: &str, body: El) -> El {
 fn icon(title: &str) -> Option<&'static str> {
     Some(match title {
         "Layers" => "M12 4 3 9l9 5 9-5zM3 13l9 5 9-5M3 17l9 5 9-5",
-        "Dual function keys" => "M3 6h18v12H3zM12 6v12M6 10h3M15 10h3",
-        "Superkeys" => "M13 2 5 13h6l-1 9 8-11h-6z",
+        "Tap-hold keys" => "M3 6h18v12H3zM12 6v12M6 10h3M15 10h3",
+        "Multi-action keys" => "M13 2 5 13h6l-1 9 8-11h-6z",
         "Auto shift" => "M12 3 4 12h4v8h8v-8h4z",
         "Combos" => "M3 4h9v9H3zM12 11h9v9h-9z",
         "Caps Word" => "M5 19 9 7l4 12M6.5 15h5M16 19v-6M13.5 15.5 16 13l2.5 2.5",

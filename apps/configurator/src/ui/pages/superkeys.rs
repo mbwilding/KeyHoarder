@@ -39,7 +39,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             s,
             p,
             "superkey-select",
-            "Superkeys",
+            "Multi-action keys",
             (s.ui.superkey < kb.superkeys.len()).then_some(s.ui.superkey),
             kb.superkeys
                 .iter()
@@ -70,7 +70,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
         ))
         .child(controls::meter(
             p,
-            "Superkeys",
+            "Multi-action keys",
             kb.superkeys.len(),
             kb.superkey_capacity(),
         ))
@@ -155,7 +155,7 @@ pub fn view(s: &State, p: &Palette) -> El {
     let content = match kb.superkeys.get(s.ui.superkey) {
         None => surface::empty(
             p,
-            "No Superkeys yet",
+            "No multi-action keys yet",
             "Press New to create one, then assign it to a key in the Layout Editor.",
         ),
         Some(key) => col()
@@ -163,7 +163,7 @@ pub fn view(s: &State, p: &Palette) -> El {
             .gap(16.0)
             .child(surface::callout(
                 p,
-                "A Superkey does something different for each way it is pressed. Choose an action, then pick what it does. No key clears it.",
+                "A multi-action key does something different for each way it is pressed. Choose an action, then pick what it does. No key clears it.",
             ))
             .child(actions(s, p, key))
             .child(picker::picker(s, p, s.picked().map(|c| if c == NONE { 0 } else { c }), true)),

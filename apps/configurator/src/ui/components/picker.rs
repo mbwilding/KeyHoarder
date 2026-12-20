@@ -27,7 +27,7 @@ impl PickerTab {
             Self::Keys => "Keys & Shortcuts",
             Self::Layers => "Layers & Modifiers",
             Self::Macros => "Macros",
-            Self::Superkeys => "Superkeys",
+            Self::Superkeys => "Multi-action",
             Self::Media => "Media & LED",
             Self::Mouse => "Mouse",
             Self::Wireless => "Wireless",
@@ -716,7 +716,7 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>) -> El {
         .child(group(p, "One shot modifier", oneshot))
         .child(group(
             p,
-            "Dual function",
+            "Tap-hold",
             col()
                 .gap(8.0)
                 .child(text(hint).font(theme::BODY).color(p.soft))
@@ -925,8 +925,8 @@ fn tabbed(
         ),
         PickerTab::Superkeys => numbered_tab(
             p,
-            "Use a Superkey",
-            "No Superkeys yet. Create one in the Superkeys Editor.",
+            "Use a multi-action key",
+            "No multi-action keys yet. Create one under Multi-action Keys.",
             kc::SUPERKEY,
             kb.superkeys
                 .iter()

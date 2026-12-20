@@ -53,7 +53,7 @@ fn update(s: &State, p: &Palette) -> El {
     let mut card = col()
         .gap(12.0)
         .child(note(
-            "Installs an application image built for the Defy's wireless Neuron, as a .bin linked for 0x2E000. The image must include loader entry by key, or the next update needs the button inside the Neuron. Unsaved changes are lost.",
+            "Installs an application image built for the Defy's wireless controller, as a .bin linked for 0x2E000. The image must include loader entry by key, or the next update needs the button inside the controller. Unsaved changes are lost.",
         ))
         .child(chosen)
         .child(

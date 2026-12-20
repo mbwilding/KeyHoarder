@@ -357,7 +357,7 @@ pub fn describe(code: u16) -> Legend {
             legend(format!("L{} /", u16::from(layer) + 1), tap(usage & 0x7f))
         }
         Action::Macro(n) => legend("MACRO", (u16::from(n) + 1).to_string()),
-        Action::Superkey(n) => legend("SUPER", (u16::from(n) + 1).to_string()),
+        Action::Superkey(n) => legend("MULTI", (u16::from(n) + 1).to_string()),
         Action::AutoShift(usage) => legend("AUTOSHIFT", tap(usage)),
         Action::Special(s) => legend(s.top, s.label),
         Action::Unknown(code) => legend("CODE", format!("#{code}")),
@@ -396,7 +396,7 @@ pub fn name(code: u16) -> String {
             u16::from(layer) + 1
         ),
         Action::Macro(n) => format!("Macro {}", u16::from(n) + 1),
-        Action::Superkey(n) => format!("Superkey {}", u16::from(n) + 1),
+        Action::Superkey(n) => format!("Multi-action {}", u16::from(n) + 1),
         Action::AutoShift(usage) => format!("{} with auto shift", usage_name(usage)),
         Action::Special(s) => s.name.into(),
         Action::Unknown(code) => format!("Key code {code}"),

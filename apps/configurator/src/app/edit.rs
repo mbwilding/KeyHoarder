@@ -576,7 +576,7 @@ impl State {
             .then(|| superkeys::encode(&next, words))
             .flatten();
         let Some(encoded) = encoded else {
-            self.notify(Tone::Bad, "All Superkeys are in use.");
+            self.notify(Tone::Bad, "All multi-action keys are in use.");
             return false;
         };
         kb.superkeys = next;
@@ -616,10 +616,10 @@ impl State {
             .as_ref()
             .is_some_and(|kb| index < kb.superkeys.len())
         {
-            return self.notify(Tone::Info, "Create a Superkey first.");
+            return self.notify(Tone::Info, "Create a multi-action key first.");
         }
         if (keycode::SUPERKEY..keycode::SUPERKEY + 128).contains(&code) {
-            return self.notify(Tone::Bad, "A Superkey cannot run another Superkey.");
+            return self.notify(Tone::Bad, "A multi-action key cannot run another one.");
         }
         let code = if code == keycode::NO_KEY {
             superkeys::NONE

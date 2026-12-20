@@ -18,8 +18,8 @@ pub enum Section {
 impl Section {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Typing => "Dual function keys",
-            Self::Superkeys => "Superkeys",
+            Self::Typing => "Tap-hold keys",
+            Self::Superkeys => "Multi-action keys",
             Self::AutoShift => "Auto shift",
             Self::Combos => "Combos",
             Self::CapsWord => "Caps Word",
@@ -112,7 +112,7 @@ pub const SETTINGS: &[Setting] = &[
         "qukeys.holdTimeout",
         Typing,
         "Hold timeout",
-        "How long a dual function key is held before it acts as its hold action.",
+        "How long a tap-hold key is held before it acts as its hold action.",
         slider(1, 1000, 1, "ms"),
     ),
     setting(
@@ -140,14 +140,14 @@ pub const SETTINGS: &[Setting] = &[
         "superkeys.holdstart",
         Superkeys,
         "Hold timeout",
-        "How long a Superkey is held before its hold action starts.",
+        "How long a multi-action key is held before its hold action starts.",
         slider(120, 500, 1, "ms"),
     ),
     setting(
         "superkeys.timeout",
         Superkeys,
         "Next tap timeout",
-        "How long a Superkey waits for a second tap.",
+        "How long a multi-action key waits for a second tap.",
         slider(1, 500, 1, "ms"),
     ),
     setting(

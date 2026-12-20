@@ -45,7 +45,7 @@ impl Page {
             Page::Layout => "Layout Editor",
             Page::Live => "Live",
             Page::Macros => "Macro Editor",
-            Page::Superkeys => "Superkeys Editor",
+            Page::Superkeys => "Multi-action Keys",
             Page::Combos => "Combo Editor",
             Page::Preferences => "Settings",
             Page::Firmware => "Firmware Update",

@@ -81,7 +81,8 @@ pub enum Out {
 
 #[derive(Clone, Copy)]
 enum Kind {
-    Down(Entry),
+    /// A press, with its entry once it has reached the front of the queue.
+    Down(Option<Entry>),
     Up,
 }
 
@@ -113,6 +114,7 @@ pub struct Gestures {
     len: usize,
     down: u128,
     typed: Option<u32>,
+    force: bool,
 }
 
 impl Default for Gestures {
@@ -127,6 +129,7 @@ impl Default for Gestures {
             len: 0,
             down: 0,
             typed: None,
+            force: false,
         }
     }
 }
@@ -141,68 +144,37 @@ impl Gestures {
         self.len = 0;
         self.down = 0;
         self.typed = None;
+        self.force = false;
     }
 
-    pub fn press(&mut self, position: u8, now: u32, entry: Entry, out: &mut impl FnMut(Out)) {
-        let recent = self
-            .typed
-            .is_some_and(|time| now.wrapping_sub(time) <= u32::from(self.timing.prior));
-        let entry = if gesture(&entry) && recent && !modifier(entry[0]) && !self.waiting(position) {
-            [entry[0], NONE, NONE, NONE, NONE]
-        } else {
-            entry
-        };
-        if !gesture(&entry) && typing(entry[0]) {
-            self.typed = Some(now);
-        }
-        self.push(
-            Edge {
-                position,
-                time: now,
-                kind: Kind::Down(entry),
-            },
-            now,
-            out,
-        );
-    }
-
-    pub fn release(&mut self, position: u8, now: u32, out: &mut impl FnMut(Out)) {
-        self.push(
-            Edge {
-                position,
-                time: now,
-                kind: Kind::Up,
-            },
-            now,
-            out,
-        );
-    }
-
-    /// Decides whatever the passing of time settles. Call it on every scan.
-    pub fn tick(&mut self, now: u32, out: &mut impl FnMut(Out)) {
-        while self.len != 0 && self.step(now, out) {}
-    }
-
-    /// Whether the key at a position has a gesture in the queue that a new press continues.
-    fn waiting(&self, position: u8) -> bool {
-        self.queue[..self.len].iter().any(|e| {
-            e.position == position && matches!(e.kind, Kind::Down(entry) if gesture(&entry))
+    /// Queues a key going down. Returns false when there was no room: take everything
+    /// [`Self::next`] offers, then press again.
+    pub fn press(&mut self, position: u8, now: u32) -> bool {
+        self.push(Edge {
+            position,
+            time: now,
+            kind: Kind::Down(None),
         })
     }
 
-    fn push(&mut self, edge: Edge, now: u32, out: &mut impl FnMut(Out)) {
+    /// Queues a key coming up, with the same contract as [`Self::press`].
+    pub fn release(&mut self, position: u8, now: u32) -> bool {
+        self.push(Edge {
+            position,
+            time: now,
+            kind: Kind::Up,
+        })
+    }
+
+    fn push(&mut self, edge: Edge) -> bool {
         if self.len == QUEUE {
             // Out of room: the oldest key stops waiting and becomes its tap action, held.
-            if let Kind::Down(entry) = &mut self.queue[0].kind {
-                *entry = [entry[0], NONE, NONE, NONE, NONE];
-            }
-            self.tick(now, out);
+            self.force = true;
+            return false;
         }
-        if self.len < QUEUE {
-            self.queue[self.len] = edge;
-            self.len += 1;
-        }
-        self.tick(now, out);
+        self.queue[self.len] = edge;
+        self.len += 1;
+        true
     }
 
     fn remove(&mut self, index: usize) {
@@ -210,62 +182,76 @@ impl Gestures {
         self.len -= 1;
     }
 
-    /// Handles the edge at the head of the queue. Returns whether it made progress.
-    fn step(&mut self, now: u32, out: &mut impl FnMut(Out)) -> bool {
-        let head = self.queue[0];
-        let bit = 1u128 << (head.position & 127);
-        let entry = match head.kind {
-            Kind::Up => {
-                self.remove(0);
-                if self.down & bit != 0 {
-                    self.down &= !bit;
-                    out(Out::Release {
-                        position: head.position,
-                    });
+    /// The next thing that is settled as of `now`, in the order typed. Call it until it gives
+    /// nothing after every edge and on every scan. `lookup` gives the entry of the key at a
+    /// position; it is asked when that key's press reaches the front, so a layer that an
+    /// earlier hold has just switched to already applies.
+    pub fn next(&mut self, now: u32, mut lookup: impl FnMut(u8) -> Entry) -> Option<Out> {
+        while self.len != 0 {
+            let head = self.queue[0];
+            let position = head.position;
+            let bit = 1u128 << (position & 127);
+            let entry = match head.kind {
+                Kind::Up => {
+                    self.remove(0);
+                    if self.down & bit != 0 {
+                        self.down &= !bit;
+                        return Some(Out::Release { position });
+                    }
+                    continue;
                 }
-                return true;
-            }
-            Kind::Down(entry) => entry,
-        };
-        if !gesture(&entry) {
-            self.remove(0);
-            if !none(entry[0]) {
+                Kind::Down(Some(entry)) => entry,
+                Kind::Down(None) => {
+                    let entry = lookup(position);
+                    let recent = self.typed.is_some_and(|time| {
+                        head.time.wrapping_sub(time) <= u32::from(self.timing.prior)
+                    });
+                    let entry = if gesture(&entry) && recent && !modifier(entry[0]) {
+                        [entry[0], NONE, NONE, NONE, NONE]
+                    } else {
+                        entry
+                    };
+                    self.queue[0].kind = Kind::Down(Some(entry));
+                    entry
+                }
+            };
+            let forced = core::mem::take(&mut self.force);
+            if !gesture(&entry) || forced {
+                self.remove(0);
+                if typing(entry[0]) {
+                    self.typed = Some(head.time);
+                }
                 self.down |= bit;
-                out(Out::Press {
-                    position: head.position,
+                return Some(Out::Press {
+                    position,
                     code: entry[0],
                 });
             }
-            return true;
-        }
-        match self.decide(&entry, now) {
-            Decision::Wait => false,
-            Decision::Tap { code, twice, last } => {
-                if typing(code) {
-                    self.typed = Some(head.time);
+            match self.decide(&entry, now) {
+                Decision::Wait => return None,
+                Decision::Tap { code, twice, last } => {
+                    if typing(code) {
+                        self.typed = Some(head.time);
+                    }
+                    self.drop_key(position, last);
+                    if !none(code) {
+                        return Some(Out::Tap {
+                            position,
+                            code,
+                            twice,
+                        });
+                    }
                 }
-                self.drop_key(head.position, last);
-                if !none(code) {
-                    out(Out::Tap {
-                        position: head.position,
-                        code,
-                        twice,
-                    });
+                Decision::Hold { code, down } => {
+                    self.drop_key(position, down);
+                    if !none(code) {
+                        self.down |= bit;
+                        return Some(Out::Press { position, code });
+                    }
                 }
-                true
-            }
-            Decision::Hold { code, down } => {
-                self.drop_key(head.position, down);
-                if !none(code) {
-                    self.down |= bit;
-                    out(Out::Press {
-                        position: head.position,
-                        code,
-                    });
-                }
-                true
             }
         }
+        None
     }
 
     /// Removes the edges of one key up to and including index `last`.
@@ -400,28 +386,45 @@ mod tests {
     const TAP_HOLD: Entry = [A, SHIFT, NONE, NONE, NONE];
     const FULL: Entry = [A, SHIFT, CTRL, C, 0xe2];
 
-    #[derive(Default)]
     struct Bench {
         g: Gestures,
+        map: [Entry; 64],
         out: Vec<Out>,
+    }
+
+    impl Default for Bench {
+        fn default() -> Self {
+            Self {
+                g: Gestures::default(),
+                map: [[0, NONE, NONE, NONE, NONE]; 64],
+                out: Vec::new(),
+            }
+        }
     }
 
     impl Bench {
         fn down(&mut self, position: u8, now: u32, entry: Entry) -> &mut Self {
-            let out = &mut self.out;
-            self.g.press(position, now, entry, &mut |o| out.push(o));
-            self
+            self.map[usize::from(position)] = entry;
+            if !self.g.press(position, now) {
+                self.at(now);
+                assert!(self.g.press(position, now));
+            }
+            self.at(now)
         }
 
         fn up(&mut self, position: u8, now: u32) -> &mut Self {
-            let out = &mut self.out;
-            self.g.release(position, now, &mut |o| out.push(o));
-            self
+            if !self.g.release(position, now) {
+                self.at(now);
+                assert!(self.g.release(position, now));
+            }
+            self.at(now)
         }
 
         fn at(&mut self, now: u32) -> &mut Self {
-            let out = &mut self.out;
-            self.g.tick(now, &mut |o| out.push(o));
+            let map = &self.map;
+            while let Some(out) = self.g.next(now, |p| map[usize::from(p)]) {
+                self.out.push(out);
+            }
             self
         }
 
@@ -647,6 +650,23 @@ mod tests {
     }
 
     #[test]
+    fn a_key_is_looked_up_when_it_reaches_the_front() {
+        let mut b = Bench::default();
+        b.down(0, 0, TAP_HOLD).down(1, 60, PLAIN_B);
+        // The hold switches layer before the waiting key is looked up.
+        b.map[1] = [C, NONE, NONE, NONE, NONE];
+        b.up(1, 90);
+        assert_eq!(b.take(), [press(0, SHIFT), press(1, C), release(1)]);
+    }
+
+    #[test]
+    fn a_blocked_key_still_reports_its_press() {
+        let mut b = Bench::default();
+        b.down(1, 0, [0, NONE, NONE, NONE, NONE]).up(1, 10);
+        assert_eq!(b.take(), [press(1, 0), release(1)]);
+    }
+
+    #[test]
     fn times_wrap() {
         let mut b = Bench::default();
         let start = u32::MAX - 100;
@@ -657,7 +677,7 @@ mod tests {
     #[test]
     fn reset_forgets_everything() {
         let mut b = Bench::default();
-        b.down(0, 0, TAP_HOLD).down(1, 5, PLAIN_B);
+        b.down(0, 0, TAP_HOLD).down(1, 5, PLAIN_B).up(1, 6);
         b.g.reset();
         b.at(1000).up(0, 1001).up(1, 1002);
         assert!(b.take().is_empty() && !b.g.pending());

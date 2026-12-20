@@ -137,7 +137,7 @@ fn read_table(model: &Model, table: Table, offset: usize, out: &mut [u8]) {
     };
     match table {
         Table::Keys => put_words(out, &mut |i| model.key(i).unwrap_or(0)),
-        Table::Superkeys => put_words(out, &mut |i| model.superkeys()[i]),
+        Table::MultiActions => put_words(out, &mut |i| model.multi_actions()[i]),
         Table::Combos => put_words(out, &mut |i| model.combos()[i]),
         Table::Macros => out.copy_from_slice(&model.macros()[offset..offset + out.len()]),
         Table::Palette => out.copy_from_slice(&model.palette()[offset..offset + out.len()]),
@@ -156,7 +156,7 @@ fn write_table(
     let n = words(data, &mut buffer);
     let result = match table {
         Table::Keys => model.set_keys(offset / 2, &buffer[..n]),
-        Table::Superkeys => model.set_superkeys(offset / 2, &buffer[..n]),
+        Table::MultiActions => model.set_multi_actions(offset / 2, &buffer[..n]),
         Table::Combos => model.set_combo_words(offset / 2, &buffer[..n]),
         Table::Macros => model.set_macros(offset, data),
         Table::Palette => model.set_palette(offset, data),
@@ -166,7 +166,7 @@ fn write_table(
 }
 
 fn word_table(table: Table) -> bool {
-    matches!(table, Table::Keys | Table::Superkeys | Table::Combos)
+    matches!(table, Table::Keys | Table::MultiActions | Table::Combos)
 }
 
 fn bounds(table: Table, offset: u16, len: usize) -> Result<usize, Reason> {

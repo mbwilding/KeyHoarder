@@ -1,4 +1,4 @@
-use super::{ACTIVE, SUPER, conversion};
+use super::{ACTIVE, MULTI_ACTION, conversion};
 
 #[derive(Clone, Copy, Default)]
 struct Entry {
@@ -29,10 +29,10 @@ impl Default for Aliases {
 }
 
 pub fn store(code: u16, map: &[u16; 774]) -> u16 {
-    if !(SUPER..=54107).contains(&code) {
+    if !(MULTI_ACTION..=54107).contains(&code) {
         return code;
     }
-    let [tap, hold, a, b, c, _] = map.as_chunks::<6>().0[usize::from(code - SUPER)];
+    let [tap, hold, a, b, c, _] = map.as_chunks::<6>().0[usize::from(code - MULTI_ACTION)];
     conversion::encode([tap, hold, a, b, c]).unwrap_or(code)
 }
 
@@ -67,7 +67,7 @@ impl Aliases {
             if let Some(numeric) = conversion::registered([tap, hold, a, b, c]) {
                 self.entries[next] = Entry {
                     numeric,
-                    binding: SUPER + i as u16,
+                    binding: MULTI_ACTION + i as u16,
                     flags: [(tap >> 8) as u8, (hold >> 8) as u8],
                 };
                 next += 1;
@@ -86,7 +86,7 @@ impl Aliases {
     }
 
     pub fn read(&self, code: u16) -> u16 {
-        if conversion::is_qukey(code)
+        if conversion::is_tap_hold(code)
             && let Some(entry) = self.find(code)
         {
             return entry.binding;
@@ -95,7 +95,7 @@ impl Aliases {
     }
 
     pub(super) fn actions(&self, code: u16) -> Option<[u16; 2]> {
-        if !conversion::is_qukey(code) {
+        if !conversion::is_tap_hold(code) {
             return None;
         }
         conversion::decode(code, self.find(code).map_or([0; 2], |e| e.flags))
@@ -123,9 +123,13 @@ mod tests {
                 assert!(cursor.next.is_multiple_of(8));
             }
             for i in 0..ACTIVE {
-                let code = store(SUPER + i as u16, &map);
+                let code = store(MULTI_ACTION + i as u16, &map);
                 if i % 3 != 0 && i != stop {
-                    let expected = if i < stop { SUPER + i as u16 } else { code };
+                    let expected = if i < stop {
+                        MULTI_ACTION + i as u16
+                    } else {
+                        code
+                    };
                     assert_eq!(aliases.read(code), expected);
                 }
             }
@@ -141,15 +145,19 @@ mod tests {
         }
         let mut aliases = Aliases::default();
         aliases.rebuild(&map);
-        for id in [SUPER + 1, SUPER + ACTIVE as u16, SUPER + 127] {
+        for id in [
+            MULTI_ACTION + 1,
+            MULTI_ACTION + ACTIVE as u16,
+            MULTI_ACTION + 127,
+        ] {
             assert_eq!(store(id, &map), 0xc095);
         }
-        assert_eq!(store(SUPER + 128, &map), SUPER + 128);
+        assert_eq!(store(MULTI_ACTION + 128, &map), MULTI_ACTION + 128);
         assert_eq!(aliases.read(0xc095), 0xc095);
         assert_eq!(aliases.actions(0xc095), Some([4, 224]));
         map[..6].copy_from_slice(&row);
         aliases.rebuild(&map);
-        assert_eq!(aliases.read(0xc095), SUPER);
+        assert_eq!(aliases.read(0xc095), MULTI_ACTION);
         assert_eq!(aliases.actions(0xc095), Some([0x0804, 224]));
     }
 }

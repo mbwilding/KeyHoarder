@@ -4,7 +4,7 @@
 use crate::app::State;
 use crate::model::{
     keycode::{self as kc, Action},
-    superkeys::ACTION_NAMES,
+    multi_actions::ACTION_NAMES,
 };
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};

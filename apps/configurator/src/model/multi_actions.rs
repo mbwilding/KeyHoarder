@@ -1,11 +1,11 @@
-//! The Superkey table: six words per key, five actions and a zero, ended by a slot of `0xFFFF`.
+//! The multi-action table: six words per key, five actions and a zero, ended by a slot of `0xFFFF`.
 
 pub const ACTIONS: usize = 5;
 /// An action slot with nothing assigned.
 pub const NONE: u16 = 1;
 const SLOT: usize = ACTIONS + 1;
 
-pub type Superkey = [u16; ACTIONS];
+pub type MultiAction = [u16; ACTIONS];
 
 pub const ACTION_NAMES: [&str; ACTIONS] = [
     "Tap",
@@ -19,7 +19,7 @@ pub fn capacity(words: usize) -> usize {
     words / SLOT
 }
 
-pub fn parse(words: &[u16]) -> Vec<Superkey> {
+pub fn parse(words: &[u16]) -> Vec<MultiAction> {
     let mut keys = Vec::new();
     for slot in words.as_chunks::<SLOT>().0 {
         if slot.iter().all(|&w| w == u16::MAX) {
@@ -35,7 +35,7 @@ pub fn parse(words: &[u16]) -> Vec<Superkey> {
 }
 
 /// The whole table. `None` when there are more keys than slots.
-pub fn encode(keys: &[Superkey], words: usize) -> Option<Vec<u16>> {
+pub fn encode(keys: &[MultiAction], words: usize) -> Option<Vec<u16>> {
     if keys.len() > capacity(words) {
         return None;
     }

@@ -11,12 +11,12 @@ pub struct Model {
     pub(crate) only_custom: bool,
     pub(crate) default_layer: u16,
     pub(crate) combo_dirty: bool,
-    pub(crate) role_map_dirty: bool,
-    pub(crate) role_end: usize,
-    pub(crate) pending_role_end: usize,
+    pub(crate) entry_map_dirty: bool,
+    pub(crate) entry_end: usize,
+    pub(crate) pending_entry_end: usize,
     pub(crate) aliases: Aliases,
     pub(crate) remap_remaining: Option<Remap>,
-    pub(crate) role_dirty: bool,
+    pub(crate) tap_hold_dirty: bool,
     pub(crate) pointer_dirty: bool,
     pub(crate) idle_dirty: bool,
     pub(crate) shift_dirty: bool,
@@ -38,12 +38,12 @@ impl Default for Model {
             only_custom: false,
             default_layer: 0,
             combo_dirty: false,
-            role_map_dirty: false,
-            role_end: 0,
-            pending_role_end: 0,
+            entry_map_dirty: false,
+            entry_end: 0,
+            pending_entry_end: 0,
             aliases: Aliases::default(),
             remap_remaining: None,
-            role_dirty: false,
+            tap_hold_dirty: false,
             pointer_dirty: false,
             idle_dirty: false,
             shift_dirty: false,
@@ -128,13 +128,13 @@ impl Model {
                 get!("combos.idleTime"),
             );
         }
-        if core::mem::take(&mut self.role_map_dirty) {
+        if core::mem::take(&mut self.entry_map_dirty) {
             keyboard
-                .roles
-                .install_map(&self.settings.superkeys, &self.aliases);
+                .entries
+                .install_map(&self.settings.multi_actions, &self.aliases);
         }
-        if core::mem::take(&mut self.role_dirty) {
-            keyboard.roles.timing = keyboard_engine::gestures::Timing {
+        if core::mem::take(&mut self.tap_hold_dirty) {
+            keyboard.entries.timing = keyboard_engine::gestures::Timing {
                 hold: get!("taphold.hold"),
                 tap_window: get!("taphold.tapWindow"),
                 overlap: get!("taphold.overlap") as u8,
@@ -185,7 +185,10 @@ impl Model {
             None => return false,
             Some(Remap::Keys(end)) => *end,
             Some(Remap::Aliases(cursor)) => {
-                if self.aliases.rebuild_step(&self.settings.superkeys, cursor) {
+                if self
+                    .aliases
+                    .rebuild_step(&self.settings.multi_actions, cursor)
+                {
                     return true;
                 }
                 self.remap_remaining = None;
@@ -196,7 +199,7 @@ impl Model {
         for code in &mut self.custom[start..end] {
             let binding = self.aliases.read(*code);
             self.alias_rewrites |= binding != *code;
-            let next = aliases::store(binding, &self.settings.superkeys);
+            let next = aliases::store(binding, &self.settings.multi_actions);
             self.keymap_dirty |= next != *code;
             *code = next;
         }
@@ -204,7 +207,7 @@ impl Model {
             let mut cursor = aliases::Rebuild::default();
             if !self
                 .aliases
-                .rebuild_step(&self.settings.superkeys, &mut cursor)
+                .rebuild_step(&self.settings.multi_actions, &mut cursor)
             {
                 self.remap_remaining = None;
                 return false;
@@ -221,11 +224,11 @@ impl Model {
         self.idle_dirty |= name.starts_with("idleleds.");
         self.lighting.brightness |= name.starts_with("led.brightness");
         self.lighting.mode |= matches!(name, "led.mode" | "led.fade");
-        if name == "superkeys.map" {
-            self.role_map_dirty = true;
-            self.remap_remaining = Some(Remap::Keys(self.role_end));
+        if name == "multiactions.map" {
+            self.entry_map_dirty = true;
+            self.remap_remaining = Some(Remap::Keys(self.entry_end));
         }
-        self.role_dirty |= name.starts_with("taphold.");
+        self.tap_hold_dirty |= name.starts_with("taphold.");
         self.pointer_dirty |= name.starts_with("mouse.");
         self.combo_dirty |= name.starts_with("combos.");
         self.shift_dirty |= name.starts_with("capsword.") || name.starts_with("autoshift.");
@@ -256,38 +259,38 @@ impl Model {
     }
 
     /// Write keys from `offset`, in raw key codes. Writing from zero in order matches a
-    /// whole keymap upload, including the Superkey boundary used to refresh aliases.
+    /// whole keymap upload, including the multi-action boundary used to refresh aliases.
     pub fn set_keys(&mut self, offset: usize, keys: &[u16]) -> Result<(), Rejected> {
         let end = offset
             .checked_add(keys.len())
             .filter(|&e| e <= self.custom.len())
             .ok_or(Rejected)?;
         if offset == 0 {
-            self.pending_role_end = 0;
+            self.pending_entry_end = 0;
         }
         for (i, &key) in keys.iter().enumerate() {
             let at = offset + i;
             self.transparency.set(at, key);
-            self.custom[at] = aliases::store(key, &self.settings.superkeys);
-            if conversion::is_qukey(key) || (SUPER..=54107).contains(&key) {
-                self.pending_role_end = at + 1;
+            self.custom[at] = aliases::store(key, &self.settings.multi_actions);
+            if conversion::is_tap_hold(key) || (MULTI_ACTION..=54107).contains(&key) {
+                self.pending_entry_end = at + 1;
             }
         }
-        if self.role_end <= end {
-            self.role_end = self.pending_role_end;
+        if self.entry_end <= end {
+            self.entry_end = self.pending_entry_end;
         }
         self.keymap_dirty = true;
         Ok(())
     }
 
-    pub fn set_superkeys(&mut self, offset: usize, words: &[u16]) -> Result<(), Rejected> {
+    pub fn set_multi_actions(&mut self, offset: usize, words: &[u16]) -> Result<(), Rejected> {
         let slot = self
             .settings
-            .superkeys
+            .multi_actions
             .get_mut(offset..offset + words.len())
             .ok_or(Rejected)?;
         slot.copy_from_slice(words);
-        self.scalar_changed("superkeys.map");
+        self.scalar_changed("multiactions.map");
         Ok(())
     }
 
@@ -348,8 +351,8 @@ impl Model {
         self.custom.get(index).map(|&code| self.aliases.read(code))
     }
 
-    pub fn superkeys(&self) -> &[u16] {
-        &self.settings.superkeys
+    pub fn multi_actions(&self) -> &[u16] {
+        &self.settings.multi_actions
     }
 
     pub fn combos(&self) -> &[u16] {

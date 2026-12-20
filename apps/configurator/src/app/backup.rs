@@ -8,7 +8,7 @@ use keyboard_settings::{MAX_RECORD, Model};
 use rune::{FileDialogOptions, FileHandle, Tx};
 
 const TABLES: [Table; 6] = [
-    Table::Superkeys,
+    Table::MultiActions,
     Table::Keys,
     Table::Combos,
     Table::Macros,
@@ -32,7 +32,7 @@ impl State {
         for table in TABLES {
             let data = &kb.tables[table as usize];
             match table {
-                Table::Superkeys => model.set_superkeys(0, &words(data)),
+                Table::MultiActions => model.set_multi_actions(0, &words(data)),
                 Table::Keys => model.set_keys(0, &words(data)),
                 Table::Combos => model.set_combo_words(0, &words(data)),
                 Table::Macros => model.set_macros(0, data),
@@ -87,7 +87,7 @@ impl State {
         let keys: Vec<u16> = (0..positions).map(|i| model.key(i).unwrap_or(0)).collect();
         for table in TABLES {
             let data = match table {
-                Table::Superkeys => bytes(model.superkeys()),
+                Table::MultiActions => bytes(model.multi_actions()),
                 Table::Keys => bytes(&keys),
                 Table::Combos => bytes(model.combos()),
                 Table::Macros => model.macros().to_vec(),

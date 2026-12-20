@@ -195,7 +195,10 @@ pub(crate) fn run() {
         keys[..3].copy_from_slice(&[first, second, 53980]);
         keys[15] = 20;
         Script::default()
-            .words(config_protocol::Table::Superkeys, &[19, 21, 22, 23, 24, 1])
+            .words(
+                config_protocol::Table::MultiActions,
+                &[19, 21, 22, 23, 24, 1],
+            )
             .keymap(&keys, 0)
             .only_custom()
     };

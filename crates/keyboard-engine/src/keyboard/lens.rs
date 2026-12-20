@@ -197,11 +197,11 @@ mod tests {
     }
 
     #[test]
-    fn superkey_tap_and_hold_emit_balanced_events() {
+    fn multi_action_tap_and_hold_emit_balanced_events() {
         let mut k = keyboard(&[53980]);
         let mut map = [u16::MAX; 774];
         map[..5].copy_from_slice(&[54113, 54114, 1, 1, 1]);
-        k.roles.set_map(&map);
+        k.entries.set_map(&map);
         scan(&mut k, 0, 1, &[]);
         scan(&mut k, 1, 0, &[[3, 1], [3, 0]]);
         scan(&mut k, 100, 1, &[]);

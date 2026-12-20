@@ -143,7 +143,7 @@ impl Controller {
         self.dispatch_next_with(port, |_, _| {})
     }
 
-    pub fn paired_role_input(&self, keyboard: &keyboard_engine::keyboard::Keyboard) -> bool {
+    pub fn paired_gesture_input(&self, keyboard: &keyboard_engine::keyboard::Keyboard) -> bool {
         if !keyboard.uses_custom_map() {
             return false;
         }
@@ -171,7 +171,7 @@ impl Controller {
                     } else {
                         offset
                     };
-                    if keyboard.superkey_edge(row * 16 + column) {
+                    if keyboard.gesture_edge(row * 16 + column) {
                         return true;
                     }
                 }

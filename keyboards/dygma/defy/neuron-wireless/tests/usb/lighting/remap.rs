@@ -4,8 +4,8 @@ const A: u8 = 1 << Key::A as u8;
 const B: u8 = 1 << Key::B as u8;
 const C: u8 = 1 << Key::C as u8;
 const D: u8 = 1 << Key::D as u8;
-const FIRST: &str = "superkeys.map 4 5 6 7 8 1\n";
-const REPLACEMENT: &str = "superkeys.map 6 7 4 5 8 1\n";
+const FIRST: &str = "multiactions.map 4 5 6 7 8 1\n";
+const REPLACEMENT: &str = "multiactions.map 6 7 4 5 8 1\n";
 
 fn setup(io: &Io, poll: &mut dyn FnMut()) {
     request(io, poll, FIRST);

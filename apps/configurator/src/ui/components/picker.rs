@@ -640,7 +640,7 @@ fn modifier_chip(
     }
 }
 
-fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, dual_chips: bool) -> El {
+fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: bool) -> El {
     let numbered = |base: u16, count: u8| {
         let mut line = row().gap(6.0).flex_wrap();
         for n in 0..count {
@@ -679,14 +679,14 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, dual_chips: bool) -
     }
     let tap = code.and_then(kc::tap_usage);
     let plain = tap.map(u16::from);
-    let mut dual = row().gap(6.0).flex_wrap();
-    for (index, name) in kc::DUAL_MODIFIERS {
-        let target = tap.map(|t| kc::dual_modifier(index, t));
+    let mut hold_chips = row().gap(6.0).flex_wrap();
+    for (index, name) in kc::TAP_HOLD_MODIFIERS {
+        let target = tap.map(|t| kc::tap_hold_modifier(index, t));
         let on = target.is_some() && target == code;
         let next = if on { plain } else { target };
-        dual = dual.child(modifier_chip(
+        hold_chips = hold_chips.child(modifier_chip(
             p,
-            format!("dual/mod/{index}"),
+            format!("taphold/mod/{index}"),
             name,
             on,
             tap.is_some(),
@@ -697,13 +697,13 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, dual_chips: bool) -
             },
         ));
     }
-    for n in 0..layers.min(kc::DUAL_LAYERS) {
-        let target = tap.map(|t| kc::dual_layer(n, t));
+    for n in 0..layers.min(kc::TAP_HOLD_LAYERS) {
+        let target = tap.map(|t| kc::tap_hold_layer(n, t));
         let on = target.is_some() && target == code;
         let next = if on { plain } else { target };
-        dual = dual.child(chip(
+        hold_chips = hold_chips.child(chip(
             p,
-            format!("dual/layer/{n}"),
+            format!("taphold/layer/{n}"),
             &format!("Layer {}", n + 1),
             on,
             tap.is_some(),
@@ -752,14 +752,14 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, dual_chips: bool) -
         )
         .child(group(p, "One shot modifier", oneshot))
         // Where a key's own hold action is shown, that replaces these.
-        .children(dual_chips.then(|| {
+        .children(tap_hold_chips.then(|| {
             group(
                 p,
                 "Tap-hold",
                 col()
                     .gap(8.0)
                     .child(text(hint).font(theme::BODY).color(p.soft))
-                    .child(dual),
+                    .child(hold_chips),
             )
         }))
 }

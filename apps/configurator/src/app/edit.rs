@@ -6,7 +6,7 @@ use crate::model::{
     combos::{self, Combo},
     keycode,
     macros::{self, Macro, Step},
-    superkeys::{self, Superkey},
+    multi_actions::{self, MultiAction},
     text,
 };
 use config_protocol::{MAX_CHUNK, Request, Response, SaveState, Table};
@@ -593,22 +593,22 @@ impl State {
         self.send(&Request::TriggerMacro { id }, |_, _| {});
     }
 
-    // Superkeys.
+    // Multi-action keys.
 
-    fn edit_superkeys(&mut self, change: impl FnOnce(&mut Vec<Superkey>)) -> bool {
+    fn edit_multi_actions(&mut self, change: impl FnOnce(&mut Vec<MultiAction>)) -> bool {
         let Some(kb) = &mut self.kb else { return false };
-        let mut next = kb.superkeys.clone();
+        let mut next = kb.multi_actions.clone();
         change(&mut next);
-        let words = kb.tables[Table::Superkeys as usize].len() / 2;
-        let encoded = (next.len() <= kb.superkey_capacity())
-            .then(|| superkeys::encode(&next, words))
+        let words = kb.tables[Table::MultiActions as usize].len() / 2;
+        let encoded = (next.len() <= kb.multi_action_capacity())
+            .then(|| multi_actions::encode(&next, words))
             .flatten();
         let Some(encoded) = encoded else {
             self.notify(Tone::Bad, "All multi-action keys are in use.");
             return false;
         };
-        kb.superkeys = next;
-        self.write_table(Table::Superkeys, bytes(&encoded));
+        kb.multi_actions = next;
+        self.write_table(Table::MultiActions, bytes(&encoded));
         true
     }
 
@@ -622,16 +622,16 @@ impl State {
         };
         let code = kb.key(layer, index);
         let old = match keycode::decode(code) {
-            keycode::Action::Superkey(n) if usize::from(n) < kb.superkeys.len() => {
+            keycode::Action::MultiAction(n) if usize::from(n) < kb.multi_actions.len() => {
                 Some(usize::from(n))
             }
             _ => None,
         };
         let whole = matches!(
             keycode::decode(picked),
-            keycode::Action::Superkey(_)
-                | keycode::Action::DualModifier { .. }
-                | keycode::Action::DualLayer { .. }
+            keycode::Action::MultiAction(_)
+                | keycode::Action::TapHoldModifier { .. }
+                | keycode::Action::TapHoldLayer { .. }
                 | keycode::Action::Transparent
         );
         let mut slots = kb.slots(code);
@@ -650,7 +650,7 @@ impl State {
         };
         let entry = slots.map(|c| {
             if c == keycode::NO_KEY {
-                superkeys::NONE
+                multi_actions::NONE
             } else {
                 c
             }
@@ -658,26 +658,26 @@ impl State {
         match (packed, old) {
             // Other keys use the entry too, so it changes for all of them.
             (_, Some(n)) if shared && !whole => {
-                self.edit_superkeys(|k| k[n] = entry);
+                self.edit_multi_actions(|k| k[n] = entry);
             }
             (Some(code), old) => {
                 self.set_key(layer, index, code);
                 if let Some(n) = old.filter(|_| !shared)
-                    && self.edit_superkeys(|k| {
+                    && self.edit_multi_actions(|k| {
                         k.remove(n);
                     })
                 {
-                    self.remove_references(keycode::SUPERKEY, 128, n);
+                    self.remove_references(keycode::MULTI_ACTION, 128, n);
                 }
                 self.ui.slot = if whole { 0 } else { slot };
             }
             (None, Some(n)) => {
-                self.edit_superkeys(|k| k[n] = entry);
+                self.edit_multi_actions(|k| k[n] = entry);
             }
             (None, None) => {
-                let count = self.kb.as_ref().map_or(0, |kb| kb.superkeys.len());
-                if self.edit_superkeys(|k| k.push(entry)) {
-                    self.set_key(layer, index, keycode::SUPERKEY + count as u16);
+                let count = self.kb.as_ref().map_or(0, |kb| kb.multi_actions.len());
+                if self.edit_multi_actions(|k| k.push(entry)) {
+                    self.set_key(layer, index, keycode::MULTI_ACTION + count as u16);
                 }
             }
         }
@@ -824,13 +824,13 @@ impl State {
             self.write_keys(0, len);
         }
         let Some(kb) = &self.kb else { return };
-        let mut supers = kb.superkeys.clone();
+        let mut supers = kb.multi_actions.clone();
         let changed = supers
             .iter_mut()
             .flatten()
-            .fold(false, |any, k| fix(k, superkeys::NONE) | any);
+            .fold(false, |any, k| fix(k, multi_actions::NONE) | any);
         if changed {
-            self.edit_superkeys(|k| *k = supers);
+            self.edit_multi_actions(|k| *k = supers);
         }
         let Some(kb) = &self.kb else { return };
         let mut list = kb.combos.clone();

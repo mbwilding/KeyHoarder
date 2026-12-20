@@ -26,7 +26,7 @@ pub struct Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Features {
     pub macros: bool,
-    pub superkeys: bool,
+    pub multi_actions: bool,
     pub combos: bool,
     pub mouse_keys: bool,
     pub lighting: bool,

@@ -21,7 +21,7 @@ pub struct Shift {
     auto_ms: u16,
     auto: Auto,
     tap: Option<u16>,
-    role_pending: bool,
+    gesture_pending: bool,
     seen: u16,
     taps: u16,
     holds: u16,
@@ -41,7 +41,7 @@ impl Default for Shift {
             auto_ms: 175,
             auto: Auto::Idle,
             tap: None,
-            role_pending: false,
+            gesture_pending: false,
             seen: 0,
             taps: 0,
             holds: 0,
@@ -76,7 +76,7 @@ impl Shift {
     pub(crate) fn reset(&mut self) {
         self.auto = Auto::Idle;
         self.active = false;
-        self.role_pending = false;
+        self.gesture_pending = false;
         self.tap = None;
     }
 
@@ -84,8 +84,8 @@ impl Shift {
         matches!(self.auto, Auto::Waiting { .. }) || (self.active && self.caps_ms != 0)
     }
 
-    pub(crate) fn set_role_pending(&mut self, pending: bool) {
-        self.role_pending = pending;
+    pub(crate) fn set_gesture_pending(&mut self, pending: bool) {
+        self.gesture_pending = pending;
     }
 
     pub(crate) fn transform(&mut self, mut code: u16, position: usize, now: u32) -> u16 {
@@ -110,7 +110,7 @@ impl Shift {
             code -= AUTO_FIRST;
             if !self.auto_enabled || self.active || !(4..=0x38).contains(&code) {
                 self.degraded = self.degraded.wrapping_add(1);
-            } else if self.role_pending {
+            } else if self.gesture_pending {
                 self.bypassed = self.bypassed.wrapping_add(1);
             } else {
                 self.auto = Auto::Waiting {
@@ -264,12 +264,12 @@ mod tests {
     }
 
     #[test]
-    fn invalid_disabled_and_unresolved_roles_degrade_to_plain_keys() {
+    fn invalid_disabled_and_unresolved_gestures_degrade_to_plain_keys() {
         let mut shift = Shift::default();
         assert_eq!(shift.transform(AUTO_FIRST + 0x39, 1, 10), 0x39);
-        shift.set_role_pending(true);
+        shift.set_gesture_pending(true);
         assert_eq!(shift.transform(AUTO_FIRST + 6, 2, 12), 6);
-        shift.set_role_pending(false);
+        shift.set_gesture_pending(false);
         shift.configure(false, 0, false, u16::MAX, 255);
         assert_eq!(shift.transform(AUTO_FIRST + 5, 3, 13), 5);
         assert_eq!(shift.transform(CAPS_WORD, 4, 14), 0);

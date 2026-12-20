@@ -321,7 +321,7 @@ fn client_backup_and_restore_round_trip_the_whole_model() {
             poll: &mut *poll,
         });
         let mut model = Model::default();
-        model.set_superkeys(0, &[8, 224, 1, 1, 1, 1]).unwrap();
+        model.set_multi_actions(0, &[8, 224, 1, 1, 1, 1]).unwrap();
         let keys: Vec<u16> = (0..800u16)
             .map(|i| if i % 13 == 0 { 53980 } else { 4 + i % 50 })
             .collect();

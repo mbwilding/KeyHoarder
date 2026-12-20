@@ -21,20 +21,20 @@ pub const LAYER_SHIFT: u16 = 17450;
 pub const LAYER_LOCK: u16 = 17492;
 pub const ONESHOT_MODIFIER: u16 = 49153;
 pub const ONESHOT_LAYER: u16 = 49161;
-pub const DUAL_MODIFIER: u16 = 49169;
-pub const DUAL_LAYER: u16 = 51218;
+pub const TAP_HOLD_MODIFIER: u16 = 49169;
+pub const TAP_HOLD_LAYER: u16 = 51218;
 pub const MACRO: u16 = 53852;
-pub const SUPERKEY: u16 = 53980;
+pub const MULTI_ACTION: u16 = 53980;
 pub const AUTOSHIFT: u16 = 54115;
 pub const CAPS_WORD: u16 = 54371;
 
 pub const MACROS: u16 = 128;
 pub const ONESHOT_LAYERS: u8 = 8;
-pub const DUAL_LAYERS: u8 = 8;
+pub const TAP_HOLD_LAYERS: u8 = 8;
 pub const FIRST_MODIFIER: u8 = 224;
 
-/// Hold modifiers offered for dual function keys, as indexes from Left Control.
-pub const DUAL_MODIFIERS: [(u8, &str); 5] = [
+/// Hold modifiers offered for tap-hold keys, as indexes from Left Control.
+pub const TAP_HOLD_MODIFIERS: [(u8, &str); 5] = [
     (0, "Control"),
     (1, "Shift"),
     (2, "Alt"),
@@ -55,16 +55,16 @@ pub enum Action {
     LayerLock(u8),
     OneShotLayer(u8),
     OneShotModifier(u8),
-    DualModifier {
+    TapHoldModifier {
         modifier: u8,
         usage: u8,
     },
-    DualLayer {
+    TapHoldLayer {
         layer: u8,
         usage: u8,
     },
     Macro(u8),
-    Superkey(u8),
+    MultiAction(u8),
     AutoShift(u8),
     Special(&'static Special),
     Unknown(u16),
@@ -176,23 +176,23 @@ pub fn decode(code: u16) -> Action {
         }
         LAYER_LOCK..=0x44ff => Action::LayerLock((code - LAYER_LOCK) as u8),
         ONESHOT_MODIFIER..ONESHOT_LAYER => Action::OneShotModifier((code - ONESHOT_MODIFIER) as u8),
-        ONESHOT_LAYER..DUAL_MODIFIER => Action::OneShotLayer((code - ONESHOT_LAYER) as u8),
-        DUAL_MODIFIER..DUAL_LAYER => {
-            let offset = code - DUAL_MODIFIER;
-            Action::DualModifier {
+        ONESHOT_LAYER..TAP_HOLD_MODIFIER => Action::OneShotLayer((code - ONESHOT_LAYER) as u8),
+        TAP_HOLD_MODIFIER..TAP_HOLD_LAYER => {
+            let offset = code - TAP_HOLD_MODIFIER;
+            Action::TapHoldModifier {
                 modifier: (offset >> 8) as u8,
                 usage: offset as u8,
             }
         }
-        DUAL_LAYER..=53265 => {
-            let offset = code - DUAL_LAYER;
-            Action::DualLayer {
+        TAP_HOLD_LAYER..=53265 => {
+            let offset = code - TAP_HOLD_LAYER;
+            Action::TapHoldLayer {
                 layer: (offset >> 8) as u8,
                 usage: offset as u8,
             }
         }
-        MACRO..SUPERKEY => Action::Macro((code - MACRO) as u8),
-        SUPERKEY..=54107 => Action::Superkey((code - SUPERKEY) as u8),
+        MACRO..MULTI_ACTION => Action::Macro((code - MACRO) as u8),
+        MULTI_ACTION..=54107 => Action::MultiAction((code - MULTI_ACTION) as u8),
         AUTOSHIFT..CAPS_WORD => Action::AutoShift((code - AUTOSHIFT) as u8),
         _ => GROUPS
             .iter()
@@ -206,12 +206,12 @@ pub fn key(usage: u8, mods: u16) -> u16 {
     u16::from(usage) | (mods & 0x1f00)
 }
 
-pub fn dual_modifier(modifier: u8, usage: u8) -> u16 {
-    DUAL_MODIFIER + (u16::from(modifier) << 8) + u16::from(usage)
+pub fn tap_hold_modifier(modifier: u8, usage: u8) -> u16 {
+    TAP_HOLD_MODIFIER + (u16::from(modifier) << 8) + u16::from(usage)
 }
 
-pub fn dual_layer(layer: u8, usage: u8) -> u16 {
-    DUAL_LAYER + (u16::from(layer) << 8) + u16::from(usage)
+pub fn tap_hold_layer(layer: u8, usage: u8) -> u16 {
+    TAP_HOLD_LAYER + (u16::from(layer) << 8) + u16::from(usage)
 }
 
 /// The code that stores `tap` with `hold` as a tap-hold key, where the hold is a modifier or a
@@ -223,9 +223,9 @@ pub fn tap_hold(tap: u16, hold: u16) -> Option<u16> {
     };
     match decode(hold) {
         Action::Key { usage: m, mods: 0 } if m >= FIRST_MODIFIER => {
-            Some(dual_modifier(m - FIRST_MODIFIER, usage))
+            Some(tap_hold_modifier(m - FIRST_MODIFIER, usage))
         }
-        Action::LayerShift(n) if n < DUAL_LAYERS => Some(dual_layer(n, usage)),
+        Action::LayerShift(n) if n < TAP_HOLD_LAYERS => Some(tap_hold_layer(n, usage)),
         _ => None,
     }
 }
@@ -234,7 +234,7 @@ pub fn tap_hold(tap: u16, hold: u16) -> Option<u16> {
 pub fn tap_usage(code: u16) -> Option<u8> {
     match decode(code) {
         Action::Key { usage, mods: 0 } if usage < FIRST_MODIFIER => Some(usage),
-        Action::DualModifier { usage, .. } | Action::DualLayer { usage, .. } => Some(usage),
+        Action::TapHoldModifier { usage, .. } | Action::TapHoldLayer { usage, .. } => Some(usage),
         _ => None,
     }
 }
@@ -366,14 +366,14 @@ pub fn describe(code: u16) -> Legend {
         Action::LayerLock(n) => legend("MOVE TO", format!("L{}", u16::from(n) + 1)),
         Action::OneShotLayer(n) => legend("ONESHOT", format!("L{}", u16::from(n) + 1)),
         Action::OneShotModifier(n) => legend("ONESHOT", modifier_name(n)),
-        Action::DualModifier { modifier, usage } => {
+        Action::TapHoldModifier { modifier, usage } => {
             legend(format!("{} /", modifier_name(modifier)), tap(usage & 0x7f))
         }
-        Action::DualLayer { layer, usage } => {
+        Action::TapHoldLayer { layer, usage } => {
             legend(format!("L{} /", u16::from(layer) + 1), tap(usage & 0x7f))
         }
         Action::Macro(n) => legend("MACRO", (u16::from(n) + 1).to_string()),
-        Action::Superkey(n) => legend("MULTI", (u16::from(n) + 1).to_string()),
+        Action::MultiAction(n) => legend("MULTI", (u16::from(n) + 1).to_string()),
         Action::AutoShift(usage) => legend("AUTOSHIFT", tap(usage)),
         Action::Special(s) => legend(s.top, s.label),
         Action::Unknown(code) => legend("CODE", format!("#{code}")),
@@ -401,18 +401,18 @@ pub fn name(code: u16) -> String {
         Action::LayerLock(n) => format!("Move to layer {}", u16::from(n) + 1),
         Action::OneShotLayer(n) => format!("One shot layer {}", u16::from(n) + 1),
         Action::OneShotModifier(n) => format!("One shot {}", usage_name(FIRST_MODIFIER + n)),
-        Action::DualModifier { modifier, usage } => format!(
+        Action::TapHoldModifier { modifier, usage } => format!(
             "{} on tap, {} on hold",
             usage_name(usage & 0x7f),
             usage_name(FIRST_MODIFIER + (modifier & 7))
         ),
-        Action::DualLayer { layer, usage } => format!(
+        Action::TapHoldLayer { layer, usage } => format!(
             "{} on tap, layer {} on hold",
             usage_name(usage & 0x7f),
             u16::from(layer) + 1
         ),
         Action::Macro(n) => format!("Macro {}", u16::from(n) + 1),
-        Action::Superkey(n) => format!("Multi-action {}", u16::from(n) + 1),
+        Action::MultiAction(n) => format!("Multi-action {}", u16::from(n) + 1),
         Action::AutoShift(usage) => format!("{} with auto shift", usage_name(usage)),
         Action::Special(s) => s.name.into(),
         Action::Unknown(code) => format!("Key code {code}"),
@@ -442,28 +442,28 @@ mod tests {
         assert_eq!(decode(49168), Action::OneShotLayer(7));
         assert_eq!(
             decode(49425 + 44),
-            Action::DualModifier {
+            Action::TapHoldModifier {
                 modifier: 1,
                 usage: 44
             }
         );
         assert_eq!(
             decode(50705 + 4),
-            Action::DualModifier {
+            Action::TapHoldModifier {
                 modifier: 6,
                 usage: 4
             }
         );
         assert_eq!(
             decode(53010 + 40),
-            Action::DualLayer {
+            Action::TapHoldLayer {
                 layer: 7,
                 usage: 40
             }
         );
         assert_eq!(decode(53852), Action::Macro(0));
         assert_eq!(decode(53979), Action::Macro(127));
-        assert_eq!(decode(53980), Action::Superkey(0));
+        assert_eq!(decode(53980), Action::MultiAction(0));
         assert!(matches!(decode(17152), Action::Special(s) if s.label == "NEXT"));
         assert!(matches!(decode(0x48e9), Action::Special(s) if s.label == "VOL+"));
         assert_eq!(decode(54115 + 4), Action::AutoShift(4));
@@ -474,10 +474,10 @@ mod tests {
     #[test]
     fn builders_invert_decoding() {
         assert_eq!(key(4, SHIFT), 2052);
-        assert_eq!(dual_modifier(6, 4), 50709);
-        assert_eq!(dual_layer(0, 44), 51262);
+        assert_eq!(tap_hold_modifier(6, 4), 50709);
+        assert_eq!(tap_hold_layer(0, 44), 51262);
         assert_eq!(tap_usage(4), Some(4));
-        assert_eq!(tap_usage(dual_layer(2, 40)), Some(40));
+        assert_eq!(tap_usage(tap_hold_layer(2, 40)), Some(40));
         assert_eq!(tap_usage(224), None);
         assert_eq!(tap_usage(2052), None);
     }

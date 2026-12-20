@@ -1,5 +1,5 @@
 mod configuration;
-pub(super) mod superkeys;
+pub(super) mod multi_actions;
 #[path = "traffic.rs"]
 mod traffic;
 #[path = "usb.rs"]

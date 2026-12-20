@@ -94,7 +94,7 @@ impl Sim {
         let words = |w: &mut dyn Iterator<Item = u16>| w.flat_map(u16::to_le_bytes).collect();
         match table {
             Table::Keys => words(&mut (0..800).map(|i| self.model.key(i).unwrap_or(0))),
-            Table::Superkeys => words(&mut self.model.superkeys().iter().copied()),
+            Table::MultiActions => words(&mut self.model.multi_actions().iter().copied()),
             Table::Combos => words(&mut self.model.combos().iter().copied()),
             Table::Macros => self.model.macros().to_vec(),
             Table::Palette => self.model.palette().to_vec(),
@@ -106,7 +106,7 @@ impl Sim {
         let words = crate::model::words(data);
         match table {
             Table::Keys => self.model.set_keys(offset / 2, &words),
-            Table::Superkeys => self.model.set_superkeys(offset / 2, &words),
+            Table::MultiActions => self.model.set_multi_actions(offset / 2, &words),
             Table::Combos => self.model.set_combo_words(offset / 2, &words),
             Table::Macros => self.model.set_macros(offset, data),
             Table::Palette => self.model.set_palette(offset, data),

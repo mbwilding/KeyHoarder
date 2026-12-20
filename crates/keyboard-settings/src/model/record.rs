@@ -5,7 +5,7 @@ use super::{Model, Rejected};
 use crate::settings::Settings;
 
 const KEYS: u16 = 1;
-const SUPERKEYS: u16 = 2;
+const MULTI_ACTIONS: u16 = 2;
 const MACROS: u16 = 3;
 const PALETTE: u16 = 4;
 const COLORS: u16 = 5;
@@ -102,8 +102,8 @@ impl Model {
     /// Encodes the persistent settings into `out` and returns the record length.
     pub fn encode_record(&self, out: &mut [u8]) -> Result<usize, Rejected> {
         let mut w = Writer { out, at: 0 };
-        // Superkeys first so keys decode against the aliases they were stored with.
-        w.section(SUPERKEYS, |b| b.words(self.settings.superkeys))?;
+        // Multi-action entries first so keys decode against the aliases they were stored with.
+        w.section(MULTI_ACTIONS, |b| b.words(self.settings.multi_actions))?;
         w.section(KEYS, |b| {
             b.words(self.custom.iter().map(|&code| self.aliases.read(code)))
         })?;
@@ -150,8 +150,8 @@ impl Model {
             dst[..n].copy_from_slice(&data[..n]);
         };
         match id {
-            SUPERKEYS => {
-                for (dst, word) in self.settings.superkeys.iter_mut().zip(words(data)) {
+            MULTI_ACTIONS => {
+                for (dst, word) in self.settings.multi_actions.iter_mut().zip(words(data)) {
                     *dst = word;
                 }
             }
@@ -211,8 +211,8 @@ impl Model {
     pub(crate) fn mark_all(&mut self) {
         self.keymap_dirty = true;
         self.combo_dirty = true;
-        self.role_map_dirty = true;
-        self.role_dirty = true;
+        self.entry_map_dirty = true;
+        self.tap_hold_dirty = true;
         self.pointer_dirty = true;
         self.idle_dirty = true;
         self.shift_dirty = true;
@@ -222,7 +222,7 @@ impl Model {
         self.lighting.brightness = true;
         self.lighting.mode = true;
         self.keyscan_pending = true;
-        self.remap_remaining = Some(super::Remap::Keys(self.role_end));
+        self.remap_remaining = Some(super::Remap::Keys(self.entry_end));
     }
 
     pub fn layer_name(&self, layer: usize) -> Option<&str> {

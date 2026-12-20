@@ -290,6 +290,7 @@ fn restore_private<'a>(
             "qukeys.overlapThreshold" => "taphold.overlap",
             "qukeys.minimumHoldTime" => "taphold.minimumHold",
             "qukeys.minimumPriorInterval" => "taphold.priorInterval",
+            "superkeys.map" => "multiactions.map",
             name => name,
         };
         assert!(seen.insert(name));
@@ -298,9 +299,9 @@ fn restore_private<'a>(
         backup.push((name, data));
     }
     let index = |name| backup.iter().position(|(cmd, _)| *cmd == name).unwrap();
-    let (keys, supers) = (index("keymap.custom"), index("superkeys.map"));
-    if supers > keys {
-        let item = backup.remove(supers);
+    let (keys, entries) = (index("keymap.custom"), index("multiactions.map"));
+    if entries > keys {
+        let item = backup.remove(entries);
         backup.insert(keys, item);
     }
     for (name, data) in &backup {

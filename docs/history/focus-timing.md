@@ -517,7 +517,7 @@ done
 
 ## Alias rebuild during settings saves
 
-[ARM settings replay](focus-storage.md#arm-settings-replay) identified a large final remap step. An initial eight row schedule added nine polls even for inactive rows and broke the matched playback trace. At `98f9285` the [alias scan](../../crates/keyboard-engine/src/roles/aliases.rs) skips rows without a candidate third slot, preserves the erased row terminator and processes up to eight candidates per step. A fully populated table takes eight additional yields. The old keyboard map remains active until publication.
+[ARM settings replay](focus-storage.md#arm-settings-replay) identified a large final remap step. An initial eight row schedule added nine polls even for inactive rows and broke the matched playback trace. At `98f9285` the [alias scan](../../crates/keyboard-engine/src/entries/aliases.rs) skips rows without a candidate third slot, preserves the erased row terminator and processes up to eight candidates per step. A fully populated table takes eight additional yields. The old keyboard map remains active until publication.
 
 The [phase comparison](#reproduce-the-phase-comparison) between `67dc9ab` and `98f9285` matched all 1,184 Superkey upload turns for cases 69 and 73. Both socket maxima fell from 10,689 / 11,364 to 6,793 / 7,468 guest instructions. Poll 147 cost 18 more instructions on socket two for each of the eight cases. Poll 148 saved 3,896 each. The other 1,168 socket two waits matched. All SPI phases, macro edges and HID delivery turns matched. All 178 normal cases also passed a separate block trace for event ordering only.
 

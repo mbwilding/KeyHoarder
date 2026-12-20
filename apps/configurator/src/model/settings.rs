@@ -158,7 +158,7 @@ pub const SETTINGS: &[Setting] = &[
     setting(
         "combos.window",
         Combos,
-        "Chord window",
+        "Combo window",
         "How close together the keys of a combo must be pressed.",
         slider(5, 500, 5, "ms"),
     ),

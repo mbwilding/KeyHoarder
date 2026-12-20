@@ -205,7 +205,7 @@ impl<'a> Bridge<'a> {
                     && one
                     && two
                     && self.events.online()
-                    && controller.paired_role_input(&self.events.keyboard.borrow());
+                    && controller.paired_gesture_input(&self.events.keyboard.borrow());
                 let Some(port) = order
                     .into_iter()
                     .find(|&port| self.dispatch(&mut controller, port).is_some())

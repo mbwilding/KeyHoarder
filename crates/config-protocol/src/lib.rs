@@ -142,7 +142,7 @@ impl<const N: usize> Assembler<N> {
 pub enum Table {
     /// User-facing key codes, little endian, layer after layer of rows and columns.
     Keys,
-    Superkeys,
+    MultiActions,
     Combos,
     Macros,
     Palette,

@@ -4,12 +4,12 @@ mod macro_keys;
 mod macro_layers;
 mod macro_mouse;
 mod macro_overlay;
+mod multi_action_overlay;
 mod nested;
 mod oneshot;
 mod overlap;
-mod qukeys;
 mod remap;
-mod super_overlay;
+mod tap_hold;
 
 use super::{Event, Events, Io, address_and_configure, request, session};
 use dygma_protocol::{Packet, SLOT_SIZE};

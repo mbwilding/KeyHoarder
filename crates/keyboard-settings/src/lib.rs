@@ -9,10 +9,10 @@ use dygma_device::diagnostic_wire;
 #[cfg(feature = "spi-diagnostics")]
 use dygma_split_link::diagnostics;
 use dygma_split_link::wired;
-use keyboard_engine::{combos, delivery, keyboard, layout, lighting, roles};
+use keyboard_engine::{combos, delivery, entries, keyboard, layout, lighting};
 
-use crate::roles::{
-    SUPER,
+use crate::entries::{
+    MULTI_ACTION,
     aliases::{self, Aliases},
     conversion,
 };

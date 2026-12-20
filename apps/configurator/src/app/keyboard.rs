@@ -4,7 +4,7 @@ use crate::model::{
     combos::{self, Combo},
     keycode,
     macros::{self, Macro},
-    superkeys::{self, Superkey},
+    multi_actions::{self, MultiAction},
 };
 use config_client::Device;
 use config_protocol::{SaveState, Side, Table};
@@ -24,7 +24,7 @@ pub struct Keyboard {
     /// Raw tables in protocol order, filled while loading and kept for backups.
     pub tables: [Vec<u8>; 6],
     pub keys: Vec<u16>,
-    pub superkeys: Vec<Superkey>,
+    pub multi_actions: Vec<MultiAction>,
     pub macros: Vec<Macro>,
     pub combos: Vec<Combo>,
     pub scalars: Vec<Scalar>,
@@ -62,7 +62,7 @@ impl Keyboard {
             layout,
             tables,
             keys: Vec::new(),
-            superkeys: Vec::new(),
+            multi_actions: Vec::new(),
             macros: Vec::new(),
             combos: Vec::new(),
             mode: 0,
@@ -84,7 +84,7 @@ impl Keyboard {
     /// Decodes the raw tables into the editors' form.
     pub fn decode(&mut self) {
         self.keys = self.words(Table::Keys);
-        self.superkeys = superkeys::parse(&self.words(Table::Superkeys));
+        self.multi_actions = multi_actions::parse(&self.words(Table::MultiActions));
         self.macros = macros::parse(&self.tables[Table::Macros as usize]);
         self.combos = combos::parse(&self.words(Table::Combos));
     }
@@ -176,9 +176,9 @@ impl Keyboard {
         self.tables[Table::Macros as usize].len()
     }
 
-    pub fn superkey_capacity(&self) -> usize {
-        // The firmware resolves this many Superkeys.
-        superkeys::capacity(self.tables[Table::Superkeys as usize].len() / 2).min(70)
+    pub fn multi_action_capacity(&self) -> usize {
+        // The firmware resolves this many multi-action keys.
+        multi_actions::capacity(self.tables[Table::MultiActions as usize].len() / 2).min(70)
     }
 
     pub fn combo_capacity(&self) -> usize {
@@ -189,7 +189,7 @@ impl Keyboard {
     /// A multi-action key shows what it does on a tap, marked as having more.
     pub fn legend(&self, code: u16) -> keycode::Legend {
         match keycode::decode(code) {
-            keycode::Action::Superkey(_) => keycode::Legend {
+            keycode::Action::MultiAction(_) => keycode::Legend {
                 top: "MULTI".into(),
                 label: keycode::describe(self.slots(code)[0]).label,
             },
@@ -203,20 +203,24 @@ impl Keyboard {
         use keycode::Action;
         let none = [keycode::NO_KEY; 5];
         match keycode::decode(code) {
-            Action::Superkey(n) => self.superkeys.get(usize::from(n)).map_or(none, |entry| {
-                entry.map(|c| {
-                    if c == superkeys::NONE {
-                        keycode::NO_KEY
-                    } else {
-                        c
-                    }
-                })
-            }),
-            Action::DualModifier { modifier, usage } => {
+            Action::MultiAction(n) => {
+                self.multi_actions
+                    .get(usize::from(n))
+                    .map_or(none, |entry| {
+                        entry.map(|c| {
+                            if c == multi_actions::NONE {
+                                keycode::NO_KEY
+                            } else {
+                                c
+                            }
+                        })
+                    })
+            }
+            Action::TapHoldModifier { modifier, usage } => {
                 let hold = u16::from(keycode::FIRST_MODIFIER + (modifier & 7));
                 [u16::from(usage), hold, 0, 0, 0]
             }
-            Action::DualLayer { layer, usage } => [
+            Action::TapHoldLayer { layer, usage } => [
                 u16::from(usage),
                 keycode::LAYER_SHIFT + u16::from(layer),
                 0,

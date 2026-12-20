@@ -36,16 +36,16 @@ fn scalars_reject_out_of_range_values() {
 fn keys_written_in_chunks_match_one_upload() {
     let keys: Vec<u16> = (0..120u16)
         .map(|i| match i % 9 {
-            0 => roles::SUPER + i % 7,
+            0 => entries::MULTI_ACTION + i % 7,
             4 => 53980,
             _ => 4 + i % 60,
         })
         .collect();
     let mut whole = Model::default();
-    whole.set_superkeys(0, &[8, 224, 1, 1, 1, 1]).unwrap();
+    whole.set_multi_actions(0, &[8, 224, 1, 1, 1, 1]).unwrap();
     whole.set_keys(0, &keys).unwrap();
     let mut chunked = Model::default();
-    chunked.set_superkeys(0, &[8, 224, 1, 1, 1, 1]).unwrap();
+    chunked.set_multi_actions(0, &[8, 224, 1, 1, 1, 1]).unwrap();
     for (n, chunk) in keys.chunks(31).enumerate() {
         chunked.set_keys(n * 31, chunk).unwrap();
     }
@@ -53,7 +53,7 @@ fn keys_written_in_chunks_match_one_upload() {
     while chunked.remap_step() {}
     assert_eq!(whole.custom, chunked.custom);
     assert_eq!(whole.transparency, chunked.transparency);
-    assert_eq!(whole.role_end, chunked.role_end);
+    assert_eq!(whole.entry_end, chunked.entry_end);
     for (i, &key) in keys.iter().enumerate() {
         assert_eq!(chunked.key(i), Some(key));
     }
@@ -63,11 +63,11 @@ fn keys_written_in_chunks_match_one_upload() {
 fn configured() -> Model {
     let mut model = Model::default();
     model
-        .set_superkeys(0, &[8, 224, 1, 1, 1, 1, 5, 225, 1, 1, 1, 1])
+        .set_multi_actions(0, &[8, 224, 1, 1, 1, 1, 5, 225, 1, 1, 1, 1])
         .unwrap();
     let keys: Vec<u16> = (0..800u16)
         .map(|i| match i % 11 {
-            0 => roles::SUPER + i % 5,
+            0 => entries::MULTI_ACTION + i % 5,
             3 => 53980,
             7 => 65535,
             _ => 4 + i % 60,
@@ -102,7 +102,7 @@ fn records_round_trip_the_configured_model() {
     while loaded.remap_step() {}
     assert_eq!(loaded.custom, model.custom);
     assert_eq!(loaded.transparency, model.transparency);
-    assert_eq!(loaded.settings.superkeys, model.settings.superkeys);
+    assert_eq!(loaded.settings.multi_actions, model.settings.multi_actions);
     assert_eq!(loaded.settings.macros, model.settings.macros);
     assert_eq!(loaded.settings.palette, model.settings.palette);
     assert_eq!(loaded.settings.colors, model.settings.colors);
@@ -174,7 +174,7 @@ fn tables_reject_writes_past_their_end() {
     assert_eq!(model.set_macros(2047, &[1, 2]), Err(Rejected));
     assert_eq!(model.set_palette(63, &[1, 2]), Err(Rejected));
     assert_eq!(model.set_colors(1779, &[1, 2]), Err(Rejected));
-    assert_eq!(model.set_superkeys(773, &[1, 2]), Err(Rejected));
+    assert_eq!(model.set_multi_actions(773, &[1, 2]), Err(Rejected));
     assert_eq!(model.set_combo_words(288, &[1, 2]), Err(Rejected));
     assert_eq!(model.set_combos(&[]), Err(Rejected));
 }

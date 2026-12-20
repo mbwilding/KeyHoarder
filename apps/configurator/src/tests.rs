@@ -3,7 +3,7 @@
 
 use crate::app::{Link, Page, State, Tone};
 use crate::device::Port;
-use crate::model::{combos, keycode as kc, macros, superkeys};
+use crate::model::{combos, keycode as kc, macros, multi_actions};
 use config_protocol::{self as protocol, MAX_MESSAGE, Request, Response, Table};
 use rune::{Env, Runtime};
 
@@ -91,7 +91,7 @@ fn connecting_reads_every_setting() {
     assert_eq!(kb.keyscan, 15);
     assert_eq!(kb.active_layer, Some(0));
     assert!(kb.sides.is_some() && !kb.dirty);
-    assert!(kb.macros.is_empty() && kb.superkeys.is_empty() && kb.combos.is_empty());
+    assert!(kb.macros.is_empty() && kb.multi_actions.is_empty() && kb.combos.is_empty());
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn a_hold_action_makes_a_tap_hold_key() {
     assert!(rt.find("action/1").is_some());
     click(&mut rt, "key/17");
     click(&mut rt, "picker-tab/Layers");
-    assert!(rt.find("dual/mod/1").is_none());
+    assert!(rt.find("taphold/mod/1").is_none());
     click(&mut rt, &format!("pick/code/{}", kc::LAYER_SHIFT + 1));
     assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::LAYER_SHIFT + 1);
 
@@ -167,13 +167,16 @@ fn a_hold_action_makes_a_tap_hold_key() {
     click(&mut rt, "pick/225");
     assert_eq!(
         rt.state.ready().unwrap().key(0, 17),
-        kc::dual_modifier(1, 44)
+        kc::tap_hold_modifier(1, 44)
     );
     assert_eq!(rt.state.picked(), Some(225));
     click(&mut rt, "picker-tab/Layers");
     click(&mut rt, &format!("pick/code/{}", kc::LAYER_SHIFT + 2));
-    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::dual_layer(2, 44));
-    assert!(rt.state.ready().unwrap().superkeys.is_empty());
+    assert_eq!(
+        rt.state.ready().unwrap().key(0, 17),
+        kc::tap_hold_layer(2, 44)
+    );
+    assert!(rt.state.ready().unwrap().multi_actions.is_empty());
     click(&mut rt, "picker-tab/Keys");
     click(&mut rt, "pick/none");
     assert_eq!(rt.state.ready().unwrap().key(0, 17), 44);
@@ -188,20 +191,20 @@ fn more_actions_take_a_multi_action_entry_and_free_it_again() {
     // A hold that is an ordinary key does not fit the packed tap-hold form.
     click(&mut rt, "action/1");
     click(&mut rt, "pick/5");
-    let none = superkeys::NONE;
+    let none = multi_actions::NONE;
     let kb = rt.state.ready().unwrap();
-    assert_eq!(kb.key(0, 17), kc::SUPERKEY);
-    assert_eq!(kb.superkeys, vec![[4, 5, none, none, none]]);
-    assert_eq!(kb.legend(kc::SUPERKEY).label, "A");
+    assert_eq!(kb.key(0, 17), kc::MULTI_ACTION);
+    assert_eq!(kb.multi_actions, vec![[4, 5, none, none, none]]);
+    assert_eq!(kb.legend(kc::MULTI_ACTION).label, "A");
 
     click(&mut rt, "key/18");
     click(&mut rt, "pick/6");
     click(&mut rt, "action/3");
     click(&mut rt, "pick/7");
     let kb = rt.state.ready().unwrap();
-    assert_eq!(kb.key(0, 18), kc::SUPERKEY + 1);
-    assert_eq!(kb.superkeys[1], [6, none, none, 7, none]);
-    let words = device_words(&mut rt.state, Table::Superkeys, 12);
+    assert_eq!(kb.key(0, 18), kc::MULTI_ACTION + 1);
+    assert_eq!(kb.multi_actions[1], [6, none, none, 7, none]);
+    let words = device_words(&mut rt.state, Table::MultiActions, 12);
     assert_eq!(
         words,
         [4, 5, none, none, none, 0, 6, none, none, 7, none, 0]
@@ -212,25 +215,28 @@ fn more_actions_take_a_multi_action_entry_and_free_it_again() {
     click(&mut rt, "action/1");
     click(&mut rt, "pick/none");
     let kb = rt.state.ready().unwrap();
-    assert_eq!((kb.key(0, 17), kb.key(0, 18)), (4, kc::SUPERKEY));
-    assert_eq!(kb.superkeys, vec![[6, none, none, 7, none]]);
+    assert_eq!((kb.key(0, 17), kb.key(0, 18)), (4, kc::MULTI_ACTION));
+    assert_eq!(kb.multi_actions, vec![[6, none, none, 7, none]]);
     assert_eq!(
         device_words(&mut rt.state, Table::Keys, 19)[17..],
-        [4, kc::SUPERKEY]
+        [4, kc::MULTI_ACTION]
     );
 
     // An entry used by two keys changes for both and is kept when one would not need it.
-    change(&mut rt, |s| s.set_key(0, 19, kc::SUPERKEY));
+    change(&mut rt, |s| s.set_key(0, 19, kc::MULTI_ACTION));
     click(&mut rt, "key/19");
     assert!(rt.find("actions-shared").is_some());
     click(&mut rt, "action/3");
     click(&mut rt, "pick/none");
     let kb = rt.state.ready().unwrap();
-    assert_eq!((kb.key(0, 18), kb.key(0, 19)), (kc::SUPERKEY, kc::SUPERKEY));
-    assert_eq!(kb.superkeys, vec![[6, none, none, none, none]]);
+    assert_eq!(
+        (kb.key(0, 18), kb.key(0, 19)),
+        (kc::MULTI_ACTION, kc::MULTI_ACTION)
+    );
+    assert_eq!(kb.multi_actions, vec![[6, none, none, none, none]]);
 
     click(&mut rt, "action/1");
-    change(&mut rt, |s| s.pick(kc::SUPERKEY));
+    change(&mut rt, |s| s.pick(kc::MULTI_ACTION));
     assert_eq!(rt.state.notice.as_ref().unwrap().0, Tone::Bad);
 }
 
@@ -408,7 +414,7 @@ fn the_macro_memory_limit_is_enforced() {
 }
 
 #[test]
-fn superkeys_and_combos_survive_a_reload() {
+fn multi_actions_and_combos_survive_a_reload() {
     let mut rt = runtime(connected());
     click(&mut rt, "key/17");
     click(&mut rt, "pick/4");
@@ -416,9 +422,9 @@ fn superkeys_and_combos_survive_a_reload() {
     click(&mut rt, "pick/224");
     click(&mut rt, "action/3");
     click(&mut rt, "pick/5");
-    let key = [4, 224, superkeys::NONE, 5, superkeys::NONE];
-    assert_eq!(rt.state.ready().unwrap().superkeys, vec![key]);
-    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::SUPERKEY);
+    let key = [4, 224, multi_actions::NONE, 5, multi_actions::NONE];
+    assert_eq!(rt.state.ready().unwrap().multi_actions, vec![key]);
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::MULTI_ACTION);
 
     assert!(rt.find("nav/Combos").is_none());
     click(&mut rt, "picker-tab/Combos");
@@ -433,7 +439,7 @@ fn superkeys_and_combos_survive_a_reload() {
     assert!(rt.find("combo-picking").is_some());
     click(&mut rt, "pick/41");
     assert!(rt.find("combo-warning").is_none() && rt.find("combos").is_some());
-    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::SUPERKEY);
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::MULTI_ACTION);
     click(&mut rt, "combo-layer/1");
     let combo = combos::Combo {
         keys: vec![17, 18],
@@ -445,7 +451,7 @@ fn superkeys_and_combos_survive_a_reload() {
 
     rt.state.reload();
     let kb = rt.state.ready().unwrap();
-    assert_eq!(kb.superkeys, vec![key]);
+    assert_eq!(kb.multi_actions, vec![key]);
     assert_eq!(kb.combos, vec![combo]);
     assert!(matches!(rt.state.link, Link::Connected(_)));
     assert_eq!(rt.state.page, Page::Layout);
@@ -458,12 +464,7 @@ fn settings_write_scalars_layout_and_mode() {
     click(&mut rt, "only-custom");
     click(&mut rt, "default-layer/3");
     click(&mut rt, "setting/autoshift.enabled");
-    let (index, _) = rt
-        .state
-        .ready()
-        .unwrap()
-        .scalar("taphold.hold")
-        .unwrap();
+    let (index, _) = rt.state.ready().unwrap().scalar("taphold.hold").unwrap();
     rt.state.set_scalar(index, 300);
     rt.state.set_scalar(index, 300);
     click(&mut rt, "prefs-tab/Lighting");
@@ -476,7 +477,7 @@ fn settings_write_scalars_layout_and_mode() {
     rt.state.reload();
     let kb = rt.state.ready().unwrap();
     assert_eq!((kb.only_custom, kb.default_layer, kb.mode), (true, 3, 2));
-    assert_eq!(kb.scalar("autoshift.enabled").unwrap().1.value, 0);
+    assert_eq!(kb.scalar("autoshift.enabled").unwrap().1.value, 1);
     assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 300);
     assert_eq!(kb.scalar("wireless.rf.power").unwrap().1.value, 2);
 }
@@ -514,7 +515,7 @@ fn a_backup_restores_every_setting() {
     assert_eq!(other.pending, 0);
     let (a, b) = (s.ready().unwrap(), other.ready().unwrap());
     assert_eq!(a.tables, b.tables);
-    assert_eq!((&a.macros, &a.superkeys), (&b.macros, &b.superkeys));
+    assert_eq!((&a.macros, &a.multi_actions), (&b.macros, &b.multi_actions));
     assert_eq!(a.layer_names, b.layer_names);
     assert_eq!(
         (a.mode, a.only_custom, a.default_layer, a.keyscan),
@@ -608,7 +609,7 @@ fn an_attached_keyboard_loads() {
         );
     }
     println!(
-        "{} {} on {}, firmware {}, protocol {}: {} layers, {} macros, {} superkeys, {} combos, {} scalars, store {:?}",
+        "{} {} on {}, firmware {}, protocol {}: {} layers, {} macros, {} multi_actions, {} combos, {} scalars, store {:?}",
         kb.device.vendor,
         kb.device.model,
         kb.device.board,
@@ -616,7 +617,7 @@ fn an_attached_keyboard_loads() {
         kb.device.protocol,
         kb.layers(),
         kb.macros.len(),
-        kb.superkeys.len(),
+        kb.multi_actions.len(),
         kb.combos.len(),
         kb.scalars.len(),
         kb.save,

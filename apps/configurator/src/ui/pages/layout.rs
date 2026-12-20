@@ -516,7 +516,7 @@ fn lower(s: &State, p: &Palette, kb: &Keyboard) -> El {
         } else {
             let code = s.ui.selected.map(|i| kb.key(s.ui.layer, i));
             let shared = code.map_or(0, |c| match kc::decode(c) {
-                kc::Action::Superkey(_) => kb.uses(c).saturating_sub(1),
+                kc::Action::MultiAction(_) => kb.uses(c).saturating_sub(1),
                 _ => 0,
             });
             actions::strip(p, code.map(|c| kb.slots(c)), s.ui.slot, shared)

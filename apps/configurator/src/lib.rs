@@ -73,7 +73,7 @@ fn demo_macros(s: &mut State) {
     s.add_text();
 }
 
-fn demo_superkeys(s: &mut State) {
+fn demo_multi_actions(s: &mut State) {
     demo(s);
     s.ui.slot = 1;
     s.pick(225);
@@ -119,7 +119,7 @@ pub fn start() {
             ("wireless", demo_wireless),
             ("rename", demo_rename),
             ("macros", demo_macros),
-            ("superkeys", demo_superkeys),
+            ("multi_actions", demo_multi_actions),
             ("combos", demo_combos),
             ("settings", demo_settings),
             ("firmware", demo_firmware),

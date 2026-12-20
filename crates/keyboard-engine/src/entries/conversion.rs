@@ -12,7 +12,7 @@ fn modifier(action: u16) -> bool {
     (FIRST_MOD..=LAST_MOD).contains(&(action & 0xff))
 }
 
-pub fn is_qukey(code: u16) -> bool {
+pub fn is_tap_hold(code: u16) -> bool {
     (MODIFIER..=LAST).contains(&code)
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn encode(actions: [u16; 5]) -> Option<u16> {
 }
 
 pub(crate) fn decode(code: u16, flags: [u8; 2]) -> Option<[u16; 2]> {
-    if !is_qukey(code) {
+    if !is_tap_hold(code) {
         return None;
     }
     let (offset, hold) = if code < LAYER {
@@ -101,7 +101,7 @@ mod tests {
     }
 
     #[test]
-    fn modifier_taps_register_without_replacing_the_superkey() {
+    fn modifier_taps_register_without_replacing_the_multi_action() {
         let actions = [LShift as u16, RAlt as u16, 1, 1, 1];
         assert_eq!(registered(actions), Some(0xc672));
         assert_eq!(encode(actions), None);

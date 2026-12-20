@@ -61,9 +61,9 @@ fn recursion_is_skipped_but_the_same_child_can_be_called_twice() {
 }
 
 #[test]
-fn nested_trigger_does_not_latch_a_flagged_qukey_before_child_press() {
+fn nested_trigger_does_not_latch_a_flagged_tap_hold_before_child_press() {
     session(|io, events, poll| {
-        request(io, poll, "superkeys.map 2052 224 1 1 1 1\n");
+        request(io, poll, "multiactions.map 2052 224 1 1 1 1\n");
         request(io, poll, "macros.map 5 210 93 0 8 5 0 0\n");
         map_keys(io, poll, &[53980, Key::C as u16]);
         scan(events, 90, 2);

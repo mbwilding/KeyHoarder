@@ -292,7 +292,7 @@ impl Gestures {
             let other_down = |e: &Edge| e.position != key && matches!(e.kind, Kind::Down(_));
             // The first other key pressed after this one.
             let other = self.find(down + 1, other_down);
-            // A key pressed and released inside this key's press: a chord.
+            // A key pressed and released inside this key's press.
             for j in down + 1..end {
                 let edge = self.queue[j];
                 if !other_down(&edge) {
@@ -510,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chord_shorter_than_the_minimum_hold_waits_for_the_release() {
+    fn a_nested_press_shorter_than_the_minimum_hold_waits_for_the_release() {
         let mut b = Bench::default();
         b.down(0, 0, TAP_HOLD).down(1, 10, PLAIN_B).up(1, 40);
         assert!(b.take().is_empty());
@@ -647,7 +647,7 @@ mod tests {
             [press(0, SHIFT)],
             "the second key is still deciding"
         );
-        // Its own chord reaches the minimum hold 50 ms after its own press.
+        // Its own nested press reaches the minimum hold 50 ms after its own press.
         b.down(3, 65, PLAIN_B).up(3, 75);
         assert_eq!(
             b.take(),

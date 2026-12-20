@@ -8,11 +8,11 @@ fn saved(actions: [u16; 5], test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
     let [tap, hold, tap_hold, double, double_hold] = actions;
     let row = format!("{tap} {hold} {tap_hold} {double} {double_hold} 1 ");
     session(|io, events, poll| {
-        request(io, poll, &format!("superkeys.map {row}\n"));
+        request(io, poll, &format!("multiactions.map {row}\n"));
         request(io, poll, "taphold.tapWindow 20\n");
         request(io, poll, "taphold.hold 10\n");
         map_keys(io, poll, &[53980]);
-        assert!(request(io, poll, "superkeys.map\n").starts_with(row.as_bytes()));
+        assert!(request(io, poll, "multiactions.map\n").starts_with(row.as_bytes()));
         test(io, events, poll);
     });
 }

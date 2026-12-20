@@ -345,7 +345,7 @@ mod tests {
             let mut k = blanked(&[code]);
             let mut bindings = [u16::MAX; 774];
             bindings[..6].copy_from_slice(&[4, 5, 6, 7, 8, 1]);
-            k.roles.set_map(&bindings);
+            k.entries.set_map(&bindings);
             assert!(scan(&mut k, 1).is_empty());
             assert!(cycle(&mut k, 1001 + limit, 1).is_empty());
             let event = cycle(&mut k, 1002 + limit, 1);
@@ -373,7 +373,7 @@ mod tests {
         let mut k = blanked(&[53980]);
         let mut bindings = [u16::MAX; 774];
         bindings[..6].copy_from_slice(&[4, 5, 6, 7, 8, 1]);
-        k.roles.set_map(&bindings);
+        k.entries.set_map(&bindings);
         assert!(scan(&mut k, 1).is_empty());
         assert!(cycle(&mut k, 1017, 1).is_empty());
         assert!(cycle(&mut k, 1020, 0).is_empty());

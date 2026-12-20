@@ -9,11 +9,11 @@ use crate::geometry::ROWS;
 #[cfg(test)]
 use crate::layout::{MOVE, SHIFT, TOGGLE};
 use crate::{
+    entries::{Entries, first_column},
     hid::{KEYBOARD_REPORT_BYTES, KEYBOARD_REPORT_ID},
     layout::{Action, Layer, LayerAction, default_code},
     lighting::Direction,
     macros::Control,
-    roles::{Roles, first_column},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub struct Keyboard {
     pub idle: idle::Idle,
     pending_effect: Option<Direction>,
     pub shift: crate::shift::Shift,
-    pub roles: Roles,
+    pub entries: Entries,
     pub(crate) playback: crate::macros::Playback,
     pub(crate) now: u32,
     previous: [u16; ROWS],
@@ -304,9 +304,9 @@ impl Keyboard {
         self.map.custom.is_some()
     }
 
-    pub fn superkey_edge(&self, position: usize) -> bool {
+    pub fn gesture_edge(&self, position: usize) -> bool {
         self.gestures.pending()
-            || crate::gestures::gesture(&self.roles.entry(self.map.lookup(position)))
+            || crate::gestures::gesture(&self.entries.entry(self.map.lookup(position)))
     }
 
     pub fn mouse_report(&mut self, changed: bool) -> Option<[u8; 6]> {
@@ -609,7 +609,7 @@ impl Keyboard {
         service: &mut dyn FnMut(),
         emit: &mut dyn FnMut(Output),
     ) -> bool {
-        self.gestures.timing = self.roles.timing;
+        self.gestures.timing = self.entries.timing;
         let old = self.target;
         self.target = rows;
         if !self.gestures.pending() && old == self.previous {
@@ -623,7 +623,7 @@ impl Keyboard {
                     })
                 })
                 .all(|position| {
-                    let entry = self.roles.entry(self.map.lookup(position));
+                    let entry = self.entries.entry(self.map.lookup(position));
                     let plain = !crate::gestures::gesture(&entry);
                     if plain {
                         self.gestures.typed(entry[0], self.now);
@@ -688,10 +688,10 @@ impl Keyboard {
         use crate::gestures::Out;
         let mut ran = false;
         loop {
-            let (roles, map) = (&self.roles, &self.map);
+            let (entries, map) = (&self.entries, &self.map);
             let Some(out) = self
                 .gestures
-                .next(self.now, |p| roles.entry(map.lookup(usize::from(p))))
+                .next(self.now, |p| entries.entry(map.lookup(usize::from(p))))
             else {
                 return ran;
             };
@@ -785,7 +785,7 @@ impl Keyboard {
                     let code = if matches!(mapped, 54112..=54114) {
                         mapped
                     } else {
-                        self.shift.set_role_pending(self.gestures.pending());
+                        self.shift.set_gesture_pending(self.gestures.pending());
                         let action = self.shift.transform(mapped, position, self.now);
                         if let Some(tap) = self.shift.take_tap() {
                             self.tap(tap, &mut emit);
@@ -968,15 +968,15 @@ mod tests {
         keyboard.scan_rows([bits, 0, 0, 0, 0], || {}, |_| {});
     }
 
-    fn role_keyboard(actions: [u16; 5]) -> Keyboard {
+    fn entry_keyboard(actions: [u16; 5]) -> Keyboard {
         let mut keyboard = Keyboard::default();
         let mut map = [u16::MAX; 800];
         map[..3].copy_from_slice(&[53980, 5, 0xd367]);
         map[81] = 6;
         keyboard.configure_keymap(&map, true);
-        let mut superkeys = [u16::MAX; 774];
-        superkeys[..5].copy_from_slice(&actions);
-        keyboard.roles.set_map(&superkeys);
+        let mut multi_actions = [u16::MAX; 774];
+        multi_actions[..5].copy_from_slice(&actions);
+        keyboard.entries.set_map(&multi_actions);
         keyboard
     }
 
@@ -1003,7 +1003,7 @@ mod tests {
 
     #[test]
     fn taps_and_holds_reach_keyboard_reports() {
-        let mut k = role_keyboard([4, 0xe1, 1, 1, 1]);
+        let mut k = entry_keyboard([4, 0xe1, 1, 1, 1]);
         assert!(reports(&mut k, 0, 1).is_empty(), "undecided");
         // The tap is a press and a release in one scan.
         assert_eq!(reports(&mut k, 20, 0).len(), 2);
@@ -1020,7 +1020,7 @@ mod tests {
 
     #[test]
     fn a_key_waiting_behind_a_layer_hold_is_read_from_that_layer() {
-        let mut k = role_keyboard([4, SHIFT + 1, 1, 1, 1]);
+        let mut k = entry_keyboard([4, SHIFT + 1, 1, 1, 1]);
         reports(&mut k, 0, 1);
         assert!(reports(&mut k, 100, 3).is_empty());
         assert_eq!(k.active_layers(), 1);
@@ -1033,8 +1033,8 @@ mod tests {
     }
 
     #[test]
-    fn superkey_timing_selects_layer_and_reconnect_cancels_pending_taps() {
-        let mut k = role_keyboard([TOGGLE + 1, 5, 6, 7, 8]);
+    fn multi_action_timing_selects_layer_and_reconnect_cancels_pending_taps() {
+        let mut k = entry_keyboard([TOGGLE + 1, 5, 6, 7, 8]);
         scan(&mut k, 1);
         scan(&mut k, 0);
         k.tick(144);
@@ -1054,7 +1054,7 @@ mod tests {
     #[test]
     fn a_key_typed_inside_the_press_makes_the_hold_at_once() {
         for (hold, expected) in [(0xe5, [32, 1 << 5]), (SHIFT + 1, [0, 1 << 6])] {
-            let mut k = role_keyboard([4, hold, 1, 1, 1]);
+            let mut k = entry_keyboard([4, hold, 1, 1, 1]);
             reports(&mut k, 0, 1);
             assert!(reports(&mut k, 80, 3).is_empty());
             // Hold, the typed key going down and its release, all in order in one scan.
@@ -1069,7 +1069,7 @@ mod tests {
 
     #[test]
     fn a_late_tap_is_typed_with_the_modifiers_held_when_it_was_pressed() {
-        let mut k = role_keyboard([4, 0xe0, 1, 1, 1]);
+        let mut k = entry_keyboard([4, 0xe0, 1, 1, 1]);
         let mut map = [u16::MAX; 800];
         map[..2].copy_from_slice(&[53980, 0xe1]);
         k.configure_keymap(&map, true);
@@ -1092,7 +1092,7 @@ mod tests {
 
     #[test]
     fn a_one_shot_modifier_works_as_a_tap_action() {
-        let mut k = role_keyboard([0xc001, 0xe1, 1, 1, 1]);
+        let mut k = entry_keyboard([0xc001, 0xe1, 1, 1, 1]);
         reports(&mut k, 0, 1);
         reports(&mut k, 20, 0);
         assert_eq!(reports(&mut k, 400, 2).last(), Some(&[1, 1 << 5]));
@@ -1102,7 +1102,7 @@ mod tests {
 
     #[test]
     fn a_rollover_is_a_tap_followed_by_the_next_key() {
-        let mut k = role_keyboard([4, 0xe1, 1, 1, 1]);
+        let mut k = entry_keyboard([4, 0xe1, 1, 1, 1]);
         reports(&mut k, 0, 1);
         reports(&mut k, 80, 3);
         assert!(

@@ -43,7 +43,7 @@ fn numbers(values: impl IntoIterator<Item = u16>) -> Vec<u8> {
 fn table(name: &str) -> Option<(Table, bool)> {
     Some(match name {
         "keymap.custom" => (Table::Keys, true),
-        "superkeys.map" => (Table::Superkeys, true),
+        "multiactions.map" => (Table::MultiActions, true),
         "combos.map" => (Table::Combos, true),
         "macros.map" => (Table::Macros, false),
         "palette" => (Table::Palette, false),

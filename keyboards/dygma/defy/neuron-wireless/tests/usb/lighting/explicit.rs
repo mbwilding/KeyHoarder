@@ -5,23 +5,23 @@ const B: u8 = 1 << Key::B as u8;
 const C: u8 = 1 << Key::C as u8;
 const SHIFT: u8 = 2;
 const CTRL: u8 = 1;
-const QUKEY: u8 = 1;
+const TAP_HOLD: u8 = 1;
 
 fn with_shifted_a(program: &str, check: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
     session(|io, events, poll| {
-        request(io, poll, "superkeys.map 2052 224 1 1 1 1\n");
+        request(io, poll, "multiactions.map 2052 224 1 1 1 1\n");
         request(io, poll, &format!("macros.map 9 {program} 0 0\n"));
         map_keys(io, poll, &[53980, Key::C as u16]);
         scan(events, 90, 2);
         scan(events, 92, 0);
         scan(events, 94, 0);
         keyboard_reports(io, poll, &[(0, C), (0, 0)]);
-        scan(events, 100, QUKEY);
-        scan(events, 110, QUKEY);
+        scan(events, 100, TAP_HOLD);
+        scan(events, 110, TAP_HOLD);
         keyboard_reports(io, poll, &[(SHIFT, 0), (SHIFT, A)]);
         request(io, poll, "macros.trigger 0\n");
         check(io, events, poll);
-        scan(events, 180, QUKEY);
+        scan(events, 180, TAP_HOLD);
         scan(events, 190, 0);
         keyboard_reports(io, poll, &[(0, 0)]);
     });
@@ -30,7 +30,7 @@ fn with_shifted_a(program: &str, check: impl FnOnce(&Io, &Events, &mut dyn FnMut
 fn play(program: &str, reports: &[(u8, u8)]) {
     with_shifted_a(program, |io, events, poll| {
         for now in 120..=150 {
-            scan(events, now, QUKEY);
+            scan(events, now, TAP_HOLD);
         }
         keyboard_reports(io, poll, reports);
     });
@@ -40,15 +40,15 @@ fn play(program: &str, reports: &[(u8, u8)]) {
 fn explicit_down_and_up_wait_for_send_report() {
     with_shifted_a("6 5 2 0 10 11 7 5 2 0 10 11", |io, events, poll| {
         for now in 120..=129 {
-            scan(events, now, QUKEY);
+            scan(events, now, TAP_HOLD);
         }
         keyboard_reports(io, poll, &[]);
         for now in 130..=139 {
-            scan(events, now, QUKEY);
+            scan(events, now, TAP_HOLD);
         }
         keyboard_reports(io, poll, &[(0, A), (0, A | B)]);
         for now in 140..=150 {
-            scan(events, now, QUKEY);
+            scan(events, now, TAP_HOLD);
         }
         keyboard_reports(io, poll, &[(0, A)]);
     });
@@ -123,7 +123,7 @@ fn explicit_mode_can_press_forty_distinct_usages_at_once() {
     program.push_str("11");
     with_shifted_a(&program, |io, events, poll| {
         for now in 120..=165 {
-            scan(events, now, QUKEY);
+            scan(events, now, TAP_HOLD);
         }
         for last in [4, 43, 44, 4] {
             let mut expected = [0; 30];
@@ -142,11 +142,11 @@ fn explicit_mode_can_press_forty_distinct_usages_at_once() {
 fn replacement_cancels_the_visible_report_and_discards_the_unsent_group() {
     with_shifted_a("6 5 11 7 4 6 6 2 0 100 11", |io, events, poll| {
         for now in 120..=126 {
-            scan(events, now, QUKEY);
+            scan(events, now, TAP_HOLD);
         }
         keyboard_reports(io, poll, &[(0, A), (0, A | B)]);
         request(io, poll, "macros.map 0 0\n");
-        scan(events, 127, QUKEY);
+        scan(events, 127, TAP_HOLD);
         keyboard_reports(io, poll, &[(0, A)]);
     });
 }

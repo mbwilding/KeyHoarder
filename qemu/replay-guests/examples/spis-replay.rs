@@ -124,8 +124,8 @@ fn measure(bridge: &Bridge, command: u8, payload: &[u8], count: usize) {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    if option_env!("DEFY_MIXED_SUPERKEYS").is_some() {
-        contention::superkeys::run();
+    if option_env!("DEFY_MIXED_MULTI_ACTIONS").is_some() {
+        contention::multi_actions::run();
         success();
         cortex_m::peripheral::SCB::sys_reset()
     }

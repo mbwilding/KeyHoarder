@@ -22,7 +22,7 @@ columns = 16
 
 [features]
 macros = true
-superkeys = true
+multi_actions = true
 combos = true
 mouse_keys = true
 lighting = true

@@ -188,13 +188,13 @@ The [core tests](../crates/keyboard-engine/src/keyboard/idle.rs) check activity 
 
 In Kaleidoscope `9b1fc45`, `plugin/SuperkeysHandler.cpp:287..315,395..401` delivers the matrix event before the pending Superkey runs. In `plugin/Superkeys/Superkey/Superkey.cpp:110..125,133..207`, a press sets both clocks. Held scans refresh the tap clock. Release clears the pressed state and leaves the tap clock unchanged. A resolved hold ends on release. Qukey style bindings can finalise immediately when no earlier Superkey is pending.
 
-**Correction to the earlier comparison.** The release handler alone does not show the usual physical path. `plugin/Qukeys.h:211..218` enables an eight event queue. `plugin/Qukeys.cpp:61..79,109..127,178..181,304..325,490..497` restores a queued release as held input before flushing the edge, including the head release when no earlier press for that address remains. This refreshes the Superkey clock and can cross the hold threshold. A nonmodifier release can bypass restoration when the queue already contains a single event at another address. The [Rust scanner](../crates/keyboard-engine/src/roles.rs) models the first changed position as queued for a fresh scan. Multiple accumulated physical edges can differ.
+**Correction to the earlier comparison.** The release handler alone does not show the usual physical path. `plugin/Qukeys.h:211..218` enables an eight event queue. `plugin/Qukeys.cpp:61..79,109..127,178..181,304..325,490..497` restores a queued release as held input before flushing the edge, including the head release when no earlier press for that address remains. This refreshes the Superkey clock and can cross the hold threshold. A nonmodifier release can bypass restoration when the queue already contains a single event at another address. The [Rust scanner](../crates/keyboard-engine/src/entries.rs) models the first changed position as queued for a fresh scan. Multiple accumulated physical edges can differ.
 
 The [USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting.rs) sets a 10 ms hold threshold and 20 ms tap timeout. After pressing at 100 ms and holding at 106 ms, release at 110 ms restores the hold at the exact threshold. The tap fires at 131 ms. With the same intervals and release one millisecond later, a single hold pulse fires on release and no delayed tap follows. The [idle test](../crates/keyboard-engine/src/keyboard/idle.rs) checks wake at 1,165 ms after a queued release at 1,020 ms with the default 144 ms timeout. Direct releases, repeat presses and wrapping milliseconds have separate tests.
 
 ### Interrupted Superkeys and overlapping modifiers
 
-These are source comparisons with Kaleidoscope `9b1fc45` and offline Rust replays. The paths below start in `src/kaleidoscope/plugin/`. See [Roles](../crates/keyboard-engine/src/roles.rs), [keyboard reports](../crates/keyboard-engine/src/keyboard.rs) and [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting.rs).
+These are source comparisons with Kaleidoscope `9b1fc45` and offline Rust replays. The paths below start in `src/kaleidoscope/plugin/`. See [Roles](../crates/keyboard-engine/src/entries.rs), [keyboard reports](../crates/keyboard-engine/src/keyboard.rs) and [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting.rs).
 
 `KeyRoleManager.cpp:604..610,680..686` gives Qukeys the first opportunity to queue a physical event. `SuperkeysHandler.cpp:145..213,225..287,322..401` records modifier edges, skips injected events and captures modifiers when enabling a Superkey. Repeated taps keep that initial snapshot.
 
@@ -235,7 +235,7 @@ The comparison uses the pinned Kaleidoscope source at `9b1fc45`. Paths below are
 
 ### Qukey backlog and Superkey overflow
 
-At `01bf48d`, the keyboard queue uses the same eight timestamped events for dual use decisions and paired input. The [decision logic](../crates/keyboard-engine/src/roles.rs) checks subsequent events in order. It looks up the head on the current layer when processing it, so a pending layer shift can change the next key. The prior printable interval uses the original press time. A short chord no longer drains every deferred key as a tap within the deciding scan.
+At `01bf48d`, the keyboard queue uses the same eight timestamped events for dual use decisions and paired input. The [decision logic](../crates/keyboard-engine/src/entries.rs) checks subsequent events in order. It looks up the head on the current layer when processing it, so a pending layer shift can change the next key. The prior printable interval uses the original press time. A short chord no longer drains every deferred key as a tap within the deciding scan.
 
 | Situation | Result in the offline tests |
 | --- | --- |

@@ -3,8 +3,8 @@
 pub mod combos;
 pub mod keycode;
 pub mod macros;
+pub mod multi_actions;
 pub mod settings;
-pub mod superkeys;
 pub mod text;
 
 /// Little endian words, as the word tables store them.

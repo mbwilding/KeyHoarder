@@ -14,9 +14,9 @@ const REGION: settings_store::Layout = settings_store::Layout {
     base: 0,
     slot_size: 3 * PAGE as u32,
 };
-/// Upload order: Superkeys before keys so aliases resolve, as the configuration client does.
+/// Upload order: multi-action entries before keys so aliases resolve, as the configuration client does.
 const TABLES: [(Table, usize); 6] = [
-    (Table::Superkeys, 774 * 2),
+    (Table::MultiActions, 774 * 2),
     (Table::Keys, 800 * 2),
     (Table::Combos, 289 * 2),
     (Table::Macros, 2048),
@@ -110,7 +110,7 @@ fn table(model: &Model, table: Table) -> Vec<u8> {
                 .map(|i| model.key(i).unwrap_or(0))
                 .collect::<Vec<_>>(),
         ),
-        Table::Superkeys => bytes(model.superkeys()),
+        Table::MultiActions => bytes(model.multi_actions()),
         Table::Combos => bytes(model.combos()),
         Table::Macros => model.macros().to_vec(),
         Table::Palette => model.palette().to_vec(),
@@ -169,7 +169,7 @@ fn apply(model: &mut Model, request: &Request<'_>) -> Result<()> {
             let offset = usize::from(offset);
             match table {
                 Table::Keys => model.set_keys(offset / 2, &words(data)),
-                Table::Superkeys => model.set_superkeys(offset / 2, &words(data)),
+                Table::MultiActions => model.set_multi_actions(offset / 2, &words(data)),
                 Table::Combos => model.set_combo_words(offset / 2, &words(data)),
                 Table::Macros => model.set_macros(offset, data),
                 Table::Palette => model.set_palette(offset, data),

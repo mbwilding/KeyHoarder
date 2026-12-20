@@ -5,7 +5,7 @@ const A: u8 = 1 << Key::A as u8;
 const B: u8 = 1 << Key::B as u8;
 const C: u8 = 1 << Key::C as u8;
 const SHIFT: u8 = 2;
-const QUKEY: u8 = 1;
+const TAP_HOLD: u8 = 1;
 const BUTTON: u8 = 4;
 const TRIGGER: u8 = 8;
 
@@ -35,15 +35,15 @@ fn reports(io: &Io, poll: &mut dyn FnMut(), expected: &[Report]) {
 }
 
 fn setup(io: &Io, events: &Events, poll: &mut dyn FnMut(), program: &str) {
-    request(io, poll, "superkeys.map 2052 224 1 1 1 1\n");
+    request(io, poll, "multiactions.map 2052 224 1 1 1 1\n");
     request(io, poll, &format!("macros.map {program} 0 0\n"));
     map_keys(io, poll, &[53980, Key::C as u16, 0x5041, 53852]);
     scan(events, 90, 2);
     scan(events, 92, 0);
     scan(events, 94, 0);
     keyboard_reports(io, poll, &[(0, C), (0, 0)]);
-    scan(events, 100, QUKEY);
-    scan(events, 110, QUKEY);
+    scan(events, 100, TAP_HOLD);
+    scan(events, 110, TAP_HOLD);
     keyboard_reports(io, poll, &[(SHIFT, 0), (SHIFT, A)]);
 }
 
@@ -53,17 +53,17 @@ fn play(program: &str, expected: &[Report], shifted: bool) {
             setup(io, events, poll, program);
             let bits = if focus {
                 request(io, poll, "macros.trigger 0\n");
-                QUKEY
+                TAP_HOLD
             } else {
-                scan(events, 120, QUKEY | TRIGGER);
-                QUKEY | TRIGGER
+                scan(events, 120, TAP_HOLD | TRIGGER);
+                TAP_HOLD | TRIGGER
             };
             for now in 121..=145 {
                 scan(events, now, bits);
             }
             reports(io, poll, expected);
-            scan(events, 150, QUKEY);
-            scan(events, 151, QUKEY);
+            scan(events, 150, TAP_HOLD);
+            scan(events, 151, TAP_HOLD);
             scan(events, 160, 0);
             scan(events, 161, 0);
             if shifted {
@@ -105,19 +105,19 @@ fn implicit_mouse_down_sends_the_keyboard_and_end_releases_the_button() {
 fn unmatched_mouse_up_releases_then_rebuilds_a_physical_button() {
     session(|io, events, poll| {
         setup(io, events, poll, "4 80 65 2 0 20");
-        scan(events, 120, QUKEY | BUTTON);
+        scan(events, 120, TAP_HOLD | BUTTON);
         reports(io, poll, &[Mouse(1)]);
         request(io, poll, "macros.trigger 0\n");
         for now in 121..=135 {
-            scan(events, now, QUKEY | BUTTON);
+            scan(events, now, TAP_HOLD | BUTTON);
         }
         reports(io, poll, &[Mouse(0)]);
         for now in 136..=150 {
-            scan(events, now, QUKEY | BUTTON);
+            scan(events, now, TAP_HOLD | BUTTON);
         }
         reports(io, poll, &[Mouse(1)]);
-        scan(events, 160, QUKEY);
-        scan(events, 161, QUKEY);
+        scan(events, 160, TAP_HOLD);
+        scan(events, 161, TAP_HOLD);
         reports(io, poll, &[Mouse(0)]);
         scan(events, 170, 0);
         scan(events, 171, 0);
@@ -143,7 +143,7 @@ fn macro_wait_does_not_advance_the_move_or_scroll_clock() {
             request(io, poll, "mouse.speed 112\n");
             request(io, poll, "macros.trigger 0\n");
             for now in [120, 121, 122, 150, 200, 300, 377, 378, 379, 380] {
-                scan(events, now, QUKEY);
+                scan(events, now, TAP_HOLD);
                 reports(io, poll, &[]);
             }
             scan(events, 390, 0);
@@ -176,14 +176,14 @@ fn consumer_usages_stay_latched_until_the_physical_rebuild() {
 }
 
 #[test]
-fn blocked_mixed_groups_resume_in_order_without_losing_the_held_qukey() {
+fn blocked_mixed_groups_resume_in_order_without_losing_the_held_tap_hold() {
     session(|io, events, poll| {
         let group = "3 80 65 6 5 11 4 80 65 7 5 11 ";
         setup(io, events, poll, &format!("9 {}", group.repeat(20)));
         request(io, poll, "macros.trigger 0\n");
         io.limit_in(0x81, 0);
         for now in 120..=300 {
-            scan(events, now, QUKEY);
+            scan(events, now, TAP_HOLD);
             poll();
         }
         assert_eq!(io.recv(0x81), None);
@@ -191,7 +191,7 @@ fn blocked_mixed_groups_resume_in_order_without_losing_the_held_qukey() {
         io.limit_in(0x81, 1);
         let mut received = Vec::new();
         for now in 301..=600 {
-            scan(events, now, QUKEY);
+            scan(events, now, TAP_HOLD);
             poll();
             if let Some(report) = io.recv(0x81) {
                 received.push(report);
@@ -228,7 +228,7 @@ fn physical_release_and_usb_reset_during_a_paused_macro() {
             request(io, poll, "macros.trigger 0\n");
             io.limit_in(0x81, 0);
             for now in 120..=155 {
-                scan(events, now, QUKEY);
+                scan(events, now, TAP_HOLD);
                 poll();
             }
             scan(events, 156, 0);
@@ -289,13 +289,13 @@ fn blocked_replacement_releases_published_keys_consumers_and_mouse_buttons() {
                     io.limit_in(0x81, 0);
                 }
                 for now in 120..=128 {
-                    scan(events, now, QUKEY);
+                    scan(events, now, TAP_HOLD);
                     poll();
                 }
                 replace_macros(io, &[8, 6, 0, 0]);
                 poll();
                 for now in 130..=138 {
-                    scan(events, now, QUKEY);
+                    scan(events, now, TAP_HOLD);
                     poll();
                 }
                 if blocked {

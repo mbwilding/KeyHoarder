@@ -392,7 +392,7 @@ At `69cf5ce` the [mixed burst changes](lighting-stock.md#mixed-bursts-duplicate-
 
 ## Mixed Superkey interruptions
 
-At `c2c8a08` two [ARM replays](../qemu/replay-guests/examples/spis-replay/superkeys.rs) matched across 30 cases. The map is loaded through simulated Focus before measuring. With a P Superkey and Shift held, both halves send a single slot together. The left half releases Shift and presses R while the right half presses Q. Changing the two left positions changes which event reaches the timeline first. Each socket then completes a two byte confirmation poll. The test repeats with the halves swapped.
+At `c2c8a08` two [ARM replays](../qemu/replay-guests/examples/spis-replay/multi_actions.rs) matched across 30 cases. The map is loaded through simulated Focus before measuring. With a P Superkey and Shift held, both halves send a single slot together. The left half releases Shift and presses R while the right half presses Q. Changing the two left positions changes which event reaches the timeline first. Each socket then completes a two byte confirmation poll. The test repeats with the halves swapped.
 
 All values in the next two tables count **guest instructions**. Data rearm runs from the paired data marker to entry into each socket's next mock exchange. Socket one took 690 and socket two took 1,368 to 1,371. Confirmation rearm starts at the shared arrival marker just before the second mock returns pending. Each row gives the maximum wait for each socket across both assignments. The swap changed waits by at most three instructions.
 
@@ -416,7 +416,7 @@ The largest wait was case 2. The first reporting pass runs before the next socke
 | Second to third write | 8,494 | 4,640 |
 | Final triggering tick to third write | 4,917 | 4,317 |
 
-The [trace checker](../tools/neuron-inspect/examples/superkey-trace.rs) requires two rearm pairs, three keyboard writes, two tick markers, the expected ordering and final guest success. Each guest case checks the full keyboard reports after measurement. Letters first needs two ticks for the third report. Shift release first needs one. The guest calls ticks directly without sleeping. Counts include the synthetic transport, recording report snapshots and marker overhead. They exclude physical interrupt delivery, DMA, real executor scheduling and host polling. These scenarios use a different workload from staggered case 48 and cannot establish a hardware safety margin.
+The [trace checker](../tools/neuron-inspect/examples/multi-action-trace.rs) requires two rearm pairs, three keyboard writes, two tick markers, the expected ordering and final guest success. Each guest case checks the full keyboard reports after measurement. Letters first needs two ticks for the third report. Shift release first needs one. The guest calls ticks directly without sleeping. Counts include the synthetic transport, recording report snapshots and marker overhead. They exclude physical interrupt delivery, DMA, real executor scheduling and host polling. These scenarios use a different workload from staggered case 48 and cannot establish a hardware safety margin.
 
 ### HID host polling
 
@@ -435,8 +435,8 @@ Run in the development shell. Keep the environment switch local to this example.
 
 ```bash
 set -eu
-DEFY_MIXED_SUPERKEYS=1 cargo build --locked --release --target thumbv7em-none-eabihf -p dygma-neuron-wireless --features device --example spis-replay
-cargo build --locked --release -p neuron-inspect --example superkey-trace
+DEFY_MIXED_MULTI_ACTIONS=1 cargo build --locked --release --target thumbv7em-none-eabihf -p dygma-neuron-wireless --features device --example spis-replay
+cargo build --locked --release -p neuron-inspect --example multi-action-trace
 elf=target/thumbv7em-none-eabihf/release/examples/spis-replay
 mkdir -p target/interrupt
 objcopy -I elf32-little -O binary --only-section=.vector_table "$elf" target/interrupt/vectors.bin
@@ -445,11 +445,11 @@ for run in 1 2; do
     -nographic -monitor none -serial none -nic none -no-reboot \
     -device loader,file=target/interrupt/vectors.bin,addr=0,force-raw=on \
     -accel tcg,one-insn-per-tb=on -d exec,nochain -D target/interrupt/arm.log
-  target/release/examples/superkey-trace <target/interrupt/arm.log >target/interrupt/run$run.txt
+  target/release/examples/multi-action-trace <target/interrupt/arm.log >target/interrupt/run$run.txt
 done
 cmp target/interrupt/run{1,2}.txt
 cat target/interrupt/run1.txt
-cargo test --locked -p neuron-inspect --example superkey-trace
+cargo test --locked -p neuron-inspect --example multi-action-trace
 cargo test --locked -p dygma-neuron-wireless --test usb mixed_interruptions
 ```
 

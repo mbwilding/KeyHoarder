@@ -6,7 +6,7 @@ const C: u8 = 1 << Key::C as u8;
 const CTRL: u8 = 1;
 const SHIFT: u8 = 2;
 const ALT: u8 = 4;
-const QUKEY: u8 = 1;
+const TAP_HOLD: u8 = 1;
 const TRIGGER: u8 = 2;
 
 #[derive(Clone, Copy)]
@@ -19,7 +19,7 @@ enum Held {
 fn check(held: Held, program: &str, expected: &[(u8, u8)]) {
     for focus in [false, true] {
         session(|io, events, poll| {
-            request(io, poll, "superkeys.map 2052 736 1 1 1 1\n");
+            request(io, poll, "multiactions.map 2052 736 1 1 1 1\n");
             request(io, poll, &format!("macros.map {program} 0 0\n"));
             map_keys(io, poll, &[53980, 53852, Key::C as u16, 0xd463]);
             match held {
@@ -28,35 +28,35 @@ fn check(held: Held, program: &str, expected: &[(u8, u8)]) {
                     scan(events, 92, 0);
                     scan(events, 94, 0);
                     keyboard_reports(io, poll, &[(0, C), (0, 0)]);
-                    scan(events, 100, QUKEY);
-                    scan(events, 110, QUKEY);
+                    scan(events, 100, TAP_HOLD);
+                    scan(events, 110, TAP_HOLD);
                     keyboard_reports(io, poll, &[(SHIFT, 0), (SHIFT, A)]);
                     if matches!(held, Held::CapsShiftA) {
-                        scan(events, 113, QUKEY | 8);
-                        scan(events, 114, QUKEY);
-                        scan(events, 115, QUKEY);
+                        scan(events, 113, TAP_HOLD | 8);
+                        scan(events, 114, TAP_HOLD);
+                        scan(events, 115, TAP_HOLD);
                         assert!(request(io, poll, "capsword.state\n").starts_with(b"1 1 "));
                     }
                 }
                 Held::CtrlAlt => {
-                    scan(events, 100, QUKEY);
-                    scan(events, 351, QUKEY);
+                    scan(events, 100, TAP_HOLD);
+                    scan(events, 351, TAP_HOLD);
                     keyboard_reports(io, poll, &[(CTRL | ALT, 0)]);
                 }
             }
             let bits = if focus {
                 request(io, poll, "macros.trigger 0\n");
-                QUKEY
+                TAP_HOLD
             } else {
-                scan(events, 360, QUKEY | TRIGGER);
-                QUKEY | TRIGGER
+                scan(events, 360, TAP_HOLD | TRIGGER);
+                TAP_HOLD | TRIGGER
             };
             for now in 361..=375 {
                 scan(events, now, bits);
             }
             keyboard_reports(io, poll, expected);
-            scan(events, 380, QUKEY);
-            scan(events, 381, QUKEY);
+            scan(events, 380, TAP_HOLD);
+            scan(events, 381, TAP_HOLD);
             scan(events, 390, 0);
             if matches!(held, Held::ShiftA | Held::CapsShiftA)
                 && expected.last().is_none_or(|&r| r == (SHIFT, A))
@@ -215,7 +215,7 @@ fn raw_keyboard_padding_and_out_of_range_usages_follow_stock_nkro() {
 #[test]
 fn a_macro_runs_as_the_hold_action_of_a_key() {
     session(|io, events, poll| {
-        request(io, poll, "superkeys.map 5 53852 1 1 1 1\n");
+        request(io, poll, "multiactions.map 5 53852 1 1 1 1\n");
         request(io, poll, "macros.map 8 4 0 0\n");
         map_keys(io, poll, &[53980]);
         scan(events, 100, 1);

@@ -5,7 +5,7 @@ use config_protocol::Table;
 use keyboard_settings::{LAYER_NAMES_COUNT, MAX_RECORD, Model};
 
 const TABLES: [(Table, usize); 6] = [
-    (Table::Superkeys, 774 * 2),
+    (Table::MultiActions, 774 * 2),
     (Table::Keys, 800 * 2),
     (Table::Combos, 289 * 2),
     (Table::Macros, 2048),
@@ -39,7 +39,7 @@ pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
     for (table, len) in TABLES {
         let data = client.read_table(table, len)?;
         let result = match table {
-            Table::Superkeys => model.set_superkeys(0, &words(&data)),
+            Table::MultiActions => model.set_multi_actions(0, &words(&data)),
             Table::Keys => model.set_keys(0, &words(&data)),
             Table::Combos => model.set_combo_words(0, &words(&data)),
             Table::Macros => model.set_macros(0, &data),
@@ -72,7 +72,7 @@ pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Resul
     check(&client.describe()?)?;
     let keys: Vec<u16> = (0..800).map(|i| model.key(i).unwrap_or(0)).collect();
     let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
-    client.write_table(Table::Superkeys, &bytes(model.superkeys()))?;
+    client.write_table(Table::MultiActions, &bytes(model.multi_actions()))?;
     client.write_table(Table::Keys, &bytes(&keys))?;
     client.write_table(Table::Combos, &bytes(model.combos()))?;
     client.write_table(Table::Macros, model.macros())?;

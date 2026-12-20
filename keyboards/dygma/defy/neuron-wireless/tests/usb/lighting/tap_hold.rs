@@ -3,7 +3,7 @@ use super::{Events, Io, Key, keyboard_reports, lens, map_keys, request, scan, se
 const A: u8 = 1 << Key::A as u8;
 const B: u8 = 1 << Key::B as u8;
 const FLAGGED_A_CTRL: u16 = 0xc095;
-const COLLIDING_ROWS: &str = "superkeys.map 2052 2272 1 1 1 1 260 736 1 1 1 1\n";
+const COLLIDING_ROWS: &str = "multiactions.map 2052 2272 1 1 1 1 260 736 1 1 1 1\n";
 
 fn readback(io: &Io, poll: &mut dyn FnMut(), keys: &[u16]) {
     let data = request(io, poll, "keymap.custom\n");
@@ -22,7 +22,7 @@ fn tap(events: &Events, now: u32, bit: u8) {
 }
 
 #[test]
-fn numeric_and_converted_qukeys_follow_the_first_matching_row_across_saves() {
+fn numeric_and_converted_tap_hold_keys_follow_the_first_matching_row_across_saves() {
     for map_first in [true, false] {
         session(|io, events, poll| {
             let keys = [FLAGGED_A_CTRL, 53981, 53980, 0xc015];
@@ -48,9 +48,10 @@ fn numeric_and_converted_qukeys_follow_the_first_matching_row_across_saves() {
             scan(events, 753, 0);
             keyboard_reports(io, poll, &[(0, 0)]);
 
-            request(io, poll, "superkeys.map 5 225\n");
+            request(io, poll, "multiactions.map 5 225\n");
             assert!(
-                request(io, poll, "superkeys.map\n").starts_with(b"5 225 1 1 1 1 260 736 1 1 1 1 ")
+                request(io, poll, "multiactions.map\n")
+                    .starts_with(b"5 225 1 1 1 1 260 736 1 1 1 1 ")
             );
             readback(io, poll, &[53980, 53980, 53980, 0xc015]);
             for (now, bit) in [(900, 1), (1000, 2), (1100, 4)] {
@@ -77,7 +78,7 @@ fn a_short_keymap_edit_preserves_aliases_to_the_last_position_for_replacement() 
         request(io, poll, COLLIDING_ROWS);
         map_keys(io, poll, &[FLAGGED_A_CTRL; 800]);
         request(io, poll, "keymap.custom 4\n");
-        request(io, poll, "superkeys.map 5 225\n");
+        request(io, poll, "multiactions.map 5 225\n");
         let mut expected = [53980; 800];
         expected[0] = Key::A as u16;
         readback(io, poll, &expected);
@@ -89,12 +90,12 @@ fn a_short_keymap_edit_preserves_aliases_to_the_last_position_for_replacement() 
 }
 
 #[test]
-fn numeric_layer_qukey_restores_tap_flags_for_shift_but_never_aliases_a_lock() {
+fn numeric_layer_tap_hold_restores_tap_flags_for_shift_but_never_aliases_a_lock() {
     session(|io, events, poll| {
         request(
             io,
             poll,
-            "superkeys.map 260 17493 1 1 1 1 260 17451 1 1 1 1\n",
+            "multiactions.map 260 17493 1 1 1 1 260 17451 1 1 1 1\n",
         );
         map_keys(io, poll, &[0xc996, 53980, 53981]);
         readback(io, poll, &[53981, 53980, 53981]);
@@ -115,13 +116,17 @@ fn numeric_layer_qukey_restores_tap_flags_for_shift_but_never_aliases_a_lock() {
 #[test]
 fn shrinking_the_conversion_table_leaves_the_old_tail_visible_until_overwritten() {
     session(|io, events, poll| {
-        request(io, poll, "superkeys.map 5 225 1 1 1 1 2052 224 1 1 1 1\n");
-        request(io, poll, "superkeys.map 5 225 1 1 1 1 6 7 4 5 8 1\n");
+        request(
+            io,
+            poll,
+            "multiactions.map 5 225 1 1 1 1 2052 224 1 1 1 1\n",
+        );
+        request(io, poll, "multiactions.map 5 225 1 1 1 1 6 7 4 5 8 1\n");
         map_keys(io, poll, &[FLAGGED_A_CTRL]);
         readback(io, poll, &[53981]);
         tap(events, 100, 1);
         keyboard_reports(io, poll, &[(2, 0), (2, A), (2, 0), (0, 0)]);
-        request(io, poll, "superkeys.map 5 225 1 1 1 1 5 224 1 1 1 1\n");
+        request(io, poll, "multiactions.map 5 225 1 1 1 1 5 224 1 1 1 1\n");
         readback(io, poll, &[53981]);
         tap(events, 200, 1);
         keyboard_reports(io, poll, &[(0, B), (0, 0)]);

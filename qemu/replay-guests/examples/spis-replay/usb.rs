@@ -183,7 +183,7 @@ impl EndpointIn for Ep<'_> {
                 })
                 .await;
                 if data.len() == 30 && data[0] == 1 {
-                    if option_env!("DEFY_MIXED_SUPERKEYS").is_some() {
+                    if option_env!("DEFY_MIXED_MULTI_ACTIONS").is_some() {
                         mixed_hid();
                     }
                     self.traffic

@@ -52,14 +52,14 @@ The [Focus parser](../../crates/keyboard-settings/src/lib.rs) accepts a complete
 
 ## Numeric Qukey collisions
 
-The pinned Kaleidoscope source at `9b1fc45` treats a converted Superkey and an identical numeric Qukey as the same stored value. The original binding cannot be recovered from that value alone. The [conversion code](../../crates/keyboard-engine/src/roles/conversion.rs) and [alias table](../../crates/keyboard-engine/src/roles/aliases.rs) follow these rules.
+The pinned Kaleidoscope source at `9b1fc45` treats a converted Superkey and an identical numeric Qukey as the same stored value. The original binding cannot be recovered from that value alone. The [conversion code](../../crates/keyboard-engine/src/entries/conversion.rs) and [alias table](../../crates/keyboard-engine/src/entries/aliases.rs) follow these rules.
 
 * `plugin/EEPROM-Keymap.cpp:83..94,145..157` converts each incoming binding and substitutes the first matching Superkey on readback. `plugin/KeyRoleManager.cpp:143..245,249..309` keeps seven tap bits and one bit indicating any tap flags. The hold selects the modifier or layer. Bit eight on a left modifier selects the right side.
 * `plugin/Qukeys.cpp:414..460` restores both flag bytes for a modifier hold and only tap flags for a layer hold. Without a match the flag marker alone adds no modifiers. The range search in `plugin/Superkeys/Actions/ActionsDriver.cpp:165..188` over `plugin/Superkeys/includes.h:93..101` finds momentary layer shifts and misses layer locks.
 * `plugin/KeyRoleManager.cpp:419..465` registers up to 70 active rows, stopping at the erased record. Conversion can still inspect all 128 dynamic IDs. A modifier tap may register flags even though the keymap writer keeps its Superkey ID. A shorter rebuild overwrites only the compact prefix. Old entries remain searchable until overwritten.
 * `plugin/KeyRoleManager.cpp:547..601,643..672` restores the first previous alias and then converts it against the new table. Rust combines the passes per position. CDC processes up to eight positions before yielding, keeps the previous keyboard map active during the work and finishes pending edits on reconnect. Settings remain in RAM.
 
-The [simulated USB tests](../../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting/qukeys.rs) exercise both save orders. With rows `2052 2272 1 1 1 1` and `260 736 1 1 1 1`, the tap flags differ but both encode as `0xC095` (49301).
+The [simulated USB tests](../../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting/tap_hold.rs) exercise both save orders. With rows `2052 2272 1 1 1 1` and `260 736 1 1 1 1`, the tap flags differ but both encode as `0xC095` (49301).
 
 | Operation | Readback of the first three positions | Tap |
 | --- | --- | --- |

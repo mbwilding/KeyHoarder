@@ -1020,16 +1020,16 @@ fn fresh_registration_resets_idle_but_repeating_the_handshake_does_not() {
 #[test]
 fn resolved_input_wakes_both_halves_independently_of_hid_reporting() {
     enum Input {
-        Qukey,
+        TapHold,
         Combo,
         Macro,
     }
-    for input in [Input::Qukey, Input::Combo, Input::Macro] {
+    for input in [Input::TapHold, Input::Combo, Input::Macro] {
         with_halves(|io, bridge, halves, ms, poll| {
             startup_both(halves, poll);
             request(io, poll, "idleleds.time_limit 1\n");
             match input {
-                Input::Qukey => crate::lighting::map_keys(io, poll, &[0xc015]),
+                Input::TapHold => crate::lighting::map_keys(io, poll, &[0xc015]),
                 Input::Combo => {
                     crate::lighting::map_keys(io, poll, &[4, 5]);
                     let combo = format!("1 0 1 255 255 255 255 0 1 6 {}", "0 ".repeat(279));
@@ -1065,7 +1065,7 @@ fn resolved_input_wakes_both_halves_independently_of_hid_reporting() {
             ms.set(1002);
             bridge.tick(1002, [true; 2]);
             match input {
-                Input::Qukey => master(halves, LEFT, poll).send(HAS_KEYS, UP),
+                Input::TapHold => master(halves, LEFT, poll).send(HAS_KEYS, UP),
                 Input::Combo => master(halves, LEFT, poll).send(HAS_KEYS, &[3, 0, 0, 0, 0]),
                 Input::Macro => assert_eq!(io.recv(0x81), None),
             }

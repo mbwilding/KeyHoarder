@@ -143,7 +143,7 @@ pub struct Scalar {
 
 pub const TABLES: [Table; 6] = [
     Table::Keys,
-    Table::Superkeys,
+    Table::MultiActions,
     Table::Combos,
     Table::Macros,
     Table::Palette,

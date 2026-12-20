@@ -57,7 +57,7 @@ impl Rearm {
         let mixed_value = OsString::from("1");
         let mut env: Vec<(&str, &OsStr)> = vec![("RUSTFLAGS", &rustflags)];
         if mixed {
-            env.push(("DEFY_MIXED_SUPERKEYS", &mixed_value));
+            env.push(("DEFY_MIXED_MULTI_ACTIONS", &mixed_value));
         }
         let paths = format!("paths=['{}']", self.pac.display());
         let target_dir = self.out.display().to_string();

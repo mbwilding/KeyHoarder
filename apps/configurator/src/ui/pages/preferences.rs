@@ -373,8 +373,7 @@ pub fn view(s: &State, p: &Palette) -> El {
             p,
             kb,
             &[
-                Section::Typing,
-                Section::Superkeys,
+                Section::TapHold,
                 Section::AutoShift,
                 Section::Combos,
                 Section::CapsWord,

@@ -19,22 +19,23 @@ pub(super) struct Case {
 impl Case {
     pub(super) fn new(index: usize) -> Self {
         let variant = index % 7;
-        // Calibrated from simultaneous arrivals. Five guest instructions per SysTick tick.
+        // Guest instructions from the timer start in `schedule` to `check_arrivals`, measured
+        // with simultaneous arrivals. Five per SysTick tick. Measure again when the scan path changes.
         let (keys, grouped, wide, batch, span) = [
-            (2, false, false, 0, 8140u32),
-            (8, false, false, 0, 17925),
-            (16, false, false, 0, 30975),
-            (32, false, false, 0, 57180),
-            (32, true, false, 0, 12690),
-            (2, false, false, 8, 5055),
-            (8, false, false, 8, 5195),
-            (16, false, false, 8, 5385),
-            (32, false, false, 8, 5775),
-            (32, true, false, 8, 5690),
-            (32, false, true, 0, 59645),
-            (32, true, true, 0, 13280),
-            (32, false, true, 8, 5780),
-            (32, true, true, 8, 5695),
+            (2, false, false, 0, 7625u32),
+            (8, false, false, 0, 17405),
+            (16, false, false, 0, 30460),
+            (32, false, false, 0, 56665),
+            (32, true, false, 0, 12175),
+            (2, false, false, 8, 4540),
+            (8, false, false, 8, 4680),
+            (16, false, false, 8, 4870),
+            (32, false, false, 8, 5255),
+            (32, true, false, 8, 5170),
+            (32, false, true, 0, 59125),
+            (32, true, true, 0, 12765),
+            (32, false, true, 8, 5265),
+            (32, true, true, 8, 5180),
         ][index / 7];
         let tenth = [0, 1, 5, 9][variant.div_ceil(2)];
         let reload = span * tenth / 50;

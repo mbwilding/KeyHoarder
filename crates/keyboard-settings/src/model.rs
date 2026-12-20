@@ -134,21 +134,13 @@ impl Model {
                 .install_map(&self.settings.superkeys, &self.aliases);
         }
         if core::mem::take(&mut self.role_dirty) {
-            keyboard.roles.configure(
-                [
-                    get!("qukeys.holdTimeout"),
-                    get!("qukeys.overlapThreshold"),
-                    get!("qukeys.minimumHoldTime"),
-                    get!("qukeys.minimumPriorInterval"),
-                ],
-                [
-                    get!("superkeys.waitfor"),
-                    get!("superkeys.timeout"),
-                    get!("superkeys.repeat"),
-                    get!("superkeys.holdstart"),
-                    get!("superkeys.overlap"),
-                ],
-            );
+            keyboard.roles.timing = keyboard_engine::gestures::Timing {
+                hold: get!("taphold.hold"),
+                tap_window: get!("taphold.tapWindow"),
+                overlap: get!("taphold.overlap") as u8,
+                min_hold: get!("taphold.minimumHold"),
+                prior: get!("taphold.priorInterval"),
+            };
         }
         if core::mem::take(&mut self.pointer_dirty) {
             keyboard.pointer.configure([
@@ -232,15 +224,8 @@ impl Model {
         if name == "superkeys.map" {
             self.role_map_dirty = true;
             self.remap_remaining = Some(Remap::Keys(self.role_end));
-        } else if name.starts_with("superkeys.") {
-            self.settings.check_superkeys();
-            self.role_dirty = true;
-        } else if name.starts_with("qukeys.") {
-            if name == "qukeys.minimumHoldTime" {
-                self.settings.mirror_minimum_hold();
-            }
-            self.role_dirty = true;
         }
+        self.role_dirty |= name.starts_with("taphold.");
         self.pointer_dirty |= name.starts_with("mouse.");
         self.combo_dirty |= name.starts_with("combos.");
         self.shift_dirty |= name.starts_with("capsword.") || name.starts_with("autoshift.");

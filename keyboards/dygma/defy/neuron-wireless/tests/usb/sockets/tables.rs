@@ -362,7 +362,7 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
 fn superkey_holds_and_cross_hand_combos_survive_colour_map_transfers() {
     staggered_session(|io, events, _, halves, poll| {
         request(io, poll, "superkeys.map 100 101 1 1 1 0\n");
-        request(io, poll, "superkeys.holdstart 0\n");
+        request(io, poll, "taphold.hold 0\n");
         let keys = format!("53980 {}", "4 ".repeat(799));
         request(io, poll, &format!("keymap.custom {keys}\n"));
         request(io, poll, "keymap.onlyCustom 1\n");

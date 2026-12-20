@@ -10,7 +10,8 @@ const MACROS: u16 = 3;
 const PALETTE: u16 = 4;
 const COLORS: u16 = 5;
 const COMBOS: u16 = 6;
-const SCALARS: u16 = 7;
+// 7 held the scalars while tap-hold and multi-action keys had separate timing.
+const SCALARS: u16 = 11;
 const LAYOUT: u16 = 8;
 const LAYER_NAMES: u16 = 9;
 const MODE: u16 = 10;

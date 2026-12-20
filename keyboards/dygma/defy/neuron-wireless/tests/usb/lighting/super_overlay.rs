@@ -9,9 +9,8 @@ fn saved(actions: [u16; 5], test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
     let row = format!("{tap} {hold} {tap_hold} {double} {double_hold} 1 ");
     session(|io, events, poll| {
         request(io, poll, &format!("superkeys.map {row}\n"));
-        request(io, poll, "superkeys.timeout 20\n");
-        request(io, poll, "superkeys.holdstart 10\n");
-        request(io, poll, "superkeys.repeat 1\n");
+        request(io, poll, "taphold.tapWindow 20\n");
+        request(io, poll, "taphold.hold 10\n");
         map_keys(io, poll, &[53980]);
         assert!(request(io, poll, "superkeys.map\n").starts_with(row.as_bytes()));
         test(io, events, poll);

@@ -90,7 +90,7 @@ fn describe_reports_the_model_shape() {
         assert_eq!((d.rows, d.columns, d.layers), (5, 16, 12));
         assert_eq!(d.tables, [1600, 1548, 578, 2048, 64, 1780]);
         assert_eq!(d.layer_name_bytes, 12);
-        assert_eq!(usize::from(d.scalars), 35);
+        assert_eq!(usize::from(d.scalars), 31);
     });
 }
 

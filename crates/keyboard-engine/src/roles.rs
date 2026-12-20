@@ -20,8 +20,7 @@ enum Role {
 pub struct Roles {
     map: [[u16; 5]; ACTIVE],
     aliases: Aliases,
-    qu: [u16; 4],
-    sk: [u16; 5],
+    pub timing: crate::gestures::Timing,
 }
 
 impl Default for Roles {
@@ -29,8 +28,7 @@ impl Default for Roles {
         Self {
             map: [[1; 5]; ACTIVE],
             aliases: Aliases::default(),
-            qu: [250, 80, 50, 75],
-            sk: [500, 144, 20, 236, 80],
+            timing: crate::gestures::Timing::default(),
         }
     }
 }
@@ -47,11 +45,6 @@ pub(crate) fn first_column(bits: u16) -> usize {
 }
 
 impl Roles {
-    pub fn configure(&mut self, qu: [u16; 4], sk: [u16; 5]) {
-        self.qu = qu;
-        self.sk = sk;
-    }
-
     #[cfg(test)]
     pub(crate) fn set_map(&mut self, map: &[u16; 774]) {
         self.aliases.rebuild(map);
@@ -90,16 +83,6 @@ impl Roles {
             Role::Plain(action) => [action, 1, 1, 1, 1],
             Role::Dual(tap, hold) => [tap, hold, 1, 1, 1],
             Role::Super => self.map[usize::from(code - SUPER)],
-        }
-    }
-
-    pub(crate) fn timing(&self) -> crate::gestures::Timing {
-        crate::gestures::Timing {
-            hold: self.sk[3],
-            tap_window: self.sk[1],
-            overlap: self.qu[1] as u8,
-            min_hold: self.qu[2],
-            prior: self.qu[3],
         }
     }
 

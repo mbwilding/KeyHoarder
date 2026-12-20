@@ -85,7 +85,7 @@ fn connecting_reads_every_setting() {
     assert_eq!((kb.key(0, 0), kb.key(1, 1)), (41, 0x3a));
     assert_eq!(kb.layout.unwrap().name, "Dygma Defy");
     assert_eq!(kb.scalars.len(), keyboard_settings::Model::scalar_count());
-    assert_eq!(kb.scalar("qukeys.holdTimeout").unwrap().1.value, 250);
+    assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 236);
     assert_eq!(kb.layer_names[..2], ["Base", "Numpad"]);
     assert_eq!(kb.layer_title(2), "Layer 3");
     assert_eq!(kb.keyscan, 15);
@@ -462,7 +462,7 @@ fn settings_write_scalars_layout_and_mode() {
         .state
         .ready()
         .unwrap()
-        .scalar("qukeys.holdTimeout")
+        .scalar("taphold.hold")
         .unwrap();
     rt.state.set_scalar(index, 300);
     rt.state.set_scalar(index, 300);
@@ -477,7 +477,7 @@ fn settings_write_scalars_layout_and_mode() {
     let kb = rt.state.ready().unwrap();
     assert_eq!((kb.only_custom, kb.default_layer, kb.mode), (true, 3, 2));
     assert_eq!(kb.scalar("autoshift.enabled").unwrap().1.value, 0);
-    assert_eq!(kb.scalar("qukeys.holdTimeout").unwrap().1.value, 300);
+    assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 300);
     assert_eq!(kb.scalar("wireless.rf.power").unwrap().1.value, 2);
 }
 
@@ -498,7 +498,7 @@ fn a_backup_restores_every_setting() {
     s.set_mode(3);
     s.set_layout(true, 2);
     s.set_keyscan(20);
-    let (index, _) = s.ready().unwrap().scalar("qukeys.holdTimeout").unwrap();
+    let (index, _) = s.ready().unwrap().scalar("taphold.hold").unwrap();
     s.set_scalar(index, 321);
     let record = s.record().unwrap();
     assert!(record.len() < keyboard_settings::MAX_RECORD);
@@ -520,7 +520,7 @@ fn a_backup_restores_every_setting() {
         (a.mode, a.only_custom, a.default_layer, a.keyscan),
         (b.mode, b.only_custom, b.default_layer, b.keyscan)
     );
-    assert_eq!(b.scalar("qukeys.holdTimeout").unwrap().1.value, 321);
+    assert_eq!(b.scalar("taphold.hold").unwrap().1.value, 321);
     assert_eq!(b.key(0, 17), 4);
     assert_eq!(other.record().unwrap(), record);
     assert!(b.dirty);

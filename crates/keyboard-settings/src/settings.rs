@@ -28,15 +28,11 @@ const FIELDS: &[Scalar] = &[
     scalar("capsword.continuation", 7, 0, 7),
     scalar("autoshift.enabled", 1, 0, 1),
     scalar("autoshift.timeout", 175, 50, 2000),
-    scalar("qukeys.holdTimeout", 250, 0, 65535),
-    byte("qukeys.overlapThreshold", 80),
-    byte("qukeys.minimumHoldTime", 50),
-    byte("qukeys.minimumPriorInterval", 75),
-    scalar("superkeys.waitfor", 500, 0, 65535),
-    scalar("superkeys.timeout", 144, 0, 65535),
-    byte("superkeys.repeat", 20),
-    scalar("superkeys.holdstart", 236, 0, 65535),
-    byte("superkeys.overlap", 80),
+    scalar("taphold.hold", 236, 0, 65535),
+    scalar("taphold.tapWindow", 144, 0, 65535),
+    scalar("taphold.overlap", 80, 0, 100),
+    byte("taphold.minimumHold", 50),
+    byte("taphold.priorInterval", 75),
     byte("led.brightness", 255),
     byte("led.brightnessUG", 255),
     byte("led.brightness.wireless", 125),
@@ -91,30 +87,6 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub(super) fn mirror_minimum_hold(&mut self) {
-        const HOLD: usize = Settings::scalar_index("qukeys.minimumHoldTime");
-        const OVERLAP: usize = Settings::scalar_index("superkeys.overlap");
-        self.values[OVERLAP] = self.values[HOLD];
-        self.check_superkeys();
-    }
-
-    pub(super) fn check_superkeys(&mut self) {
-        const HOLD: usize = Settings::scalar_index("superkeys.holdstart");
-        if self.values[HOLD] != u16::MAX {
-            return;
-        }
-        const GROUP: [usize; 5] = [
-            Settings::scalar_index("superkeys.waitfor"),
-            Settings::scalar_index("superkeys.timeout"),
-            Settings::scalar_index("superkeys.repeat"),
-            HOLD,
-            Settings::scalar_index("superkeys.overlap"),
-        ];
-        for i in GROUP {
-            self.values[i] = FIELDS[i].initial;
-        }
-    }
-
     pub(super) fn brightness(&self) -> [[u8; 2]; 2] {
         const CHANNELS: [[usize; 2]; 2] = [
             [

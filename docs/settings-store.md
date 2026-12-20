@@ -4,7 +4,7 @@ The Rust firmware stores settings in its own versioned record. The stock 2.6.0 p
 
 ## Record
 
-`keyboard_settings::Model::encode_record` writes a sequence of tagged sections ([record](../crates/keyboard-settings/src/model/record.rs)). Each section has a 16 bit identifier, a 16 bit length and data padded to four bytes. The sections are Superkeys, keys as user-facing key codes, macros, palette, colours, combos, LED mode, scalar settings in table order, layout (only custom, keyscan interval and default layer) and layer names. Superkeys come first so keys decode against their aliases.
+`keyboard_settings::Model::encode_record` writes a sequence of tagged sections ([record](../crates/keyboard-settings/src/model/record.rs)). Each section has a 16 bit identifier, a 16 bit length and data padded to four bytes. The sections are Superkeys, keys as user-facing key codes, macros, palette, colours, combos, LED mode, scalar settings in table order, layout (only custom, keyscan interval and default layer) and layer names. Superkeys come first so keys decode against their aliases. The scalars are stored by position, so a change to the table's order needs a new section identifier: they are section 11 since the tap-hold timing was merged, and section 7 from before is skipped.
 
 `Model::decode_record` starts from defaults, skips unknown sections and keeps the default for any value outside its range. A newer firmware can therefore add sections without a migration. Layer names are up to 12 bytes of UTF-8 for each of the ten custom layers. The largest record is `MAX_RECORD`, under 8 KiB.
 

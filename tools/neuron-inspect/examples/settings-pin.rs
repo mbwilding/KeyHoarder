@@ -28,7 +28,7 @@ const SCALARS: [(&str, u16); 6] = [
     ("led.brightnessUG", 200),
     ("combos.window", 40),
     ("capsword.timeout", 3000),
-    ("qukeys.holdTimeout", 300),
+    ("taphold.hold", 300),
     ("mouse.speed", 3),
 ];
 const NAMES: [&str; 3] = ["Base", "Symbols", "Gaming"];

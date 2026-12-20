@@ -16,9 +16,7 @@ fn scalars_reject_out_of_range_values() {
         for value in [min, max, min + (max - min) / 2] {
             let mut model = Model::default();
             model.set_scalar(i, value).unwrap();
-            let reset = name == "superkeys.holdstart" && value == u16::MAX;
-            let expected = if reset { 236 } else { value };
-            assert_eq!(model.scalar(i), Some(expected), "{name}");
+            assert_eq!(model.scalar(i), Some(value), "{name}");
         }
         if max < u16::MAX {
             assert_eq!(
@@ -32,19 +30,6 @@ fn scalars_reject_out_of_range_values() {
         Model::default().set_scalar(Model::scalar_count(), 0),
         Err(Rejected)
     );
-}
-
-#[test]
-fn minimum_hold_mirrors_into_the_superkey_overlap() {
-    let mut model = Model::default();
-    model
-        .set_scalar(scalar("qukeys.minimumHoldTime"), 33)
-        .unwrap();
-    assert_eq!(model.scalar(scalar("superkeys.overlap")), Some(33));
-    model
-        .set_scalar(scalar("superkeys.holdstart"), u16::MAX)
-        .unwrap();
-    assert_eq!(model.scalar(scalar("superkeys.holdstart")), Some(236));
 }
 
 #[test]
@@ -145,9 +130,15 @@ fn records_skip_unknown_sections_and_keep_defaults_for_bad_values() {
     assert_eq!(loaded.settings.macros, model.settings.macros);
     let limit = Model::scalar_count();
     let mut bad = std::vec![0u8; 4 + limit * 2];
+    // Section 7 held the scalars in an older order and is no longer read.
     bad[..2].copy_from_slice(&7u16.to_le_bytes());
     bad[2..4].copy_from_slice(&((limit * 2) as u16).to_le_bytes());
     bad[4..].fill(0xff);
+    let skipped = Model::decode_record(&bad).unwrap();
+    for i in 0..limit {
+        assert_eq!(skipped.scalar(i), Model::default().scalar(i));
+    }
+    bad[..2].copy_from_slice(&11u16.to_le_bytes());
     let loaded = Model::decode_record(&bad).unwrap();
     for i in 0..limit {
         let (_, _, max) = Model::scalar_info(i).unwrap();

@@ -609,7 +609,7 @@ impl Keyboard {
         service: &mut dyn FnMut(),
         emit: &mut dyn FnMut(Output),
     ) -> bool {
-        self.gestures.timing = self.roles.timing();
+        self.gestures.timing = self.roles.timing;
         let old = self.target;
         self.target = rows;
         if !self.gestures.pending() && old == self.previous {

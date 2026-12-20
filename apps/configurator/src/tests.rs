@@ -234,10 +234,10 @@ fn macros_are_written_assigned_and_renumbered_on_delete() {
     // Step editing on the first macro.
     click(&mut rt, "macro-select");
     click(&mut rt, "macro/0");
+    click(&mut rt, "step-cycle/3");
     click(&mut rt, "step/3");
-    click(&mut rt, "step-cycle");
     click(&mut rt, "step-left");
-    click(&mut rt, "step-delete");
+    click(&mut rt, "step-delete/2");
     let first = &rt.state.ready().unwrap().macros[0];
     assert_eq!(first.len(), 5);
     assert_eq!(first[2], macros::Step::Up(225));

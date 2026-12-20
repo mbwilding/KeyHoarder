@@ -86,49 +86,163 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
         ))
 }
 
+/// A small icon button on a timeline tile.
+fn tile_tool(
+    key: String,
+    label: &str,
+    path: &'static str,
+    ink: rune::Color,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let b = el()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(enabled)
+        .disabled(!enabled)
+        .size(20.0, 20.0)
+        .center()
+        .radius(3.0)
+        .child(
+            el().size(16.0, 16.0).shape(
+                rune::Shape::new()
+                    .stroke_svg(
+                        path,
+                        1.4,
+                        rune::LineCap::Round,
+                        ink.alpha(if enabled { 0.9 } else { 0.3 }),
+                    )
+                    .view_box(24.0, 24.0),
+            ),
+        );
+    if enabled {
+        b.hover_fill(ink.alpha(0.18)).on_press(action)
+    } else {
+        b
+    }
+}
+
+/// An arrow at one end of the timeline, which moves the selected step.
+fn mover(p: &Palette, key: &str, label: &str, path: &'static str, to: Option<(usize, bool)>) -> El {
+    let b = el()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(to.is_some())
+        .disabled(to.is_none())
+        .w(48.0)
+        .h(148.0)
+        .center()
+        .radius(theme::RADIUS)
+        .fill(p.raised)
+        .child(
+            el().size(24.0, 24.0).shape(
+                rune::Shape::new()
+                    .stroke_svg(
+                        path,
+                        1.6,
+                        rune::LineCap::Round,
+                        if to.is_some() { p.text } else { p.faint },
+                    )
+                    .view_box(24.0, 24.0),
+            ),
+        );
+    match to {
+        Some((step, right)) => b
+            .hover_brightness(1.2)
+            .on_press(move |s: &mut State| s.move_step(step, right)),
+        None => b,
+    }
+}
+
 fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     let mut steps = row()
         .key("timeline")
         .gap(4.0)
         .scroll_x()
         .scroll_x_wheel(true)
-        .w_full()
+        .grow(1.0)
+        .flex_basis(0.0)
+        .min_w(0.0)
         .padding(8.0)
-        .min_h(132.0)
+        .h(148.0)
         .radius(theme::RADIUS)
         .fill(p.page);
     for (i, step) in program.iter().enumerate() {
         let (kind, what) = step_text(step);
         let chosen = s.ui.macro_step == Some(i);
         let held = matches!(kind, "PRESS" | "RELEASE");
+        let is_key = !matches!(step, Step::Delay(_) | Step::Other(_));
         let ink = if held { p.sidebar } else { p.text };
-        steps = steps.child(
-            el().pt(if held { 52.0 } else { 0.0 }).child(
-                col()
-                    .key(format!("step/{i}"))
-                    .role("button")
-                    .label(format!("Step {}: {kind} {what}", i + 1))
-                    .focusable(true)
-                    .min_w(96.0)
-                    .h(60.0)
-                    .px(10.0)
-                    .py(6.0)
-                    .justify_between()
-                    .radius(4.0)
-                    .fill(if held { p.warn } else { p.gray })
-                    .border(2.0, if chosen { p.text } else { p.gray.alpha(0.0) })
-                    .hover_brightness(1.15)
-                    .on_press(move |s: &mut State| {
-                        s.ui.macro_step = if s.ui.macro_step == Some(i) {
-                            None
-                        } else {
-                            Some(i)
-                        };
-                    })
-                    .child(text(kind).font(theme::TINY).color(ink.alpha(0.75)))
-                    .child(text(what).font(theme::STRONG).color(ink)),
-            ),
-        );
+        let tools = row()
+            .w_full()
+            .items_center()
+            .gap(2.0)
+            .child(
+                el().size(16.0, 16.0).shape(
+                    rune::Shape::new()
+                        .stroke_svg(
+                            "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+                            2.4,
+                            rune::LineCap::Round,
+                            ink.alpha(0.45),
+                        )
+                        .view_box(24.0, 24.0),
+                ),
+            )
+            .child(el().grow(1.0))
+            .child(tile_tool(
+                format!("step-delete/{i}"),
+                "Delete step",
+                "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
+                ink,
+                true,
+                move |s: &mut State| s.delete_step(i),
+            ))
+            .child(tile_tool(
+                format!("step-cycle/{i}"),
+                "Tap, press or release",
+                "M5 12h.01M12 12h.01M19 12h.01",
+                ink,
+                is_key,
+                move |s: &mut State| s.cycle_step(i),
+            ));
+        let label = row()
+            .w_full()
+            .gap(6.0)
+            .items_center()
+            .justify_between()
+            .child(text(what.clone()).font(theme::STRONG).color(ink))
+            .child(text(kind).font(theme::TINY).color(ink.alpha(0.7)));
+        let tile = col()
+            .key(format!("step/{i}"))
+            .role("button")
+            .label(format!("Step {}: {kind} {what}", i + 1))
+            .focusable(true)
+            .min_w(104.0)
+            .h(62.0)
+            .px(8.0)
+            .py(5.0)
+            .justify_between()
+            .radius(4.0)
+            .fill(if held { p.warn } else { p.gray })
+            .border(2.0, if chosen { p.text } else { p.gray.alpha(0.0) })
+            .on_press(move |s: &mut State| {
+                s.ui.macro_step = if s.ui.macro_step == Some(i) {
+                    None
+                } else {
+                    Some(i)
+                };
+            });
+        let tile = if held {
+            tile.child(label).child(tools)
+        } else {
+            tile.child(tools).child(label)
+        };
+        steps = steps.child(el().pt(if held { 70.0 } else { 0.0 }).child(tile));
     }
     if program.is_empty() {
         steps = steps.child(surface::note(
@@ -137,50 +251,24 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
         ));
     }
     let chosen = s.ui.macro_step.filter(|&i| i < program.len());
-    let is_key = chosen.is_some_and(|i| !matches!(program[i], Step::Delay(_) | Step::Other(_)));
-    let step = chosen.unwrap_or(0);
-    let controls_row = row()
-        .gap(8.0)
-        .items_center()
-        .child(controls::tool(
+    row()
+        .w_full()
+        .gap(4.0)
+        .child(mover(
             p,
             "step-left",
-            "Move left",
-            chosen.is_some_and(|i| i > 0),
-            move |s: &mut State| s.move_step(step, false),
+            "Move the selected step left",
+            "M15 5 8 12l7 7",
+            chosen.filter(|&i| i > 0).map(|i| (i, false)),
         ))
-        .child(controls::tool(
+        .child(steps)
+        .child(mover(
             p,
             "step-right",
-            "Move right",
-            chosen.is_some_and(|i| i + 1 < program.len()),
-            move |s: &mut State| s.move_step(step, true),
+            "Move the selected step right",
+            "M9 5l7 7-7 7",
+            chosen.filter(|&i| i + 1 < program.len()).map(|i| (i, true)),
         ))
-        .child(controls::tool(
-            p,
-            "step-cycle",
-            "Tap / press / release",
-            is_key,
-            move |s: &mut State| s.cycle_step(step),
-        ))
-        .child(controls::tool(
-            p,
-            "step-delete",
-            "Delete step",
-            chosen.is_some(),
-            move |s: &mut State| s.delete_step(step),
-        ));
-    let hint = if chosen.is_some() {
-        "New steps go after the selected step."
-    } else {
-        "New steps go at the end. Select a step to move, change or delete it."
-    };
-    col()
-        .w_full()
-        .gap(12.0)
-        .child(steps)
-        .child(controls_row)
-        .child(text(hint).font(theme::SMALL).color(p.muted))
 }
 
 fn icon(p: &Palette, action: MacroAction, on: bool) -> El {

@@ -191,17 +191,23 @@ pub fn slider_row(
 pub fn setting_row(p: &Palette, label: &str, hint: &str, value: &str, control: El) -> El {
     let mut texts = col()
         .gap(3.0)
-        .w(260.0)
+        .w(if crate::ui::narrow() {
+            crate::ui::room() - 44.0
+        } else {
+            260.0
+        })
         .child(text(label).font(theme::STRONG).color(p.text));
     if !hint.is_empty() {
         texts = texts.child(text(hint).font(theme::SMALL).color(p.muted).wrap().w_full());
     }
-    let mut line = row()
-        .w_full()
-        .gap(16.0)
-        .items_center()
-        .child(texts)
-        .child(control);
+    // On a narrow screen the control sits under its label.
+    let mut line = if crate::ui::narrow() {
+        col().w_full().gap(10.0)
+    } else {
+        row().w_full().gap(16.0).items_center()
+    }
+    .child(texts)
+    .child(control);
     if !value.is_empty() {
         line = line.child(
             el().w(72.0)

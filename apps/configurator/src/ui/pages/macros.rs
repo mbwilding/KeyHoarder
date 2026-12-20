@@ -303,7 +303,10 @@ fn icon(p: &Palette, action: MacroAction, on: bool) -> El {
 }
 
 fn actions(s: &State, p: &Palette) -> El {
-    let mut list = col().w(240.0).padding(12.0).gap(4.0);
+    let mut list = col()
+        .w(240f32.min(crate::ui::room()))
+        .padding(12.0)
+        .gap(4.0);
     for (action, title) in [
         (MacroAction::Record, "Record macro"),
         (MacroAction::Text, "Text"),
@@ -434,8 +437,9 @@ fn configure(s: &State, p: &Palette) -> El {
 }
 
 fn editor(s: &State, p: &Palette, program: &Macro) -> El {
+    let stack = || if crate::ui::narrow() { col() } else { row() };
     let side = col()
-        .w(240.0)
+        .w(240f32.min(crate::ui::room()))
         .padding(20.0)
         .gap(10.0)
         .child(text("Timeline editor").font(theme::TITLE).color(p.text))
@@ -459,7 +463,7 @@ fn editor(s: &State, p: &Palette, program: &Macro) -> El {
         .radius(theme::CARD_RADIUS)
         .fill(p.card)
         .child(
-            row().w_full().child(side).child(
+            stack().w_full().child(side).child(
                 col()
                     .grow(1.0)
                     .flex_basis(0.0)
@@ -470,7 +474,7 @@ fn editor(s: &State, p: &Palette, program: &Macro) -> El {
         )
         .child(el().w_full().h(1.0).fill(p.line))
         .child(
-            row()
+            stack()
                 .w_full()
                 .fill(p.raised.alpha(0.35))
                 .child(actions(s, p))

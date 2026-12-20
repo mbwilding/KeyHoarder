@@ -24,7 +24,7 @@ pub struct Face {
 pub fn unit(layout: &keyboards::Keyboard, width: f32, height: f32) -> f32 {
     (width / layout.width)
         .min(height / layout.height)
-        .clamp(26.0, 64.0)
+        .clamp(18.0, 64.0)
 }
 
 /// A keycap drawn from its outline: a base with a raised face and the legend at the top left.
@@ -94,8 +94,8 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
     if face.selected {
         shape = shape.stroke_with(top, true, 1.5, rune::LineCap::Round, p.text);
     }
-    let main = TextStyle::new((12.0 * px).clamp(8.0, 13.0), 600.0);
-    let small = TextStyle::new((9.0 * px).clamp(6.5, 10.0), 600.0);
+    let main = TextStyle::new((12.0 * px).clamp(4.5, 13.0), 600.0);
+    let small = TextStyle::new((9.0 * px).clamp(3.5, 10.0), 600.0);
     let room = (w - left - unit * GAP / 2.0 - 10.0 * px).max(10.0);
     let mut legend = col()
         .items_start()

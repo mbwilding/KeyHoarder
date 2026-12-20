@@ -43,7 +43,7 @@ fn control(p: &Palette, kb: &Keyboard, name: &str, shown: &Control) -> Option<(S
             )),
         ),
         Control::Choice(names) => {
-            let mut chips = row().gap(6.0).grow(1.0);
+            let mut chips = row().gap(6.0).grow(1.0).flex_wrap().shrink();
             for (i, label) in names.iter().enumerate() {
                 chips = chips.child(controls::chip(
                     p,
@@ -275,8 +275,9 @@ pub fn view(s: &State, p: &Palette) -> El {
             .child(text(line.to_owned()).font(theme::SMALL).color(p.muted))
             .child(el().w_full().h(1.0).fill(p.line))
     };
+    let narrow = crate::ui::narrow();
     let mut tabs = col()
-        .w(256.0)
+        .w(if narrow { crate::ui::room() } else { 256.0 })
         .gap(4.0)
         .padding(20.0)
         .radius(theme::CARD_RADIUS)
@@ -393,25 +394,31 @@ pub fn view(s: &State, p: &Palette) -> El {
         )),
         PrefsTab::Advanced => advanced(p, kb),
     };
+    let card = col()
+        .key(format!("prefs/{:?}", s.ui.prefs))
+        .w_full()
+        .items_center()
+        .py(12.0)
+        .radius(theme::CARD_RADIUS)
+        .fill(p.card)
+        .child(if narrow {
+            col().w(crate::ui::room()).child(content)
+        } else {
+            el().max_w(680.0).w_full().child(content)
+        });
     col()
         .grow(1.0)
         .min_h(0.0)
         .gap(16.0)
         .child(header(s, p, el()))
-        .child(
-            row().grow(1.0).min_h(0.0).gap(16.0).child(tabs).child(
-                body(
-                    p,
-                    col()
-                        .key(format!("prefs/{:?}", s.ui.prefs))
-                        .w_full()
-                        .items_center()
-                        .py(12.0)
-                        .radius(theme::CARD_RADIUS)
-                        .fill(p.card)
-                        .child(el().max_w(680.0).w_full().child(content)),
-                )
-                .shrink(),
-            ),
-        )
+        .child(if narrow {
+            body(p, col().gap(16.0).child(tabs).child(card))
+        } else {
+            row()
+                .grow(1.0)
+                .min_h(0.0)
+                .gap(16.0)
+                .child(tabs)
+                .child(body(p, card).shrink())
+        })
 }

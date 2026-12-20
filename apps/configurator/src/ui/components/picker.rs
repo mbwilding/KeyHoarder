@@ -862,7 +862,12 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         (_, tab) => tab,
     };
     let features = kb.layout.map(|l| l.features);
-    let mut tabs = col().w(192.0).gap(2.0);
+    let narrow = crate::ui::narrow();
+    let mut tabs = if narrow {
+        row().w_full().gap(2.0).scroll_x()
+    } else {
+        col().w(192.0).gap(2.0)
+    };
     for tab in [
         PickerTab::Keys,
         PickerTab::Layers,
@@ -892,10 +897,10 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                 .role("tab")
                 .label(tab.title())
                 .focusable(true)
-                .w_full()
+                .min_w(if narrow { 0.0 } else { 192.0 })
                 .gap(8.0)
                 .items_center()
-                .pl(10.0)
+                .px(10.0)
                 .h(if active { 40.0 } else { 36.0 })
                 .radius(4.0)
                 .fill(if active { p.well } else { p.well.alpha(0.0) })
@@ -1009,7 +1014,18 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         PickerTab::Colors => col().children(colors),
         PickerTab::Combos => col().children(combos),
     };
-    let mut shell = row().key("picker").w_full().min_h(HEIGHT).gap(8.0);
+    // The drawn keyboard does not wrap, so on a narrow screen it scrolls sideways.
+    let content = content.key(format!("picker-tab-content/{shown:?}"));
+    let content = if narrow && shown == PickerTab::Keys {
+        row().w_full().scroll_x().child(content)
+    } else {
+        content
+    };
+    let mut shell = if narrow { col() } else { row() }
+        .key("picker")
+        .w_full()
+        .min_h(HEIGHT)
+        .gap(8.0);
     if scope != Scope::Keys {
         shell = shell.child(tabs);
     }
@@ -1028,7 +1044,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                     .px(10.0)
                     .py(14.0)
                     .scroll(ScrollSpec::default())
-                    .child(content.key(format!("picker-tab-content/{shown:?}"))),
+                    .child(content),
             ),
     )
 }

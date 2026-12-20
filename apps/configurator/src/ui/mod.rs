@@ -20,10 +20,29 @@ const HEADER: f32 = 64.0;
 const MARGIN: f32 = 16.0;
 const SIDE: f32 = 42.0;
 const TOP: f32 = 20.0;
+/// Below this window width the views stack their panels, as on a phone.
+const NARROW: f32 = 760.0;
+
+static ROOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The width the page has, as of the frame being built.
+pub fn room() -> f32 {
+    f32::from_bits(ROOM.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Whether the window is narrow enough that panels stack.
+pub fn narrow() -> bool {
+    room() + 24.0 < NARROW
+}
 
 /// The header: navigation, the page's own selectors, then the keyboard's state and the save.
 pub fn header(s: &State, p: &Palette, tools: El) -> El {
-    let mut right = row().gap(12.0).items_center().child(nav::status(s, p));
+    let mut right = row()
+        .gap(12.0)
+        .items_center()
+        .flex_wrap()
+        .max_w(room() - 32.0)
+        .child(nav::status(s, p));
     if s.pending > 0 {
         right = right.child(text("Working").font(theme::SMALL).color(p.muted));
     }
@@ -35,14 +54,22 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
             .child(controls::outline(
                 p,
                 "discard",
-                "Discard changes",
+                if narrow() {
+                    "Discard"
+                } else {
+                    "Discard changes"
+                },
                 kb.dirty && s.baseline.is_some() && !s.saving && !s.loading,
                 State::discard,
             ))
             .child(controls::primary(
                 p,
                 "save",
-                if s.saving { "Saving" } else { "Save changes" },
+                match (s.saving, narrow()) {
+                    (true, _) => "Saving",
+                    (false, true) => "Save",
+                    (false, false) => "Save changes",
+                },
                 kb.dirty && !s.saving,
                 State::save,
             ));
@@ -52,7 +79,8 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
         .min_h(HEADER)
         .px(16.0)
         .py(10.0)
-        .gap(18.0)
+        .gap(if narrow() { 10.0 } else { 18.0 })
+        .flex_wrap()
         .items_center()
         .radius(theme::RADIUS)
         .fill(p.faint.alpha(0.15))
@@ -132,10 +160,16 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let p = theme::dark();
+    let side = if cx.window_width() < NARROW {
+        12.0
+    } else {
+        SIDE
+    };
     let space = Space {
-        width: cx.window_width() - 2.0 * SIDE,
+        width: cx.window_width() - 2.0 * side,
         height: cx.window_height() - 2.0 * TOP,
     };
+    ROOM.store(space.width.to_bits(), std::sync::atomic::Ordering::Relaxed);
     let mut root = row()
         .w_full()
         .h_full()
@@ -151,7 +185,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .shrink()
                 .h_full()
                 .min_h(0.0)
-                .px(SIDE)
+                .px(side)
                 .py(TOP)
                 .gap(12.0)
                 .child(page(s, &p, &space))

@@ -33,7 +33,11 @@ const HINTS: [&str; 5] = [
 /// One card per action. `slots` holds a key code per action with 0 for none; `shared` is how
 /// many other keys use the same actions.
 pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: usize, shared: usize) -> El {
+    let narrow = crate::ui::narrow();
     let mut cards = row().key("actions").w_full().h(HEIGHT).gap(4.0);
+    if narrow {
+        cards = cards.scroll_x();
+    }
     for i in 0..5 {
         let code = slots.map_or(kc::NO_KEY, |s| s[i]);
         let on = slots.is_some() && chosen == i;
@@ -71,6 +75,7 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: usize, shared: usize)
             .focusable(slots.is_some())
             .grow(1.0)
             .flex_basis(0.0)
+            .min_w(if narrow { 150.0 } else { 0.0 })
             .h_full()
             .px(14.0)
             .py(10.0)

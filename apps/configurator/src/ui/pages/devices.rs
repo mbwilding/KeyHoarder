@@ -102,7 +102,7 @@ fn connected(s: &State, p: &Palette, name: &str) -> El {
     let kb = s.ready();
     let layout = kb.and_then(|kb| kb.layout);
     let mut card = col()
-        .w(400.0)
+        .w(400f32.min(crate::ui::room()))
         .min_h(346.0)
         .padding(24.0)
         .gap(6.0)
@@ -174,7 +174,7 @@ fn add_keyboard(s: &State, p: &Palette) -> El {
     };
     let open = s.port.is_open();
     let mut card = col()
-        .w(400.0)
+        .w(400f32.min(crate::ui::room()))
         .min_h(346.0)
         .padding(24.0)
         .gap(8.0)

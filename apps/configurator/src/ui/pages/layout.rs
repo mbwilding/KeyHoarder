@@ -125,6 +125,11 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
         )
 }
 
+/// A row that becomes a column on a narrow screen.
+fn stack() -> El {
+    if crate::ui::narrow() { col() } else { row() }
+}
+
 /// The keyboard with the legends of one layer.
 pub fn board(
     p: &Palette,
@@ -277,7 +282,7 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
             move |s: &mut State, by| s.set_white(white + by * 5),
         )));
     }
-    row()
+    stack()
         .key("colors")
         .gap(28.0)
         .px(10.0)
@@ -339,7 +344,7 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
             )),
     );
     let Some(combo) = kb.combos.get(s.ui.combo) else {
-        return row().key("combos").gap(28.0).px(10.0).child(list).child(
+        return stack().key("combos").gap(28.0).px(10.0).child(list).child(
             rune::text("Press New, click the keys to press together, then pick the result.")
                 .font(crate::ui::theme::BODY)
                 .color(p.soft),
@@ -435,7 +440,7 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .color(p.soft)
             .wrap(),
     );
-    row()
+    stack()
         .key("combos")
         .gap(28.0)
         .px(10.0)
@@ -472,7 +477,7 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     } else {
         page = page
             .child(header(s, p, el()))
-            .child(row().key("tools").h(44.0).items_center().child(tools));
+            .child(row().key("tools").min_h(44.0).items_center().child(tools));
     }
     // A narrow picker wraps and grows, so the page scrolls then as well.
     if fits >= BOARD && space.width >= picker::WIDTH {

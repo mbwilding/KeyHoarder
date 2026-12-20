@@ -246,13 +246,10 @@ fn face(p: &Palette, usage: u8, width: f32, stacked: bool, color: rune::Color) -
     match legend(usage) {
         Legend::One(label) => line(label, fit(label, 12.0), color),
         Legend::Name(label) => line(&label, fit(&label, 12.0), color),
-        Legend::Two(upper, lower) => {
-            let size = fit(upper, 9.0).min(fit(lower, 9.0));
-            col()
-                .items_center()
-                .child(line(upper, size, color))
-                .child(line(lower, size, color))
-        }
+        Legend::Two(upper, lower) => col()
+            .items_center()
+            .child(line(upper, 8.5, color))
+            .child(line(lower, 8.5, color)),
         Legend::Pair(main, second) if stacked => col()
             .items_center()
             .child(line(main, 11.0, color))

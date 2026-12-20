@@ -446,7 +446,7 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
 /// The least height the keyboard is drawn in; a shorter window scrolls instead.
 const BOARD: f32 = 300.0;
 /// Below this width the page's tools take a row of their own under the header.
-const WIDE: f32 = 1240.0;
+const WIDE: f32 = 1340.0;
 
 pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let Some(kb) = s.ready() else { return el() };
@@ -474,12 +474,13 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
             .child(header(s, p, el()))
             .child(row().key("tools").h(44.0).items_center().child(tools));
     }
-    if fits >= BOARD {
+    // A narrow picker wraps and grows, so the page scrolls then as well.
+    if fits >= BOARD && space.width >= picker::WIDTH {
         page.child(board.grow(1.0).min_h(0.0)).child(panel)
     } else {
         page.child(super::body(
             p,
-            col().gap(16.0).child(board.h(BOARD)).child(panel),
+            col().gap(16.0).child(board.h(fits.max(BOARD))).child(panel),
         ))
     }
 }

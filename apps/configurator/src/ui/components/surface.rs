@@ -160,7 +160,12 @@ pub fn slider_row(
                 .child(text("i").font(theme::TINY).color(p.muted)),
         );
     }
-    let end = |t: &str| text(t.to_owned()).font(theme::SMALL).color(p.muted);
+    // Fixed widths, so every track in a card starts and ends at the same place.
+    let end = |t: &str, right: bool| {
+        let label = text(t.to_owned()).font(theme::SMALL).color(p.muted);
+        let slot = row().w(62.0).child(label);
+        if right { slot.justify_end() } else { slot }
+    };
     col()
         .w_full()
         .gap(10.0)
@@ -175,11 +180,11 @@ pub fn slider_row(
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(16.0)
                 .items_center()
-                .child(end(ends.0))
+                .child(end(ends.0, false))
                 .child(control)
-                .child(end(ends.1)),
+                .child(end(ends.1, true)),
         )
 }
 

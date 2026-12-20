@@ -38,6 +38,8 @@ impl PickerTab {
 }
 
 pub const HEIGHT: f32 = 340.0;
+/// The least width the drawn keyboard fits in without wrapping its number pad.
+pub const WIDTH: f32 = 1190.0;
 const KEY_W: f32 = 36.0;
 const KEY_H: f32 = 28.0;
 const KEY_GAP: f32 = 4.0;
@@ -544,9 +546,16 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
                 .child(
-                    text("Select a key in the keyboard above to start")
-                        .font(theme::TITLE)
-                        .color(p.text),
+                    el().px(22.0)
+                        .py(12.0)
+                        .radius(theme::CARD_RADIUS)
+                        .fill(p.card)
+                        .border(1.0, p.line)
+                        .child(
+                            text("Select a key in the keyboard above to start")
+                                .font(theme::TITLE)
+                                .color(p.text),
+                        ),
                 ),
         );
     }
@@ -1000,7 +1009,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         PickerTab::Colors => col().children(colors),
         PickerTab::Combos => col().children(combos),
     };
-    let mut shell = row().key("picker").w_full().h(HEIGHT).gap(8.0);
+    let mut shell = row().key("picker").w_full().min_h(HEIGHT).gap(8.0);
     if scope != Scope::Keys {
         shell = shell.child(tabs);
     }

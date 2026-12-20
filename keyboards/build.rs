@@ -111,7 +111,8 @@ fn main() {
         }
     }
     println!("cargo::rerun-if-env-changed=KEYBOARD");
-    let chosen = env::var("KEYBOARD").unwrap_or_else(|_| "dygma/defy".into());
+    let chosen = env::var("KEYBOARD")
+        .expect("set KEYBOARD=<vendor>/<model>; .cargo/config.toml names the one host checks use");
     let board = chosen.to_uppercase().replace(['/', '-'], "_");
     assert!(
         names.contains(&board),
@@ -119,7 +120,7 @@ fn main() {
     );
     writeln!(
         out,
-        "/// The keyboard this build is for: `KEYBOARD=<vendor>/<model>`, the Defy by default.\npub const BOARD: Keyboard = {board};"
+        "/// The keyboard this build is for: `KEYBOARD=<vendor>/<model>`.\npub const BOARD: Keyboard = {board};"
     )
     .unwrap();
     writeln!(

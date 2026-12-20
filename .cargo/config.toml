@@ -7,3 +7,8 @@ check-recovery = "run --locked --quiet -p neuron-inspect --features recovery --b
 
 [target.thumbv7em-none-eabihf]
 rustflags = ["--cfg", 'sha2_backend_soft="compact"']
+
+# The keyboard shared crates are built for. Host checks and the aliases above use this one;
+# `cargo xtask firmware` sets it for each board it builds, and the environment overrides it.
+[env]
+KEYBOARD = "dygma/defy"

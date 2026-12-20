@@ -77,6 +77,10 @@ pub fn build(root: &Path, filter: Option<&str>) -> Result<()> {
         );
         let status = Command::new(env!("CARGO"))
             .current_dir(root)
+            .env(
+                "KEYBOARD",
+                format!("{}/{}", keyboard.vendor, keyboard.model),
+            )
             .args(arguments(firmware))
             .status()?;
         if !status.success() {

@@ -551,6 +551,7 @@ The owner's list on 20 December 2026. The Voyager comes first.
 - [ ] Loader entry from the firmware and a DfuSe flasher in Rust for the desktop and WebUSB for the browser, with the application at `0x08002000` and the vendor loader never written.
 - [ ] A recovery route proven before the first flash: the vendor loader entered from the reset button, and the vendor's firmware image kept to put back.
 - [ ] First install with the owner's approval, then typing, layers, lighting, Save and a power cycle.
+- [ ] Parity with the Defy, which the owner asked for on 20 December 2026. Done means each of these works on the Voyager from the Configurator: live edits of keys, multi-action keys, macros, combos and settings without reflashing; Save and a load after a power cycle; per key LED colours per layer with the palette, effects, brightness and idle off; the keyboard view with held keys and Follow; backup and restore; install from the Configurator on desktop and in the browser. Wireless and battery items do not apply.
 
 **Defy**
 

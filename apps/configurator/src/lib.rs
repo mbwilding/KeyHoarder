@@ -140,9 +140,20 @@ pub fn start() {
         let watch = handle.clone();
         app.on_ready(move |_| device::web::watch_disconnects(watch.clone()))
     };
-    app.init(move || State {
-        handle: Some(handle.clone()),
-        ..State::new()
+    app.init(move || {
+        let mut state = State {
+            handle: Some(handle.clone()),
+            ..State::new()
+        };
+        // Preloads an image for the Firmware Update page, for runs driven without dialogs.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = std::env::var_os("CONFIGURATOR_FIRMWARE") {
+            let name = std::path::Path::new(&path)
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            state.take_firmware(name, std::fs::read(&path));
+        }
+        state
     })
     .run();
 }

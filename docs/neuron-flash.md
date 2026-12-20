@@ -190,7 +190,9 @@ cargo xtask image bin <application.elf> <output.bin>
 | Before start | the loader's CRC32 of the written image matches |
 | Afterwards | the keyboard reconnects and its settings record is compared with the one taken before |
 
-The app does not check which build is installed and cannot tell whether an image includes loader entry by key; an image without it leaves the internal button as the only way back into the loader. It has run against the simulated keyboard and loader only. The first install on hardware needs the owner's approval and the internal button within reach.
+The app does not check which build is installed and cannot tell whether an image includes loader entry by key; an image without it leaves the internal button as the only way back into the loader. Setting `CONFIGURATOR_FIRMWARE` to a path preloads the image on the desktop.
+
+**First install on 20 December 2026.** The desktop app reinstalled the image already on the keyboard (CRC32 `a14167c5`) with the owner's approval. Key entry, the checks, erase, write, CRC32 and start all passed, the app reconnected and reported the settings unchanged, and an independent backup matched the one from before byte for byte. The browser build has not been tried on hardware.
 
 ## Guarded HID upgrade
 

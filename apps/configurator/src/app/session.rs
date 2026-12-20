@@ -337,11 +337,11 @@ impl State {
         }
         self.ui = Ui::default();
         self.note("Settings loaded");
-        self.settle_flash();
         if !matches!(self.link, Link::Connected(_)) {
             self.link = Link::Connected(format!("{title} ({name})"));
             self.page = Page::Layout;
         }
+        self.settle_flash();
     }
 
     /// Reads connection and battery state of the halves.

@@ -16,6 +16,7 @@ pub const CARD_RADIUS: f32 = 6.0;
 
 pub struct Palette {
     pub page: Color,
+    pub glow: Color,
     pub sidebar: Color,
     pub card: Color,
     pub panel: Color,
@@ -57,6 +58,7 @@ pub fn dark() -> Palette {
     let gray500 = c(rgb(87, 97, 126));
     Palette {
         page: c(rgb(28, 29, 44)),
+        glow: c(rgb(40, 35, 74)),
         sidebar: c(rgb(11, 2, 25)),
         card: c(rgb(37, 39, 59)),
         panel: c(rgb(43, 44, 67)),

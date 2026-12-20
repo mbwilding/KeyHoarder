@@ -1,11 +1,15 @@
 //! Macro Editor: a timeline of steps and the ways to add them.
 
-use crate::app::{Keyboard, State};
+use crate::app::{Keyboard, MacroAction, State};
 use crate::model::{
     keycode as kc,
     macros::{self, Macro, Step},
 };
-use crate::ui::components::{controls, picker, select, surface};
+use crate::ui::components::{
+    controls,
+    picker::{self, Scope},
+    select, surface,
+};
 use crate::ui::theme::{self, Palette};
 use crate::ui::{header, pages::body};
 use rune::{El, col, el, row, text};
@@ -137,7 +141,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     if program.is_empty() {
         steps = steps.child(surface::note(
             p,
-            "This macro has no steps yet. Add some below.",
+            "This macro has no steps yet. Add some under Configure.",
         ));
     }
     let chosen = s.ui.macro_step.filter(|&i| i < program.len());
@@ -146,48 +150,33 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     let controls_row = row()
         .gap(8.0)
         .items_center()
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "step-left",
             "Move left",
             chosen.is_some_and(|i| i > 0),
             move |s: &mut State| s.move_step(step, false),
         ))
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "step-right",
             "Move right",
             chosen.is_some_and(|i| i + 1 < program.len()),
             move |s: &mut State| s.move_step(step, true),
         ))
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "step-cycle",
             "Tap / press / release",
             is_key,
             move |s: &mut State| s.cycle_step(step),
         ))
-        .child(controls::outline(
+        .child(controls::tool(
             p,
             "step-delete",
             "Delete step",
             chosen.is_some(),
             move |s: &mut State| s.delete_step(step),
-        ))
-        .child(el().grow(1.0))
-        .child(controls::outline(
-            p,
-            "macro-play",
-            "Run on keyboard",
-            !program.is_empty(),
-            State::play_macro,
-        ))
-        .child(controls::outline(
-            p,
-            "macro-clear",
-            "Clear macro",
-            !program.is_empty(),
-            State::clear_macro,
         ));
     let hint = if chosen.is_some() {
         "New steps go after the selected step."
@@ -195,60 +184,180 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
         "New steps go at the end. Select a step to move, change or delete it."
     };
     col()
+        .w_full()
         .gap(12.0)
         .child(steps)
         .child(controls_row)
         .child(text(hint).font(theme::SMALL).color(p.muted))
 }
 
-fn creator(s: &State, p: &Palette) -> El {
-    row()
-        .gap(24.0)
-        .items_end()
-        .child(controls::labelled(
-            p,
-            "Type text",
+fn icon(p: &Palette, action: MacroAction, on: bool) -> El {
+    let path = match action {
+        MacroAction::Text => "M6 17 12 4l6 13M8.3 12h7.4M5 21h14",
+        MacroAction::Keys => "M3 6h18v12H3zM6.5 10h1M10 10h1M13.5 10h1M17 10h.5M7 14h10",
+        MacroAction::Special => {
+            "M5 21 15 9M14 3l1.2 3.3L18.5 7.5 15.2 8.7 14 12l-1.2-3.3L9.5 7.5l3.3-1.2zM19 14v4M17 16h4"
+        }
+        MacroAction::Delay => "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4M10 2h4",
+    };
+    el().size(24.0, 24.0).shape(
+        rune::Shape::new()
+            .stroke_svg(
+                path,
+                1.5,
+                rune::LineCap::Round,
+                if on { p.text } else { p.soft },
+            )
+            .view_box(24.0, 24.0),
+    )
+}
+
+fn actions(s: &State, p: &Palette) -> El {
+    let mut list = col().w(240.0).padding(20.0).gap(4.0).child(
+        el().pb(14.0)
+            .child(text("Actions").font(theme::BIG).color(p.text)),
+    );
+    for (action, title) in [
+        (MacroAction::Text, "Text"),
+        (MacroAction::Keys, "Keys"),
+        (MacroAction::Special, "Special functions"),
+        (MacroAction::Delay, "Delay"),
+    ] {
+        let on = s.ui.macro_action == action;
+        list = list.child(
             row()
-                .gap(8.0)
+                .key(format!("macro-action/{action:?}"))
+                .role("tab")
+                .label(title)
+                .focusable(true)
+                .w_full()
+                .h(44.0)
+                .pl(10.0)
+                .gap(10.0)
+                .items_center()
+                .radius(4.0)
+                .fill(if on { p.well } else { p.well.alpha(0.0) })
+                .hover_fill(p.well)
+                .on_press(move |s: &mut State| s.ui.macro_action = action)
+                .child(icon(p, action, on))
+                .child(
+                    text(title)
+                        .font(theme::STRONG)
+                        .color(if on { p.text } else { p.soft }),
+                )
+                .child(el().grow(1.0))
+                .child(el().w(3.0).h(24.0).radius(2.0).gradient(
+                    if on { p.pink } else { p.pink.alpha(0.0) },
+                    if on { p.violet } else { p.violet.alpha(0.0) },
+                )),
+        );
+    }
+    list
+}
+
+fn configure(s: &State, p: &Palette) -> El {
+    let add = |key: &str, run: fn(&mut State)| {
+        row()
+            .w_full()
+            .justify_end()
+            .child(controls::primary(p, key, "Add to timeline", true, run))
+    };
+    let (hint, pane) = match s.ui.macro_action {
+        MacroAction::Text => (
+            "Type text and the macro gets every key press needed to write it.",
+            col()
+                .gap(14.0)
+                .child(text("Text").font(theme::HEADING).color(p.soft))
                 .child(controls::field(
                     p,
                     "macro-text",
-                    "Text to type",
+                    "Enter text",
                     &s.ui.macro_text,
-                    320.0,
+                    520.0,
                     |s: &mut State| &mut s.ui.macro_text,
                     State::add_text,
                 ))
-                .child(controls::outline(
-                    p,
-                    "macro-text-add",
-                    "Add text",
-                    true,
-                    State::add_text,
-                )),
-        ))
-        .child(controls::labelled(
-            p,
-            "Wait, in ms",
-            row()
-                .gap(8.0)
+                .child(add("macro-text-add", State::add_text)),
+        ),
+        MacroAction::Delay => (
+            "A delay makes the macro wait before its next step.",
+            col()
+                .gap(14.0)
+                .child(text("Delay, in ms").font(theme::HEADING).color(p.soft))
                 .child(controls::field(
                     p,
                     "macro-delay",
                     "Delay",
                     &s.ui.macro_delay,
-                    90.0,
+                    160.0,
                     |s: &mut State| &mut s.ui.macro_delay,
                     State::add_delay,
                 ))
-                .child(controls::outline(
-                    p,
-                    "macro-delay-add",
-                    "Add delay",
-                    true,
-                    State::add_delay,
-                )),
+                .child(add("macro-delay-add", State::add_delay)),
+        ),
+        MacroAction::Keys => (
+            "Pick a key to add it as a tap. Select the step above to make it a press or a release.",
+            picker::scoped(s, p, Some(kc::NO_KEY), true, Scope::Keys),
+        ),
+        MacroAction::Special => (
+            "Layer changes, other macros, media, lighting and mouse actions can be steps too.",
+            picker::scoped(s, p, Some(kc::NO_KEY), true, Scope::Special),
+        ),
+    };
+    col()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .padding(20.0)
+        .gap(14.0)
+        .child(text("Configure").font(theme::BIG).color(p.text))
+        .child(surface::callout(p, hint))
+        .child(pane.key(format!("configure/{:?}", s.ui.macro_action)))
+}
+
+fn editor(s: &State, p: &Palette, program: &Macro) -> El {
+    let side = col()
+        .w(240.0)
+        .padding(20.0)
+        .gap(10.0)
+        .child(text("Timeline editor").font(theme::TITLE).color(p.text))
+        .child(controls::tool(
+            p,
+            "macro-clear",
+            "Clear macro",
+            !program.is_empty(),
+            State::clear_macro,
         ))
+        .child(controls::tool(
+            p,
+            "macro-play",
+            "Run on keyboard",
+            !program.is_empty(),
+            State::play_macro,
+        ));
+    col()
+        .key("editor")
+        .w_full()
+        .radius(theme::CARD_RADIUS)
+        .fill(p.card)
+        .child(
+            row().w_full().child(side).child(
+                col()
+                    .grow(1.0)
+                    .flex_basis(0.0)
+                    .min_w(0.0)
+                    .padding(8.0)
+                    .child(timeline(s, p, program)),
+            ),
+        )
+        .child(el().w_full().h(1.0).fill(p.line))
+        .child(
+            row()
+                .w_full()
+                .fill(p.raised.alpha(0.35))
+                .child(actions(s, p))
+                .child(configure(s, p)),
+        )
 }
 
 pub fn view(s: &State, p: &Palette) -> El {
@@ -260,16 +369,12 @@ pub fn view(s: &State, p: &Palette) -> El {
             "Press New to create one, then assign it to a key in the Layout Editor.",
         ),
         Some(program) => col()
-            .key("editor")
             .gap(16.0)
-            .child(surface::card(
+            .child(surface::callout(
                 p,
-                &format!("Macro {} timeline", s.ui.macro_index + 1),
-                timeline(s, p, program),
+                "A macro is a sequence of key presses, releases and delays that one key plays back.",
             ))
-            .child(surface::card(p, "Add steps", creator(s, p)))
-            .child(surface::heading(p, "Or pick a key to add as a tap"))
-            .child(picker::picker(s, p, Some(kc::NO_KEY), true)),
+            .child(editor(s, p, program)),
     };
     col()
         .grow(1.0)

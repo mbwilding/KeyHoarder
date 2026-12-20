@@ -494,9 +494,26 @@ pub fn summary(codes: impl Iterator<Item = u16>) -> String {
     }
 }
 
+/// Which tabs a picker offers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    All,
+    Keys,
+    Special,
+}
+
 /// The picker. `code` is what is being edited; `None` disables the choices.
 pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
+    scoped(s, p, code, nested, Scope::All)
+}
+
+pub fn scoped(s: &State, p: &Palette, code: Option<u16>, nested: bool, scope: Scope) -> El {
     let Some(kb) = s.ready() else { return el() };
+    let shown = match scope {
+        Scope::Keys => PickerTab::Keys,
+        Scope::Special if s.ui.picker == PickerTab::Keys => PickerTab::Layers,
+        _ => s.ui.picker,
+    };
     let features = kb.layout.map(|l| l.features);
     let mut tabs = col().w(192.0).gap(2.0);
     for tab in [
@@ -509,6 +526,7 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
         PickerTab::Wireless,
     ] {
         let offered = match tab {
+            PickerTab::Keys => scope != Scope::Special,
             PickerTab::Macros => features.is_none_or(|f| f.macros),
             // A Superkey cannot run another Superkey.
             PickerTab::Superkeys => !nested && features.is_none_or(|f| f.superkeys),
@@ -519,7 +537,7 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
         if !offered {
             continue;
         }
-        let active = s.ui.picker == tab;
+        let active = shown == tab;
         tabs = tabs.child(
             row()
                 .key(format!("picker-tab/{tab:?}"))
@@ -550,7 +568,7 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
                 })),
         );
     }
-    let content = match s.ui.picker {
+    let content = match shown {
         PickerTab::Keys => keys_tab(s, p, code),
         PickerTab::Layers => layers_tab(kb, p, code),
         PickerTab::Macros => numbered_tab(
@@ -593,42 +611,40 @@ pub fn picker(s: &State, p: &Palette, code: Option<u16>, nested: bool) -> El {
         Some(code) => kc::name(code),
         None => "Select a key to start".into(),
     };
-    row()
-        .key("picker")
-        .w_full()
-        .h(HEIGHT)
-        .gap(8.0)
-        .child(tabs)
-        .child(
-            col()
-                .grow(1.0)
-                .shrink()
-                .h_full()
-                .radius(theme::RADIUS)
-                .fill(p.card)
-                .child(
-                    row()
-                        .px(10.0)
-                        .pt(14.0)
-                        .gap(8.0)
-                        .items_center()
-                        .child(heading(p, "Assigned"))
-                        .child(
-                            text(current)
-                                .key("picker-current")
-                                .font(theme::STRONG)
-                                .color(p.accent_soft),
-                        ),
-                )
-                .child(
-                    col()
-                        .key("picker-content")
-                        .grow(1.0)
-                        .min_h(0.0)
-                        .px(10.0)
-                        .py(14.0)
-                        .scroll(ScrollSpec::default())
-                        .child(content.key(format!("picker-tab-content/{:?}", s.ui.picker))),
-                ),
-        )
+    let mut shell = row().key("picker").w_full().h(HEIGHT).gap(8.0);
+    if scope != Scope::Keys {
+        shell = shell.child(tabs);
+    }
+    shell.child(
+        col()
+            .grow(1.0)
+            .shrink()
+            .h_full()
+            .radius(theme::RADIUS)
+            .fill(p.card)
+            .child(
+                row()
+                    .px(10.0)
+                    .pt(14.0)
+                    .gap(8.0)
+                    .items_center()
+                    .child(heading(p, "Assigned"))
+                    .child(
+                        text(current)
+                            .key("picker-current")
+                            .font(theme::STRONG)
+                            .color(p.accent_soft),
+                    ),
+            )
+            .child(
+                col()
+                    .key("picker-content")
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .px(10.0)
+                    .py(14.0)
+                    .scroll(ScrollSpec::default())
+                    .child(content.key(format!("picker-tab-content/{shown:?}"))),
+            ),
+    )
 }

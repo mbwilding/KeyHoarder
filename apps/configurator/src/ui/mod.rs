@@ -150,6 +150,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(p.page)
+        .child(
+            el().pin(Some(nav::WIDTH), Some(0.0), Some(0.0), None)
+                .h(620.0)
+                .gradient(p.glow, p.page),
+        )
         .child(nav::rail(s, &p))
         .child(
             col()

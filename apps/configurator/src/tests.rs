@@ -208,7 +208,9 @@ fn macros_are_written_assigned_and_renumbered_on_delete() {
     click(&mut rt, "macro-new");
     change(&mut rt, |s| s.ui.macro_text = rune::TextEdit::new("Hi"));
     click(&mut rt, "macro-text-add");
+    click(&mut rt, "macro-action/Delay");
     click(&mut rt, "macro-delay-add");
+    click(&mut rt, "macro-action/Keys");
     click(&mut rt, "pick/40");
     click(&mut rt, "macro-new");
     click(&mut rt, "pick/5");

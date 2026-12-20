@@ -85,6 +85,16 @@ pub enum Dialog {
     RenameLayer,
 }
 
+/// What the Macro Editor's Configure pane adds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MacroAction {
+    #[default]
+    Text,
+    Keys,
+    Special,
+    Delay,
+}
+
 /// Which part of a combo the next click edits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ComboFocus {
@@ -103,6 +113,7 @@ pub struct Ui {
     pub custom_code: TextEdit,
     pub macro_index: usize,
     pub macro_step: Option<usize>,
+    pub macro_action: MacroAction,
     pub macro_text: TextEdit,
     pub macro_delay: TextEdit,
     pub superkey: usize,
@@ -125,6 +136,7 @@ impl Default for Ui {
             custom_code: TextEdit::new(""),
             macro_index: 0,
             macro_step: None,
+            macro_action: MacroAction::default(),
             macro_text: TextEdit::new(""),
             macro_delay: TextEdit::new("100"),
             superkey: 0,

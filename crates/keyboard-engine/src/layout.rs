@@ -80,7 +80,7 @@ pub const fn default_palette() -> [u8; 64] {
     out
 }
 
-/// The factory colour maps of `keyboard.toml`, a palette entry per LED and layer.
+/// The factory color maps of `keyboard.toml`, a palette entry per LED and layer.
 pub const fn default_colors() -> [u8; crate::geometry::COLORS] {
     let mut out = [0; crate::geometry::COLORS];
     let mut i = 0;

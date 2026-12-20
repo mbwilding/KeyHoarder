@@ -47,13 +47,13 @@ Esc    F1     F2 F3 F4 F5       F6 F7 F8 F9 F10    F11
         (below)   (below)     (below)  0
 ```
 
-**Brd+Sys.** Top left six are lighting keys: toggle lighting, toggle layer colours, next animation, pause animation, brightness down, brightness up. Left middle rows hold volume down, volume up, mute, then previous track, next track, stop, play. Three bottom row keys (C, V, B positions) are layer colour keys. Right half: Reset at the top right, PgUp Home Up End on the second row, PgDn Left Down Right on the third, and Prev Tab and Next Tab on the M and comma positions.
+**Brd+Sys.** Top left six are lighting keys: toggle lighting, toggle layer colors, next animation, pause animation, brightness down, brightness up. Left middle rows hold volume down, volume up, mute, then previous track, next track, stop, play. Three bottom row keys (C, V, B positions) are layer color keys. Right half: Reset at the top right, PgUp Home Up End on the second row, PgDn Left Down Right on the third, and Prev Tab and Next Tab on the M and comma positions.
 
 ## In this repository
 
 [`keyboards/zsa/voyager/keyboard.toml`](../keyboards/zsa/voyager/keyboard.toml) holds the layout and the three layers. Its matrix is logical, five rows of twelve with the thumb keys on the last row, so the 60 positions fit the engine's tables; a board crate will map the wiring (12 by 7 in the vendor's firmware) to it. The Configurator's Keyboard Manager offers a virtual Voyager built from the manifest.
 
-Left out of the third layer because this firmware has no key for them yet: lighting brightness down and up, the plain colour mode, the layer colour toggle and the loader key. The palette and layer colours in the manifest are placeholders; the vendor's default lighting is an animation.
+Left out of the third layer because this firmware has no key for them yet: lighting brightness down and up, the plain color mode, the layer color toggle and the loader key. The palette and layer colors in the manifest are placeholders; the vendor's default lighting is an animation.
 
 ## The owner's unit
 
@@ -96,4 +96,4 @@ The two references disagree in three places. The community port drives PB8 high 
 * **Saving.** [`store.rs`](../keyboards/zsa/voyager/stm32f303/src/store.rs) keeps the Defy's record format in two alternating slots. A record loads straight from mapped flash and a save is written 256 bytes at a time, so neither needs a buffer for the whole record. Erasing a page stalls the chip, for up to 40 ms by the data sheet as recalled and not measured, so a very short key press during a Save could be missed.
 * **Not there.** Loader entry (`loader_available` is false), LEDs and idle lighting.
 
-**RAM.** Measured with `-Zemit-stack-sizes` on 20 December 2026: statics end at `0x20005168`, which leaves 11,928 bytes of stack. The main task's poll frame is 4,392 bytes and the deepest chain is about 5.6 KiB with an interrupt on top, summed from frame sizes and not traced or measured on hardware. The first build needed about 47 KiB; it fits because the key and colour tables are sized for the board and `Configuration::new()` is a constant, so start-up copies the settings instead of building them on the stack.
+**RAM.** Measured with `-Zemit-stack-sizes` on 20 December 2026: statics end at `0x20005168`, which leaves 11,928 bytes of stack. The main task's poll frame is 4,392 bytes and the deepest chain is about 5.6 KiB with an interrupt on top, summed from frame sizes and not traced or measured on hardware. The first build needed about 47 KiB; it fits because the key and color tables are sized for the board and `Configuration::new()` is a constant, so start-up copies the settings instead of building them on the stack.

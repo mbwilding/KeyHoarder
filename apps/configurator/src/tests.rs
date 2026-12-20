@@ -13,6 +13,7 @@ fn sized(state: State, size: (f32, f32)) -> Runtime<State> {
         scale: 1.0,
     };
     let mut rt = Runtime::new(state, crate::ui::view, size, env);
+    rt.poll = Some(crate::poll);
     settle(&mut rt);
     rt
 }
@@ -29,9 +30,8 @@ fn connected() -> State {
 
 /// Runs past every transition, so positions are final.
 fn settle(rt: &mut Runtime<State>) {
-    let t = rt.t + 1.0;
-    rt.frame(t);
-    rt.frame(t + 1.0);
+    rt.frame(1.0);
+    rt.frame(1.0);
 }
 
 fn click(rt: &mut Runtime<State>, key: &str) {
@@ -246,7 +246,7 @@ fn the_keyboard_view_shows_held_keys_and_follows_layers() {
     assert!(rt.find("nav/Live").is_none() && rt.find("live-layer").is_some());
     change(&mut rt, |s| s.set_key(0, 16, kc::LAYER_SHIFT + 1));
 
-    // Keys take the colour their layer's colour map gives their LED.
+    // Keys take the color their layer's color map gives their LED.
     let kb = rt.state.ready().unwrap();
     assert_eq!(kb.led_color(0, 0), Some([255; 3]));
     assert_eq!(kb.led_color(1, 18), Some([0, 208, 255]));
@@ -739,7 +739,7 @@ fn user_agents_name_their_system() {
 }
 
 #[test]
-fn dragging_a_key_onto_another_swaps_mapping_and_colour() {
+fn dragging_a_key_onto_another_swaps_mapping_and_color() {
     let mut rt = runtime(connected());
     change(&mut rt, |s| s.show_layer(1));
     let kb = rt.state.ready().unwrap();
@@ -764,7 +764,7 @@ fn dragging_a_key_onto_another_swaps_mapping_and_colour() {
 }
 
 #[test]
-fn colour_mode_paints_keys_strips_and_edits_the_palette() {
+fn color_mode_paints_keys_strips_and_edits_the_palette() {
     let mut rt = runtime(connected());
     assert!(rt.find("colors").is_none());
     click(&mut rt, "picker-tab/Colors");
@@ -784,7 +784,7 @@ fn colour_mode_paints_keys_strips_and_edits_the_palette() {
     click(&mut rt, "paint/keys");
     let colors = device_table(&mut rt.state, Table::Colors, 356);
     assert!(colors[..70].iter().all(|&c| c == 1) && colors[70] == 6);
-    assert_eq!(colors[178], 0, "other layers keep their colours");
+    assert_eq!(colors[178], 0, "other layers keep their colors");
 
     click(&mut rt, "glow/123");
     let colors = device_table(&mut rt.state, Table::Colors, 178);
@@ -928,4 +928,99 @@ fn several_keyboards_are_offered_by_name() {
     change(&mut rt, |s| s.scanned(Vec::new()));
     assert!(matches!(rt.state.link, Link::Failed(_)));
     assert!(rt.find("connect-found/0").is_none());
+}
+
+#[test]
+fn a_notice_counts_down_unless_the_pointer_is_on_it() {
+    let mut s = State::new();
+    s.notify(Tone::Good, "Saved");
+    assert_eq!(s.notice_tick(10.0), (true, Some(14.0)));
+    assert_eq!(s.notice_tick(11.0), (false, Some(14.0)));
+    s.notice_clock.hover = true;
+    assert_eq!(s.notice_tick(12.0), (true, None), "the bar fills again");
+    assert_eq!(s.notice_tick(30.0), (false, None), "held while hovered");
+    s.notice_clock.hover = false;
+    assert_eq!(s.notice_tick(31.0), (true, Some(35.0)));
+    assert!(!s.notice_tick(34.9).0);
+    assert_eq!(s.notice_tick(35.0), (true, None));
+    assert!(s.notice.is_none());
+}
+
+#[test]
+fn a_failure_stays_longer_and_work_stays_until_it_ends() {
+    let mut s = State::new();
+    s.notify(Tone::Bad, "No");
+    assert_eq!(s.notice_tick(0.0).1, Some(8.0));
+    s.working("Saving to the keyboard");
+    assert_eq!(s.notice_tick(100.0), (false, None));
+    assert_eq!(s.notice_tick(500.0), (false, None));
+    assert!(s.notice_busy && s.notice.is_some());
+    s.notify(Tone::Good, "Saved to the keyboard.");
+    assert!(!s.notice_busy);
+    assert_eq!(s.notice_tick(501.0).1, Some(505.0));
+}
+
+#[test]
+fn saving_ends_in_a_timed_notice_in_the_corner() {
+    let mut rt = runtime(connected());
+    change(&mut rt, |s| s.set_key(0, 17, 4));
+    click(&mut rt, "save");
+    assert!(!rt.state.notice_busy);
+    assert_eq!(
+        rt.state.notice.as_ref().unwrap().1,
+        "Saved to the keyboard."
+    );
+    let (x, y) = rt.find("notice").expect("the card");
+    assert!(
+        x > 900.0 && y > 700.0,
+        "bottom right, not in the page flow: {x} {y}"
+    );
+    click(&mut rt, "notice-dismiss");
+    assert!(rt.state.notice.is_none() && rt.find("notice").is_none());
+}
+
+#[test]
+fn opening_the_layer_list_does_not_move_the_tools_beside_it() {
+    let mut rt = runtime(connected());
+    let before = (
+        rt.find("layer-show").unwrap(),
+        rt.find("layer-rename").unwrap(),
+    );
+    click(&mut rt, "layer-select");
+    assert!(rt.find("menu").is_some());
+    assert_eq!(rt.find("layer-show").unwrap(), before.0);
+    assert_eq!(rt.find("layer-rename").unwrap(), before.1);
+}
+
+#[test]
+fn the_notice_bar_runs_down_waits_under_the_pointer_and_the_card_then_goes() {
+    let mut rt = runtime(connected());
+    rt.update(|s, _| s.notify(Tone::Good, "Saved"));
+    let bar = |rt: &Runtime<State>| {
+        let id = rt.state.notice_clock.id;
+        rt.find(&format!("notice-bar-{id}")).is_some()
+    };
+    assert!(
+        !rt.state.notice_clock.running,
+        "the bar is full before it starts"
+    );
+    rt.frame(0.1);
+    assert!(rt.state.notice_clock.running && bar(&rt));
+    let id = rt.state.notice_clock.id;
+    rt.frame(3.9);
+    assert!(rt.state.notice.is_some());
+
+    let (x, y) = rt.find("notice").unwrap();
+    rt.pointer_move(x, y);
+    rt.frame(0.3);
+    assert!(rt.state.notice_clock.hover && !rt.state.notice_clock.running);
+    assert_ne!(rt.state.notice_clock.id, id, "a full bar is built again");
+    assert!(bar(&rt));
+    rt.frame(26.0);
+    assert!(rt.state.notice.is_some(), "held while the pointer is on it");
+    rt.pointer_move(5.0, 5.0);
+    rt.frame(1.0);
+    assert!(rt.state.notice.is_some(), "counts again from the start");
+    rt.frame(5.0);
+    assert!(rt.state.notice.is_none() && rt.find("notice").is_none());
 }

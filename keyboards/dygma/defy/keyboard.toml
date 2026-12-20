@@ -1,7 +1,7 @@
 # Dygma Defy. Read by the firmware tooling and the Configurator.
 # Key positions are in key units from the top left of the layout. `at` is the matrix
 # position as [row, column]. `w` and `h` default to 1 and `r` is degrees clockwise
-# about the key centre. `led` is the key's LED in a layer's colour map.
+# about the key centre. `led` is the key's LED in a layer's color map.
 
 schema = 1
 
@@ -123,8 +123,8 @@ keys = [
   { at = [4, 15], x = 11.83, y = 4.21, led = 62, w = 1.39, h = 0.92, shape = "thumb-upper-1", flip = true },
 ]
 
-# Lighting. A layer's colour map has `count` entries, one per LED, and each entry picks a
-# palette colour. Keys name their LED with `led` in the layout above; strips are the LEDs
+# Lighting. A layer's color map has `count` entries, one per LED, and each entry picks a
+# palette color. Keys name their LED with `led` in the layout above; strips are the LEDs
 # under no key.
 [leds]
 count = 178

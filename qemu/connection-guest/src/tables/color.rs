@@ -67,14 +67,14 @@ fn verify(palette: bool) {
         for (i, &byte) in packet.payload.iter().enumerate() {
             let mask = if !palette && i + 1 == length { 15 } else { 255 };
             if get(at + 4 + i) & mask != byte {
-                fail(b"colour frame\0");
+                fail(b"color frame\0");
             }
         }
     }
 }
 
 const PALETTE: usize = 3501;
-const COLOURS: usize = 3565;
+const COLORS: usize = 3565;
 const END: usize = 4455;
 const REFRESH: usize = SPACE + 4;
 
@@ -137,9 +137,9 @@ pub(super) fn exercise() {
         put(IMAGE + i, 0);
     }
     compare(true);
-    print(b"colour matched 16 palette prefixes\n\0");
+    print(b"color matched 16 palette prefixes\n\0");
     compare(false);
-    print(b"colour matched 890 packed prefixes\n\0");
+    print(b"color matched 890 packed prefixes\n\0");
 }
 
 pub(super) fn initialise() {
@@ -148,7 +148,7 @@ pub(super) fn initialise() {
         core::arch::asm!("dsb", "isb");
     }
     put(0x2000ce0e, 10);
-    for (at, base) in [(0x2000ce56, PALETTE), (0x2000ce10, COLOURS)] {
+    for (at, base) in [(0x2000ce56, PALETTE), (0x2000ce10, COLORS)] {
         for (i, b) in (base as u16).to_le_bytes().into_iter().enumerate() {
             put(at + i, b);
         }

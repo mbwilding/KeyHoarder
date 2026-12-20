@@ -19,7 +19,7 @@ The [application](https://github.com/Dygmalab/NeuronWireless_defy/blob/Defy_v2.6
 
 * `LED-Palette-Theme-Defy.cpp:103..176` reads and writes sixteen RGBW entries in that order. Storage complements each byte. The Focus response and the outgoing palette use normal values. A write commits, broadcasts the palette and refreshes the effect.
 * `Colormap-Defy.cpp:94..148,199..347` handles ten layers of 178 palette indices. Each layer uses positions 0 to 34 for left keys, 35 to 69 for right keys, 70 to 122 for left underglow, 123 to 175 for right underglow and 176 to 177 for the Neuron allocation. Storage packs the first index in the **high** nibble. A write commits, sends all key layers then all underglow layers to the left, repeats on the right and refreshes the effect. In layer mode a layer change sends `Layer.mostRecent()` and refreshes the last two local positions.
-* `plugin/LEDControlDefy.cpp:274..489` and `plugin/FocusSerial.h:32,67` handle `led.at`, `led.setAll` and `led.theme` as RGB triples. The full theme is 534 values. These operate on a legacy colour buffer. In `device/dygma/keyboardManager/KeyboardManager.cpp:395..490`, sync handles brightness and the Neuron flag. The local PWM writes are commented out. There is no matching half buffer upload here. The legacy `LED_MAP` aliases entries 35 to 68 and 69 to 102. Index 176 writes a separate Neuron colour, but the getter uses the array where the final two entries default to zero. Preserve the separate palette and layer routing above.
+* `plugin/LEDControlDefy.cpp:274..489` and `plugin/FocusSerial.h:32,67` handle `led.at`, `led.setAll` and `led.theme` as RGB triples. The full theme is 534 values. These operate on a legacy color buffer. In `device/dygma/keyboardManager/KeyboardManager.cpp:395..490`, sync handles brightness and the Neuron flag. The local PWM writes are commented out. There is no matching half buffer upload here. The legacy `LED_MAP` aliases entries 35 to 68 and 69 to 102. Index 176 writes a separate Neuron color, but the getter uses the array where the final two entries default to zero. Preserve the separate palette and layer routing above.
 * `KeyboardManager.cpp:160..183,253..316,792..800` selects `led.brightness` and `led.brightnessUG` only when both reset inputs are high and BLE is not initialised. Otherwise it selects the two `.wireless` values. Defaults are 255 for both wired values and 125 for both wireless values. Setters apply the selected pair and persist settings. Disabling LEDs sends zero brightness. `plugin/IdleLEDsDefy.cpp` and the host power hook in `mainDefy.cpp` also change enablement. `led.fade` updates the stored layer effect flag. Its setter does not directly transmit a new mode.
 
 ## Partial edits and legacy aliases
@@ -28,15 +28,15 @@ The [Rust Focus parser](../crates/keyboard-settings/src/lib.rs) accepts a prefix
 
 | Command | Smallest edit | Maximum | Delivery |
 | --- | --- | --- | --- |
-| `palette` | One RGBW colour, four bytes | 16 colours | All three chunks and a mode refresh for each half |
+| `palette` | One RGBW color, four bytes | 16 colors | All three chunks and a mode refresh for each half |
 | `colormap.map` | Two indices from 0 to 15 | 890 pairs | Ten key rows, ten underglow rows and a mode refresh for each half |
-| `led.theme` | One RGB colour, three bytes | 178 colours | Legacy buffer only |
+| `led.theme` | One RGB color, three bytes | 178 colors | Legacy buffer only |
 
-For example, `palette 255 0 0 0` replaces the first colour and preserves colours 1 through 15. `colormap.map 2 3` replaces the first two positions of layer zero. Neither shortens the SPI packets expected by a stock half. [Bazecor](history/lighting-bazecor.md) normally saves complete layers and the palette.
+For example, `palette 255 0 0 0` replaces the first color and preserves colors 1 through 15. `colormap.map 2 3` replaces the first two positions of layer zero. Neither shortens the SPI packets expected by a stock half. [Bazecor](history/lighting-bazecor.md) normally saves complete layers and the palette.
 
 The pinned loops in `LED-Palette-Theme-Defy.cpp:115..143`, `Colormap-Defy.cpp:109..148` and `LEDControlDefy.cpp:459..489` check for LF before each group. The tagged `FocusSerial.h:67..84` uses Arduino `parseInt`, which can skip line boundaries while searching for a missing field. The Rust port validates the entire line first. Incomplete groups, excess fields and out of range values leave the tables and pending lighting unchanged. An interrupted line is discarded on session reset. This deliberately avoids stream timeouts, truncation and accidental reads from the next command.
 
-The [legacy buffer](https://github.com/mbwilding/keyboard/blob/0bbc045/crates/focus-protocol/src/settings/legacy.rs) exposes 178 logical RGB entries backed by 141 distinct readable colours and a separate Neuron colour. The same mapping applies to `led.at`, `led.setAll` and `led.theme`. Later writes win when two logical indices share a pixel.
+The [legacy buffer](https://github.com/mbwilding/keyboard/blob/0bbc045/crates/focus-protocol/src/settings/legacy.rs) exposes 178 logical RGB entries backed by 141 distinct readable colors and a separate Neuron color. The same mapping applies to `led.at`, `led.setAll` and `led.theme`. Later writes win when two logical indices share a pixel.
 
 | Legacy index | Read and write behaviour |
 | --- | --- |
@@ -45,11 +45,11 @@ The [legacy buffer](https://github.com/mbwilding/keyboard/blob/0bbc045/crates/fo
 | 69 to 102 | Same pixels as 35 to 68 |
 | 103 to 174 | Independent |
 | 175 | Reads black and ignores writes |
-| 176 | Writes the local Neuron colour and reads pixel zero |
+| 176 | Writes the local Neuron color and reads pixel zero |
 | 177 | Reads and writes pixel zero |
 | 178 to 255 | `led.at` reads black and ignores writes |
 
-These aliases do not apply to the 178 positions in a colour map row. In layer mode the last two row entries select RGBW colours for legacy writes to 176 and 177. Position 177 can therefore change the readback of 0, 176 and 177. The legacy RGB commands omit white. A layer event refreshes these two positions, including repeated moves. A palette, map or mode write clears the legacy buffer before activating the current effect. The Rust port synchronises changes from key events before the next Focus command. It uses row zero outside the ten lighting rows. Legacy writes alone never schedule half uploads.
+These aliases do not apply to the 178 positions in a color map row. In layer mode the last two row entries select RGBW colors for legacy writes to 176 and 177. Position 177 can therefore change the readback of 0, 176 and 177. The legacy RGB commands omit white. A layer event refreshes these two positions, including repeated moves. A palette, map or mode write clears the legacy buffer before activating the current effect. The Rust port synchronises changes from key events before the next Focus command. It uses row zero outside the ten lighting rows. Legacy writes alone never schedule half uploads.
 
 ### Release evidence
 
@@ -76,13 +76,13 @@ These aliases do not apply to the 178 positions in a colour map row. In layer mo
 **Packing hazards**
 
 * The ARM bitfields for commands 24 and 25 put the first index in the **low** nibble. For indices 3 and 12 expect storage byte `3C` and SPI byte `C3`. The sender leaves the unused final high nibble uninitialised. Use zero for deterministic synthetic frames.
-* Command 23 copies 24, 24 and 16 colour bytes after the offset, but declares only 24, 24 and 16 bytes **including** that offset. The last white byte can still occupy slot padding. The receiver copies `header.size - 1`, leaving white channels 5, 11 and 15 untouched. The release check below corroborates the discrepancy. The Rust sender includes the offset in the declared length.
+* Command 23 copies 24, 24 and 16 color bytes after the offset, but declares only 24, 24 and 16 bytes **including** that offset. The last white byte can still occupy slot padding. The receiver copies `header.size - 1`, leaving white channels 5, 11 and 15 untouched. The release check below corroborates the discrepancy. The Rust sender includes the offset in the declared length.
 
 ## Palette discrepancy in the release
 
 The [pinned images](defy-2.6.0.md#repeat-the-release-check) corroborate both sides of the source trace. Palette entries are numbered from zero. A stale white component at entries 5, 11 and 15 is a predicted consequence of this copy path. Physical output has not been observed.
 
-* Neuron application addresses `0x40684..0x4073C` set command `0x17`, insert size 24 in the low seven bits of header byte 2 and copy colours to packet offset 5 after writing start indices 0 and 6 to offset 4. The last chunk inserts size 16 and starts at index 12. The three copy calls are at `0x406B4`, `0x406FA` and `0x4073C`.
+* Neuron application addresses `0x40684..0x4073C` set command `0x17`, insert size 24 in the low seven bits of header byte 2 and copy colors to packet offset 5 after writing start indices 0 and 6 to offset 4. The last chunk inserts size 16 and starts at index 12. The three copy calls are at `0x406B4`, `0x406FA` and `0x4073C`.
 * The [published half](stock-half.md#reproduce-the-trace) registers command `0x17` at file offsets `0x11186..0x111A4` and `0x115E4`. The Thumb pointer at `0x11494` is `0x10015335`, corresponding to offset `0x10334` after removing the Thumb bit and subtracting `0x10005000`. The handler masks the size to seven bits, multiplies the starting entry by four, subtracts one from the size at `0x10344` and calls the copy routine at `0x1034A` with source offset 5. The resulting lengths are 23, 23 and 15.
 * [Offline Rust tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting.rs) reproduce the missing bytes even when the last white byte is physically present in slot padding. They also project all 40 layer packets for two halves from a synthetic table. Sender ID 5 and zero unused nibbles are explicit test choices. These are reference calculations, separate from runtime transmission.
 
@@ -119,9 +119,9 @@ The port sends effect snapshots. Periodic animation synchronisation, idle policy
 
 ## Momentary layer changes
 
-In layer mode, both activation and release reach `Colormap-Defy.cpp:44..55,82..87`. The new top layer is serialised as a mode update. The preloaded colour maps remain on the halves. `LedModeCommunication.h:42..56` gates sending on the host connection. The [Layer Lens notification](history/lighting-hid.md) follows its own plugin hook and travels to the host.
+In layer mode, both activation and release reach `Colormap-Defy.cpp:44..55,82..87`. The new top layer is serialised as a mode update. The preloaded color maps remain on the halves. `LedModeCommunication.h:42..56` gates sending on the host connection. The [Layer Lens notification](history/lighting-hid.md) follows its own plugin hook and travels to the host.
 
-In `LedModeSerializable-Layer.h` the keyscanner deserialiser sets `delay_ms` to 10. The update routine copies the selected palette colours into key and underglow outputs, marks them updated and handles a brightness fade when enabled. With fade disabled it sets the delay to zero. With fade enabled, returning to layer zero resets the fade state and delay. The field alone does not establish when the first frame is rendered. Check the scheduler, link backlog and actual refresh as part of the [later latency investigation](../IMPROVEMENTS.md#immediate-layer-lighting).
+In `LedModeSerializable-Layer.h` the keyscanner deserialiser sets `delay_ms` to 10. The update routine copies the selected palette colors into key and underglow outputs, marks them updated and handles a brightness fade when enabled. With fade disabled it sets the delay to zero. With fade enabled, returning to layer zero resets the fade state and delay. The field alone does not establish when the first frame is rendered. Check the scheduler, link backlog and actual refresh as part of the [later latency investigation](../IMPROVEMENTS.md#immediate-layer-lighting).
 
 ## Effect selection
 
@@ -135,11 +135,11 @@ In Kaleidoscope `9b1fc45`, `plugin/LEDControlDefy.cpp:40..100,435..457` checks t
 
 `plugin/LEDControlDefy.h:23..27` and `key_defs.h:157,164,175` define the physical actions. The enabled path in `LEDControlDefy.cpp:205..249` keeps the last effect press until the modifier state is known. The [Rust keyboard](../crates/keyboard-engine/src/keyboard.rs) resolves next (`0x4300`) and previous (`0x4301`) once per processed scan. Either Shift reverses the direction. Holding the action does not repeat it. Focus ignores Shift. See [LED toggle](#led-toggle) for deferred presses.
 
-The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting.rs) check fragmented commands, physical actions, modifier reports and legacy colour refresh. The [wired tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check command 21 payloads on both socket assignments, including the active layer and fade on return to mode 0. Effect steps alone leave the palette and colour map queues untouched. These checks do not establish physical rendering or animation synchronisation.
+The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/lighting.rs) check fragmented commands, physical actions, modifier reports and legacy color refresh. The [wired tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/sockets/lighting_wired.rs) check command 21 payloads on both socket assignments, including the active layer and fade on return to mode 0. Effect steps alone leave the palette and color map queues untouched. These checks do not establish physical rendering or animation synchronisation.
 
 ## LED toggle
 
-Kaleidoscope `9b1fc45:src/kaleidoscope/plugin/LEDControlDefy.h:27` defines `Key_LEDToggle` as `0x4302` (Bazecor 17154). In `LEDControlDefy.cpp:191..272` each press toggles once. Disabling clears the legacy colours and stops ordinary effect refresh. The last physical next or previous press remains pending until reporting resumes. Shift is sampled then. Focus can still change the selected mode. The refresh guard covers modes 0 through 7 because the plugin subtracts three from eleven registered modes. Modes 8 through 10 remain eligible for refresh.
+Kaleidoscope `9b1fc45:src/kaleidoscope/plugin/LEDControlDefy.h:27` defines `Key_LEDToggle` as `0x4302` (Bazecor 17154). In `LEDControlDefy.cpp:191..272` each press toggles once. Disabling clears the legacy colors and stops ordinary effect refresh. The last physical next or previous press remains pending until reporting resumes. Shift is sampled then. Focus can still change the selected mode. The refresh guard covers modes 0 through 7 because the plugin subtracts three from eleven registered modes. Modes 8 through 10 remain eligible for refresh.
 
 In `device/dygma/keyboardManager/KeyboardManager.cpp:160..184,312..316,395..405` a change in enabled state triggers a brightness check. The [wired implementation](../crates/dygma-split-link/src/wired.rs) keeps the configured brightness and sends command 20 with `[0, 0, 0, 1]` while disabled. Focus edits still update readback. Tables remain transferable, and normal mode updates wait until lighting returns. The bridge sends the current brightness and mode without forcing a table upload. Already armed slots remain intact. USB resume and a new half connection enable lighting again, following `src/mainDefy.cpp:275..296` and `plugin/IdleLEDsDefy.cpp:144..156`.
 

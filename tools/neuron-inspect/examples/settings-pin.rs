@@ -129,7 +129,7 @@ fn profile() -> Result<Model> {
     let colors: Vec<u8> = (0..1780)
         .map(|i| (((i * 7) % 16) | (((i * 3) % 16) << 4)) as u8)
         .collect();
-    model.set_colors(0, &colors).map_err(reject("colours"))?;
+    model.set_colors(0, &colors).map_err(reject("colors"))?;
     for (name, value) in SCALARS {
         let index = (0..Model::scalar_count())
             .find(|&i| Model::scalar_info(i).is_some_and(|info| info.0 == name))

@@ -172,7 +172,7 @@ fn word_table(table: Table) -> bool {
 
 fn bounds(table: Table, offset: u16, len: usize) -> Result<usize, Reason> {
     let offset = usize::from(offset);
-    // Palette entries are whole four byte colours and colour map edits come in pairs, as the
+    // Palette entries are whole four byte colors and color map edits come in pairs, as the
     // stock firmware applies them.
     let unit = match table {
         Table::Palette => 4,

@@ -43,9 +43,13 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
         .flex_wrap()
         .max_w(room() - 32.0)
         .child(nav::status(s, p));
-    if s.pending > 0 {
-        right = right.child(text("Working").font(theme::SMALL).color(p.muted));
-    }
+    // Always there, only hidden while idle, so a request in flight cannot make the header
+    // wrap and move the page under it.
+    right = right.child(text("Working").font(theme::SMALL).color(if s.pending > 0 {
+        p.muted
+    } else {
+        p.muted.alpha(0.0)
+    }));
     if let Some(kb) = s
         .ready()
         .filter(|_| !matches!(s.page, Page::Devices | Page::Firmware))
@@ -94,37 +98,6 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                 .child(tools),
         )
         .child(right)
-}
-
-fn notice(s: &State, p: &Palette) -> El {
-    let Some((tone, line)) = &s.notice else {
-        return el();
-    };
-    row()
-        .key("notice")
-        .w_full()
-        .px(16.0)
-        .py(10.0)
-        .gap(12.0)
-        .items_center()
-        .radius(theme::RADIUS)
-        .fill(p.card)
-        .border(1.0, surface::tone_color(p, *tone))
-        .child(
-            text(line.clone())
-                .font(theme::BODY)
-                .color(p.text)
-                .wrap()
-                .grow(1.0)
-                .shrink(),
-        )
-        .child(controls::outline(
-            p,
-            "notice-dismiss",
-            "Dismiss",
-            true,
-            |s: &mut State| s.notice = None,
-        ))
 }
 
 fn page(s: &State, p: &Palette, space: &Space) -> El {
@@ -188,9 +161,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .px(side)
                 .py(TOP)
                 .gap(12.0)
-                .child(page(s, &p, &space))
-                .child(notice(s, &p)),
-        );
+                .child(page(s, &p, &space)),
+        )
+        .child(components::notice::view(s, &p, space.width));
     if let Some(dialog) = pages::layout::dialog(s, &p) {
         root = root.child(dialog);
     }

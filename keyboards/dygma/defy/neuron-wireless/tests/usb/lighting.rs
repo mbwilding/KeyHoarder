@@ -28,10 +28,10 @@ fn stock_slot(command: u8, payload: &[u8]) -> [u8; SLOT_SIZE] {
 }
 
 #[test]
-fn colour_indices_project_to_two_stock_half_layouts() {
+fn color_indices_project_to_two_stock_half_layouts() {
     session(|io, _, poll| {
         let keys = "4 ".repeat(800);
-        let colours: Vec<u8> = (0..1780).map(|i| (i % 16) as u8).collect();
+        let colors: Vec<u8> = (0..1780).map(|i| (i % 16) as u8).collect();
         let palette: Vec<u8> = (1..=64).collect();
         let fields = |bytes: &[u8]| {
             bytes
@@ -42,12 +42,12 @@ fn colour_indices_project_to_two_stock_half_layouts() {
         };
         for line in [
             format!("keymap.custom {keys}\n"),
-            format!("colormap.map {}\n", fields(&colours)),
+            format!("colormap.map {}\n", fields(&colors)),
             format!("palette {}\n", fields(&palette)),
         ] {
             assert!(request(io, poll, &line).is_empty());
         }
-        for (name, expected) in [("palette", &palette), ("colormap.map", &colours)] {
+        for (name, expected) in [("palette", &palette), ("colormap.map", &colors)] {
             assert_eq!(
                 request(io, poll, &format!("{name}\n")),
                 format!("{} ", fields(expected)).as_bytes()
@@ -56,7 +56,7 @@ fn colour_indices_project_to_two_stock_half_layouts() {
 
         // Project the stock sender independently of the runtime codec.
         for (command, start, len) in [(24, 0, 35), (25, 70, 53), (24, 35, 35), (25, 123, 53)] {
-            for (layer, row) in colours.as_chunks::<178>().0.iter().enumerate() {
+            for (layer, row) in colors.as_chunks::<178>().0.iter().enumerate() {
                 let mut bytes = vec![layer as u8];
                 for pair in row[start..start + len].chunks(2) {
                     bytes.push(pair[0] | pair.get(1).copied().unwrap_or(0) << 4);

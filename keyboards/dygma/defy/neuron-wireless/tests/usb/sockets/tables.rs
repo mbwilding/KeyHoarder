@@ -156,8 +156,8 @@ fn dense_layout(io: &crate::Io, poll: &mut dyn FnMut()) {
     request(io, poll, &format!("keymap.custom {keys}\n"));
 }
 
-/// Writes and reads back the colour map one frame per typing turn, returning the turn count.
-fn transfer_colours(io: &crate::Io, values: &str, mut type_packet: impl FnMut()) -> usize {
+/// Writes and reads back the color map one frame per typing turn, returning the turn count.
+fn transfer_colors(io: &crate::Io, values: &str, mut type_packet: impl FnMut()) -> usize {
     let (table, data) = table_bytes("colormap.map", values);
     let mut turns = 0;
     for (n, write) in table_writes(table, &data).iter().enumerate() {
@@ -179,8 +179,8 @@ fn transfer_colours(io: &crate::Io, values: &str, mut type_packet: impl FnMut())
     turns
 }
 
-/// The number of typing turns [`transfer_colours`] takes.
-fn colour_turns(values: &str) -> usize {
+/// The number of typing turns [`transfer_colors`] takes.
+fn color_turns(values: &str) -> usize {
     let (table, data) = table_bytes("colormap.map", values);
     let writes: usize = table_writes(table, &data)
         .iter()
@@ -202,7 +202,7 @@ fn dense_transfer(
 ) -> u32 {
     dense_layout(io, poll);
     let values = table("colormap.map");
-    let packets = colour_turns(&values);
+    let packets = color_turns(&values);
     assert!(packets.is_multiple_of(2));
     let taps = "8 100 ".repeat(packets / 2);
     request(io, poll, &format!("macros.map {taps}6 100 2 255 255 0 0\n"));
@@ -210,7 +210,7 @@ fn dense_transfer(
 
     let mut down = false;
     let mut now = 0;
-    transfer_colours(io, &values, || {
+    transfer_colors(io, &values, || {
         now += 1;
         service(now);
         events.tick(now);
@@ -366,7 +366,7 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
 }
 
 #[test]
-fn multi_action_holds_and_cross_hand_combos_survive_colour_map_transfers() {
+fn multi_action_holds_and_cross_hand_combos_survive_color_map_transfers() {
     staggered_session(|io, events, _, halves, poll| {
         request(io, poll, "multiactions.map 100 101 1 1 1 0\n");
         request(io, poll, "taphold.hold 0\n");
@@ -378,7 +378,7 @@ fn multi_action_holds_and_cross_hand_combos_survive_colour_map_transfers() {
 
         let mut now = 0;
         let values = table("colormap.map");
-        let turns = transfer_colours(io, &values, || {
+        let turns = transfer_colors(io, &values, || {
             let phase = now % 4;
             let late = (now / 4 % 2) as usize;
             now += 1;

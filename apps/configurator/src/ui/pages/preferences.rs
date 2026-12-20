@@ -14,7 +14,7 @@ use crate::ui::{header, pages::body};
 use rune::{El, col, el, row, text};
 
 const EFFECTS: [&str; 9] = [
-    "Layer colours",
+    "Layer colors",
     "Rainbow wave",
     "Rainbow",
     "Stalker",
@@ -152,7 +152,7 @@ fn lighting(p: &Palette, kb: &Keyboard) -> El {
         "Effect",
         col().gap(12.0).child(chips).child(surface::note(
             p,
-            "Per key colours are kept as stored on the keyboard and are not edited here.",
+            "Per key colors are kept as stored on the keyboard and are not edited here.",
         )),
     )
 }
@@ -234,7 +234,7 @@ fn advanced(p: &Palette, kb: &Keyboard) -> El {
         .gap(12.0)
         .child(surface::note(
             p,
-            "A backup holds every setting, including the stored colours. Restoring applies it live; save to keep it.",
+            "A backup holds every setting, including the stored colors. Restoring applies it live; save to keep it.",
         ))
         .child(
             row()

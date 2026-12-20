@@ -1,5 +1,5 @@
 use super::*;
-use crate::sockets::lighting_wired::{check_layer, colour, upload_colours};
+use crate::sockets::lighting_wired::{check_layer, color, upload_colors};
 use dygma_split_link::wired::Port;
 use keyboard_engine::lighting::Update::{self, *};
 
@@ -52,7 +52,7 @@ fn read(pair: &mut Pair, side: Side, expected: Update) {
                         if side == Left { Port::Two } else { Port::One },
                         p.command,
                         layer.into(),
-                        colour,
+                        color,
                     );
                 }
                 Brightness => assert_eq!((p.command, p.payload), (20, &[125, 125, 0, 1][..])),
@@ -71,7 +71,7 @@ fn read(pair: &mut Pair, side: Side, expected: Update) {
 fn a_blocked_stream_preserves_each_palette_byte_while_the_partner_retries() {
     for blocked in SIDES {
         session(|io, events, poll| {
-            upload_colours(io, poll);
+            upload_colors(io, poll);
             let mut pair = Pair::default();
             connect(&mut pair, events);
             let other = if blocked == Left { Right } else { Left };
@@ -149,7 +149,7 @@ fn reading_the_same_display_over_spi_and_rf_keeps_independent_dirty_flags() {
                 }
             }
             assert_eq!(pair.poll_lighting(events), [None; 2]);
-            upload_colours(io, poll);
+            upload_colors(io, poll);
             for update in stream(false) {
                 let wired = || {
                     let command = match update {
@@ -161,7 +161,7 @@ fn reading_the_same_display_over_spi_and_rf_keeps_independent_dirty_flags() {
                     };
                     let payload = typing::read(&bridge, port, 2, command);
                     if let Keys(layer) | Underglow(layer) = update {
-                        check_layer(&payload, port, command, layer.into(), colour);
+                        check_layer(&payload, port, command, layer.into(), color);
                     }
                 };
                 if !radio_first {
@@ -186,7 +186,7 @@ fn idle_sleep_and_key_wake_cancel_a_blocked_hands_pending_request() {
     for blocked in [None, Some(Left), Some(Right)] {
         session(|io, events, poll| {
             let bridge = Bridge::new(events);
-            upload_colours(io, poll);
+            upload_colors(io, poll);
             let mut pair = Pair::default();
             connect(&mut pair, events);
             drain(&mut pair, events, stream(false));
@@ -242,7 +242,7 @@ fn only_a_fresh_rf_connection_restarts_the_idle_clock() {
     for side in SIDES {
         session(|io, events, poll| {
             let bridge = Bridge::new(events);
-            upload_colours(io, poll);
+            upload_colors(io, poll);
             crate::request(io, poll, "idleleds.wireless 1\n");
             bridge.tick(1001, [false; 2]);
             let mut pair = Pair::default();
@@ -296,7 +296,7 @@ fn wake_between_queueing_and_submission_preserves_following_edits() {
         for blocked in SIDES {
             session(|io, events, poll| {
                 let bridge = Bridge::new(events);
-                upload_colours(io, poll);
+                upload_colors(io, poll);
                 let mut pair = Pair::new(release);
                 connect(&mut pair, events);
                 drain(&mut pair, events, stream(false));

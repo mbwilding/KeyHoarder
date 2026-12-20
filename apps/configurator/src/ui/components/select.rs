@@ -105,6 +105,7 @@ pub fn list(
         );
     }
     el().raise()
+        .pin(Some(0.0), Some(0.0), None, None)
         .child(
             el().key("menu-backdrop")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

@@ -21,13 +21,13 @@ fn master<'a>(halves: &'a [Half; 2], hand: Port, poll: &'a mut dyn FnMut()) -> M
     }
 }
 
-pub(crate) fn upload_colours(io: &Io, poll: &mut dyn FnMut()) {
+pub(crate) fn upload_colors(io: &Io, poll: &mut dyn FnMut()) {
     let palette = (1..=64)
         .map(|i| i.to_string())
         .collect::<Vec<_>>()
         .join(" ");
     let map = (0..1780)
-        .map(|i| colour(i / 178, i % 178).to_string())
+        .map(|i| color(i / 178, i % 178).to_string())
         .collect::<Vec<_>>()
         .join(" ");
     for line in [
@@ -53,7 +53,7 @@ fn with_halves(test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMu
         ));
         let mut poll = || drain(runtime.as_mut());
         configure(&io, &mut poll);
-        upload_colours(&io, &mut poll);
+        upload_colors(&io, &mut poll);
         bridge.tick(0, [true; 2]);
         for hand in [LEFT, RIGHT] {
             assert_eq!(master(&halves, hand, &mut poll).handshake(), [1, 0, 1, 0]);
@@ -66,7 +66,7 @@ fn with_halves(test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMu
     }
 }
 
-pub(crate) fn colour(layer: usize, position: usize) -> u8 {
+pub(crate) fn color(layer: usize, position: usize) -> u8 {
     ((layer + position * 7) % 16) as u8
 }
 
@@ -89,7 +89,7 @@ fn palette(peer: &mut Master<'_>, first: u8) {
 fn layers(peer: &mut Master<'_>, command: u8) {
     for layer in 0..10 {
         let packet = peer.read(command, true);
-        check_layer(&packet, peer.port, command, layer, colour);
+        check_layer(&packet, peer.port, command, layer, color);
     }
 }
 
@@ -448,10 +448,10 @@ fn paired_layers(
 }
 
 #[test]
-fn partial_edits_refresh_both_halves_without_clearing_untouched_colours() {
+fn partial_edits_refresh_both_halves_without_clearing_untouched_colors() {
     const PREFIX: usize = 178 + 124;
     fn edited(layer: usize, position: usize) -> u8 {
-        let current = colour(layer, position);
+        let current = color(layer, position);
         if layer * 178 + position < PREFIX {
             15 - current
         } else {
@@ -492,10 +492,10 @@ fn partial_edits_refresh_both_halves_without_clearing_untouched_colours() {
 }
 
 #[test]
-fn blocked_colour_reply_still_applies_the_map_immediately() {
+fn blocked_color_reply_still_applies_the_map_immediately() {
     const CHUNK: usize = config_protocol::MAX_CHUNK;
     fn edited(layer: usize, position: usize) -> u8 {
-        let original = colour(layer, position);
+        let original = color(layer, position);
         if layer * 178 + position < CHUNK {
             15 - original
         } else {
@@ -574,7 +574,7 @@ fn paired_layer_reads_progress_during_table_upload_blocked_readback_and_retry() 
                     }
                     poll();
                 },
-                colour,
+                color,
             );
         }
         assert_eq!(upload.next(), None);
@@ -709,16 +709,16 @@ fn staggered_key_slots_and_lighting_reads_share_table_transfers() {
     for reader in [LEFT, RIGHT] {
         with_halves(|io, _, halves, _, poll| {
             startup_both(halves, poll);
-            let colours = (0..1780)
+            let colors = (0..1780)
                 .map(|i| format!("{} ", edited(i / 178, i % 178)))
                 .collect::<String>();
             let updated = "colormap.map 10 11\n";
             let macros = (0..2048)
                 .map(|i| format!("{} ", 100 + i % 156))
                 .collect::<String>();
-            for (name, values) in [("colormap.map", &colours), ("macros.map", &macros)] {
-                let uploading_colours = name == "colormap.map";
-                let refresh = if uploading_colours {
+            for (name, values) in [("colormap.map", &colors), ("macros.map", &macros)] {
+                let uploading_colors = name == "colormap.map";
+                let refresh = if uploading_colors {
                     "colormap.map 0 7\n"
                 } else {
                     updated
@@ -733,8 +733,8 @@ fn staggered_key_slots_and_lighting_reads_share_table_transfers() {
                     .flat_map(|(n, write)| frames(0x7100 + n as u16, write))
                     .collect::<Vec<_>>()
                     .into_iter();
-                // The colour map must stay unapplied while the halves read it.
-                let mut early = if uploading_colours {
+                // The color map must stay unapplied while the halves read it.
+                let mut early = if uploading_colors {
                     frames(0x7100, &writes[0]).len() - 1
                 } else {
                     usize::MAX
@@ -744,7 +744,7 @@ fn staggered_key_slots_and_lighting_reads_share_table_transfers() {
                     halves,
                     reader,
                     poll,
-                    if uploading_colours { colour } else { edited },
+                    if uploading_colors { color } else { edited },
                     |_, poll| {
                         if early > 0
                             && let Some(frame) = upload.next()
@@ -761,7 +761,7 @@ fn staggered_key_slots_and_lighting_reads_share_table_transfers() {
                     poll();
                 }
                 assert_eq!(crate::commands::incoming(io).replies.len(), writes.len());
-                if !uploading_colours {
+                if !uploading_colors {
                     assert!(request(io, poll, updated).is_empty());
                 }
                 io.limit_in(0x82, 0);

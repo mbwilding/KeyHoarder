@@ -1,4 +1,4 @@
-//! Colours and type sizes. The values follow the Bazecor dark theme; nothing else is reused.
+//! Colors and type sizes. The values follow the Bazecor dark theme; nothing else is reused.
 
 use rune::{Color, TextStyle};
 

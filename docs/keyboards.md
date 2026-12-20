@@ -66,7 +66,7 @@ The outline includes half the gap to the neighbouring keys, like the box of a re
 
 ### Lighting
 
-`[leds]` describes what a layer's colour map addresses. The map has `count` entries, one per LED, and each entry picks a palette colour. A key names its LED with `led` in its layout entry. `strips` are the LEDs under no key. `palette` is the factory palette as `#rrggbb`, or `#rrggbbww` to drive a white LED too. Set `white = true` for RGBW LEDs; without it the Configurator offers red, green and blue only and writes the white level as zero.
+`[leds]` describes what a layer's color map addresses. The map has `count` entries, one per LED, and each entry picks a palette color. A key names its LED with `led` in its layout entry. `strips` are the LEDs under no key. `palette` is the factory palette as `#rrggbb`, or `#rrggbbww` to drive a white LED too. Set `white = true` for RGBW LEDs; without it the Configurator offers red, green and blue only and writes the white level as zero.
 
 ```toml
 [layout]
@@ -88,7 +88,7 @@ segments = [[5.29, 10.49, 5.71, 10.32]]
 
 `segments` draws a strip: one line per LED from `x, y` to `x, y` in key units, in LED order. Leave it out for LEDs with no place on the drawing, such as the Neuron's. A strip with segments needs exactly `count` of them. The Defy's come from measurements of Bazecor's drawing.
 
-The Defy numbers follow the stock colour map: 0 to 34 are the left keys in matrix order, 35 to 69 the right keys mirrored, 70 to 122 and 123 to 175 the underglow and 176 to 177 the Neuron. An LED outside `count`, used twice or shared between a key and a strip is a build error.
+The Defy numbers follow the stock color map: 0 to 34 are the left keys in matrix order, 35 to 69 the right keys mirrored, 70 to 122 and 123 to 175 the underglow and 176 to 177 the Neuron. An LED outside `count`, used twice or shared between a key and a strip is a build error.
 
 ### Factory layers
 
@@ -111,7 +111,7 @@ A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `
 
 `[layers.colors]` lights the layer. `keys` is one palette entry for every key, or a block shaped like the layer's keys with one hexadecimal palette entry per position. `strips` has one entry per strip. Anything left out uses palette entry 0.
 
-The firmware takes its factory key codes, palette and colour maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. The Configurator offers the same layer in the Clear layer dialog. The engine still reads the Defy constant directly and sizes its tables for the Defy matrix, so a second board needs that choice moved to the board crate.
+The firmware takes its factory key codes, palette and color maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. The Configurator offers the same layer in the Clear layer dialog. The engine still reads the Defy constant directly and sizes its tables for the Defy matrix, so a second board needs that choice moved to the board crate.
 
 The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions, empty layouts, unknown key names and palette entries outside the palette are build errors. 
 
@@ -139,4 +139,4 @@ The Configurator needs no change: it draws the new layout and offers the editors
 
 ## Building for a board
 
-Shared crates read `keyboards::BOARD`, which the registry sets from the `KEYBOARD` environment variable as `<vendor>/<model>`. The build fails without it. [`.cargo/config.toml`](../.cargo/config.toml) names the Defy for host checks and the aliases, `cargo xtask firmware` sets it for each board it builds, and a value in the environment overrides both. The engine takes its rows, columns, factory key codes, palette and colour maps from it, so a keymap index is `layer * rows * columns + row * columns + column` for whichever board is built. A board has at most 16 columns and 80 positions. `KEYBOARD=zsa/voyager cargo test -p keyboard-engine the_factory_layer` types every factory key of the Voyager through the engine; the engine's other tests are written around Defy positions and fail under that setting.
+Shared crates read `keyboards::BOARD`, which the registry sets from the `KEYBOARD` environment variable as `<vendor>/<model>`. The build fails without it. [`.cargo/config.toml`](../.cargo/config.toml) names the Defy for host checks and the aliases, `cargo xtask firmware` sets it for each board it builds, and a value in the environment overrides both. The engine takes its rows, columns, factory key codes, palette and color maps from it, so a keymap index is `layer * rows * columns + row * columns + column` for whichever board is built. A board has at most 16 columns and 80 positions. `KEYBOARD=zsa/voyager cargo test -p keyboard-engine the_factory_layer` types every factory key of the Voyager through the engine; the engine's other tests are written around Defy positions and fail under that setting.

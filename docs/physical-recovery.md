@@ -83,7 +83,7 @@ The [historical QEMU test](n2-bootloader.md#recovery-selection-in-qemu) selected
    ```
 
 3. Wait for the stock descriptor, CDC binding and backup confirmations. Stop on any error. Disconnect power before opening the enclosure. The vendor's standard Neuron photos show the PCB button aligned with the small side opening. If the hardware differs or the button is unclear, stop. For an approved trial, follow the vendor's physical entry steps only, holding that button while attaching the same computer cable. Leave all update software closed.
-4. Look for `35ef:0013` and a confirmed CDC ACM binding at the original port. A colour change, disconnect alone or ordinary `0012` reconnect cannot establish entry. A missing serial or the historical placeholder of twelve zeroes only correlates the port. Never use a serial command to test the loader.
+4. Look for `35ef:0013` and a confirmed CDC ACM binding at the original port. A color change, disconnect alone or ordinary `0012` reconnect cannot establish entry. A missing serial or the historical placeholder of twelve zeroes only correlates the port. Never use a serial command to test the loader.
 5. Use only the agreed exit procedure. The community example removes power and reconnects with the button released. Avoid interrupting a possible flash operation. If there is no established safe exit, do not begin this rehearsal. If the device remains in the loader, disappears or changes identity, stop and seek Dygma support. Do not start an upload or repeat resets on a guess.
 6. Require the same `35ef:0012` application serial, stock descriptors and CDC binding on return. Recheck the stock versions, connected halves and user settings separately. A match between two saved backups says nothing about current settings. Do not replay backup commands as probes. Some [Focus commands](recovery.md#why-settings-cannot-distinguish-the-layouts) have side effects even without arguments.
 
@@ -93,7 +93,7 @@ Record entry and return separately, with elapsed times, USB product IDs, CDC bin
 
 ## Identifying the wireless enclosure
 
-Dygma [lists a black Neuron](https://dygma.com/products/dygma-defy) with the Defy. The [white case photo](https://support.dygma.com/hc/article_attachments/31140481480477) shows a small round opening below the seam along the long edge. The [board photo](https://support.dygma.com/hc/article_attachments/31140481483037) shows two adjacent buttons, with the one aligned to the opening circled. The standard procedure involves removing the board. The pin procedure in the same guide applies to the wired Y model. Never identify the button by colour alone.
+Dygma [lists a black Neuron](https://dygma.com/products/dygma-defy) with the Defy. The [white case photo](https://support.dygma.com/hc/article_attachments/31140481480477) shows a small round opening below the seam along the long edge. The [board photo](https://support.dygma.com/hc/article_attachments/31140481483037) shows two adjacent buttons, with the one aligned to the opening circled. The standard procedure involves removing the board. The pin procedure in the same guide applies to the wired Y model. Never identify the button by color alone.
 
 ## Escape during a Bazecor update
 

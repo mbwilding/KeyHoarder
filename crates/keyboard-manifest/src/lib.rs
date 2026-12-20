@@ -28,7 +28,7 @@ pub struct Manifest {
     #[serde(default)]
     pub shapes: BTreeMap<String, Vec<[f32; 2]>>,
     pub layout: Layout,
-    /// The LEDs a layer's colour map addresses and the factory palette.
+    /// The LEDs a layer's color map addresses and the factory palette.
     #[serde(default)]
     pub leds: Leds,
     /// Factory layers, first layer first.
@@ -36,14 +36,14 @@ pub struct Manifest {
     pub layers: Vec<Layer>,
 }
 
-/// A keyboard's LEDs. A layer's colour map has `count` entries and each picks a palette colour.
+/// A keyboard's LEDs. A layer's color map has `count` entries and each picks a palette color.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Leds {
     pub count: u16,
     /// Whether the LEDs have a white channel beside red, green and blue.
     pub white: bool,
-    /// Factory colours as `#rrggbb` or `#rrggbbww`.
+    /// Factory colors as `#rrggbb` or `#rrggbbww`.
     pub palette: Vec<String>,
     /// LEDs that sit under no key, such as underglow.
     pub strips: Vec<Strip>,
@@ -54,7 +54,7 @@ pub struct Leds {
 #[serde(deny_unknown_fields)]
 pub struct Strip {
     pub name: String,
-    /// Index of its first LED in a layer's colour map.
+    /// Index of its first LED in a layer's color map.
     pub first: u16,
     pub count: u16,
     /// Where each LED is drawn, as a line from `[x, y]` to `[x, y]` in key units. Empty to
@@ -181,7 +181,7 @@ pub struct Key {
     /// Mirrors the outline left to right, for the other half of a split keyboard.
     #[serde(default)]
     pub flip: bool,
-    /// Index of the LED under the key in a layer's colour map.
+    /// Index of the LED under the key in a layer's color map.
     #[serde(default)]
     pub led: Option<u16>,
 }
@@ -217,8 +217,8 @@ impl fmt::Display for Error {
             Self::UnknownShape(at) => write!(f, "key {at:?} names a shape that is not defined"),
             Self::Outline(name) => write!(f, "shape {name:?} needs three or more finite points"),
             Self::Led(led) => write!(f, "LED {led} is outside the LED count or used twice"),
-            Self::Palette(colour) => {
-                write!(f, "palette colour {colour:?} is not #rrggbb or #rrggbbww")
+            Self::Palette(color) => {
+                write!(f, "palette color {color:?} is not #rrggbb or #rrggbbww")
             }
             Self::Strip(name) => write!(
                 f,
@@ -331,11 +331,11 @@ impl Manifest {
                 if !matches!(hex.len(), 6 | 8) || !hex.is_ascii() {
                     return Err(bad());
                 }
-                let mut colour = [0; 4];
-                for (out, i) in colour.iter_mut().zip((0..hex.len()).step_by(2)) {
+                let mut color = [0; 4];
+                for (out, i) in color.iter_mut().zip((0..hex.len()).step_by(2)) {
                     *out = u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| bad())?;
                 }
-                Ok(colour)
+                Ok(color)
             })
             .collect()
     }
@@ -388,7 +388,7 @@ impl Manifest {
             .collect()
     }
 
-    /// A factory layer's colour map: one palette entry per LED.
+    /// A factory layer's color map: one palette entry per LED.
     pub fn layer_colors(&self, layer: usize) -> Result<Vec<u8>, Error> {
         let layer = &self.layers[layer];
         let entry = |entry: u8| {
@@ -404,7 +404,7 @@ impl Manifest {
         let mut map = vec![0; usize::from(self.leds.count)];
         let each = match &layer.colors.keys {
             KeyColors::All(_) => None,
-            KeyColors::Each(text) => Some(self.grid(layer, text, "colours")?),
+            KeyColors::Each(text) => Some(self.grid(layer, text, "colors")?),
         };
         for key in &self.layout.keys {
             let Some(led) = key.led else { continue };
@@ -424,7 +424,7 @@ impl Manifest {
         if layer.colors.strips.len() > self.leds.strips.len() {
             return Err(Error::Grid {
                 layer: layer.name.clone(),
-                what: "strip colours",
+                what: "strip colors",
             });
         }
         for (strip, &value) in self.leds.strips.iter().zip(&layer.colors.strips) {
@@ -550,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn layers_and_colours_are_checked() {
+    fn layers_and_colors_are_checked() {
         let layer = |keys: &str, colors: &str| {
             lit(&format!(
                 "[[layers]]\nname = \"one\"\nkeys = \"\"\"\n{keys}\n\"\"\"\n{colors}"
@@ -582,7 +582,7 @@ mod tests {
         assert!(matches!(
             layer("A B\n__ __", "[layers.colors]\nstrips = [0, 0]"),
             Err(Error::Grid {
-                what: "strip colours",
+                what: "strip colors",
                 ..
             })
         ));
@@ -647,7 +647,7 @@ mod tests {
             Error::Shape([0, 0])
         ));
         assert!(matches!(
-            bad("{ at = [0, 0], x = 0.0, y = 0.0, colour = 1 }"),
+            bad("{ at = [0, 0], x = 0.0, y = 0.0, color = 1 }"),
             Error::Parse(_)
         ));
         assert!(matches!(

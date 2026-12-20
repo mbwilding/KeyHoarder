@@ -66,7 +66,7 @@ impl State {
         }
     }
 
-    /// Selects the palette entry to paint with and shows it in the colour field.
+    /// Selects the palette entry to paint with and shows it in the color field.
     pub fn choose_color(&mut self, entry: u8) {
         let Some(kb) = &self.kb else { return };
         let Some([r, g, b, w]) = kb.palette_entry(entry) else {
@@ -78,7 +78,7 @@ impl State {
         self.ui.color_hex = rune::TextEdit::new(self.ui.hsv.hex());
     }
 
-    /// Writes the picker's colour and white level to the selected palette entry.
+    /// Writes the picker's color and white level to the selected palette entry.
     pub fn commit_color(&mut self) {
         let Some(kb) = &self.kb else { return };
         let [r, g, b] = self.ui.hsv.to_srgb8();
@@ -106,7 +106,7 @@ impl State {
         self.choose_color(self.ui.color);
     }
 
-    /// A click on an underglow LED: paints it, or opens the colours on the colour it has.
+    /// A click on an underglow LED: paints it, or opens the colors on the color it has.
     pub fn press_led(&mut self, led: u16) {
         if self.coloring() {
             return self.paint_led(led);
@@ -119,7 +119,7 @@ impl State {
         self.open_colors();
     }
 
-    /// Exchanges two keys of the shown layer: what they send and the colour of their LEDs.
+    /// Exchanges two keys of the shown layer: what they send and the color of their LEDs.
     pub fn swap_keys(&mut self, a: usize, b: usize) {
         let layer = self.ui.layer;
         let Some(kb) = &self.kb else { return };
@@ -888,6 +888,7 @@ impl State {
             return;
         }
         self.saving = true;
+        self.working("Saving to the keyboard");
         self.send_within(&Request::Save, 15_000, |s, response| {
             s.saving = false;
             let Response::Save(state) = response else {

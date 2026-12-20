@@ -16,7 +16,7 @@ pub struct Face {
     pub selected: bool,
     /// A second highlight, such as the members of a combo.
     pub marked: bool,
-    /// The colour of the key's LED on this layer, when it is lit.
+    /// The color of the key's LED on this layer, when it is lit.
     pub led: Option<[u8; 3]>,
 }
 
@@ -46,12 +46,11 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
         .collect();
     let left = outline::left_at(&top, h / 2.0 - 4.0 * px);
     let left = if left.is_finite() { left } else { 0.0 };
-    // A lit key takes its LED's colour on its face, as the keyboard shows it. A held or
-    // combo key keeps the highlight instead, so it stands out on any layer.
-    let led = face.led.filter(|_| !face.selected && !face.marked);
-    let (top_fill, base_fill, line, width) = if face.selected {
-        (p.accent, p.accent.alpha(0.55), p.text, 2.0)
-    } else if face.marked {
+    // A lit key takes its LED's color on its face, as the keyboard shows it. A held or combo
+    // key takes the highlight instead, so it stands out on any layer. A selected key keeps its
+    // face and gains a ring.
+    let led = face.led.filter(|_| !face.marked);
+    let (top_fill, base_fill, line, width) = if face.marked {
         (p.accent, p.key_base, p.text, 2.5)
     } else if let Some([r, g, b]) = led {
         let lit = rune::Color::srgb_u8(r, g, b).mix(p.key_base, 0.1);
@@ -67,7 +66,7 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
     let (ink, ink_soft) = if bright {
         let dark = rune::Color::srgb_u8(18, 20, 28);
         (dark, dark.alpha(0.7))
-    } else if led.is_some() || face.selected || face.marked {
+    } else if led.is_some() || face.marked {
         (p.text, p.text.alpha(0.8))
     } else {
         (p.text, p.soft)
@@ -75,6 +74,13 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
     let led = led.map(|[r, g, b]| rune::Color::srgb_u8(r, g, b));
     let base = outline::rounded(&base, 5.0 * px);
     let top = outline::rounded(&top, 4.0 * px);
+    // A selected key keeps its face and gets a white ring.
+    let mark = Color::WHITE;
+    let (line, width) = if face.selected {
+        (mark, 3.0)
+    } else {
+        (line, width)
+    };
     let mut shape = Shape::new();
     if let Some(led) = led {
         for (spread, strength) in [(9.0, 0.1), (5.0, 0.2)] {
@@ -87,12 +93,23 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
             );
         }
     }
+    if face.selected {
+        for (spread, strength) in [(12.0, 0.18), (7.0, 0.35)] {
+            shape = shape.stroke_with(
+                base.clone(),
+                true,
+                spread * px,
+                rune::LineCap::Round,
+                mark.alpha(strength),
+            );
+        }
+    }
     let mut shape = shape
         .fill(base.clone(), base_fill)
         .stroke_with(base, true, width, rune::LineCap::Round, line)
         .fill(top.clone(), top_fill);
     if face.selected {
-        shape = shape.stroke_with(top, true, 1.5, rune::LineCap::Round, p.text);
+        shape = shape.stroke_with(top, true, 1.5, rune::LineCap::Round, mark);
     }
     let main = TextStyle::new((12.0 * px).clamp(4.5, 13.0), 600.0);
     let small = TextStyle::new((9.0 * px).clamp(3.5, 10.0), 600.0);
@@ -151,7 +168,7 @@ pub fn lit_bounds(layout: &keyboards::Keyboard) -> [f32; 4] {
     [b[0], b[1], b[2] - b[0], b[3] - b[1]]
 }
 
-/// The keyboard with every drawn strip LED as a bar in the colour `glow` gives it.
+/// The keyboard with every drawn strip LED as a bar in the color `glow` gives it.
 pub fn lit(
     p: &Palette,
     layout: &'static keyboards::Keyboard,

@@ -156,7 +156,7 @@ pub fn board(
 }
 
 /// The Layout Editor's keyboard with its underglow. A click selects a key, or paints it while
-/// the colours are open, and dragging a key onto another swaps them.
+/// the colors are open, and dragging a key onto another swaps them.
 fn lit_board(s: &State, p: &Palette, kb: &Keyboard, space: (f32, f32)) -> El {
     let (layer, selected) = (s.ui.layer, s.ui.selected);
     let press = |s: &mut State, index: usize| {
@@ -216,7 +216,7 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
             swatch(p, kb.shown(entry), 36.0, entry == chosen)
                 .key(format!("color/{entry}"))
                 .role("button")
-                .label(format!("Colour {}", entry + 1))
+                .label(format!("Color {}", entry + 1))
                 .focusable(true)
                 .hover_brightness(1.15)
                 .on_press(move |s: &mut State| s.choose_color(entry)),
@@ -224,7 +224,7 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
     }
     let mut fills = row().gap(8.0).items_center().flex_wrap().child(
         controls::outline(p, "paint/keys", "All keys", true, State::paint_keys)
-            .help("Give every key of this layer the selected colour"),
+            .help("Give every key of this layer the selected color"),
     );
     for (i, strip) in kb.layout.map_or(&[][..], |l| l.strips).iter().enumerate() {
         let now = kb.led_entry(s.ui.layer, strip.first).unwrap_or(0);
@@ -298,7 +298,7 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
                 .child(fills)
                 .child(
                     rune::text(
-                        "Pick a colour, then click keys or underglow LEDs to paint them. Changing a palette colour changes every LED that uses it, on every layer.",
+                        "Pick a color, then click keys or underglow LEDs to paint them. Changing a palette color changes every LED that uses it, on every layer.",
                     )
                     .font(crate::ui::theme::SMALL)
                     .color(p.soft)

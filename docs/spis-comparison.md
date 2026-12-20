@@ -10,7 +10,7 @@ The [executor replay](../qemu/replay-guests/examples/rearm/executor.rs) uses an 
 | 446 to 449 | Record and forward | 1,101 | 4,871 | 2,603 | 8,293 |
 | 450 to 453 | Record, forward and poll again before USB | 1,101 | 1,029 | 4,437 | 8,943 |
 
-The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) measures QEMU guest instructions from each interrupt entry to its release store. USB start and total span are relative to the first interrupt entry. They exclude time asleep. The [recording waker](../qemu/replay-guests/examples/rearm/profile.rs) forwards through Embassy's AtomicWaker. Each case advanced a mocked Focus colour table read by 64 bytes.
+The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) measures QEMU guest instructions from each interrupt entry to its release store. USB start and total span are relative to the first interrupt entry. They exclude time asleep. The [recording waker](../qemu/replay-guests/examples/rearm/profile.rs) forwards through Embassy's AtomicWaker. Each case advanced a mocked Focus color table read by 64 bytes.
 
 All 12 cases repeated identically. Each scheduled the task once for setup and twice for incoming reads. No wait returned without a task poll. A final executor poll found no further queued task. Immediate service moved the second release ahead of USB, delaying USB by 1,834 instructions compared with forwarding alone. The second interrupt had already queued another task poll, which now found no socket completion. The longer overall span and redundant poll are reasons to keep this experimental.
 
@@ -31,7 +31,7 @@ Waits and spans count QEMU guest instructions. The service span includes the inj
 
 Cases 434 to 441 inject after the last wake check or during USB. All eight left the wake flag set and a completion pending until the normal post USB poll. Late waits peaked at 4,740 and 3,144 instructions respectively. The checks establish wake delivery in this replay. They do not cover an executor going to sleep or arrivals inside a critical section.
 
-All 80 cases delivered 38 keyboard reports in order, completed two colour table reads and advanced Focus by 64 bytes per measured turn. The first original chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes. Painted traffic stack reached 8,572 bytes. The fallback remains experimental.
+All 80 cases delivered 38 keyboard reports in order, completed two color table reads and advanced Focus by 64 bytes per measured turn. The first original chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes. Painted traffic stack reached 8,572 bytes. The fallback remains experimental.
 
 Both runs matched on all 80 commit windows and guest checks. Cases 363, 369, 375, 424, 428 and 433 varied by one instruction on the first left poll before commit. The overall peak was unchanged.
 
@@ -53,7 +53,7 @@ Waits and service spans count QEMU guest instructions. The span measures the wor
 
 Cases 354 to 361 clear the [recording waker](../qemu/replay-guests/examples/rearm/profile.rs) after a negative check. They inject a read immediately afterwards or during USB. All eight observed a wake and a pending completion before the regular post USB poll, then an empty signal queue. Late reads waited up to 4,734 or 3,137 instructions respectively. This checks wake delivery in the replay. It does not exercise a sleeping executor or every interrupt point inside the signal scan.
 
-Each case delivered 38 keyboard reports in order and completed two colour table reads. First chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,556 bytes. The 28 new traces repeated with identical commit waits and peaks. Case 349 varied by one instruction on the first left poll. Three isolated repeats matched its second run.
+Each case delivered 38 keyboard reports in order and completed two color table reads. First chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,556 bytes. The 28 new traces repeated with identical commit waits and peaks. Case 349 varied by one instruction on the first left poll. Three isolated repeats matched its second run.
 
 Run `cargo xtask rearm --trace-expiry --trace-stack`. Compare `repolled`, `serviced`, `span` and `wait` across matching cases.
 
@@ -75,7 +75,7 @@ The bridge polls left before right. At offsets 1,901 and 1,941 only a late right
 
 The second poll recovered all eight missed reads across the 20 matched pairs. The interval between service markers before USB grew by 1,885 instructions when it caught a missed read and by 650 or 1,150 when both sockets were already armed. First arrivals waited 8,054 instructions on the left and 8,140 on the right with either policy. The overall peak across measured turns stayed at 11,251. Keep the unconditional second poll in the replay only.
 
-Each case checked all 38 keyboard reports and completed two colour table reads. The first original chord release took 12 simulated ms pending or 11 ms accepted. Focus advanced 64 bytes per measured turn. Events occupied 22,816 bytes and painted traffic stack reached 8,532 bytes.
+Each case checked all 38 keyboard reports and completed two color table reads. The first original chord release took 12 simulated ms pending or 11 ms accepted. Focus advanced 64 bytes per measured turn. Events occupied 22,816 bytes and painted traffic stack reached 8,532 bytes.
 
 Run `cargo xtask rearm --trace-expiry --trace-stack`. The [counter](../tools/qemu-trace/src/bin/rearm-count.rs) checks interrupt and release order and whether the late socket rearmed before USB. If code generation shifts the window, recalibrate the [timer reloads](../qemu/replay-guests/examples/rearm/retry.rs) against the observed offsets.
 
@@ -95,7 +95,7 @@ The table shows **first arrival / later arrival** in guest instructions on the c
 
 The worst commit wait fell from 12,802 to 9,094 instructions. Across all measured turns the peak fell to 11,251 instructions. A request arriving just after service still waited up to 4,624 instructions. The extra poll changes when work runs, so these results establish neither total CPU savings nor physical timing margins.
 
-The [guest](../qemu/replay-guests/examples/rearm/retry.rs) injects boundary reads directly and uses a one shot SysTick with reload 320 for arrivals during USB. It checks socket state before and after the USB poll. All cases delivered 38 keyboard reports in order and completed two colour table reads. Focus advanced 64 bytes per measured turn. The first original chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,516 bytes.
+The [guest](../qemu/replay-guests/examples/rearm/retry.rs) injects boundary reads directly and uses a one shot SysTick with reload 320 for arrivals during USB. It checks socket state before and after the USB poll. All cases delivered 38 keyboard reports in order and completed two color table reads. Focus advanced 64 bytes per measured turn. The first original chord release remained at 12 simulated ms pending or 11 ms accepted. Events occupied 22,816 bytes and painted traffic stack reached 8,516 bytes.
 
 All 20 cases reproduced the same commit waits and peaks. Case 286 varied by one instruction on the fifteenth measured poll before commit. Three isolated repeats matched its first run.
 
@@ -452,7 +452,7 @@ Run `cargo xtask rearm --trace-stack` offline. The 14 stall cases use 4,308 byte
 
 At `abc3f44`, the [8,000 byte pipe](../crates/usb-composite/src/reports.rs) uses the constant keyboard ID slot for a private length tag. Each snapshot takes 16 bytes when usages 112 and above in the bitmap are clear, otherwise 30. Both widths preserve the modifier byte. The reader restores the ID and any omitted zeros before USB sees the 30 byte report. No snapshot depends on a previous write. Other HID records retain their existing format.
 
-The [drain replay](../qemu/replay-guests/examples/rearm/profile.rs) starts with one blocked write and 247 queued reports. Both SPI sockets alternate through 320 more transitions at one per simulated millisecond while Focus reads colour tables. USB accepts one HID write per turn. The scheduler still offers Lens a turn after four ordinary writes.
+The [drain replay](../qemu/replay-guests/examples/rearm/profile.rs) starts with one blocked write and 247 queued reports. Both SPI sockets alternate through 320 more transitions at one per simulated millisecond while Focus reads color tables. USB accepts one HID write per turn. The scheduler still offers Lens a turn after four ordinary writes.
 
 | Storage in bytes | Binding | Lens events | Longest Lens wait (ms) | Key mean (ms) | Key p95 and max (ms) | Last key (ms) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -474,7 +474,7 @@ The [host tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/typing.rs) ch
 
 At `95937d1`, the [HID sender](../crates/usb-composite/src/lib.rs) offers a waiting Lens event a turn after four successful ordinary writes. When the report pipe is empty, Lens can go immediately. A pending USB write always keeps its place. The [queue guards](history/lighting-hid.md#rust-usb-delivery) defer Lens for older macro notifications and low space. Actual latency also depends on USB availability.
 
-Run `cargo xtask rearm --trace-stack` offline. The [ten cases](../qemu/replay-guests/examples/rearm/profile.rs) delivered all 4,648 keyboard reports and 96 Lens notifications per run. All 107 Focus colour reads completed within 57 turns. The first six cases match the [keyboard priority baseline](#draining-hid-during-active-typing). Times are simulated milliseconds, with one HID write available per turn. Key latency covers the 320 new transitions per case.
+Run `cargo xtask rearm --trace-stack` offline. The [ten cases](../qemu/replay-guests/examples/rearm/profile.rs) delivered all 4,648 keyboard reports and 96 Lens notifications per run. All 107 Focus color reads completed within 57 turns. The first six cases match the [keyboard priority baseline](#draining-hid-during-active-typing). Times are simulated milliseconds, with one HID write available per turn. Key latency covers the 320 new transitions per case.
 
 | Initial reports | Key interval | Lens events | Key p95 | Key max | Lens max | Largest press to release gap |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -499,7 +499,7 @@ Two runs matched across the ten profiles and 39 timing cases. Paired READY and D
 
 ## Draining HID during active typing
 
-At `601f1de` the [drain replay](../qemu/replay-guests/examples/rearm/profile.rs) delivered all 2,760 keyboard reports and 48 Layer Lens reports across six cases. **Layer Lens can starve while the keyboard queue stays nonempty.** Even with no initial backlog, one new keyboard report per USB opportunity held the first Lens notification until typing stopped. This measures raw HID delivery. It does not measure the time until the halves display new colours.
+At `601f1de` the [drain replay](../qemu/replay-guests/examples/rearm/profile.rs) delivered all 2,760 keyboard reports and 48 Layer Lens reports across six cases. **Layer Lens can starve while the keyboard queue stays nonempty.** Even with no initial backlog, one new keyboard report per USB opportunity held the first Lens notification until typing stopped. This measures raw HID delivery. It does not measure the time until the halves display new colors.
 
 | Initial reports | New key interval (ms) | Keyboard caught up (ms) | New key mean (ms) | New key p95 (ms) | New key max (ms) | Lens max (ms) | Focus reads |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -539,7 +539,7 @@ The sustained replay below now delivers **91 of 91** long stall transitions per 
 
 ## Sustained staggered traffic
 
-At `6f6148f` the [QEMU replay](../qemu/replay-guests/examples/rearm/sustained.rs) alternates socket roles. One half writes 24 batches of four key slots and one batch of three. The other requests a lighting refresh and repeats the request after five reads. Both runs check all 25 packets in order against the Rust encoder, including the final effect and continuation flags. Each direction also checks the byte count of a 3,565 byte Focus colour read. The lighting fixture uses default colours.
+At `6f6148f` the [QEMU replay](../qemu/replay-guests/examples/rearm/sustained.rs) alternates socket roles. One half writes 24 batches of four key slots and one batch of three. The other requests a lighting refresh and repeats the request after five reads. Both runs check all 25 packets in order against the Rust encoder, including the final effect and continuation flags. Each direction also checks the byte count of a 3,565 byte Focus color read. The lighting fixture uses default colors.
 
 The earlier two header slots could fill before DATA when a stock preflight preceded the request and grant poll. Even a serviced idle poll could occupy a slot until the next bank switch. Each socket now has three header slots. The task recycles them together under interrupt masking only when it has consumed every published header and the transfer is still active. It keeps waiting on the armed bank. A queued bank or unread header prevents reuse.
 
@@ -575,7 +575,7 @@ At `95c4155` the [SPIS handler](../keyboards/dygma/defy/neuron-wireless/src/spis
 
 ### USB and lighting replay
 
-The [burst replay](../qemu/replay-guests/examples/rearm/burst.rs) invalidates an armed READY poll through USB session changes. Both ports wait for controller service and return DATA_READY. It then polls a Focus colour table read between paired write requests, wait polls and four slot key payloads, withholding socket task service until all three transfers finish. It checks four Escape edges, four Backspace edges, an empty final report and a valid lighting slot on each socket.
+The [burst replay](../qemu/replay-guests/examples/rearm/burst.rs) invalidates an armed READY poll through USB session changes. Both ports wait for controller service and return DATA_READY. It then polls a Focus color table read between paired write requests, wait polls and four slot key payloads, withholding socket task service until all three transfers finish. It checks four Escape edges, four Backspace edges, an empty final report and a valid lighting slot on each socket.
 
 With manual polling and a no-op waker the two bank releases occurred at 169 and 367 guest instructions. The eight keyboard IN writes occurred at 30,689, 41,884, 46,622, 51,233, 56,148, 60,880, 65,618 and 70,229 from the first DATA interrupt. These counts include the test loop and USB work. This replay uses a mock USB endpoint and does not measure physical host delivery or include an executor wake. Both builds repeated the same trace twice.
 

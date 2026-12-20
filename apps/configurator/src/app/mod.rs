@@ -5,6 +5,7 @@ mod backup;
 mod edit;
 mod flash;
 mod keyboard;
+mod notice;
 mod session;
 
 pub use flash::{Firmware, Flash};
@@ -108,8 +109,8 @@ pub struct Ui {
     /// Whether the picker shows its raw key code field.
     pub custom_open: bool,
     pub fn_menu: bool,
-    /// Whether the Layout Editor paints LED colours instead of mapping keys.
-    /// The palette entry the colour tools paint with.
+    /// Whether the Layout Editor paints LED colors instead of mapping keys.
+    /// The palette entry the color tools paint with.
     pub color: u8,
     pub color_hex: TextEdit,
     pub hsv: rune_kit::Hsv,
@@ -181,6 +182,9 @@ pub struct State {
     pub discarding: bool,
     pub ui: Ui,
     pub notice: Option<(Tone, String)>,
+    /// The notice is for work still going, so it has no timer.
+    pub notice_busy: bool,
+    pub notice_clock: notice::Clock,
     pub events: Vec<String>,
     pub handle: Option<rune::AppHandle<State>>,
     pub firmware: Option<Firmware>,
@@ -212,6 +216,8 @@ impl State {
             discarding: false,
             ui: Ui::default(),
             notice: None,
+            notice_busy: false,
+            notice_clock: notice::Clock::default(),
             events: Vec::new(),
             handle: None,
             firmware: None,
@@ -227,12 +233,6 @@ impl State {
             self.events.remove(0);
         }
         self.events.push(line.into());
-    }
-
-    pub fn notify(&mut self, tone: Tone, text: impl Into<String>) {
-        let text = text.into();
-        self.note(text.clone());
-        self.notice = Some((tone, text));
     }
 
     pub fn go(&mut self, page: Page) {

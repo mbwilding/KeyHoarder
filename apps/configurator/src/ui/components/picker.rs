@@ -32,7 +32,7 @@ impl PickerTab {
             Self::Mouse => "Mouse",
             Self::Wireless => "Wireless",
             Self::Combos => "Combos",
-            Self::Colors => "Colours",
+            Self::Colors => "Colors",
         }
     }
 }
@@ -843,7 +843,7 @@ pub struct Extras {
     pub combos: Option<El>,
 }
 
-/// The picker with the Layout Editor's Combos and Colours tabs.
+/// The picker with the Layout Editor's Combos and Colors tabs.
 pub fn with_extras(s: &State, p: &Palette, code: Option<u16>, extras: Extras) -> El {
     tabbed(s, p, code, Scope::All, Some(extras))
 }

@@ -16,7 +16,7 @@ impl SessionPower for Power {
     }
 }
 
-/// Byte length of the colour map, read back as the configuration load.
+/// Byte length of the color map, read back as the configuration load.
 pub const COLORS: usize = 1780;
 /// Polls a host waits after a response before it sends the next request.
 const GAP: usize = 2;
@@ -153,7 +153,7 @@ impl Script {
         self.push(Request::WriteDefaultLayer { layer: 0 })
     }
 
-    /// Reads the whole colour map, built once per guest.
+    /// Reads the whole color map, built once per guest.
     pub fn colors() -> Self {
         if let Some(script) = HOST.colors.get() {
             return script;

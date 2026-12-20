@@ -34,6 +34,21 @@ fn demo_colors(s: &mut State) {
     s.show_layer(1);
 }
 
+/// Everything the app does on a frame apart from drawing.
+pub(crate) fn poll(s: &mut State, t: f64, tx: &mut rune::Tx) -> bool {
+    let (changed, again) = s.notice_tick(t);
+    if let Some(at) = again {
+        tx.wake_at(at);
+    }
+    changed
+}
+
+fn demo_notice(s: &mut State) {
+    demo_colors(s);
+    s.ui.selected = Some(35);
+    s.notify(crate::app::Tone::Good, "Saved to the keyboard.");
+}
+
 fn demo_paint(s: &mut State) {
     demo_colors(s);
     s.open_colors();
@@ -117,6 +132,7 @@ pub fn start() {
             ("layout", demo),
             ("live", demo_live),
             ("colors", demo_colors),
+            ("notice", demo_notice),
             ("paint", demo_paint),
             ("layers", demo_layers),
             ("media", demo_media),
@@ -137,6 +153,7 @@ pub fn start() {
             include_bytes!("../assets/fonts/LibreFranklin-Bold.ttf"),
         ],
         families: ("Libre Franklin", "ui-monospace"),
+        poll: Some(poll),
         on_key: Some(|s, event, _| s.record_key(event)),
         ..rune::AppSpec::new("Configurator", (1360.0, 900.0), State::new, ui::view)
     };

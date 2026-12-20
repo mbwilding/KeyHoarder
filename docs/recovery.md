@@ -20,7 +20,7 @@ The [checker](../tools/neuron-inspect/src/recovery.rs) reads Linux sysfs and loc
 
 * Both stock file hashes and the reconstructed 178,008 byte package matched.
 * One application at `35ef:0012` matched both descriptor fixtures and had a CDC ACM driver binding.
-* The two JSON files were distinct, byte identical and matched the connected serial. The checker found 36 distinct command entries and checked the expected lengths of custom keys, macros, palette, colour map and default layer plus presence of superkeys. It does not certify all settings or compare them against live settings.
+* The two JSON files were distinct, byte identical and matched the connected serial. The checker found 36 distinct command entries and checked the expected lengths of custom keys, macros, palette, color map and default layer plus presence of superkeys. It does not certify all settings or compare them against live settings.
 * Available Linux kernel logs from 7 September to 17 December included 38 application enumerations and no `35ef:0013` bootloader enumeration. Log retention limits this observation.
 
 On 18 December 2026 the passive recheck confirmed the same stock fixtures, CDC ACM interface, backup copies and package hashes. The following commands can run without a mode change. The first reads cached Linux sysfs descriptors and bindings. The second reads only the backup identity and kernel journal input. Keep raw journal lines private. Include all vendors so another device on the same port breaks the sequence.

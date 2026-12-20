@@ -15,7 +15,7 @@ pub struct Key {
     pub h: f32,
     /// Degrees clockwise about the key centre.
     pub r: f32,
-    /// The key's LED in a layer's colour map.
+    /// The key's LED in a layer's color map.
     pub led: Option<u16>,
     /// Keycap outline in key units from the top left of the key's box, before rotation.
     /// Empty for a rectangle.
@@ -47,7 +47,7 @@ pub struct Firmware {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Strip {
     pub name: &'static str,
-    /// Index of its first LED in a layer's colour map.
+    /// Index of its first LED in a layer's color map.
     pub first: u16,
     pub count: u16,
     /// Where each LED is drawn, as a line between two points in key units; empty or one per LED.
@@ -81,11 +81,11 @@ pub struct Keyboard {
     pub height: f32,
     pub features: Features,
     pub firmware: &'static [Firmware],
-    /// Entries in one layer's colour map.
+    /// Entries in one layer's color map.
     pub leds: u16,
     /// Whether the LEDs have a white channel beside red, green and blue.
     pub white: bool,
-    /// Factory colours as red, green, blue and white.
+    /// Factory colors as red, green, blue and white.
     pub palette: &'static [[u8; 4]],
     pub strips: &'static [Strip],
     /// Factory layers, first layer first.

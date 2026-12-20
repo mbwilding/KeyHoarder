@@ -62,7 +62,7 @@ const STACK_WINDOW: usize = 128 * 1024;
 const PAINT: u32 = 0xa55ac33c;
 const LIVE: usize = 320;
 const TABLE: usize = 32 * 64;
-/// Frames in each colour map response.
+/// Frames in each color map response.
 const RESPONSE: usize = 8;
 const POLL: &[u8] = &[0xff; 2];
 

@@ -10,7 +10,7 @@ use std::{fs, path::Path, process::Command, time::Duration};
 
 const SUMMARY: [&str; 20] = [
     "layout",
-    "colour",
+    "color",
     "macros",
     "poll",
     "interrupts",
@@ -38,8 +38,8 @@ const EXPECTED: &[Expect<'static>] = &[
     Expect::Prefix("interrupts matched 4096"),
     Expect::Line("layout matched 160 factory words and 2048 layer stacks"),
     Expect::Line("layout matched 90 double edits and cold rebuilds"),
-    Expect::Line("colour matched 16 palette prefixes"),
-    Expect::Line("colour matched 890 packed prefixes"),
+    Expect::Line("color matched 16 palette prefixes"),
+    Expect::Line("color matched 890 packed prefixes"),
     Expect::Line("macros checked 120 shortened tables and 14640 playback comparisons"),
     Expect::Prefix("poll matched"),
     Expect::Prefix("selector passed"),

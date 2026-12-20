@@ -103,7 +103,7 @@ impl Keyboard {
             .unwrap_or(0)
     }
 
-    /// The colour a layer lights the key at a matrix position with, as red, green and blue.
+    /// The color a layer lights the key at a matrix position with, as red, green and blue.
     /// `None` when the key has no LED or the layer leaves it dark.
     pub fn led_color(&self, layer: u8, index: usize) -> Option<[u8; 3]> {
         let layout = self.layout?;
@@ -112,7 +112,7 @@ impl Keyboard {
         (lit != [0; 3]).then_some(lit)
     }
 
-    /// LEDs in one layer's colour map.
+    /// LEDs in one layer's color map.
     pub fn leds(&self) -> usize {
         self.layout.map_or(0, |l| usize::from(l.leds))
     }
@@ -143,7 +143,7 @@ impl Keyboard {
         self.tables[4].len() / 4
     }
 
-    /// A palette entry as drawn on screen, with the white LED folded into the colour.
+    /// A palette entry as drawn on screen, with the white LED folded into the color.
     pub fn shown(&self, entry: u8) -> [u8; 3] {
         let [r, g, b, w] = self.palette_entry(entry).unwrap_or_default();
         [r, g, b].map(|c| c.saturating_add(w))

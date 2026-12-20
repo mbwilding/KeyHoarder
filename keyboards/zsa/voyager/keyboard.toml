@@ -120,7 +120,7 @@ __     __       __        __        Trans            Trans            Trans  0  
 [layers.colors]
 keys = 6
 
-# The vendor's layer also has lighting brightness, a plain colour mode, a layer colour
+# The vendor's layer also has lighting brightness, a plain color mode, a layer color
 # toggle and a loader key, which this firmware has no keys for yet.
 [[layers]]
 name = "Brd+Sys"

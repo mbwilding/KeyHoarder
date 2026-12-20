@@ -1,5 +1,5 @@
-#[path = "tables/colour.rs"]
-mod colour;
+#[path = "tables/color.rs"]
+mod color;
 #[path = "tables/layout.rs"]
 mod layout;
 use super::{
@@ -146,7 +146,7 @@ pub fn exercise() {
         || shortened_macros(reserve),
     );
     layout::exercise();
-    colour::exercise();
+    color::exercise();
 }
 
 const TAP: usize = SPACE + 1;

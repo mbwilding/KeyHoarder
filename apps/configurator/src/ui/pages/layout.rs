@@ -31,8 +31,9 @@ pub fn layer_chips(
                 true,
                 move |s: &mut State| choose(s, layer),
             )
-            .w(36.0)
+            .size(34.0, 34.0)
             .px(0.0)
+            .py(0.0)
             .center()
             .help(kb.layer_title(layer)),
         );

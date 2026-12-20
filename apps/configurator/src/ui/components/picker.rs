@@ -379,8 +379,9 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>) -> El {
                     target,
                     code,
                 )
-                .w(36.0)
+                .size(34.0, 34.0)
                 .px(0.0)
+                .py(0.0)
                 .center(),
             );
         }

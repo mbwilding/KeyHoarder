@@ -121,7 +121,7 @@ fn descriptors_keep_stock_identity_with_keyboard_and_configuration_interfaces() 
             descriptor(0x81, 0x22, 0, 1),
             config_protocol::REPORT_DESCRIPTOR
         );
-        for (index, expected) in [(1, "DYGMA"), (2, "DEFY"), (3, "0123456789ABCDEF")] {
+        for (index, expected) in [(1, "Dygma"), (2, "Dygma Defy"), (3, "0123456789ABCDEF")] {
             let data = descriptor(0x80, 3, index, 9);
             assert_eq!(
                 &data[2..],

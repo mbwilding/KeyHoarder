@@ -15,8 +15,7 @@ name = "Dygma Defy"
 [usb]
 vendor_id = 0x35ef
 product_id = 0x0012
-manufacturer = "DYGMA"
-product = "DEFY"
+manufacturer = "Dygma"
 
 [matrix]
 rows = 5
@@ -45,7 +44,7 @@ keys = [
 ```
 
 * `vendor` and `model` must match the directory names and what the firmware reports in `Describe`. The Configurator uses them to find the drawing.
-* `[usb]` holds the IDs and the manufacturer and product strings the firmware enumerates with. The shared USB runtime reads them from `keyboards::BOARD`.
+* `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
 * `[features]` says which editors and picker tabs the Configurator offers. A feature left out is off.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
 * `[layout]` lists every physical key. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.

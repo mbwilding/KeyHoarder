@@ -512,7 +512,7 @@ impl<'a, P: Platform> Usb<'a, P> {
         config.bcd_usb = UsbVersion::Two;
         config.device_release = usb::RELEASE;
         config.manufacturer = Some(BOARD.usb_manufacturer);
-        config.product = Some(BOARD.usb_product_name);
+        config.product = Some(BOARD.name);
         config.serial_number = Some(core::str::from_utf8(&self.serial).unwrap());
         config.self_powered = true;
         config.supports_remote_wakeup = true;

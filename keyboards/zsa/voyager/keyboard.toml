@@ -14,8 +14,7 @@ name = "ZSA Voyager"
 [usb]
 vendor_id = 0x3297
 product_id = 0x1977
-manufacturer = "ZSA Technology Labs"
-product = "Voyager"
+manufacturer = "ZSA"
 
 [matrix]
 rows = 5

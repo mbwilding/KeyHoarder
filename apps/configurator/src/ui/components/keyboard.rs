@@ -53,16 +53,29 @@ fn cap(p: &Palette, face: &Face, outline_pts: &[[f32; 2]], turn: f32, unit: f32)
     } else {
         (p.key, p.key_base, p.key_line, 1.5)
     };
-    let (base_fill, line) = match face.led {
-        Some([r, g, b]) if !face.selected => {
-            let led = rune::Color::srgb_u8(r, g, b);
-            (led.alpha(0.3), led)
-        }
-        _ => (base_fill, line),
+    let led = face
+        .led
+        .filter(|_| !face.selected)
+        .map(|[r, g, b]| rune::Color::srgb_u8(r, g, b));
+    let (top_fill, base_fill, line) = match led {
+        Some(led) => (top_fill.mix(led, 0.18), base_fill.mix(led, 0.4), led),
+        None => (top_fill, base_fill, line),
     };
     let base = outline::rounded(&base, 5.0 * px);
     let top = outline::rounded(&top, 4.0 * px);
-    let mut shape = Shape::new()
+    let mut shape = Shape::new();
+    if let Some(led) = led {
+        for (spread, strength) in [(9.0, 0.1), (5.0, 0.2)] {
+            shape = shape.stroke_with(
+                base.clone(),
+                true,
+                spread * px,
+                rune::LineCap::Round,
+                led.alpha(strength),
+            );
+        }
+    }
+    let mut shape = shape
         .fill(base.clone(), base_fill)
         .stroke_with(base, true, width, rune::LineCap::Round, line)
         .fill(top.clone(), top_fill);

@@ -34,7 +34,7 @@ impl PickerTab {
     }
 }
 
-pub const HEIGHT: f32 = 412.0;
+pub const HEIGHT: f32 = 372.0;
 const KEY_W: f32 = 38.0;
 const KEY_H: f32 = 28.0;
 const KEY_GAP: f32 = 4.0;

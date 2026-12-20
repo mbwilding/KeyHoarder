@@ -93,37 +93,45 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
 }
 
 fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
-    let mut steps = row().gap(6.0).flex_wrap();
+    let mut steps = row()
+        .gap(4.0)
+        .flex_wrap()
+        .w_full()
+        .padding(8.0)
+        .min_h(132.0)
+        .radius(theme::RADIUS)
+        .fill(p.page);
     for (i, step) in program.iter().enumerate() {
         let (kind, what) = step_text(step);
         let chosen = s.ui.macro_step == Some(i);
+        let held = matches!(kind, "PRESS" | "RELEASE");
+        let ink = if held { p.sidebar } else { p.text };
         steps = steps.child(
-            col()
-                .key(format!("step/{i}"))
-                .role("button")
-                .label(format!("Step {}: {kind} {what}", i + 1))
-                .focusable(true)
-                .px(10.0)
-                .py(6.0)
-                .gap(2.0)
-                .items_center()
-                .radius(theme::RADIUS)
-                .fill(if chosen { p.accent } else { p.raised })
-                .border(1.0, if chosen { p.text } else { p.line })
-                .hover_fill(if chosen { p.accent } else { p.chip_hover })
-                .on_press(move |s: &mut State| {
-                    s.ui.macro_step = if s.ui.macro_step == Some(i) {
-                        None
-                    } else {
-                        Some(i)
-                    };
-                })
-                .child(
-                    text(kind)
-                        .font(theme::TINY)
-                        .color(if chosen { p.text } else { p.muted }),
-                )
-                .child(text(what).font(theme::STRONG).color(p.text)),
+            el().pt(if held { 52.0 } else { 0.0 }).child(
+                col()
+                    .key(format!("step/{i}"))
+                    .role("button")
+                    .label(format!("Step {}: {kind} {what}", i + 1))
+                    .focusable(true)
+                    .min_w(96.0)
+                    .h(60.0)
+                    .px(10.0)
+                    .py(6.0)
+                    .justify_between()
+                    .radius(4.0)
+                    .fill(if held { p.warn } else { p.gray })
+                    .border(2.0, if chosen { p.text } else { p.gray.alpha(0.0) })
+                    .hover_brightness(1.15)
+                    .on_press(move |s: &mut State| {
+                        s.ui.macro_step = if s.ui.macro_step == Some(i) {
+                            None
+                        } else {
+                            Some(i)
+                        };
+                    })
+                    .child(text(kind).font(theme::TINY).color(ink.alpha(0.75)))
+                    .child(text(what).font(theme::STRONG).color(ink)),
+            ),
         );
     }
     if program.is_empty() {

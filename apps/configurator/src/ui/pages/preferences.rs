@@ -4,7 +4,11 @@ use super::devices::side;
 use super::layout::layer_chips;
 use crate::app::{Keyboard, PrefsTab, State};
 use crate::model::settings::{self, Control, Section, Setting};
-use crate::ui::components::{controls, surface};
+use crate::ui::components::{
+    controls,
+    keyboard::{self, Face},
+    surface,
+};
 use crate::ui::theme::{self, Palette};
 use crate::ui::{header, pages::body};
 use rune::{El, col, el, row, text};
@@ -256,17 +260,43 @@ fn advanced(p: &Palette, kb: &Keyboard) -> El {
 pub fn view(s: &State, p: &Palette) -> El {
     let Some(kb) = s.ready() else { return el() };
     let features = kb.layout.map(|l| l.features);
+    let caption = |line: &str| {
+        col()
+            .w_full()
+            .gap(8.0)
+            .pt(14.0)
+            .child(text(line.to_owned()).font(theme::SMALL).color(p.muted))
+            .child(el().w_full().h(1.0).fill(p.line))
+    };
     let mut tabs = col()
-        .w(200.0)
-        .gap(2.0)
-        .padding(6.0)
+        .w(256.0)
+        .gap(4.0)
+        .padding(20.0)
         .radius(theme::CARD_RADIUS)
         .fill(p.card);
+    if let Some(layout) = kb.layout {
+        tabs = tabs
+            .child(el().pb(10.0).child(keyboard::keyboard(
+                p,
+                layout,
+                216.0 / layout.width,
+                |_| Face::default(),
+                |_: &mut State, _| {},
+            )))
+            .child(text(layout.name).font(theme::BIG).color(p.text));
+    }
+    tabs = tabs
+        .child(
+            text(format!("{} / {}", kb.device.vendor, kb.device.model))
+                .font(theme::HEADING)
+                .color(p.soft),
+        )
+        .child(caption("DEVICE SETTINGS"));
     for (tab, title) in [
-        (PrefsTab::Keys, "Keys and layers"),
-        (PrefsTab::Lighting, "Lighting"),
-        (PrefsTab::Wireless, "Battery and radio"),
-        (PrefsTab::Advanced, "Advanced"),
+        (PrefsTab::Keys, "Keys and Layers"),
+        (PrefsTab::Lighting, "LED"),
+        (PrefsTab::Wireless, "Battery"),
+        (PrefsTab::Advanced, "Backups"),
     ] {
         let offered = match tab {
             PrefsTab::Lighting => features.is_none_or(|f| f.lighting),
@@ -276,24 +306,38 @@ pub fn view(s: &State, p: &Palette) -> El {
         if !offered {
             continue;
         }
+        if tab == PrefsTab::Advanced {
+            tabs = tabs.child(caption("GLOBAL SETTINGS"));
+        }
         let active = s.ui.prefs == tab;
         tabs = tabs.child(
-            el().key(format!("prefs-tab/{tab:?}"))
+            row()
+                .key(format!("prefs-tab/{tab:?}"))
                 .role("tab")
                 .label(title)
                 .focusable(true)
                 .w_full()
-                .px(12.0)
-                .py(10.0)
-                .radius(theme::RADIUS)
-                .fill(if active { p.raised } else { p.card })
-                .hover_fill(p.raised)
+                .h(44.0)
+                .pl(12.0)
+                .items_center()
+                .justify_between()
+                .radius(4.0)
+                .fill(if active { p.well } else { p.well.alpha(0.0) })
+                .hover_fill(p.well)
                 .on_press(move |s: &mut State| s.ui.prefs = tab)
                 .child(
                     text(title)
-                        .font(theme::BODY)
-                        .color(if active { p.text } else { p.muted }),
-                ),
+                        .font(theme::STRONG)
+                        .color(if active { p.text } else { p.soft }),
+                )
+                .child(el().w(3.0).h(24.0).radius(2.0).gradient(
+                    if active { p.pink } else { p.pink.alpha(0.0) },
+                    if active {
+                        p.violet
+                    } else {
+                        p.violet.alpha(0.0)
+                    },
+                )),
         );
     }
     let content = match s.ui.prefs {

@@ -3,9 +3,11 @@
 
 mod backup;
 mod edit;
+mod flash;
 mod keyboard;
 mod session;
 
+pub use flash::{Firmware, Flash};
 pub use keyboard::{Keyboard, Scalar};
 
 use crate::device::Port;
@@ -27,13 +29,13 @@ pub enum Page {
 
 impl Page {
     pub const ALL: [Page; 8] = [
+        Page::Devices,
         Page::Layout,
         Page::Live,
         Page::Macros,
         Page::Superkeys,
         Page::Combos,
         Page::Firmware,
-        Page::Devices,
         Page::Preferences,
     ];
 
@@ -186,6 +188,10 @@ pub struct State {
     pub notice: Option<(Tone, String)>,
     pub events: Vec<String>,
     pub handle: Option<rune::AppHandle<State>>,
+    pub firmware: Option<Firmware>,
+    pub flash: Flash,
+    /// The settings record taken before an update, compared after it.
+    pub flash_before: Option<Vec<u8>>,
 }
 
 impl Default for State {
@@ -210,6 +216,9 @@ impl State {
             notice: None,
             events: Vec::new(),
             handle: None,
+            firmware: None,
+            flash: Flash::Idle,
+            flash_before: None,
         }
     }
 

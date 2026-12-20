@@ -158,13 +158,13 @@ pub fn logo(p: &Palette, size: f32) -> El {
 pub fn rail(s: &State, p: &Palette) -> El {
     let mut top = col().gap(2.0).w_full();
     for page in [
+        Page::Devices,
         Page::Layout,
         Page::Live,
         Page::Macros,
         Page::Superkeys,
         Page::Combos,
         Page::Firmware,
-        Page::Devices,
     ] {
         let supported =
             s.kb.as_ref()

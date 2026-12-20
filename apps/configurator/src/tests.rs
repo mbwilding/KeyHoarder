@@ -666,3 +666,60 @@ fn colour_mode_paints_keys_strips_and_edits_the_palette() {
     click(&mut rt, "mode/keys");
     assert!(rt.find("colors").is_none() && rt.find("pick/more").is_some());
 }
+
+fn firmware_image(len: usize) -> Vec<u8> {
+    let mut data = vec![0x5a; len];
+    data[..4].copy_from_slice(&0x2002_0000u32.to_le_bytes());
+    data[4..8].copy_from_slice(&0x0002_e101u32.to_le_bytes());
+    data
+}
+
+#[test]
+fn firmware_update_installs_on_the_simulated_keyboard_and_checks_settings() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "nav/Firmware");
+    assert!(!rt.state.can_flash());
+    change(&mut rt, |s| {
+        s.take_firmware("bad.bin".into(), Ok(vec![0; 64]))
+    });
+    assert!(rt.state.firmware.is_none());
+    change(&mut rt, |s| {
+        s.take_firmware("defy.bin".into(), Ok(firmware_image(9000)))
+    });
+    assert!(rt.find("firmware-file").is_some() && rt.state.can_flash());
+
+    click(&mut rt, "firmware-install");
+    assert_eq!(rt.state.flash, crate::app::Flash::Confirm);
+    click(&mut rt, "firmware-cancel");
+    assert_eq!(rt.state.flash, crate::app::Flash::Idle);
+    click(&mut rt, "firmware-install");
+    click(&mut rt, "firmware-confirm");
+    assert_eq!(rt.state.flash, crate::app::Flash::Done);
+    assert_eq!(rt.state.page, Page::Firmware);
+    assert!(rt.state.ready().is_some() && rt.find("flash-done").is_some());
+}
+
+#[test]
+fn the_simulated_loader_reports_progress_through_every_stage() {
+    use neuron_loader::{Image, Stage};
+    let image = Image::from_bin(&firmware_image(9000)).unwrap();
+    let mut seen = Vec::new();
+    crate::device::loader::simulate(&image, |stage, done, total| {
+        assert!(done <= total && total == 9000);
+        if seen.last() != Some(&stage) {
+            seen.push(stage);
+        }
+    })
+    .unwrap();
+    assert_eq!(
+        seen,
+        [
+            Stage::Loader,
+            Stage::Radio,
+            Stage::Erase,
+            Stage::Write,
+            Stage::Verify,
+            Stage::Start
+        ]
+    );
+}

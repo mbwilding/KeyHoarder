@@ -95,7 +95,7 @@ impl State {
         });
     }
 
-    fn close(&mut self) {
+    pub(super) fn close(&mut self) {
         #[cfg(target_arch = "wasm32")]
         if matches!(self.port, Port::Web) {
             crate::device::web::close();
@@ -337,6 +337,7 @@ impl State {
         }
         self.ui = Ui::default();
         self.note("Settings loaded");
+        self.settle_flash();
         if !matches!(self.link, Link::Connected(_)) {
             self.link = Link::Connected(format!("{title} ({name})"));
             self.page = Page::Layout;

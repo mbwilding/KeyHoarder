@@ -1,0 +1,231 @@
+//! Firmware updates: choose an image, enter the loader with the top left key, install and
+//! verify it, then reconnect and compare the settings.
+
+use super::{State, Tone};
+use crate::device::{Port, loader};
+use config_protocol::{LoaderState, LoaderStep, Request, Response};
+use neuron_loader::{Image, Stage};
+use rune::{FileDialogOptions, FileHandle, Tx};
+use std::sync::Arc;
+
+/// Status polls while waiting for the key, about thirty seconds of round trips.
+const POLLS: u32 = 3000;
+
+#[derive(Clone)]
+pub struct Firmware {
+    pub name: String,
+    pub image: Arc<Image>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum Flash {
+    #[default]
+    Idle,
+    /// The owner is asked to confirm before anything is sent.
+    Confirm,
+    /// Armed and waiting for the top left key.
+    Key,
+    /// The keyboard is restarting into its loader.
+    Entering,
+    /// The browser needs the owner to choose the loader's serial port.
+    Port,
+    Running {
+        stage: Stage,
+        done: usize,
+        total: usize,
+    },
+    /// Installed and started; waiting for the keyboard to come back.
+    Restarting,
+    Done,
+    Failed(String),
+}
+
+impl Flash {
+    /// Whether an update is under way and the page should not be left to chance.
+    pub fn busy(&self) -> bool {
+        !matches!(
+            self,
+            Self::Idle | Self::Confirm | Self::Done | Self::Failed(_)
+        )
+    }
+}
+
+impl State {
+    /// Asks for a firmware image to install.
+    pub fn open_firmware(&mut self, tx: &mut Tx) {
+        let options = FileDialogOptions::new().filter("Firmware image", &["bin"]);
+        tx.pick_file(options, |s: &mut State, file, _| match file {
+            Ok(Some(file)) => s.read_firmware(file),
+            Ok(None) => {}
+            Err(e) => s.notify(Tone::Bad, format!("No file dialog: {e}")),
+        });
+    }
+
+    fn read_firmware(&mut self, file: FileHandle) {
+        let name = file.name().to_owned();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.take_firmware(name, file.read_bytes());
+        #[cfg(target_arch = "wasm32")]
+        if let Some(handle) = self.handle.clone() {
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = file.read().await;
+                handle.update(move |s, _| s.take_firmware(name, result));
+            });
+        }
+    }
+
+    pub fn take_firmware(&mut self, name: String, bytes: std::io::Result<Vec<u8>>) {
+        let image = match bytes {
+            Ok(bytes) => Image::from_bin(&bytes).map_err(|fault| fault.text().to_owned()),
+            Err(e) => Err(format!("The image was not read: {e}")),
+        };
+        match image {
+            Ok(image) => {
+                self.firmware = Some(Firmware {
+                    name,
+                    image: Arc::new(image),
+                });
+                self.flash = Flash::Idle;
+            }
+            Err(why) => self.notify(Tone::Bad, why),
+        }
+    }
+
+    /// Whether the connected keyboard is one this loader script was written for.
+    pub fn can_flash(&self) -> bool {
+        self.firmware.is_some()
+            && !self.flash.busy()
+            && self.ready().is_some_and(|kb| {
+                let device = &kb.device;
+                (device.vendor.as_str(), device.model.as_str()) == ("dygma", "defy")
+                    && (device.board == "neuron-wireless" || self.simulated())
+            })
+    }
+
+    pub fn ask_flash(&mut self) {
+        if self.can_flash() {
+            self.flash = Flash::Confirm;
+        }
+    }
+
+    pub fn cancel_flash(&mut self) {
+        if self.flash == Flash::Confirm {
+            self.flash = Flash::Idle;
+        }
+    }
+
+    /// Arms loader entry. Nothing changes on the keyboard until the key is pressed.
+    pub fn start_flash(&mut self) {
+        if self.flash != Flash::Confirm || !self.can_flash_now() {
+            return;
+        }
+        self.flash_before = self.baseline.clone();
+        self.flash = Flash::Key;
+        self.send(&Request::Loader(LoaderStep::Arm), |s, r| match r {
+            Response::Loader(LoaderState::Waiting) => s.poll_key(POLLS),
+            Response::Loader(LoaderState::Confirmed) => s.enter_loader(),
+            _ => s.fail_flash("This firmware cannot enter its loader from software."),
+        });
+    }
+
+    fn can_flash_now(&self) -> bool {
+        self.firmware.is_some() && self.ready().is_some()
+    }
+
+    fn poll_key(&mut self, left: u32) {
+        if self.flash != Flash::Key {
+            return;
+        }
+        if left == 0 {
+            return self.fail_flash("The top left key was not pressed in time. Nothing changed.");
+        }
+        self.send(&Request::Loader(LoaderStep::Status), move |s, r| match r {
+            Response::Loader(LoaderState::Waiting) => s.poll_key(left - 1),
+            Response::Loader(LoaderState::Confirmed) => s.enter_loader(),
+            _ => s.fail_flash("The top left key was not pressed in time. Nothing changed."),
+        });
+    }
+
+    fn enter_loader(&mut self) {
+        self.send(&Request::Loader(LoaderStep::Confirm), |s, r| match r {
+            Response::Loader(LoaderState::Entering) => s.entered_loader(),
+            _ => s.fail_flash("The keyboard did not enter its loader. Nothing changed."),
+        });
+    }
+
+    fn entered_loader(&mut self) {
+        let Some(firmware) = self.firmware.clone() else {
+            return;
+        };
+        let simulated = matches!(self.port, Port::Sim(_));
+        self.flash = Flash::Entering;
+        self.close();
+        self.link = super::Link::Idle;
+        self.page = super::Page::Firmware;
+        if simulated {
+            let result = loader::simulate(&firmware.image, |_, _, _| {});
+            return self.flashed(result, true);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(handle) = self.handle.clone() {
+            loader::native::install(firmware.image, handle);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.flash = Flash::Port;
+        }
+    }
+
+    /// Opens the browser's serial port chooser for the loader and installs through it.
+    #[cfg(target_arch = "wasm32")]
+    pub fn choose_loader_port(&mut self) {
+        if let (Flash::Port, Some(firmware), Some(handle)) =
+            (&self.flash, self.firmware.clone(), self.handle.clone())
+        {
+            loader::web::install(firmware.image, handle);
+        }
+    }
+
+    pub fn flash_progress(&mut self, stage: Stage, done: usize, total: usize) {
+        self.flash = Flash::Running { stage, done, total };
+    }
+
+    /// The install ended. On success the keyboard restarts and is connected again.
+    pub fn flashed(&mut self, result: Result<(), String>, simulated: bool) {
+        match result {
+            Err(why) => self.fail_flash(&why),
+            Ok(()) => {
+                self.flash = Flash::Restarting;
+                self.note("Firmware installed and started");
+                if simulated {
+                    self.connect_demo();
+                    self.page = super::Page::Firmware;
+                }
+            }
+        }
+    }
+
+    pub fn fail_flash(&mut self, why: &str) {
+        self.flash = Flash::Failed(why.to_owned());
+        self.flash_before = None;
+        self.notify(Tone::Bad, why);
+    }
+
+    /// Called when a keyboard finishes loading: closes an update by comparing its settings.
+    pub(super) fn settle_flash(&mut self) {
+        if self.flash != Flash::Restarting {
+            return;
+        }
+        self.flash = Flash::Done;
+        self.page = super::Page::Firmware;
+        let same = self.flash_before.take() == self.record().ok();
+        if same {
+            self.notify(Tone::Good, "Firmware updated. Settings are unchanged.");
+        } else {
+            self.notify(
+                Tone::Bad,
+                "Firmware updated, but the settings differ from before. Restore a backup.",
+            );
+        }
+    }
+}

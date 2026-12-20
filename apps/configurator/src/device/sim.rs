@@ -21,6 +21,8 @@ pub struct Sim {
     /// Requests answered, for tests.
     pub served: usize,
     pub saves: usize,
+    /// Loader entry: armed by a request, then confirmed as if the key were pressed.
+    loader: LoaderState,
 }
 
 impl Default for Sim {
@@ -39,6 +41,7 @@ impl Default for Sim {
             below: None,
             served: 0,
             saves: 0,
+            loader: LoaderState::KeyRequired,
         }
     }
 }
@@ -221,7 +224,18 @@ impl Sim {
                 Response::Save(self.save)
             }
             Request::SaveStatus => Response::Save(self.save),
-            Request::Loader(_) => Response::Loader(LoaderState::Unavailable),
+            Request::Loader(step) => {
+                use protocol::LoaderStep::{Arm, Confirm, Status};
+                self.loader = match (step, self.loader) {
+                    (Arm, _) => LoaderState::Waiting,
+                    // The simulated key is pressed by the time anyone asks.
+                    (Status, LoaderState::Waiting) => LoaderState::Confirmed,
+                    (Status, state) => state,
+                    (Confirm, LoaderState::Confirmed) => LoaderState::Entering,
+                    (Confirm, _) => LoaderState::Unavailable,
+                };
+                Response::Loader(self.loader)
+            }
             Request::ReadLayout => {
                 let (only_custom, default_layer) = self.model.layout();
                 Response::Layout {

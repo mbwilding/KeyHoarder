@@ -1,6 +1,7 @@
 //! Device access. The app queues encoded requests on a [`Port`] and every reply comes back
 //! through its continuation, in order. Platform transports only move bytes.
 
+pub mod loader;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 pub mod sim;

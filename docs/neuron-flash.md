@@ -172,6 +172,26 @@ The historical limit uses `0x75000..0x77000` for settings. The lower simulation 
 
 **Recovery assumes the loader can be entered again.** The guest resets the parser and replays commands. Physical interruption within an NVMC operation, USB reattachment and stock behaviour after boot remain unverified. The [guarded persistence installer](#guarded-persistence-installer) now carries the same guard in production. The guarded settings installer still rejects this image.
 
+## Installing from the Configurator
+
+The Configurator's Firmware Update page installs an application image chosen from disk. The loader exchanges live in the `neuron-loader` crate as a script with no I/O, and a host test proves it sends byte for byte what the guarded installer sends. The desktop build finds the loader's tty by its USB identity; the browser build asks for it through Web Serial, which needs Chrome or Edge.
+
+```sh
+cargo xtask image bin <application.elf> <output.bin>
+```
+
+| Step | Check |
+| --- | --- |
+| Choose image | whole words, a stack pointer in RAM, a Thumb reset address inside the image, an end below `0x6E000` |
+| Install | the keyboard identifies as `dygma defy` on `neuron-wireless` over HID; any version of this firmware is accepted |
+| Loader entry | `Loader(Arm)`, the top left key, `Loader(Confirm)`, as the command line does |
+| Before erase | historical N2 at `0x77000`, the MBR pointer and the radio host's CRC32 all match |
+| Erase | the image's own pages only, never the settings slots or stock pages |
+| Before start | the loader's CRC32 of the written image matches |
+| Afterwards | the keyboard reconnects and its settings record is compared with the one taken before |
+
+The app does not check which build is installed and cannot tell whether an image includes loader entry by key; an image without it leaves the internal button as the only way back into the loader. It has run against the simulated keyboard and loader only. The first install on hardware needs the owner's approval and the internal button within reach.
+
 ## Guarded HID upgrade
 
 `--guarded-upgrade` replaces the installed HID build with the current one. Neither image holds private data, so both are pinned in the [installer](../tools/neuron-inspect/src/guarded.rs). Earlier directions, from the persistence build to the first HID build and from that to the second, are recorded below and in the history of this file.

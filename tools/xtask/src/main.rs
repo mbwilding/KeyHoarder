@@ -21,6 +21,7 @@ const USAGE: &str = "cargo xtask keyboards
 cargo xtask firmware [<vendor>[/<model>[/<board>]]]
 cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]
 cargo xtask links [--rewrite <moves.tsv>]
+cargo xtask image bin <elf> <output.bin>
 cargo xtask image baseline <elf> <record>
 cargo xtask image compare <elf> <record> [--exact]
 cargo xtask image functions <base.elf> <new.elf> [<old>=<new> ...]
@@ -49,6 +50,12 @@ fn run(args: &[String]) -> Result<()> {
     match args.as_slice() {
         ["links"] => links::check(&root),
         ["links", "--rewrite", moves] => links::rewrite(&root, &root.join(moves)),
+        ["image", "bin", elf, output] => {
+            let image = image::application_image(&std::fs::read(elf)?)?;
+            std::fs::write(output, &image)?;
+            println!("Wrote {} bytes to {output}", image.len());
+            Ok(())
+        }
         ["image", "baseline", elf, record] => image::baseline(elf.as_ref(), record.as_ref()),
         ["image", "compare", elf, record] => image::compare(elf.as_ref(), record.as_ref(), false),
         ["image", "compare", elf, record, "--exact"] => {

@@ -15,7 +15,7 @@ It talks only the [HID configuration protocol](../../docs/config-protocol.md). T
 | Superkeys Editor | Five actions per Superkey, up to 70 |
 | Combo Editor | Two to six keys on a layer that produce another key, up to 32 |
 | Settings | Every scalar the firmware reports, default layer, LED effect, battery and radio, key scan interval, backup and restore |
-| Firmware Update | The running version and the command line steps. It sends nothing to the keyboard |
+| Firmware Update | Shows the running firmware and installs an application image chosen from disk through the loader: top left key, checks, erase, write, CRC32, start, then a settings comparison. Web Serial in the browser |
 
 The key picker has tabs for keys and shortcuts, layers and modifiers (layer shift, move, one shot, dual function), macros, Superkeys, media and LED, mouse and wireless. Tabs follow the `[features]` of the keyboard manifest.
 

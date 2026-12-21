@@ -251,6 +251,8 @@ The [poll guest](../qemu/connection-guest/src/poll.rs) runs release enable, disa
 
 The [release guest](../qemu/connection-guest/src/pipe.rs) ran both ComRfPipe instances with synthetic 128 byte rings. Each ring started with eleven key packets including a final release. One receive queue already held 127 battery levels. Across all 128 starting positions and both blocked hands, 5,632 key packets retained order. A full queue delayed consumption of the first frame by one poll. With one queue read per poll, the queued telemetry delayed the first key by 127 polls. The last release arrived on poll 138 compared with poll 11 on the other hand.
 
+The same guest then filled all 127 usable bytes of each ring with thirteen [negotiated key reports](defy-power.md#losing-the-final-release). Five ordinary frames took 11 bytes each, four tagged presses took 12 each and four compact releases took six each. The last three were consecutive releases. Across all starting positions and either blocked hand, the stock pipe preserved all 6,656 frames in order, including the CRC and payload length. This exercises the stock frame transport only. Stock firmware does not negotiate the custom key format.
+
 [USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) reproduced both release positions with Ctrl and P held. When HID writes resumed it reported only the surviving hold followed by all keys up. Ring size and backlog are synthetic. Counts measure polling turns and cannot establish elapsed latency.
 
 ## Bounded telemetry drain

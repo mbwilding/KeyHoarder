@@ -18,6 +18,7 @@ use keyboard_settings::Configuration;
 use std::{pin::pin, vec};
 use usb_sim::{Io, MockDriver, drain};
 
+mod backlog;
 mod bus;
 mod delivery;
 mod final_release;
@@ -69,6 +70,7 @@ fn session(
         pair: Pair::new(Release::LatchedLoss),
         selector: Selector::new(false),
         connections: [0; 2],
+        samples: [0; 2],
         hands: halves
             .each_mut()
             .map(|half| Hand::boot(half, delay, fragment)),
@@ -82,6 +84,7 @@ struct Rig<'a> {
     pair: Pair,
     selector: Selector,
     connections: [usize; 2],
+    samples: [usize; 2],
     hands: [Hand<'a>; 2],
 }
 
@@ -114,8 +117,10 @@ impl Rig<'_> {
             u64::from(now) * 1000,
             signals,
         );
-        for (total, result) in self.connections.iter_mut().zip(turn.callbacks) {
-            *total += usize::from(result.unwrap() == Some(CONNECTED));
+        for (i, result) in turn.callbacks.into_iter().enumerate() {
+            let command = result.unwrap();
+            self.connections[i] += usize::from(command == Some(CONNECTED));
+            self.samples[i] += usize::from(matches!(command, Some(40 | 41)));
         }
         self.pair.poll_lighting(self.events);
     }

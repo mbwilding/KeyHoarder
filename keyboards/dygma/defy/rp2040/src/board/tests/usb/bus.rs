@@ -47,6 +47,7 @@ pub(in crate::board::tests) struct Bus {
     pub(super) drop_probes: usize,
     pub(super) fault: Option<Fault>,
     in_flight: Option<Vec<u8>>,
+    blocked: Option<Vec<u8>>,
     delay: u32,
     fragment: usize,
     pipe: u8,
@@ -98,6 +99,7 @@ impl Bus {
         assert!(self.opened);
         self.offline = offline;
         self.upstream.clear();
+        self.blocked = None;
         self.downstream.clear();
         self.queue(
             now,
@@ -123,8 +125,14 @@ impl Bus {
         if self.offline {
             return;
         }
-        let mut data = self.upstream.pop_front().unwrap_or_default();
+        let retry = self.blocked.is_some();
+        let mut data = self
+            .blocked
+            .take()
+            .or_else(|| self.upstream.pop_front())
+            .unwrap_or_default();
         if let Ok((packet, _)) = dygma_protocol::Packet::from_rf(&data)
+            && !retry
             && packet.command == 1
         {
             self.probes += 1;
@@ -134,6 +142,7 @@ impl Bus {
             }
         }
         if let Ok((packet, _)) = dygma_protocol::Packet::from_rf(&data)
+            && !retry
             && packet.command == dygma_protocol::HAS_KEYS
         {
             let rows = dygma_protocol::rf::KeyReport::decode(packet.payload)
@@ -153,7 +162,11 @@ impl Bus {
                 self.downstream.extend(bytes);
             })
             .unwrap();
-        assert_eq!(rx.consumed(), data.len());
+        if rx == dygma_protocol::rf::Receive::Blocked {
+            self.blocked = Some(data);
+        } else {
+            assert_eq!(rx.consumed(), data.len());
+        }
         if empty && !self.downstream.is_empty() {
             self.queue(now, irq, 0x4011, &[self.pipe]);
         }
@@ -206,6 +219,7 @@ impl Bus {
         self.opened = false;
         self.responses.clear();
         self.upstream.clear();
+        self.blocked = None;
         self.downstream.clear();
         self.key_ack = KeyAck::Normal;
         self.queue(now, irq, 0x4001, &[]);

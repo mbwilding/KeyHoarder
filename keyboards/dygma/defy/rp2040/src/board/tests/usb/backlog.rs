@@ -1,0 +1,192 @@
+use super::*;
+use dygma_protocol::{
+    Packet,
+    rf::{self, Receive},
+};
+
+fn enqueue(pair: &mut Pair, side: Side, packet: Packet<'_>) -> bool {
+    let mut buf = [0; MAX_RF_SIZE];
+    let bytes = packet.write_rf(&mut buf).unwrap();
+    let (rx, _) = pair
+        .pipe(side)
+        .gateway([bytes, &[]], MAX_RF_SIZE + 1, 0, |_| panic!())
+        .unwrap();
+    if rx == Receive::Blocked {
+        return false;
+    }
+    assert_eq!(rx, Receive::Accepted(bytes.len()));
+    true
+}
+
+fn sample(side: Side) -> Packet<'static> {
+    Packet {
+        device: rf::side_device(side),
+        command: 40,
+        more: false,
+        payload: &[75],
+    }
+}
+
+fn fill(pair: &mut Pair, side: Side) {
+    for i in 0..=rf::QUEUE_CAPACITY {
+        let packet = if i % 2 == 0 {
+            sample(side)
+        } else {
+            Packet {
+                command: 41,
+                payload: &[0],
+                ..sample(side)
+            }
+        };
+        assert_eq!(enqueue(pair, side, packet), i < rf::QUEUE_CAPACITY);
+    }
+}
+
+#[test]
+fn priority_never_overtakes_a_key_or_an_interrupted_telemetry_stream() {
+    for side in SIDES {
+        let level = sample(side);
+        let up = Packet {
+            command: dygma_protocol::HAS_KEYS,
+            payload: &[],
+            ..level
+        };
+        let barriers = [
+            up,
+            Packet {
+                command: CONNECTED,
+                payload: &[],
+                ..level
+            },
+            Packet {
+                more: true,
+                ..level
+            },
+            Packet {
+                device: rf::NEURON,
+                ..level
+            },
+            Packet {
+                payload: &[],
+                ..level
+            },
+            Packet {
+                command: 41,
+                payload: &[0, 1],
+                ..level
+            },
+        ];
+        for barrier in barriers {
+            session(
+                0,
+                crate::coprocessor::MAX_FRAME,
+                |_| {},
+                |_, rig, poll| {
+                    for now in START_MS..180 {
+                        rig.tick(now, 0, [[0; 5]; 2]);
+                        poll();
+                    }
+                    rig.connected(0);
+                    for packet in [level, barrier, up] {
+                        assert!(enqueue(&mut rig.pair, side, packet));
+                    }
+                    if barrier == up {
+                        rig.tick(180, 0, [[0; 5]; 2]);
+                        poll();
+                    }
+                    let count = rig.pair.drain_telemetry(rig.events, 1);
+                    assert_eq!(count[usize::from(side == Side::Right)], 1, "{barrier:?}");
+                },
+            );
+        }
+    }
+}
+
+const EDGES: [u32; 6] = [180, 200, 206, 216, 222, 240];
+
+#[test]
+fn negotiated_taps_keep_their_order_past_full_telemetry_and_stalled_usb() {
+    for (delay, fragment) in REPLIES {
+        for tap in 0..2 {
+            for mask in 1..4 {
+                for edge in EDGES {
+                    for unblock in [0, 220, 260, 410] {
+                        session(
+                            delay,
+                            fragment,
+                            |_| {},
+                            |io, rig, poll| {
+                                taps(io, rig, poll, tap, mask, edge + 4, unblock);
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn taps(
+    io: &Io,
+    rig: &mut Rig<'_>,
+    poll: &mut dyn FnMut(),
+    tap: usize,
+    mask: u8,
+    fill_at: u32,
+    unblock: u32,
+) {
+    let mut reports = Vec::new();
+    if unblock != 0 {
+        io.limit_in(0x81, 0);
+    }
+    let [hold, first, up, second, release, end] = EDGES;
+    for now in START_MS..430 {
+        if now == fill_at {
+            rig.connected(0);
+            rig.samples = [0; 2];
+            for (i, side) in SIDES.into_iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    fill(&mut rig.pair, side);
+                }
+            }
+        }
+        let mut rows = [[0; 5]; 2];
+        if (hold..end).contains(&now) {
+            rows[1 - tap] = DOWN[1 - tap];
+        }
+        if (first..up).contains(&now) || (second..release).contains(&now) {
+            rows[tap] = DOWN[tap];
+        }
+        rig.tick(now, 0, rows);
+        if now == unblock {
+            io.limit_in(0x81, 8);
+        }
+        poll();
+        keyboard_reports(io, now, &mut reports);
+    }
+    rig.connected(0);
+    for (i, count) in rig.samples.iter().enumerate() {
+        assert_eq!(
+            *count,
+            if mask & (1 << i) != 0 {
+                rf::QUEUE_CAPACITY
+            } else {
+                0
+            }
+        );
+    }
+    let held = if tap == 1 { (1, 0) } else { (0, 8) };
+    let expected = [held, (1, 8), held, (1, 8), held, (0, 0)];
+    assert_eq!(
+        reports.len(),
+        6,
+        "tap {tap} mask {mask} fill {fill_at} unblock {unblock} {reports:?}"
+    );
+    for ((&(at, m, k), state), edge) in reports.iter().zip(expected).zip(EDGES) {
+        assert_eq!((m, k), state, "{reports:?}");
+        assert!(
+            ((edge + 4).max(unblock)..=(edge + 5).max(unblock)).contains(&at),
+            "tap {tap} mask {mask} fill {fill_at} unblock {unblock} {reports:?}"
+        );
+    }
+}

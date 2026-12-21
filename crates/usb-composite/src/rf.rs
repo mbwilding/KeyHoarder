@@ -136,10 +136,33 @@ impl Pipe {
 
     fn receive(&mut self, rx: [&[u8]; 2], max_load: usize) -> Receive {
         rf::receive(rx[0], rx[1], max_load, |packet| {
-            self.rx
-                .push_back(OwnedPacket::try_from(packet).expect("validated RF length"))
-                .is_ok()
+            let owned = OwnedPacket::try_from(packet).expect("validated RF length");
+            if self.key_before_telemetry(packet) {
+                self.rx.push_front(owned).is_ok()
+            } else {
+                self.rx.push_back(owned).is_ok()
+            }
         })
+    }
+
+    fn key_before_telemetry(&self, packet: Packet<'_>) -> bool {
+        self.tagged
+            && packet.command == HAS_KEYS
+            && !self.rx.is_empty()
+            && !self.rx.is_full()
+            && self.telemetry_ready()
+            && !packet.more
+            && rf::incoming(self.side, packet) != Incoming::Reconnect
+            && rf::KeyReport::decode(packet.payload).is_ok()
+            && self.rx.iter().all(|p| {
+                let p = p.packet();
+                !p.more
+                    && rf::incoming(self.side, p) != Incoming::Reconnect
+                    && matches!(
+                        (p.command, p.payload),
+                        (BATTERY_LEVEL, [_] | [_, _, _]) | (BATTERY_STATUS, [_])
+                    )
+            })
     }
 
     fn finish(&mut self, submitted: bool) {
@@ -177,14 +200,17 @@ impl Pipe {
         Ok(Some((received, sent?)))
     }
 
+    fn telemetry_ready(&self) -> bool {
+        self.online
+            && !self.lost
+            && self.link.state == State::Connected
+            && self.link.handshake == Handshake::Ready
+            && !self.link.mismatch
+            && !self.link.disconnect
+    }
+
     fn drain_samples(&mut self, battery: &mut Battery, limit: usize) -> usize {
-        if !self.online
-            || self.lost
-            || self.link.state != State::Connected
-            || self.link.handshake != Handshake::Ready
-            || self.link.mismatch
-            || self.link.disconnect
-        {
+        if !self.telemetry_ready() {
             return 0;
         }
         samples::drain(&mut self.rx, self.side, battery, limit)

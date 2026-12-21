@@ -111,6 +111,15 @@ impl<'a> Bridge<'a> {
         self.controller.borrow().connected(port)
     }
 
+    #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+    pub fn request_rf_pairing(&self, address: dygma_protocol::rf::Address) -> bool {
+        let queued = self.controller.borrow_mut().request_rf_pairing(address);
+        if queued {
+            invalidate_polls();
+        }
+        queued
+    }
+
     pub fn response(&self, port: Port, tx: &mut [u8; MAX_TRANSFER]) -> usize {
         let controller = self.controller.borrow();
         let reply = controller.response(port);

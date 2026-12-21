@@ -12,6 +12,12 @@ pub struct Controller {
 }
 
 impl Controller {
+    /// Queue an explicit address synchronisation. The wire protocol has no delivery receipt.
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    pub fn request_rf_pairing(&mut self, address: dygma_protocol::rf::Address) -> bool {
+        self.wired.request_rf_pairing(address)
+    }
+
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn take_samples(&mut self) -> (u32, [Option<crate::wired::Sample>; 2]) {
         self.wired.take_samples()

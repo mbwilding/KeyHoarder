@@ -119,6 +119,19 @@ impl Selector {
     }
 
     pub fn step(&mut self, now: u32, signals: Signals) -> Effects {
+        self.advance(now, signals, false)
+    }
+
+    pub fn step_with_usb_events(&mut self, now: u32, signals: Signals) -> Effects {
+        let ready = signals.usb_ready
+            && !self.host
+            && !self.force
+            && !signals.pairing_pressed
+            && signals.ble == Ble::Off;
+        self.advance(now, signals, ready)
+    }
+
+    fn advance(&mut self, now: u32, signals: Signals, usb_ready_event: bool) -> Effects {
         use Phase::*;
         let mut effects = Effects::default();
         self.host_requested |= signals.request_host;
@@ -132,7 +145,7 @@ impl Selector {
                 self.phase = CheckUsb;
             }
             CheckUsb => {
-                if now.wrapping_sub(self.last_check) < CHECK_MS {
+                if !usb_ready_event && now.wrapping_sub(self.last_check) < CHECK_MS {
                     return effects;
                 }
                 self.last_check = now;

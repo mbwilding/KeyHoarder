@@ -143,6 +143,8 @@ pub enum Sample {
 pub struct Wired {
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub(crate) samples: [Option<Sample>; 2],
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    pairing: Option<(dygma_protocol::rf::Address, [bool; 2])>,
     now_ms: u32,
     ports: [Option<Peer>; 2],
     activity_ms: [Option<u32>; 2],
@@ -197,6 +199,8 @@ impl Wired {
     pub fn set_both_wired(&mut self, wired: bool) {
         if self.both_wired != wired {
             self.both_wired = wired;
+            #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+            self.pairing.take();
             for peer in self.ports.iter_mut().flatten() {
                 peer.lighting.brightness();
                 if wired {
@@ -217,6 +221,8 @@ impl Wired {
 
     pub fn disconnect(&mut self, port: Port) {
         if let Some(peer) = self.ports[port.index()].take() {
+            #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+            self.pairing.take();
             #[cfg(any(feature = "host-model", feature = "rf-replay"))]
             if matches!(peer.phase, Phase::Connected(_)) {
                 self.samples[usize::from(peer.side == Side::Right)] = Some(Sample::Disconnect);
@@ -312,6 +318,8 @@ impl Wired {
             }
             (Phase::Connected(_), CONNECTED) => connected(false, self.now_ms),
             (Phase::Connected(_), IS_ALIVE) => {
+                #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+                self.pairing.take();
                 self.matrix.release(side);
                 *peer = Peer::new(side, false);
             }
@@ -481,7 +489,40 @@ impl Wired {
         })
     }
 
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    pub(crate) fn request_rf_pairing(&mut self, address: dygma_protocol::rf::Address) -> bool {
+        if !self.both_wired
+            || self
+                .pairing
+                .is_some_and(|(_, pending)| pending != [false; 2])
+            || !self.ports.iter().all(|p| {
+                p.as_ref()
+                    .is_some_and(|peer| matches!(peer.phase, Phase::Connected(None)))
+            })
+        {
+            return false;
+        }
+        self.pairing = Some((address, [true; 2]));
+        true
+    }
+
+    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+    fn pairing_packet(address: &dygma_protocol::rf::Address) -> Packet<'_> {
+        Packet {
+            command: dygma_protocol::rf::RF_ADDRESS,
+            device: NEURON,
+            payload: address.bytes(),
+            more: false,
+        }
+    }
+
     pub fn peek(&self, port: Port) -> Option<Packet<'_>> {
+        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+        if let Some((address, pending)) = &self.pairing
+            && pending[port.index()]
+        {
+            return Some(Self::pairing_packet(address));
+        }
         Self::next_packet(
             self.ports[port.index()].as_ref()?,
             self.now_ms,
@@ -493,6 +534,12 @@ impl Wired {
 
     pub fn pop(&mut self, port: Port) -> Option<Packet<'_>> {
         let status = self.host_status();
+        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+        if let Some((address, pending)) = &mut self.pairing
+            && core::mem::take(&mut pending[port.index()])
+        {
+            return Some(Self::pairing_packet(address));
+        }
         let peer = self.ports[port.index()].as_mut()?;
         let packet = Self::next_packet(peer, self.now_ms, status, &self.interval, &self.saving)?;
         match &mut peer.phase {

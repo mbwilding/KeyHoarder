@@ -207,7 +207,9 @@ pub fn exercise(device: &mut dygma_rf_gateway::Api) {
                 fail(b"RF host callbacks\0")
             }
             if response == 0 {
-                if result.is_err() {
+                if result.ok().and_then(|radio| radio.address())
+                    != dygma_protocol::rf::Address::new(ADDRESS)
+                {
                     fail(b"gateway startup\0")
                 }
                 check();

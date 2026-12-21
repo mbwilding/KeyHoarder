@@ -141,7 +141,7 @@ fn checked_span(info: &Probe, image: &Image<'_>) -> Result<usize, Error> {
         .ok()
         .and_then(|n| n.checked_next_multiple_of(PAGE as u32))
         .ok_or(Error::Layout)?;
-    if span > info.available || BASE.checked_add(span).is_none() {
+    if span > info.available || span > dygma_protocol::rf::HALF_ADDRESS_OFFSET - BASE {
         return Err(Error::Layout);
     }
     Ok(span as usize)

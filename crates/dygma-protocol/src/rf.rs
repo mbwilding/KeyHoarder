@@ -10,6 +10,23 @@ pub trait Radio {
 }
 
 pub const QUEUE_CAPACITY: usize = 127;
+pub const RF_ADDRESS: u8 = 50;
+/// Optional CONNECTED prefix followed by the five rows still held from the previous session.
+pub const HANDOVER_HELD: &[u8; 4] = b"DFH1";
+pub const HALF_ADDRESS_OFFSET: u32 = 0x001f_f000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Address([u8; 4]);
+
+impl Address {
+    pub fn new(value: u32) -> Option<Self> {
+        (value != 0 && value != u32::MAX).then_some(Self(value.to_le_bytes()))
+    }
+
+    pub fn bytes(&self) -> &[u8; 4] {
+        &self.0
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Receive {
@@ -168,7 +185,7 @@ impl Transmitter {
 }
 
 const BROADCAST: u8 = 0;
-const NEURON: u8 = 6;
+pub const NEURON: u8 = 6;
 pub fn side_device(side: super::Side) -> u8 {
     match side {
         super::Side::Left => 3,

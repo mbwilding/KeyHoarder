@@ -10,7 +10,7 @@ use dygma_split_link::{
 pub struct Inputs {
     cable: Telemetry,
     radio: Option<[Option<u8>; 2]>,
-    connected: [bool; 2],
+    sockets: [Option<usize>; 2],
     rows: [u16; ROWS],
     pub battery: [Battery; 2],
     now: u32,
@@ -21,10 +21,15 @@ impl Inputs {
         [self.cable.left.connected, self.cable.right.connected]
     }
 
+    pub fn plugged_in(&self, connectors: [bool; 2]) -> [bool; 2] {
+        let registered = self.registered();
+        core::array::from_fn(|i| registered[i] && self.sockets[i].is_none_or(|p| connectors[p]))
+    }
+
     pub fn wired(&mut self, controller: &mut Controller) -> [u16; ROWS] {
         self.cable = controller.telemetry();
         let ports = [Port::One, Port::Two].map(|p| controller.connected(p));
-        self.connected = [Side::Left, Side::Right].map(|s| ports.contains(&Some(s)));
+        self.sockets = [Side::Left, Side::Right].map(|s| ports.iter().position(|&p| p == Some(s)));
         let (now, samples) = controller.take_samples();
         self.now = now;
         for (i, sample) in samples.into_iter().enumerate() {
@@ -61,7 +66,7 @@ impl Inputs {
         let radio = self.radio.unwrap_or_default();
         for (i, device) in radio.into_iter().enumerate() {
             let mask = 0xffu16 << (8 * i);
-            if !self.connected[i] && device.is_none() {
+            if self.sockets[i].is_none() && device.is_none() {
                 for row in &mut self.rows {
                     *row &= !mask;
                 }
@@ -79,7 +84,7 @@ impl Inputs {
             return self.cable;
         };
         let [left, right] = core::array::from_fn(|i| {
-            let mut info = if self.connected[i] {
+            let mut info = if self.sockets[i].is_some() {
                 [self.cable.left, self.cable.right][i]
             } else {
                 Info {

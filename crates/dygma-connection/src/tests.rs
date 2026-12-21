@@ -44,6 +44,53 @@ fn forced_start_ignores_usb_and_keeps_the_boot_flag_cached() {
 }
 
 #[test]
+fn usb_ready_starts_rf_once_without_waiting_for_the_stock_check() {
+    let mut model = start(false);
+    advance(&mut model, 0, board(), 2);
+    assert_eq!(model.step_with_usb_events(15, board()), Effects::default());
+    assert!(!model.host);
+    let mut signals = Signals {
+        usb_ready: true,
+        ..board()
+    };
+    assert_eq!(model.step_with_usb_events(16, signals), Effects::default());
+    assert!(model.host);
+    assert_eq!(model.last_check, 16);
+    let ready = model.step_with_usb_events(17, signals);
+    assert_eq!(ready.notify_host, Some(true));
+    assert_eq!(ready.action, Some(Action::StartRf));
+    signals.rf_started = true;
+    for now in 18..=300 {
+        assert_eq!(model.step_with_usb_events(now, signals), Effects::default());
+    }
+    assert_eq!(model.last_check, 266);
+}
+
+#[test]
+fn pairing_and_bluetooth_keep_the_stock_usb_deadline() {
+    for (force, ble, pairing_pressed) in [
+        (true, Ble::Off, false),
+        (false, Ble::Advertising, false),
+        (false, Ble::Connected, false),
+        (false, Ble::Off, true),
+    ] {
+        let mut model = start(force);
+        let signals = Signals {
+            usb_ready: true,
+            ble,
+            pairing_pressed,
+            ..board()
+        };
+        for now in 0..250 {
+            model.step_with_usb_events(now, signals);
+            assert!(!model.host);
+        }
+        model.step_with_usb_events(250, signals);
+        assert!(model.host);
+    }
+}
+
+#[test]
 fn usb_selects_rf_and_requested_reports_do_not_restart_it() {
     let mut model = start(false);
     let mut signals = Signals {
@@ -354,6 +401,44 @@ fn rf_detach_preserves_an_alternate_path_and_never_touches_the_other_hand() {
                 if alternate.is_none() { [0; 5] } else { [1; 5] }
             );
             assert_eq!(hands.rows(other), [1; 5]);
+        }
+    }
+}
+
+#[test]
+fn late_handover_only_suppresses_continuously_held_positions() {
+    use dygma_protocol::{Error, HAS_KEYS, Packet, Side, rf};
+
+    for side in [Side::Left, Side::Right] {
+        let mut hands = hands::Hands::default();
+        let mut released = [3, 0, 0, 0, 128];
+        let packet = Packet {
+            device: rf::side_device(side),
+            command: HAS_KEYS,
+            more: false,
+            payload: &[0; 4],
+        };
+        assert_eq!(
+            hands.keys_after_handover(packet, &mut released),
+            Err(Error::InvalidLength)
+        );
+        for (rows, expected) in [
+            ([7, 0, 0, 0, 128], [4, 0, 0, 0, 0]),
+            ([6, 0, 0, 0, 0], [4, 0, 0, 0, 0]),
+            ([7, 0, 0, 0, 128], [5, 0, 0, 0, 128]),
+            ([0; 5], [0; 5]),
+            ([3, 0, 0, 0, 128], [3, 0, 0, 0, 128]),
+        ] {
+            hands
+                .keys_after_handover(
+                    Packet {
+                        payload: &rows,
+                        ..packet
+                    },
+                    &mut released,
+                )
+                .unwrap();
+            assert_eq!(hands.rows(side), expected);
         }
     }
 }

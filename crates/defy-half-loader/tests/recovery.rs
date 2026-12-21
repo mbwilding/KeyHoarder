@@ -150,6 +150,29 @@ const PUBLISHED: [u32; 11] = [
 ];
 
 #[test]
+fn published_capacity_includes_the_pairing_sector_but_a_restore_must_exclude_it() {
+    let limit = 0x1ff000 - 0x5000;
+    let mut bytes = sample();
+    bytes.resize(limit + 256, 0);
+    bytes[8..12].fill(0);
+    let len = (bytes.len() - 4096) as u32;
+    bytes[16..20].copy_from_slice(&len.to_le_bytes());
+    let program = crc32(&bytes[4096..]);
+    bytes[20..24].copy_from_slice(&program.to_le_bytes());
+    let seal = crc32(&bytes[..28]);
+    bytes[8..12].copy_from_slice(&seal.to_le_bytes());
+    let image = Image::parse(&bytes).unwrap();
+    let mut loader = Loader::new(0x5a, PUBLISHED[7] as usize);
+    loader.info = PUBLISHED;
+    loader.flash[limit..].fill(0x5a);
+    assert_eq!(restore(&mut loader, Side::Left, &image), Err(Error::Layout));
+    assert_eq!(loader.operations, 0);
+    let small = sample();
+    restore(&mut loader, Side::Left, &Image::parse(&small).unwrap()).unwrap();
+    assert!(loader.flash[limit..].iter().all(|&b| b == 0x5a));
+}
+
+#[test]
 fn alternate_offset_requires_the_exact_published_profile() {
     let bytes = sample();
     let image = Image::parse(&bytes).unwrap();

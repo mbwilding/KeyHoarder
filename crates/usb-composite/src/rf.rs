@@ -6,7 +6,7 @@ use dygma_connection::{
     link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
 };
 use dygma_protocol::{
-    BATTERY_SAVING, Error, HAS_KEYS, MAX_RF_SIZE, OwnedPacket, Packet, Side,
+    BATTERY_SAVING, Error, HAS_KEYS, MAX_RF_SIZE, OwnedPacket, Packet, ROWS, Side,
     rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},
 };
 use dygma_split_link::radio_delivery::RadioLighting;
@@ -60,6 +60,7 @@ pub struct Pipe {
     online: bool,
     lost: bool,
     parked: bool,
+    released: [u8; ROWS],
     fresh: bool,
     link: Link,
     rx: Deque<OwnedPacket, QUEUE_CAPACITY>,
@@ -77,6 +78,7 @@ impl Pipe {
             online: false,
             lost: false,
             parked: false,
+            released: [0; ROWS],
             fresh: false,
             link,
             rx: Deque::new(),
@@ -183,6 +185,7 @@ impl Pipe {
         hands: &mut Hands,
         battery: &mut Battery,
         cable: bool,
+        registered: bool,
         release: Release,
     ) -> Result<(Option<u8>, bool), Error> {
         if cable && self.link.state == State::Detached {
@@ -216,6 +219,14 @@ impl Pipe {
         }
         let result = match effects.callback {
             Some(CONNECTED) => {
+                self.released = packet
+                    .filter(|_| release == Release::LatchedLoss && !registered)
+                    .and_then(|p| p.payload.strip_prefix(rf::HANDOVER_HELD))
+                    .and_then(|rows| rows.try_into().ok())
+                    .unwrap_or_default();
+                for (mask, down) in self.released.iter_mut().zip(hands.rows(self.side)) {
+                    *mask &= !down;
+                }
                 hands.connected(rf::side_device(self.side), false);
                 Ok(())
             }
@@ -230,7 +241,10 @@ impl Pipe {
                 packet.expect("battery callback requires a received frame"),
             ),
             Some(HAS_KEYS) => hands
-                .keys(packet.expect("key callback requires a received frame"))
+                .keys_after_handover(
+                    packet.expect("key callback requires a received frame"),
+                    &mut self.released,
+                )
                 .map(|_| ()),
             _ => Ok(()),
         };
@@ -323,7 +337,13 @@ impl Pair {
             battery_status: events.inputs.borrow().battery.each_ref().map(|b| b.status),
             ..signals
         };
-        let effects = selector.step((now_us / 1000) as u32, signals);
+        let now = (now_us / 1000) as u32;
+        let wireless = self.release == Release::LatchedLoss && signals.wireless_board;
+        let effects = if wireless {
+            selector.step_with_usb_events(now, signals)
+        } else {
+            selector.step(now, signals)
+        };
         if effects.refresh_mode != 0 {
             self.delivery.refresh_mode();
         }
@@ -331,7 +351,11 @@ impl Pair {
         let notified = effects
             .notify_host
             .map(|host| self.notify_host(signals, host));
-        let cable = events.inputs.borrow().registered();
+        let cable = if wireless {
+            events.inputs.borrow().plugged_in(signals.connectors)
+        } else {
+            events.inputs.borrow().registered()
+        };
         let callbacks = self.dispatch_sides(events, now_us, cable);
         selector.host_requested |= callbacks.contains(&Ok(Some(HOST_CONNECTION_STATUS)));
         selector.mode_requested |= callbacks.contains(&Ok(Some(MODE_LED)));
@@ -403,12 +427,14 @@ impl Pair {
         now_us: u64,
         cable: [bool; 2],
     ) -> [Result<Option<u8>, Error>; 2] {
+        let registered = events.inputs.borrow().registered();
         let callbacks = core::array::from_fn(|i| {
             let (result, more) = self.pipes[i].dispatch(
                 now_us,
                 &mut self.hands,
                 &mut events.inputs.borrow_mut().battery[i],
                 cable[i],
+                registered[i],
                 self.release,
             )?;
             let side = self.pipes[i].side;

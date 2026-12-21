@@ -83,7 +83,19 @@ impl Hands {
     }
 
     pub fn keys(&mut self, packet: Packet<'_>) -> Result<bool, Error> {
-        let (side, rows) = packet.key_state()?;
+        self.keys_after_handover(packet, &mut [0; ROWS])
+    }
+
+    pub fn keys_after_handover(
+        &mut self,
+        packet: Packet<'_>,
+        released: &mut [u8; ROWS],
+    ) -> Result<bool, Error> {
+        let (side, mut rows) = packet.key_state()?;
+        for (latched, row) in released.iter_mut().zip(&mut rows) {
+            *latched &= *row;
+            *row &= !*latched;
+        }
         let saved = &mut self.rows[index(side)];
         let changed = *saved != rows;
         *saved = rows;

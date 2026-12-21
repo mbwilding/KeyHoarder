@@ -1,5 +1,5 @@
 use super::Gateway;
-use dygma_protocol::{MAX_RF_SIZE, Side};
+use dygma_protocol::{MAX_RF_SIZE, Side, rf::Address};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StartError {
@@ -12,7 +12,10 @@ pub enum StartError {
     Open(Side),
 }
 
-pub struct Radio<'a>(&'a mut Gateway);
+pub struct Radio<'a> {
+    gateway: &'a mut Gateway,
+    address: Option<Address>,
+}
 
 impl<'a> Radio<'a> {
     /// # Safety
@@ -28,6 +31,7 @@ impl<'a> Radio<'a> {
             return Err(StartError::Channels);
         }
         let address = unsafe { (gateway.suggest_address)() };
+        let configured = Address::new(address).ok_or(StartError::Address)?;
         check(unsafe { (gateway.set_address)(address) }).map_err(|_| StartError::Address)?;
         if let Some(dbm) = power_dbm {
             check(unsafe { (gateway.set_power)(u32::from(dbm)) }).map_err(|_| StartError::Power)?;
@@ -36,18 +40,28 @@ impl<'a> Radio<'a> {
         for side in [Side::Left, Side::Right] {
             check(unsafe { (gateway.open)(pipe(side)) }).map_err(|_| StartError::Open(side))?;
         }
-        Ok(Self(gateway))
+        Ok(Self {
+            gateway,
+            address: Some(configured),
+        })
+    }
+
+    pub fn address(&self) -> Option<Address> {
+        self.address
     }
 
     pub fn poll(&mut self) {
-        unsafe { (self.0.poll)() }
+        unsafe { (self.gateway.poll)() }
     }
 
     /// # Safety
     /// The gateway must be initialised with both scanner pipes open and remain
     /// active for the borrow. Serialise calls with the vendor poll loop.
     pub unsafe fn new(gateway: &'a mut Gateway) -> Self {
-        Self(gateway)
+        Self {
+            gateway,
+            address: None,
+        }
     }
 }
 
@@ -68,17 +82,17 @@ impl dygma_protocol::rf::Radio for Radio<'_> {
     fn read(&mut self, side: Side, buffer: &mut [u8]) -> Result<usize, u32> {
         let id = pipe(side);
         let mut used = 0;
-        check(unsafe { (self.0.used)(id, &mut used) })?;
+        check(unsafe { (self.gateway.used)(id, &mut used) })?;
         let len = buffer.len().min(usize::from(used));
         if len > 0 {
-            check(unsafe { (self.0.receive)(id, buffer.as_mut_ptr(), len as u16) })?;
+            check(unsafe { (self.gateway.receive)(id, buffer.as_mut_ptr(), len as u16) })?;
         }
         Ok(len)
     }
 
     fn free(&mut self, side: Side) -> Result<usize, u32> {
         let mut free = 0;
-        check(unsafe { (self.0.free)(pipe(side), &mut free) })?;
+        check(unsafe { (self.gateway.free)(pipe(side), &mut free) })?;
         Ok(free.into())
     }
 
@@ -88,6 +102,6 @@ impl dygma_protocol::rf::Radio for Radio<'_> {
             return Err(1);
         }
         buffer[..frame.len()].copy_from_slice(frame);
-        check(unsafe { (self.0.send)(pipe(side), buffer.as_mut_ptr(), frame.len() as u16) })
+        check(unsafe { (self.gateway.send)(pipe(side), buffer.as_mut_ptr(), frame.len() as u16) })
     }
 }

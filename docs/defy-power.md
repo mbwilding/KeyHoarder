@@ -251,7 +251,25 @@ The [restart trials](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart.
 * Another 82 trials moved the layer press from 234 to 274 ms. The two halves recovered the selected layer and returned to the base layer.
 * Across 182 trials the switch opened from 280 to 370 ms. USB received the release in 4 to 7 simulated milliseconds. Before deferral the left hand took up to 10 ms in the same sweep.
 
-These trials interrupt the inner RF packet. A reset inside an outer coprocessor frame still needs a separate check. A valid payload can itself contain the bytes of a restart notification.
+### Interrupted coprocessor frames
+
+The outer `DS` reply can span several SPI reads. After a reset, even one byte left in the decoder could prevent the next `4001` from reaching the half. The [SPI decoder](../keyboards/dygma/defy/rp2040/src/coprocessor/spi/burst.rs) checks for an empty restart notification with its exact checksum at the start of a new read. If those bytes finish a valid enclosing frame, that frame wins. With no unfinished frame the normal decoder delivers a restart immediately.
+
+Only a complete, isolated notification following an unfinished frame schedules a 4 ms deadline. The scheduler defers new writes and services ready reads first. With no continuation it discards the partial frame and delivers one restart. There is no periodic check. A fresh key can settle during this wait. If the last confirmed matrix was empty and no key write might have reached the radio, the half keeps the fresh press through the handshake.
+
+* Across 10,240 decoder tests the notification followed every cut in a 10 byte acknowledgement and a 72 byte read reply, with all 128 ways to split the eight notification bytes across reads. Each case recovered once across timer wrap.
+* In 7,296 trials the same bytes appeared in every possible position in a 64 byte payload. A continuation ready at the deadline preserved the original frame. A checksum ending in `44` completed immediately. Corrupt notifications and a damaged enclosing frame did not restart the radio.
+* In 852 [USB trials](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart.rs), both hands recovered from all 71 cuts with three reply timings, whether or not the Neuron observed the disconnect. Another 28 tests covered a 6 ms tap during recovery or after an idle interval. The previous code lost a tap starting 1 ms after the restart.
+
+The 4 ms window is a model assumption. An embedded notification isolated across reads for longer can still look like a restart. This path does not recover a restart bundled with other bytes in the same read after a truncated frame, or a reset while chip select remains asserted.
+
+### Lost SPI grants and confirmations
+
+A simulated reset while waiting for permission to send a key previously stopped the [link](../keyboards/dygma/defy/rp2040/src/coprocessor/spi.rs) with `UnexpectedCommand` at 203 ms. If the coprocessor returns READY or DATA_READY instead of a grant, the half knows it has not sent the key. It accepts a restart or, after 3 ms from submission, asks for application status before trying the queued keys again. A read interrupted by DATA_READY gets one further request. Repeated DATA_READY without a body returns an error and leaves the link idle.
+
+After the write body has gone out, a missing confirmation or interrupted read of its acknowledgement cannot establish whether the Neuron already received the press. On restart the half suppresses a possible duplicate. A press lost before forwarding can therefore be missed. This affected 12 cases where the model deliberately dropped the first press after the write. The next tap arrived once in every case.
+
+The [bus model](../keyboards/dygma/defy/rp2040/src/board/tests/usb/bus.rs) injected faults between complete transactions during a press or release on either hand at three reply speeds. In 12 trials without a restart the affected edge arrived over USB in 7 to 8 simulated milliseconds after one status query. Another 60 trials reset before a grant, confirmation or acknowledgement read, including packets already on their way to the Neuron. No press was duplicated. USB cleared every reported press within 25 simulated milliseconds of the switch opening. These timings exclude physical radio delays. The wired lab image still omits RF.
 
 ### Layer timing with the RF selector
 

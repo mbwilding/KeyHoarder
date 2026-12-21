@@ -13,41 +13,117 @@ pub const QUEUE_CAPACITY: usize = 127;
 pub const RF_ADDRESS: u8 = 50;
 pub const HALF_ADDRESS_OFFSET: u32 = 0x001f_f000;
 
+/// The alternate bit changes on each new press of that switch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyReport {
+    pub rows: [u8; ROWS],
+    alternate: [u8; ROWS],
+}
+
+impl KeyReport {
+    pub fn new(rows: [u8; ROWS], alternate: [u8; ROWS]) -> Self {
+        Self {
+            rows,
+            alternate: core::array::from_fn(|i| alternate[i] & rows[i]),
+        }
+    }
+
+    pub fn repeated(self, previous: Self) -> [u8; ROWS] {
+        core::array::from_fn(|i| {
+            self.rows[i] & previous.rows[i] & (self.alternate[i] ^ previous.alternate[i])
+        })
+    }
+
+    pub fn subset(self, mask: [u8; ROWS]) -> Self {
+        Self::new(
+            core::array::from_fn(|i| self.rows[i] & mask[i]),
+            self.alternate,
+        )
+    }
+
+    pub fn encode(self, out: &mut [u8; ROWS * 2]) -> &[u8] {
+        out[..ROWS].copy_from_slice(&self.rows);
+        let mut len = ROWS;
+        if self.alternate != [0; ROWS] {
+            for (row, bits) in self.rows.into_iter().zip(self.alternate) {
+                if row != 0 {
+                    out[len] = bits;
+                    len += 1;
+                }
+            }
+        }
+        &out[..len]
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let (rows, mut extra) = bytes
+            .split_first_chunk::<ROWS>()
+            .ok_or(Error::InvalidLength)?;
+        let mut alternate = [0; ROWS];
+        if !extra.is_empty() {
+            for (&row, bits) in rows.iter().zip(&mut alternate) {
+                if row != 0 {
+                    let (&value, rest) = extra.split_first().ok_or(Error::InvalidLength)?;
+                    if value & !row != 0 {
+                        return Err(Error::InvalidLength);
+                    }
+                    *bits = value;
+                    extra = rest;
+                }
+            }
+            if !extra.is_empty() || alternate == [0; ROWS] {
+                return Err(Error::InvalidLength);
+            }
+        }
+        Ok(Self {
+            rows: *rows,
+            alternate,
+        })
+    }
+}
+
 /// Optional CONNECTED payload. Only a queued report can be acknowledged here.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Handover {
-    pub held: [u8; ROWS],
+    pub held: KeyReport,
     pub queued: bool,
 }
 
 impl Handover {
-    pub const SEEN: &'static [u8] = &[1];
+    pub const OFFER: &'static [u8] = b"DFK1";
+    pub const ACCEPT: &'static [u8] = &[2];
+    pub const SEEN: &'static [u8] = &[3];
 
-    pub fn encode(self) -> [u8; 4 + ROWS] {
-        let mut bytes = [0; 4 + ROWS];
-        bytes[..4].copy_from_slice(if self.queued { b"DFH2" } else { b"DFH1" });
-        bytes[4..].copy_from_slice(&self.held);
-        bytes
+    pub fn encode(self, out: &mut [u8; 4 + ROWS * 2]) -> &[u8] {
+        if self.held.rows == [0; ROWS] {
+            return Self::OFFER;
+        }
+        out[..4].copy_from_slice(if self.queued { b"DFK3" } else { b"DFK2" });
+        out[4..4 + ROWS].copy_from_slice(&self.held.rows);
+        out[4 + ROWS..].copy_from_slice(&self.held.alternate);
+        out
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
+        if bytes == Self::OFFER {
+            return Some(Self::default());
+        }
         let (tag, rows) = bytes.split_first_chunk::<4>()?;
         let queued = match tag {
-            b"DFH1" => false,
-            b"DFH2" => true,
+            b"DFK2" => false,
+            b"DFK3" => true,
             _ => return None,
         };
-        Some(Self {
-            held: rows.try_into().ok()?,
-            queued,
-        })
+        let (&rows, bits) = rows.split_first_chunk::<ROWS>()?;
+        let held = KeyReport::new(rows, bits.try_into().ok()?);
+        (rows != [0; ROWS] && held.alternate == bits).then_some(Self { held, queued })
     }
 
-    pub fn reply(self, previous: Option<[u8; ROWS]>) -> &'static [u8] {
+    pub fn reply(self, previous: Option<KeyReport>) -> &'static [u8] {
         if self.queued && previous == Some(self.held) {
             Self::SEEN
         } else {
-            &[]
+            Self::ACCEPT
         }
     }
 }

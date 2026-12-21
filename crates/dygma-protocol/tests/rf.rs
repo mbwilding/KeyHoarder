@@ -7,29 +7,89 @@ const KEYS: &[u8] = &[0x44, 0x50, 10, 4, 5, 0x12, 1, 2, 0, 0, 128];
 
 #[test]
 fn only_an_exact_queued_handover_can_skip_a_report() {
-    use dygma_protocol::rf::Handover;
-    let held = [1, 2, 0, 0, 128];
+    use dygma_protocol::rf::{Handover, KeyReport};
+    let rows = [1, 2, 0, 0, 128];
+    let held = KeyReport::new(rows, [1, 0, 0, 0, 128]);
+    let mut buffer = [0; 14];
+    assert_eq!(Handover::decode(Handover::OFFER), Some(Handover::default()));
+    assert_eq!(Handover::default().encode(&mut buffer), Handover::OFFER);
     for queued in [false, true] {
         let handover = Handover { held, queued };
-        let bytes = handover.encode();
-        assert_eq!(&bytes[..4], if queued { b"DFH2" } else { b"DFH1" });
-        assert_eq!(Handover::decode(&bytes), Some(handover));
+        let bytes = handover.encode(&mut buffer);
+        assert_eq!(&bytes[..4], if queued { b"DFK3" } else { b"DFK2" });
+        assert_eq!(Handover::decode(bytes), Some(handover));
         assert_eq!(
             handover.reply(Some(held)),
-            if queued { Handover::SEEN } else { &[] }
+            if queued {
+                Handover::SEEN
+            } else {
+                Handover::ACCEPT
+            }
         );
-        assert!(handover.reply(None).is_empty());
-        for i in 0..held.len() {
-            let mut other = held;
+        assert_eq!(handover.reply(None), Handover::ACCEPT);
+        assert_eq!(
+            handover.reply(Some(KeyReport::new(rows, [0; 5]))),
+            Handover::ACCEPT
+        );
+        for i in 0..rows.len() {
+            let mut other = rows;
             other[i] ^= 1;
-            assert!(handover.reply(Some(other)).is_empty());
+            assert_eq!(
+                handover.reply(Some(KeyReport::new(other, [255; 5]))),
+                Handover::ACCEPT
+            );
         }
         for end in 0..bytes.len() {
             assert_eq!(Handover::decode(&bytes[..end]), None);
         }
-        assert_eq!(Handover::decode(&[bytes.as_slice(), &[0]].concat()), None);
+        assert_eq!(Handover::decode(&[bytes, &[0]].concat()), None);
+        buffer[9] |= 2;
+        assert_eq!(Handover::decode(&buffer), None);
     }
     assert_eq!(Handover::decode(b"DFH3abcde"), None);
+}
+
+#[test]
+fn alternate_presses_only_tag_occupied_rows_and_never_retrigger_a_hold() {
+    use dygma_protocol::rf::KeyReport;
+    let mut out = [0; 10];
+    for occupied in 0..32 {
+        let rows = core::array::from_fn(|i| if occupied & (1 << i) != 0 { 0x81 } else { 0 });
+        let first = KeyReport::new(rows, [0; 5]);
+        assert_eq!(first.encode(&mut out), rows);
+        for toggles in 0..32 {
+            let bits = core::array::from_fn(|i| {
+                if toggles & (1 << i) != 0 {
+                    rows[i] & 1
+                } else {
+                    0
+                }
+            });
+            let next = KeyReport::new(rows, bits);
+            let bytes = next.encode(&mut out);
+            let extra = if bits == [0; 5] {
+                0
+            } else {
+                rows.iter().filter(|&&r| r != 0).count()
+            };
+            assert_eq!(bytes.len(), 5 + extra);
+            assert_eq!(KeyReport::decode(bytes), Ok(next));
+            assert_eq!(first.repeated(next), bits);
+            assert_eq!(next.repeated(first), bits);
+            assert_eq!(next.repeated(next), [0; 5]);
+            assert_eq!(next.repeated(KeyReport::default()), [0; 5]);
+        }
+    }
+    for invalid in [
+        &[0; 4][..],
+        &[0; 6],
+        &[1, 0, 0, 0, 0, 0],
+        &[1, 0, 0, 0, 0, 2],
+        &[1, 0, 0, 0, 1, 1],
+        &[1, 0, 0, 0, 0, 1, 1],
+    ] {
+        assert_eq!(KeyReport::decode(invalid), Err(Error::InvalidLength));
+    }
 }
 
 #[test]

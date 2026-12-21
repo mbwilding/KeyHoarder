@@ -61,13 +61,21 @@ pub struct Pipe {
     lost: bool,
     parked: bool,
     released: [u8; ROWS],
-    last_keys: Option<[u8; ROWS]>,
+    last_keys: Option<rf::KeyReport>,
+    tagged: bool,
     fresh: bool,
     link: Link,
     rx: Deque<OwnedPacket, QUEUE_CAPACITY>,
     tx: Transmitter,
     pending: [u8; MAX_RF_SIZE],
     buffered: usize,
+}
+
+#[derive(Default)]
+struct Dispatch {
+    command: Option<u8>,
+    more: bool,
+    repeated: [u8; ROWS],
 }
 
 impl Pipe {
@@ -81,6 +89,7 @@ impl Pipe {
             parked: false,
             released: [0; ROWS],
             last_keys: None,
+            tagged: false,
             fresh: false,
             link,
             rx: Deque::new(),
@@ -189,7 +198,7 @@ impl Pipe {
         cable: bool,
         registered: bool,
         release: Release,
-    ) -> Result<(Option<u8>, bool), Error> {
+    ) -> Result<Dispatch, Error> {
         if registered || cable {
             self.last_keys = None;
         }
@@ -198,7 +207,7 @@ impl Pipe {
             if self.parked {
                 self.clear_rx();
             }
-            return Ok((None, false));
+            return Ok(Dispatch::default());
         }
         let lost = core::mem::take(&mut self.lost) && release == Release::LatchedLoss;
         let packet = self.rx.front().map(OwnedPacket::packet);
@@ -213,29 +222,38 @@ impl Pipe {
                     .is_some_and(|p| rf::incoming(self.side, p) == Incoming::Reconnect),
             },
         );
+        if self.tagged && effects.callback == Some(CONNECTED) && effects.send.is_none() {
+            self.rx.pop_front();
+            return Ok(Dispatch::default());
+        }
         let handover = packet
             .filter(|_| {
                 effects.callback == Some(CONNECTED)
+                    && effects.send == Some(CONNECTED)
                     && release == Release::LatchedLoss
                     && !registered
                     && !cable
             })
-            .and_then(|p| rf::Handover::decode(p.payload))
-            .unwrap_or_default();
+            .and_then(|p| rf::Handover::decode(p.payload));
         if let Some(command) = effects.send {
             let request = Packet {
                 device: 0,
                 command,
                 more: false,
-                payload: handover.reply(self.last_keys),
+                payload: handover.map_or(&[][..], |h| h.reply(self.last_keys)),
             };
             self.tx.enqueue(rf::outgoing(self.side, request)?)?;
         }
+        let mut repeated = [0; ROWS];
         let result = match effects.callback {
-            Some(CONNECTED) => {
-                self.released = handover.held;
+            Some(CONNECTED) if effects.send == Some(CONNECTED) => {
+                self.tagged = handover.is_some();
+                if !self.tagged {
+                    self.last_keys = None;
+                }
+                self.released = handover.unwrap_or_default().held.rows;
                 // A half can lose the acknowledgement before its press reaches us.
-                let seen = self.last_keys.unwrap_or([u8::MAX; ROWS]);
+                let seen = self.last_keys.map_or([u8::MAX; ROWS], |r| r.rows);
                 for ((mask, down), previous) in self
                     .released
                     .iter_mut()
@@ -259,13 +277,27 @@ impl Pipe {
             ),
             Some(HAS_KEYS) => {
                 let packet = packet.expect("key callback requires a received frame");
-                hands
-                    .keys_after_handover(packet, &mut self.released)
-                    .map(|_| {
-                        if release == Release::LatchedLoss && !registered && !cable {
-                            self.last_keys = packet.payload.try_into().ok();
+                if self.tagged && !registered && !cable {
+                    rf::KeyReport::decode(packet.payload).and_then(|keys| {
+                        if let Some(previous) = self.last_keys {
+                            repeated = keys.repeated(previous);
+                            for (mask, fresh) in self.released.iter_mut().zip(repeated) {
+                                *mask &= !fresh;
+                            }
                         }
+                        hands.keys_after_handover(
+                            Packet {
+                                payload: &keys.rows,
+                                ..packet
+                            },
+                            &mut self.released,
+                        )?;
+                        self.last_keys = Some(keys);
+                        Ok(())
                     })
+                } else {
+                    hands.keys(packet).map(|_| ())
+                }
             }
             _ => Ok(()),
         };
@@ -281,7 +313,11 @@ impl Pipe {
             self.clear_rx();
             self.tx.clear();
         }
-        result.map(|_| (effects.callback, more))
+        result.map(|_| Dispatch {
+            command: effects.callback,
+            more,
+            repeated,
+        })
     }
 }
 
@@ -449,8 +485,13 @@ impl Pair {
         cable: [bool; 2],
     ) -> [Result<Option<u8>, Error>; 2] {
         let registered = events.inputs.borrow().registered();
+        let mut repeats = dygma_split_link::Matrix::default();
         let callbacks = core::array::from_fn(|i| {
-            let (result, more) = self.pipes[i].dispatch(
+            let Dispatch {
+                command: result,
+                more,
+                repeated,
+            } = self.pipes[i].dispatch(
                 now_us,
                 &mut self.hands,
                 &mut events.inputs.borrow_mut().battery[i],
@@ -459,6 +500,9 @@ impl Pair {
                 self.release,
             )?;
             let side = self.pipes[i].side;
+            if repeated != [0; ROWS] {
+                repeats.update(side, repeated);
+            }
             if result == Some(CONNECTED) {
                 let fresh = self
                     .pipes
@@ -498,6 +542,11 @@ impl Pair {
             .borrow_mut()
             .radio(&self.hands, callbacks.map(|c| c == Ok(Some(HAS_KEYS))));
         events.set_telemetry(events.inputs.borrow().telemetry());
+        let repeated = repeats.rows();
+        if repeated != [0; ROWS] {
+            let released = core::array::from_fn(|i| events.scanned[i].get() & !repeated[i]);
+            events.scan_rows(released, &mut || {});
+        }
         events.scan_rows(rows, &mut || {});
         self.cancel_sleep(events);
         callbacks

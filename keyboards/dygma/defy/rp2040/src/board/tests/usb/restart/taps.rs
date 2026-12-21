@@ -246,3 +246,222 @@ fn a_held_modifier_is_distinct_from_the_interrupted_key() {
         }
     }
 }
+
+#[test]
+fn a_new_press_after_two_lost_releases_is_not_a_continuous_hold() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for shift in [false, true] {
+                for loss in 0..=2 {
+                    for at in [240, 244, 247, 252] {
+                        for visible in [false, true] {
+                            check_repeated(
+                                delay,
+                                fragment,
+                                active,
+                                shift,
+                                loss,
+                                Some((at, visible)),
+                            );
+                        }
+                    }
+                    check_repeated(delay, fragment, active, shift, loss, None);
+                }
+            }
+        }
+    }
+}
+
+fn check_repeated(
+    delay: u32,
+    fragment: usize,
+    active: usize,
+    shift: bool,
+    loss: usize,
+    reset: Option<(u32, bool)>,
+) {
+    session(
+        delay,
+        fragment,
+        |_| {},
+        |io, rig, poll| {
+            let mut reports = Vec::new();
+            let mut dropped = 0;
+            for now in START_MS..390 {
+                let mut rows = [[0; 5]; 2];
+                if shift && (170..350).contains(&now) {
+                    rows[1 - active] = SHIFT[1 - active];
+                }
+                if (200..220).contains(&now)
+                    || (240..270).contains(&now)
+                    || (300..320).contains(&now)
+                {
+                    rows[active] = DOWN[active];
+                }
+                if let Some((at, visible)) = reset
+                    && now == at
+                {
+                    restart(rig, active, now, visible);
+                }
+                if now == 220 || now == 270 {
+                    dropped = 0;
+                }
+                let drop_release = dropped < loss && matches!(now, 220..240 | 270..300);
+                if drop_release {
+                    rig.hands[active].bus().drop_keys = Some([0; 5]);
+                }
+                rig.tick(now, 0, rows);
+                if drop_release && rig.hands[active].bus().drop_keys.is_none() {
+                    dropped += 1;
+                }
+                if now == 239 || now == 299 {
+                    assert_eq!(dropped, loss);
+                }
+                poll();
+                keyboard_reports(io, now, &mut reports);
+            }
+            rig.connected(0);
+            let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+            let mods = if !shift {
+                0
+            } else if active == 0 {
+                32
+            } else {
+                2
+            };
+            let down = (m | mods, k);
+            let up = (mods, 0);
+            let taps = if shift {
+                assert_eq!(reports.first(), Some(&(174, mods, 0)));
+                assert_eq!(reports.last().map(|&(_, m, k)| (m, k)), Some((0, 0)));
+                &reports[1..reports.len() - 1]
+            } else {
+                &reports[..]
+            };
+            let states: Vec<_> = taps.iter().map(|&(_, m, k)| (m, k)).collect();
+            assert_eq!(
+                states,
+                [down, up, down, up, down, up],
+                "{active} {delay} {reset:?} {loss} {reports:?}"
+            );
+            assert_eq!(taps[0].0, 204);
+            assert!((244..=265).contains(&taps[2].0));
+            assert_eq!(taps[4].0, 304);
+            assert!((324..=326).contains(&taps[5].0));
+            assert_eq!(rig.connections[active], 1 + usize::from(reset.is_some()));
+            assert_eq!(rig.connections[1 - active], 1);
+            if reset.is_none() {
+                assert_eq!(taps[2].0, 244);
+                assert_eq!(taps[5].0, 324);
+                if loss == 2 {
+                    assert_eq!(taps[1].0, taps[2].0);
+                    assert_eq!(taps[3].0, taps[4].0);
+                }
+                assert_eq!(rig.hands[active].bus().key_writes.len(), 10);
+            }
+        },
+    )
+}
+
+#[test]
+fn a_second_hold_survives_a_restart_without_an_extra_press() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for visible in [false, true] {
+                session(
+                    delay,
+                    fragment,
+                    |_| {},
+                    |io, rig, poll| {
+                        let mut reports = Vec::new();
+                        for now in START_MS..400 {
+                            let mut rows = [[0; 5]; 2];
+                            if (200..220).contains(&now)
+                                || (240..320).contains(&now)
+                                || (350..360).contains(&now)
+                            {
+                                rows[active] = DOWN[active];
+                            }
+                            if now == 260 {
+                                restart(rig, active, now, visible);
+                            }
+                            rig.tick(now, 0, rows);
+                            poll();
+                            keyboard_reports(io, now, &mut reports);
+                        }
+                        rig.connected(0);
+                        let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+                        let released = if visible { 261 } else { 324 };
+                        assert_eq!(
+                            reports,
+                            [
+                                (204, m, k),
+                                (224, 0, 0),
+                                (244, m, k),
+                                (released, 0, 0),
+                                (354, m, k),
+                                (364, 0, 0)
+                            ]
+                        );
+                        let sent = rig.hands[active]
+                            .bus()
+                            .key_writes
+                            .iter()
+                            .filter(|&&r| r == DOWN[active])
+                            .count();
+                        assert_eq!(sent, 3);
+                    },
+                )
+            }
+        }
+    }
+}
+
+#[test]
+fn recovering_a_partial_release_leaves_the_shift_on_the_same_half_down() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            session(
+                delay,
+                fragment,
+                |_| {},
+                |io, rig, poll| {
+                    let mut reports = Vec::new();
+                    for now in START_MS..360 {
+                        let mut rows = [[0; 5]; 2];
+                        if (180..320).contains(&now) {
+                            rows[active] = SHIFT[active];
+                        }
+                        if (200..220).contains(&now) || (240..280).contains(&now) {
+                            for (row, bits) in rows[active].iter_mut().zip(DOWN[active]) {
+                                *row |= bits;
+                            }
+                        }
+                        if now == 225 || now == 240 {
+                            assert!(rig.hands[active].bus().drop_keys.is_none());
+                        }
+                        if now == 220 || now == 225 {
+                            rig.hands[active].bus().drop_keys = Some(SHIFT[active]);
+                        }
+                        if now == 244 {
+                            restart(rig, active, now, false);
+                        }
+                        rig.tick(now, 0, rows);
+                        poll();
+                        keyboard_reports(io, now, &mut reports);
+                    }
+                    rig.connected(0);
+                    let (m, k, shift) = if active == 0 { (1, 0, 2) } else { (0, 8, 32) };
+                    let both = (m | shift, k);
+                    let held = (shift, 0);
+                    let states: Vec<_> = reports.iter().map(|&(_, m, k)| (m, k)).collect();
+                    assert_eq!(
+                        states,
+                        [held, both, held, both, held, (0, 0)],
+                        "{active} {delay} {reports:?}"
+                    );
+                },
+            )
+        }
+    }
+}

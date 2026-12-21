@@ -133,7 +133,9 @@ impl Bus {
         if let Ok((packet, _)) = dygma_protocol::Packet::from_rf(&data)
             && packet.command == dygma_protocol::HAS_KEYS
         {
-            let rows = packet.payload.try_into().unwrap();
+            let rows = dygma_protocol::rf::KeyReport::decode(packet.payload)
+                .unwrap()
+                .rows;
             self.key_writes.push(rows);
             if self.drop_keys.take_if(|wanted| *wanted == rows).is_some() {
                 data.clear();

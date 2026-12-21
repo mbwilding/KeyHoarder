@@ -8,7 +8,7 @@ use dygma_neuron_wireless::{
     bridge::Bridge,
     connection::{
         Selector, Signals,
-        link::State,
+        link::{CONNECTED, State},
         rf::{Pair, Release},
     },
 };
@@ -67,6 +67,7 @@ fn session(
         events: &events,
         pair: Pair::new(Release::LatchedLoss),
         selector: Selector::new(false),
+        connections: [0; 2],
         hands: halves
             .each_mut()
             .map(|half| Hand::boot(half, delay, fragment)),
@@ -79,6 +80,7 @@ struct Rig<'a> {
     bridge: Bridge<'a>,
     pair: Pair,
     selector: Selector,
+    connections: [usize; 2],
     hands: [Hand<'a>; 2],
 }
 
@@ -105,17 +107,14 @@ impl Rig<'_> {
             connectors: pins,
             ..Default::default()
         };
-        for result in self
-            .pair
-            .step(
-                self.events,
-                &mut self.selector,
-                u64::from(now) * 1000,
-                signals,
-            )
-            .callbacks
-        {
-            result.unwrap();
+        let turn = self.pair.step(
+            self.events,
+            &mut self.selector,
+            u64::from(now) * 1000,
+            signals,
+        );
+        for (total, result) in self.connections.iter_mut().zip(turn.callbacks) {
+            *total += usize::from(result.unwrap() == Some(CONNECTED));
         }
         self.pair.poll_lighting(self.events);
     }

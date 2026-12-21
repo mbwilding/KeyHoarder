@@ -96,6 +96,7 @@ pub struct Half {
 }
 
 impl Half {
+    #[cfg_attr(feature = "layout", inline)]
     pub fn new(side: Side) -> Self {
         Self {
             side,
@@ -137,6 +138,7 @@ impl Half {
         self.phase == Phase::Online
     }
 
+    #[cfg_attr(feature = "layout", inline)]
     fn reset(&mut self) {
         self.phase = Phase::Start;
         self.step = Step::Idle;

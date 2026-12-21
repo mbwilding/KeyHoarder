@@ -60,7 +60,7 @@ fn connected<'a>(half: &'a mut Half) -> (Driver<Model, Radio<'a>>, idle::Schedul
     let read = Frame::read_pipe(side).command;
     regs.expect_write(&wire(read, &[]));
     regs.expect_read(&wire(read | 0x8000, &packet(rf::NEURON, 1, &[])));
-    expect_output(regs, side, 2, &[], true);
+    expect_output(regs, side, 2, rf::Handover::OFFER, true);
     let display = [
         packet(rf::NEURON, 2, &[]),
         packet(rf::NEURON, 52, &[1, 0, 0, 0]),

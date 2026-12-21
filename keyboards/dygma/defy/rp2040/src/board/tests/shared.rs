@@ -392,7 +392,10 @@ fn a_cable_switch_at_any_spi_byte_requires_a_fresh_probe() {
                 exchange(&mut driver, &mut radio, &wire(1, &[]), &wire(0x8001, &[1]));
             }
             exchange(&mut driver, &mut radio, &query, &probe);
-            let connected = wire(write, &packet(rf::side_device(side), 2, &[]));
+            let connected = wire(
+                write,
+                &packet(rf::side_device(side), 2, rf::Handover::OFFER),
+            );
             exchange(&mut driver, &mut radio, &connected, &wire(0x8002, &[0, 0]));
             assert!(!radio.transmit(|_| panic!()).unwrap());
         }
@@ -425,7 +428,12 @@ fn lost_status_recovers_on_the_shared_bus_without_reopening_the_radio() {
         exchange(&mut driver, &mut radio, &query, &incoming(1));
         let ack = wire(0x8002, &[0, 0]);
         let ready = [ack.clone(), wire(0x4011, &[pipe])].concat();
-        exchange(&mut driver, &mut radio, &outgoing(2, &[]), &ready);
+        exchange(
+            &mut driver,
+            &mut radio,
+            &outgoing(2, rf::Handover::OFFER),
+            &ready,
+        );
         exchange(&mut driver, &mut radio, &query, &incoming(2));
         exchange(&mut driver, &mut radio, &outgoing(HAS_KEYS, &[0; 5]), &ack);
         for (t, rows) in [(215, [1; 5]), (221, [0; 5])] {

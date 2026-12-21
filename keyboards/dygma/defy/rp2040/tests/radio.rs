@@ -405,6 +405,39 @@ fn confirmed_tap(radio: &mut Radio<'_>, side: Side, start: u32) {
 }
 
 #[test]
+fn alternate_press_bits_require_an_explicit_ack_on_every_connection() {
+    for side in [Side::Left, Side::Right] {
+        let mut half = radio_startup::paired(side);
+        let mut radio = connected(&mut half, side);
+        let mut now = 0;
+        for ack in [&[][..], rf::Handover::ACCEPT, &[]] {
+            read(&mut radio, side, &controller(side, 1, &[])).unwrap();
+            send(&mut radio, side, |p| {
+                assert_eq!(p.payload, rf::Handover::OFFER)
+            });
+            read(&mut radio, side, &controller(side, 2, ack)).unwrap();
+            send(&mut radio, side, |p| assert_eq!(p.payload, [0; 5]));
+            for tap in 0..2 {
+                for down in [true, false] {
+                    let rows = [0, 0, u8::from(down), 0, 0];
+                    for t in 0..=5 {
+                        radio.advance(now, t == 0 && down, || rows);
+                        now += 1;
+                    }
+                    send(&mut radio, side, |p| {
+                        if !ack.is_empty() && tap == 1 && down {
+                            assert_eq!(p.payload, [0, 0, 1, 0, 0, 1]);
+                        } else {
+                            assert_eq!(p.payload, rows);
+                        }
+                    });
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn newer_keys_and_link_changes_cancel_the_release_refresh() {
     #[derive(Debug)]
     enum Change {

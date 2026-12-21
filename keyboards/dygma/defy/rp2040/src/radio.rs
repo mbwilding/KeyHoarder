@@ -74,7 +74,9 @@ pub struct Radio<'a> {
     pub(super) parked: bool,
     input: [u8; MAX_RF_SIZE],
     len: usize,
-    keys: heapless::Deque<[u8; ROWS], 8>,
+    keys: heapless::Deque<rf::KeyReport, 8>,
+    alternate: [u8; ROWS],
+    tagged: bool,
     released_at: Option<u32>,
     // Allow fresh edges to queue while the live RF pipe completes its handshake.
     handover: Option<RejoinWindow>,
@@ -123,6 +125,8 @@ impl Half {
                 input: [0; MAX_RF_SIZE],
                 len: 0,
                 keys: heapless::Deque::new(),
+                alternate: [u8::MAX; ROWS],
+                tagged: false,
                 released_at: None,
                 handover: None,
                 connect: false,
@@ -399,11 +403,16 @@ impl<'a> Radio<'a> {
     }
 
     fn begin_handover(&mut self, now: u32, held: [u8; ROWS]) {
+        let first = self.keys.front().copied();
+        let report = first.map_or_else(
+            || rf::KeyReport::new(held, self.alternate),
+            |keys| keys.subset(held),
+        );
         self.handover = Some(RejoinWindow {
             since: now,
             report: rf::Handover {
-                held,
-                queued: held != [0; ROWS] && self.keys.front() == Some(&held),
+                held: report,
+                queued: report.rows != [0; ROWS] && first == Some(report),
             },
         });
     }
@@ -447,7 +456,7 @@ impl<'a> Radio<'a> {
             self.clear_handover();
         }
         if release {
-            let _ = self.keys.push_back([0; ROWS]);
+            let _ = self.keys.push_back(rf::KeyReport::default());
         } else if state == Pipe::Releasing {
             self.pipe = Pipe::NeedsStartup;
         }
@@ -508,7 +517,7 @@ impl<'a> Radio<'a> {
                 .keys
                 .iter()
                 .enumerate()
-                .all(|(i, keys)| *keys == [0; ROWS] || (i == 0 && *keys == rows))
+                .all(|(i, keys)| keys.rows == [0; ROWS] || (i == 0 && keys.rows == rows))
         {
             self.release_and_sync();
         }
@@ -618,6 +627,14 @@ impl<'a> Radio<'a> {
         if self.half.keys.stable == previous {
             return;
         }
+        for ((bits, before), after) in self
+            .alternate
+            .iter_mut()
+            .zip(previous)
+            .zip(self.half.keys.stable)
+        {
+            *bits ^= after & !before;
+        }
         if matches!(self.rejoin, Rejoin::OnInput) {
             self.rejoin = Rejoin::Probe;
             self.begin_handover(now, self.half.handover_held);
@@ -627,9 +644,11 @@ impl<'a> Radio<'a> {
             if self.keys.is_full() {
                 self.keys.pop_back();
             }
-            let last = self.keys.back().copied().or(self.half.sent);
+            let last = self.keys.back().map(|r| r.rows).or(self.half.sent);
             if last != Some(self.half.keys.stable) {
-                let _ = self.keys.push_back(self.half.keys.stable);
+                let _ = self
+                    .keys
+                    .push_back(rf::KeyReport::new(self.half.keys.stable, self.alternate));
             }
         }
     }
@@ -701,7 +720,7 @@ impl<'a> Radio<'a> {
                     return Ok(());
                 }
                 if let Outgoing::Keys(rows) = out {
-                    if self.keys.front() == Some(&rows) {
+                    if self.keys.front().is_some_and(|r| r.rows == rows) {
                         self.keys.pop_front();
                     }
                     // A local acknowledgement cannot confirm delivery to the Neuron.
@@ -737,10 +756,14 @@ impl<'a> Radio<'a> {
             if self.handover.is_none() && (self.half.online() || self.watch_columns()) {
                 // A local acknowledgement does not prove the Neuron saw the press.
                 if self.keys.is_empty() && stable != [0; ROWS] {
-                    let _ = self.keys.push_back(stable);
+                    let _ = self
+                        .keys
+                        .push_back(rf::KeyReport::new(stable, self.alternate));
                 }
-                let first = self.keys.front().copied().unwrap_or_default();
-                self.begin_handover(self.now, core::array::from_fn(|i| held[i] & first[i]));
+                if self.keys.is_empty() {
+                    held = [0; ROWS];
+                }
+                self.begin_handover(self.now, held);
             }
         }
         self.half.monitor = Default::default();
@@ -865,11 +888,13 @@ impl<'a> Radio<'a> {
                             self.rejoin = Rejoin::Idle;
                             self.half.reset();
                         } else {
-                            let seen = packet.command == 2
-                                && packet.payload == rf::Handover::SEEN
-                                && self.half.phase == Phase::Ack;
-                            if seen {
-                                packet.payload = &[];
+                            let ack = packet.command == 2 && self.half.phase == Phase::Ack;
+                            let seen = ack && packet.payload == rf::Handover::SEEN;
+                            if ack {
+                                self.tagged = seen || packet.payload == rf::Handover::ACCEPT;
+                                if self.tagged {
+                                    packet.payload = &[];
+                                }
                             }
                             match self.half.command(packet) {
                                 Ok(Step::Request(Outgoing::Connect)) => {
@@ -889,7 +914,7 @@ impl<'a> Radio<'a> {
                                         && window.report.queued
                                         && self.keys.front() == Some(&window.report.held)
                                     {
-                                        self.half.sent = self.keys.pop_front();
+                                        self.half.sent = self.keys.pop_front().map(|r| r.rows);
                                     }
                                     self.connect = false;
                                 }
@@ -951,7 +976,7 @@ impl<'a> Radio<'a> {
         } else if self.handover.is_some() {
             None
         } else if let Some(rows) = self.keys.front() {
-            Some(Outgoing::Keys(*rows))
+            Some(Outgoing::Keys(rows.rows))
         } else if self.release_in_ms(self.now) == Some(0) {
             Some(Outgoing::Keys(self.half.keys.stable))
         } else {
@@ -1020,19 +1045,28 @@ impl<'a> Radio<'a> {
         let mut bytes = [0; MAX_RF_SIZE];
         let side = self.half.side;
         let mut packet = out.packet(rf::side_device(side));
-        let handover;
-        if matches!(out, Outgoing::Connect) {
-            let report = self.handover.as_ref().map_or(
-                rf::Handover {
-                    held: self.half.handover_held,
-                    queued: false,
-                },
-                |window| window.report,
-            );
-            if report.held != [0; ROWS] {
-                handover = report.encode();
-                packet.payload = &handover;
+        let mut handover = [0; 4 + ROWS * 2];
+        let mut keys = [0; ROWS * 2];
+        match out {
+            Outgoing::Connect => {
+                let report = self.handover.as_ref().map_or(
+                    rf::Handover {
+                        held: rf::KeyReport::new(self.half.handover_held, self.alternate),
+                        queued: false,
+                    },
+                    |window| window.report,
+                );
+                packet.payload = report.encode(&mut handover);
             }
+            Outgoing::Keys(rows) if self.tagged => {
+                let report = self
+                    .keys
+                    .front()
+                    .copied()
+                    .unwrap_or_else(|| rf::KeyReport::new(rows, self.alternate));
+                packet.payload = report.encode(&mut keys);
+            }
+            _ => (),
         }
         if !send(Frame::radio(side, packet, &mut bytes)?) {
             return Ok(false);

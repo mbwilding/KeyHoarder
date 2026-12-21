@@ -14,7 +14,7 @@ if [ ! -d official/boot-audit/firmware-history.git ]; then
   git clone --mirror https://github.com/Dygmalab/Firmware-release.git official/boot-audit/firmware-history.git
 fi
 keyboards/dygma/defy/rp2040/layout/test.sh
-sha256sum target/half/defy-wired-lab.bin
+sha256sum target/half/defy-wired-lab.bin target/half/defy-keys-lab.bin
 ```
 
 The 21 December 2026 package is 16,384 bytes with SHA256 `2c122f5d4f3adfcbecdd1335085cde479fc35c52c793799302c6fb9586669db0`. Two builds matched. This build includes the [per switch timing changes](defy-power.md#switch-timing-across-both-halves). The [packager](../keyboards/dygma/defy/rp2040/layout/package.py) uses program version `0x00010000`, a 28 byte seal at offset zero, a checksummed program at file offset 4096 and zero fill to a 256 byte boundary. Program offset 0x100 holds the exception table, 0x1c0 holds the two lighting parameters and 0x200 holds linked code. The published loader already runs from XIP. This package relies on that loader and contains no boot ROM flash setup or replacement loader. Both halves use the same program and sample GPIO 25.
@@ -23,10 +23,16 @@ After the [RF changes](defy-power.md#repeated-presses-after-lost-releases), the 
 
 The exported lab settings use the existing simulated LED current register value 37 and leave strip power untouched. The strip tests also build a separate in-memory variant with brightness capped at 64. Neither number has been verified as a hardware limit. The Neuron and Voyager installers must never receive these files.
 
+### Keys only
+
+For the first switch test on a recoverable wired board, the lab script also builds `defy-keys-lab.bin` with the `keys-only` feature. It leaves the LED driver disabled and deselected, skips PWM and never drives the strip pins. The Neuron can still send lighting messages. The 14,848 byte package has SHA256 `c52ccca611cbe3a88fe08d6a86f30d060ecd1e47d752300396636cfc0c1886a1`. It still relies on the existing loader, board pin assignments and power sequencing.
+
+On 21 December 2026 the [ARM replay](../keyboards/dygma/defy/rp2040/layout/replay.py) exercised every row and column combination on each half, including unused positions. All 80 injected presses and releases produced the expected matrix bytes between 3 and 6 simulated ms after each edge. The two ARM instances changed and released a layer from either hand through the Neuron model. The sleep and wake tests checked peripheral writes even when the image parameters requested LED current 37 and strip limit 64. No lighting traffic occurred. The loader model restored stock after 248 interrupted and two complete installs of this package. The lit build kept the same digest and passed 272 interrupted and two complete installs.
+
 ### Hardware acceptance
 
 1. Identify both board revisions and verify the actual recovery connections and procedure independently of the Neuron. Confirm the current limits, power sequencing, battery isolation, GPIO functions, strip polarity and clock source on those boards.
-2. Rehearse the diagnostic Neuron upgrade and rollback. With the owner present and approval for the hardware trial, obtain both loader reports and confirm the installed seals, page limits and stock recovery package. The reports alone cannot establish a byte match.
+2. The [Neuron capture rehearsal](neuron-flash.md#guarded-stock-capture) passed offline. With the owner present and approval for the controller trial, use the read only diagnostic to check both stock spans. If either loader or seal differs, stop and investigate before considering a separate loader survey. This check can precede independent half recovery because it never writes a half.
 3. On a recoverable test board, verify a complete stock backup and restore, then interrupt a test update and recover it. Check power draw and heat before enabling any LED outputs. The current writer runs only in simulation.
 4. Verify every switch, both socket assignments, USB reports, held layers, idle and wake, reconnect and power cycling. Measure simultaneous layer changes on both sides with a logic analyser and optical capture. Record the press and release timings separately from debounce and the gap between visible updates.
 5. Keep wireless use and charging out of scope for the wired lab build. They need separate implementation and the hardware tests in the [project plan](../PLAN.md#the-halves).
@@ -64,7 +70,7 @@ The test runs the pinned TypeScript Neuron and half flashers with simulated port
 
 | Starting state | Observed result |
 | --- | --- |
-| Two stock halves with the lab image supplied | 64 blocks written per half, both valid |
+| Two stock halves with either lab image supplied | 64 blocks per half with lighting or 58 for keys only, both valid |
 | Neuron bootloader with stock HEX and pairing erase off | 178,008 bytes from `0x27000`, erase ended at `0x72000` exclusive |
 | Both lab halves with the stock image supplied | 863 blocks and 54 sector erases per half, both restored |
 | Stock right and lab left | Right skipped, left restored |
@@ -124,7 +130,9 @@ cargo test --locked -p dygma-neuron-wireless --features half-capture --test capt
 cargo test --locked -p neuron-inspect --features half-capture --bin half-capture -- --include-ignored
 ```
 
-The USB simulation captured both spans and exercised idle expiry, bad handshake, stuck reset, abort, short frame, wrong index, wrong side, block timeout, USB reset, I2C failure and blocked USB output. Separate host tests exercised fragmented input, corrupt frames, unknown reference files, truncation, duplicate output directories and readback. No physical captures exist. Real transfer timing, reset recovery, USB reconfiguration and return to typing need hardware verification. A loss of power can prevent the exit reset. The diagnostic still needs a separately rehearsed controller upgrade and rollback.
+The USB simulation captured both spans and exercised idle expiry, bad handshake, stuck reset, abort, short frame, wrong index, wrong side, block timeout, USB reset, I2C failure and blocked USB output. Separate host tests exercised fragmented input, corrupt frames, unknown reference files, truncation, duplicate output directories and readback. No physical captures exist. Real transfer timing, reset recovery, USB reconfiguration and return to typing need hardware verification. A loss of power can prevent the exit reset. The [guarded controller rehearsal](neuron-flash.md#guarded-stock-capture) passed offline.
+
+The [paired USB test](../keyboards/dygma/defy/neuron-wireless/tests/capture.rs) now runs the [host receiver](../crates/defy-half-loader/src/receiver.rs) against the diagnostic with a single queued IN packet and reads of at most 17 bytes. It verifies both spans or rejects the pair. The tests rejected a damaged left body, an unexpected right seal, a nonempty right tail and a failure on the last right block. The shared protocol uses caller supplied buffers and needs no allocator. Each started session released the reset lines. No incomplete pair reached the save step.
 
 ## Neuron loader survey
 

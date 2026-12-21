@@ -206,6 +206,42 @@ The app does not check which build is installed and cannot tell whether an image
 
 **First install on 20 December 2026.** The desktop app reinstalled the image already on the keyboard (CRC32 `a14167c5`) with the owner's approval. Key entry, the checks, erase, write, CRC32 and start all passed, the app reconnected and reported the settings unchanged, and an independent backup matched the one from before byte for byte. The owner then ran the same install from the Pages build in Chrome over WebHID and Web Serial; it passed and an independent backup again matched. The loader is a separate USB device, so the browser asks for its serial port on the first install; later installs reuse the allowed port, and the keyboard is reopened without the chooser.
 
+## Guarded stock capture
+
+This temporary Neuron application can read the [stock half applications](defy-halves.md#usb-stock-capture). It contains no half flash writer. Use it only with both halves on cables and access to the Neuron recovery button. The controller must already run the [sixth HID build](#guarded-hid-upgrade). The capture build waits ten seconds for the host on every start before normal keyboard operation. Opening a port alone does not start a capture.
+
+| Direction | Required source CRC32 | Target CRC32 | Target bytes | Erase range |
+| --- | --- | --- | ---: | --- |
+| `--guarded-capture-install` | `d54abd9a` | `48ce1e26` | 95,952 | `0x2E000..0x46000` |
+| `--guarded-capture-return` | `48ce1e26` | `d54abd9a` | 85,168 | `0x2E000..0x43000` |
+
+Both directions require the historical N2 CRC, the unique MBR pointer to `0x77000`, the RF prefix, the expected application CRC at its exact length and the target application SHA256. The application erases exclude the settings pages. Returning to the shorter image leaves the remaining diagnostic pages outside the running application. The controller recovery button does not recover either half.
+
+### Offline preparation
+
+Use the committed firmware sources. The rehearsal needs the private Bazecor export, the local releases and the archived sixth HID ELF. The capture digest was reproduced with the RF changes in `8231e1b`. The final two commands preview the exact files without opening USB. A different image or an absent return archive must be resolved before a hardware test.
+
+```sh
+DYGMA_BACKUP=/private/path/export.json cargo xtask trial --historical --candidate --rc-trial \
+  --n2-reboot --spi-diagnostics --settings-diagnostics --first-save --upgrade --half-capture
+cargo build --locked --release -p neuron-inspect --features flash,half-capture --bin half-capture --bin neuron-flash
+release='official/Firmware-release/Defy/Wireless Neuron/2.6.0'
+radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
+capture=8404b7c3baf3bfab4c5156e273a8a2bc07a2cfe6d8b2214edd63dec55f6a1dd1
+normal=739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca
+cargo flash-neuron --guarded-capture-install "$release/Wireless_neuron.hex" "$radio" "target/trial-candidate/$capture/neuron-wireless.elf"
+cargo flash-neuron --guarded-capture-return "$release/Wireless_neuron.hex" "$radio" "target/trial-candidate/$normal/neuron-wireless.elf"
+```
+
+On 21 December 2026 the historical loader simulation passed twice at both erase limits. Each limit covered 774 capture install states, 687 return states and 1,204 stock rollback states, each with blank and patterned settings. It replayed stock recovery over all 5,330 states, checking the flash from address 4 through the end, including both settings slots at `0x6F000..0x75000` and stock pages below the selected limit. Damaged RF or source images failed the upgrade guards. Swapping the target files failed both previews. The 288 startup cases stop at or before USB setup. They do not test physical reset timing, capture or typing.
+
+### Physical trial sequence
+
+1. With the owner's approval, identify the controller and [back up its settings](#settings-backup-and-restore) to a fresh private file. Close other clients. Check for unsaved changes before resetting.
+2. Use the [HID entry procedure](#guarded-hid-upgrade) with the top left key. Use the capture install direction above with `--write`, the newly identified N2 port and `"$capture"`. First let the diagnostic window expire. Verify HID, typing and the settings bytes before requesting a capture.
+3. For a capture, start `target/release/half-capture "$release/keyscanner.bin" /private/path/new-directory` before restarting the Neuron. The receiver waits up to 45 seconds for a single matching device. Both halves will reset. Expect up to 90 seconds per side. Check the two files with the [offline checker](defy-halves.md#stock-backup-preparation). A failed capture does not authorise a write.
+4. Once HID returns, identify and back up again. Return through HID entry and the capture return direction with `--write`, the newly identified N2 port and `"$normal"`. Check the settings byte for byte, test typing and power cycle. A failed source guard must be investigated. After an interrupted transfer, the guarded return requires an intact capture image. Only the separate stock rollback was rehearsed for arbitrary partial images.
+
 ## Guarded HID upgrade
 
 `--guarded-upgrade` replaces the installed HID build with the current one. Neither image holds private data, so both are pinned in the [installer](../tools/neuron-inspect/src/guarded.rs). Earlier directions, from the persistence build to the first HID build and from that to the second, are recorded below and in the history of this file.

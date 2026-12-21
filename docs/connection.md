@@ -255,6 +255,12 @@ The same guest then filled all 127 usable bytes of each ring with thirteen [nego
 
 [USB replay](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) reproduced both release positions with Ctrl and P held. When HID writes resumed it reported only the surviving hold followed by all keys up. Ring size and backlog are synthetic. Counts measure polling turns and cannot establish elapsed latency.
 
+### Key reports behind battery readings
+
+The [Rust RF model](../crates/usb-composite/src/rf.rs) reproduced a modifier arriving after a key had already been released on the other hand. A queued battery reading delayed dispatch by one turn per sample. A complete negotiated key report can now pass a queue containing only correctly addressed, complete battery samples of the expected lengths. A full queue needs one slot to become available. A previous key, handshake, partial frame, unknown command or [idle status](defy-power.md#idle-matrix-in-the-status-report) preserves arrival order. The check examines at most 126 queued packets without allocating another queue.
+
+The [paired half tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/backlog.rs) cover 432 combinations of hand, queue placement, edge time, coprocessor speed and USB blocking. All six transitions arrived in order within 4 to 5 simulated ms or when USB resumed. Each filled queue delivered all 127 callbacks. In a separate loss case, the queue delayed the idle report to 1,127 ms. The next press at 1,050 ms waited until 1,128 ms to preserve ordering. Actual latency and CPU cost remain unmeasured.
+
 ## Bounded telemetry drain
 
 After both ordinary callbacks, [optional host replay](../crates/usb-composite/src/rf.rs) can drain up to fifteen additional battery samples per hand. It stops before any other command, malformed or misdirected sample, cable registration or interrupted handshake. The default path is unchanged. The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf.rs) check both release orders with blocked HID and the asymmetric battery filter. Batching advances sample visibility and may change which status or refresh the selector sees.

@@ -120,17 +120,17 @@ fn trial(active: usize, reset: usize, downtime: u32, keep: bool, load: Load) -> 
             }
         }
     }
-    let mut expected = Vec::from([(55, 1)]);
+    let mut expected = Vec::from([(54, 1)]);
     if active == reset {
         expected.push((129, 0));
         if keep {
-            expected.push((restart + 5, 1));
+            expected.push((restart + 4, 1));
         }
     }
     if active != reset || keep {
-        expected.push((release + 5, 0));
+        expected.push((release + 4, 0));
     }
-    expected.extend([(restart + 115, 1), (restart + 135, 0)]);
+    expected.extend([(restart + 114, 1), (restart + 134, 0)]);
     assert_eq!(transitions.len(), expected.len());
     for ((tick, layer), (ms, wanted)) in transitions.into_iter().zip(expected) {
         assert_eq!(layer, wanted);

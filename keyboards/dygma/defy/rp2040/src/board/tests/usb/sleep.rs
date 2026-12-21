@@ -31,7 +31,7 @@ fn check_lights(rig: &Rig<'_>, sleeping: bool, lit: bool) {
 #[test]
 fn wake_tap_during_a_silent_rf_stall_leaves_the_next_tap_usable() {
     for active in 0..2 {
-        for ack in [Some(2320), Some(2329), Some(2330), None] {
+        for ack in [Some(2320), Some(2327), Some(2328), None] {
             wake_tap(active, false, ack, 2325);
         }
     }
@@ -40,7 +40,7 @@ fn wake_tap_during_a_silent_rf_stall_leaves_the_next_tap_usable() {
 #[test]
 fn delayed_wake_ack_cannot_confirm_a_new_session() {
     for active in 0..2 {
-        for ack in [Some(2320), Some(2369), Some(2370), None] {
+        for ack in [Some(2320), Some(2367), Some(2368), None] {
             wake_tap(active, true, ack, 2325);
         }
     }
@@ -97,13 +97,13 @@ fn wake_tap(active: usize, disconnected: bool, ack: Option<u32>, up: u32) {
         let earliest = if disconnected {
             2311
         } else {
-            (up + 6).min(2506)
+            (up + 4).min(2504)
         };
         let [
-            (2306, m1, k1),
+            (2304, m1, k1),
             (release, 0, 0),
-            (2606, m2, k2),
-            (2636, 0, 0),
+            (2604, m2, k2),
+            (2634, 0, 0),
         ] = reports.as_slice()
         else {
             panic!("{active} {ack:?} {up} {reports:?}");
@@ -115,7 +115,7 @@ fn wake_tap(active: usize, disconnected: bool, ack: Option<u32>, up: u32) {
         );
         assert_eq!(
             bus.syncs,
-            usize::from(disconnected || ack.is_none_or(|t| t >= up + 5)),
+            usize::from(disconnected || ack.is_none_or(|t| t >= up + 3)),
             "{active} {ack:?}"
         );
     });

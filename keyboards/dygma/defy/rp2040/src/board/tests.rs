@@ -538,7 +538,7 @@ fn layer_trial(
     let [(press, 1), (release, 0)] = peer.layer_edges[..] else {
         panic!("unexpected layer edges {:?}", peer.layer_edges);
     };
-    let latency = (press - 55000).max(release - 75000);
+    let latency = (press - 54000).max(release - 74000);
     let budget = match (load.usb_us, interval) {
         (0, 10) => 500,
         (0, _) => 700,
@@ -597,7 +597,7 @@ fn right_layer_key_repaints_left_pwm_via_shared_spi() {
     for side in &updates {
         assert_eq!(side.len(), 2);
     }
-    for (i, change) in [55000, 75000].into_iter().enumerate() {
+    for (i, change) in [54000, 74000].into_iter().enumerate() {
         for side in &updates {
             assert!((change..change + 2500).contains(&side[i]));
         }
@@ -671,7 +671,7 @@ fn staggered_scans_keep_sampling_on_both_sides() {
                 for side in &updates {
                     assert_eq!(side.len(), 2);
                 }
-                for (i, change) in [55000, 75000].into_iter().enumerate() {
+                for (i, change) in [54000, 74000].into_iter().enumerate() {
                     let [a, b] = updates.each_ref().map(|side| side[i]);
                     worst_gap = worst_gap.max(a.abs_diff(b));
                     worst_finish = worst_finish.max(a.max(b) - change);
@@ -743,7 +743,7 @@ fn periodic_usb_work_delays_dispatch_without_losing_layer_edges() {
                     for side in &updates {
                         assert_eq!(side.len(), 2);
                     }
-                    for (i, change) in [55000, 75000].into_iter().enumerate() {
+                    for (i, change) in [54000, 74000].into_iter().enumerate() {
                         let [a, b] = updates.each_ref().map(|side| side[i]);
                         worst_gap = worst_gap.max(a.abs_diff(b));
                         latest = latest.max(a.max(b) - change);
@@ -759,7 +759,7 @@ fn periodic_usb_work_delays_dispatch_without_losing_layer_edges() {
 
 fn missed_exchange(release: bool, target: usize, index: usize, twice: bool) {
     let (peer, mut boards) = pair();
-    let change = if release { 135000 } else { 55000 } + if target == 0 { 1000 } else { 0 };
+    let change = if release { 134000 } else { 54000 } + if target == 0 { 1000 } else { 0 };
     let mut armed = false;
     let mut seen = 0;
     let mut errors = 0;

@@ -24,6 +24,7 @@ mod lighting;
 mod loss;
 mod restart;
 mod sleep;
+mod timing;
 pub(super) use bus::Bus;
 
 const DOWN: [[u8; 5]; 2] = [[0, 0, 0, 0, 1], [0, 4, 0, 0, 0]];
@@ -369,7 +370,7 @@ fn exercise(delay: u32, fragment: usize, mask: u8, tap: Side, times: [u32; 4], b
             for ((&(at, mods, keys), state), start) in reports.iter().zip(expected).zip(times) {
                 assert_eq!((mods, keys), state, "{times:?}, {reports:?}");
                 assert!(
-                    ((start + 5).max(blocked_until)..(start + 20).max(blocked_until + 1))
+                    ((start + 4).max(blocked_until)..(start + 20).max(blocked_until + 1))
                         .contains(&at),
                     "mask {mask}, {times:?}, {reports:?}"
                 );

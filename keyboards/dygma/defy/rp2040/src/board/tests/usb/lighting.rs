@@ -96,7 +96,7 @@ fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32,
                 3 => 1,
                 _ => 3,
             };
-            let bound = if lost && edge == 1 { 9..=13 } else { 5..=10 };
+            let bound = if lost && edge == 1 { 7..=11 } else { 3..=9 };
             assert!(
                 bound.contains(&left) && bound.contains(&right) && left.abs_diff(right) <= skew,
                 "delay {delay} mask {mask} active {active} left {left} right {right}"

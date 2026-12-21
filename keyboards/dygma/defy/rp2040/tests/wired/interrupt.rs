@@ -45,7 +45,7 @@ fn trial(active: usize, target: usize, release: bool, exchange: usize, prefix: u
         cut: false,
         stale: Vec::new(),
     };
-    let edge = if release { 125 } else { 55 };
+    let edge = if release { 124 } else { 54 };
     let resume = edge + 220;
     let mut errors = 0;
     for t in 0..resume + 145 {

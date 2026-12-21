@@ -21,6 +21,9 @@ pub trait Spi {
     fn exchange(&mut self, bytes: &mut [u8]) -> Result<(), Error>;
 }
 
+const RF_SETTLE_MS: u8 = 3;
+// In the paired scheduler an RF report takes one more tick to reach USB.
+const CABLE_SETTLE_MS: u8 = RF_SETTLE_MS + 1;
 type Debounce = split_matrix::debounce::PerKey<ROWS, 5>;
 const KEY_RESERVE_MS: u32 = 2;
 
@@ -327,8 +330,12 @@ impl Half {
         result
     }
 
+    fn scan_cable(&mut self, now_ms: u32, rows: [u8; ROWS]) {
+        self.keys.scan_with(now_ms, rows, CABLE_SETTLE_MS);
+    }
+
     pub fn scan(&mut self, spi: &mut impl Spi, now_ms: u32, rows: [u8; ROWS]) -> Result<(), Error> {
-        self.keys.scan(now_ms, rows);
+        self.scan_cable(now_ms, rows);
         self.begin(now_ms)?;
         while !self.advance(|bytes| spi.exchange(bytes).map(|_| true))? {}
         Ok(())

@@ -185,14 +185,14 @@ fn momentary_press_and_release_reach_the_idle_half_on_its_next_scan() {
                 }
                 if now >= 45 {
                     assert!(n.transfers <= 12);
-                    let held = (55..75).contains(&now);
+                    let held = (54..74).contains(&now);
                     assert_eq!(n.keyboard.top_layer(), held as u8);
                     for (i, h) in halves.iter().enumerate() {
                         assert!(h.online());
                         let on = if i == active {
                             held
                         } else {
-                            (56..76).contains(&now)
+                            (55..75).contains(&now)
                         };
                         assert_eq!(h.lights().layer(), Some(on as u8), "scan {now} side {i}");
                         assert_eq!(
@@ -429,7 +429,7 @@ fn saving_only_blanks_the_strip_on_a_low_reading_and_sleep_keeps_the_wake_key() 
                     assert_eq!(lights.strip_buffer(255), [0; 53]);
                     assert_ne!(lights.rgbw(0), [0; 4]);
                 }
-                1010 | 2039 | 2044 => {
+                1010 | 2039 | 2043 => {
                     assert_eq!(lights.key_buffer(), [0; 198]);
                     assert_eq!(lights.strip_buffer(255), [0; 53]);
                 }
@@ -441,7 +441,7 @@ fn saving_only_blanks_the_strip_on_a_low_reading_and_sleep_keeps_the_wake_key() 
                 _ => {}
             }
         }
-        assert_eq!(n.sleep, [(2002, true), (2045, false)]);
+        assert_eq!(n.sleep, [(2002, true), (2044, false)]);
     }
 }
 
@@ -494,7 +494,7 @@ fn both_battery_monitors_reach_the_neuron_without_delaying_keys() {
             )
             .unwrap();
         }
-        if (2001..2015).contains(&now) {
+        if (2000..2014).contains(&now) {
             assert_ne!(n.controller.matrix().rows()[0], 0);
         }
     }

@@ -137,7 +137,7 @@ fn each_radio_pipe_pairs_with_the_neuron_and_refreshes_just_the_release_once() {
         for now in 0..50 {
             let down = (5..20).contains(&now);
             radio.advance(now, now == 5, || [0, 0, down as u8, 0, 0]);
-            if now == 10 {
+            if now == 8 {
                 radio
                     .receive(Frame {
                         command: 0x4022,
@@ -145,14 +145,14 @@ fn each_radio_pipe_pairs_with_the_neuron_and_refreshes_just_the_release_once() {
                     })
                     .unwrap();
                 assert!(!radio.transmit(|_| false).unwrap());
-            } else if matches!(now, 11 | 25 | 28) {
+            } else if matches!(now, 9 | 23 | 26) {
                 send(&mut radio, side, |packet| {
                     signals.command = Some(packet.command);
                     assert_eq!(link.step(now as u64 * 1000, signals).callback, Some(10));
-                    assert_eq!(hands.keys(packet).unwrap(), now != 28);
+                    assert_eq!(hands.keys(packet).unwrap(), now != 26);
                 });
                 assert_eq!(hands.rows(side)[2], down as u8);
-            } else if now == 12 {
+            } else if now == 10 {
                 send(&mut radio, side, |p| {
                     assert_eq!((p.command, p.payload), (41, &[1][..]));
                 });
@@ -209,7 +209,7 @@ fn radio_wakes_on_columns_and_returns_to_idle_after_the_debounced_release() {
         }
         assert_eq!(radio.wake(start, true).in_ms, Some(1000));
         let mut samples = 0;
-        for elapsed in 7..=27 {
+        for elapsed in 7..=25 {
             let now = start.wrapping_add(elapsed);
             radio.advance(now, elapsed == 7, || {
                 samples += 1;
@@ -217,10 +217,10 @@ fn radio_wakes_on_columns_and_returns_to_idle_after_the_debounced_release() {
             });
             radio.advance(now, false, || panic!("scanned twice in one tick"));
             let wake = radio.wake(now, true);
-            assert_eq!(wake.watch_columns, elapsed == 27);
-            assert_eq!(wake.in_ms, Some(if elapsed == 27 { 973 } else { 1 }));
+            assert_eq!(wake.watch_columns, elapsed == 25);
+            assert_eq!(wake.in_ms, Some(if elapsed == 25 { 975 } else { 1 }));
         }
-        assert_eq!(samples, 21);
+        assert_eq!(samples, 19);
         let now = start.wrapping_add(1000);
         radio.advance(now, false, || panic!("idle scan"));
         assert_eq!(radio.wake(now, true).in_ms, Some(0));

@@ -139,12 +139,12 @@ fn check_restart(
             };
             assert_eq!(
                 edges(1 - active),
-                [(231, true), (256, false), (271, true), (301, false)]
+                [(229, true), (254, false), (269, true), (299, false)]
             );
             let release = if visible {
                 241
             } else if up == 340 {
-                346
+                344
             } else {
                 match delay {
                     0 => 249,
@@ -154,7 +154,7 @@ fn check_restart(
             };
             assert_eq!(
                 edges(active),
-                [(206, true), (release, false), (406, true), (436, false)],
+                [(204, true), (release, false), (404, true), (434, false)],
                 "{active} {visible} {up} {delay} {reports:?}"
             );
         },
@@ -187,11 +187,22 @@ fn a_coprocessor_restart_keeps_the_cable_running() {
                         assert_eq!(rig.hands[active].bus().opens, 2);
                         rig.connected(0);
                         assert_eq!(rig.hands[active].driver.half.lights().layer(), Some(0));
-                        assert_eq!(reports.len(), 4, "{active} {delay} {unplug} {reports:?}");
-                        assert_eq!(reports[1].1, 0);
-                        assert_eq!(reports[1].2, 0);
-                        assert_eq!(reports[2].0, 456);
-                        assert_eq!(reports[3], (486, 0, 0));
+                        let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+                        let up = if delay == 350 && unplug == 244 {
+                            287
+                        } else {
+                            284
+                        };
+                        let down = if delay == 350 && unplug == 360 {
+                            456
+                        } else {
+                            454
+                        };
+                        assert_eq!(
+                            reports,
+                            [(204, m, k), (up, 0, 0), (down, m, k), (484, 0, 0)],
+                            "{active} {delay} {unplug}"
+                        );
                     },
                 );
             }
@@ -264,8 +275,8 @@ fn a_silent_restart_retries_a_lost_probe_only_once() {
                     assert_eq!(rig.hands[active].driver.half.lights().layer(), Some(0));
                     assert_eq!(reports.len(), 2, "{reports:?}");
                     if lost == 1 {
-                        assert_eq!(reports[0].0, 406);
-                        assert_eq!(reports[1], (412, 0, 0));
+                        assert_eq!(reports[0].0, 404);
+                        assert_eq!(reports[1], (410, 0, 0));
                     } else {
                         assert!((406..423).contains(&reports[0].0));
                         assert!((reports[0].0 + 1..425).contains(&reports[1].0));

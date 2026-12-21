@@ -185,7 +185,7 @@ fn full_radio_reads_interleave_with_both_neuron_sockets_and_layer_repaints() {
         let [(press, 1), (release, 0)] = peer.layer_edges[..] else {
             panic!("{:?}", peer.layer_edges)
         };
-        maximum = maximum.max((press - 55000).max(release - 75000));
+        maximum = maximum.max((press - 54000).max(release - 74000));
         assert_eq!(peer.controller.matrix().rows(), [0; 5]);
         let telemetry = peer.controller.telemetry();
         assert_eq!(telemetry.left.status, Some(1));
@@ -244,8 +244,8 @@ fn open_pipe<'a>(
     half.handover_held = half.keys.stable;
     let mut setup = half.start_radio(6, 0, 200).unwrap();
     assert!(setup.track_held(6, || [0; 5]));
-    assert!(setup.track_held(10, || [0; 5]));
-    assert!(!setup.track_held(11, || [0; 5]));
+    assert!(setup.track_held(8, || [0; 5]));
+    assert!(!setup.track_held(9, || [0; 5]));
     assert!(!setup.track_held(12, || panic!()));
     let up = wire(0x4012, &[pipe]);
     let events = [up.clone(), wire(0x4011, &[pipe])].concat();

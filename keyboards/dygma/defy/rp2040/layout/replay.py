@@ -1066,8 +1066,9 @@ class Replay:
             ]
             check(self.rows == expected, f"bounce or shared column {self.rows}")
             for transition, sent in zip([17500, 23500, 31000, 41000], self.edges[1:]):
+                minimum = 4000 if transition == 17500 else 3000
                 check(
-                    4000 <= sent - transition < 7000,
+                    minimum <= sent - transition < minimum + 3000,
                     f"shared column delay {self.edges}",
                 )
             check(self.scans < 40, "did not rearm after release")
@@ -1084,10 +1085,10 @@ class Replay:
                 "matrix idle",
             )
             check(
-                4000 <= self.edges[1] - self.press < 7000, f"press delay {self.edges}"
+                3000 <= self.edges[1] - self.press < 6000, f"press delay {self.edges}"
             )
             check(
-                4000 <= self.edges[2] - self.press - 15000 < 7000,
+                3000 <= self.edges[2] - self.press - 15000 < 6000,
                 f"release delay {self.edges}",
             )
         if self.sleep_case:
@@ -1190,12 +1191,12 @@ def compare_matrix(mask, loader, elf, package):
             board.rows == [bytes([i % 2, 0, 0, 0, 0]) for i in range(len(rust) + 1)],
             f"Rust {name} {board.rows}",
         )
-        check(
-            all(
-                4000 <= sent - t * 1000 < 7000 for sent, t in zip(board.edges[1:], rust)
-            ),
-            f"Rust {name} {board.edges}",
-        )
+        for i, (sent, t) in enumerate(zip(board.edges[1:], rust)):
+            minimum = 4000 if name == "bounce" and i == 0 else 3000
+            check(
+                minimum <= sent - t * 1000 < minimum + 3000,
+                f"Rust {name} {board.edges}",
+            )
         print(
             f"Matrix {name}: stock submit ms {stock}, wired Rust send us {board.edges[1:]}, Rust scans {board.scans}"
         )
@@ -1299,7 +1300,7 @@ def paired(loader, elf, binary, strip, active):
         for board in boards:
             changes = [(t, c) for t, c in board.pwm if t >= 45000]
             check(len(changes) == 2, f"unexpected PWM updates {changes}")
-            for (t, _), edge in zip(changes, [55000, 75000]):
+            for (t, _), edge in zip(changes, [54000, 74000]):
                 check(edge <= t < edge + 5000, "late layer frame")
         print(
             f"Paired ARM press and release passed, active right={active}, strip={strip}"

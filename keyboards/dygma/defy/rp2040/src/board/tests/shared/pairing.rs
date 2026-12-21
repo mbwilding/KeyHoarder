@@ -283,7 +283,7 @@ fn unplug_during_disable_tracks_the_key_release_before_radio_returns() {
     unplug(setup.cable(), 85);
     setup.resume(85).unwrap();
     for t in 85..=90 {
-        assert_eq!(setup.track_held(t, || [0; 5]), t < 90);
+        assert_eq!(setup.track_held(t, || [0; 5]), t < 88);
     }
     assert!(!setup.track_held(91, || panic!()));
     assert_eq!(setup.advance(91, |_| panic!()), WaitMs(123));

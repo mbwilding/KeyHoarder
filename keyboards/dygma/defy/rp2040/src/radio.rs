@@ -91,7 +91,7 @@ pub struct RadioStartup<'a> {
 
 impl Half {
     fn scan_radio(&mut self, now: u32, rows: [u8; ROWS]) {
-        self.keys.scan(now, rows);
+        self.keys.scan_with(now, rows, crate::RF_SETTLE_MS);
         for (held, row) in self.handover_held.iter_mut().zip(self.keys.stable) {
             *held &= row;
         }

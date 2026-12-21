@@ -375,7 +375,7 @@ impl<R: Registers, H: Cable> Driver<R, H> {
 
     fn scan(&mut self, now_ms: u32) -> Result<(), Error> {
         let rows = self.matrix.sample();
-        self.half.cable().keys.scan(now_ms, rows);
+        self.half.cable().scan_cable(now_ms, rows);
         self.due = Some(now_ms);
         self.poll_at(now_ms).map(|_| ())
     }

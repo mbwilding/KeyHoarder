@@ -37,7 +37,7 @@ fn newer_input_replaces_the_refresh_without_delaying_a_key() {
                     let (m, k, shift) = if active == 0 { (1, 0, 2) } else { (0, 8, 32) };
                     assert_eq!(reports.len(), 40);
                     for (i, &pair) in reports.as_chunks::<4>().0.iter().enumerate() {
-                        let t = 206 + 200 * i as u32;
+                        let t = 204 + 200 * i as u32;
                         assert_eq!(
                             pair,
                             [
@@ -63,16 +63,17 @@ fn newer_input_replaces_the_refresh_without_delaying_a_key() {
 fn a_single_loss_cannot_leave_a_shortcut_held_or_swallow_the_next_tap() {
     for (delay, fragment) in REPLIES {
         for active in 0..2 {
-            for gap in [6, 20, 200] {
+            for gap in [4, 5, 6, 20, 200] {
                 for loss in [Loss::Release, Loss::Reply, Loss::RefreshReply] {
-                    check_shortcut(delay, fragment, active, 260 + gap, loss);
+                    check_shortcut(delay, fragment, active, gap, loss);
                 }
             }
         }
     }
 }
 
-fn check_shortcut(delay: u32, fragment: usize, active: usize, again: u32, loss: Loss) {
+fn check_shortcut(delay: u32, fragment: usize, active: usize, gap: u32, loss: Loss) {
+    let again = 260 + gap;
     session(
         delay,
         fragment,
@@ -90,7 +91,7 @@ fn check_shortcut(delay: u32, fragment: usize, active: usize, again: u32, loss: 
                 let bus = rig.hands[active].bus();
                 match (now, loss) {
                     (260, Loss::Release) => bus.drop_keys = Some([0; 5]),
-                    (260, Loss::Reply) | (267, Loss::RefreshReply) => {
+                    (260, Loss::Reply) | (265, Loss::RefreshReply) => {
                         bus.key_ack = KeyAck::DropNext
                     }
                     _ => (),
@@ -111,13 +112,14 @@ fn check_shortcut(delay: u32, fragment: usize, active: usize, again: u32, loss: 
                 "{active} {again} {delay} {loss:?} {reports:?} {:?}",
                 bus.key_writes
             );
-            assert!((266..272).contains(&reports[2].0));
+            assert!((264..270).contains(&reports[2].0));
+            let next = again + if gap < 5 { 6 } else { 4 };
             assert!(
-                (again + 6..=again + 8).contains(&reports[3].0),
+                (next..=next + 2).contains(&reports[3].0),
                 "{loss:?} {reports:?}"
             );
-            assert_eq!(reports[4].0, again + 36);
-            assert_eq!(reports[5].0, again + 66);
+            assert_eq!(reports[4].0, again + 34);
+            assert_eq!(reports[5].0, again + 64);
             if matches!(loss, Loss::Release) {
                 let down = DOWN[active];
                 let up = [0; 5];
@@ -161,7 +163,7 @@ fn a_lost_partial_release_keeps_only_the_other_key_down() {
                     let (m, k, shift) = if active == 0 { (1, 0, 2) } else { (0, 8, 32) };
                     assert_eq!(
                         reports,
-                        [(196, m, k), (226, m | shift, k), (269, m, k), (366, 0, 0)]
+                        [(194, m, k), (224, m | shift, k), (267, m, k), (364, 0, 0)]
                     );
                 },
             );

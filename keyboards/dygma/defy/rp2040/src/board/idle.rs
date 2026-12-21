@@ -86,7 +86,7 @@ impl<R: Wait, H: Cable> Driver<R, H> {
             if !scheduler.watching {
                 let rows = self.matrix.sample();
                 let half = self.half.cable();
-                half.keys.scan(clock.now_ms(), rows);
+                half.scan_cable(clock.now_ms(), rows);
                 if rows == [0; 5] && half.keys.stable == rows {
                     Self::watch_columns(&mut self.matrix.0, true);
                     scheduler.watching = true;

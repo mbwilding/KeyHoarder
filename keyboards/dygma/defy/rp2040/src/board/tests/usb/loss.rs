@@ -51,7 +51,7 @@ fn loss_during_a_layer_hold_restores_the_correct_layer_on_both_hands() {
 #[test]
 fn loss_during_a_shortcut_releases_only_the_missing_hand() {
     for lost in 0..2 {
-        for at in 225..=235 {
+        for at in 223..=235 {
             session(
                 350,
                 5,
@@ -73,11 +73,11 @@ fn loss_during_a_shortcut_releases_only_the_missing_hand() {
                     }
                     rig.connected(0);
                     let (mods, keys) = if lost == 0 { (0, 8) } else { (1, 0) };
-                    let mut expected = vec![(196, mods, keys)];
-                    if at > 226 {
-                        expected.extend([(226, 1, 8), (at + 1, mods, keys)]);
+                    let mut expected = vec![(194, mods, keys)];
+                    if at > 224 {
+                        expected.extend([(224, 1, 8), (at + 1, mods, keys)]);
                     }
-                    expected.push((406, 0, 0));
+                    expected.push((404, 0, 0));
                     assert_eq!(reports, expected, "loss of hand {lost} at {at}");
                 },
             );

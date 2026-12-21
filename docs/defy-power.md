@@ -239,6 +239,20 @@ The [restart tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart.r
 * Twelve cable trials unplugged during or after recovery. Four trials kept a 6 ms tap through an idle restart. Four more lost one or both initial probes and delivered the next 6 ms tap. Neither hand kept probing while idle.
 * Four checks across timer wrap stopped on a missing identity reply or a different address.
 
+### Interrupted lighting packets
+
+When the Neuron missed a restart at 240 ms, a layer key on the other half closed at 244 ms. The old session sent a lighting mode update before the new handshake. The half rejected command 21 at 255 ms and the scheduled driver returned an error. While waiting for the Neuron's probe after a restart, the [radio adapter](../keyboards/dygma/defy/rp2040/src/radio.rs) now discards stale display, sleep and battery updates. It still checks the sender and frame integrity. The handshake restores the current lighting.
+
+Once connected, the half can defer a new read for up to 3 ms while a switch settles. An existing read finishes normally. Repeated data notifications keep the original deadline, including across timer wrap. Settling already requires a matrix scan every millisecond, so this adds no periodic wake. The [USB gateway fixture](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf/scanners.rs) holds a deferred packet and reports no free space until the half reads it.
+
+The [restart trials](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart.rs) deliver an incomplete 34 byte underglow packet in complete coprocessor frames. They model 350 µs reply delays with at most five bytes per SPI read. They check the old and new strip colors on both halves, one release of the held key and one further tap.
+
+* All 132 cases covered the 33 possible cuts on either hand with the outage visible or hidden from the Neuron.
+* Another 82 trials moved the layer press from 234 to 274 ms. The two halves recovered the selected layer and returned to the base layer.
+* Across 182 trials the switch opened from 280 to 370 ms. USB received the release in 4 to 7 simulated milliseconds. Before deferral the left hand took up to 10 ms in the same sweep.
+
+These trials interrupt the inner RF packet. A reset inside an outer coprocessor frame still needs a separate check. A valid payload can itself contain the bytes of a restart notification.
+
 ### Layer timing with the RF selector
 
 The stock selector checks USB every 250 ms. In the model the first RF layer was still unset at 179 ms even with USB ready. For a wireless board using `Release::LatchedLoss`, [Pair::step](../crates/usb-composite/src/rf.rs) now lets a ready USB host trigger the first check at the next `CheckUsb` step. The [selector](../crates/dygma-connection/src/lib.rs) keeps the ordinary deadline with Bluetooth active or forced, during pairing, and once the host is present. Stock replay still uses `Selector::step`.

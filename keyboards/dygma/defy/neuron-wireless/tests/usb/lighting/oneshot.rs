@@ -1,4 +1,4 @@
-use super::{Events, Io, Key, keyboard_reports, lens, map_keys, request, scan, session};
+use super::{Events, Io, Key, keyboard_reports, layer_event, map_keys, request, scan, session};
 use crate::commands::{QUERY, incoming, replace_macros};
 
 const OSM_CTRL: u16 = 0xc001;
@@ -125,14 +125,14 @@ fn oneshot_layer_selects_the_trigger_and_releases_after_the_last_report() {
             scan(events, 100, 1);
             scan(events, 101, 0);
             poll();
-            lens(io, 2, 1);
+            layer_event(io, 1);
             play(io, events, poll, focus, 0);
             keyboard_reports(io, poll, &[(0, B), (0, 0)]);
             assert_eq!(request(io, poll, "layer.isActive 1\n"), b"true ");
             scan(events, 250, 0);
             scan(events, 251, 0);
             assert_eq!(request(io, poll, "layer.isActive 1\n"), b"false ");
-            lens(io, 2, 0);
+            layer_event(io, 0);
             scan(events, 260, 2);
             scan(events, 261, 0);
             scan(events, 262, 0);
@@ -270,7 +270,7 @@ fn each_layer_survives_a_long_nested_wait_and_cancels_once_the_parent_returns() 
                 scan(events, 101, 0);
                 poll();
                 if layer != 0 {
-                    lens(io, 2, layer as u8);
+                    layer_event(io, layer as u8);
                 }
                 play(io, events, poll, focus, 0);
                 scan(events, 2700, 0);
@@ -287,7 +287,7 @@ fn each_layer_survives_a_long_nested_wait_and_cancels_once_the_parent_returns() 
                     assert_eq!(io.recv(0x81).unwrap(), expected);
                     poll();
                 }
-                lens(io, 2, 0);
+                layer_event(io, 0);
                 keyboard_reports(io, poll, &[]);
             });
         }
@@ -407,11 +407,11 @@ fn replacement_clears_released_oneshot_layers_before_an_immediate_press() {
             scan(events, 100, 1);
             scan(events, 101, 0);
             poll();
-            lens(io, 2, layer as u8);
+            layer_event(io, layer as u8);
             play(io, events, poll, true, 0);
             replace_macros(io, &[8, 6, 0, 0]);
             poll();
-            lens(io, 2, 0);
+            layer_event(io, 0);
             scan(events, 150, 2);
             scan(events, 151, 0);
             scan(events, 152, 0);

@@ -99,7 +99,7 @@ pub struct Events {
     #[cfg(feature = "hid-tracking")]
     resume_hid: Signal<NoopRawMutex, ()>,
     leds: Cell<u8>,
-    config_events: RefCell<heapless::Deque<config_protocol::Event, 8>>,
+    layer_events: RefCell<heapless::Deque<u8, 8>>,
     config_wake: Signal<NoopRawMutex, ()>,
     watching_keys: Cell<bool>,
     keys_changed: Cell<bool>,
@@ -139,7 +139,7 @@ impl Default for Events {
             #[cfg(feature = "hid-tracking")]
             resume_hid: Signal::new(),
             leds: Cell::new(0),
-            config_events: RefCell::default(),
+            layer_events: RefCell::default(),
             config_wake: Signal::new(),
             watching_keys: Cell::new(false),
             keys_changed: Cell::new(false),
@@ -185,11 +185,9 @@ impl Events {
                 self.reports.try_keyboard(data)
             }
             Output::Consumer(data) => self.reports.try_send(Report::new(&data)),
-            Output::MacroLens(event) | Output::Lens(event) => {
-                if event[1] == 2 {
-                    self.change_display().layer_changed();
-                }
-                return self.config_event(event);
+            Output::Layer(layer) => {
+                self.change_display().layer_changed();
+                return self.notify_layer(layer);
             }
             Output::Sleep(requested) => return self.change_display().set_sleep(requested),
             Output::LightingEnabled(enabled) => {
@@ -202,21 +200,13 @@ impl Events {
         }
     }
 
-    fn config_event(&self, event: [u8; 3]) {
-        let event = match event {
-            [_, 2, layer] => config_protocol::Event::Layer(layer),
-            [_, kind, value] => config_protocol::Event::Lens { kind, value },
-        };
-        let mut queue = self.config_events.borrow_mut();
+    fn notify_layer(&self, layer: u8) {
+        let mut queue = self.layer_events.borrow_mut();
         if queue.is_full() {
             queue.pop_front();
         }
-        let _ = queue.push_back(event);
+        let _ = queue.push_back(layer);
         self.config_wake.signal(());
-    }
-
-    fn resync_layer(&self, layer: u8) {
-        self.config_event([0xaa, 2, layer]);
     }
 
     #[cfg(has_battery)]
@@ -246,8 +236,8 @@ impl Events {
     }
 
     pub(crate) fn take_config_event(&self) -> Option<config_protocol::Event> {
-        if let Some(event) = self.config_events.borrow_mut().pop_front() {
-            return Some(event);
+        if let Some(layer) = self.layer_events.borrow_mut().pop_front() {
+            return Some(config_protocol::Event::Layer(layer));
         }
         #[cfg(has_battery)]
         if self.battery_changed.replace(false) {
@@ -336,7 +326,7 @@ impl Events {
         self.keyboard.borrow_mut().reconnect(|out| self.output(out));
         self.mouse(0, 0, 0, 0, 0);
         self.system(SystemControl::Released);
-        self.resync_layer(self.keyboard.borrow().top_layer());
+        self.notify_layer(self.keyboard.borrow().top_layer());
     }
 
     pub fn tick(&self, now: u32) {
@@ -447,7 +437,7 @@ impl Events {
         self.configured.set(configured);
         self.suspended.set(false);
         self.leds.set(0);
-        self.config_events.borrow_mut().clear();
+        self.layer_events.borrow_mut().clear();
         self.watch_keys(false);
         #[cfg(has_battery)]
         self.watch_battery(false);

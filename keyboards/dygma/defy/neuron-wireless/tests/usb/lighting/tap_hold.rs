@@ -1,4 +1,4 @@
-use super::{Events, Io, Key, keyboard_reports, lens, map_keys, request, scan, session};
+use super::{Events, Io, Key, keyboard_reports, layer_event, map_keys, request, scan, session};
 
 const A: u8 = 1 << Key::A as u8;
 const B: u8 = 1 << Key::B as u8;
@@ -83,7 +83,7 @@ fn a_short_keymap_edit_preserves_aliases_to_the_last_position_for_replacement() 
         expected[0] = Key::A as u16;
         readback(io, poll, &expected);
         request(io, poll, "layer.activate 9\n");
-        lens(io, 2, 9);
+        layer_event(io, 9);
         tap(events, 100, 1);
         keyboard_reports(io, poll, &[(0, B), (0, 0)]);
     });
@@ -104,11 +104,11 @@ fn numeric_layer_tap_hold_restores_tap_flags_for_shift_but_never_aliases_a_lock(
         scan(events, 200, 1);
         scan(events, 451, 1);
         poll();
-        lens(io, 2, 1);
+        layer_event(io, 1);
         scan(events, 452, 0);
         scan(events, 453, 0);
         poll();
-        lens(io, 2, 0);
+        layer_event(io, 0);
         keyboard_reports(io, poll, &[]);
     });
 }

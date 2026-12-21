@@ -1,5 +1,4 @@
 pub mod idle;
-mod lens;
 mod macro_layers;
 #[cfg(test)]
 mod macro_reports;
@@ -23,8 +22,7 @@ pub enum Output {
     Effect(Direction),
     LightingEnabled(bool),
     Sleep(bool),
-    Lens([u8; 3]),
-    MacroLens([u8; 3]),
+    Layer(u8),
 }
 
 #[derive(Default)]
@@ -35,7 +33,6 @@ pub struct Keyboard {
     resolved: Option<u16>,
     map: Keymap,
     oneshot: oneshot::OneShot,
-    lens: lens::Lens,
     mouse_positions: [u16; ROWS],
     pub pointer: crate::pointer::Pointer,
     pub combos: crate::combos::Combos,
@@ -65,7 +62,7 @@ pub(crate) fn led_control(code: u16) -> bool {
 }
 
 fn reaches_idle(code: u16) -> bool {
-    !led_control(code) && !matches!(code, 54112..=54114)
+    !led_control(code)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,7 +132,7 @@ impl Keymap {
             self.count += 1;
             self.frozen = None;
             self.active |= 1 << layer;
-            emit(Output::Lens([0xaa, 2, layer]));
+            emit(Output::Layer(layer));
         }
     }
 
@@ -147,7 +144,7 @@ impl Keymap {
             self.frozen = None;
             self.active &= !(1 << layer);
             self.temporary.added &= !(1 << layer);
-            emit(Output::Lens([0xaa, 2, self.top()]));
+            emit(Output::Layer(self.top()));
         }
     }
 
@@ -332,7 +329,6 @@ impl Keyboard {
             );
             if playing && !self.playback.active() {
                 self.map.temporary.clear();
-                self.lens.finish_macro();
                 self.oneshot.macro_end();
             }
         }
@@ -342,7 +338,6 @@ impl Keyboard {
             || self.gestures.pending()
             || self.oneshot.pending(now, self.playback.active())
             || (self.restore_layers && !self.playback.active())
-            || (!self.playback.active() && self.lens.due(now))
     }
 
     pub fn configure_keymap(&mut self, custom: &[u16; KEYS]) {
@@ -423,13 +418,7 @@ impl Keyboard {
         if core::mem::take(&mut self.playback.activity) {
             self.idle.input(self.now, &mut emit);
         }
-        let mut resolve_overlay = !self.playback.active();
         match self.playback.control.take() {
-            Some(Control::Overlay(code, pressed)) => {
-                self.lens
-                    .inject(code, pressed, self.playback.started(), &mut emit);
-            }
-            Some(Control::End) => resolve_overlay = false,
             Some(Control::Led(code)) => {
                 self.action(code, &mut emit);
             }
@@ -448,12 +437,9 @@ impl Keyboard {
             self.idle.input(self.now, &mut emit);
         }
         while let Some((prior, action)) = self.combos.take_deferred() {
-            resolve_overlay &= !self.feed(prior, action, &mut service, &mut emit);
+            self.feed(prior, action, &mut service, &mut emit);
         }
-        resolve_overlay &= !self.feed(effective, combo, &mut service, &mut emit);
-        if resolve_overlay {
-            self.lens.resolve(self.now, &mut emit);
-        }
+        self.feed(effective, combo, &mut service, &mut emit);
     }
 
     fn tap(&mut self, code: u16, emit: &mut impl FnMut(Output)) {
@@ -462,9 +448,6 @@ impl Keyboard {
         }
         if self.action(code, emit) {
             self.map.release_shift(code, emit);
-        } else if matches!(code, 54112..=54114) {
-            self.lens.edge(code, false, self.now, emit);
-            return;
         }
         let original = self.keys;
         let original_media = self.consumer;
@@ -501,9 +484,7 @@ impl Keyboard {
         if led_control(code) {
             self.idle.reset(self.now, emit);
         }
-        if matches!(code, 54112..=54114) {
-            self.lens.edge(code, true, self.now, emit);
-        } else if code == Action::NextEffect.code() {
+        if code == Action::NextEffect.code() {
             self.pending_effect = Some(Direction::Next);
         } else if code == Action::PreviousEffect.code() {
             self.pending_effect = Some(Direction::Previous);
@@ -517,7 +498,6 @@ impl Keyboard {
 
     pub fn replace_macros(&mut self, bytes: &[u8; 2048], emit: &mut impl FnMut(Output)) {
         self.map.cancel_layers(emit);
-        self.lens.cancel_macro(emit);
         if self.playback.active() {
             self.oneshot.macro_end();
             self.oneshot.finish(self.now, true, &mut self.map, emit);
@@ -525,14 +505,7 @@ impl Keyboard {
         self.playback.replace(bytes);
     }
 
-    pub fn focus_macro(&mut self, id: u8, emit: &mut impl FnMut(Output)) {
-        if !self.playback.active() {
-            self.lens.resolve(self.now, emit);
-            self.trigger_macro(id);
-        }
-    }
-
-    fn trigger_macro(&mut self, id: u8) {
+    pub fn trigger_macro(&mut self, id: u8) {
         if !self.playback.active() {
             self.oneshot.macro_start();
             self.playback.start(id, self.now);
@@ -568,14 +541,14 @@ impl Keyboard {
     }
 
     /// Passes a scan through the gestures, which let its edges through in order once each is
-    /// decided. Returns whether a macro was running when edges had to wait.
+    /// decided.
     fn feed(
         &mut self,
         rows: [u16; ROWS],
         combo: Option<u16>,
         service: &mut dyn FnMut(),
         emit: &mut dyn FnMut(Output),
-    ) -> bool {
+    ) {
         self.gestures.timing = self.entries.timing;
         let old = self.target;
         self.target = rows;
@@ -600,10 +573,9 @@ impl Keyboard {
             });
             if plain {
                 self.process(rows, combo, &mut *service, &mut *emit);
-                return false;
+                return;
             }
         }
-        let playing = self.playback.active();
         let mut visible = self.previous;
         let mut ran = false;
         for row in 0..ROWS {
@@ -624,11 +596,6 @@ impl Keyboard {
                     visible[row] &= !mask;
                     continue;
                 }
-                // Lens keys are gestures of their own and do not wait.
-                if matches!(code, 54112..=54114) && (down || self.previous[row] & mask != 0) {
-                    visible[row] = (visible[row] & !mask) | (rows[row] & mask);
-                    continue;
-                }
                 let push = |g: &mut crate::gestures::Gestures, now| {
                     if down {
                         g.press(position as u8, now)
@@ -646,7 +613,6 @@ impl Keyboard {
         if !ran {
             self.process(visible, combo, &mut *service, &mut *emit);
         }
-        playing
     }
 
     /// Handles every edge the gestures have settled. Returns whether there was any.
@@ -731,9 +697,6 @@ impl Keyboard {
                 } else if self.momentary[row] & (1 << col) != 0 {
                     self.momentary[row] &= !(1 << col);
                     self.map.release_shift(self.held[row][col], &mut emit);
-                } else if matches!(self.held[row][col], 54112..=54114) {
-                    self.lens
-                        .edge(self.held[row][col], false, self.now, &mut emit);
                 }
                 self.mouse_positions[row] &= !(1 << col);
                 released &= !(1 << col);
@@ -755,17 +718,12 @@ impl Keyboard {
                         .resolved
                         .take()
                         .unwrap_or_else(|| self.map.lookup(position));
-                    let code = if matches!(mapped, 54112..=54114) {
-                        mapped
-                    } else {
-                        self.shift.set_gesture_pending(self.gestures.pending());
-                        let action = self.shift.transform(mapped, position, self.now);
-                        if let Some(tap) = self.shift.take_tap() {
-                            self.tap(tap, &mut emit);
-                            self.oneshot.consume_tap(tap, &mut self.map, &mut emit);
-                        }
-                        action
-                    };
+                    self.shift.set_gesture_pending(self.gestures.pending());
+                    let code = self.shift.transform(mapped, position, self.now);
+                    if let Some(tap) = self.shift.take_tap() {
+                        self.tap(tap, &mut emit);
+                        self.oneshot.consume_tap(tap, &mut self.map, &mut emit);
+                    }
                     if mapped == 0 && !self.gestures.pending() {
                         self.idle.press(position);
                     }
@@ -788,12 +746,10 @@ impl Keyboard {
             }
         }
         if self.combo != combo {
-            if let Some(old) = self.combo {
-                if self.combo_shift {
-                    self.map.release_shift(old, &mut emit);
-                } else {
-                    self.lens.edge(old, false, self.now, &mut emit);
-                }
+            if let Some(old) = self.combo
+                && self.combo_shift
+            {
+                self.map.release_shift(old, &mut emit);
             }
             self.combo = combo;
             self.combo_shift = combo.is_some_and(|code| self.action(code, &mut emit));
@@ -867,7 +823,6 @@ impl Keyboard {
         self.oneshot.reset(&mut self.map, &mut emit);
         self.map.cancel_layers(&mut emit);
         self.playback.cancel();
-        self.lens = lens::Lens::default();
         self.shift.reset();
         self.injected_modifiers = 0;
         self.allowed_flags = 0;

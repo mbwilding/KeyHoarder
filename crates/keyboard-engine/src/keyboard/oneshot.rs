@@ -93,7 +93,7 @@ impl OneShot {
     }
 
     pub(super) fn ordinary(&mut self, code: u16) {
-        if matches!(code, 0 | 0xc001..=0xc010 | 54112..=54114)
+        if matches!(code, 0 | 0xc001..=0xc010)
             || crate::macros::macro_id(code).is_some()
             || super::led_control(code)
             || code >> 8 == 0x50

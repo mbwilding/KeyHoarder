@@ -1396,6 +1396,10 @@ fn battery_events_update_the_defy_without_reading_again() {
     assert_eq!(sim.served, before);
     click(&mut rt, "picker-tab/Wireless");
     assert!(rt.find("pick/code/54108").is_some());
+    assert!(rt.find("pick/code/54109").is_some());
+    for code in 54111..=54114 {
+        assert!(rt.find(&format!("pick/code/{code}")).is_none());
+    }
     click(&mut rt, "nav/Preferences");
     click(&mut rt, "prefs-tab/Wireless");
     assert!(rt.find("battery-refresh").is_none());

@@ -66,7 +66,7 @@ fn assigning_transparency_keeps_the_selected_source_until_a_layer_transition() {
         keys[80] = Key::B as u16;
         map_keys(io, poll, &keys);
         request(io, poll, "layer.activate 1\n");
-        super::lens(io, 2, 1);
+        super::layer_event(io, 1);
         let prefix = format!("keymap.custom 6 {}65535\n", "0 ".repeat(79));
         request(io, poll, &prefix);
         request(io, poll, "keymap.custom 7\n");
@@ -74,7 +74,7 @@ fn assigning_transparency_keeps_the_selected_source_until_a_layer_transition() {
         scan(events, 2, 0);
         keyboard_reports(io, poll, &[]);
         request(io, poll, "layer.moveTo 1\n");
-        super::lens(io, 2, 1);
+        super::layer_event(io, 1);
         scan(events, 3, 1);
         scan(events, 4, 0);
         keyboard_reports(io, poll, &[(0, D), (0, 0)]);

@@ -336,8 +336,6 @@ impl Auxiliary {
 }
 
 pub(crate) enum Control {
-    Overlay(u16, bool),
-    End,
     Led(u16),
     Layer(crate::layout::LayerAction, bool),
 }
@@ -382,9 +380,6 @@ impl Playback {
     pub fn pending(&self) -> bool {
         self.release || self.active()
     }
-    pub fn started(&self) -> u32 {
-        self.player.started
-    }
     pub fn consumer(&self) -> &[u16; 4] {
         &self.shown.consumer
     }
@@ -414,7 +409,6 @@ impl Playback {
         match self.player.poll(&self.map.as_ref().unwrap().0, now) {
             None => return self.activity,
             Some(Event::End) => {
-                self.control = Some(Control::End);
                 self.published = false;
                 if !restore_modifiers && !self.keyboard.dirty() && self.working == self.shown {
                     self.keyboard = MacroKeyboard::default();
@@ -423,16 +417,6 @@ impl Playback {
                     return true;
                 }
                 self.release = true;
-            }
-            Some(Event::Key {
-                code: code @ 54112..=54114,
-                pressed,
-                report,
-            }) => {
-                self.control = Some(Control::Overlay(code, pressed));
-                if !report {
-                    return true;
-                }
             }
             Some(Event::Key {
                 code,

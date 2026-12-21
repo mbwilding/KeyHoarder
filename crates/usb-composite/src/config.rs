@@ -470,7 +470,7 @@ pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starti
         let previous = keyboard.top_layer();
         config.apply_keyboard(&mut keyboard);
         if keyboard.top_layer() != previous {
-            events.resync_layer(keyboard.top_layer());
+            events.notify_layer(keyboard.top_layer());
         }
     } else {
         config.apply_keyboard_with(&mut keyboard, |out| events.output(out));

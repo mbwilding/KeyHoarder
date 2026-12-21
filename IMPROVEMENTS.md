@@ -5,7 +5,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 ## Immediate layer lighting
 
 - [ ] Reproduce the asymmetric delay reported in the [third hardware trial](docs/physical-recovery.md#third-wired-rust-trial). Lighting feels instant on the half holding the layer key, while the opposite half lags. Test each half as the initiator and measure press and release separately. Check whether the remote update waits for that half's next status poll.
-- [ ] Trace the time from a key transition to the active layer change, queued lighting update, receipt by each half and visible change on both halves and the Neuron. Distinguish physical lighting from the Bazecor Layer Lens window. Compare fade enabled and disabled, idle and busy USB, then wired, RF and mixed connections.
+- [ ] Trace the time from a key transition to the active layer change, queued lighting update, receipt by each half and visible change on both halves and the Neuron. Compare fade enabled and disabled, idle and busy USB, then wired, RF and mixed connections.
 - [ ] Verify that switching remains immediate on both press and release under load. The [stock layer trace](docs/lighting-stock.md#momentary-layer-changes) uses preloaded maps and a mode update. Check the half’s 10 ms delay field and fade handling without assuming either causes the lag. Check queue delays, deliberate fades and refresh scheduling before changing them. Preserve user settings.
 - [ ] Test rapid taps, nested momentary layers, toggles, release in either order and reconnect while held. Both halves must settle on the actual active layer, with no stale flash, lost release or delayed typing. Compare typical and worst observed delays against stock.
 
@@ -17,7 +17,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 
 ## Asynchronous firmware
 
-- [ ] Push a release for any held Lens gesture in `Keyboard::reconnect`, so a timed HID recovery cannot drop the release event, and decide whether the eight entry configuration event queue should coalesce rather than drop the oldest.
+- [ ] Check whether Follow should coalesce pending layer changes when its eight event queue fills.
 - [ ] Review USB control, both HID interfaces, both SPI sockets, lighting, storage, timers and wireless work for blocking waits or long executor turns. Prefer Embassy futures, hardware events, DMA and timers wherever practical. Keep short deterministic calculations synchronous.
 - [ ] Bound work per poll and queue sizes. Preserve key transitions and protocol ordering. Coalesce superseded lighting updates only when the receiver can still reconstruct the final state. Keep DMA buffers owned until completion.
 - [ ] Repeat the [contention replays](docs/history/focus-timing.md) with lighting updates, blocked USB endpoints, power changes and both sockets active. Compare rearming delays, input and release ordering, USB progress, queue pressure and idle power before and after. Keep simulated counts separate from physical time.

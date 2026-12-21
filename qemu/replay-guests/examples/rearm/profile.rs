@@ -99,7 +99,7 @@ pub(crate) fn selected(config: u32) -> bool {
 
 #[derive(Clone, Copy, Debug)]
 enum Binding {
-    Gesture,
+    HigherLayer,
     Layer,
     Keypad,
 }
@@ -108,7 +108,7 @@ enum Binding {
 struct Workload {
     backlog: usize,
     interval: usize,
-    lens_interval: usize,
+    layer_interval: usize,
     binding: Binding,
 }
 
@@ -136,13 +136,13 @@ pub(crate) fn run(thread: &'static Executor, case: u32) -> ! {
 #[derive(Default)]
 struct Stats {
     keys: usize,
-    lens: usize,
+    layers: usize,
     waits: heapless::Vec<u16, LIVE>,
     total_key: usize,
-    max_lens: usize,
+    max_layer: usize,
     last_hold: usize,
     max_hold: usize,
-    total_lens: usize,
+    total_layer: usize,
     caught_up: Option<usize>,
     tables: usize,
     max_config: usize,
@@ -152,18 +152,18 @@ struct Stats {
 async fn profile(case: u32) {
     use Binding::*;
     const DRAINS: &[(usize, usize, usize, Binding)] = &[
-        (0, 2, 80, Gesture),
-        (120, 2, 80, Gesture),
-        (240, 4, 80, Gesture),
-        (240, 2, 80, Gesture),
-        (240, 1, 80, Gesture),
-        (0, 1, 80, Gesture),
-        (248, 1, 80, Gesture),
-        (120, 2, 40, Gesture),
-        (0, 1, 40, Gesture),
+        (0, 2, 80, HigherLayer),
+        (120, 2, 80, HigherLayer),
+        (240, 4, 80, HigherLayer),
+        (240, 2, 80, HigherLayer),
+        (240, 1, 80, HigherLayer),
+        (0, 1, 80, HigherLayer),
+        (248, 1, 80, HigherLayer),
+        (120, 2, 40, HigherLayer),
+        (0, 1, 40, HigherLayer),
         (240, 2, 80, Layer),
         (248, 1, 80, Layer),
-        (248, 1, 40, Gesture),
+        (248, 1, 40, HigherLayer),
         (248, 1, 80, Keypad),
     ];
     #[cfg(feature = "rearm-tracked")]
@@ -250,17 +250,18 @@ async fn profile(case: u32) {
     };
     let script = Script::default();
     let script = match drain_case.map(|case| case.3) {
-        Some(Gesture) => script.keymap(&pair(41, 54114), 0),
+        Some(HigherLayer) => script.keymap(&pair(41, 17452), 65535),
         Some(Layer) => script.keymap(&pair(41, 17451), 65535),
-        Some(Keypad) => script.keymap(&[220, 54114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 221], 0),
+        Some(Keypad) => script.keymap(
+            &[220, 17451, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 221],
+            65535,
+        ),
         #[cfg(feature = "rearm-tracked")]
         None if case >= 126 => expiry::keymap(script, 220, 221),
         #[cfg(feature = "rearm-tracked")]
         None if expiry_case.is_some() => expiry::keymap(script, 41, 42),
         None => script.keymap(
-            &[
-                220, 41, 54114, 53852, 17451, 4, 0, 0, 0, 0, 0, 0, 0, 0, 42, 221,
-            ],
+            &[220, 41, 0, 53852, 17451, 4, 0, 0, 0, 0, 0, 0, 0, 0, 42, 221],
             0,
         ),
     };
@@ -275,7 +276,7 @@ async fn profile(case: u32) {
     let mut stats = Stats::default();
     let policy_case = (case as usize).checked_sub(DRAINS.len() + 14);
     if policy_case.is_some() {
-        let macros = [3, 211, 98, 6, 4, 2, 7, 208, 7, 4, 4, 211, 98, 8, 5, 0, 0];
+        let macros = [6, 4, 2, 7, 208, 7, 4, 8, 5, 0, 0];
         upload(
             &traffic,
             &mut usb,
@@ -289,7 +290,7 @@ async fn profile(case: u32) {
         yield_now().await;
         passed()
     }
-    let Some((backlog, interval, lens_interval, binding)) = drain_case else {
+    let Some((backlog, interval, layer_interval, binding)) = drain_case else {
         stall::measure(
             case as usize - DRAINS.len(),
             &traffic,
@@ -302,28 +303,28 @@ async fn profile(case: u32) {
     let load = Workload {
         backlog,
         interval,
-        lens_interval,
+        layer_interval,
         binding,
     };
     measure_queue(&traffic, &mut service, &mut usb, load, &mut stats);
     yield_now().await;
     stats.waits.sort_unstable();
     print(format_args!(
-        "drain backlog={backlog} interval={interval} caught={} live={} sum/p95/max={}/{}/{} lens={} sum/max={}/{} hold_gap={} binding={binding:?} tables={} max_config={}",
+        "drain backlog={backlog} interval={interval} caught={} live={} sum/p95/max={}/{}/{} layers={} sum/max={}/{} hold_gap={} binding={binding:?} tables={} max_config={}",
         stats.caught_up.unwrap(),
         stats.keys - backlog,
         stats.total_key,
         stats.waits[(LIVE * 95).div_ceil(100) - 1],
         stats.waits[LIVE - 1],
-        stats.lens,
-        stats.total_lens,
-        stats.max_lens,
+        stats.layers,
+        stats.total_layer,
+        stats.max_layer,
         stats.max_hold,
         stats.tables,
         stats.max_config
     ));
     if backlog == 248 {
-        assert!(stats.max_lens <= RESPONSE + 1);
+        assert!(stats.max_layer <= RESPONSE + 1);
         assert!(stats.max_hold <= 5);
         assert!(usize::from(stats.waits[LIVE - 1]) <= backlog);
     }
@@ -345,9 +346,9 @@ fn upload(traffic: &Traffic, usb: &mut impl FnMut(), script: Script) {
     assert!(traffic.input.get().is_empty());
 }
 
-fn key(index: usize, lens: bool, service: &mut impl FnMut()) {
+fn key(index: usize, layer: bool, service: &mut impl FnMut()) {
     let i = index % 2;
-    let bits = u8::from(index & 2 == 0) | (u8::from(lens) << 1);
+    let bits = u8::from(index & 2 == 0) | (u8::from(layer) << 1);
     input(i, bits, service);
 }
 
@@ -382,10 +383,14 @@ fn measure_queue(
     let Workload {
         backlog,
         interval,
-        lens_interval,
+        layer_interval,
         binding,
     } = load;
-    let layer = matches!(binding, Binding::Layer);
+    let active = if matches!(binding, Binding::HigherLayer) {
+        2
+    } else {
+        1
+    };
     let keys = match binding {
         Binding::Keypad => [Key::KpDecimal, Key::KpHexadecimal],
         _ => [Key::Esc, Key::Backspace],
@@ -415,7 +420,7 @@ fn measure_queue(
             reading = true;
         }
         if next < LIVE && turn.is_multiple_of(interval) {
-            key(next, next.is_multiple_of(lens_interval), service);
+            key(next, next.is_multiple_of(layer_interval), service);
             next += 1;
         } else {
             service();
@@ -445,31 +450,22 @@ fn measure_queue(
             stats.keys += 1;
         }
         if let Some(event) = traffic::take_event(&traffic.event) {
-            let value = if !stats.lens.is_multiple_of(2) {
-                0
-            } else if layer {
-                1
+            let value = if stats.layers.is_multiple_of(2) {
+                active
             } else {
-                2
+                0
             };
-            assert_eq!(
-                event,
-                if layer {
-                    Event::Layer(value)
-                } else {
-                    Event::Lens { kind: 4, value }
-                }
-            );
-            let issued = (stats.lens / 2 * lens_interval + stats.lens % 2 * 2) * interval;
+            assert_eq!(event, Event::Layer(value));
+            let issued = (stats.layers / 2 * layer_interval + stats.layers % 2 * 2) * interval;
             let wait = turn.checked_sub(issued).unwrap();
-            if stats.lens.is_multiple_of(2) {
+            if stats.layers.is_multiple_of(2) {
                 stats.last_hold = turn;
             } else {
                 stats.max_hold = stats.max_hold.max(turn - stats.last_hold);
             }
-            stats.total_lens += wait;
-            stats.max_lens = stats.max_lens.max(wait);
-            stats.lens += 1;
+            stats.total_layer += wait;
+            stats.max_layer = stats.max_layer.max(wait);
+            stats.layers += 1;
         }
         if stats.keys == backlog + next {
             stats.caught_up.get_or_insert(turn);
@@ -485,13 +481,13 @@ fn measure_queue(
         if next == LIVE
             && !reading
             && stats.keys == backlog + LIVE
-            && stats.lens == LIVE / lens_interval * 2
+            && stats.layers == LIVE / layer_interval * 2
         {
             break;
         }
     }
     assert_eq!(stats.keys, backlog + LIVE);
-    assert_eq!(stats.lens, LIVE / lens_interval * 2);
+    assert_eq!(stats.layers, LIVE / layer_interval * 2);
     assert!(!reading && stats.tables > 0);
     assert!(!traffic.keys_down.get());
     assert_eq!(stats.waits.len(), LIVE);

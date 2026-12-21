@@ -1104,7 +1104,7 @@ fn resolved_input_wakes_both_halves_independently_of_hid_reporting() {
 }
 
 #[test]
-fn macro_replacement_restores_wired_layer_and_lens() {
+fn macro_replacement_restores_wired_layer_and_follow() {
     for explicit in ["9 ", ""] {
         for action in [43, 76] {
             for stalled in [false, true] {
@@ -1131,7 +1131,7 @@ fn macro_replacement_restores_wired_layer_and_lens() {
                             peer.clock(&POLL);
                             mode(&mut peer, layer);
                         }
-                        crate::lighting::lens(io, 2, layer);
+                        crate::lighting::layer_event(io, layer);
                         assert_eq!(io.recv(0x81), None);
                     }
                     if stalled {
@@ -1184,7 +1184,7 @@ fn macro_replacement_restores_a_physical_layer_until_release() {
                     peer.clock(&POLL);
                     mode(&mut peer, layer);
                 }
-                crate::lighting::lens(io, 2, layer);
+                crate::lighting::layer_event(io, layer);
                 assert_eq!(io.recv(0x81), None);
             }
             assert_eq!(

@@ -141,3 +141,24 @@ fn the_report_descriptor_declares_64_byte_reports_on_the_vendor_page() {
     assert_eq!(REPORT_DESCRIPTOR.iter().filter(|&&b| b == 0x40).count(), 2);
     assert_eq!(*REPORT_DESCRIPTOR.last().unwrap(), 0xc0);
 }
+
+#[test]
+fn live_event_numbers_survive_retiring_event_one() {
+    let mut buf = [0; 64];
+    let absent = Battery {
+        connected: false,
+        level: None,
+        status: None,
+    };
+    for (event, number) in [
+        (Event::Layer(7), 0),
+        (Event::Save(SaveState::Saved), 2),
+        (Event::Keys([0; KEY_BYTES]), 3),
+        (Event::Battery([absent; 2]), 4),
+    ] {
+        let bytes = encode(&event, &mut buf).unwrap();
+        assert_eq!(bytes[0], number);
+        assert_eq!(decode::<Event>(bytes), Some(event));
+    }
+    assert_eq!(decode::<Event>(&[1, 4, 2]), Some(Event::Reserved([4, 2])));
+}

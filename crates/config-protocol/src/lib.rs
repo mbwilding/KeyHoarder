@@ -347,10 +347,9 @@ pub struct Battery {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Event {
     Layer(u8),
-    Lens {
-        kind: u8,
-        value: u8,
-    },
+    /// Retired event 1. Keep the wire numbers of subsequent events stable.
+    #[doc(hidden)]
+    Reserved([u8; 2]),
     Save(SaveState),
     /// The keys held down, one bit per matrix position with position 0 in bit 0 of the first
     /// byte. Sent on each change while watching; only the latest state is kept.

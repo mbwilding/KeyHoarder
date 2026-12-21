@@ -147,21 +147,11 @@ pub const MOUSE_WHEEL: &[Special] = &[
     special(20504, "Wheel", "Right", "Scroll right"),
 ];
 
-pub const BATTERY: &[Special] = &[
-    special(54108, "Batt", "Level", "Show battery level"),
-    special(54111, "Energy", "Status", "Energy saving status"),
-];
+pub const BATTERY: &[Special] = &[special(54108, "Batt", "Level", "Show battery level")];
 
-pub const WIRELESS: &[Special] = &[
-    special(54109, "BT", "Pair", "Bluetooth pairing mode"),
-    special(54112, "RF", "Status", "Radio status"),
-];
+pub const WIRELESS: &[Special] = &[special(54109, "BT", "Pair", "Bluetooth pairing mode")];
 
-pub const OTHER: &[Special] = &[
-    special(CAPS_WORD, "Caps", "Word", "Caps Word"),
-    special(54113, "Lens", "Tap", "Layer Lens tap"),
-    special(54114, "Lens", "Hold", "Layer Lens hold"),
-];
+pub const OTHER: &[Special] = &[special(CAPS_WORD, "Caps", "Word", "Caps Word")];
 
 const GROUPS: [&[Special]; 9] = [
     MEDIA,

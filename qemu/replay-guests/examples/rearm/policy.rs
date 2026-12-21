@@ -3,11 +3,11 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Packet {
     Key(u8),
-    Lens(u8, u8),
+    Layer(u8),
     Auxiliary,
 }
 
-const OVERLAY: u8 = 4;
+const UNMAPPED: u8 = 4;
 const MACRO: u8 = 8;
 const LAYER: u8 = 16;
 const ESCAPE: u8 = 2;
@@ -20,21 +20,18 @@ const BACKSPACE: u8 = 16;
 const BOTH: u8 = ESC | BACKSPACE;
 
 fn check(index: usize, timed: bool, packets: &[Packet]) {
-    use Packet::{Auxiliary as Aux, Key as K, Lens as L};
+    use Packet::{Auxiliary as Aux, Key as K, Layer as L};
     const UP: Packet = K(0);
-    const HOLD: Packet = L(4, 2);
-    const RELEASE: Packet = L(4, 0);
-    const LAYER_ON: Packet = L(2, 1);
-    const LAYER_OFF: Packet = L(2, 0);
+    const LAYER_ON: Packet = L(1);
+    const LAYER_OFF: Packet = L(0);
     let tracked = cfg!(feature = "rearm-tracked");
     let expected: &[Packet] = match (index, timed) {
-        (0 | 1, false) => &[HOLD, K(A), K(A | BACKSPACE), K(A), UP, RELEASE, K(B), UP],
-        (2 | 3, false) => &[HOLD, K(BACKSPACE), UP, RELEASE],
+        (0 | 1, false) => &[K(A), K(A | BACKSPACE), K(A), UP, K(B), UP],
+        (2 | 3, false) => &[K(BACKSPACE), UP],
         (4 | 5, _) => &[LAYER_ON, LAYER_OFF],
         (6, _) | (7, false) => &[K(ESC), K(BOTH), K(ESC), UP],
-        (0 | 2 | 7, true) => &[UP, Aux, Aux, Aux],
-        (1, true) => &[HOLD, K(A), UP, Aux, Aux, Aux, RELEASE],
-        (3, true) => &[HOLD, UP, Aux, Aux, Aux, RELEASE],
+        (0 | 2 | 3 | 7, true) => &[UP, Aux, Aux, Aux],
+        (1, true) => &[K(A), UP, Aux, Aux, Aux],
         (8 | 10 | 11, false) => &[K(ESC), K(BOTH), K(BOTH | A), K(BOTH), K(BACKSPACE), UP],
         (9, false) => &[K(ESC), K(BOTH), K(BOTH | A), K(BOTH), K(ESC), UP],
         (12 | 13, false) => &[
@@ -105,29 +102,29 @@ fn check(index: usize, timed: bool, packets: &[Packet]) {
         (12 | 13, true) => &[K(ESC), K(BOTH), UP, Aux, Aux, Aux],
         _ => unreachable!(),
     };
-    // Lens events travel on the configuration interface, so only their order among
-    // themselves and the order of keyboard reports can be compared. A timed recovery no longer
-    // holds them back. It resynchronises the layer, and resetting the Lens state there drops
-    // the release of a held gesture.
-    let lens = |p: &&Packet| matches!(p, Packet::Lens(..));
-    let timed_lens: &[Packet] = match index {
-        0 | 1 => &[HOLD, LAYER_OFF],
-        2 | 3 => &[HOLD, RELEASE, LAYER_OFF],
+    // Layer events and keyboard reports use independent interfaces.
+    let is_layer = |p: &&Packet| matches!(p, Packet::Layer(..));
+    let timed_layers: &[Packet] = match index {
         4 | 5 => &[LAYER_ON, LAYER_OFF],
         6 => &[],
         16 => &[LAYER_OFF; 3],
         _ => &[LAYER_OFF],
     };
     if timed {
-        assert!(packets.iter().filter(lens).eq(timed_lens));
+        assert!(packets.iter().filter(is_layer).eq(timed_layers));
     } else {
-        assert!(packets.iter().filter(lens).eq(expected.iter().filter(lens)));
+        assert!(
+            packets
+                .iter()
+                .filter(is_layer)
+                .eq(expected.iter().filter(is_layer))
+        );
     }
     assert!(
         packets
             .iter()
-            .filter(|p| !lens(p))
-            .eq(expected.iter().filter(|p| !lens(p)))
+            .filter(|p| !is_layer(p))
+            .eq(expected.iter().filter(|p| !is_layer(p)))
     );
 }
 
@@ -140,7 +137,7 @@ pub(super) fn measure(
 ) {
     let (button, block, duration) = match index {
         0..=5 => (
-            [MACRO, OVERLAY, LAYER][index / 2],
+            [MACRO, UNMAPPED, LAYER][index / 2],
             [10, 40][index % 2],
             1500,
         ),
@@ -204,9 +201,10 @@ pub(super) fn measure(
         if let Some(event) = traffic::take_event(&traffic.event) {
             packets
                 .push(match event {
-                    Event::Layer(layer) => Packet::Lens(2, layer),
-                    Event::Lens { kind, value } => Packet::Lens(kind, value),
-                    Event::Save(_) | Event::Keys(_) | Event::Battery(_) => unreachable!(),
+                    Event::Layer(layer) => Packet::Layer(layer),
+                    Event::Reserved(_) | Event::Save(_) | Event::Keys(_) | Event::Battery(_) => {
+                        unreachable!()
+                    }
                 })
                 .unwrap();
         }
@@ -227,7 +225,7 @@ pub(super) fn measure(
         }
     }
     assert!(
-        traffic.blocked_polls.get() > 0 || packets.iter().all(|p| matches!(p, Packet::Lens(..)))
+        traffic.blocked_polls.get() > 0 || packets.iter().all(|p| matches!(p, Packet::Layer(..)))
     );
     assert!(!traffic.keys_down.get());
     print(format_args!(

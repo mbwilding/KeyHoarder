@@ -185,9 +185,9 @@ fn pending_wake_survives_a_power_pulse_until_reset_and_requires_reconfiguration(
 }
 
 #[test]
-fn lens_hold_wakes_then_reports_once_after_resume() {
+fn layer_hold_wakes_then_reports_once_after_resume() {
     staggered_session(|io, events, bridge, halves, poll| {
-        let keys = format!("keymap.custom 54114 {}\n", "0 ".repeat(799));
+        let keys = format!("keymap.custom 17451 {}\n", "0 ".repeat(799));
         crate::request(io, poll, &keys);
         remote_wake(io, poll, true);
         io.event(Event::Suspend);
@@ -197,15 +197,15 @@ fn lens_hold_wakes_then_reports_once_after_resume() {
         assert_eq!(io.wake_attempts(), 1);
         assert!(events.online());
         crate::release_reports(io);
-        crate::commands::lens(io, 2, 0);
-        crate::commands::lens(io, 4, 2);
+        crate::commands::layer_event(io, 0);
+        crate::commands::layer_event(io, 1);
         bridge.tick(1, [true; 2]);
         poll();
         crate::commands::no_events(io);
         staggered_keys(halves, poll, &[UP], &[down], 1);
         crate::commands::no_events(io);
         staggered_keys(halves, poll, &[UP], &[UP], 0);
-        crate::commands::lens(io, 4, 0);
+        crate::commands::layer_event(io, 0);
         crate::commands::no_events(io);
         assert_eq!(io.recv(0x81), None);
     });

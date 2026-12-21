@@ -3,8 +3,6 @@ mod injected;
 mod macro_keys;
 mod macro_layers;
 mod macro_mouse;
-mod macro_overlay;
-mod multi_action_overlay;
 mod nested;
 mod oneshot;
 mod overlap;
@@ -120,82 +118,10 @@ fn scan(events: &Events, now: u32, bits: u8) {
 }
 
 use crate::ConfigEvent;
-pub(super) use crate::commands::lens;
+pub(super) use crate::commands::layer_event;
 
 #[test]
-fn mapped_lens_gestures_share_usb_with_lighting_updates() {
-    session(|io, events, poll| {
-        map_keys(io, poll, &[54112, 54113, 54114, 54112, 17409]);
-        let settings = [
-            ("led.brightness", 187),
-            ("led.brightnessUG", 48),
-            ("led.brightness.wireless", 82),
-            ("led.brightnessUG.wireless", 29),
-            ("led.fade", 1),
-            ("idleleds.time_limit", 600),
-            ("idleleds.wireless", 180),
-            ("idleleds.true_sleep", 1),
-            ("idleleds.true_sleep_time", 900),
-            ("led.mode", 0),
-        ];
-        let mut settings = settings.into_iter();
-        for (now, bits, notification) in [
-            (0, 1, None),
-            (15, 0, None),
-            (115, 0, None),
-            (116, 0, Some((1, 1))),
-            (120, 1, None),
-            (320, 1, None),
-            (321, 1, Some((1, 2))),
-            (330, 1, None),
-            (340, 0, Some((1, 0))),
-            (350, 1, None),
-            (351, 0, None),
-            (360, 8, Some((1, 3))),
-            (361, 0, Some((1, 0))),
-            (370, 2, Some((3, 1))),
-            (371, 0, Some((3, 0))),
-            (380, 4, Some((4, 2))),
-            (381, 0, Some((4, 0))),
-            (390, 16, Some((2, 1))),
-        ] {
-            scan(events, now, bits);
-            if let Some((kind, event)) = notification {
-                let (name, value) = settings.next().unwrap();
-                assert!(request(io, poll, &format!("{name} {value}\n")).is_empty());
-                lens(io, kind, event);
-                assert_eq!(
-                    request(io, poll, &format!("{name}\n")),
-                    format!("{value} ").as_bytes()
-                );
-            } else {
-                poll();
-            }
-            assert_eq!(io.recv(0x81), None, "time {now}");
-        }
-        assert_eq!(settings.next(), None);
-        assert_eq!(io.recv(0x81), None);
-        assert_eq!(events.leds(), 0);
-    });
-}
-
-#[test]
-fn lens_key_edges_win_over_first_overdue_timer_scan() {
-    session(|io, events, poll| {
-        map_keys(io, poll, &[54112]);
-        scan(events, 0, 1);
-        scan(events, 201, 0);
-        scan(events, 302, 1);
-        scan(events, 303, 0);
-        poll();
-        lens(io, 1, 3);
-        lens(io, 1, 0);
-        assert_eq!(io.recv(0x81), None);
-    });
-}
-
-#[test]
-fn momentary_layer_changes_notify_lens_on_press_and_release() {
+fn momentary_layer_changes_notify_follow_on_press_and_release() {
     session(|io, events, poll| {
         map_keys(io, poll, &[17451]);
         for (now, layer) in [(1, 1), (2, 0)] {
@@ -206,14 +132,14 @@ fn momentary_layer_changes_notify_lens_on_press_and_release() {
                 if layer == 1 { "true " } else { "false " }.as_bytes()
             );
             assert_eq!(request(io, poll, "layer.isActive 0\n"), b"true ");
-            lens(io, 2, layer);
+            layer_event(io, layer);
             assert_eq!(io.recv(0x81), None);
         }
     });
 }
 
 #[test]
-fn layer_edits_notify_lens_in_activation_order() {
+fn layer_edits_notify_follow_in_activation_order() {
     session(|io, _, poll| {
         for (command, layers) in [
             ("layer.activate 5", &[5][..]),
@@ -229,7 +155,7 @@ fn layer_edits_notify_lens_in_activation_order() {
         ] {
             assert!(request(io, poll, &format!("{command}\n")).is_empty());
             for &layer in layers {
-                lens(io, 2, layer);
+                layer_event(io, layer);
             }
             assert_eq!(io.recv(0x81), None, "{command}");
         }
@@ -239,34 +165,10 @@ fn layer_edits_notify_lens_in_activation_order() {
 }
 
 #[test]
-fn combo_and_macro_actions_produce_lens_edges_without_keyboard_reports() {
-    session(|io, events, poll| {
-        map_keys(io, poll, &[4, 5]);
-        let combo = format!("1 0 1 255 255 255 255 0 1 54113 {}", "0 ".repeat(279));
-        request(io, poll, &format!("combos.map {combo}\n"));
-        scan(events, 1, 3);
-        scan(events, 2, 0);
-        poll();
-        lens(io, 3, 1);
-        lens(io, 3, 0);
-        assert_eq!(io.recv(0x81), None);
-        request(io, poll, "macros.map 5 211 98 0 0\n");
-        request(io, poll, "macros.trigger 0\n");
-        scan(events, 3, 0);
-        scan(events, 4, 0);
-        scan(events, 5, 0);
-        poll();
-        lens(io, 4, 2);
-        lens(io, 4, 0);
-        assert_eq!(io.recv(0x81), None);
-    });
-}
-
-#[test]
 fn blocked_writes_do_not_cross_usb_sessions() {
     for suspend in [false, true] {
         session(|io, events, poll| {
-            map_keys(io, poll, &[54112, 54113]);
+            map_keys(io, poll, &[17451, 17452]);
             io.limit_in(0x81, 0);
             scan(events, 1, 2);
             poll();
@@ -302,9 +204,9 @@ fn blocked_writes_do_not_cross_usb_sessions() {
 }
 
 #[test]
-fn lens_backpressure_preserves_typing_and_converges_on_final_state() {
+fn layer_backpressure_preserves_typing_and_converges_on_final_state() {
     session(|io, events, poll| {
-        map_keys(io, poll, &[54114, 4]);
+        map_keys(io, poll, &[17451, 4]);
         io.limit_in(0x81, 0);
         for now in 0..48 {
             scan(events, now, 1 - (now % 2) as u8);
@@ -323,17 +225,13 @@ fn lens_backpressure_preserves_typing_and_converges_on_final_state() {
             keys.push(packet[2]);
         }
         let mut layer = None;
-        let mut hold = None;
         for event in crate::commands::incoming(io).events {
-            match event {
-                ConfigEvent::Layer(value) => layer = Some(value),
-                ConfigEvent::Lens { kind: 4, value } => hold = Some(value),
-                _ => {}
+            if let ConfigEvent::Layer(value) = event {
+                layer = Some(value);
             }
         }
         assert_eq!(keys, [16, 0]);
         assert_eq!(layer, Some(1));
-        assert_eq!(hold, Some(0));
     });
 }
 
@@ -361,12 +259,12 @@ fn reset_replays_a_missed_layer_and_half_timeout_releases_it() {
         io.limit_in(0x81, 16);
         super::mount(io, poll);
         super::release_reports(io);
-        lens(io, 2, 1);
+        layer_event(io, 1);
         assert_eq!(io.recv(0x81), None);
 
         bridge.tick(1001, [false; 2]);
         poll();
-        lens(io, 2, 0);
+        layer_event(io, 0);
         assert_eq!(io.recv(0x81), None);
     });
 }
@@ -438,21 +336,17 @@ pub(super) fn keyboard_reports(io: &Io, poll: &mut dyn FnMut(), reports: &[(u8, 
 }
 
 #[test]
-fn overflow_cancels_a_pending_lens_write_and_releases_only_a_delivered_hold() {
-    for delivered in [false, true] {
+fn overflow_releases_keys_and_preserves_subsequent_input() {
+    for count in [4, 8] {
         session(|io, events, poll| {
-            map_keys(io, poll, &[54114, 4]);
+            map_keys(io, poll, &[0, 4]);
             io.limit_in(0x81, 0);
             for i in 0..12 {
                 scan(events, i, u8::from(i == 0) | if i % 2 == 0 { 2 } else { 0 });
             }
             poll();
             io.limit_in(0x81, 1);
-            for n in 0..if delivered { 8 } else { 4 } {
-                if n == 4 {
-                    poll();
-                    lens(io, 4, 2);
-                }
+            for n in 0..count {
                 poll();
                 let packet = io.recv(0x81).unwrap();
                 assert_eq!((packet[0], packet[2]), (1, if n % 2 == 0 { 16 } else { 0 }));
@@ -465,9 +359,6 @@ fn overflow_cancels_a_pending_lens_write_and_releases_only_a_delivered_hold() {
             io.limit_in(0x81, 16);
             poll();
             super::release_reports(io);
-            if delivered {
-                lens(io, 4, 0);
-            }
             let mut key = [0; 30];
             key[0] = 1;
             key[2] = 16;
@@ -477,14 +368,4 @@ fn overflow_cancels_a_pending_lens_write_and_releases_only_a_delivered_hold() {
             assert_eq!(io.recv(0x81), None);
         });
     }
-}
-
-fn gestures(io: &Io, poll: &mut dyn FnMut(), expected: &[(u8, u8)]) {
-    poll();
-    for &(kind, value) in expected {
-        lens(io, kind, value);
-        poll();
-    }
-    crate::commands::no_events(io);
-    assert_eq!(io.recv(0x81), None);
 }

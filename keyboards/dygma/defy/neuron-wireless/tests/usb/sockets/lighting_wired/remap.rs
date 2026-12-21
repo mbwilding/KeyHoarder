@@ -1,6 +1,6 @@
 use super::{HAS_KEYS, Io, LEFT, RIGHT, UP, master, request, startup_both, typing, with_halves};
 use crate::commands::{frames, incoming, post, table_writes};
-use crate::lighting::{lens, map_keys};
+use crate::lighting::{layer_event, map_keys};
 use config_protocol::{Request, Table};
 use hid_reports::Key;
 use keyboard_engine::layout::{Action, Layer};
@@ -59,14 +59,14 @@ fn replacing_a_held_layer_key_still_deactivates_the_original_layer_on_release() 
         keys[95] = Key::Q as u16;
         map_keys(io, poll, &keys);
         master(halves, LEFT, poll).send(HAS_KEYS, DOWN);
-        lens(io, 2, 1);
+        layer_event(io, 1);
         keys[0] = Key::S as u16;
         keys[95] = Key::R as u16;
         upload(io, poll, &keys);
         master(halves, RIGHT, poll).send(HAS_KEYS, DOWN);
         typing::reports(io, poll, &[(0, R)]);
         master(halves, LEFT, poll).send(HAS_KEYS, UP);
-        lens(io, 2, 0);
+        layer_event(io, 0);
         master(halves, RIGHT, poll).send_slots(HAS_KEYS, &[UP, DOWN]);
         master(halves, LEFT, poll).send(HAS_KEYS, DOWN);
         typing::reports(io, poll, &[(0, 0), (0, P), (0, P | S)]);

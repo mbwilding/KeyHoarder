@@ -305,7 +305,7 @@ impl Combos {
         }
 
         let mut possible = self.membership[position];
-        if matches!(code, 53980..=54107 | 54112..=54114) {
+        if (53980..=54107).contains(&code) {
             possible = 0;
         }
         let mut live = 0;
@@ -506,7 +506,7 @@ mod tests {
             let both = rows(&[1, 2]);
             assert_eq!(c.update(both, 0, 0), (both, None));
         }
-        for blocked in [53980, 54107, 54112, 54114] {
+        for blocked in [53980, 54107] {
             let mut c = configured(&[combo(&[1, 2], 4)], 0);
             let both = rows(&[1, 2]);
             assert_eq!(c.update_mapped(both, 0, 0, |_| blocked), (both, None));

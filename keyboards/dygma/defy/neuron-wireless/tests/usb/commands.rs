@@ -387,13 +387,8 @@ pub fn table_bytes(name: &str, values: &str) -> (Table, Vec<u8>) {
     (table, bytes)
 }
 
-/// Checks the next Layer Lens notification, which now arrives as a configuration event.
-pub fn lens(io: &Io, kind: u8, value: u8) {
-    let expected = if kind == 2 {
-        Event::Layer(value)
-    } else {
-        Event::Lens { kind, value }
-    };
+pub fn layer_event(io: &Io, value: u8) {
+    let expected = Event::Layer(value);
     let mut incoming = incoming(io);
     assert!(!incoming.events.is_empty(), "missing {expected:?}");
     let next = incoming.events.remove(0);

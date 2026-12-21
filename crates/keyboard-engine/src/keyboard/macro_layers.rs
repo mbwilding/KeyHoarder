@@ -36,10 +36,7 @@ impl Keymap {
         if matches!(action, LayerAction::Previous) && !pressed {
             self.temporary.count = self.temporary.count.saturating_sub(1);
         }
-        self.layer_edge(action, pressed, &mut |out| match out {
-            Output::Lens([0xaa, 2, layer]) => emit(Output::MacroLens([0xaa, 2, layer])),
-            other => emit(other),
-        });
+        self.layer_edge(action, pressed, emit);
         let removed = prior & !self.active;
         match (action, pressed) {
             (LayerAction::Shift(_) | LayerAction::Next, true) => {
@@ -149,10 +146,7 @@ mod tests {
                             assert!(actual.replace(out).is_none())
                         });
                         let expected = order.last().copied().unwrap_or(0);
-                        assert_eq!(
-                            actual,
-                            notify.then_some(Output::MacroLens([0xaa, 2, expected]))
-                        );
+                        assert_eq!(actual, notify.then_some(Output::Layer(expected)));
                         assert_eq!(&map.order[..map.count], order);
                         assert_eq!(
                             map.active,

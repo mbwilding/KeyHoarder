@@ -1,4 +1,4 @@
-use super::{Events, Io, Key, keyboard_reports, lens, map_keys, request, scan, session};
+use super::{Events, Io, Key, keyboard_reports, layer_event, map_keys, request, scan, session};
 
 const TRIGGER: u16 = 53852;
 const A: u8 = 1 << Key::A as u8;
@@ -26,7 +26,7 @@ fn layers(io: &Io, poll: &mut dyn FnMut(), changes: &[u8], active: &[u8]) {
         state
     );
     for &id in changes {
-        lens(io, 2, id);
+        layer_event(io, id);
     }
     assert_eq!(io.recv(0x81), None);
 }
@@ -267,14 +267,14 @@ fn layer_notifications_precede_the_keyboard_group_forced_by_the_same_edge() {
                 scan(events, now, trigger);
             }
             poll();
-            lens(io, 2, 1);
+            layer_event(io, 1);
             poll();
             let mut pressed = [0; 30];
             pressed[0] = 1;
             pressed[2] = B;
             assert_eq!(io.recv(0x81).unwrap(), pressed);
             poll();
-            lens(io, 2, 0);
+            layer_event(io, 0);
             keyboard_reports(io, poll, &[(0, 0)]);
         },
     );

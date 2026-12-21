@@ -223,7 +223,7 @@ impl State {
                     self.show_layer(layer);
                 }
             }
-            Event::Lens { .. } => {}
+            Event::Reserved(_) => {}
             Event::Save(state) => {
                 if let Some(kb) = &mut self.kb {
                     kb.save = Some(state);

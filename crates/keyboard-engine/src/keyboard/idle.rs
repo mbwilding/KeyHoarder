@@ -320,19 +320,11 @@ mod tests {
         assert!(cycle(&mut k, 1003, 0).is_empty());
         assert_eq!(cycle(&mut k, 1008, 0), [LightingEnabled(true)]);
         let mut k = blanked(&[]);
-        play(&mut k, &[5, 0xd3, 0x61, 5, 0x43, 0, 5, 0x43, 2, 0]);
-        assert!(matches!(
-            cycle(&mut k, 1002, 0).as_slice(),
-            [Output::MacroLens(_)]
-        ));
-        assert!(matches!(
-            cycle(&mut k, 1003, 0).as_slice(),
-            [Output::MacroLens(_)]
-        ));
-        assert!(cycle(&mut k, 1004, 0).is_empty());
-        assert!(cycle(&mut k, 1005, 0).is_empty());
+        play(&mut k, &[5, 0x43, 0, 5, 0x43, 2, 0]);
+        assert!(cycle(&mut k, 1002, 0).is_empty());
+        assert!(cycle(&mut k, 1003, 0).is_empty());
         assert_eq!(
-            cycle(&mut k, 1006, 0),
+            cycle(&mut k, 1004, 0),
             [
                 LightingEnabled(true),
                 Output::Effect(crate::lighting::Direction::Next)
@@ -389,11 +381,9 @@ mod tests {
                 Output::Keyboard(_)
             ]
         ));
-        let mut k = blanked(&[0xd463, 54113, 0]);
+        let mut k = blanked(&[0xd463, 0]);
         assert!(scan(&mut k, 1).is_empty());
-        assert!(matches!(scan(&mut k, 2).as_slice(), [Output::Lens(_)]));
-        assert!(matches!(scan(&mut k, 0).as_slice(), [Output::Lens(_)]));
-        assert_eq!(scan(&mut k, 4), [LightingEnabled(true)]);
+        assert_eq!(scan(&mut k, 2), [LightingEnabled(true)]);
     }
 
     #[test]

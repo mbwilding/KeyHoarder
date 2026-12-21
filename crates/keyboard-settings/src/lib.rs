@@ -400,7 +400,7 @@ impl Configuration {
     pub fn apply_keyboard_with(&mut self, keyboard: &mut Keyboard, mut emit: impl FnMut(Output)) {
         self.model.apply_settings(keyboard, &mut emit);
         if let Some(id) = self.trigger.take() {
-            keyboard.focus_macro(id, &mut emit);
+            keyboard.trigger_macro(id);
         }
         self.model.apply_keymap(keyboard);
         match self.layer_edit.take() {

@@ -1154,7 +1154,8 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             .children(
                 kb.has_radio()
                     .then(|| specials(p, "Wireless", kc::WIRELESS, code)),
-            ),
+            )
+            .child(text("You can save these mappings. The current firmware does not run these actions yet.").font(theme::BODY).color(p.soft)),
         PickerTab::Colors => col().children(colors),
         PickerTab::Combos => col().children(combos),
     };

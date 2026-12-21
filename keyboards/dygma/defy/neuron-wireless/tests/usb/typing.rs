@@ -280,7 +280,7 @@ fn pending_ctrl_p_preserves_both_release_orders_through_stalls_and_overflow() {
 }
 
 #[test]
-fn bounded_lens_delivery_preserves_ctrl_p_in_both_release_orders() {
+fn bounded_layer_delivery_preserves_ctrl_p_in_both_release_orders() {
     use hid_reports::Key;
     const BEFORE_RELEASE: u32 = 246;
     for ctrl_first in [true, false] {
@@ -289,8 +289,9 @@ fn bounded_lens_delivery_preserves_ctrl_p_in_both_release_orders() {
             bridge.tick(0, [true; 2]);
             connect(&bridge, LEFT, 0);
             connect(&bridge, RIGHT, 0);
-            let mut map = [0; 16];
-            map[0] = 54114;
+            let mut map = [0; 83];
+            map[0] = 17451;
+            map[82] = 65535;
             map[1] = Key::Esc as u16;
             map[2] = Key::LCtrl as u16;
             map[15] = Key::P as u16;
@@ -330,7 +331,7 @@ fn bounded_lens_delivery_preserves_ctrl_p_in_both_release_orders() {
                 assert_eq!(io.recv(HID_IN).unwrap(), expected);
                 if index == 3 || index == 7 {
                     poll();
-                    super::lighting::lens(io, 4, if index == 3 { 2 } else { 0 });
+                    super::lighting::layer_event(io, u8::from(index == 3));
                 }
             }
             poll();

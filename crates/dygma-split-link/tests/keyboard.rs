@@ -52,7 +52,7 @@ fn held_keys_keep_their_original_usage_through_layer_changes() {
     f1[9] = 4;
     assert_eq!(scan(&mut k, &m), [Output::Keyboard(f1)]);
     m.update(Right, [0, 0, 0, 0, 16]);
-    assert_eq!(scan(&mut k, &m), [Output::Lens([0xaa, 2, 0])]);
+    assert_eq!(scan(&mut k, &m), [Output::Layer(0)]);
     assert_eq!(k.layer(), Layer::Qwerty);
 }
 

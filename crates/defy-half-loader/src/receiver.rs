@@ -1,59 +1,93 @@
-extern crate std;
-
 use crate::backup::{self, CHUNK, SIZE, protocol::*};
-use std::{
-    format,
-    io::{self, Read, Write},
-    vec,
-    vec::Vec,
-};
+use core::fmt;
+use dygma_protocol::Side;
 
-fn expect(port: &mut impl Read, expected: [u8; 8]) -> io::Result<()> {
-    let mut reply = [0; 8];
-    port.read_exact(&mut reply)?;
-    if reply != expected {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Unexpected capture response",
-        ));
-    }
-    Ok(())
+pub enum Transfer<'a> {
+    Write(&'a [u8]),
+    Read(&'a mut [u8]),
 }
 
-pub fn receive(port: &mut (impl Read + Write), reference: &[u8]) -> io::Result<[Vec<u8>; 2]> {
-    port.write_all(&HELLO)?;
-    expect(port, READY)?;
-    let mut captures = [vec![0; SIZE], vec![0; SIZE]];
-    let result = (|| -> io::Result<()> {
-        for (side, data) in captures.iter_mut().enumerate() {
-            port.write_all(&START[side])?;
-            let hand = ["Left", "Right"][side];
-            expect(port, START[side]).map_err(|e| {
-                io::Error::new(
-                    e.kind(),
-                    format!("{hand} loader did not confirm the stock layout ({e})"),
-                )
-            })?;
-            for (index, chunk) in data.as_chunks_mut::<CHUNK>().0.iter_mut().enumerate() {
-                let request = block(side, index);
-                port.write_all(&request)
-                    .and_then(|()| port.read_exact(chunk))
-                    .and_then(|()| expect(port, request))
-                    .map_err(|e| {
-                        io::Error::new(e.kind(), format!("{hand} block {index} failed ({e})"))
-                    })?;
-            }
-            backup::verify(data, reference).map_err(|e| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{hand} capture failed verification ({e:?})"),
-                )
-            })?;
+#[derive(Debug)]
+pub enum Stage {
+    Handshake,
+    Loader(Side),
+    Block(Side, usize),
+    Verify(Side),
+    Finish,
+}
+
+impl fmt::Display for Stage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Handshake => write!(f, "Capture handshake"),
+            Self::Loader(side) => write!(f, "{side:?} loader"),
+            Self::Block(side, index) => write!(f, "{side:?} block {index}"),
+            Self::Verify(side) => write!(f, "{side:?} capture verification"),
+            Self::Finish => write!(f, "Capture completion"),
         }
-        expect(port, END)
+    }
+}
+
+#[derive(Debug)]
+pub enum Error<E> {
+    Size,
+    Transfer(Stage, E),
+    Mismatch(Stage),
+}
+
+impl<E: fmt::Display> fmt::Display for Error<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Size => write!(f, "Expected two complete capture buffers"),
+            Self::Transfer(stage, error) => write!(f, "{stage} failed ({error})"),
+            Self::Mismatch(stage) => write!(f, "{stage} mismatch"),
+        }
+    }
+}
+
+impl<E: core::error::Error> core::error::Error for Error<E> {}
+
+pub fn receive<E>(
+    reference: &[u8],
+    captures: [&mut [u8]; 2],
+    mut io: impl FnMut(Transfer<'_>) -> Result<(), E>,
+) -> Result<(), Error<E>> {
+    if captures.iter().any(|data| data.len() != SIZE) {
+        return Err(Error::Size);
+    }
+    let mut exchange = |request: &[u8], data: &mut [u8], expected: [u8; 8], stage: Stage| {
+        let mut reply = [0; 8];
+        let result = (|| {
+            if !request.is_empty() {
+                io(Transfer::Write(request))?;
+            }
+            if !data.is_empty() {
+                io(Transfer::Read(data))?;
+            }
+            io(Transfer::Read(&mut reply))
+        })();
+        if let Err(error) = result {
+            return Err(Error::Transfer(stage, error));
+        }
+        if reply != expected {
+            return Err(Error::Mismatch(stage));
+        }
+        Ok(())
+    };
+    exchange(&HELLO, &mut [], READY, Stage::Handshake)?;
+    let result = (|| {
+        for (i, data) in captures.into_iter().enumerate() {
+            let side = [Side::Left, Side::Right][i];
+            exchange(&START[i], &mut [], START[i], Stage::Loader(side))?;
+            for (index, chunk) in data.as_chunks_mut::<CHUNK>().0.iter_mut().enumerate() {
+                let request = block(i, index);
+                exchange(&request, chunk, request, Stage::Block(side, index))?;
+            }
+            backup::verify(data, reference).map_err(|_| Error::Mismatch(Stage::Verify(side)))?;
+        }
+        exchange(&[], &mut [], END, Stage::Finish)
     })();
-    let stop = port.write_all(&STOP);
+    let stop = io(Transfer::Write(&STOP));
     result?;
-    stop?;
-    Ok(captures)
+    stop.map_err(|error| Error::Transfer(Stage::Finish, error))
 }

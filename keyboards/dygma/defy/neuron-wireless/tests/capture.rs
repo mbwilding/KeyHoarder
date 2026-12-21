@@ -1,6 +1,7 @@
 #![cfg(feature = "half-capture")]
 use defy_half_loader::{
     backup::{self, CHUNK, Request, SIZE, protocol::*},
+    receiver::{self, Transfer},
     survey::{self, Fault, Operation, ResetLines},
 };
 use dygma_neuron_wireless::capture;
@@ -220,9 +221,18 @@ fn run(trial: Trial, bytes: &[u8]) {
                 pump: &mut pump,
                 pending: Vec::new(),
             };
-            let captures = defy_half_loader::receiver::receive(&mut port, &bytes[..SIZE - CHUNK]);
+            let mut buffers = [vec![0; SIZE], vec![0; SIZE]];
+            let result = receiver::receive(
+                &bytes[..SIZE - CHUNK],
+                buffers.each_mut().map(Vec::as_mut_slice),
+                |op| match op {
+                    Transfer::Write(bytes) => port.write_all(bytes),
+                    Transfer::Read(bytes) => port.read_exact(bytes),
+                },
+            );
             if trial == Trial::Success {
-                let [left, right] = captures.unwrap();
+                result.unwrap();
+                let [left, right] = buffers;
                 assert_eq!(left, bytes);
                 assert_eq!(right, bytes);
             } else {
@@ -233,7 +243,7 @@ fn run(trial: Trial, bytes: &[u8]) {
                     Trial::LastRead => "Right block 863",
                     _ => unreachable!(),
                 };
-                let message = captures.unwrap_err().to_string();
+                let message = result.unwrap_err().to_string();
                 assert!(message.contains(expected), "{message}");
             }
         } else if trial == Trial::Idle {

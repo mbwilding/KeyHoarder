@@ -1,4 +1,7 @@
-use defy_half_loader::backup::protocol::PRODUCT;
+use defy_half_loader::{
+    backup::{SIZE, protocol::PRODUCT},
+    receiver::{self, Transfer},
+};
 use neuron_inspect::{Result, sha256_hex};
 use serialport::{SerialPort, SerialPortType};
 use std::{
@@ -47,7 +50,16 @@ fn receive(port: &mut (impl Read + Write), reference: &[u8]) -> Result<[Vec<u8>;
     if sha256_hex(reference) != STOCK {
         return Err("Expected the published 2.6.0 keyscanner.bin".into());
     }
-    Ok(defy_half_loader::receiver::receive(port, reference)?)
+    let mut captures = [vec![0; SIZE], vec![0; SIZE]];
+    receiver::receive(
+        reference,
+        captures.each_mut().map(Vec::as_mut_slice),
+        |op| match op {
+            Transfer::Write(bytes) => port.write_all(bytes),
+            Transfer::Read(bytes) => port.read_exact(bytes),
+        },
+    )?;
+    Ok(captures)
 }
 
 fn save(directory: &Path, captures: &[Vec<u8>; 2]) -> Result<()> {
@@ -91,7 +103,7 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use defy_half_loader::backup::{CHUNK, SIZE, protocol::*};
+    use defy_half_loader::backup::{CHUNK, protocol::*};
     use std::io::{self, Cursor};
 
     #[derive(Default)]

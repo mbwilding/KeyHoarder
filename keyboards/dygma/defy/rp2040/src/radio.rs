@@ -745,9 +745,15 @@ impl<'a> Radio<'a> {
             if !frame.payload.is_empty() {
                 return Err(Error::InvalidLength);
             }
+            let fresh = self.half.online()
+                && self.half.sent == Some([0; ROWS])
+                && !matches!(self.pending, Some((_, Pending::Write(Outgoing::Keys(_)))));
             self.restart();
-            if !self.parked && self.watch_columns() {
+            if !self.parked && (self.watch_columns() || fresh) {
                 self.handover = Some(self.now);
+                if self.half.keys.stable != [0; ROWS] {
+                    let _ = self.keys.push_back(self.half.keys.stable);
+                }
             }
             self.startup = Startup::for_radio(
                 self.now,

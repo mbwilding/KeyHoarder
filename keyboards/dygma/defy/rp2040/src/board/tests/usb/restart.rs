@@ -54,6 +54,14 @@ fn a_bad_identity_or_silent_coprocessor_stops_recovery() {
     }
 }
 
+fn interrupt_read(rig: &mut Rig<'_>, active: usize, now: u32, cut: usize) {
+    let regs = &mut rig.hands[active].driver.matrix.0.regs;
+    regs.bus
+        .as_mut()
+        .unwrap()
+        .interrupt_read(ORIGIN.wrapping_add(now * 1000), &mut regs.irq, cut);
+}
+
 fn restart(rig: &mut Rig<'_>, active: usize, now: u32, visible: bool) {
     let regs = &mut rig.hands[active].driver.matrix.0.regs;
     regs.bus
@@ -161,8 +169,21 @@ fn a_coprocessor_restart_recovers_on_the_same_neuron() {
             for visible in [true, false] {
                 for up in [242, 340] {
                     for pending in [false, true] {
-                        check_restart(delay, fragment, active, visible, up, pending);
+                        check_restart(delay, fragment, active, visible, up, pending, None);
                     }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_restart_during_an_incomplete_spi_read_reopens_the_pipe() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for visible in [false, true] {
+                for cut in 1..crate::coprocessor::MAX_FRAME {
+                    check_restart(delay, fragment, active, visible, 340, false, Some(cut));
                 }
             }
         }
@@ -176,6 +197,7 @@ fn check_restart(
     visible: bool,
     up: u32,
     pending: bool,
+    cut: Option<usize>,
 ) {
     session(
         delay,
@@ -194,7 +216,16 @@ fn check_restart(
                 if now == 200 && pending {
                     rig.hands[active].bus().key_ack = KeyAck::DelayNext;
                 }
+                if now == 216
+                    && let Some(cut) = cut
+                {
+                    interrupt_read(rig, active, now, cut);
+                }
                 if now == 240 {
+                    if cut.is_some() {
+                        assert!(rig.hands[active].bus().read_drained());
+                        assert_eq!(rig.hands[active].driver.half.lights().layer(), Some(0));
+                    }
                     assert_eq!(rig.hands[active].bus().key_ack == KeyAck::Pending, pending);
                     restart(rig, active, now, visible);
                 }
@@ -287,6 +318,51 @@ fn a_coprocessor_restart_keeps_the_cable_running() {
                             [(204, m, k), (284, 0, 0), (down, m, k), (484, 0, 0)],
                             "{active} {delay} {unplug}"
                         );
+                    },
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_interrupted_read_recovers_while_idle_or_typing() {
+    for active in 0..2 {
+        for visible in [false, true] {
+            for press in [241, 242, 243, 244, 245, 246, 400] {
+                session(
+                    350,
+                    5,
+                    |_| {},
+                    |io, rig, poll| {
+                        let mut reports = Vec::new();
+                        for now in START_MS..480 {
+                            if now == 216 {
+                                interrupt_read(rig, active, now, 37);
+                            }
+                            if now == 240 {
+                                assert!(rig.hands[active].bus().read_drained());
+                                restart(rig, active, now, visible);
+                            }
+                            if now == 265 {
+                                assert_eq!(rig.hands[active].bus().opens, 2);
+                            }
+                            let mut rows = [[0; 5]; 2];
+                            if (press..press + 6).contains(&now) {
+                                rows[active] = DOWN[active];
+                            }
+                            rig.tick(now, 0, rows);
+                            poll();
+                            keyboard_reports(io, now, &mut reports);
+                        }
+                        rig.connected(0);
+                        let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+                        let [(down, mods, keys), (up, 0, 0)] = reports[..] else {
+                            panic!("{active} {visible} {press} {reports:?}");
+                        };
+                        assert_eq!((mods, keys), (m, k));
+                        assert!((press + 4..press + 36).contains(&down));
+                        assert!((down + 1..=down + 6).contains(&up));
                     },
                 );
             }

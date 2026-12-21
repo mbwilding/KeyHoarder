@@ -1,5 +1,6 @@
 //! The coprocessor shares the SPI bus with the Neuron. Only body transfers retain chip select.
-use super::{Decoder, Frame, MAX_FRAME, StartupState};
+mod burst;
+use super::{Frame, MAX_FRAME, StartupState};
 use crate::radio::{Pipe, Radio, RadioStartup};
 use dygma_protocol::Error;
 
@@ -41,7 +42,7 @@ pub struct Link {
     queued: Option<Queued>,
     ready: bool,
     high: bool,
-    decoder: Decoder,
+    decoder: burst::Bursts,
 }
 
 impl Default for Link {
@@ -53,14 +54,14 @@ impl Default for Link {
             queued: None,
             ready: false,
             high: false,
-            decoder: Decoder::default(),
+            decoder: burst::Bursts::default(),
         }
     }
 }
 
 impl Link {
     pub fn send(&mut self, frame: &Frame<'_>) -> Result<bool, Error> {
-        if self.step != Step::Idle {
+        if self.step != Step::Idle || self.decoder.waiting() {
             return Ok(false);
         }
         self.len = frame.encode(&mut self.tx)?.len();
@@ -103,7 +104,7 @@ impl Link {
             self.offer_setup(now, radio)?;
             return Ok(());
         }
-        if self.step != Step::Idle || radio.parked {
+        if self.step != Step::Idle || self.decoder.waiting() || radio.parked {
             return Ok(());
         }
         radio.spi_idle();
@@ -162,6 +163,15 @@ impl Link {
             self.step = Step::Status;
         } else {
             self.ready = true;
+        }
+    }
+
+    /// After servicing ready reads, dispatch an isolated restart or return its deadline.
+    pub fn settle(&mut self, now: u32, deliver: impl FnOnce(Frame<'_>)) -> Option<u32> {
+        if matches!(self.step, Step::Idle | Step::Blocked) {
+            self.decoder.settle(now, deliver)
+        } else {
+            None
         }
     }
 

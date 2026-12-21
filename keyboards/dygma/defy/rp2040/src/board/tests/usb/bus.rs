@@ -44,6 +44,7 @@ pub(in crate::board::tests) struct Bus {
     upstream: VecDeque<Vec<u8>>,
     downstream: VecDeque<u8>,
     responses: VecDeque<u8>,
+    cut_reply: Option<usize>,
     ready_at: u32,
 }
 
@@ -136,9 +137,28 @@ impl Bus {
     }
 
     pub(super) fn read_drained(&self) -> bool {
-        self.downstream.is_empty()
+        self.cut_reply.is_none()
+            && self.downstream.is_empty()
             && self.responses.is_empty()
             && matches!(self.phase, Phase::Status)
+    }
+
+    pub(super) fn interrupt_read(&mut self, now: u32, irq: &mut Interrupts, cut: usize) {
+        assert!(self.read_drained() && (1..MAX_FRAME).contains(&cut));
+        let mut buf = [0; MAX_RF_SIZE];
+        let mode = dygma_protocol::Packet {
+            command: 21,
+            device: dygma_protocol::rf::NEURON,
+            more: false,
+            payload: &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 1, 0],
+        }
+        .write_rf(&mut buf)
+        .unwrap();
+        for _ in 0..4 {
+            self.downstream.extend(mode);
+        }
+        self.cut_reply = Some(cut);
+        self.queue(now, irq, 0x4011, &[self.pipe]);
     }
 
     pub(super) fn partial_strip(&mut self, now: u32, irq: &mut Interrupts, cut: usize) {
@@ -229,6 +249,10 @@ impl Bus {
                 let n = self.downstream.len().min(MAX_FRAME - 8);
                 let bytes: Vec<_> = self.downstream.drain(..n).collect();
                 self.queue(now, irq, cmd | 0x8000, &bytes);
+                if let Some(cut) = self.cut_reply.take() {
+                    assert_eq!(self.responses.len(), MAX_FRAME);
+                    self.responses.truncate(cut);
+                }
                 if !self.downstream.is_empty() {
                     self.queue(now, irq, 0x4011, &[self.pipe]);
                 }

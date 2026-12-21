@@ -110,13 +110,14 @@ impl<R: Wait, H: Cable> Driver<R, H> {
                 &mut self.matrix.0.regs,
                 self.half.watch_ready(clock.now_ms()),
             );
+            let pending = self.settle_radio(clock.now_ms())?;
             let wake = self
                 .half
                 .schedule_radio(clock.now_ms(), &mut self.radio.link)?;
             if self.pending.is_none() && self.radio.ready() && !self.key_priority() {
                 return result;
             }
-            wake
+            pending.into_iter().chain(wake).min()
         };
         let port = &mut self.matrix.0;
         let half = self.half.cable();
@@ -226,6 +227,7 @@ impl<R: Wait> Driver<R, crate::radio::RadioStartup<'_>> {
         if self.radio.active() {
             return Ok(());
         }
+        let pending = self.settle_radio(now)?;
         let state = self.radio.link.advance_startup(now, &mut self.half)?;
         if !matches!(state, StartupState::WaitMs(_) | StartupState::Blocked)
             || (self.radio.ready() && self.pending.is_none())
@@ -237,7 +239,7 @@ impl<R: Wait> Driver<R, crate::radio::RadioStartup<'_>> {
         if self.half.tracking_held() {
             wake = Some(1);
         }
-        self.wireless_wait(scheduler, wake, strip_idle);
+        self.wireless_wait(scheduler, pending.into_iter().chain(wake).min(), strip_idle);
         Ok(())
     }
 }
@@ -264,6 +266,7 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
         if self.radio.active() {
             return Ok(());
         }
+        let pending = self.settle_radio(now)?;
         if self.pending.is_none() {
             self.radio.link.offer_radio(now, &mut self.half)?;
             if self.radio.ready() {
@@ -277,10 +280,15 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
             }
         }
         let strip_idle = self.matrix.0.poll_strip(self.half.lights())?;
-        let can_send = self.pending.is_none()
+        let can_send = pending.is_none()
+            && self.pending.is_none()
             && self.radio.link.transfer() == crate::coprocessor::spi::Transfer::Idle;
         let wake = self.half.wake(now, can_send);
-        self.wireless_wait(scheduler, wake.in_ms, strip_idle);
+        self.wireless_wait(
+            scheduler,
+            pending.into_iter().chain(wake.in_ms).min(),
+            strip_idle,
+        );
         Ok(())
     }
 }

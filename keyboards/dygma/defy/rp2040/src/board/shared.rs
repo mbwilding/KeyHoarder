@@ -38,6 +38,14 @@ impl super::Cable for RadioStartup<'_> {
 }
 
 impl<R, H: super::Cable> super::Driver<R, H> {
+    pub(super) fn settle_radio(&mut self, now: u32) -> Result<Option<u32>, Error> {
+        let mut result = Ok(());
+        let wake = self.radio.link.settle(now, |frame| {
+            result = self.half.radio_event(now, frame);
+        });
+        result.map(|_| wake)
+    }
+
     pub(super) fn key_priority(&mut self) -> bool {
         let half = self.half.cable();
         half.online()

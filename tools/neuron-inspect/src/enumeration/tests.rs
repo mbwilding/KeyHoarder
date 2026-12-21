@@ -275,3 +275,23 @@ fn the_hid_application_has_two_reports_and_no_cdc() -> Result<()> {
     assert!(Watch::application("/dev/ttyACM0", Profile::Hid).is_err());
     Ok(())
 }
+
+#[test]
+fn capture_extends_the_wait_but_does_not_confirm_hid() -> Result<()> {
+    let fixture = Fixture::new("capture")?;
+    let watch = fixture.watch()?;
+    let port = &watch.port;
+    fs::write(
+        port.join("product"),
+        defy_half_loader::backup::protocol::PRODUCT,
+    )?;
+    assert!(!watch.capturing()?);
+    fs::write(port.join("idProduct"), "0012")?;
+    assert!(!watch.capturing()?);
+    fs::write(port.join("devnum"), "4")?;
+    assert!(watch.capturing()?);
+    assert_eq!(observe(&watch), None);
+    fs::write(port.join("product"), "Dygma Defy")?;
+    assert!(!watch.capturing()?);
+    Ok(())
+}

@@ -31,9 +31,16 @@ const N2_SHA256: &str = "a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3
 const HAL_LIB_SHA256: &str = "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a177d9fadc67314";
 const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f";
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
+const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const INSTALLED_HID: &str = "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
 const TRIAL_SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
 const FORBIDDEN_STARTUP: [&str; 3] = ["78650", "78680", "7ca50"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HalfDiagnostic {
+    Probe,
+    Capture,
+}
 
 #[derive(Default, Clone)]
 pub struct Options {
@@ -45,7 +52,7 @@ pub struct Options {
     pub spi_diagnostics: Option<bool>,
     pub settings_diagnostics: bool,
     pub first_save: bool,
-    pub half_probe: bool,
+    pub half: Option<HalfDiagnostic>,
     pub upgrade: bool,
     pub review: Option<String>,
 }
@@ -64,7 +71,16 @@ impl Options {
                 "--spi-diagnostics" => o.spi_diagnostics = Some(true),
                 "--settings-diagnostics" => o.settings_diagnostics = true,
                 "--first-save" => o.first_save = true,
-                "--half-probe" => o.half_probe = true,
+                "--half-probe" | "--half-capture" => {
+                    if o.half.is_some() {
+                        return Err("choose one half diagnostic".into());
+                    }
+                    o.half = Some(if *arg == "--half-probe" {
+                        HalfDiagnostic::Probe
+                    } else {
+                        HalfDiagnostic::Capture
+                    });
+                }
                 "--upgrade" => o.upgrade = true,
                 "--review-sha256" => {
                     o.review = Some(
@@ -264,6 +280,10 @@ impl Trial {
             ("TRIAL_DIR", dir.as_os_str()),
             ("FIRST_SAVE", bit(self.o.first_save)),
             ("UPGRADE", bit(self.o.upgrade)),
+            (
+                "HALF_CAPTURE",
+                bit(self.o.half == Some(HalfDiagnostic::Capture)),
+            ),
             ("SETTINGS_DIAGNOSTICS", bit(self.o.settings_diagnostics)),
             ("N2_REBOOT", bit(self.o.n2_reboot)),
             ("SPI_DIAGNOSTICS", bit(self.o.spi())),
@@ -418,7 +438,9 @@ impl Trial {
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
         if self.o.settings_diagnostics {
-            let prior = if self.o.upgrade {
+            let prior = if self.o.half == Some(HalfDiagnostic::Capture) {
+                CAPTURE_SOURCE
+            } else if self.o.upgrade {
                 INSTALLED_HID
             } else if self.o.first_save {
                 TRIAL_SETTINGS
@@ -520,7 +542,11 @@ impl Trial {
         println!(
             "Guarded install and rollback CRC prefixes passed with the expected source, damaged application, damaged RF and mismatched loader controls."
         );
-        if fs::metadata(self.p("reinstall.guard"))?.len() > 0 {
+        if self.o.half == Some(HalfDiagnostic::Capture) {
+            println!(
+                "Capture return guard passed with occupied settings, damaged application and damaged RF controls."
+            );
+        } else if fs::metadata(self.p("reinstall.guard"))?.len() > 0 {
             println!(
                 "Reinstall and verified start prefix passed with the persistence build installed, occupied settings pages, damaged application and damaged RF."
             );
@@ -712,10 +738,18 @@ impl Trial {
             let len = fs::metadata(self.p("application.bin"))?.len() as usize;
             let cuts = |len: usize| len.div_ceil(4096) + len.div_ceil(128);
             let (install, rollback) = (cuts(len), cuts(0x52758 - 0x2e000));
-            println!(
-                "Per limit, {install} install states with blank settings and {rollback} rollback states each with blank and saved settings. Replayed stock over all {} states and checked flash from address 4.",
-                install + 2 * rollback
-            );
+            if self.o.half == Some(HalfDiagnostic::Capture) {
+                let restore = cuts(fs::metadata(self.p("prior.bin"))?.len() as usize);
+                println!(
+                    "Per limit, {install} capture installs, {restore} HID returns and {rollback} stock rollbacks each with blank and saved settings. Stock recovery checked over all {} states from address 4.",
+                    2 * (install + restore + rollback)
+                );
+            } else {
+                println!(
+                    "Per limit, {install} install states with blank settings and {rollback} rollback states each with blank and saved settings. Replayed stock over all {} states and checked flash from address 4.",
+                    install + 2 * rollback
+                );
+            }
         } else {
             println!(
                 "Application only install and stock rollback passed at both limits, including CRC and {} install and 74 rollback interruptions per limit.",
@@ -723,10 +757,17 @@ impl Trial {
             );
         }
         println!(
-            "Historical parser accepted both application streams at each limit. All 72 split erase requests waited for completion. Empty lengths selected unsized erase."
+            "Historical parser accepted the application streams at each limit. All 72 split erase requests waited for completion. Empty lengths selected unsized erase."
         );
+        let replays = if self.o.half == Some(HalfDiagnostic::Capture) {
+            6
+        } else {
+            2
+        };
         println!(
-            "Historical CRC32 parser accepted both application and combined checks at both limits. All 108 split requests and 40 payload boundary checks passed."
+            "Historical CRC32 parser accepted both application and combined checks at both limits. All {} split requests and {} payload boundary checks passed.",
+            replays * 2 * 27,
+            replays * 2 * 10
         );
         println!(
             "Historical button selection passed 27 cases. Erase and write requests matched the page model including the trailing word."
@@ -891,8 +932,11 @@ impl Trial {
         if self.o.first_save {
             features.push_str(",dygma-neuron-wireless/first-save");
         }
-        if self.o.half_probe {
-            features.push_str(",dygma-neuron-wireless/half-probe");
+        if let Some(half) = self.o.half {
+            features.push_str(match half {
+                HalfDiagnostic::Probe => ",dygma-neuron-wireless/half-probe",
+                HalfDiagnostic::Capture => ",dygma-neuron-wireless/half-capture",
+            });
         }
         if self.o.n2_reboot || rc {
             features.push_str(",dygma-neuron-wireless/n2-reboot");
@@ -960,8 +1004,11 @@ fn fresh(root: &Path, name: &str) -> Result<PathBuf> {
 }
 
 pub fn run(root: &Path, o: Options) -> Result<()> {
-    if o.half_probe && !o.first_save {
-        return Err("--half-probe requires --first-save".into());
+    if o.half.is_some() && !o.first_save {
+        return Err("half diagnostics require --first-save".into());
+    }
+    if o.half == Some(HalfDiagnostic::Capture) && !o.upgrade {
+        return Err("--half-capture requires --upgrade".into());
     }
     if o.rc_trial && (!o.candidate || !o.n2_reboot || !o.spi()) {
         return Err("--rc-trial requires --candidate --n2-reboot --spi-diagnostics".into());
@@ -971,7 +1018,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         && ((o.review.is_none() && !o.upgrade) || !o.rc_trial || !o.settings_diagnostics)
     {
         return Err(
-            "--first-save requires --review-sha256, --rc-trial and --settings-diagnostics".into(),
+            "--first-save requires --upgrade or --review-sha256, plus --rc-trial and --settings-diagnostics".into(),
         );
     }
     if o.upgrade && (!o.first_save || o.review.is_some()) {
@@ -1198,8 +1245,10 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "First save and key confirmation (1 enabled, 0 disabled) {}\n",
             flag(trial.o.first_save)
         ));
-        if trial.o.half_probe {
-            manifest.push_str("Half loader probe enabled. Resets both halves on startup.\n");
+        match trial.o.half {
+            Some(HalfDiagnostic::Probe) => manifest.push_str("Half loader probe enabled. Resets both halves on startup.\n"),
+            Some(HalfDiagnostic::Capture) => manifest.push_str("Stock capture enabled. Waits for a host before resetting either half. No half flash writer.\n"),
+            None => (),
         }
         manifest.push_str(&text);
         manifest.push_str(&format!(
@@ -1227,13 +1276,13 @@ pub fn historical_into(root: &Path, out: &Path) -> Result<()> {
 }
 
 /// The internal RC selector replay, formerly `tools/trial/bounded/rc.sh`.
-pub fn rc(root: &Path, half_probe: bool) -> Result<()> {
+pub fn rc(root: &Path, half: Option<HalfDiagnostic>) -> Result<()> {
     let o = Options {
         n2_reboot: true,
         spi_diagnostics: Some(true),
-        half_probe,
-        first_save: half_probe,
-        settings_diagnostics: half_probe,
+        half,
+        first_save: half.is_some(),
+        settings_diagnostics: half.is_some(),
         ..Options::default()
     };
     let trial = Trial {
@@ -1253,4 +1302,28 @@ pub fn rc(root: &Path, half_probe: bool) -> Result<()> {
         "rc.elf",
     )?;
     trial.bounded_cases(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stock_capture_requires_a_single_diagnostic_and_an_upgrade() {
+        for flags in [
+            &["--half-capture", "--half-probe"][..],
+            &["--half-probe", "--half-capture"],
+            &["--half-capture", "--half-capture"],
+        ] {
+            assert!(Options::parse(flags).is_err());
+        }
+        let opts = Options::parse(&["--half-capture", "--first-save"]).unwrap();
+        assert_eq!(opts.half, Some(HalfDiagnostic::Capture));
+        assert!(
+            run(Path::new("."), opts)
+                .unwrap_err()
+                .to_string()
+                .contains("--upgrade")
+        );
+    }
 }

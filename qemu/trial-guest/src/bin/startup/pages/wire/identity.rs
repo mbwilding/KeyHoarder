@@ -93,7 +93,7 @@ fn guarded() {
 fn reinstall() {
     const GUARD: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/reinstall.guard"));
     const IMAGE: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/application.bin"));
-    const SETTINGS: core::ops::Range<usize> = 0x75000..0x77000;
+    const SETTINGS: core::ops::Range<usize> = 0x6f000..0x77000;
     if GUARD.is_empty() {
         return;
     }

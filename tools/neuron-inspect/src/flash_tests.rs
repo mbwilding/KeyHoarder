@@ -245,7 +245,13 @@ fn capture_application_streams() -> Result<()> {
     fs::write(dir.join("identity.stream"), probe.sent)?;
     fs::write(dir.join("reinstall.guard"), [])?;
     entry_tests::capture(&dir)?;
-    for (file, skip) in [("application", 0), ("stock", APP - RF)] {
+    let capture = env::var("HALF_CAPTURE").as_deref() == Ok("1");
+    fs::write(dir.join("prior.stream"), [])?;
+    fs::write(dir.join("prior.crc"), [])?;
+    for (file, skip) in [("application", 0), ("stock", APP - RF)]
+        .into_iter()
+        .chain(capture.then_some(("prior", 0)))
+    {
         let image = fs::read(dir.join(format!("{file}.bin")))?;
         let plan = Plan::new(APP, &image[skip..])?;
         let mut link = Mock::default();
@@ -365,6 +371,10 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     let stock = fs::read(dir.join("stock.bin"))?;
     let mode = if file == "stock" {
         Mode::Rollback
+    } else if file == "prior" {
+        Mode::Return
+    } else if env::var("HALF_CAPTURE").as_deref() == Ok("1") {
+        Mode::Capture
     } else if env::var("UPGRADE").as_deref() == Ok("1") {
         Mode::Upgrade
     } else if env::var("FIRST_SAVE").as_deref() == Ok("1") {
@@ -388,16 +398,30 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         prefix.sent.len(),
         if mode == Mode::Rollback { 140 } else { 168 }
     );
-    if matches!(mode, Mode::Settings | Mode::Persistence(_) | Mode::Upgrade) {
-        let bytes = fs::read(dir.join("prior.bin"))?;
+    if matches!(
+        mode,
+        Mode::Settings | Mode::Persistence(_) | Mode::Upgrade | Mode::Capture | Mode::Return
+    ) {
+        let source = if mode == Mode::Return {
+            "application.bin"
+        } else {
+            "prior.bin"
+        };
+        let bytes = fs::read(dir.join(source))?;
         let prior = Plan::new(APP, &bytes)?;
         let installed = match mode {
             Mode::Settings => Mode::Trial.digest(),
             Mode::Persistence(_) => Mode::Settings.digest(),
-            _ => guarded::INSTALLED_HID_SHA256,
+            Mode::Capture => Mode::Upgrade.digest(),
+            Mode::Return => Mode::Capture.digest(),
+            Mode::Upgrade => guarded::INSTALLED_HID_SHA256,
+            _ => unreachable!(),
         };
         assert_eq!(prior.digest(), installed);
-        if mode == Mode::Upgrade {
+        if mode == Mode::Return {
+            fs::write(dir.join("reinstall.guard"), &prefix.sent)?;
+        }
+        if matches!(mode, Mode::Upgrade | Mode::Capture | Mode::Return) {
             assert!(plan.erase_end <= 0x49000);
         }
         if let Mode::Persistence(digest) = mode {
@@ -713,22 +737,32 @@ fn reinstall_requires_the_same_persistence_build_installed() -> Result<()> {
 fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()> {
     use guarded::{Guard, Mode};
     let stock = synthetic_stock();
-    let guard = Guard::synthetic(Mode::Upgrade, &stock)?;
-    let mut prefix = guard_replies();
-    guard.preflight(&mut prefix)?;
-    let mut expected = IDENTIFICATION.to_vec();
-    expected.extend_from_slice(rf_request(&stock).as_bytes());
-    expected.extend_from_slice(b"C0002e000,00014878,0019b822#");
-    assert_eq!(prefix.sent, expected);
-    for image in [persistence_image(), vec![0x5a; 0x14cb0]] {
-        let plan = Plan::new(APP, &image)?;
-        let mut link = guard_replies();
-        assert!(
-            guard
-                .execute(&mut link, &plan, Mode::Upgrade.digest(), || Ok(()))
-                .is_err()
-        );
-        assert!(link.sent.is_empty());
+    for (mode, crc) in [
+        (Mode::Upgrade, "C0002e000,00014878,0019b822#"),
+        (Mode::Capture, "C0002e000,00014cb0,d54abd9a#"),
+        (Mode::Return, "C0002e000,000176d0,48ce1e26#"),
+    ] {
+        let guard = Guard::synthetic(mode, &stock)?;
+        let mut prefix = guard_replies();
+        guard.preflight(&mut prefix)?;
+        let mut expected = IDENTIFICATION.to_vec();
+        expected.extend_from_slice(rf_request(&stock).as_bytes());
+        expected.extend_from_slice(crc.as_bytes());
+        assert_eq!(prefix.sent, expected);
+        for image in [
+            persistence_image(),
+            vec![0x5a; 0x14cb0],
+            vec![0x5a; 0x176d0],
+        ] {
+            let plan = Plan::new(APP, &image)?;
+            let mut link = guard_replies();
+            assert!(
+                guard
+                    .execute(&mut link, &plan, mode.digest(), || Ok(()))
+                    .is_err()
+            );
+            assert!(link.sent.is_empty());
+        }
     }
     Ok(())
 }
@@ -736,7 +770,7 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
 fn start_replies(installed: usize) -> Mock {
     let mut link = guard_replies();
     link.fragments.extend([&b"ACK\r\n"[..]; 1]);
-    for i in 0..8 {
+    for i in 0..9 {
         if i == installed {
             link.fragments.push_back(b"ACK\r\n");
             break;
@@ -763,7 +797,8 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
     assert_eq!(known[6].0, "C0002e000,000183b0,0c985ff7#");
     let mut prefix = IDENTIFICATION.to_vec();
     prefix.extend_from_slice(rf_request(&stock).as_bytes());
-    for installed in 0..8 {
+    assert_eq!(known[7].0, "C0002e000,000176d0,48ce1e26#");
+    for installed in 0..known.len() {
         let mut link = start_replies(installed);
         let profile = verified_start(&guard, &mut link, || Ok(()))?;
         let mut expected = prefix.clone();
@@ -774,13 +809,13 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
         assert_eq!(link.sent, expected);
         assert_eq!(profile, known[installed].2);
     }
-    let mut unknown = start_replies(8);
+    let mut unknown = start_replies(known.len());
     let error = verified_start(&guard, &mut unknown, || Ok(()))
         .unwrap_err()
         .to_string();
     assert!(error.contains("matches no reviewed image"), "{error}");
     assert!(!unknown.sent.ends_with(b"S#"));
-    assert_eq!(unknown.sent.len(), prefix.len() + 8 * 28);
+    assert_eq!(unknown.sent.len(), prefix.len() + known.len() * 28);
     let mut moved = start_replies(0);
     assert!(verified_start(&guard, &mut moved, || Err("reconnected".into())).is_err());
     assert_eq!(moved.sent.len(), prefix.len() + 28);

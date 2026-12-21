@@ -224,11 +224,22 @@ impl Watch {
         stable(|| self.sample(), wait).map(|(_, profile, _)| profile)
     }
 
+    fn capturing(&self) -> Result<bool> {
+        Ok(number(&self.port)? != self.number
+            && attribute(&self.port, "idVendor")? == "35ef"
+            && attribute(&self.port, "idProduct")? == "0012"
+            && attribute(&self.port, "product")? == defy_half_loader::backup::protocol::PRODUCT)
+    }
+
     pub fn report(&self, expected: Profile) -> String {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let start = Instant::now();
+        let mut seconds = 10;
         let found = self.observe(|| {
+            if expected == Profile::Hid && seconds == 10 && self.capturing().unwrap_or(false) {
+                seconds = 205;
+            }
             std::thread::sleep(Duration::from_millis(100));
-            Instant::now() < deadline
+            start.elapsed() < Duration::from_secs(seconds)
         });
         match found {
             Some(profile) if profile == expected => format!(
@@ -237,10 +248,9 @@ impl Watch {
             Some(profile) => format!(
                 "Unexpected USB profile on the same port. Observed {profile:?}, expected {expected:?}."
             ),
-            None => {
-                "Could not confirm application enumeration on the same USB port within 10 seconds."
-                    .into()
-            }
+            None => format!(
+                "Could not confirm application enumeration on the same USB port within {seconds} seconds."
+            ),
         }
     }
 }

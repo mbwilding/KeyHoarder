@@ -26,6 +26,8 @@ pub(super) const INSTALLED_HID_SHA256: &str =
 const INSTALLED_HID: &str = "C0002e000,00014878,0019b822#";
 /// The HID build that replaces it. Neither holds private data, so both are pinned here.
 const UPGRADE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
+const CAPTURE: &str = "8404b7c3baf3bfab4c5156e273a8a2bc07a2cfe6d8b2214edd63dec55f6a1dd1";
+const CAPTURE_CRC: &str = "C0002e000,000176d0,48ce1e26#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,6 +37,8 @@ pub(super) enum Mode {
     Persistence(&'static str),
     Reinstall(&'static str),
     Upgrade,
+    Capture,
+    Return,
     Rollback,
 }
 
@@ -44,7 +48,8 @@ impl Mode {
             Self::Trial => TRIAL,
             Self::Settings => SETTINGS,
             Self::Persistence(digest) | Self::Reinstall(digest) => digest,
-            Self::Upgrade => UPGRADE,
+            Self::Upgrade | Self::Return => UPGRADE,
+            Self::Capture => CAPTURE,
             Self::Rollback => STOCK,
         }
     }
@@ -117,6 +122,12 @@ fn parse<'a>(
         }
         (Some("--guarded-upgrade"), [elf, rest @ ..]) => {
             (Mode::Upgrade, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-capture-install"), [elf, rest @ ..]) => {
+            (Mode::Capture, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-capture-return"), [elf, rest @ ..]) => {
+            (Mode::Return, Some(Path::new(elf)), rest)
         }
         (Some("--guarded-rollback"), rest) => (Mode::Rollback, None, rest),
         _ => return Err(USAGE.into()),
@@ -208,6 +219,8 @@ impl<'a> Guard<'a> {
                 "installed persistence application",
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
+            Mode::Capture => Some((UPGRADED.into(), "sixth HID application")),
+            Mode::Return => Some((CAPTURE_CRC.into(), "stock capture application")),
             Mode::Rollback => None,
         }
     }
@@ -225,10 +238,15 @@ impl<'a> Guard<'a> {
         if matches!(self.mode, Mode::Reinstall(_)) && plan.crc_request() != PERSISTENCE_SOURCE {
             return Err("reinstall image differs from the installed persistence CRC".into());
         }
-        if self.mode == Mode::Upgrade
-            && (plan.erase_end > PERSISTENCE_ERASE_END || plan.crc_request() != UPGRADED)
+        let target = match self.mode {
+            Mode::Upgrade | Mode::Return => Some(UPGRADED),
+            Mode::Capture => Some(CAPTURE_CRC),
+            _ => None,
+        };
+        if let Some(crc) = target
+            && (plan.erase_end > PERSISTENCE_ERASE_END || plan.crc_request() != crc)
         {
-            return Err("upgrade image differs from the pinned HID build".into());
+            return Err("image differs from the pinned controller build".into());
         }
         plan.authorise(digest, 0x77000)
     }
@@ -304,7 +322,7 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 /// Installed applications a CRC verified start may hand off to.
-pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 8] {
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 9] {
     [
         (UPGRADED.into(), "HID", Profile::Hid),
         (INSTALLED_HID.into(), "installed HID", Profile::Hid),
@@ -313,6 +331,7 @@ pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Pr
         (FIRST_HID.into(), "first HID", Profile::Hid),
         (PERSISTENCE_SOURCE.into(), "persistence", Profile::Embassy),
         (FOURTH_TRIAL.into(), "fourth trial", Profile::Embassy),
+        (CAPTURE_CRC.into(), "stock capture", Profile::Hid),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
     ]
 }
@@ -438,6 +457,12 @@ pub fn run(args: &[OsString]) -> Result<()> {
         Mode::Upgrade => println!(
             "Also require the HID application installed via {INSTALLED_HID}. Erase stays below {PERSISTENCE_ERASE_END:#07x}."
         ),
+        Mode::Capture => println!(
+            "Require the sixth HID application via {UPGRADED}. The controller will wait for a capture host before starting HID. No half flash writes."
+        ),
+        Mode::Return => println!(
+            "Require the capture application via {CAPTURE_CRC}. Restore the sixth HID application."
+        ),
         Mode::Rollback => (),
     }
     if args.mode != Mode::Rollback {
@@ -461,7 +486,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
     drop(port);
     let profile = match args.mode {
         Mode::Rollback => Profile::Stock,
-        Mode::Upgrade => Profile::Hid,
+        Mode::Upgrade | Mode::Capture | Mode::Return => Profile::Hid,
         _ => Profile::Embassy,
     };
     check_start(result, || watch.report(profile))?;
@@ -540,6 +565,16 @@ mod tests {
                 TRIAL,
             ),
             ("--guarded-rollback release radio", STOCK, TRIAL),
+            (
+                "--guarded-capture-install release radio candidate",
+                CAPTURE,
+                UPGRADE,
+            ),
+            (
+                "--guarded-capture-return release radio candidate",
+                UPGRADE,
+                CAPTURE,
+            ),
             (
                 "--guarded-persistence release radio candidate review.pin",
                 REVIEWED,

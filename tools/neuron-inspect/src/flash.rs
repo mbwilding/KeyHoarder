@@ -40,6 +40,8 @@ cargo flash-neuron --guarded-settings <release.hex> <radio.hex> <candidate.elf> 
 cargo flash-neuron --guarded-persistence <release.hex> <radio.hex> <candidate.elf> <review.pin> [--write <bootloader-port> <persistence-sha256>]
 cargo flash-neuron --guarded-reinstall <release.hex> <radio.hex> <candidate.elf> <review.pin> [--write <bootloader-port> <persistence-sha256>]
 cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <upgrade-sha256>]
+cargo flash-neuron --guarded-capture-install <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <capture-install-sha256>]
+cargo flash-neuron --guarded-capture-return <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <capture-return-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-start <release.hex> <radio.hex> [--port <bootloader-port>]
 Guarded modes preview offline by default. The persistence pin must hold the privately reviewed application SHA256.
@@ -246,6 +248,8 @@ fn main() -> Result<()> {
             || arg == "--guarded-persistence"
             || arg == "--guarded-reinstall"
             || arg == "--guarded-upgrade"
+            || arg == "--guarded-capture-install"
+            || arg == "--guarded-capture-return"
             || arg == "--guarded-rollback"
     }) {
         return guarded::run(&args);

@@ -12,6 +12,7 @@ const STOCK_END: usize = 0x52758;
 const TOP: usize = STOCK_END.next_multiple_of(PAGE);
 const FLASH: usize = 0x80000;
 const STOCK: usize = 0x180000 - RF;
+const PREVIOUS: usize = 0x1d0000 - APP;
 const RUST: usize = 0x280000;
 const ORIGINAL: usize = 0x310000;
 const BEFORE: usize = 0x380000;
@@ -21,7 +22,9 @@ const CEILING: usize = BASE + 0xe8;
 const STOP: usize = BASE + 0xec;
 pub(super) const PRIOR: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.bin"));
 /// A Rust build with saved settings is installed: the fourth trial or the installed HID build.
-const OCCUPIED: bool = PRIOR.len() == 99_248 || PRIOR.len() == 84_088;
+const OCCUPIED: bool = matches!(PRIOR.len(), 99_248 | 84_088 | 85_168);
+const RETURN: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.stream"));
+const PRIOR_END: usize = APP + PRIOR.len();
 
 pub(super) fn seed_prior() {
     if PRIOR.is_empty() {
@@ -156,8 +159,8 @@ fn settings(limit: usize, saved: bool) {
         return;
     }
     // Occupied pages get a synthetic pattern; any content must survive install and rollback.
-    for offset in (0..2 * PAGE).step_by(4) {
-        let addr = limit - 2 * PAGE + offset;
+    for addr in (0x6f000..limit).step_by(4) {
+        let offset = addr - 0x6f000;
         let word = if saved {
             (offset as u32).wrapping_mul(0x9e37_79b9) ^ 0x5a5a_0000
         } else {
@@ -170,29 +173,46 @@ fn settings(limit: usize, saved: bool) {
 
 pub fn exercise(limit: usize) {
     super::wire::controls(limit, RUST_END, STOCK_END);
-    settings(limit, false);
-    seed_prior();
+    let capture = !RETURN.is_empty();
+    assert_eq!(capture, PRIOR.len() == 85_168);
     write(STOP, u32::MAX);
     write(ACTIVE, 1);
-    replay(
-        super::wire::RUST,
-        include_bytes!(concat!(env!("TRIAL_DIR"), "/application.crc")),
-        RUST,
-        RUST_END,
-    );
-    replay(
-        super::wire::STOCK,
-        include_bytes!(concat!(env!("TRIAL_DIR"), "/stock.crc")),
-        STOCK,
-        STOCK_END,
-    );
+    for saved in [false, true] {
+        if saved && !capture {
+            continue;
+        }
+        settings(limit, saved);
+        seed_prior();
+        if capture {
+            copy(PREVIOUS + APP, APP, PRIOR.len());
+        }
+        replay(
+            super::wire::RUST,
+            include_bytes!(concat!(env!("TRIAL_DIR"), "/application.crc")),
+            RUST,
+            RUST_END,
+        );
+        if capture {
+            let crc: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.crc"));
+            replay(RETURN, crc.try_into().unwrap(), PREVIOUS, PRIOR_END);
+        }
+        replay(
+            super::wire::STOCK,
+            include_bytes!(concat!(env!("TRIAL_DIR"), "/stock.crc")),
+            STOCK,
+            STOCK_END,
+        );
+    }
     let mut recovered = 0;
-    for (image, end, saved) in [
-        (RUST, RUST_END, false),
-        (STOCK, STOCK_END, false),
-        (STOCK, STOCK_END, true),
+    for (image, end, stream, saved) in [
+        (RUST, RUST_END, super::wire::RUST, false),
+        (RUST, RUST_END, super::wire::RUST, true),
+        (PREVIOUS, PRIOR_END, RETURN, false),
+        (PREVIOUS, PRIOR_END, RETURN, true),
+        (STOCK, STOCK_END, super::wire::STOCK, false),
+        (STOCK, STOCK_END, super::wire::STOCK, true),
     ] {
-        if saved && !OCCUPIED {
+        if stream.is_empty() || (saved && (!OCCUPIED || (image == RUST && !capture))) {
             continue;
         }
         settings(limit, saved);
@@ -203,18 +223,13 @@ pub fn exercise(limit: usize) {
             .step_by(chunk)
             .map(|start| (pages, (start + chunk).min(end)));
         for (erased, written) in erases.chain(writes) {
-            if image == STOCK {
+            if image != RUST {
                 complete(RUST, RUST_END);
             } else {
                 seed_prior();
             }
             transfer(image, end, erased, written);
             if OCCUPIED {
-                let stream = if image == STOCK {
-                    super::wire::STOCK
-                } else {
-                    super::wire::RUST
-                };
                 super::wire::check_interrupted(stream, written == end);
                 write(CEILING, TOP as u32);
                 write(ERASES, u32::MAX);
@@ -228,7 +243,12 @@ pub fn exercise(limit: usize) {
     }
     if OCCUPIED {
         let cuts = |end: usize| (end - APP).div_ceil(PAGE) + (end - APP).div_ceil(128);
-        assert_eq!(recovered, cuts(RUST_END) + 2 * cuts(STOCK_END));
+        let extra = if capture {
+            cuts(RUST_END) + 2 * cuts(PRIOR_END)
+        } else {
+            0
+        };
+        assert_eq!(recovered, cuts(RUST_END) + 2 * cuts(STOCK_END) + extra);
     }
     write(ACTIVE, 0);
 }

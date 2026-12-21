@@ -386,11 +386,18 @@ dependencies = [
 name = "defy-half"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
+ "dygma-connection",
+ "dygma-neuron-wireless",
  "dygma-protocol",
  "dygma-split-link",
+ "embassy-usb",
+ "heapless",
  "keyboard-engine",
  "keyboard-lighting",
+ "keyboard-settings",
  "split-matrix",
+ "usb-sim",
 ]
 
 [[package]]
@@ -447,6 +454,7 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "critical-section",
+ "defy-half",
  "defy-half-loader",
  "dygma-connection",
  "dygma-device",

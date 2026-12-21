@@ -3,6 +3,9 @@ use core::sync::atomic::{Ordering, fence};
 
 pub(super) const TX: usize = 0x5000_0000;
 pub(super) const RX: usize = TX + 0x40;
+const INTR: usize = TX + 0x400;
+const INTE0: usize = TX + 0x404;
+const RX_DONE: u32 = 1 << 1;
 const BUSY: u32 = 1 << 24;
 const AHB_ERROR: u32 = 1 << 31;
 const QUIET: u32 = 1 << 21;
@@ -23,7 +26,9 @@ impl<R: Registers> Port<R> {
         self.regs.write(SPI + 36, 3);
         let start = self.regs.read(TIMER);
         fence(Ordering::SeqCst);
-        self.regs.write(RX + 12, QUIET | (17 << 15) | (1 << 11) | 1);
+        self.regs.write(INTR, RX_DONE);
+        self.regs.write(INTE0, RX_DONE);
+        self.regs.write(RX + 12, (17 << 15) | (1 << 11) | 1);
         self.regs.write(TX + 12, QUIET | (16 << 15) | (1 << 4) | 1);
         Ok(start)
     }
@@ -37,6 +42,8 @@ impl<R: Registers> Port<R> {
         if !done && flags & AHB_ERROR == 0 && self.regs.read(TIMER).wrapping_sub(start) < 2100 {
             return Ok(false);
         }
+        self.regs.write(INTE0, 0);
+        self.regs.write(INTR, RX_DONE);
         self.regs.write(SPI + 36, 0);
         self.set(LED, true);
         if !done {

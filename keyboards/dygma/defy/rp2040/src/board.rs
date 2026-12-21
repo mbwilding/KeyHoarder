@@ -6,6 +6,9 @@ use dygma_protocol::Error;
 
 mod boot;
 mod dma;
+mod idle;
+#[cfg(any(test, feature = "shared-spi"))]
+mod shared;
 mod strip;
 
 const SIO: usize = 0xd0000000;
@@ -19,6 +22,7 @@ const DATA: usize = SPI + 8;
 const NEURON: u8 = 21;
 const LED: u8 = 19;
 const ENABLE: u8 = 15;
+const REARM_US: u32 = 131;
 
 trait Registers {
     fn stage_strip(&mut self, frame: &[u32; 53]) -> u32;
@@ -84,9 +88,9 @@ impl<R: Registers> Port<R> {
         if !self.ready {
             self.reset_bus()?;
         }
-        let neuron = cs == NEURON;
+        let phase = cs != LED;
         self.regs.write(SPI + 4, 0);
-        self.regs.write(SPI, (11 << 8) | ((neuron as u32) << 7) | 7);
+        self.regs.write(SPI, (11 << 8) | ((phase as u32) << 7) | 7);
         self.regs.write(SPI + 4, 2);
         self.set(cs, false);
         Ok(())
@@ -120,20 +124,25 @@ impl<R: Registers> Port<R> {
         Ok(false)
     }
 
+    fn rearming(&self) -> bool {
+        self.released
+            .is_some_and(|last| self.regs.read(TIMER).wrapping_sub(last) < REARM_US)
+    }
+
+    fn start_shift(&mut self) {
+        self.shift = Some(Shift {
+            start: self.regs.read(TIMER),
+            ..Shift::default()
+        });
+    }
+
     fn transfer(&mut self, cs: u8, bytes: &mut [u8]) -> Result<bool, Error> {
         if self.shift.is_none() {
-            if cs == NEURON
-                && self
-                    .released
-                    .is_some_and(|last| self.regs.read(TIMER).wrapping_sub(last) < 131)
-            {
+            if cs == NEURON && self.rearming() {
                 return Ok(false);
             }
             self.select(cs)?;
-            self.shift = Some(Shift {
-                start: self.regs.read(TIMER),
-                ..Shift::default()
-            });
+            self.start_shift();
         }
         let result = self.progress(bytes);
         if result == Ok(false) {
@@ -199,12 +208,54 @@ impl<R: Registers> Pins for Port<R> {
     }
 }
 
-struct Driver<R> {
+trait Cable: Sized {
+    #[cfg(any(test, feature = "shared-spi"))]
+    fn watch_ready(&self, _now: u32) -> bool {
+        false
+    }
+
+    fn cable(&mut self) -> &mut Half;
+
+    #[cfg(any(test, feature = "shared-spi"))]
+    fn wireless<R: idle::Wait>(
+        _driver: &mut Driver<R, Self>,
+        _scheduler: &mut idle::Scheduler,
+    ) -> Option<Result<(), Error>> {
+        None
+    }
+
+    #[cfg(any(test, feature = "shared-spi"))]
+    fn schedule_radio(
+        &mut self,
+        _now: u32,
+        _link: &mut crate::coprocessor::spi::Link,
+    ) -> Result<Option<u32>, Error> {
+        Ok(None)
+    }
+
+    #[cfg(any(test, feature = "shared-spi"))]
+    fn radio_event(&mut self, now: u32, frame: crate::coprocessor::Frame<'_>) -> Result<(), Error>;
+}
+
+impl Cable for Half {
+    fn cable(&mut self) -> &mut Half {
+        self
+    }
+
+    #[cfg(any(test, feature = "shared-spi"))]
+    fn radio_event(&mut self, _: u32, frame: crate::coprocessor::Frame<'_>) -> Result<(), Error> {
+        self.battery_event(frame)
+    }
+}
+
+struct Driver<R, H = Half> {
     matrix: Matrix<Port<R>>,
-    half: Half,
+    half: H,
     pending: Option<u32>,
     due: Option<u32>,
     displayed: Option<[u8; 198]>,
+    #[cfg(any(test, feature = "shared-spi"))]
+    radio: shared::Bus,
 }
 
 impl<R: Registers> Driver<R> {
@@ -228,9 +279,17 @@ impl<R: Registers> Driver<R> {
             pending: None,
             due: None,
             displayed: Some([0; 198]),
+            #[cfg(any(test, feature = "shared-spi"))]
+            radio: shared::Bus::default(),
         })
     }
 
+    fn poll(&mut self) -> Result<bool, Error> {
+        self.poll_at(self.due.or(self.half.last_poll).unwrap_or_default())
+    }
+}
+
+impl<R: Registers, H: Cable> Driver<R, H> {
     fn paint(&mut self, frame: [u8; 198]) -> Result<(), Error> {
         if self.displayed.as_ref() != Some(&frame) {
             self.displayed = None;
@@ -256,42 +315,69 @@ impl<R: Registers> Driver<R> {
         }
     }
 
-    fn poll_spi(&mut self) -> Result<bool, Error> {
+    fn poll_spi(&mut self, _now: u32) -> Result<bool, Error> {
+        #[cfg(any(test, feature = "shared-spi"))]
+        if !self.radio.active() {
+            self.radio.link.cancel_radio();
+        }
         if !self.poll_pwm()? {
             return Ok(false);
         }
-        if matches!(self.half.step, Step::Idle) {
+        #[cfg(any(test, feature = "shared-spi"))]
+        if self.radio.ready() {
+            let half = self.half.cable();
+            let wired = self.due.is_some() || !matches!(half.step, Step::Idle);
+            if !self.radio.active() && self.key_priority() {
+                return self.poll_wired();
+            }
+            let port = &mut self.matrix.0;
+            if self.radio.active() || (port.shift.is_none() && (!wired || port.rearming())) {
+                if !self.radio.active() {
+                    self.radio.link.expire_queued(_now);
+                }
+                self.radio
+                    .service(port, |frame| self.half.radio_event(_now, frame))?;
+                return Ok(!wired && !self.radio.ready());
+            }
+            self.poll_wired()?;
+            return Ok(false);
+        }
+        self.poll_wired()
+    }
+
+    fn poll_wired(&mut self) -> Result<bool, Error> {
+        let half = self.half.cable();
+        if matches!(half.step, Step::Idle) {
             let Some(now) = self.due.take() else {
                 return Ok(true);
             };
-            self.half.begin(now)?;
+            half.begin(now)?;
         }
-        let result = self
-            .half
-            .advance(|bytes| self.matrix.0.transfer(NEURON, bytes));
+        let result = half.advance(|bytes| self.matrix.0.transfer(NEURON, bytes));
         if result == Ok(false) {
             return result;
         }
-        if core::mem::take(&mut self.half.repaint) || self.displayed.is_none() {
+        if core::mem::take(&mut half.repaint) || self.displayed.is_none() {
             if let Some(strip) = &mut self.matrix.0.strip {
                 strip.refresh();
             }
-            self.paint(self.half.lights().key_buffer())?;
+            let frame = half.lights().key_buffer();
+            self.paint(frame)?;
         }
         result.map(|_| self.due.is_none() && self.pending.is_none())
     }
 
-    fn poll(&mut self) -> Result<bool, Error> {
-        let idle = self.poll_spi()?;
-        let strip_idle = self.matrix.0.poll_strip(self.half.lights())?;
+    fn poll_at(&mut self, now: u32) -> Result<bool, Error> {
+        let idle = self.poll_spi(now)?;
+        let strip_idle = self.matrix.0.poll_strip(self.half.cable().lights())?;
         Ok(idle && strip_idle)
     }
 
     fn scan(&mut self, now_ms: u32) -> Result<(), Error> {
         let rows = self.matrix.sample();
-        self.half.keys.scan(now_ms, rows);
+        self.half.cable().keys.scan(now_ms, rows);
         self.due = Some(now_ms);
-        self.poll().map(|_| ())
+        self.poll_at(now_ms).map(|_| ())
     }
 }
 
@@ -305,6 +391,12 @@ mod hardware {
     static mut TX: [u8; 200] = [0; 200];
     static mut STRIP: [u32; 53] = [0; 53];
     static mut SINK: u8 = 0;
+
+    impl idle::Wait for Mmio {
+        fn wait(&mut self) {
+            unsafe { core::arch::asm!("dsb", "wfi", options(nostack, preserves_flags)) };
+        }
+    }
 
     impl Registers for Mmio {
         fn stage_strip(&mut self, frame: &[u32; 53]) -> u32 {
@@ -334,27 +426,20 @@ mod hardware {
         /// # Safety
         /// Requires exclusive loader handoff on core 0 with interrupts masked, core 1 parked,
         /// 12 MHz XOSC, idle peripherals, no other PLL_SYS users, initialised RAM and the
-        /// pin ownership and electrical limits required by the selected constructor.
+        /// exclusive timer alarm 0, core 0 GPIO interrupts, and the pin ownership and
+        /// electrical limits required by the selected constructor.
         pub unsafe fn run_wired(
             current: u8,
             strip_limit: Option<u8>,
         ) -> Result<core::convert::Infallible, boot::StartupError> {
             let attempt = boot::prepare(&mut Mmio)?;
             boot::arm(&mut Mmio, attempt);
-            let mut board = match strip_limit {
+            let board = match strip_limit {
                 Some(limit) => unsafe { Self::initialise_with_underglow(current, limit) },
                 None => unsafe { Self::initialise(current) },
             }
             .map_err(|_| boot::StartupError::Board)?;
-            let mut clock = boot::Schedule::new(Mmio.read(TIMER));
-            loop {
-                if let Some(now) = clock.scan_due(&Mmio) {
-                    let _ = board.scan(now);
-                    clock.feed(&mut Mmio);
-                } else {
-                    let _ = board.poll();
-                }
-            }
+            board.0.run()
         }
 
         /// # Safety

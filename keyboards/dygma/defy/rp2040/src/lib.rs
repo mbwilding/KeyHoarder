@@ -1,14 +1,17 @@
 #![no_std]
 #![deny(unsafe_code)]
 
-use dygma_protocol::{Error, HAS_KEYS, Packet, ROWS, SLOT_SIZE, Side};
+use dygma_protocol::{Error, HAS_KEYS, Packet, ROWS, SLOT_SIZE, Side, rf};
 
 #[cfg(any(test, all(target_arch = "arm", target_os = "none")))]
 mod board;
 mod lights;
 mod status;
 pub use status::{Battery, Status};
+pub mod coprocessor;
 pub mod matrix;
+pub mod power;
+pub mod radio;
 #[cfg(all(target_arch = "arm", target_os = "none"))]
 pub use board::{Board, StartupError};
 pub use lights::Lights;
@@ -19,6 +22,7 @@ pub trait Spi {
 }
 
 type Debounce = split_matrix::debounce::PerKey<ROWS, 5>;
+const KEY_RESERVE_MS: u32 = 2;
 
 #[derive(PartialEq)]
 enum Phase {
@@ -33,6 +37,27 @@ enum Outgoing {
     Probe,
     Connect,
     Keys([u8; ROWS]),
+    Level([u8; 1]),
+    Status([u8; 1]),
+}
+
+impl Outgoing {
+    fn packet(&self, device: u8) -> Packet<'_> {
+        let (command, payload): (_, &[u8]) = match self {
+            Self::Probe => (1, &[]),
+            Self::Connect if device <= 2 => (2, dygma_protocol::FAST_WIRED),
+            Self::Connect => (2, &[]),
+            Self::Keys(rows) => (HAS_KEYS, rows),
+            Self::Level(value) => (40, value),
+            Self::Status(value) => (41, value),
+        };
+        Packet {
+            device,
+            command,
+            payload,
+            more: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -53,11 +78,16 @@ pub struct Half {
     retried: bool,
     frame: [u8; 2 + SLOT_SIZE],
     side: Side,
+    address: Option<rf::Address>,
     phase: Phase,
     keys: Debounce,
     sent: Option<[u8; ROWS]>,
+    handover_held: [u8; ROWS],
     last_poll: Option<u32>,
     started: u32,
+    monitor: power::Monitor,
+    pending_level: Option<u8>,
+    pending_status: Option<u8>,
     lights: Lights,
     repaint: bool,
 }
@@ -66,14 +96,19 @@ impl Half {
     pub fn new(side: Side) -> Self {
         Self {
             side,
+            address: None,
             step: Step::Idle,
             retried: false,
             frame: [255; 2 + SLOT_SIZE],
             phase: Phase::Start,
             keys: Debounce::default(),
             sent: None,
+            handover_held: [0; ROWS],
             last_poll: None,
             started: 0,
+            monitor: power::Monitor::default(),
+            pending_level: None,
+            pending_status: None,
             lights: Lights::default(),
             repaint: false,
         }
@@ -81,6 +116,18 @@ impl Half {
 
     pub fn lights(&self) -> &Lights {
         &self.lights
+    }
+
+    /// The first four bytes of the stock pairing sector, supplied by the board.
+    pub fn with_stored_address(side: Side, bytes: [u8; 4]) -> Self {
+        Self {
+            address: rf::Address::new(u32::from_le_bytes(bytes)),
+            ..Self::new(side)
+        }
+    }
+
+    pub fn rf_address(&self) -> Option<rf::Address> {
+        self.address
     }
 
     pub fn online(&self) -> bool {
@@ -111,10 +158,31 @@ impl Half {
         }
         self.repaint |= self.lights.tick(now, self.side, self.keys.stable);
         self.last_poll = Some(now);
-        if self.online() && self.sent.is_some_and(|rows| rows != self.keys.stable) {
-            self.prepare(Step::Request(Outgoing::Keys(self.keys.stable)))
+        if self.sent.is_some()
+            && let Some(out) = self.report()
+            && (matches!(out, Outgoing::Keys(_)) || !self.key_due(now))
+        {
+            self.prepare(Step::Request(out))
         } else {
             self.prepare(Step::Status)
+        }
+    }
+
+    fn key_due(&self, now: u32) -> bool {
+        self.keys
+            .settles_in_ms(now)
+            .is_some_and(|ms| ms <= KEY_RESERVE_MS)
+    }
+
+    fn report(&self) -> Option<Outgoing> {
+        if !self.online() {
+            None
+        } else if self.sent != Some(self.keys.stable) {
+            Some(Outgoing::Keys(self.keys.stable))
+        } else if let Some(level) = self.pending_level {
+            Some(Outgoing::Level([level]))
+        } else {
+            self.pending_status.map(|value| Outgoing::Status([value]))
         }
     }
 
@@ -124,22 +192,8 @@ impl Half {
             Step::Request(_) => self.frame[..2].copy_from_slice(&[2, 1]),
             Step::Read => self.frame[..2].copy_from_slice(&[2, 2]),
             Step::Data(out) => {
-                let (command, payload): (_, &[u8]) = match &out {
-                    Outgoing::Probe => (1, &[]),
-                    Outgoing::Connect => (2, dygma_protocol::FAST_WIRED),
-                    Outgoing::Keys(rows) => (HAS_KEYS, rows),
-                };
-                let device = match self.side {
-                    Side::Left => 1,
-                    Side::Right => 2,
-                };
-                let slot = Packet {
-                    device,
-                    command,
-                    payload,
-                    more: false,
-                }
-                .to_spi_slot()?;
+                let device = if self.side == Side::Left { 1 } else { 2 };
+                let slot = out.packet(device).to_spi_slot()?;
                 self.frame[..2].copy_from_slice(&[34, 3]);
                 self.frame[2..].copy_from_slice(&slot);
             }
@@ -150,22 +204,69 @@ impl Half {
     }
 
     fn reply(&mut self) -> Result<Step, Error> {
-        let [34, 3, ref slot @ ..] = self.frame else {
+        let [34, 3, slot @ ..] = self.frame else {
             return Err(Error::InvalidLength);
         };
-        let packet = Packet::from_spi_slot(slot)?;
+        let packet = Packet::from_spi_slot(&slot)?;
         if packet.device != 5 {
             return Err(Error::UnexpectedDevice);
         }
+        if packet.command == rf::RF_ADDRESS && self.online() {
+            let bytes = packet
+                .payload
+                .try_into()
+                .map_err(|_| Error::InvalidLength)?;
+            if let Some(address) = rf::Address::new(u32::from_le_bytes(bytes)) {
+                self.address = Some(address);
+            }
+            return Ok(Step::Idle);
+        }
+        self.command(packet)
+    }
+
+    fn command(&mut self, packet: Packet<'_>) -> Result<Step, Error> {
         match (packet.command, packet.payload) {
             (1, []) => return Ok(Step::Request(Outgoing::Connect)),
-            (2, []) if self.phase == Phase::Ack => self.phase = Phase::Online,
+            (2, []) if self.phase == Phase::Ack => {
+                self.phase = Phase::Online;
+                self.pending_status = self.monitor.status();
+                self.pending_level = self.monitor.level();
+            }
+            (40, _) if self.online() => self.pending_level = self.monitor.level(),
+            (41, _) if self.online() => self.pending_status = self.monitor.status(),
             _ if self.online() => {
                 self.repaint |= self.lights.accept(packet)?;
             }
             _ => return Err(Error::UnexpectedCommand),
         }
         Ok(Step::Idle)
+    }
+
+    fn confirm(&mut self, out: Outgoing) -> Step {
+        match out {
+            Outgoing::Probe => {
+                self.started = self.last_poll.unwrap();
+                self.phase = Phase::Probe;
+                Step::Idle
+            }
+            Outgoing::Connect => {
+                self.phase = Phase::Ack;
+                self.sent = None;
+                Step::Idle
+            }
+            Outgoing::Keys(rows) => {
+                self.sent = Some(rows);
+                Step::Fresh
+            }
+            Outgoing::Level([value]) => {
+                self.pending_level.take_if(|n| *n == value);
+                Step::Fresh
+            }
+            Outgoing::Status([value]) => {
+                self.pending_status.take_if(|n| *n == value);
+                Step::Fresh
+            }
+        }
     }
 
     fn complete(&mut self) -> Result<(), Error> {
@@ -183,23 +284,13 @@ impl Half {
             Step::Status => Step::Fresh,
             Step::Request(out) => Step::Grant(out),
             Step::Grant(out) if header == [2, 0x80] => Step::Data(out),
-            Step::Data(out) if header == [2, 0x80] => Step::Confirm(out),
-            Step::Confirm(out) if matches!(header, [2, 0x80 | 0x83]) => match out {
-                Outgoing::Probe => {
-                    self.started = self.last_poll.unwrap();
-                    self.phase = Phase::Probe;
-                    Step::Idle
+            Step::Data(out) if header == [2, 0x80] => {
+                if let Outgoing::Keys(rows) = out {
+                    self.handover_held = rows;
                 }
-                Outgoing::Connect => {
-                    self.phase = Phase::Ack;
-                    self.sent = None;
-                    Step::Idle
-                }
-                Outgoing::Keys(rows) => {
-                    self.sent = Some(rows);
-                    Step::Fresh
-                }
-            },
+                Step::Confirm(out)
+            }
+            Step::Confirm(out) if matches!(header, [2, 0x80 | 0x83]) => self.confirm(out),
             Step::Fresh if header == [2, 0x85] => Step::Read,
             Step::Fresh => Step::Idle,
             Step::Read => Step::Reply,

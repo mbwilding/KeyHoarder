@@ -1,0 +1,274 @@
+use super::*;
+use crate::coprocessor::MAX_FRAME;
+use interrupts::Interrupts;
+
+#[derive(Default, Debug, PartialEq)]
+pub(super) enum KeyAck {
+    #[default]
+    Normal,
+    DelayNext,
+    DropNext,
+    Pending,
+}
+
+#[derive(Default)]
+enum Phase {
+    #[default]
+    Status,
+    Grant,
+    Write,
+    Confirm,
+    Read,
+}
+
+#[derive(Default)]
+pub(in crate::board::tests) struct Bus {
+    pub(in crate::board::tests) sleep: Option<u32>,
+    pub(super) rows: [u8; 5],
+    pub(super) cable: Option<Vec<u8>>,
+    pub(super) sent: Option<Vec<u8>>,
+    pub(super) key_ack: KeyAck,
+    pub(super) syncs: usize,
+    pub(super) paused: bool,
+    pub(super) drop_keys: Option<[u8; 5]>,
+    pub(super) key_writes: Vec<[u8; 5]>,
+    pub(super) opens: usize,
+    pub(super) probes: usize,
+    pub(super) drop_probes: usize,
+    delay: u32,
+    fragment: usize,
+    pipe: u8,
+    opened: bool,
+    offline: bool,
+    phase: Phase,
+    upstream: VecDeque<Vec<u8>>,
+    downstream: VecDeque<u8>,
+    responses: VecDeque<u8>,
+    ready_at: u32,
+}
+
+impl Bus {
+    pub(super) fn new(pipe: u8, delay: u32, fragment: usize) -> Self {
+        Self {
+            pipe,
+            delay,
+            fragment,
+            ..Self::default()
+        }
+    }
+
+    pub(in crate::board::tests) fn columns(&self, pins: u32) -> u32 {
+        let mut cols = 255;
+        for (row, bits) in self.rows.iter().enumerate() {
+            if pins & (1 << (8 + row)) == 0 {
+                cols &= !bits;
+            }
+        }
+        u32::from(cols)
+    }
+
+    fn queue(&mut self, now: u32, irq: &mut Interrupts, command: u16, payload: &[u8]) {
+        if self.responses.is_empty() {
+            self.ready_at = now.wrapping_add(self.delay);
+            irq.pulse = Some(self.ready_at);
+        }
+        let mut buf = [0; MAX_FRAME];
+        let bytes = Frame { command, payload }.encode(&mut buf).unwrap();
+        self.responses.extend(bytes);
+        assert!(self.responses.len() <= 256);
+    }
+
+    pub(super) fn set_offline(&mut self, offline: bool, now: u32, irq: &mut Interrupts) {
+        if self.offline == offline {
+            return;
+        }
+        assert!(self.opened);
+        self.offline = offline;
+        self.upstream.clear();
+        self.downstream.clear();
+        self.queue(
+            now,
+            irq,
+            if offline { 0x4013 } else { 0x4012 },
+            &[self.pipe],
+        );
+    }
+
+    pub(super) fn gateway(&mut self, pair: &mut Pair, side: Side, now: u32, irq: &mut Interrupts) {
+        if !self.opened || self.paused {
+            return;
+        }
+        let pipe = pair.pipe(side);
+        pipe.set_online(!self.offline);
+        if self.offline {
+            return;
+        }
+        let mut data = self.upstream.pop_front().unwrap_or_default();
+        if let Ok((packet, _)) = dygma_protocol::Packet::from_rf(&data)
+            && packet.command == 1
+        {
+            self.probes += 1;
+            if self.drop_probes > 0 {
+                self.drop_probes -= 1;
+                data.clear();
+            }
+        }
+        if let Ok((packet, _)) = dygma_protocol::Packet::from_rf(&data)
+            && packet.command == dygma_protocol::HAS_KEYS
+        {
+            let rows = packet.payload.try_into().unwrap();
+            self.key_writes.push(rows);
+            if self.drop_keys.take_if(|wanted| *wanted == rows).is_some() {
+                data.clear();
+            }
+        }
+        let empty = self.downstream.is_empty();
+        let free = (256 - self.downstream.len()).min(MAX_RF_SIZE);
+        let (rx, _) = pipe
+            .gateway([&data, &[]], MAX_RF_SIZE + 1, free, |bytes| {
+                self.downstream.extend(bytes);
+            })
+            .unwrap();
+        assert_eq!(rx.consumed(), data.len());
+        if empty && !self.downstream.is_empty() {
+            self.queue(now, irq, 0x4011, &[self.pipe]);
+        }
+    }
+
+    pub(super) fn restart(&mut self, now: u32, irq: &mut Interrupts) {
+        assert!(self.opened);
+        self.opened = false;
+        self.responses.clear();
+        self.upstream.clear();
+        self.downstream.clear();
+        self.key_ack = KeyAck::Normal;
+        self.queue(now, irq, 0x4001, &[]);
+    }
+
+    pub(super) fn release_ack(&mut self, now: u32, irq: &mut Interrupts) {
+        assert_eq!(self.key_ack, KeyAck::Pending);
+        self.key_ack = KeyAck::Normal;
+        self.queue(now, irq, 0x8002, &[0, 0]);
+    }
+
+    fn command(&mut self, now: u32, irq: &mut Interrupts, bytes: &[u8]) {
+        let (frame, rest) = Frame::parse(bytes).unwrap();
+        assert!(rest.is_empty());
+        let ack = |bus: &mut Self, irq: &mut Interrupts| bus.queue(now, irq, 0x8002, &[0, 0]);
+        match (frame.command, frame.payload) {
+            (1, []) => {
+                if self.opened {
+                    self.syncs += 1;
+                    if self.key_ack == KeyAck::Pending {
+                        self.release_ack(now, irq);
+                    }
+                }
+                self.queue(now, irq, 0x8001, &[1]);
+            }
+            (4, []) => self.queue(now, irq, 0x8004, b"ABCDEF"),
+            (5, []) => self.queue(now, irq, 0x8005, &[0; 8]),
+            (0x13, [2]) | (0x217, [8]) | (0x219, [0x78, 0x56, 0x34, 0x12]) | (0x11, []) => {
+                ack(self, irq)
+            }
+            (0x15, [pipe]) => {
+                assert_eq!(*pipe, self.pipe);
+                self.opened = true;
+                self.opens += 1;
+                ack(self, irq);
+                self.queue(now, irq, 0x4012, &[self.pipe]);
+            }
+            (0x25, []) => self.queue(now, irq, 0x8025, &[2]),
+            (0x22, []) => self.queue(now, irq, 0x8022, &[0]),
+            (0x21, []) => self.queue(now, irq, 0x8021, &3900u16.to_le_bytes()),
+            (cmd @ (0x17 | 0x18), data) => {
+                assert_eq!(cmd, 0x16 + u16::from(self.pipe));
+                self.upstream.push_back(data.to_vec());
+                if dygma_protocol::Packet::from_rf(data).unwrap().0.command
+                    == dygma_protocol::HAS_KEYS
+                {
+                    match self.key_ack {
+                        KeyAck::DelayNext => {
+                            self.key_ack = KeyAck::Pending;
+                            return;
+                        }
+                        KeyAck::DropNext => {
+                            self.key_ack = KeyAck::Normal;
+                            return;
+                        }
+                        KeyAck::Pending => self.release_ack(now, irq),
+                        KeyAck::Normal => (),
+                    }
+                }
+                ack(self, irq);
+            }
+            (cmd @ (0x1f | 0x211), []) => {
+                assert_eq!(cmd, if self.pipe == 1 { 0x1f } else { 0x211 });
+                let n = self.downstream.len().min(MAX_FRAME - 8);
+                let bytes: Vec<_> = self.downstream.drain(..n).collect();
+                self.queue(now, irq, cmd | 0x8000, &bytes);
+                if !self.downstream.is_empty() {
+                    self.queue(now, irq, 0x4011, &[self.pipe]);
+                }
+            }
+            _ => panic!("unexpected command {frame:?}"),
+        }
+    }
+
+    pub(in crate::board::tests) fn select(&mut self, pin: u8, now: u32) -> Vec<u8> {
+        match pin {
+            NEURON => return self.cable.take().expect("wired request on RF"),
+            LED => return Vec::new(),
+            18 => (),
+            _ => panic!("unexpected chip select"),
+        }
+        let status = match self.phase {
+            Phase::Status
+                if !self.responses.is_empty() && now.wrapping_sub(self.ready_at) < 1 << 31 =>
+            {
+                0x85
+            }
+            Phase::Status => 0x82,
+            Phase::Grant | Phase::Write => 0x80,
+            Phase::Confirm => 0x83,
+            Phase::Read => {
+                let n = self.fragment.min(self.responses.len());
+                assert!((1..=MAX_FRAME).contains(&n));
+                let mut bytes = vec![n as u8 + 2, 3];
+                bytes.extend(self.responses.drain(..n));
+                return bytes;
+            }
+        };
+        vec![2, status]
+    }
+
+    pub(in crate::board::tests) fn release(
+        &mut self,
+        pin: u8,
+        now: u32,
+        tx: &[u8],
+        irq: &mut Interrupts,
+    ) {
+        if pin == NEURON {
+            assert!(self.sent.replace(tx.to_vec()).is_none());
+            return;
+        }
+        self.phase = match (&self.phase, tx) {
+            (Phase::Status | Phase::Confirm, [255, 255]) => Phase::Status,
+            (Phase::Status, [2, 1]) => Phase::Grant,
+            (Phase::Grant, [255, 255]) => Phase::Write,
+            (Phase::Write, [n, 3, frame @ ..]) if usize::from(*n) == tx.len() => {
+                self.command(now, irq, frame);
+                Phase::Confirm
+            }
+            (Phase::Status, [2, 2]) => Phase::Read,
+            (Phase::Read, bytes) if bytes.iter().all(|&b| b == 255) => {
+                if !self.responses.is_empty() {
+                    self.ready_at = now.wrapping_add(self.delay);
+                    irq.pulse = Some(self.ready_at);
+                }
+                Phase::Status
+            }
+            _ => panic!("unexpected SPI transfer {tx:?}"),
+        };
+    }
+}

@@ -90,6 +90,14 @@ impl<const KEYS: usize> Animation<KEYS> {
         self.effect
     }
 
+    pub fn needs_frame(&self) -> bool {
+        match self.effect {
+            Effect::Rainbow { .. } => true,
+            Effect::Stalker(_) => self.trail.iter().any(|&level| level != 0),
+            _ => self.fade.is_some(),
+        }
+    }
+
     pub fn select(&mut self, effect: Effect, fade: bool, now: u32) {
         if !fade {
             self.fade = None;
@@ -184,13 +192,16 @@ mod tests {
     fn repeated_layer_packets_preserve_fade_across_wrap() {
         let mut a = Animation::<1>::default();
         a.select(Effect::Layer(0), true, u32::MAX - 110);
+        assert!(!a.needs_frame());
         assert_eq!(a.level(255), 255);
         a.select(Effect::Layer(1), true, u32::MAX - 99);
+        assert!(a.needs_frame());
         assert_eq!(a.level(255), 51);
         a.select(Effect::Layer(1), true, 0);
         assert!(a.tick(0, |_| false));
         assert_eq!(a.level(255), 153);
         assert!(a.tick(100, |_| false));
+        assert!(!a.needs_frame());
         assert_eq!(a.level(255), 255);
         assert!(!a.tick(101, |_| false));
     }
@@ -200,13 +211,19 @@ mod tests {
         let mut a = Animation::<2>::default();
         let effect = Effect::Stalker([255, 0, 0, 255]);
         a.select(effect, false, 0);
+        assert!(!a.needs_frame());
         a.tick(1, |i| i == 1);
         a.tick(128, |_| false);
+        assert!(a.needs_frame());
         assert_eq!(a.colour(1, 0, |_| unreachable!()), [128, 0, 0, 128]);
         assert_eq!(a.colour(2, 0, |_| unreachable!()), [0; 4]);
         a.select(Effect::Off, false, 129);
         a.select(effect, false, 130);
         assert_eq!(a.colour(1, 0, |_| unreachable!()), [0; 4]);
+        assert!(!a.needs_frame());
+        a.tick(131, |_| true);
+        a.tick(386, |_| false);
+        assert!(!a.needs_frame());
     }
 
     #[test]

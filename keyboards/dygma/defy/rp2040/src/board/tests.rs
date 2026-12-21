@@ -12,9 +12,13 @@ use keyboard_engine::{
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::VecDeque,
     rc::Rc,
     vec::Vec,
 };
+
+mod interrupts;
+mod usb;
 
 #[derive(Default)]
 struct Peer {
@@ -32,6 +36,8 @@ struct Load {
 }
 
 struct Model {
+    bus: Option<usb::Bus>,
+    irq: interrupts::Interrupts,
     strips: Vec<(u32, [u32; 53])>,
     strip_error: bool,
     strip_stall: bool,
@@ -42,6 +48,7 @@ struct Model {
     unarmed: bool,
     misses: usize,
     reply: Vec<u8>,
+    radio: VecDeque<(Vec<u8>, Vec<u8>)>,
     peer: Rc<RefCell<Peer>>,
     right: bool,
     held: bool,
@@ -63,9 +70,24 @@ struct Model {
     rx_armed: bool,
 }
 
+impl<H> Driver<Model, H> {
+    fn switch<T>(self, change: impl FnOnce(H) -> T) -> Driver<Model, T> {
+        Driver {
+            half: change(self.half),
+            matrix: self.matrix,
+            pending: self.pending,
+            due: self.due,
+            displayed: self.displayed,
+            radio: self.radio,
+        }
+    }
+}
+
 impl Model {
     fn new(peer: Rc<RefCell<Peer>>, right: bool) -> Self {
         Self {
+            bus: None,
+            irq: interrupts::Interrupts::default(),
             strips: Vec::new(),
             strip_error: false,
             strip_stall: false,
@@ -76,6 +98,7 @@ impl Model {
             unarmed: false,
             misses: 0,
             reply: Vec::new(),
+            radio: VecDeque::new(),
             peer,
             right,
             held: false,
@@ -105,13 +128,18 @@ impl Model {
     fn select(&mut self, pin: u8) {
         assert!(self.enabled);
         assert!(self.selected.replace(pin).is_none());
-        assert_eq!(self.mode, if pin == 21 { 0xb87 } else { 0xb07 });
+        assert_eq!(self.mode, if pin == 19 { 0xb07 } else { 0xb87 });
         if pin == 21
             && let Some(last) = self.last
         {
             assert!(self.us.get().wrapping_sub(last) >= 131);
         }
-        if pin == 21 {
+        if let Some(bus) = &mut self.bus {
+            self.reply = bus.select(pin, self.us.get());
+        } else if pin == 18 {
+            self.reply
+                .clone_from(&self.radio.front().expect("unscheduled radio traffic").1);
+        } else if pin == 21 {
             self.service();
             self.unarmed = self.rearm.is_some();
             self.reply.clear();
@@ -129,6 +157,20 @@ impl Model {
 
     fn release(&mut self, pin: u8) {
         assert_eq!(self.selected.take(), Some(pin));
+        if pin != LED
+            && let Some(bus) = &mut self.bus
+        {
+            if pin == NEURON {
+                self.last = Some(self.us.get());
+            }
+            bus.release(pin, self.us.get(), &self.tx, &mut self.irq);
+            return;
+        }
+        if pin == 18 {
+            let (expected, _) = self.radio.pop_front().unwrap();
+            assert_eq!(self.tx, expected);
+            return;
+        }
         if pin == 19 {
             if self.dma.take().is_some() {
                 self.tx
@@ -201,6 +243,7 @@ impl Registers for Model {
 
     fn read(&self, addr: usize) -> u32 {
         match addr {
+            0x4001_40fc => self.irq.flags(self.us.get()),
             TIMER => {
                 self.us.set(self.us.get().wrapping_add(1));
                 self.us.get()
@@ -238,7 +281,7 @@ impl Registers for Model {
             }
             a if a == TX + 8 || a == RX + 8 => 0,
             STATUS if self.stall == Some(self.tx.len()) => 16,
-            STATUS if self.selected == Some(21) => {
+            STATUS if matches!(self.selected, Some(18 | 21)) => {
                 let pending = self.tx.len() - self.rx.get();
                 let available = self
                     .arrival
@@ -255,7 +298,7 @@ impl Registers for Model {
             DATA => {
                 let at = self.rx.get();
                 self.rx.set(at + 1);
-                if self.selected == Some(21) {
+                if matches!(self.selected, Some(18 | 21)) {
                     u32::from(*self.reply.get(at).unwrap_or(&255))
                 } else {
                     0
@@ -263,7 +306,11 @@ impl Registers for Model {
             }
             a if a == RESET + 8 => (1 << 16) | (1 << 10) | 4,
             a if a == SIO + 4 => {
-                let pressed = self.held && self.pins & (1 << 8) == 0;
+                if let Some(bus) = &self.bus {
+                    return (u32::from(self.right) << 25) | bus.columns(self.pins);
+                }
+                let pressed =
+                    (self.held || self.irq.pressed(self.us.get())) && self.pins & (1 << 8) == 0;
                 ((self.right as u32) << 25) | (255 ^ pressed as u32)
             }
             _ => panic!("unexpected read {addr:x}"),
@@ -272,6 +319,19 @@ impl Registers for Model {
 
     fn write(&mut self, addr: usize, value: u32) {
         match addr {
+            0x4005_4010 => self.irq.alarm = Some(value),
+            0x4005_4020 => self.irq.alarm = None,
+            0x4001_4100 => self.irq.columns = value != 0,
+            0x4001_610c | 0x4001_710c => {
+                assert_eq!(value, 8);
+                self.irq.ready_enabled = addr == 0x4001_610c;
+            }
+            0x4001_40fc => {
+                assert_eq!(value, 8);
+                assert_eq!(self.irq.flags(self.us.get()) & 8, 8);
+                self.irq.pulse = None;
+            }
+            0xe000_e100 => self.irq.enabled = value,
             PIO => self.pio_enabled = value == 1,
             a if (PIO + 0x48..PIO + 0x58).contains(&a) => {
                 self.program[(a - PIO - 0x48) / 4] = value
@@ -288,8 +348,10 @@ impl Registers for Model {
             a if a == TX + 4 => assert_eq!(value, DATA as u32),
             a if a == RX + 4 => assert_eq!(value, 0x20000200),
             a if a == RX + 8 || a == TX + 8 => assert_eq!(value, 200),
+            a if a == TX + 0x400 => assert_eq!(value, 2),
+            a if a == TX + 0x404 => assert!(matches!(value, 0 | 2)),
             a if a == RX + 12 => {
-                assert_eq!(value, 0x288801);
+                assert_eq!(value, 0x88801);
                 self.rx_armed = true;
             }
             a if a == TX + 12 => {
@@ -305,7 +367,7 @@ impl Registers for Model {
             DATA => {
                 assert!(self.selected.is_some());
                 self.tx.push(value as u8);
-                if self.selected == Some(21) {
+                if matches!(self.selected, Some(18 | 21)) {
                     assert!(self.tx.len() - self.rx.get() <= 8);
                     let now = self.us.get();
                     let start = self
@@ -336,7 +398,7 @@ impl Registers for Model {
                     }
                 } else {
                     self.pins &= !value;
-                    if matches!(pin, 19 | 21) {
+                    if matches!(pin, 18 | 19 | 21) {
                         self.select(pin);
                     }
                 }
@@ -890,3 +952,4 @@ fn strip_timing_matches_the_release() {
 }
 
 mod restart;
+mod shared;

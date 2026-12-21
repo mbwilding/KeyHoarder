@@ -1,0 +1,106 @@
+use super::*;
+
+pub(super) fn layers(model: &mut keyboard_settings::Model) {
+    model.set_palette(4, &[255, 0, 0, 0, 0, 255, 0, 0]).unwrap();
+    model.set_colors(0, &[1; 178]).unwrap();
+    model.set_colors(178, &[2; 178]).unwrap();
+    for index in [0, 15] {
+        model
+            .set_keys(index, &[Action::MomentaryLayer(Layer::Numpad).code()])
+            .unwrap();
+    }
+}
+
+#[test]
+fn layer_changes_reach_both_led_drivers() {
+    for (delay, fragment) in REPLIES {
+        for mask in 0..4 {
+            for active in 0..2 {
+                for press in [180, 420] {
+                    check_layer(delay, fragment, mask, active, press, false);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn both_halves_leave_the_layer_if_the_gateway_drops_its_release() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for mask in [0, 1 << (1 - active)] {
+                check_layer(delay, fragment, mask, active, 180, true);
+            }
+        }
+    }
+}
+
+fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32, lost: bool) {
+    session(delay, fragment, layers, |io, rig, poll| {
+        let release = press + 100;
+        let mut before = [(0, 0); 2];
+        let mut times = [[0; 2]; 2];
+        for now in START_MS..release + 80 {
+            let mut rows = [[0; 5]; 2];
+            if (press..release).contains(&now) {
+                rows[active][0] = 1;
+            }
+            if lost && now == release {
+                rig.hands[active].bus().drop_keys = Some([0; 5]);
+            }
+            rig.tick(now, mask, rows);
+            poll();
+            assert_eq!(io.recv(0x81), None);
+            if now == press - 1 {
+                rig.connected(mask);
+                before = rig.hands.each_ref().map(|hand| {
+                    assert_eq!(hand.driver.half.lights().layer(), Some(0));
+                    let regs = &hand.driver.matrix.0.regs;
+                    (regs.frames.len(), regs.strips.len())
+                });
+            }
+            if now < press {
+                continue;
+            }
+            for (i, hand) in rig.hands.iter().enumerate() {
+                let regs = &hand.driver.matrix.0.regs;
+                let edge = usize::from(now >= release);
+                if regs.frames.len() > before[i].0 + edge && times[edge][i] == 0 {
+                    assert_eq!(hand.driver.half.lights().layer(), Some(1 - edge as u8));
+                    assert_eq!(
+                        regs.frames.last().unwrap()[2..],
+                        hand.driver.half.lights().key_buffer()
+                    );
+                    times[edge][i] = now - [press, release][edge];
+                }
+            }
+        }
+        assert!(rig.hands[active].bus().drop_keys.is_none());
+        for (hand, (keys, glow)) in rig.hands.iter().zip(before) {
+            let regs = &hand.driver.matrix.0.regs;
+            let level = if mask == 3 { 255 } else { 125 };
+            let [on, off] = &regs.frames[keys..] else {
+                panic!("expected two key frames");
+            };
+            assert_eq!(on[2..6], [0, level, 0, 0]);
+            assert_eq!(off[2..6], [level, 0, 0, 0]);
+            let [(_, on), (_, off)] = &regs.strips[glow..] else {
+                panic!("expected two strip frames");
+            };
+            assert_eq!(*on, [0x40000000; 53]);
+            assert_eq!(*off, [0x00400000; 53]);
+        }
+        for (edge, [left, right]) in times.into_iter().enumerate() {
+            let skew = match mask {
+                0 => 0,
+                3 => 1,
+                _ => 3,
+            };
+            let bound = if lost && edge == 1 { 9..=13 } else { 5..=10 };
+            assert!(
+                bound.contains(&left) && bound.contains(&right) && left.abs_diff(right) <= skew,
+                "delay {delay} mask {mask} active {active} left {left} right {right}"
+            );
+        }
+    });
+}

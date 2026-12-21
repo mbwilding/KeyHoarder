@@ -1,0 +1,286 @@
+use super::{
+    Cable, Driver, Error, IO, Pins, REARM_US, Registers, SIO, Step, TIMER, boot::Schedule,
+};
+
+const ALARM: usize = 0x4005_4010;
+const ARMED: usize = 0x4005_4020;
+const INTR: usize = 0x4005_4034;
+const INTE: usize = 0x4005_4038;
+const GPIO_ENABLE: usize = IO + 0x100;
+const NVIC_ENABLE: usize = 0xe000_e100;
+const NVIC_CLEAR: usize = 0xe000_e280;
+const WAKE_IRQS: u32 = 1 | (1 << 11) | (1 << 13);
+const ROWS: u32 = 0x1f00;
+const COLUMN_LOW: u32 = 0x1111_1111;
+
+pub(super) trait Wait: Registers {
+    fn wait(&mut self);
+}
+
+pub(super) struct Scheduler {
+    clock: Schedule,
+    watching: bool,
+    pub(super) pressed: bool,
+}
+
+fn wait_until<const MAX_US: u32>(regs: &mut impl Wait, deadline: u32) {
+    regs.write(ALARM, deadline);
+    // The alarm can expire between programming it and entering WFI. PRIMASK stays set.
+    if (1..=MAX_US).contains(&deadline.wrapping_sub(regs.read(TIMER))) {
+        regs.wait();
+    }
+    regs.write(ARMED, 1);
+    regs.write(INTR, 1);
+    regs.write(NVIC_CLEAR, WAKE_IRQS);
+}
+
+impl<R: Wait, H: Cable> Driver<R, H> {
+    fn watch_columns(port: &mut super::Port<R>, watch: bool) {
+        if watch {
+            port.regs.write(SIO + 24, ROWS);
+            port.regs.write(GPIO_ENABLE, COLUMN_LOW);
+        } else {
+            port.regs.write(GPIO_ENABLE, 0);
+            port.regs.write(SIO + 20, ROWS);
+            port.regs.write(NVIC_CLEAR, 1 << 13);
+            port.delay_us(2);
+        }
+    }
+
+    pub(super) fn scheduler(&mut self) -> Scheduler {
+        let regs = &mut self.matrix.0.regs;
+        regs.write(GPIO_ENABLE, 0);
+        regs.write(ARMED, 1);
+        regs.write(INTR, 1);
+        regs.write(INTE, 1);
+        regs.write(NVIC_CLEAR, WAKE_IRQS);
+        regs.write(NVIC_ENABLE, WAKE_IRQS);
+        Scheduler {
+            clock: Schedule::new(regs.read(TIMER)),
+            watching: false,
+            pressed: false,
+        }
+    }
+
+    #[cfg(all(target_arch = "arm", target_os = "none"))]
+    pub(super) fn run(mut self) -> ! {
+        let mut scheduler = self.scheduler();
+        loop {
+            let _ = self.cycle(&mut scheduler);
+        }
+    }
+
+    pub(super) fn cycle(&mut self, scheduler: &mut Scheduler) -> Result<(), Error> {
+        #[cfg(any(test, feature = "shared-spi"))]
+        if let Some(result) = H::wireless(self, scheduler) {
+            return result;
+        }
+        let clock = &mut scheduler.clock;
+        let tick = clock.scan_due(&self.matrix.0.regs);
+        let pressed = core::mem::take(&mut scheduler.pressed);
+        if pressed {
+            Self::watch_columns(&mut self.matrix.0, false);
+            scheduler.watching = false;
+        }
+        if tick.is_some() || pressed {
+            if !scheduler.watching {
+                let rows = self.matrix.sample();
+                let half = self.half.cable();
+                half.keys.scan(clock.now_ms(), rows);
+                if rows == [0; 5] && half.keys.stable == rows {
+                    Self::watch_columns(&mut self.matrix.0, true);
+                    scheduler.watching = true;
+                }
+            }
+            if let Some(now) = tick {
+                self.due = Some(now);
+                clock.feed(&mut self.matrix.0.regs);
+            }
+        }
+        let progress = self.poll_at(clock.now_ms());
+        let idle = progress.unwrap_or(false);
+        let result = progress.map(|_| ());
+        #[cfg(any(test, feature = "shared-spi"))]
+        let radio_ms = {
+            result?;
+            if self.matrix.0.shift.is_some() {
+                return result;
+            }
+            self.radio.watch_ready(
+                &mut self.matrix.0.regs,
+                self.half.watch_ready(clock.now_ms()),
+            );
+            let wake = self
+                .half
+                .schedule_radio(clock.now_ms(), &mut self.radio.link)?;
+            if self.pending.is_none() && self.radio.ready() && !self.key_priority() {
+                return result;
+            }
+            wake
+        };
+        let port = &mut self.matrix.0;
+        let half = self.half.cable();
+        let deadline = if idle {
+            clock.deadline(if scheduler.watching && half.lights.asleep {
+                8000
+            } else {
+                1000
+            })
+        } else if self.pending.is_some() || (matches!(half.step, Step::Idle) && self.due.is_none())
+        {
+            clock.deadline(1000)
+        } else if !matches!(half.step, Step::Idle)
+            && port.shift.is_none()
+            && let Some(last) = port.released
+        {
+            let rearm = last.wrapping_add(REARM_US);
+            let scan = clock.deadline(1000);
+            if rearm.wrapping_sub(scan) as i32 > 0 {
+                scan
+            } else {
+                rearm
+            }
+        } else {
+            return result;
+        };
+        #[cfg(any(test, feature = "shared-spi"))]
+        let deadline = if let Some(ms @ 0..=8) = radio_ms
+            && let radio = clock.deadline(ms * 1000)
+            && (radio.wrapping_sub(deadline) as i32) < 0
+        {
+            radio
+        } else {
+            deadline
+        };
+        wait_until::<8000>(&mut port.regs, deadline);
+        scheduler.pressed = scheduler.watching && port.levels() as u8 != 0xff;
+        result
+    }
+}
+
+#[cfg(any(test, feature = "shared-spi"))]
+impl<R: Wait, H: Cable> Driver<R, H> {
+    fn wireless_tick(&mut self, clock: &mut Schedule) -> bool {
+        self.due = None;
+        let due = clock.scan_due(&self.matrix.0.regs).is_some();
+        if due {
+            clock.feed(&mut self.matrix.0.regs);
+        }
+        due
+    }
+
+    fn service_radio(&mut self, now: u32) -> Result<(), Error> {
+        let free = self.poll_pwm()?;
+        let port = &mut self.matrix.0;
+        if !self.radio.active() {
+            if port.shift.is_some() {
+                return Err(Error::UnexpectedCommand);
+            }
+            let enabled = self.half.watch_ready(now);
+            self.radio.watch_ready(&mut port.regs, enabled);
+            if !enabled {
+                return Ok(());
+            }
+            self.radio.link.expire_queued(now);
+        }
+        if free && self.radio.ready() {
+            self.radio
+                .service(port, |frame| self.half.radio_event(now, frame))?;
+        }
+        Ok(())
+    }
+
+    fn wireless_wait(&mut self, scheduler: &mut Scheduler, in_ms: Option<u32>, strip_idle: bool) {
+        let clock = &scheduler.clock;
+        let mut delay = clock.watchdog_in_ms();
+        if let Some(ms) = in_ms {
+            delay = delay.min(ms);
+        }
+        if !strip_idle || self.pending.is_some() {
+            delay = delay.min(1);
+        }
+        if delay > 0 {
+            let port = &mut self.matrix.0;
+            wait_until::<100_000>(&mut port.regs, clock.deadline(delay * 1000));
+            scheduler.pressed = scheduler.watching && port.levels() as u8 != 0xff;
+        }
+    }
+}
+
+#[cfg(any(test, feature = "shared-spi"))]
+impl<R: Wait> Driver<R, crate::radio::RadioStartup<'_>> {
+    pub(super) fn startup_cycle(&mut self, scheduler: &mut Scheduler) -> Result<(), Error> {
+        use crate::coprocessor::StartupState;
+
+        let tick = self.wireless_tick(&mut scheduler.clock);
+        let now = scheduler.clock.now_ms();
+        if scheduler.watching {
+            Self::watch_columns(&mut self.matrix.0, false);
+            scheduler.watching = false;
+            scheduler.pressed = false;
+        }
+        if tick {
+            self.half.track_held(now, || self.matrix.sample());
+        }
+        self.service_radio(now)?;
+        if self.radio.active() {
+            return Ok(());
+        }
+        let state = self.radio.link.advance_startup(now, &mut self.half)?;
+        if !matches!(state, StartupState::WaitMs(_) | StartupState::Blocked)
+            || (self.radio.ready() && self.pending.is_none())
+        {
+            return Ok(());
+        }
+        let strip_idle = self.matrix.0.poll_strip(self.half.lights())?;
+        let mut wake = self.half.wake_in_ms(now);
+        if self.half.tracking_held() {
+            wake = Some(1);
+        }
+        self.wireless_wait(scheduler, wake, strip_idle);
+        Ok(())
+    }
+}
+
+#[cfg(any(test, feature = "shared-spi"))]
+impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
+    pub(super) fn wireless_cycle(&mut self, scheduler: &mut Scheduler) -> Result<(), Error> {
+        let tick = self.wireless_tick(&mut scheduler.clock);
+        let now = scheduler.clock.now_ms();
+        let pressed = core::mem::take(&mut scheduler.pressed)
+            || (tick && scheduler.watching && self.matrix.0.levels() as u8 != 0xff);
+        self.half.advance(now, pressed, || {
+            if scheduler.watching {
+                Self::watch_columns(&mut self.matrix.0, false);
+                scheduler.watching = false;
+            }
+            self.matrix.sample()
+        });
+        if !scheduler.watching && self.half.watch_columns() {
+            Self::watch_columns(&mut self.matrix.0, true);
+            scheduler.watching = true;
+        }
+        self.service_radio(now)?;
+        if self.radio.active() {
+            return Ok(());
+        }
+        if self.pending.is_none() {
+            self.radio.link.offer_radio(now, &mut self.half)?;
+            if self.radio.ready() {
+                return Ok(());
+            }
+            if self.half.repaint().is_some() || self.displayed.is_none() {
+                if let Some(strip) = &mut self.matrix.0.strip {
+                    strip.refresh();
+                }
+                self.paint(self.half.lights().key_buffer())?;
+            }
+        }
+        let strip_idle = self.matrix.0.poll_strip(self.half.lights())?;
+        let can_send = self.pending.is_none()
+            && self.radio.link.transfer() == crate::coprocessor::spi::Transfer::Idle;
+        let wake = self.half.wake(now, can_send);
+        self.wireless_wait(scheduler, wake.in_ms, strip_idle);
+        Ok(())
+    }
+}

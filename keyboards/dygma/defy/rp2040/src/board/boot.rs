@@ -8,6 +8,7 @@ const WD: usize = 0x4005_8000;
 const WDSEL: usize = 0x4001_2008;
 const REQUIRED: u32 = (1 << 21) | (1 << 13) | (1 << 8) | (1 << 5);
 const LOADER_RESET: u32 = 0x01fb_eda3;
+const DMA_AND_I2C: u32 = (1 << 2) | (1 << 3) | (1 << 4);
 const ENABLE: u32 = 1 << 30;
 const SCRATCH4: usize = WD + 0x1c;
 const RETRY_AVAILABLE: u32 = u32::from_le_bytes(*b"DFY1");
@@ -63,7 +64,8 @@ pub(super) fn prepare(regs: &mut impl Registers) -> Result<Attempt, StartupError
         _ => return Err(StartupError::Handoff),
     };
     let reset = regs.read(RESET) & 0x01ff_ffff;
-    let held = reset == LOADER_RESET;
+    // The loader sets bits. We reset DMA ourselves and leave I2C alone.
+    let held = reset & !DMA_AND_I2C == LOADER_RESET;
     if regs.read(WD) & ENABLE != 0
         || (!held && (reset & REQUIRED != 0 || regs.read(RESET + 8) & REQUIRED != REQUIRED))
         || regs.read(XOSC_STATUS) & (1 << 31) == 0
@@ -128,6 +130,8 @@ pub(super) struct Schedule {
 }
 
 impl Schedule {
+    const FEED_MS: u32 = 100;
+
     pub(super) fn new(now: u32) -> Self {
         Self {
             last: now.wrapping_sub(1000),
@@ -146,11 +150,24 @@ impl Schedule {
         Some(self.ms)
     }
 
+    pub(super) fn deadline(&self, interval_us: u32) -> u32 {
+        self.last.wrapping_add(interval_us)
+    }
+
+    pub(super) fn now_ms(&self) -> u32 {
+        self.ms
+    }
+
     pub(super) fn feed(&mut self, regs: &mut impl Registers) {
-        if self.ms.wrapping_sub(self.fed) >= 100 {
+        if self.ms.wrapping_sub(self.fed) >= Self::FEED_MS {
             self.fed = self.ms;
             regs.write(WD + 4, RELOAD);
         }
+    }
+
+    #[cfg(any(test, feature = "shared-spi"))]
+    pub(super) fn watchdog_in_ms(&self) -> u32 {
+        Self::FEED_MS.saturating_sub(self.ms.wrapping_sub(self.fed))
     }
 }
 
@@ -284,6 +301,32 @@ mod tests {
         prepare(&mut regs).unwrap();
         let position = |write| regs.writes.iter().position(|&w| w == write).unwrap();
         assert!(position((USB + 12, 0x55000)) < position((RESET + 0x3000, REQUIRED)));
+    }
+
+    #[test]
+    fn loader_set_alias_preserves_prior_resets() {
+        for extra in 0..8 {
+            let mask = LOADER_RESET | (extra << 2);
+            let mut regs = Model {
+                override_reg: Some((RESET, mask)),
+                ..Default::default()
+            };
+            assert_eq!(prepare(&mut regs), Ok(Attempt::First));
+            assert!(
+                !regs
+                    .writes
+                    .iter()
+                    .any(|&(addr, value)| { addr == RESET + 0x3000 && value & DMA_AND_I2C != 0 })
+            );
+            for bit in [6, 9, 12, 18] {
+                let mut regs = Model {
+                    override_reg: Some((RESET, mask | (1 << bit))),
+                    ..Default::default()
+                };
+                assert_eq!(prepare(&mut regs), Err(StartupError::Handoff));
+                assert!(regs.writes.is_empty());
+            }
+        }
     }
 
     #[test]

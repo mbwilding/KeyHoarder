@@ -1,0 +1,401 @@
+//! The coprocessor shares the SPI bus with the Neuron. Only body transfers retain chip select.
+use super::{Decoder, Frame, MAX_FRAME, StartupState};
+use crate::radio::{Pipe, Radio, RadioStartup};
+use dygma_protocol::Error;
+
+#[derive(Debug, PartialEq)]
+pub enum Transfer<'a> {
+    Idle,
+    Blocked,
+    Header([u8; 2]),
+    WriteBody(&'a [u8]),
+    ReadBody(usize),
+}
+
+#[derive(Default, PartialEq)]
+enum Step {
+    #[default]
+    Idle,
+    Status,
+    Request,
+    Grant,
+    Header,
+    Write,
+    Confirm,
+    Receive,
+    Reply,
+    Read(usize),
+    Blocked,
+}
+
+struct Queued {
+    since: u32,
+    limit: u32,
+    live: bool,
+}
+
+pub struct Link {
+    step: Step,
+    tx: [u8; MAX_FRAME],
+    len: usize,
+    queued: Option<Queued>,
+    ready: bool,
+    high: bool,
+    decoder: Decoder,
+}
+
+impl Default for Link {
+    fn default() -> Self {
+        Self {
+            step: Step::Idle,
+            tx: [0; MAX_FRAME],
+            len: 0,
+            queued: None,
+            ready: false,
+            high: false,
+            decoder: Decoder::default(),
+        }
+    }
+}
+
+impl Link {
+    pub fn send(&mut self, frame: &Frame<'_>) -> Result<bool, Error> {
+        if self.step != Step::Idle {
+            return Ok(false);
+        }
+        self.len = frame.encode(&mut self.tx)?.len();
+        self.queued = None;
+        self.step = Step::Status;
+        Ok(true)
+    }
+
+    pub fn advance_startup(
+        &mut self,
+        now: u32,
+        setup: &mut RadioStartup<'_>,
+    ) -> Result<StartupState, Error> {
+        self.offer_setup(now, &mut setup.radio)
+    }
+
+    pub(crate) fn offer_setup(
+        &mut self,
+        now: u32,
+        radio: &mut Radio<'_>,
+    ) -> Result<StartupState, Error> {
+        let mut submitted = Ok(false);
+        let state = radio.advance_setup(now, |frame| {
+            submitted = self.send(&frame);
+            submitted == Ok(true)
+        });
+        if submitted? && let StartupState::WaitMs(limit) = state {
+            self.queued = Some(Queued {
+                since: now,
+                limit,
+                live: false,
+            });
+        }
+        Ok(state)
+    }
+
+    /// Submit after Radio::advance. Data and key reports take priority over telemetry.
+    pub fn offer_radio(&mut self, now: u32, radio: &mut Radio<'_>) -> Result<(), Error> {
+        if radio.pipe() == Pipe::Restarted {
+            self.offer_setup(now, radio)?;
+            return Ok(());
+        }
+        if self.step != Step::Idle || radio.parked {
+            return Ok(());
+        }
+        radio.spi_idle();
+        let mut submitted = Ok(false);
+        radio.transmit(|frame| {
+            submitted = self.send(&frame);
+            submitted == Ok(true)
+        })?;
+        let limit = if submitted? {
+            radio.timeout_ms
+        } else if let Some(frame) = radio.battery_request(now) {
+            self.send(&frame)?;
+            crate::power::TIMEOUT_MS
+        } else {
+            return Ok(());
+        };
+        self.queued = Some(Queued {
+            since: now,
+            limit,
+            live: true,
+        });
+        Ok(())
+    }
+
+    /// Cancel unsent traffic when the cable takes over. Keep setup on the same link.
+    pub fn cancel_radio(&mut self) {
+        if let Some(queued) = &mut self.queued
+            && queued.live
+        {
+            queued.limit = 0;
+            self.withdraw();
+        }
+    }
+
+    /// Check at a chip select boundary. Complete any transaction already granted.
+    pub fn expire_queued(&mut self, now: u32) {
+        if let Some(queued) = &self.queued
+            && now.wrapping_sub(queued.since) >= queued.limit
+        {
+            self.withdraw();
+        }
+    }
+
+    fn withdraw(&mut self) {
+        if matches!(self.step, Step::Status | Step::Request | Step::Blocked) {
+            self.queued = None;
+            self.len = 0;
+            if self.step == Step::Request {
+                self.step = Step::Status;
+            }
+        }
+    }
+
+    pub fn data_ready(&mut self) {
+        if matches!(self.step, Step::Idle | Step::Blocked) {
+            self.step = Step::Status;
+        } else {
+            self.ready = true;
+        }
+    }
+
+    /// Arm the interrupt, sample the level and consume any latched rising edge, in that order.
+    /// Keep the interrupt armed until wake. A held level alone must not cause a busy loop.
+    pub fn prepare_wait(&mut self, arm: impl FnOnce() -> (bool, bool)) -> bool {
+        if !matches!(self.step, Step::Idle | Step::Blocked) {
+            return false;
+        }
+        self.observe_ready(arm());
+        matches!(self.step, Step::Idle | Step::Blocked)
+    }
+
+    pub(crate) fn observe_ready(&mut self, (high, rising): (bool, bool)) {
+        let wake = rising || (high && !self.high);
+        self.high = high;
+        if wake {
+            self.data_ready();
+        }
+    }
+
+    pub fn retry(&mut self) {
+        if self.step == Step::Blocked {
+            self.step = Step::Status;
+        }
+    }
+
+    pub fn transfer(&self) -> Transfer<'_> {
+        match self.step {
+            Step::Idle => Transfer::Idle,
+            Step::Blocked => Transfer::Blocked,
+            Step::Status | Step::Grant | Step::Confirm | Step::Reply => Transfer::Header([255; 2]),
+            Step::Request => Transfer::Header([2, 1]),
+            Step::Header => Transfer::Header([self.len as u8 + 2, 3]),
+            Step::Write => Transfer::WriteBody(&self.tx[..self.len]),
+            Step::Receive => Transfer::Header([2, 2]),
+            Step::Read(len) => Transfer::ReadBody(len),
+        }
+    }
+
+    /// Supply one completed transfer. Discard the session on a bus error or timeout.
+    pub fn complete(&mut self, rx: &[u8], deliver: impl FnMut(Frame<'_>)) -> Result<(), Error> {
+        let result = self.advance(rx, deliver);
+        if result.is_err() {
+            *self = Self::default();
+        }
+        result
+    }
+
+    fn advance(&mut self, rx: &[u8], deliver: impl FnMut(Frame<'_>)) -> Result<(), Error> {
+        match self.step {
+            Step::Idle | Step::Blocked => return Err(Error::UnexpectedCommand),
+            Step::Write => {
+                if rx.len() != self.len {
+                    return Err(Error::InvalidLength);
+                }
+                self.step = Step::Confirm;
+                return Ok(());
+            }
+            Step::Read(n) => {
+                if rx.len() != n {
+                    return Err(Error::InvalidLength);
+                }
+                self.step = self.after_read();
+                return self.decoder.receive(rx, deliver);
+            }
+            _ => (),
+        }
+        let [len, status] = *rx else {
+            return Err(Error::InvalidLength);
+        };
+        self.step = match (&self.step, status) {
+            (Step::Reply, 3) if (3..=MAX_FRAME + 2).contains(&usize::from(len)) => {
+                Step::Read(usize::from(len) - 2)
+            }
+            (Step::Reply, 3) => return Err(Error::InvalidLength),
+            _ if len != 2 => return Err(Error::InvalidLength),
+            (Step::Status, 0x80 | 0x82 | 0x85) if self.len > 0 => Step::Request,
+            (Step::Status, 0x85) => Step::Receive,
+            (Step::Status, 0x80 | 0x82) => self.after_read(),
+            (Step::Status, 0x83 | 0x84) | (Step::Grant, 0x84) => {
+                if core::mem::take(&mut self.ready) {
+                    Step::Status
+                } else {
+                    Step::Blocked
+                }
+            }
+            (Step::Request, 1..=254) => Step::Grant,
+            (Step::Grant, 0x80) => Step::Header,
+            (Step::Header, 0x80 | 0x82 | 0x85) => Step::Write,
+            (Step::Confirm, 0x80 | 0x83) => {
+                self.len = 0;
+                self.queued = None;
+                Step::Status
+            }
+            (Step::Receive, 1..=254) => Step::Reply,
+            _ => return Err(Error::UnexpectedCommand),
+        };
+        Ok(())
+    }
+
+    fn after_read(&mut self) -> Step {
+        if core::mem::take(&mut self.ready) {
+            Step::Status
+        } else {
+            Step::Idle
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(link: &mut Link, len: u8) -> Result<(), Error> {
+        for header in [[2, 0x85], [2, 0x85], [len, 3]] {
+            link.complete(&header, |_| panic!())?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_notification_or_output_starts_a_transaction() {
+        let mut link = Link::default();
+        link.retry();
+        assert_eq!(link.transfer(), Transfer::Idle);
+        link.data_ready();
+        reply(&mut link, 12).unwrap();
+        assert_eq!(link.transfer(), Transfer::ReadBody(10));
+        link.data_ready();
+        link.data_ready();
+        let mut count = 0;
+        link.complete(&[68, 83, 2, 128, 10, 0, 0, 0, 0x93, 0x0a], |frame| {
+            assert_eq!(
+                frame,
+                Frame {
+                    command: 0x8002,
+                    payload: &[0, 0]
+                }
+            );
+            count += 1;
+        })
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(link.transfer(), Transfer::Header([255; 2]));
+        link.complete(&[2, 0x82], |_| panic!()).unwrap();
+        assert_eq!(link.transfer(), Transfer::Idle);
+    }
+
+    #[test]
+    fn only_an_unrequested_write_expires_across_clock_wrap() {
+        use crate::Half;
+        use dygma_protocol::Side;
+        for stage in 0..=5 {
+            let mut half = Half::with_stored_address(Side::Left, [1; 4]);
+            let start = u32::MAX - 2;
+            let mut setup = half.start_radio(start, 0, 5).unwrap();
+            let mut link = Link::default();
+            assert_eq!(
+                link.advance_startup(start, &mut setup),
+                Ok(StartupState::WaitMs(5))
+            );
+            for status in [0x82, 0x82, 0x80, 0x80, 0x83].into_iter().take(stage) {
+                if matches!(link.transfer(), Transfer::WriteBody(_)) {
+                    link.complete(&[0; 8], |_| panic!()).unwrap();
+                }
+                link.complete(&[2, status], |_| panic!()).unwrap();
+            }
+            link.expire_queued(1);
+            let before = link.transfer();
+            let expected = match stage {
+                0 | 5 => Transfer::Header([255; 2]),
+                1 => Transfer::Header([2, 1]),
+                2 => Transfer::Header([255; 2]),
+                3 => Transfer::Header([10, 3]),
+                _ => Transfer::WriteBody(&[68, 83, 1, 0, 8, 0, 0x4c, 0x68]),
+            };
+            assert_eq!(before, expected);
+            link.expire_queued(2);
+            if stage < 2 || stage == 5 {
+                assert_eq!(link.transfer(), Transfer::Header([255; 2]));
+                link.complete(&[2, 0x85], |_| panic!()).unwrap();
+                assert_eq!(link.transfer(), Transfer::Header([2, 2]));
+            } else {
+                assert_eq!(link.transfer(), expected);
+                assert_eq!(link.len, 8);
+            }
+        }
+    }
+
+    #[test]
+    fn no_retry_after_an_uncertain_write() {
+        let mut link = Link::default();
+        let query = || Frame {
+            command: 4,
+            payload: &[],
+        };
+        assert!(link.send(&query()).unwrap());
+        for status in [0x82, 0x82, 0x84] {
+            link.complete(&[2, status], |_| panic!()).unwrap();
+        }
+        assert_eq!(link.transfer(), Transfer::Blocked);
+        assert!(!link.send(&query()).unwrap());
+        link.retry();
+        for status in [0x82, 0x82, 0x80, 0x80] {
+            link.complete(&[2, status], |_| panic!()).unwrap();
+        }
+        assert_eq!(
+            link.transfer(),
+            Transfer::WriteBody(query().encode(&mut [0; 8]).unwrap())
+        );
+        link.complete(&[0; 8], |_| panic!()).unwrap();
+        assert_eq!(
+            link.complete(&[2, 0x81], |_| panic!()),
+            Err(Error::UnexpectedCommand)
+        );
+        link.retry();
+        assert_eq!(link.transfer(), Transfer::Idle);
+    }
+
+    #[test]
+    fn every_spi_length_is_checked_before_reading() {
+        for len in 0..=255 {
+            let mut link = Link::default();
+            link.data_ready();
+            let result = reply(&mut link, len);
+            if (3..=74).contains(&len) {
+                result.unwrap();
+                assert_eq!(link.transfer(), Transfer::ReadBody(len as usize - 2));
+                assert_eq!(link.complete(&[], |_| panic!()), Err(Error::InvalidLength));
+            } else {
+                assert_eq!(result, Err(Error::InvalidLength));
+            }
+            assert_eq!(link.transfer(), Transfer::Idle);
+        }
+    }
+}

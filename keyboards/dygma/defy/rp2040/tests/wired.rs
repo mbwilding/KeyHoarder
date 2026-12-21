@@ -462,3 +462,120 @@ fn reconnect_reapplies_energy_saving_to_the_local_battery_sample() {
         }
     }
 }
+
+#[test]
+fn both_battery_monitors_reach_the_neuron_without_delaying_keys() {
+    use defy_half::coprocessor::Frame;
+    let mut n = neuron();
+    let mut halves = [Half::new(Side::Left), Half::new(Side::Right)];
+    let mut requests = [0; 2];
+    for now in 0..5100 {
+        for (i, half) in halves.iter_mut().enumerate() {
+            if let Some(query) = half.battery_request(now) {
+                assert_eq!(query.command, [0x25, 0x22, 0x21][requests[i] % 3]);
+                assert!(query.payload.is_empty());
+                requests[i] += 1;
+                half.battery_event(Frame {
+                    command: query.command | 0x8000,
+                    payload: match query.command {
+                        0x25 => &[2],
+                        0x22 => &[0],
+                        0x21 => &[0x3b, 0x10],
+                        _ => unreachable!(),
+                    },
+                })
+                .unwrap();
+            }
+            let down = i == 0 && (1996..2010).contains(&now);
+            half.scan(
+                &mut Socket(&mut n, [Port::One, Port::Two][i], now),
+                now,
+                [down as u8, 0, 0, 0, 0],
+            )
+            .unwrap();
+        }
+        if (2001..2015).contains(&now) {
+            assert_ne!(n.controller.matrix().rows()[0], 0);
+        }
+    }
+    assert_eq!(requests, [18; 2]);
+    let telemetry = n.controller.telemetry();
+    for info in [telemetry.left, telemetry.right] {
+        assert_eq!(info.level, Some(100));
+        assert_eq!(info.status, Some(0));
+    }
+}
+
+#[path = "../../tests/radio_startup.rs"]
+mod radio_startup;
+
+#[test]
+fn cable_pairing_survives_unplug_and_opens_the_physical_pipe_on_either_socket() {
+    struct Unplugged;
+    impl Spi for Unplugged {
+        fn exchange(&mut self, _: &mut [u8]) -> Result<(), Error> {
+            Err(Error::Truncated)
+        }
+    }
+
+    let address = radio_startup::address();
+    assert!(dygma_protocol::rf::Address::new(0).is_none());
+    for ports in [[Port::One, Port::Two], [Port::Two, Port::One]] {
+        let mut n = neuron();
+        let sides = [Side::Left, Side::Right];
+        let mut halves = sides.map(Half::new);
+        assert!(!n.controller.request_rf_pairing(address));
+        for now in 0..50 {
+            for (i, half) in halves.iter_mut().enumerate() {
+                half.scan(&mut Socket(&mut n, ports[i], now), now, [0; 5])
+                    .unwrap();
+                assert_eq!(half.rf_address(), None);
+            }
+        }
+        assert!(n.controller.request_rf_pairing(address));
+        assert!(!n.controller.request_rf_pairing(address));
+        for (i, half) in halves.iter_mut().enumerate() {
+            half.scan(&mut Socket(&mut n, ports[i], 50), 50, [0; 5])
+                .unwrap();
+            assert_eq!(half.rf_address(), Some(address));
+            assert!(half.start_radio(50, 0, 200).is_none());
+        }
+        for (i, half) in halves.iter_mut().enumerate() {
+            assert_eq!(half.scan(&mut Unplugged, 51, [0; 5]), Err(Error::Truncated));
+            assert!(!half.online());
+            let mut radio = radio_startup::open(half, sides[i]);
+            assert!(!radio.transmit(|_| panic!()).unwrap());
+            radio
+                .receive(defy_half::coprocessor::Frame {
+                    command: 0x4012,
+                    payload: &[1 + i as u8],
+                })
+                .unwrap();
+            assert_eq!(radio.pipe(), defy_half::radio::Pipe::Up);
+        }
+    }
+}
+
+#[test]
+fn lost_cable_cancels_undelivered_pairing_before_a_new_handshake() {
+    let mut n = neuron();
+    let mut halves = [radio_startup::paired(Side::Left), Half::new(Side::Right)];
+    let run = |n: &mut Neuron, halves: &mut [Half; 2], start| {
+        for now in start..start + 50 {
+            for (port, half) in [Port::One, Port::Two].into_iter().zip(halves.iter_mut()) {
+                half.scan(&mut Socket(n, port, now), now, [0; 5]).unwrap();
+            }
+        }
+    };
+    run(&mut n, &mut halves, 0);
+    let address = dygma_protocol::rf::Address::new(0x98765432).unwrap();
+    assert!(n.controller.request_rf_pairing(address));
+    n.controller.tick(2000);
+    run(&mut n, &mut halves, 2001);
+    assert!(halves.iter().all(Half::online));
+    assert_eq!(halves[0].rf_address(), Some(radio_startup::address()));
+    assert_eq!(halves[1].rf_address(), None);
+    assert!(n.controller.request_rf_pairing(address));
+    run(&mut n, &mut halves, 2051);
+    assert!(halves.iter().all(|h| h.rf_address() == Some(address)));
+}

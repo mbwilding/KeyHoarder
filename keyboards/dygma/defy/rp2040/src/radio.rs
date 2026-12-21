@@ -1,0 +1,967 @@
+//! Half end of the RF link.
+use crate::{
+    Half, Lights, Outgoing, Phase, Step,
+    coprocessor::{APP_STATUS, DEVICE_ADDRESS, Frame, RESTARTED, Startup, StartupState},
+};
+use dygma_protocol::{Error, MAX_RF_SIZE, Packet, ROWS, Side, rf};
+
+const DATA_READY: u16 = 0x4011;
+const PIPE_UP: u16 = 0x4012;
+const PIPE_DOWN: u16 = 0x4013;
+const RELEASE_REFRESH_MS: u32 = 3;
+
+fn battery_frame(command: u16) -> bool {
+    matches!(command & 0x3fff, 0x21 | 0x22 | 0x25)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pipe {
+    Down,
+    Up,
+    AwaitingRelease,
+    TimedOut,
+    Rejected(u16),
+    Releasing,
+    NeedsStartup,
+    Restarted,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Wake {
+    pub watch_columns: bool,
+    pub in_ms: Option<u32>,
+}
+
+#[derive(Clone, Copy)]
+enum Pending {
+    Drain,
+    Read { retry: bool },
+    Write(Outgoing),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Read {
+    Idle,
+    Ready,
+    Unconfirmed,
+    Retry,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Drain {
+    Release,
+    Status,
+    Address,
+}
+
+enum Rejoin {
+    Idle,
+    Probe,
+    Waiting(u32),
+    OnInput,
+}
+
+pub struct Radio<'a> {
+    half: &'a mut Half,
+    pairing: (Side, rf::Address),
+    pub(super) parked: bool,
+    input: [u8; MAX_RF_SIZE],
+    len: usize,
+    keys: heapless::Deque<[u8; ROWS], 8>,
+    released_at: Option<u32>,
+    // Allow fresh edges to queue while the live RF pipe completes its handshake.
+    handover: Option<u32>,
+    connect: bool,
+    rejoin: Rejoin,
+    last_scan: Option<u32>,
+    pipe: Pipe,
+    read: Read,
+    drain: Option<Drain>,
+    device_address: [u8; 6],
+    quiet_ms: u32,
+    startup: Startup,
+    pending: Option<(u32, Pending)>,
+    pub(super) timeout_ms: u32,
+    now: u32,
+}
+
+pub struct RadioStartup<'a> {
+    pub(super) radio: Radio<'a>,
+}
+
+impl Half {
+    fn scan_radio(&mut self, now: u32, rows: [u8; ROWS]) {
+        self.keys.scan(now, rows);
+        for (held, row) in self.handover_held.iter_mut().zip(self.keys.stable) {
+            *held &= row;
+        }
+    }
+
+    pub fn start_radio(
+        &mut self,
+        now_ms: u32,
+        quiet_ms: u32,
+        timeout_ms: u32,
+    ) -> Option<RadioStartup<'_>> {
+        if timeout_ms == 0 || self.phase != Phase::Start || !matches!(self.step, Step::Idle) {
+            return None;
+        }
+        let address = self.address?;
+        let startup = Startup::for_radio(now_ms, quiet_ms, timeout_ms, self.side, address);
+        Some(RadioStartup {
+            radio: Radio {
+                pairing: (self.side, address),
+                parked: false,
+                half: self,
+                input: [0; MAX_RF_SIZE],
+                len: 0,
+                keys: heapless::Deque::new(),
+                released_at: None,
+                handover: None,
+                connect: false,
+                rejoin: Rejoin::Idle,
+                last_scan: None,
+                pipe: Pipe::Down,
+                read: Read::Idle,
+                drain: None,
+                device_address: [0; 6],
+                pending: None,
+                timeout_ms,
+                now: now_ms,
+                quiet_ms,
+                startup,
+            },
+        })
+    }
+}
+
+impl<'a> RadioStartup<'a> {
+    pub fn quiet(&self, now_ms: u32) -> bool {
+        self.radio.quiet(now_ms)
+    }
+
+    pub fn outcome(&self) -> Option<StartupState> {
+        self.radio.startup.outcome()
+    }
+
+    pub fn on_cable(&self) -> bool {
+        self.radio.parked
+    }
+
+    pub fn lights(&self) -> &Lights {
+        self.radio.lights()
+    }
+
+    /// Continue setup in the background while the cable owns the matrix and lights.
+    pub fn cable(&mut self) -> &mut Half {
+        self.radio.cable()
+    }
+
+    /// Return matrix ownership to startup if the cable drops before setup finishes.
+    pub fn resume(&mut self, now: u32) -> Result<(), Error> {
+        self.radio.refresh_address();
+        self.radio.resume(now)
+    }
+
+    /// During startup sample once per millisecond while a cable key remains down.
+    pub fn track_held(&mut self, now_ms: u32, sample: impl FnOnce() -> [u8; ROWS]) -> bool {
+        if self.tracking_held() {
+            self.radio.half.scan_radio(now_ms, sample());
+        }
+        self.tracking_held()
+    }
+
+    pub fn tracking_held(&self) -> bool {
+        !self.radio.parked && self.radio.half.handover_held != [0; ROWS]
+    }
+
+    pub fn advance(&mut self, now_ms: u32, send: impl FnOnce(Frame<'_>) -> bool) -> StartupState {
+        self.radio.advance_setup(now_ms, send)
+    }
+
+    /// Timer after advance, including a pairing deadline while SPI is blocked.
+    pub fn wake_in_ms(&self, now_ms: u32) -> Option<u32> {
+        self.radio.startup.wake_in_ms(now_ms)
+    }
+
+    pub fn accept(&mut self, now_ms: u32, reply: Frame<'_>) -> Result<(), Error> {
+        self.radio.now = now_ms;
+        self.radio.startup.expire(now_ms);
+        if reply.command == RESTARTED {
+            self.radio.startup.accept(now_ms, reply)?;
+            self.radio.restart();
+            return Ok(());
+        }
+        // Pipe events can follow the last acknowledgement in the same SPI transfer.
+        if battery_frame(reply.command) || self.radio.startup.complete().is_some() {
+            return self.radio.receive_at(now_ms, reply);
+        }
+        if self.radio.startup.stopping()
+            && matches!(reply.command, DATA_READY | PIPE_UP | PIPE_DOWN)
+        {
+            return check_pipe(self.radio.half.side, reply.payload);
+        }
+        if self.radio.startup.draining() {
+            match reply.command {
+                0x8002 if reply.payload.len() == 2 => return Ok(()),
+                0x801f | 0x8211 => return reply.received(self.radio.half.side).map(|_| ()),
+                0x8004
+                    if reply.payload.len() == 6 && reply.payload != self.radio.device_address =>
+                {
+                    return Err(Error::UnexpectedDevice);
+                }
+                _ => (),
+            }
+        }
+        self.radio.startup.accept(now_ms, reply)
+    }
+
+    pub fn finish(mut self) -> Option<Radio<'a>> {
+        self.radio.device_address = self.radio.startup.complete()?.0;
+        Some(self.radio)
+    }
+}
+
+impl Drop for Radio<'_> {
+    fn drop(&mut self) {
+        if !self.parked {
+            self.half.reset();
+            self.half.last_poll = None;
+        }
+    }
+}
+
+fn check_pipe(side: Side, payload: &[u8]) -> Result<(), Error> {
+    let [number] = payload else {
+        return Err(Error::InvalidLength);
+    };
+    let expected = if side == Side::Left { 1 } else { 2 };
+    if *number != expected {
+        return Err(Error::UnexpectedDevice);
+    }
+    Ok(())
+}
+
+impl<'a> Radio<'a> {
+    fn refresh_address(&mut self) {
+        if let Some(address) = self.half.address
+            && address != self.pairing.1
+            && self.startup.select_address(address)
+        {
+            self.pairing.1 = address;
+        }
+    }
+
+    pub(super) fn advance_setup(
+        &mut self,
+        now_ms: u32,
+        send: impl FnOnce(Frame<'_>) -> bool,
+    ) -> StartupState {
+        self.now = now_ms;
+        self.refresh_address();
+        let state = self.startup.advance(now_ms, send);
+        if self.pipe == Pipe::Restarted
+            && matches!(state, StartupState::TimedOut | StartupState::Rejected(_))
+        {
+            self.pipe = Pipe::NeedsStartup;
+        }
+        state
+    }
+
+    pub(super) fn recovery_wake(&self, now: u32) -> Option<u32> {
+        self.startup.wake_in_ms(now)
+    }
+
+    pub(super) fn quiet(&self, now: u32) -> bool {
+        self.startup.quiet(now)
+    }
+
+    pub(super) fn receive_at(&mut self, now: u32, frame: Frame<'_>) -> Result<(), Error> {
+        self.now = now;
+        self.receive(frame)
+    }
+
+    /// Keep passing coprocessor events to receive while the cable owns the matrix.
+    pub fn cable(&mut self) -> &mut Half {
+        if !self.parked {
+            if self.pipe == Pipe::AwaitingRelease {
+                self.pipe = Pipe::Up;
+            }
+            self.cancel_traffic(true);
+            if self.pipe == Pipe::Releasing {
+                self.pipe = Pipe::NeedsStartup;
+            }
+            self.half.reset();
+            self.half.handover_held = [0; ROWS];
+            self.half.last_poll = None;
+            self.parked = true;
+        }
+        self.half
+    }
+
+    fn leave_cable(&mut self, now: u32) -> Result<(), Error> {
+        if !self.parked
+            || !matches!(self.pipe, Pipe::Up | Pipe::Down | Pipe::Restarted)
+            || self.half.phase != Phase::Start
+            || !matches!(self.half.step, Step::Idle)
+        {
+            return Err(Error::UnexpectedCommand);
+        }
+        self.parked = false;
+        self.last_scan = None;
+        self.half.last_poll = None;
+        self.now = now;
+        Ok(())
+    }
+
+    /// Resume only after the wired link has detached. A changed pairing needs reconfiguration.
+    pub fn resume(&mut self, now: u32) -> Result<(), Error> {
+        if self.pipe == Pipe::Restarted {
+            self.refresh_address();
+        }
+        let (side, address) = self.pairing;
+        if self.half.side != side || self.half.address != Some(address) {
+            return Err(Error::UnexpectedDevice);
+        }
+        self.leave_cable(now)?;
+        self.handover = (self.pipe == Pipe::Up).then_some(now);
+        Ok(())
+    }
+
+    /// After cable pairing, stop the old role before opening the new one on the same SPI link.
+    pub fn reconfigure(mut self, now: u32) -> Result<RadioStartup<'a>, Error> {
+        let address = self.half.address.ok_or(Error::UnexpectedDevice)?;
+        if self.half.side != self.pairing.0 || address == self.pairing.1 {
+            return Err(Error::UnexpectedDevice);
+        }
+        self.leave_cable(now)?;
+        self.pairing.1 = address;
+        self.pipe = Pipe::Down;
+        self.read = Read::Idle;
+        self.pending = None;
+        self.drain = None;
+        let mut startup = Startup::for_radio(now, 0, self.timeout_ms, self.half.side, address);
+        startup.replace_pairing();
+        self.startup = startup;
+        Ok(RadioStartup { radio: self })
+    }
+
+    pub fn pipe(&self) -> Pipe {
+        self.pipe
+    }
+
+    pub fn lights(&self) -> &Lights {
+        self.half.lights()
+    }
+
+    fn stopped(&self) -> bool {
+        matches!(self.pipe, Pipe::Restarted | Pipe::NeedsStartup)
+    }
+
+    fn next_drain(&self) -> Option<Drain> {
+        self.drain
+            .filter(|&drain| drain == Drain::Release || self.pipe == Pipe::Up)
+    }
+
+    fn read_due(&self) -> bool {
+        self.pipe == Pipe::Up
+            && match self.read {
+                Read::Idle => false,
+                Read::Retry => true,
+                Read::Ready | Read::Unconfirmed => {
+                    !self.connect
+                        && (self.handover.is_some()
+                            || (self.keys.is_empty() && self.release_in_ms(self.now) != Some(0)))
+                }
+            }
+    }
+
+    fn cancel_traffic(&mut self, keep_sync: bool) {
+        self.released_at = None;
+        if self.drain == Some(Drain::Release) {
+            self.drain = Some(Drain::Status);
+        }
+        self.handover = None;
+        self.len = 0;
+        self.connect = false;
+        self.rejoin = Rejoin::Idle;
+        // The coprocessor clears the bytes on a pipe change but retains the notification.
+        if keep_sync && self.read == Read::Retry {
+            self.read = Read::Ready;
+        }
+        if matches!(self.pending, Some((_, Pending::Read { .. }))) && self.read == Read::Idle {
+            self.read = Read::Unconfirmed;
+        }
+        if !(keep_sync && matches!(self.pending, Some((_, Pending::Drain))))
+            && self.pending.take().is_some()
+        {
+            self.drain.get_or_insert(Drain::Status);
+        }
+        self.keys.clear();
+    }
+
+    fn detach(&mut self, state: Pipe) {
+        let held = self.half.sent.is_some_and(|rows| rows != [0; ROWS])
+            || matches!(self.pending, Some((_, Pending::Write(Outgoing::Keys(rows)))) if rows != [0; ROWS]);
+        let release = self.pipe == Pipe::Up
+            && matches!(state, Pipe::TimedOut | Pipe::Rejected(_) | Pipe::Releasing)
+            && held;
+        self.pipe = state;
+        self.cancel_traffic(state == Pipe::Down);
+        if release {
+            let _ = self.keys.push_back([0; ROWS]);
+        } else if state == Pipe::Releasing {
+            self.pipe = Pipe::NeedsStartup;
+        }
+        if !self.parked {
+            self.half.reset();
+        }
+    }
+
+    fn timeout_in_ms(&self, now: u32) -> Option<u32> {
+        self.pending
+            .map(|(sent, _)| self.timeout_ms.saturating_sub(now.wrapping_sub(sent)))
+    }
+
+    pub(super) fn watch_columns(&self) -> bool {
+        self.half.keys.sample == [0; ROWS] && self.half.keys.stable == [0; ROWS]
+    }
+
+    fn release_and_sync(&mut self) {
+        self.released_at = None;
+        self.keys.clear();
+        self.pending = None;
+        self.half.sent = None;
+        self.drain = Some(Drain::Release);
+        if !self.watch_columns() {
+            self.pipe = Pipe::AwaitingRelease;
+        }
+    }
+
+    fn release_reply_in_ms(&self, now: u32) -> Option<u32> {
+        let (sent, Pending::Write(Outgoing::Keys(rows))) = self.pending? else {
+            return None;
+        };
+        let previous = self.half.sent?;
+        rows.iter()
+            .zip(previous)
+            .all(|(after, before)| after & !before == 0)
+            .then(|| RELEASE_REFRESH_MS.saturating_sub(now.wrapping_sub(sent)))
+    }
+
+    /// The bus finished the write. Only bypass a missing press reply for a final release.
+    pub(super) fn spi_idle(&mut self) {
+        if let Some((_, Pending::Write(Outgoing::Keys(rows)))) = self.pending
+            && rows != [0; ROWS]
+            && self.watch_columns()
+            && self
+                .keys
+                .iter()
+                .enumerate()
+                .all(|(i, keys)| *keys == [0; ROWS] || (i == 0 && *keys == rows))
+        {
+            self.release_and_sync();
+        }
+    }
+
+    /// Call before processing incoming frames. Only sample on a matrix wake or scan deadline.
+    pub fn advance(&mut self, now: u32, column_wake: bool, sample: impl FnOnce() -> [u8; ROWS]) {
+        if self.parked {
+            return;
+        }
+        self.now = now;
+        if self
+            .handover
+            .is_some_and(|start| now.wrapping_sub(start) >= dygma_protocol::FAST_DISCONNECT_MS)
+        {
+            self.handover = None;
+            self.keys.clear();
+        }
+        if self.timeout_in_ms(now) == Some(0) {
+            match (self.pending, self.drain) {
+                (Some((_, Pending::Drain)), Some(Drain::Status)) => {
+                    self.pending = None;
+                    self.drain = Some(Drain::Address);
+                }
+                (Some((_, Pending::Drain)), _) => self.detach(Pipe::Releasing),
+                (Some((_, Pending::Write(Outgoing::Keys(rows)))), None)
+                    if self.pipe == Pipe::Up
+                        && self.half.online()
+                        && (rows != [0; ROWS] || self.half.sent.is_some()) =>
+                {
+                    self.release_and_sync();
+                }
+                _ => self.detach(Pipe::TimedOut),
+            }
+        }
+        let due = if self.watch_columns() {
+            column_wake || self.last_scan.is_none()
+        } else {
+            self.last_scan != Some(now)
+        };
+        if due {
+            self.scan(now, sample());
+            self.last_scan = Some(now);
+        }
+        self.half.repaint |= self
+            .half
+            .lights
+            .tick(now, self.half.side, self.half.keys.stable);
+    }
+
+    /// After draining work, wait for an interrupt or the earliest remaining deadline.
+    pub fn wake(&self, now: u32, can_send: bool) -> Wake {
+        if self.parked {
+            return Wake {
+                watch_columns: false,
+                in_ms: None,
+            };
+        }
+        let watch_columns = self.watch_columns();
+        let scan = match self.last_scan {
+            None => Some(0),
+            Some(_) if watch_columns => None,
+            Some(last) => Some(u32::from(now == last)),
+        };
+        let light = self.half.lights.wake_in_ms(now);
+        let transport = if self.pipe == Pipe::Restarted {
+            self.recovery_wake(now).or_else(|| can_send.then_some(0))
+        } else if !can_send || self.stopped() {
+            None
+        } else if self.pending.is_some() {
+            self.release_reply_in_ms(now)
+        } else if self.next_drain().is_some() || self.read_due() || self.outgoing().is_some() {
+            Some(0)
+        } else {
+            let battery = self.half.battery_wake_in_ms(now);
+            [
+                self.release_in_ms(now),
+                self.rejoin_in_ms(now),
+                Some(battery),
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+        };
+        Wake {
+            watch_columns,
+            in_ms: [scan, light, transport, self.timeout_in_ms(now)]
+                .into_iter()
+                .flatten()
+                .min(),
+        }
+    }
+
+    fn scan(&mut self, now: u32, rows: [u8; ROWS]) {
+        let previous = self.half.keys.stable;
+        self.half.scan_radio(now, rows);
+        if self.pipe == Pipe::AwaitingRelease {
+            if self.watch_columns() {
+                self.pipe = Pipe::Up;
+            }
+            return;
+        }
+        if self.half.keys.stable == previous {
+            return;
+        }
+        if matches!(self.rejoin, Rejoin::OnInput) {
+            self.rejoin = Rejoin::Probe;
+            self.handover = Some(now);
+        }
+        if self.half.online() || self.handover.is_some() {
+            self.released_at = None;
+            if self.keys.is_full() {
+                self.keys.pop_back();
+            }
+            let last = self.keys.back().copied().or(self.half.sent);
+            if last != Some(self.half.keys.stable) {
+                let _ = self.keys.push_back(self.half.keys.stable);
+            }
+        }
+    }
+
+    pub fn repaint(&mut self) -> Option<&Lights> {
+        core::mem::take(&mut self.half.repaint).then_some(&self.half.lights)
+    }
+
+    pub fn battery_request(&mut self, now_ms: u32) -> Option<Frame<'static>> {
+        if self.parked {
+            return self.half.battery_request(now_ms);
+        }
+        if self.stopped()
+            || self.pipe == Pipe::Releasing
+            || self.pending.is_some()
+            || self.next_drain().is_some()
+        {
+            return None;
+        }
+        self.half.battery_request(now_ms)
+    }
+
+    fn pipe_event(&mut self, frame: Frame<'_>) -> Result<(), Error> {
+        check_pipe(self.half.side, frame.payload)?;
+        match frame.command {
+            PIPE_UP if self.pipe == Pipe::Down => self.pipe = Pipe::Up,
+            PIPE_UP if matches!(self.pipe, Pipe::Up | Pipe::AwaitingRelease) => (),
+            PIPE_DOWN if self.pipe == Pipe::Releasing => self.detach(Pipe::NeedsStartup),
+            PIPE_DOWN => self.detach(Pipe::Down),
+            DATA_READY if self.pipe != Pipe::Down => {
+                if self.read != Read::Retry {
+                    self.read = Read::Ready;
+                }
+            }
+            _ => return Err(Error::UnexpectedCommand),
+        }
+        Ok(())
+    }
+
+    fn acknowledge(&mut self, payload: &[u8]) -> Result<(), Error> {
+        let status = u16::from_le_bytes(payload.try_into().map_err(|_| Error::InvalidLength)?);
+        if self.drain.is_some() {
+            return Ok(());
+        }
+        if let Some((_, Pending::Read { retry })) = self.pending
+            && status == 0x108
+        {
+            if retry {
+                self.detach(Pipe::Rejected(status));
+            } else {
+                self.pending = None;
+                self.len = 0;
+                self.read = Read::Retry;
+                self.drain = Some(Drain::Status);
+            }
+            return Ok(());
+        }
+        let Some((_, Pending::Write(out))) = self.pending else {
+            return Err(Error::UnexpectedCommand);
+        };
+        match status {
+            0 => {
+                self.pending = None;
+                if matches!(out, Outgoing::Probe) {
+                    self.rejoin = match self.rejoin {
+                        Rejoin::Probe => Rejoin::Waiting(self.now),
+                        _ => Rejoin::OnInput,
+                    };
+                    return Ok(());
+                }
+                if let Outgoing::Keys(rows) = out {
+                    if self.keys.front() == Some(&rows) {
+                        self.keys.pop_front();
+                    }
+                    // A local acknowledgement cannot confirm delivery to the Neuron.
+                    let released = self.half.sent.is_some_and(|old| {
+                        old.iter()
+                            .zip(rows)
+                            .any(|(before, after)| before & !after != 0)
+                    });
+                    self.released_at = (released && self.keys.is_empty()).then_some(self.now);
+                }
+                self.connect = false;
+                self.half.confirm(out);
+            }
+            2 => (),
+            code => self.detach(Pipe::Rejected(code)),
+        }
+        Ok(())
+    }
+
+    fn restart(&mut self) {
+        if !self.parked {
+            let mut held = self.half.sent.unwrap_or_default();
+            if let Some((_, Pending::Write(Outgoing::Keys(rows)))) = self.pending {
+                for (mask, row) in held.iter_mut().zip(rows) {
+                    *mask |= row;
+                }
+            }
+            for ((mask, seen), down) in self
+                .half
+                .handover_held
+                .iter_mut()
+                .zip(held)
+                .zip(self.half.keys.stable)
+            {
+                *mask |= seen & down;
+            }
+        }
+        self.half.monitor = Default::default();
+        self.half.pending_level = None;
+        self.half.pending_status = None;
+        self.half.set_battery(None);
+        self.detach(Pipe::Restarted);
+        self.read = Read::Idle;
+        self.drain = None;
+    }
+
+    fn sync_reply(&mut self, frame: Frame<'_>, drain: Drain) -> Result<(), Error> {
+        if drain == Drain::Address && frame.command == 0x8001 && frame.payload == [1] {
+            return Ok(());
+        }
+        if matches!(frame.command, 0x801f | 0x8211) {
+            frame.received(self.half.side)?;
+            if self.read == Read::Unconfirmed {
+                self.read = Read::Idle;
+            }
+            return Ok(());
+        }
+        if self.pipe != Pipe::Releasing && !matches!(self.pending, Some((_, Pending::Drain))) {
+            return Err(Error::UnexpectedCommand);
+        }
+        match (drain, frame.command) {
+            (Drain::Status, 0x8001) if frame.payload == [1] => (),
+            (Drain::Address, 0x8004) if frame.payload == self.device_address => {
+                if self.pipe == Pipe::Releasing {
+                    return Ok(());
+                }
+            }
+            (Drain::Address, 0x8004) if frame.payload.len() == self.device_address.len() => {
+                self.detach(Pipe::NeedsStartup);
+                return Err(Error::UnexpectedDevice);
+            }
+            (Drain::Status, 0x8001) | (Drain::Address, 0x8004) => return Err(Error::InvalidLength),
+            _ => return Err(Error::UnexpectedCommand),
+        }
+        self.pending = None;
+        self.drain = None;
+        Ok(())
+    }
+
+    pub fn receive(&mut self, frame: Frame<'_>) -> Result<(), Error> {
+        if frame.command == RESTARTED {
+            if !frame.payload.is_empty() {
+                return Err(Error::InvalidLength);
+            }
+            self.restart();
+            if !self.parked && self.watch_columns() {
+                self.handover = Some(self.now);
+            }
+            self.startup = Startup::for_radio(
+                self.now,
+                self.quiet_ms,
+                self.timeout_ms,
+                self.pairing.0,
+                self.pairing.1,
+            );
+            return Ok(());
+        }
+        if self.pipe == Pipe::Restarted {
+            if frame.command == 0x8004
+                && frame.payload.len() == 6
+                && frame.payload != self.device_address
+            {
+                self.pipe = Pipe::NeedsStartup;
+                return Err(Error::UnexpectedDevice);
+            }
+            if battery_frame(frame.command) {
+                return self.half.battery_event(frame);
+            }
+            self.startup.accept(self.now, frame)?;
+            match self.startup.outcome() {
+                Some(StartupState::Ready) => {
+                    self.pipe = Pipe::Down;
+                    if !self.parked {
+                        self.rejoin = Rejoin::Probe;
+                    }
+                }
+                Some(StartupState::TimedOut | StartupState::Rejected(_)) => {
+                    self.pipe = Pipe::NeedsStartup
+                }
+                _ => (),
+            }
+            return Ok(());
+        }
+        if frame.command == 0x8002 {
+            return self.acknowledge(frame.payload);
+        }
+        if battery_frame(frame.command) && (self.parked || !self.stopped()) {
+            return self.half.battery_event(frame);
+        }
+        if self.stopped() {
+            return Err(Error::UnexpectedCommand);
+        }
+        if matches!(frame.command, DATA_READY | PIPE_UP | PIPE_DOWN) {
+            return self.pipe_event(frame);
+        }
+        if let Some(drain) = self.drain {
+            return self.sync_reply(frame, drain);
+        }
+        let bytes = frame.received(self.half.side)?;
+        if !matches!(self.pending, Some((_, Pending::Read { .. }))) {
+            return Err(Error::UnexpectedCommand);
+        }
+        self.pending = None;
+        let mut error = None;
+        for &byte in bytes {
+            self.input[self.len] = byte;
+            self.len += 1;
+            loop {
+                let consumed = match Packet::from_rf(&self.input[..self.len]) {
+                    Ok((packet, rest)) => {
+                        if packet.device != rf::NEURON {
+                            error.get_or_insert(Error::UnexpectedDevice);
+                        } else if packet.command == rf::RF_ADDRESS {
+                            error.get_or_insert(Error::UnexpectedCommand);
+                        } else if packet.command == 3 && packet.payload.is_empty() {
+                            self.released_at = None;
+                            self.handover = None;
+                            self.connect = false;
+                            self.rejoin = Rejoin::Idle;
+                            self.half.reset();
+                            self.keys.clear();
+                        } else {
+                            match self.half.command(packet) {
+                                Ok(Step::Request(Outgoing::Connect)) => {
+                                    self.released_at = None;
+                                    if self.half.phase != Phase::Ack {
+                                        self.half.reset();
+                                    }
+                                    if self.handover.is_none() {
+                                        self.keys.clear();
+                                    }
+                                    self.connect = true;
+                                    self.rejoin = Rejoin::Idle;
+                                }
+                                Ok(_) if self.half.online() => {
+                                    self.handover = None;
+                                    self.connect = false;
+                                }
+                                Ok(_) => (),
+                                Err(e) => {
+                                    error.get_or_insert(e);
+                                }
+                            }
+                        }
+                        self.len - rest.len()
+                    }
+                    Err(Error::Truncated) => break,
+                    Err(Error::InvalidCrc) => {
+                        error.get_or_insert(Error::InvalidCrc);
+                        self.len
+                    }
+                    Err(e) => {
+                        error.get_or_insert(e);
+                        1
+                    }
+                };
+                self.input.copy_within(consumed..self.len, 0);
+                self.len -= consumed;
+            }
+        }
+        error.map_or(Ok(()), Err)
+    }
+
+    fn release_in_ms(&self, now: u32) -> Option<u32> {
+        self.released_at
+            .map(|at| RELEASE_REFRESH_MS.saturating_sub(now.wrapping_sub(at)))
+    }
+
+    fn rejoin_in_ms(&self, now: u32) -> Option<u32> {
+        match self.rejoin {
+            _ if self.pipe != Pipe::Up => None,
+            Rejoin::Idle | Rejoin::OnInput => None,
+            Rejoin::Probe => Some(0),
+            Rejoin::Waiting(sent) => {
+                Some(dygma_protocol::FAST_DISCONNECT_MS.saturating_sub(now.wrapping_sub(sent)))
+            }
+        }
+    }
+
+    fn outgoing(&self) -> Option<Outgoing> {
+        if self.pipe == Pipe::AwaitingRelease {
+            None
+        } else if self.connect {
+            Some(Outgoing::Connect)
+        } else if self.rejoin_in_ms(self.now) == Some(0) {
+            Some(Outgoing::Probe)
+        } else if self.handover.is_some() {
+            None
+        } else if let Some(rows) = self.keys.front() {
+            Some(Outgoing::Keys(*rows))
+        } else if self.release_in_ms(self.now) == Some(0) {
+            Some(Outgoing::Keys(self.half.keys.stable))
+        } else {
+            self.half.report()
+        }
+    }
+
+    /// Return false from send when the transport cannot accept the frame.
+    pub fn transmit(&mut self, send: impl FnOnce(Frame<'_>) -> bool) -> Result<bool, Error> {
+        if self.parked || self.stopped() {
+            return Ok(false);
+        }
+        let drain = if self.pending.is_some() {
+            if self.release_reply_in_ms(self.now) != Some(0) {
+                return Ok(false);
+            }
+            Some(Drain::Status)
+        } else {
+            self.next_drain()
+        };
+        if let Some(drain) = drain {
+            let command = match drain {
+                Drain::Release => {
+                    let side = self.half.side;
+                    let packet = Outgoing::Keys([0; ROWS]).packet(rf::side_device(side));
+                    if !send(Frame::radio(side, packet, &mut [0; MAX_RF_SIZE])?) {
+                        return Ok(false);
+                    }
+                    self.drain = Some(Drain::Status);
+                    return Ok(true);
+                }
+                Drain::Status => APP_STATUS,
+                Drain::Address => DEVICE_ADDRESS,
+            };
+            if !send(Frame {
+                command,
+                payload: &[],
+            }) {
+                return Ok(false);
+            }
+            if let Some((_, Pending::Write(Outgoing::Keys(rows)))) = self.pending {
+                self.released_at = None;
+                if self.half.sent != Some(rows) {
+                    self.half.sent = None;
+                }
+            }
+            self.drain = Some(drain);
+            self.pending = Some((self.now, Pending::Drain));
+            return Ok(true);
+        }
+        if self.read_due() {
+            if !send(Frame::read_pipe(self.half.side)) {
+                return Ok(false);
+            }
+            let retry = self.read == Read::Retry;
+            self.read = Read::Idle;
+            self.pending = Some((self.now, Pending::Read { retry }));
+            return Ok(true);
+        }
+        let Some(out) = self.outgoing() else {
+            return Ok(false);
+        };
+        let mut bytes = [0; MAX_RF_SIZE];
+        let side = self.half.side;
+        let mut packet = out.packet(rf::side_device(side));
+        let mut handover = [0; rf::HANDOVER_HELD.len() + ROWS];
+        if matches!(out, Outgoing::Connect) && self.half.handover_held != [0; ROWS] {
+            handover[..rf::HANDOVER_HELD.len()].copy_from_slice(rf::HANDOVER_HELD);
+            handover[rf::HANDOVER_HELD.len()..].copy_from_slice(&self.half.handover_held);
+            packet.payload = &handover;
+        }
+        if !send(Frame::radio(side, packet, &mut bytes)?) {
+            return Ok(false);
+        }
+        if self.drain.is_some() {
+            // The emergency release and the abandoned write share the same acknowledgement.
+            debug_assert!(matches!(out, Outgoing::Keys(rows) if rows == [0; ROWS]));
+            self.keys.pop_front();
+            if self.pipe == Pipe::Releasing {
+                self.pipe = Pipe::NeedsStartup;
+            }
+        } else {
+            self.pending = Some((self.now, Pending::Write(out)));
+        }
+        Ok(true)
+    }
+}

@@ -1,0 +1,278 @@
+use super::*;
+use bus::KeyAck;
+
+#[test]
+fn a_bad_identity_or_silent_coprocessor_stops_recovery() {
+    use StartupState::{TimedOut, WaitMs};
+    for side in SIDES {
+        for silent in [false, true] {
+            let mut half = Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]);
+            let mut hand = Hand::boot(&mut half, 100, 11);
+            let radio = &mut hand.driver.half;
+            let start = u32::MAX - 1;
+            radio.advance(start, false, || [0; 5]);
+            radio
+                .receive(Frame {
+                    command: 0x4001,
+                    payload: &[],
+                })
+                .unwrap();
+            assert_eq!(radio.advance_setup(u32::MAX, |_| panic!()), WaitMs(1));
+            for (t, command) in [(0, 1), (1, 4)] {
+                assert_eq!(
+                    radio.advance_setup(t, |frame| {
+                        assert_eq!(frame.command, command);
+                        true
+                    }),
+                    WaitMs(200)
+                );
+                if command == 1 {
+                    radio
+                        .receive(Frame {
+                            command: 0x8001,
+                            payload: &[1],
+                        })
+                        .unwrap();
+                }
+            }
+            if silent {
+                assert_eq!(radio.advance_setup(200, |_| panic!()), WaitMs(1));
+                assert_eq!(radio.advance_setup(201, |_| panic!()), TimedOut);
+            } else {
+                assert_eq!(
+                    radio.receive(Frame {
+                        command: 0x8004,
+                        payload: b"ABCDEX"
+                    }),
+                    Err(dygma_protocol::Error::UnexpectedDevice)
+                );
+            }
+            assert_eq!(radio.pipe(), Pipe::NeedsStartup);
+            assert_eq!(radio.wake(202, true).in_ms, None);
+            assert!(!radio.transmit(|_| panic!()).unwrap());
+        }
+    }
+}
+
+fn restart(rig: &mut Rig<'_>, active: usize, now: u32, visible: bool) {
+    let regs = &mut rig.hands[active].driver.matrix.0.regs;
+    regs.bus
+        .as_mut()
+        .unwrap()
+        .restart(ORIGIN.wrapping_add(now * 1000), &mut regs.irq);
+    if visible {
+        rig.pair.pipe(SIDES[active]).set_online(false);
+    }
+}
+
+#[test]
+fn a_coprocessor_restart_recovers_on_the_same_neuron() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for visible in [true, false] {
+                for up in [242, 340] {
+                    for pending in [false, true] {
+                        check_restart(delay, fragment, active, visible, up, pending);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn check_restart(
+    delay: u32,
+    fragment: usize,
+    active: usize,
+    visible: bool,
+    up: u32,
+    pending: bool,
+) {
+    session(
+        delay,
+        fragment,
+        |_| {},
+        |io, rig, poll| {
+            let mut reports = Vec::new();
+            for now in START_MS..500 {
+                let mut rows = [[0; 5]; 2];
+                if (200..up).contains(&now) || (400..430).contains(&now) {
+                    rows[active] = DOWN[active];
+                }
+                if (225..250).contains(&now) || (265..295).contains(&now) {
+                    rows[1 - active] = DOWN[1 - active];
+                }
+                if now == 200 && pending {
+                    rig.hands[active].bus().key_ack = KeyAck::DelayNext;
+                }
+                if now == 240 {
+                    assert_eq!(rig.hands[active].bus().key_ack == KeyAck::Pending, pending);
+                    restart(rig, active, now, visible);
+                }
+                rig.tick(now, 0, rows);
+                poll();
+                keyboard_reports(io, now, &mut reports);
+            }
+            let hand = &mut rig.hands[active];
+            let opens = hand.bus().opens;
+            assert_eq!(
+                opens,
+                2,
+                "{active} {visible} {up} {delay} {reports:?} {:?}",
+                hand.driver.half.pipe()
+            );
+            assert_eq!(rig.hands[1 - active].bus().opens, 1);
+            rig.connected(0);
+            for hand in &rig.hands {
+                assert_eq!(hand.driver.half.pipe(), Pipe::Up);
+                assert_eq!(hand.driver.half.lights().layer(), Some(0));
+            }
+            let edges = |i: usize| {
+                let mut last = false;
+                reports
+                    .iter()
+                    .filter_map(|&(t, m, k)| {
+                        let pressed = if i == 0 { m == 1 } else { k == 8 };
+                        (core::mem::replace(&mut last, pressed) != pressed).then_some((t, pressed))
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                edges(1 - active),
+                [(231, true), (256, false), (271, true), (301, false)]
+            );
+            let release = if visible {
+                241
+            } else if up == 340 {
+                346
+            } else {
+                match delay {
+                    0 => 249,
+                    100 => 250,
+                    _ => 261,
+                }
+            };
+            assert_eq!(
+                edges(active),
+                [(206, true), (release, false), (406, true), (436, false)],
+                "{active} {visible} {up} {delay} {reports:?}"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_coprocessor_restart_keeps_the_cable_running() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for unplug in [244, 360] {
+                session(
+                    delay,
+                    fragment,
+                    |_| {},
+                    |io, rig, poll| {
+                        let mut reports = Vec::new();
+                        for now in START_MS..550 {
+                            let mut rows = [[0; 5]; 2];
+                            if (200..280).contains(&now) || (450..480).contains(&now) {
+                                rows[active] = DOWN[active];
+                            }
+                            if now == 240 {
+                                restart(rig, active, now, true);
+                            }
+                            rig.tick(now, u8::from(now < unplug) << active, rows);
+                            poll();
+                            keyboard_reports(io, now, &mut reports);
+                        }
+                        assert_eq!(rig.hands[active].bus().opens, 2);
+                        rig.connected(0);
+                        assert_eq!(rig.hands[active].driver.half.lights().layer(), Some(0));
+                        assert_eq!(reports.len(), 4, "{active} {delay} {unplug} {reports:?}");
+                        assert_eq!(reports[1].1, 0);
+                        assert_eq!(reports[1].2, 0);
+                        assert_eq!(reports[2].0, 456);
+                        assert_eq!(reports[3], (486, 0, 0));
+                    },
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_idle_restart_carries_a_short_tap_through_the_handshake() {
+    for active in 0..2 {
+        for visible in [false, true] {
+            session(
+                350,
+                5,
+                |_| {},
+                |io, rig, poll| {
+                    let mut reports = Vec::new();
+                    for now in START_MS..450 {
+                        if now == 240 {
+                            restart(rig, active, now, visible);
+                        }
+                        let mut rows = [[0; 5]; 2];
+                        if (241..247).contains(&now) {
+                            rows[active] = DOWN[active];
+                        }
+                        rig.tick(now, 0, rows);
+                        poll();
+                        keyboard_reports(io, now, &mut reports);
+                    }
+                    assert_eq!(reports.len(), 2, "{reports:?}");
+                    assert!((247..270).contains(&reports[0].0));
+                    assert!((reports[0].0 + 1..272).contains(&reports[1].0));
+                    assert_eq!((reports[1].1, reports[1].2), (0, 0));
+                    assert!(rig.hands[active].bus().probes <= 1);
+                    assert_eq!(rig.hands[1 - active].bus().probes, 0);
+                },
+            );
+        }
+    }
+}
+
+#[test]
+fn a_silent_restart_retries_a_lost_probe_only_once() {
+    for active in 0..2 {
+        for lost in [1, 2] {
+            session(
+                350,
+                5,
+                |_| {},
+                |io, rig, poll| {
+                    let mut reports = Vec::new();
+                    for now in START_MS..650 {
+                        if now == 240 {
+                            restart(rig, active, now, false);
+                            rig.hands[active].bus().drop_probes = lost;
+                        }
+                        let mut rows = [[0; 5]; 2];
+                        if now == 400 {
+                            assert_eq!(rig.hands[active].bus().probes, 2);
+                        }
+                        if (400..406).contains(&now) {
+                            rows[active] = DOWN[active];
+                        }
+                        rig.tick(now, 0, rows);
+                        poll();
+                        keyboard_reports(io, now, &mut reports);
+                    }
+                    assert_eq!(rig.hands[active].bus().probes, lost + 1);
+                    assert_eq!(rig.hands[1 - active].bus().probes, 0);
+                    assert_eq!(rig.hands[active].driver.half.lights().layer(), Some(0));
+                    assert_eq!(reports.len(), 2, "{reports:?}");
+                    if lost == 1 {
+                        assert_eq!(reports[0].0, 406);
+                        assert_eq!(reports[1], (412, 0, 0));
+                    } else {
+                        assert!((406..423).contains(&reports[0].0));
+                        assert!((reports[0].0 + 1..425).contains(&reports[1].0));
+                        assert_eq!((reports[1].1, reports[1].2), (0, 0));
+                    }
+                },
+            );
+        }
+    }
+}

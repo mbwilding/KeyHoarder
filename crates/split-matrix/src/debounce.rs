@@ -36,6 +36,20 @@ impl<const ROWS: usize, const MS: u32> Default for PerKey<ROWS, MS> {
     }
 }
 impl<const ROWS: usize, const MS: u32> PerKey<ROWS, MS> {
+    pub fn settles_in_ms(&self, now: u32) -> Option<u32> {
+        let mut next = None;
+        for row in 0..ROWS {
+            let mut pending = self.sample[row] ^ self.stable[row];
+            while pending != 0 {
+                let bit = pending.trailing_zeros() as usize;
+                let remaining = MS.saturating_sub(now.wrapping_sub(self.changed[row][bit]));
+                next = Some(remaining.min(next.unwrap_or(remaining)));
+                pending &= pending - 1;
+            }
+        }
+        next
+    }
+
     pub fn scan(&mut self, now: u32, rows: [u8; ROWS]) {
         for (row, raw) in rows.into_iter().enumerate() {
             if raw == self.sample[row] && raw == self.stable[row] {
@@ -57,6 +71,20 @@ impl<const ROWS: usize, const MS: u32> PerKey<ROWS, MS> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn next_deadline_tracks_independent_switches_across_wrap() {
+        let mut keys = PerKey::<2, 5>::default();
+        assert_eq!(keys.settles_in_ms(0), None);
+        keys.scan(u32::MAX - 3, [1, 0]);
+        keys.scan(u32::MAX - 2, [3, 128]);
+        assert_eq!(keys.settles_in_ms(0), Some(1));
+        keys.scan(0, [2, 128]);
+        assert_eq!(keys.settles_in_ms(0), Some(2));
+        assert_eq!(keys.settles_in_ms(3), Some(0));
+        keys.scan(3, [2, 128]);
+        assert_eq!(keys.settles_in_ms(3), None);
+    }
+
     #[test]
     fn a_bouncing_neighbour_only_delays_whole_matrix_debounce() {
         let mut keys = PerKey::<1, 5>::default();

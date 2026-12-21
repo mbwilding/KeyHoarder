@@ -28,6 +28,7 @@ pub struct Lights {
     right: bool,
     held: [u8; 5],
     host: bool,
+    pub(super) asleep: bool,
 }
 
 impl Lights {
@@ -63,6 +64,17 @@ impl Lights {
 
     pub fn rgbw(&self, index: usize) -> [u8; 4] {
         self.scaled(index, 255)
+    }
+
+    pub(super) fn wake_in_ms(&self, now: u32) -> Option<u32> {
+        if self.brightness == [0; 2] {
+            return None;
+        }
+        let animated = match self.status() {
+            Some(status) => status.animated(self.battery, self.frame.wrapping_sub(self.since)),
+            None => self.host && self.animation.needs_frame(),
+        };
+        animated.then(|| FRAME_MS.saturating_sub(now.wrapping_sub(self.frame)))
     }
 
     pub(super) fn tick(&mut self, now: u32, side: Side, keys: [u8; 5]) -> bool {
@@ -172,13 +184,19 @@ impl Lights {
     pub(super) fn accept(&mut self, p: Packet<'_>) -> Result<bool, Error> {
         match (p.command, p.payload) {
             (52, [online, _, _, _]) => self.host = *online != 0,
-            (20, [keys, glow, _, _]) => self.brightness = [*keys, *glow],
+            (20, [keys, glow, _, _]) => {
+                self.asleep = false;
+                self.brightness = [*keys, *glow];
+            }
             (BATTERY_SAVING, [mode]) => {
                 let was = self.saving_on_battery();
                 self.saving = *mode != 0;
                 return Ok(was != self.saving_on_battery());
             }
-            (4, []) => self.brightness = [0; 2],
+            (4, []) => {
+                self.asleep = true;
+                self.brightness = [0; 2];
+            }
             (21, bytes) if bytes.len() >= 8 => self.mode(bytes)?,
             (23, [offset, data @ ..]) if !data.is_empty() && data.len() % 4 == 0 => {
                 let start = usize::from(*offset);

@@ -13,7 +13,6 @@ const revision = '9ec3931d1bb28e31dc90676f351f2d5bcf2933af';
 const release = 'official/Firmware-release/Defy/Wireless Neuron/2.6.0/';
 const hex = readFileSync(release + 'Wireless_neuron.hex');
 const stock = readFileSync(release + 'keyscanner.bin');
-const candidate = readFileSync('target/half/defy-wired-lab.bin');
 const digest = data => createHash('sha256').update(data).digest('hex');
 assert.equal(digest(hex), '786e733734d1680d2929b780a0007c140bf91345a5ca5a790627b90125c19678');
 assert.equal(digest(stock), 'ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d');
@@ -172,14 +171,17 @@ async function halves(target, images, expectedWrites) {
     return result;
 }
 
-assert.ok(valid(candidate) && valid(stock));
-assert.notEqual(candidate.readUInt32LE(20), stock.readUInt32LE(20));
-const installed = await halves(candidate, [stock, stock], [true, true]);
 await neuron();
-const restored = await halves(stock, installed, [true, true]);
-await halves(stock, [restored[0], installed[1]], [false, true]);
-const interrupted = Buffer.from(installed[1]);
-stock.copy(interrupted, 0, 0, 4096);
-const erased = Buffer.alloc(4096, 0xff);
-assert.ok(!valid(interrupted) && !valid(erased));
-await halves(stock, [erased, interrupted], [true, false]);
+for (const build of ['wired', 'keys']) {
+    const candidate = readFileSync(`target/half/defy-${build}-lab.bin`);
+    assert.ok(valid(candidate) && valid(stock));
+    assert.notEqual(candidate.readUInt32LE(20), stock.readUInt32LE(20));
+    const installed = await halves(candidate, [stock, stock], [true, true]);
+    const restored = await halves(stock, installed, [true, true]);
+    await halves(stock, [restored[0], installed[1]], [false, true]);
+    const interrupted = Buffer.from(installed[1]);
+    stock.copy(interrupted, 0, 0, 4096);
+    const erased = Buffer.alloc(4096, 0xff);
+    assert.ok(!valid(interrupted) && !valid(erased));
+    await halves(stock, [erased, interrupted], [true, false]);
+}

@@ -22,6 +22,7 @@ const DATA: usize = SPI + 8;
 const NEURON: u8 = 21;
 const LED: u8 = 19;
 const ENABLE: u8 = 15;
+const KEYS_ONLY: bool = cfg!(all(feature = "keys-only", target_os = "none"));
 const REARM_US: u32 = 131;
 
 trait Registers {
@@ -269,7 +270,7 @@ impl<R: Registers> Driver<R> {
         };
         port.setup()?;
         let (mut matrix, side) = Matrix::initialise(port);
-        if let Err(err) = matrix.0.start_leds(current) {
+        if !KEYS_ONLY && let Err(err) = matrix.0.start_leds(current) {
             matrix.0.set(ENABLE, false);
             return Err(err);
         }
@@ -291,7 +292,7 @@ impl<R: Registers> Driver<R> {
 
 impl<R: Registers, H: Cable> Driver<R, H> {
     fn paint(&mut self, frame: [u8; 198]) -> Result<(), Error> {
-        if self.displayed.as_ref() != Some(&frame) {
+        if !KEYS_ONLY && self.displayed.as_ref() != Some(&frame) {
             self.displayed = None;
             self.pending = Some(self.matrix.0.begin_pwm(&frame)?);
             self.displayed = Some(frame);
@@ -454,7 +455,7 @@ mod hardware {
         /// and verified strip wiring, power sequencing and per-channel limit.
         pub unsafe fn initialise_with_underglow(current: u8, limit: u8) -> Result<Self, Error> {
             let mut driver = Driver::new(Mmio, current)?;
-            if let Err(error) = driver.matrix.0.enable_strip(limit) {
+            if !KEYS_ONLY && let Err(error) = driver.matrix.0.enable_strip(limit) {
                 driver.matrix.0.set(ENABLE, false);
                 return Err(error);
             }

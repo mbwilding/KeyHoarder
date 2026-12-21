@@ -729,7 +729,8 @@ def stock_frames(package):
 
 
 class Replay:
-    def __init__(self, mask, fault, right):
+    def __init__(self, mask, fault, right, keys_only=False):
+        self.keys_only = keys_only
         self.fault = fault
         self.right = right
         self.reg = {
@@ -834,11 +835,11 @@ class Replay:
             return (self.ticks - 18000) & 0xFFFFFFFF
         if addr == SIO + 4:
             if self.switches is not None:
-                pressed = any(
-                    start <= self.ticks < end and not self.pins & (256 << row)
-                    for start, end, row in self.switches
-                )
-                return (self.right << 25) | (255 - pressed)
+                columns = 255
+                for start, end, row, column in self.switches:
+                    if start <= self.ticks < end and not self.pins & (256 << row):
+                        columns &= ~(1 << column)
+                return (self.right << 25) | columns
             pressed = (
                 self.press is not None
                 and self.press <= self.ticks < self.press + 15000
@@ -873,7 +874,7 @@ class Replay:
             check(self.reg[0x40014100] == 0x11111111, "column level IRQs")
             check(not self.pins & 0x1F00, "rows not armed")
             if self.switches is not None:
-                for start, end, _ in self.switches:
+                for start, end, _, _ in self.switches:
                     if self.ticks < end:
                         wake = min(wake, max(start, self.ticks))
             elif self.press and self.ticks < self.press <= wake:
@@ -902,6 +903,14 @@ class Replay:
             size == 4 and uc.reg_read(UC_ARM_REG_PRIMASK) == 1,
             "unmasked register write",
         )
+        if self.keys_only:
+            if addr == SIO + 20:
+                check(not value & (1 << 15), "LED driver enabled")
+            if addr == SIO + 24:
+                check(not value & (1 << 19), "LED driver selected")
+            if addr in (SIO + 20, SIO + 24, SIO + 36):
+                check(not value & (3 << 13), "strip pins driven")
+            check(base not in (DMA, PIO), "unexpected lighting peripheral write")
         self.writes += 1
         self.reg[addr] = value
         if addr == CLK + 0x303C and self.fault != "reference":
@@ -996,7 +1005,8 @@ class Replay:
         uc.mem_write(FLASH, loader)
         metadata = metadata_for(elf)
         run, halt, panic = struct.unpack_from("<III", metadata, 192)
-        self.package = build(elf, metadata, 37, strip)
+        current = 0 if self.keys_only and not strip else 37
+        self.package = build(elf, metadata, current, strip)
         validate(uc, self.package)
         wait = bytes.fromhex("bff34f8f30bf")
         check(self.package.count(wait) == 1, "one DSB WFI sequence")
@@ -1028,7 +1038,7 @@ class Replay:
         uc.emu_start(entry, branch, count=startup_limit)
         check(uc.reg_read(UC_ARM_REG_PC) == branch, "startup loop")
         check(
-            (uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)) == (37, strip),
+            (uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)) == (current, strip),
             "packaged LED settings",
         )
         check(uc.reg_read(UC_ARM_REG_SP) == RAM + 0x40000, "startup SP")
@@ -1058,7 +1068,7 @@ class Replay:
             "PLL output",
         )
         check(self.reg[CLK + 0x48] == 0x840, "peripheral source")
-        check(self.dma_wakes > 0, "no PWM completion wake")
+        check(bool(self.dma_wakes) != self.keys_only, "unexpected PWM wake state")
         if self.switches is not None:
             expected = [
                 bytes([a, b, 0, 0, 0])
@@ -1095,9 +1105,12 @@ class Replay:
             check(self.longest > 6000, f"missing extended sleep {self.longest}")
         else:
             check(self.longest <= 1000, "missed wired service")
-        check(self.pages[-1][:6] == bytes([80, 1, 1, 2, 3, 4]), "key LED payload")
-        check(bool(self.strips) == bool(strip), "strip selection")
-        check(bytes([0x52, 1, 37]) in self.pages, "current register")
+        if self.keys_only:
+            check(not self.pages and not self.strips, "lighting traffic")
+        else:
+            check(self.pages[-1][:6] == bytes([80, 1, 1, 2, 3, 4]), "key LED payload")
+            check(bool(self.strips) == bool(strip), "strip selection")
+            check(bytes([0x52, 1, 37]) in self.pages, "current register")
         if inject:
             self.exceptions(uc, halt, panic)
         stack = uc.mem_read(0x2003C000, 16384)
@@ -1182,7 +1195,7 @@ def compare_matrix(mask, loader, elf, package):
             f"stock {name} {edges}",
         )
         board = Replay(mask, None, False)
-        board.switches = [(start * 1000, end * 1000, 0) for start, end in switches]
+        board.switches = [(start * 1000, end * 1000, 0, 0) for start, end in switches]
         board.limit = 100000
         uc, run, halt, _ = board.start(loader, elf, False, 0, False)
         uc.emu_start(run, halt - 1, count=30000000)
@@ -1217,8 +1230,8 @@ def compare_matrix(mask, loader, elf, package):
 
 
 class PairedHalf(Replay):
-    def __init__(self, loader, elf, right, active, peer, strip):
-        super().__init__(MASK, None, right)
+    def __init__(self, loader, elf, right, active, peer, strip, keys_only):
+        super().__init__(MASK, None, right, keys_only)
         self.active = right == active
         self.peer = peer
         self.press = 50000 if self.active else None
@@ -1265,12 +1278,12 @@ class PairedHalf(Replay):
         self.selected = None
 
 
-def paired(loader, elf, binary, strip, active):
+def paired(loader, elf, binary, strip, active, keys_only=False):
     with subprocess.Popen(
         [binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as peer:
         boards = [
-            PairedHalf(loader, elf, right, active, peer, strip)
+            PairedHalf(loader, elf, right, active, peer, strip, keys_only)
             for right in [False, True]
         ]
         for time in range(100, 95001, 100):
@@ -1285,6 +1298,8 @@ def paired(loader, elf, binary, strip, active):
                         and board.layer == held,
                         "controller layer or keys",
                     )
+                    if keys_only:
+                        continue
                     check(
                         board.pwm[-1][1] == colour,
                         f"layer frame at {time}: {board.pwm}",
@@ -1298,12 +1313,15 @@ def paired(loader, elf, binary, strip, active):
         peer.stdin.close()
         check(peer.wait(timeout=5) == 0, "controller failed")
         for board in boards:
+            if keys_only:
+                check(not board.pages and not board.strips, "paired lighting traffic")
+                continue
             changes = [(t, c) for t, c in board.pwm if t >= 45000]
             check(len(changes) == 2, f"unexpected PWM updates {changes}")
             for (t, _), edge in zip(changes, [54000, 74000]):
                 check(edge <= t < edge + 5000, "late layer frame")
         print(
-            f"Paired ARM press and release passed, active right={active}, strip={strip}"
+            f"Paired ARM press and release passed, active right={active}, strip={strip}, keys only={keys_only}"
         )
 
 
@@ -1343,6 +1361,51 @@ def damaged_metadata(elf):
             continue
         raise ValueError(f"accepted damaged metadata at {pos:#x}")
     print(f"{len(mutations)} malformed inspection records rejected")
+
+
+def matrix_sweep(loader, elf, right):
+    for column in range(8):
+        board = Replay(MASK, None, right, keys_only=True)
+        board.switches = []
+        board.limit = 100000
+        expected = [bytes(5)]
+        for row in range(5):
+            start = 12000 + row * 17000
+            board.switches.append((start, start + 8000, row, column))
+            expected.extend([(1 << (8 * row + column)).to_bytes(5, "little"), bytes(5)])
+        uc, run, halt, _ = board.start(loader, elf, False, 0, False)
+        uc.emu_start(run, halt - 1, count=30000000)
+        check(board.ticks == board.limit, "sweep ended early")
+        check(board.rows == expected, f"matrix {right=} {column=} {board.rows}")
+        edges = [t for down, up, _, _ in board.switches for t in (down, up)]
+        for sent, edge in zip(board.edges[1:], edges, strict=True):
+            check(3000 <= sent - edge < 6000, f"sweep delay {sent - edge}")
+    print(f"Keys test right={right}, 40 matrix positions pressed and released")
+
+
+def keys_test(loader, elf, binary):
+    image = build(elf, metadata_for(elf), 0, 0)
+    loader_decision(loader, image, 200000)
+    loader_decision(loader, image, 50000, begin=True, finish_at=90000000)
+    for right in [False, True]:
+        for strip in [0, 64]:
+            board = Replay(MASK, None, right, keys_only=True)
+            board.press = 35000
+            board.sleep_case = True
+            board.run(loader, elf, 0, inject=True, strip=strip)
+            if strip == 0:
+                check(board.package == image, "different keys test image")
+        matrix_sweep(loader, elf, right)
+        paired(loader, elf, binary, 0, right, keys_only=True)
+    print(f"Keys test package {len(image)} bytes SHA256 {hashlib.sha256(image).hexdigest()}")
+    return image
+
+
+def export(path, image):
+    output = Path(path)
+    check(output.suffix == ".bin" and not output.is_symlink(), "expected .bin output")
+    with output.open("xb") as stream:
+        stream.write(image)
 
 
 if __name__ == "__main__":
@@ -1385,7 +1448,11 @@ if __name__ == "__main__":
         board.press = None
         board.run(loader, elf, 0)
         board = Replay(mask, None, right)
-        board.switches = [(15000, 15500, 0), (17500, 31000, 0), (23500, 41000, 1)]
+        board.switches = [
+            (15000, 15500, 0, 0),
+            (17500, 31000, 0, 0),
+            (23500, 41000, 1, 0),
+        ]
         board.run(loader, elf, 0)
         board = Replay(mask, None, right)
         board.press = 35000
@@ -1428,14 +1495,11 @@ if __name__ == "__main__":
     print(
         f"Wired test package {len(wired)} bytes SHA256 {hashlib.sha256(wired).hexdigest()}"
     )
-    if len(sys.argv) == 6:
+    if len(sys.argv) in (6, 8):
         for strip in [0, 64]:
             for active in [False, True]:
                 paired(loader, elf, sys.argv[5], strip, active)
-    if len(sys.argv) in (5, 6):
-        output = Path(sys.argv[4])
-        check(
-            output.suffix == ".bin" and not output.is_symlink(), "expected .bin output"
-        )
-        with output.open("xb") as stream:
-            stream.write(wired)
+    if len(sys.argv) == 8:
+        export(sys.argv[7], keys_test(loader, Path(sys.argv[6]).read_bytes(), sys.argv[5]))
+    if len(sys.argv) in (5, 6, 8):
+        export(sys.argv[4], wired)

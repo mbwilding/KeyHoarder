@@ -22,6 +22,7 @@ usb-sim.workspace = true
 
 [features]
 layout = []
+keys-only = ["layout"]
 shared-spi = []
 
 [[bin]]

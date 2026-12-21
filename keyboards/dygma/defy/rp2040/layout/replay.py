@@ -15,6 +15,7 @@ from check import check, inspect
 from package import VERSION, build
 from unicorn import (
     UC_ARCH_ARM,
+    UC_HOOK_CODE,
     UC_MODE_MCLASS,
     UC_MODE_THUMB,
     UC_PROT_EXEC,
@@ -30,6 +31,7 @@ from unicorn.arm_const import (
     UC_ARM_REG_R0,
     UC_ARM_REG_R1,
     UC_ARM_REG_R2,
+    UC_ARM_REG_R3,
     UC_ARM_REG_SP,
     UC_CPU_ARM_CORTEX_M0,
 )
@@ -93,8 +95,8 @@ def word(uc, addr):
     return struct.unpack("<I", uc.mem_read(addr, 4))[0]
 
 
-def execute(uc, start, stop):
-    uc.emu_start(FLASH + (start | 1), FLASH + stop, count=200)
+def execute(uc, start, stop, count=200):
+    uc.emu_start(FLASH + (start | 1), FLASH + stop, count=count)
     check(
         uc.reg_read(UC_ARM_REG_PC) == FLASH + stop,
         f"did not reach {stop:#x}, PC {uc.reg_read(UC_ARM_REG_PC):#x}",
@@ -122,7 +124,9 @@ def read_region(uc, offset, expected):
 
 def validate(uc, package, damaged=None, resume=0):
     data = bytearray(package)
-    if damaged is not None:
+    if damaged == "erased":
+        data[:4096] = bytes([255]) * 4096
+    elif damaged is not None:
         data[damaged] ^= 1
     uc.mem_write(FLASH + 0x5000, bytes(data))
     uc.reg_write(UC_ARM_REG_LR, FLASH + resume + 1)
@@ -134,7 +138,7 @@ def validate(uc, package, damaged=None, resume=0):
             check(address == FLASH + 0x6000, "CRC program address")
         uc.reg_write(UC_ARM_REG_R0, zlib.crc32(uc.mem_read(address, size)))
         start = uc.reg_read(UC_ARM_REG_LR) - FLASH
-        if damaged == 12:
+        if damaged in (12, "erased"):
             execute(uc, start, resume)
             break
         execute(uc, start, 0x3BF4 if index else 0x374)
@@ -149,47 +153,77 @@ def jump(uc, offset, stop):
     check(word(uc, 0xE000ED08) == FLASH + offset + 0x100, "command VTOR")
 
 
-def loader_decision(loader, package, micros, damage=None, begin=False):
-    uc = cpu()
-    uc.mem_write(FLASH, loader)
-    uc.mem_map(TIMER & ~4095, 4096)
+def loader_timer(uc, start, micros):
     uc.mem_write(TIMER, struct.pack("<I", micros))
-    uc.mem_map(SIO, 4096)
-    execute(uc, 0x970, 0x3CF0)
-    execute(uc, 0x97A, 0x3C2E)
-    execute(uc, 0x984, 0x2CE6)
+    execute(uc, start, 0x2CE6)
     numerator, divisor = struct.unpack("<II", uc.mem_read(SIO + 0x60, 8))
     check((numerator, divisor) == (micros, 1000), "timer division")
     uc.mem_write(
         SIO + 0x70, struct.pack("<II", numerator // divisor, numerator % divisor)
     )
+
+
+def loader_command(uc, command, resume=0x988):
+    execute(uc, 0x8E4, 0x354)
+    check(uc.reg_read(UC_ARM_REG_R1) == 1, "loader command size")
+    uc.mem_write(uc.reg_read(UC_ARM_REG_R0), command)
+    execute(uc, 0x904, 0x4168)
+    dispatch = 0x910 + 2 * uc.mem_read(FLASH + 0x910 + uc.reg_read(UC_ARM_REG_R0), 1)[0]
+    uc.ctl_flush_tb()
+    execute(uc, dispatch, resume)
+    uc.ctl_flush_tb()
+
+
+def loader_decision(loader, package, micros, damage=None, begin=False, finish_at=None):
+    uc = cpu()
+    uc.mem_write(FLASH, loader)
+    uc.mem_map(TIMER & ~4095, 4096)
+    uc.mem_map(SIO, 4096)
+    execute(uc, 0x970, 0x3CF0)
+    execute(uc, 0x97A, 0x3C2E)
+    loader_timer(uc, 0x984, micros)
     if micros < 200000:
         execute(uc, 0x2CE6, 0x8E4)
-        if begin:
-            uc.mem_write(RAM + 0x468, struct.pack("<I", 0x40044000))
-            uc.mem_map(0x40044000, 4096)
-            uc.mem_write(0x40044078, struct.pack("<I", 1))
-            execute(uc, 0x8E4, 0x354)
-            uc.mem_write(uc.reg_read(UC_ARM_REG_R0), b"B")
-            execute(uc, 0x904, 0x4168)
-            dispatch = (
-                0x910
-                + 2 * uc.mem_read(FLASH + 0x910 + uc.reg_read(UC_ARM_REG_R0), 1)[0]
-            )
-            execute(uc, dispatch, 0x988)
-            check(uc.mem_read(RAM + 0x933, 1) == b"\x01", "Begin latch")
-            uc.ctl_flush_tb()
-            uc.mem_write(TIMER, struct.pack("<I", 3000000))
-            execute(uc, 0x988, 0x8E4)
-        return
+        if not begin:
+            return
+        uc.mem_write(RAM + 0x468, struct.pack("<I", 0x40044000))
+        uc.mem_map(0x40044000, 4096)
+        uc.mem_write(0x40044078, struct.pack("<I", 1))
+        loader_command(uc, b"B")
+        check(uc.mem_read(RAM + 0x933, 1) == b"\x01", "Begin latch")
+        uc.mem_write(TIMER, struct.pack("<I", finish_at or 3000000))
+        execute(uc, 0x988, 0x8E4)
+        if finish_at is None:
+            return
+        loader_command(uc, b"F")
+        check(uc.mem_read(RAM + 0x932, 2) == bytes(2), "Finish clears latch")
+        loader_timer(uc, 0x988, finish_at)
+        if finish_at < 200000:
+            execute(uc, 0x2CE6, 0x8E4)
+            return
     execute(uc, 0x2CE6, 0x3C88)
     execute(uc, 0x9C4, 0x610)
     validate(uc, package, damage, 0x9C8)
     if damage is None:
         execute(uc, 0x9C8, 0x9CC)
+        if finish_at is not None:
+            uc.mem_map(0xE000E000, 4096)
+            uc.mem_map(RESET + 0x2000, 4096)
+            stack, entry = struct.unpack_from("<II", package, 0x1100)
+            execute(uc, 0x9CC, (entry & ~1) - FLASH)
+            check(uc.reg_read(UC_ARM_REG_SP) == stack, "Finish MSP")
+            check(word(uc, 0xE000ED08) == FLASH + 0x6100, "Finish VTOR")
     else:
         execute(uc, 0x9C8, 0x3C88)
         execute(uc, 0xA0A, 0x8E4)
+        if finish_at is not None:
+            loader_command(uc, b"B", 0x9E8)
+            check(uc.mem_read(RAM + 0x933, 1) == b"\x01", "recovery Begin")
+            uc.mem_write(FLASH + 0x5000, package)
+            execute(uc, 0x9E8, 0x8E4)
+            loader_command(uc, b"F", 0x9E8)
+            check(uc.mem_read(RAM + 0x932, 2) == bytes(2), "recovery Finish")
+            execute(uc, 0x9E8, 0x8E4)
 
 
 def version_reply(loader, package, expected):
@@ -276,6 +310,424 @@ def slot(cmd, device, payload=b""):
     return b"\x22\x03" + (prefix + bytes([crc]) + payload).ljust(32, b"\0")
 
 
+def stock_pipe_events(package, pipe):
+    base = FLASH + 0x5000
+    uc = cpu()
+    uc.mem_write(base, package)
+    handles = 0x2000B4E0
+    handle = handles + (pipe - 1) * 24
+    for i in range(7):
+        buffers = [RAM + 0x200 + 32 * (3 * i + j) for j in range(3)]
+        for buffer in buffers:
+            uc.mem_write(buffer + 8, struct.pack("<5H", 257, 0, 0, 0, 256))
+        uc.mem_write(
+            handles + i * 24,
+            struct.pack("<5I", base + 0x219C0 + i * 12, int(i == pipe - 1), *buffers),
+        )
+    uc.mem_write(RAM + 0x24, struct.pack("<I", base + 0x15179))
+
+    def skip(uc, address, size, _):
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    for address in (base + 0x33D4, base + 0x56B8, base + 0xA964):
+        uc.hook_add(UC_HOOK_CODE, skip, begin=address, end=address)
+
+    def dispatch(command, value):
+        uc.mem_write(RAM + 0x102, struct.pack("<H", command))
+        uc.mem_write(RAM + 0x10C, struct.pack("<H", value))
+        uc.reg_write(UC_ARM_REG_R0, RAM)
+        uc.reg_write(UC_ARM_REG_R1, 1)
+        uc.reg_write(UC_ARM_REG_R2, RAM + 0x100)
+        uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+        execute(uc, 0x5000 + 0x1310C, 0, count=500)
+
+    for command in (0x4012, 0x4011, 0x4013, 0x4001):
+        dispatch(command, pipe)
+        if command == 0x4001:
+            check(uc.mem_read(handle + 4, 2) == bytes(2), "stock restart cleared pipe")
+            check(uc.mem_read(RAM, 2) == b"\x01\x01", "stock restart queued startup")
+            continue
+        check(uc.mem_read(0x2000B6EE, 1)[0] == (command != 0x4013), "stock link event")
+        check(uc.mem_read(handle + 5, 1)[0] == (command == 0x4011), "stock read flag")
+        if command == 0x4011:
+            uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+            execute(uc, 0x5000 + 0x14480, 0)
+            check(uc.reg_read(UC_ARM_REG_R0) == handle, "stock selected read pipe")
+            check(uc.mem_read(handle + 5, 1)[0] == 0, "stock consumed read flag")
+            tx = word(uc, handle + 16)
+            uc.mem_write(tx + 12, struct.pack("<3H", 11, 11, 245))
+            uc.mem_write(handle + 20, struct.pack("<H", 11))
+            uc.mem_write(RAM, bytes([2, 0x10]))
+            uc.mem_write(RAM + 0x18, struct.pack("<I", handle))
+            for status, queued in [(2, 11), (0, 0)]:
+                dispatch(0x8002, status)
+                check(
+                    uc.mem_read(tx + 14, 2) == struct.pack("<H", queued),
+                    "stock TX queue",
+                )
+                check(
+                    uc.mem_read(handle + 20, 2) == struct.pack("<H", queued),
+                    "stock TX acknowledgement",
+                )
+
+
+def copy_memory(uc, address, size, _):
+    source = uc.reg_read(UC_ARM_REG_R1)
+    length = uc.reg_read(UC_ARM_REG_R2)
+    uc.mem_write(uc.reg_read(UC_ARM_REG_R0), bytes(uc.mem_read(source, length)))
+    uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+
+def ring(address, n):
+    return struct.pack("<II6H", 0, address, 257, 0, n, n, 256 - n, 256)
+
+
+def stock_radio_spi(package):
+    base = FLASH + 0x5000
+    uc = cpu()
+    uc.mem_write(base, package)
+    link = RAM + 0x10000
+    for i in range(4):
+        buffer = link + (i + 1) * 0x200
+        uc.mem_write(link + 0x10 + i * 4, struct.pack("<I", buffer))
+        uc.mem_write(buffer, ring(buffer + 32, 0))
+    tx, rx = word(uc, link + 0x1C), word(uc, link + 0x10)
+    wire = bytes.fromhex("445319020c00785634120b21")
+    reply = bytes.fromhex("445302800a000000930a")
+    uc.mem_write(tx, ring(tx + 32, len(wire)))
+    uc.mem_write(tx + 32, wire)
+    uc.mem_write(link, bytes([1, 1]))
+    uc.mem_write(link + 8, bytes([1, 1]))
+    uc.mem_write(link + 0x20, bytes([72]))
+    writes = []
+    ready = False
+
+    def io(uc, addr, size, _):
+        offset = addr - base
+        buf, n = uc.reg_read(UC_ARM_REG_R1), uc.reg_read(UC_ARM_REG_R2)
+        if offset in (0x3338, 0x3230):
+            writes.append(bytes(uc.mem_read(buf, n)))
+            if offset == 0x3338:
+                uc.mem_write(uc.reg_read(UC_ARM_REG_R3), bytes([2, status]))
+        elif offset == 0x32EC:
+            check(n == 2, "stock SPI header length")
+            uc.mem_write(buf, bytes([len(reply) + 2 if status == 3 else 2, status]))
+        elif offset == 0x32B4:
+            check(n == len(reply), "stock SPI body length")
+            uc.mem_write(buf, reply)
+        elif offset == 0x3B94:
+            uc.mem_write(buf, bytes([ready]))
+        uc.reg_write(UC_ARM_REG_R0, 0)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    for offset in (
+        0x31B8,
+        0x31FC,
+        0x3338,
+        0x3230,
+        0x32EC,
+        0x32B4,
+        0x3228,
+        0x33D4,
+        0x3B94,
+    ):
+        uc.hook_add(UC_HOOK_CODE, io, begin=base + offset, end=base + offset)
+    uc.hook_add(UC_HOOK_CODE, copy_memory, begin=base + 0xA970, end=base + 0xA970)
+
+    def advance(expected):
+        uc.reg_write(UC_ARM_REG_R0, link)
+        uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+        execute(uc, 0x5000 + 0x12DBC, 0, 1000)
+        check(uc.mem_read(link, 1)[0] == expected, f"stock SPI state {expected}")
+
+    for status, step in [
+        (0, 3),
+        (0x82, 4),
+        (0x82, 5),
+        (0x80, 6),
+        (0x80, 7),
+        (0, 8),
+        (0x83, 9),
+        (0x82, 1),
+    ]:
+        advance(step)
+    check(writes == [bytes([2, 1]), bytes([14, 3]), wire], "stock SPI write")
+    advance(1)
+    ready = True
+    advance(9)
+    for status, step in [(0x85, 10), (0x85, 11), (3, 12), (0, 1)]:
+        advance(step)
+    check(writes[-1] == bytes([2, 2]), "stock SPI receive request")
+    check(uc.mem_read(rx + 10, 2) == bytes([2, 0]), "stock stripped SPI header")
+    check(uc.mem_read(rx + 34, len(reply)) == reply, "stock SPI read")
+
+
+def stock_open_pipe(package, pipe):
+    base = FLASH + 0x5000
+    uc = cpu()
+    uc.mem_write(base, package)
+    uc.mem_write(RAM, package[0x34088:0x35648])
+    uc.mem_protect(RAM + 0x1000, 0x1000, UC_PROT_READ | UC_PROT_WRITE | UC_PROT_EXEC)
+    stage = 0x20001FE8
+    config = 0x20002664
+    sector = 0x101FF000
+    uc.mem_map(sector, 4096, UC_PROT_READ)
+    writes = []
+    handle = 0x2000B4E0 + (pipe - 1) * 24
+    msg = RAM + 0x32000
+    queue, out, settings = msg + 0x100, msg + 0x200, msg + 0x400
+
+    def put(addr, value):
+        uc.mem_write(addr, struct.pack("<I", value))
+
+    def stub(uc, addr, size, _):
+        offset = addr - base
+        if offset == 0x16C4:
+            uc.reg_write(UC_ARM_REG_R0, queue)
+        elif offset == 0x1D28:
+            check(uc.reg_read(UC_ARM_REG_R0) == 4, "stock address allocation")
+            uc.reg_write(UC_ARM_REG_R0, settings)
+        elif offset == 0x3638:
+            uc.reg_write(UC_ARM_REG_R0, 0)
+        elif offset in (0x5904, 0x5984):
+            src, n = uc.reg_read(UC_ARM_REG_R1), uc.reg_read(UC_ARM_REG_R2)
+            if offset == 0x5904:
+                check((src, n) == (sector, 1), "stock address erase extent")
+                uc.mem_write(sector, bytes([255]) * 4096)
+            else:
+                check((src, n) == (settings, 4), "stock address write length")
+                uc.mem_write(sector, bytes(uc.mem_read(src, n)))
+            writes.append(offset)
+            uc.mem_write(0x200027DC + 8, bytes(1))
+            uc.reg_write(UC_ARM_REG_R0, 0)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    for offset in (
+        0x1D28,
+        0x5864,
+        0x3638,
+        0x5904,
+        0x5984,
+        0xFF78,
+        0x14184,
+        0x16C4,
+        0x16DC,
+        0x3678,
+    ):
+        uc.hook_add(UC_HOOK_CODE, stub, begin=base + offset, end=base + offset)
+    uc.hook_add(UC_HOOK_CODE, copy_memory, begin=base + 0xA970, end=base + 0xA970)
+    put(handle, base + 0x219C0 + (pipe - 1) * 12)
+    put(stage + 0x24, base + 0x15179)
+    uc.mem_write(0x2000B6F4, bytes([pipe - 1]))
+
+    def load_address(expected):
+        put(settings, 0)
+        put(0x20002E4C, 0)
+        uc.mem_write(config, bytes(16))
+        uc.reg_write(UC_ARM_REG_SP, RAM + 0x40000)
+        execute(uc, 0x5000 + 0x154E4, 0x5000 + 0x15504, 500)
+        uc.reg_write(UC_ARM_REG_SP, RAM + 0x40000)
+        check(word(uc, config + 8) == sector, "stock address sector")
+        check(word(uc, settings) == expected, "stock address shadow")
+        check(word(uc, 0x20002E4C) == expected, "stock boot address")
+
+    put(sector, 0xAABBCCDD)
+    load_address(0xAABBCCDD)
+    for address, changed in [(0, False), (0x12345678, True), (0x12345678, False)]:
+        previous = word(uc, sector)
+        writes.clear()
+        put(msg + 4, address)
+        put(stage, 0)
+        put(stage + 0x30, 0)
+        uc.reg_write(UC_ARM_REG_R1, msg)
+        uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+        execute(uc, 0x5000 + 0x14C44, 0, 500)
+        check(word(uc, sector) == (address or previous), "stock address in flash model")
+        check(writes == ([0x5904, 0x5984] if changed else []), "stock address writes")
+        check(word(uc, stage) == (0xB01 if address else 0), "stock address queue")
+        check(word(uc, stage + 0x30) == address, "stock address argument")
+    load_address(0x12345678)
+
+    def ack(command, status=0):
+        uc.mem_write(msg + 2, struct.pack("<H", command))
+        uc.mem_write(msg + 12, struct.pack("<H", status))
+        uc.reg_write(UC_ARM_REG_R0, stage)
+        uc.reg_write(UC_ARM_REG_R1, 1)
+        uc.reg_write(UC_ARM_REG_R2, msg)
+        uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+        execute(uc, 0x5000 + 0x1310C, 0, 2000)
+
+    put(stage + 0x30, 0)
+    put(msg + 4, 0)
+    put(stage, 0x302)
+    ack(0x8005)
+    for step, expected in [
+        (7, "4453130009000205f6"),
+        (9, "445317020900082133"),
+        (11, "445319020c00785634120b21"),
+        (13, "445311000800eb73"),
+        (15, "44531500090001e30b" if pipe == 1 else "44531500090002803b"),
+    ]:
+        check(uc.mem_read(stage, 2) == bytes([1, step]), "stock pipe setup step")
+        uc.mem_write(queue, ring(out, 0))
+        uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+        execute(uc, 0x5000 + 0x13A94, 0, 4000)
+        length = int.from_bytes(uc.mem_read(queue + 14, 2), "little")
+        check(uc.mem_read(out, length).hex() == expected, "stock pipe setup frame")
+        ack(0x8002, 2)
+        check(uc.mem_read(stage, 2) == bytes([2, step]), "stock setup still pending")
+        ack(0x8002)
+    check(uc.mem_read(stage, 2) == bytes(2), "stock pipe setup finished")
+    check(uc.mem_read(handle + 4, 2) == bytes([1, 0]), "stock pipe opened")
+    ack(0x4012, pipe)
+    stock_cable_return(uc, pipe, queue, out)
+    writes.clear()
+    put(msg + 4, 0xAABBCCDD)
+    uc.reg_write(UC_ARM_REG_R1, msg)
+    uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+    execute(uc, 0x5000 + 0x14C44, 0, 500)
+    uc.mem_write(queue, ring(out, 0))
+    uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+    execute(uc, 0x5000 + 0x13A94, 0, 4000)
+    check(writes == [0x5904, 0x5984], "pairing change on an active pipe")
+    check(uc.mem_read(stage, 2) == bytes([2, 11]), "pending address change")
+    check(uc.mem_read(out, 12).hex() == "445319020c00ddccbbaab5e5", "new address frame")
+    ack(0x8002, 0x10B)
+    check(uc.mem_read(stage, 2) == bytes(2), "address rejection still pending")
+    check(word(uc, sector) == 0xAABBCCDD, "rejected address in simulated flash")
+    check(uc.mem_read(stage + 0x16, 1) == b"\x01", "enabled flag after rejection")
+    tx = msg + 0x2000
+    put(handle + 16, tx)
+    uc.mem_write(tx, ring(tx + 32, 0))
+    uc.mem_write(queue, ring(out, 0))
+    for _ in range(8):
+        uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+        execute(uc, 0x5000 + 0x13A94, 0, 4000)
+        check(uc.mem_read(stage, 2) == bytes(2), "unexpected address retry")
+        check(uc.mem_read(queue + 14, 2) == bytes(2), "unexpected radio traffic")
+
+
+def stock_cable_return(uc, pipe, queue, out):
+    base = FLASH + 0x5000
+    stage = RAM + 0x1FE8
+    link, role = RAM + 0xB6EE, RAM + 0x15BE
+    cable, relay, reconfigure = RAM + 0xB6EF, RAM + 0xB6F0, RAM + 0xB6F1
+    incoming, msg = RAM + 0x33000, RAM + 0x34000
+
+    def stub(uc, addr, size, _):
+        offset = addr - base
+        if offset == 0x16AC:
+            uc.reg_write(UC_ARM_REG_R0, incoming)
+        elif offset == 0xA964:
+            uc.mem_write(uc.reg_read(UC_ARM_REG_R0), bytes(uc.reg_read(UC_ARM_REG_R2)))
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    for offset in (0x16AC, 0xA964, 0x33D4, 0xD644, 0x12DBC, 0xFF50):
+        uc.hook_add(UC_HOOK_CODE, stub, begin=base + offset, end=base + offset)
+
+    def call(offset, arg=0, event=0):
+        uc.reg_write(UC_ARM_REG_R0, arg)
+        uc.reg_write(UC_ARM_REG_R1, event)
+        uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+        execute(uc, 0x5000 + offset, 0, 4000)
+
+    def byte(addr):
+        return uc.mem_read(addr, 1)[0]
+
+    check(byte(stage + 0x16) == 1 and byte(link) == 1, "active radio")
+    uc.mem_write(RAM + 0x1E60, bytes(8))
+    snapshot = bytes(uc.mem_read(RAM, 0x40000))
+    for sender, enabled, connected in (
+        (5, True, True),
+        (5, True, False),
+        (7, True, True),
+        (7, True, False),
+        (5, False, False),
+        (8, True, True),
+    ):
+        uc.mem_write(RAM, snapshot)
+        uc.mem_write(stage + 0x16, bytes([enabled]))
+        uc.mem_write(link, bytes([connected]))
+        switched = sender == 8
+        uc.mem_write(relay, bytes([switched]))
+        uc.mem_write(role, bytes([1 + switched]))
+        uc.mem_write(incoming, ring(incoming + 32, 32))
+        uc.mem_write(incoming + 32, slot(1, sender)[2:])
+        uc.mem_write(queue, ring(out, 0))
+        call(0x1610C, event=1)
+        check(byte(cable) == 1, "stock cable attached")
+        call(0x15C80, msg)
+        check(byte(msg) == 1 and not byte(reconfigure), "stock cable sender")
+        check(byte(role) == 1 + switched and byte(relay) == switched, "cable role")
+        call(0x1610C, event=2)
+        restart = switched or not enabled
+        check(byte(cable) == 0 and byte(role) == 1, "stock cable detached")
+        check(byte(reconfigure) == restart, "radio reconfiguration flag")
+        call(0x16128)
+        check(not byte(reconfigure), "reconfiguration still pending")
+        if restart:
+            check(uc.mem_read(stage, 2) == bytes([1, 4]), "stock restart request")
+            check(not byte(link), "link retained on reconfiguration")
+            call(0x13A94)
+            check(
+                uc.mem_read(out, byte(queue + 14)).hex() == "4453030008002485",
+                "reconfiguration frame",
+            )
+        else:
+            check(not byte(stage) and byte(link) == connected, "radio not retained")
+            handle = RAM + 0xB4E0 + (pipe - 1) * 24
+            check(byte(handle + 4) == 1 and byte(stage + 0x16) == 1, "radio disabled")
+    uc.mem_write(RAM, snapshot)
+
+
+def stock_frames(package):
+    base = FLASH + 0x5000
+    stock_radio_spi(package)
+    for pipe in (1, 2):
+        stock_open_pipe(package, pipe)
+        stock_pipe_events(package, pipe)
+    print(
+        "Stock cable return retained enabled RF in eight cases and requested reconfiguration in four"
+    )
+    print(
+        "Both stock hands kept the rejected address in simulated flash without an immediate retry"
+    )
+    for offset, pipe, expected in [
+        (0x2340, 0, "4453010008004c68"),
+        (0x2450, 0, "44530400080009d4"),
+        (0x24D8, 0, "445305000800bda2"),
+        (0x2C0C, 0, "445325000800f395"),
+        (0x2E2C, 0, "445322000800dec4"),
+        (0x2C94, 0, "445321000800025f"),
+        (0x27F8, 1, "44531700130044500a0305ce010000000079aa"),
+        (0x27F8, 2, "44531800130044500a0405b70100000000cd3f"),
+        (0x2958, 1, "44531f000800b1d1"),
+        (0x2958, 2, "4453110208008b1d"),
+    ]:
+        uc = cpu()
+        uc.mem_write(base, package)
+        uc.mem_write(RAM, ring(RAM + 256, 0))
+        if pipe:
+            payload = b"DP" + slot(10, pipe + 2, bytes([1, 0, 0, 0, 0]))[2:11]
+            uc.mem_write(RAM + 32, ring(RAM + 512, len(payload)))
+            uc.mem_write(RAM + 512, payload)
+            uc.mem_write(RAM + 64, struct.pack("<IIH", pipe, RAM + 32, 0))
+            uc.reg_write(UC_ARM_REG_R1, RAM + 64)
+        uc.reg_write(UC_ARM_REG_R0, RAM)
+        uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+        uc.hook_add(UC_HOOK_CODE, copy_memory, begin=base + 0xA970, end=base + 0xA970)
+        uc.emu_start(base + offset + 1, FLASH, count=3000)
+        check(
+            uc.reg_read(UC_ARM_REG_PC) == FLASH and uc.reg_read(UC_ARM_REG_R0) == 0,
+            "frame builder",
+        )
+        n = struct.unpack("<H", uc.mem_read(RAM + 14, 2))[0]
+        check(uc.mem_read(RAM + 256, n).hex() == expected, "stock coprocessor frame")
+    print(
+        "Stock ARM address handling, startup, link events and frames matched on both radio pipes"
+    )
+
+
 class Replay:
     def __init__(self, mask, fault, right):
         self.fault = fault
@@ -304,6 +756,14 @@ class Replay:
         self.pages = []
         self.strips = []
         self.loads = []
+        self.press = 15000
+        self.switches = None
+        self.limit = None
+        self.slept = self.wakes = self.scans = self.longest = 0
+        self.dma_end = None
+        self.dma_wakes = 0
+        self.sleep_case = False
+        self.edges = []
 
     def expire(self, loader, fault):
         check(self.reg[WD] == 0x47000000, "watchdog not armed")
@@ -339,6 +799,7 @@ class Replay:
                 self.pending.append(slot(cmd, 5))
             elif cmd == 10:
                 self.rows.append(data[6:11])
+                self.edges.append(self.ticks)
                 if len(self.rows) == 1:
                     self.pending.extend(
                         [
@@ -348,6 +809,10 @@ class Replay:
                             slot(21, 5, bytes.fromhex("f5924724000000000000")),
                         ]
                     )
+                    if self.sleep_case:
+                        self.pending.append(slot(4, 5))
+                elif self.sleep_case and len(self.rows) == 2:
+                    self.pending.append(slot(20, 5, bytes([255] * 4)))
             else:
                 raise ValueError("unexpected command")
             self.grant = False
@@ -368,8 +833,22 @@ class Replay:
                 self.ticks += 1
             return (self.ticks - 18000) & 0xFFFFFFFF
         if addr == SIO + 4:
-            pressed = 15000 <= self.ticks < 30000 and not (self.pins & 256)
+            if self.switches is not None:
+                pressed = any(
+                    start <= self.ticks < end and not self.pins & (256 << row)
+                    for start, end, row in self.switches
+                )
+                return (self.right << 25) | (255 - pressed)
+            pressed = (
+                self.press is not None
+                and self.press <= self.ticks < self.press + 15000
+                and not (self.pins & 256)
+            )
             return (self.right << 25) | (255 - pressed)
+        if addr in (DMA + 12, DMA + 76) and self.dma_end is not None:
+            if self.ticks < self.dma_end:
+                return 1 << 24
+            self.dma_end = None
         if addr == SPI + 12:
             return 2 | (4 if self.received < len(self.tx) else 0)
         if addr == SPI + 8:
@@ -379,6 +858,43 @@ class Replay:
         if addr == PIO + 4:
             return 1 << 24
         return self.reg[addr]
+
+    def wait(self, uc, address, size, _):
+        check(uc.reg_read(UC_ARM_REG_PRIMASK) == 1, "wait interrupts unmasked")
+        check(word(uc, 0xE000E100) == 0x2801, "wake sources")
+        check(
+            self.selected in (None, 19) and self.reg[0x40054038] == 1,
+            "idle bus and timer",
+        )
+        delay = (self.reg[0x40054010] + 18000 - self.ticks) & 0xFFFFFFFF
+        check(0 < delay <= 8000, f"missed alarm {delay}")
+        wake = self.ticks + delay
+        if self.reg[0x40014100]:
+            check(self.reg[0x40014100] == 0x11111111, "column level IRQs")
+            check(not self.pins & 0x1F00, "rows not armed")
+            if self.switches is not None:
+                for start, end, _ in self.switches:
+                    if self.ticks < end:
+                        wake = min(wake, max(start, self.ticks))
+            elif self.press and self.ticks < self.press <= wake:
+                wake = self.press
+        if self.selected == 19:
+            check(
+                self.dma_end is not None and self.reg[DMA + 0x404] == 2, "PWM interrupt"
+            )
+            wake = min(wake, self.dma_end)
+        if self.limit and self.limit <= wake:
+            self.slept += self.limit - self.ticks
+            self.ticks = self.limit
+            uc.emu_stop()
+            return
+        if wake == self.dma_end:
+            self.dma_wakes += 1
+        self.wakes += int(wake == self.press)
+        self.longest = max(self.longest, wake - self.ticks)
+        self.slept += wake - self.ticks
+        self.ticks = wake
+        uc.reg_write(UC_ARM_REG_PC, (address + size) | 1)
 
     def write(self, uc, offset, size, value, base):
         addr = base + offset
@@ -414,6 +930,7 @@ class Replay:
             if len(self.loads) == 2:
                 uc.emu_stop()
         elif addr == SIO + 24:
+            self.scans += int(value == 256)
             self.pins &= ~value
             if value in (1 << 19, 1 << 21):
                 check(self.selected is None, "both SPI devices selected")
@@ -431,6 +948,8 @@ class Replay:
             channel = addr - 12
             self.reg[channel + 8] = 0
             if channel == DMA:
+                check(self.reg[DMA + 76] & (1 << 21) == 0, "quiet PWM RX")
+                self.dma_end = self.ticks + 800
                 self.tx.extend(uc.mem_read(self.reg[channel], 200))
             elif channel == DMA + 128:
                 self.strips.append(bytes(uc.mem_read(self.reg[channel], 212)))
@@ -479,6 +998,10 @@ class Replay:
         run, halt, panic = struct.unpack_from("<III", metadata, 192)
         self.package = build(elf, metadata, 37, strip)
         validate(uc, self.package)
+        wait = bytes.fromhex("bff34f8f30bf")
+        check(self.package.count(wait) == 1, "one DSB WFI sequence")
+        wfi = FLASH + 0x5000 + self.package.index(wait) + 4
+        uc.hook_add(UC_HOOK_CODE, self.wait, begin=wfi, end=wfi)
         uc.mem_map(0xE000E000, 4096)
         uc.mem_map(RESET + 0x2000, 4096)
         uc.reg_write(UC_ARM_REG_SP, RAM + 0x41000)
@@ -535,10 +1058,42 @@ class Replay:
             "PLL output",
         )
         check(self.reg[CLK + 0x48] == 0x840, "peripheral source")
-        check(
-            self.rows == [bytes(5), bytes([1, 0, 0, 0, 0]), bytes(5)],
-            f"unexpected rows {self.rows}",
-        )
+        check(self.dma_wakes > 0, "no PWM completion wake")
+        if self.switches is not None:
+            expected = [
+                bytes([a, b, 0, 0, 0])
+                for a, b in [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
+            ]
+            check(self.rows == expected, f"bounce or shared column {self.rows}")
+            for transition, sent in zip([17500, 23500, 31000, 41000], self.edges[1:]):
+                check(
+                    4000 <= sent - transition < 7000,
+                    f"shared column delay {self.edges}",
+                )
+            check(self.scans < 40, "did not rearm after release")
+        elif self.press is None:
+            check(self.rows == [bytes(5)], "idle retransmitted matrix")
+            check(self.scans == 1 and self.wakes == 0, "idle matrix rescanned")
+        else:
+            check(
+                self.rows == [bytes(5), bytes([1, 0, 0, 0, 0]), bytes(5)],
+                f"unexpected rows {self.rows}",
+            )
+            check(
+                self.wakes == 1 and self.scans < 32 and self.slept > 60000,
+                "matrix idle",
+            )
+            check(
+                4000 <= self.edges[1] - self.press < 7000, f"press delay {self.edges}"
+            )
+            check(
+                4000 <= self.edges[2] - self.press - 15000 < 7000,
+                f"release delay {self.edges}",
+            )
+        if self.sleep_case:
+            check(self.longest > 6000, f"missing extended sleep {self.longest}")
+        else:
+            check(self.longest <= 1000, "missed wired service")
         check(self.pages[-1][:6] == bytes([80, 1, 1, 2, 3, 4]), "key LED payload")
         check(bool(self.strips) == bool(strip), "strip selection")
         check(bytes([0x52, 1, 37]) in self.pages, "current register")
@@ -547,7 +1102,117 @@ class Replay:
         stack = uc.mem_read(0x2003C000, 16384)
         used = len(stack.lstrip(b"\xa5"))
         check(used < 16384, "stack overflow")
-        print(f"right={self.right}, watchdog loads {self.loads}, stack touched {used}")
+        print(
+            f"right={self.right}, watchdog loads {self.loads}, stack touched {used}, waited {self.slept}, column wakes {self.wakes}, scans {self.scans}"
+        )
+
+
+def stock_matrix(package, switches, duration=100):
+    base = FLASH + 0x5000
+    uc = cpu()
+    uc.mem_write(base, package)
+    uc.mem_map(TIMER & ~4095, 4096)
+    uc.mem_map(SIO, 4096)
+    edges = []
+    reads = 0
+
+    def service(uc, addr, size, _):
+        nonlocal reads
+        offset = addr - base
+        if offset == 0x3B84:
+            config = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R1), 4))
+            pin = RAM + 0x100 + 16 * config[0]
+            uc.mem_write(pin, config)
+            uc.mem_write(uc.reg_read(UC_ARM_REG_R0), struct.pack("<I", pin))
+        elif offset == 0x3B8C:
+            row = uc.mem_read(uc.reg_read(UC_ARM_REG_R0), 1)[0]
+            pressed = sum(
+                key for start, end, key in switches if row == 8 and start <= now < end
+            )
+            uc.mem_write(SIO + 4, struct.pack("<I", 255 - pressed))
+            return
+        elif offset == 0x3DB0:
+            reads += 1
+            return
+        elif offset == 0xA964:
+            uc.mem_write(uc.reg_read(UC_ARM_REG_R0), bytes(uc.reg_read(UC_ARM_REG_R2)))
+        elif offset == 0x10814:
+            check(uc.reg_read(UC_ARM_REG_R1) & 255 == 10, "stock matrix command")
+            edges.append((now, uc.reg_read(UC_ARM_REG_R2) & 255))
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    for offset in (
+        0x3B84,
+        0x3B8C,
+        0x3DB0,
+        0x382C,
+        0x3678,
+        0x3BE4,
+        0x3BEC,
+        0xA964,
+        0x10814,
+    ):
+        uc.hook_add(UC_HOOK_CODE, service, begin=base + offset, end=base + offset)
+    uc.hook_add(UC_HOOK_CODE, copy_memory, begin=base + 0xA970, end=base + 0xA970)
+    execute(uc, 0x5000 + 0xFCF8, 0x5000 + 0xFD5E, count=500)
+    check(word(uc, 0x20002038) == 20000, "stock debounce ticks")
+    uc.reg_write(UC_ARM_REG_SP, RAM + 0x40000)
+    for now in range(duration):
+        uc.mem_write(TIMER, struct.pack("<I", now * 1000))
+        uc.reg_write(UC_ARM_REG_R0, 0x20001E70)
+        uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
+        execute(uc, 0x5000 + 0xFDB4, 0, count=5000)
+    check(reads == duration * 40, f"stock column reads {reads}")
+    return edges
+
+
+def compare_matrix(mask, loader, elf, package):
+    for name, switches, stock, rust in [
+        ("idle", [], [], []),
+        ("ordinary", [(30, 70)], [30, 70], [30, 70]),
+        ("short", [(30, 45)], [30, 51], [30, 45]),
+        ("bounce", [(30, 31), (33, 70)], [30, 70], [33, 70]),
+        ("pulse", [(30, 31)], [30, 51], []),
+        ("double", [(30, 40), (50, 60)], [30, 60], [30, 40, 50, 60]),
+    ]:
+        edges = stock_matrix(package, [(start, end, 1) for start, end in switches])
+        check(
+            edges == [(t, 1 - i % 2) for i, t in enumerate(stock)],
+            f"stock {name} {edges}",
+        )
+        board = Replay(mask, None, False)
+        board.switches = [(start * 1000, end * 1000, 0) for start, end in switches]
+        board.limit = 100000
+        uc, run, halt, _ = board.start(loader, elf, False, 0, False)
+        uc.emu_start(run, halt - 1, count=30000000)
+        check(board.ticks == board.limit, "comparison ended early")
+        check(
+            board.rows == [bytes([i % 2, 0, 0, 0, 0]) for i in range(len(rust) + 1)],
+            f"Rust {name} {board.rows}",
+        )
+        check(
+            all(
+                4000 <= sent - t * 1000 < 7000 for sent, t in zip(board.edges[1:], rust)
+            ),
+            f"Rust {name} {board.edges}",
+        )
+        print(
+            f"Matrix {name}: stock submit ms {stock}, wired Rust send us {board.edges[1:]}, Rust scans {board.scans}"
+        )
+    for gap in (1, 20):
+        switches = []
+        for start in range(200, 2200, 200):
+            switches.extend(
+                [(start, start + 40, 1), (start + 40 + gap, start + 80 + gap, 2)]
+            )
+        edges = stock_matrix(package, switches, 2400)
+        expected = [
+            edge for start, end, key in switches for edge in ((start, key), (end, 0))
+        ]
+        check(edges == expected, f"stock alternating keys {edges}")
+        print(
+            f"Matrix alternating keys, gap {gap} ms: {len(edges)} stock submissions for 20 taps"
+        )
 
 
 class PairedHalf(Replay):
@@ -555,6 +1220,7 @@ class PairedHalf(Replay):
         super().__init__(MASK, None, right)
         self.active = right == active
         self.peer = peer
+        self.press = 50000 if self.active else None
         self.limit = 0
         self.uc, self.pc, self.halt, _ = self.start(loader, elf, False, strip, False)
         self.pwm = []
@@ -690,7 +1356,9 @@ if __name__ == "__main__":
     for damage in [None, 12, 4096]:
         loader_decision(loader, package, 200000, damage)
     print("Loader window, Begin latch, valid boot and two recovery decisions passed")
+    stock_frames(package)
     mask = handoff(loader, package)
+    compare_matrix(mask, loader, elf, package)
     wired = build(elf, metadata_for(elf), 37, 0)
     geometry = version_reply(loader, package, 0x01000000)
     check(version_reply(loader, wired, VERSION) == geometry, "custom geometry")
@@ -700,6 +1368,31 @@ if __name__ == "__main__":
     )
     for damage in [None, 12, 4096, 4356, 4544, len(wired.rstrip(b"\0")) - 1]:
         loader_decision(loader, wired, 200000, damage)
+    for image in [package, wired]:
+        loader_decision(loader, image, 50000, begin=True, finish_at=199999)
+        for finish_at in [200000, 90000000]:
+            for damage in [None, 12, 4096, "erased"]:
+                loader_decision(loader, image, 50000, damage, True, finish_at)
+    print("18 Begin and Finish cases passed, 12 kept serving after simulated repair")
+    for extra in range(1, 8):
+        board = Replay(mask | (extra << 2), None, bool(extra & 1))
+        board.run(loader, elf, 0)
+        check(board.reg[RESET] & 0x1C == (extra << 2) & 0x18, "DMA and I2C resets")
+    print("Seven additional loader reset masks passed")
+    for right in [False, True]:
+        board = Replay(mask, None, right)
+        board.press = None
+        board.run(loader, elf, 0)
+        board = Replay(mask, None, right)
+        board.switches = [(15000, 15500, 0), (17500, 31000, 0), (23500, 41000, 1)]
+        board.run(loader, elf, 0)
+        board = Replay(mask, None, right)
+        board.press = 35000
+        board.sleep_case = True
+        board.run(loader, elf, 0)
+    print(
+        "Both sides woke from sleep by column IRQ and delivered a debounced press and release"
+    )
     handler_count = 0
     for start in [mask, 0]:
         for right in [False, True]:

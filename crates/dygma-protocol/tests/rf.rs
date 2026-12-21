@@ -16,26 +16,26 @@ fn only_an_exact_queued_handover_can_skip_a_report() {
     for queued in [false, true] {
         let handover = Handover { held, queued };
         let bytes = handover.encode(&mut buffer);
-        assert_eq!(&bytes[..4], if queued { b"DFK3" } else { b"DFK2" });
+        assert_eq!(&bytes[..4], if queued { b"DFK6" } else { b"DFK5" });
         assert_eq!(Handover::decode(bytes), Some(handover));
         assert_eq!(
-            handover.reply(Some(held)),
+            handover.reply(Some(held), Default::default()),
             if queued {
                 Handover::SEEN
             } else {
                 Handover::ACCEPT
             }
         );
-        assert_eq!(handover.reply(None), Handover::ACCEPT);
+        assert_eq!(handover.reply(None, Default::default()), Handover::ACCEPT);
         assert_eq!(
-            handover.reply(Some(KeyReport::new(rows, [0; 5]))),
+            handover.reply(Some(KeyReport::new(rows, [0; 5])), Default::default()),
             Handover::ACCEPT
         );
         for i in 0..rows.len() {
             let mut other = rows;
             other[i] ^= 1;
             assert_eq!(
-                handover.reply(Some(KeyReport::new(other, [255; 5]))),
+                handover.reply(Some(KeyReport::new(other, [255; 5])), Default::default()),
                 Handover::ACCEPT
             );
         }
@@ -391,4 +391,32 @@ fn queued_decoded_frames_preserve_all_lengths_flags_and_wire_checksums() {
             }
         }
     }
+}
+
+#[test]
+fn idle_status_requires_a_matching_version_and_session() {
+    use dygma_protocol::rf::{Handover, Session};
+    let mut session = Session::default();
+    for old in [b"DFK1", b"DFK2", b"DFK3"] {
+        assert!(Handover::decode(old).is_none());
+    }
+    for old in [&[][..], &[2], &[3], &[64, 0], &[128]] {
+        assert!(Session::confirmation(old).is_none());
+    }
+    for _ in 0..32 {
+        let ack = Handover::default().reply(None, session);
+        assert_eq!(Session::confirmation(&ack), Some((session, false)));
+        for status in 0..=255 {
+            let encoded = session.idle_status(status);
+            assert_eq!(encoded.is_some(), matches!(status, 0..=3 | 255));
+            if let Some(bytes) = encoded {
+                assert_eq!(session.read_idle(&bytes), Some(status));
+                assert_eq!(session.next().read_idle(&bytes), None);
+                assert_eq!(session.read_idle(&[bytes[0] | 7]), None);
+                assert_eq!(session.read_idle(&[bytes[0], 0]), None);
+            }
+        }
+        session = session.next();
+    }
+    assert_eq!(session, Session::default());
 }

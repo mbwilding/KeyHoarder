@@ -39,6 +39,8 @@ pub(in crate::board::tests) struct Bus {
     pub(super) paused: bool,
     pub(super) drop_keys: Option<[u8; 5]>,
     pub(super) key_bytes: usize,
+    pub(super) statuses: Vec<(u8, u8)>,
+    pub(super) drop_idle: bool,
     pub(super) rx_bytes: usize,
     pub(super) transfers: usize,
     pub(super) key_writes: Vec<[u8; 5]>,
@@ -151,6 +153,18 @@ impl Bus {
             self.key_bytes += data.len();
             self.key_writes.push(rows);
             if self.drop_keys.take_if(|wanted| *wanted == rows).is_some() {
+                data.clear();
+            }
+        }
+        if !retry
+            && let Ok((packet, _)) = dygma_protocol::Packet::from_rf(&data)
+            && matches!(packet.command, 41 | dygma_protocol::rf::IDLE_STATUS)
+        {
+            assert_eq!(data.len(), 7);
+            self.statuses.push((packet.command, packet.payload[0]));
+            if packet.command == dygma_protocol::rf::IDLE_STATUS
+                && core::mem::take(&mut self.drop_idle)
+            {
                 data.clear();
             }
         }

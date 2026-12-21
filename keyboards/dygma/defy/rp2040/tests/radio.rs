@@ -1389,3 +1389,34 @@ fn an_unrecognised_device_cannot_complete_recovery() {
     assert_eq!(radio.pipe(), Pipe::NeedsStartup);
     assert!(!radio.transmit(|_| panic!()).unwrap());
 }
+
+#[test]
+fn idle_status_is_negotiated_again_after_every_connection() {
+    for side in [Side::Left, Side::Right] {
+        let mut half = radio_startup::paired(side);
+        let mut radio = connected(&mut half, side);
+        for ack in [&[][..], rf::Handover::ACCEPT, &[]] {
+            read(&mut radio, side, &controller(side, 1, &[])).unwrap();
+            send(&mut radio, side, |packet| {
+                assert_eq!(packet.payload, rf::Handover::OFFER)
+            });
+            read(&mut radio, side, &controller(side, 2, ack)).unwrap();
+            send(&mut radio, side, |packet| {
+                assert_eq!(packet.payload, released_rows(ack))
+            });
+            radio
+                .receive(Frame {
+                    command: 0x4022,
+                    payload: &[2],
+                })
+                .unwrap();
+            send(&mut radio, side, |packet| {
+                assert_eq!(
+                    packet.command,
+                    if ack.is_empty() { 41 } else { rf::IDLE_STATUS }
+                );
+                assert_eq!(packet.payload, [2]);
+            });
+        }
+    }
+}

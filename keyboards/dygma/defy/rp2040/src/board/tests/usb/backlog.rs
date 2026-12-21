@@ -4,7 +4,7 @@ use dygma_protocol::{
     rf::{self, Receive},
 };
 
-fn enqueue(pair: &mut Pair, side: Side, packet: Packet<'_>) -> bool {
+pub(super) fn enqueue(pair: &mut Pair, side: Side, packet: Packet<'_>) -> bool {
     let mut buf = [0; MAX_RF_SIZE];
     let bytes = packet.write_rf(&mut buf).unwrap();
     let (rx, _) = pair
@@ -27,7 +27,7 @@ fn sample(side: Side) -> Packet<'static> {
     }
 }
 
-fn fill(pair: &mut Pair, side: Side) {
+pub(super) fn fill(pair: &mut Pair, side: Side) {
     for i in 0..=rf::QUEUE_CAPACITY {
         let packet = if i % 2 == 0 {
             sample(side)
@@ -53,6 +53,11 @@ fn priority_never_overtakes_a_key_or_an_interrupted_telemetry_stream() {
         };
         let barriers = [
             up,
+            Packet {
+                command: rf::IDLE_STATUS,
+                payload: &[8],
+                ..level
+            },
             Packet {
                 command: CONNECTED,
                 payload: &[],

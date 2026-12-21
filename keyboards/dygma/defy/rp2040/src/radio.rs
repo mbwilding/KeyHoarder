@@ -82,7 +82,7 @@ pub struct Radio<'a> {
     len: usize,
     keys: heapless::Deque<rf::KeyReport, 8>,
     alternate: [u8; ROWS],
-    tagged: bool,
+    session: Option<rf::Session>,
     refresh: Option<Refresh>,
     // Allow fresh edges to queue while the live RF pipe completes its handshake.
     handover: Option<RejoinWindow>,
@@ -132,7 +132,7 @@ impl Half {
                 len: 0,
                 keys: heapless::Deque::new(),
                 alternate: [u8::MAX; ROWS],
-                tagged: false,
+                session: None,
                 refresh: None,
                 handover: None,
                 connect: false,
@@ -748,7 +748,7 @@ impl<'a> Radio<'a> {
                 None
             } else if released {
                 Some(Refresh::First(at))
-            } else if self.tagged && matches!(self.refresh, Some(Refresh::First(_))) {
+            } else if self.session.is_some() && matches!(self.refresh, Some(Refresh::First(_))) {
                 Some(Refresh::Final(at))
             } else {
                 None
@@ -907,10 +907,14 @@ impl<'a> Radio<'a> {
                             self.half.reset();
                         } else {
                             let ack = packet.command == 2 && self.half.phase == Phase::Ack;
-                            let seen = ack && packet.payload == rf::Handover::SEEN;
+                            let mut seen = false;
                             if ack {
-                                self.tagged = seen || packet.payload == rf::Handover::ACCEPT;
-                                if self.tagged {
+                                self.session = None;
+                                if let Some((session, accepted)) =
+                                    rf::Session::confirmation(packet.payload)
+                                {
+                                    self.session = Some(session);
+                                    seen = accepted;
                                     packet.payload = &[];
                                 }
                             }
@@ -1041,7 +1045,7 @@ impl<'a> Radio<'a> {
                 return Ok(false);
             }
             if let Some((sent, Pending::Write(out @ Outgoing::Keys(rows)))) = self.pending {
-                if self.tagged && self.keys.len() <= 1 && self.half.keys.stable == rows {
+                if self.session.is_some() && self.keys.len() <= 1 && self.half.keys.stable == rows {
                     self.finish_write(out, sent);
                 } else {
                     self.refresh = None;
@@ -1074,7 +1078,15 @@ impl<'a> Radio<'a> {
         let mut packet = out.packet(rf::side_device(side));
         let mut handover = [0; 4 + ROWS * 2];
         let mut keys = [0; ROWS * 2];
+        let idle;
         match out {
+            Outgoing::Status([status]) if self.half.keys.stable == [0; ROWS] => {
+                if let Some(encoded) = self.session.and_then(|s| s.idle_status(status)) {
+                    idle = encoded;
+                    packet.command = rf::IDLE_STATUS;
+                    packet.payload = &idle;
+                }
+            }
             Outgoing::Connect => {
                 let report = self.handover.as_ref().map_or(
                     rf::Handover {
@@ -1085,7 +1097,7 @@ impl<'a> Radio<'a> {
                 );
                 packet.payload = report.encode(&mut handover);
             }
-            Outgoing::Keys(rows) if self.tagged => {
+            Outgoing::Keys(rows) if self.session.is_some() => {
                 let report = self
                     .keys
                     .front()

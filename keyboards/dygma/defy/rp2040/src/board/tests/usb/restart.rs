@@ -64,7 +64,7 @@ fn interrupt_read(rig: &mut Rig<'_>, active: usize, now: u32, cut: usize) {
         .interrupt_read(ORIGIN.wrapping_add(now * 1000), &mut regs.irq, cut);
 }
 
-fn restart(rig: &mut Rig<'_>, active: usize, now: u32, visible: bool) {
+pub(super) fn restart(rig: &mut Rig<'_>, active: usize, now: u32, visible: bool) {
     let regs = &mut rig.hands[active].driver.matrix.0.regs;
     regs.bus
         .as_mut()

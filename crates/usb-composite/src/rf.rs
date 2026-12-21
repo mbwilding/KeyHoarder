@@ -63,6 +63,7 @@ pub struct Pipe {
     released: [u8; ROWS],
     last_keys: Option<rf::KeyReport>,
     tagged: bool,
+    session: rf::Session,
     fresh: bool,
     link: Link,
     rx: Deque<OwnedPacket, QUEUE_CAPACITY>,
@@ -90,6 +91,7 @@ impl Pipe {
             released: [0; ROWS],
             last_keys: None,
             tagged: false,
+            session: rf::Session::default(),
             fresh: false,
             link,
             rx: Deque::new(),
@@ -262,19 +264,42 @@ impl Pipe {
             })
             .and_then(|p| rf::Handover::decode(p.payload));
         if let Some(command) = effects.send {
+            let reply = handover.map(|h| h.reply(self.last_keys, self.session.next()));
             let request = Packet {
                 device: 0,
                 command,
                 more: false,
-                payload: handover.map_or(&[][..], |h| h.reply(self.last_keys)),
+                payload: reply.as_ref().map_or(&[][..], |bytes| bytes.as_slice()),
             };
             self.tx.enqueue(rf::outgoing(self.side, request)?)?;
         }
+        let mut callback = effects.callback;
+        let mut packet = packet;
+        if callback == Some(rf::IDLE_STATUS)
+            && self.tagged
+            && !registered
+            && !cable
+            && let Some(p) = packet
+            && !p.more
+            && let Some(status) = self.session.read_idle(p.payload)
+        {
+            battery.status_sample(self.side, status);
+            if self.last_keys.is_some_and(|keys| keys.rows != [0; ROWS]) {
+                callback = Some(HAS_KEYS);
+                packet = Some(Packet {
+                    command: HAS_KEYS,
+                    payload: &[],
+                    ..p
+                });
+            }
+        }
         let mut repeated = [0; ROWS];
-        let result = match effects.callback {
+        let result = match callback {
             Some(CONNECTED) if effects.send == Some(CONNECTED) => {
                 self.tagged = handover.is_some();
-                if !self.tagged {
+                if self.tagged {
+                    self.session = self.session.next();
+                } else {
                     self.last_keys = None;
                 }
                 self.released = handover.unwrap_or_default().held.rows;
@@ -342,7 +367,7 @@ impl Pipe {
             self.tx.clear();
         }
         result.map(|_| Dispatch {
-            command: effects.callback,
+            command: callback,
             more,
             repeated,
         })

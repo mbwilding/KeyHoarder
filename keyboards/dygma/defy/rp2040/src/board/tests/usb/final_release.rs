@@ -1,4 +1,5 @@
 use super::*;
+use dygma_protocol::{Packet, rf};
 
 #[test]
 fn the_final_release_recovers_without_more_typing() {
@@ -71,6 +72,7 @@ fn last_tap(
         assert_eq!(bus.transfers, transfers);
     }
     let mut idle = 0;
+    rig.hands[active].bus().statuses.clear();
     for now in 350..1450 {
         if now == 450 {
             idle = wakes(&rig.hands[active]);
@@ -86,8 +88,17 @@ fn last_tap(
     let bus = rig.hands[active].bus();
     assert_eq!(bus.key_writes.len(), if lost.is_some() { 5 } else { 2 });
     assert_eq!(bus.syncs, 0);
+    assert_eq!(bus.statuses.len(), 1);
+    assert_eq!(
+        bus.statuses[0].0,
+        if lost.is_some() { rf::IDLE_STATUS } else { 41 }
+    );
     match lost {
-        None | Some(3) => assert_eq!(reports, [(204, m, k)]),
+        None => assert_eq!(reports, [(204, m, k)]),
+        Some(3) => assert!(
+            matches!(reports[..], [(204, a, b), (1041..=1045, 0, 0)] if (a,b)==(m,k)),
+            "{speed} {reports:?}"
+        ),
         Some(n) => assert_eq!(reports, [(204, m, k), ([244, 247, 253][n], 0, 0)]),
     }
 }
@@ -182,4 +193,127 @@ fn mixed_loss(
             (344, held, 0)
         ]
     );
+}
+
+#[test]
+fn the_next_status_recovers_a_lost_idle_marker_without_more_key_writes() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            session(
+                delay,
+                fragment,
+                |_| {},
+                |io, rig, poll| {
+                    let mut reports = Vec::new();
+                    for now in START_MS..2140 {
+                        let mut rows = [[0; 5]; 2];
+                        if (200..240).contains(&now) {
+                            rows[active] = DOWN[active];
+                        }
+                        if now == 240 {
+                            rig.hands[active].bus().drop_idle = true;
+                        }
+                        if (240..300).contains(&now) && rig.hands[active].bus().key_writes.len() < 5
+                        {
+                            rig.hands[active].bus().drop_keys = Some([0; 5]);
+                        }
+                        rig.tick(now, 0, rows);
+                        poll();
+                        keyboard_reports(io, now, &mut reports);
+                    }
+                    let bus = rig.hands[active].bus();
+                    assert_eq!(bus.key_writes.len(), 5);
+                    assert!(!bus.drop_idle);
+                    assert!(
+                        matches!(reports[..], [(204, _, _), (2041..=2050, 0, 0)]),
+                        "{reports:?}"
+                    );
+                },
+            );
+        }
+    }
+}
+
+#[test]
+fn old_idle_status_cannot_release_a_key_after_reconnection() {
+    for active in 0..2 {
+        for visible in [false, true] {
+            session(
+                350,
+                5,
+                |_| {},
+                |io, rig, poll| {
+                    let side = SIDES[active];
+                    let mut reports = Vec::new();
+                    let mut old = 0;
+                    for now in START_MS..580 {
+                        let mut rows = [[0; 5]; 2];
+                        if now == 200 {
+                            let (command, byte) = *rig.hands[active].bus().statuses.last().unwrap();
+                            assert_eq!(command, rf::IDLE_STATUS);
+                            old = byte;
+                            restart::restart(rig, active, now, visible);
+                        }
+                        if (410..500).contains(&now) {
+                            rows[active] = DOWN[active];
+                        }
+                        if now == 450 {
+                            rig.connected(0);
+                            assert!(backlog::enqueue(
+                                &mut rig.pair,
+                                side,
+                                Packet {
+                                    command: rf::IDLE_STATUS,
+                                    device: rf::side_device(side),
+                                    more: false,
+                                    payload: &[old]
+                                }
+                            ));
+                        }
+                        rig.tick(now, 0, rows);
+                        poll();
+                        keyboard_reports(io, now, &mut reports);
+                    }
+                    assert!(
+                        matches!(reports[..], [(414, _, _), (504, 0, 0)]),
+                        "{active} {visible} {reports:?}"
+                    );
+                },
+            )
+        }
+    }
+}
+
+#[test]
+fn a_queued_idle_marker_must_precede_the_next_hold() {
+    for active in 0..2 {
+        session(
+            350,
+            5,
+            |_| {},
+            |io, rig, poll| {
+                let mut reports = Vec::new();
+                for now in START_MS..1250 {
+                    let mut rows = [[0; 5]; 2];
+                    if (200..240).contains(&now) || (1050..1200).contains(&now) {
+                        rows[active] = DOWN[active];
+                    }
+                    if (240..300).contains(&now) && rig.hands[active].bus().key_writes.len() < 5 {
+                        rig.hands[active].bus().drop_keys = Some([0; 5]);
+                    }
+                    if now == 1000 {
+                        backlog::fill(&mut rig.pair, SIDES[active]);
+                    }
+                    rig.tick(now, 0, rows);
+                    poll();
+                    keyboard_reports(io, now, &mut reports);
+                }
+                let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+                assert_eq!(
+                    reports,
+                    [(204, m, k), (1127, 0, 0), (1128, m, k), (1204, 0, 0)]
+                );
+            },
+        );
+    }
 }

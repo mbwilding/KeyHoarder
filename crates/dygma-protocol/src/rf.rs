@@ -96,15 +96,15 @@ pub struct Handover {
 }
 
 impl Handover {
-    pub const OFFER: &'static [u8] = b"DFK1";
-    pub const ACCEPT: &'static [u8] = &[2];
-    pub const SEEN: &'static [u8] = &[3];
+    pub const OFFER: &'static [u8] = b"DFK4";
+    pub const ACCEPT: &'static [u8] = &[0x40];
+    pub const SEEN: &'static [u8] = &[0x41];
 
     pub fn encode(self, out: &mut [u8; 4 + ROWS * 2]) -> &[u8] {
         if self.held.rows == [0; ROWS] {
             return Self::OFFER;
         }
-        out[..4].copy_from_slice(if self.queued { b"DFK3" } else { b"DFK2" });
+        out[..4].copy_from_slice(if self.queued { b"DFK6" } else { b"DFK5" });
         out[4..4 + ROWS].copy_from_slice(&self.held.rows);
         out[4 + ROWS..].copy_from_slice(&self.held.alternate);
         out
@@ -116,8 +116,8 @@ impl Handover {
         }
         let (tag, rows) = bytes.split_first_chunk::<4>()?;
         let queued = match tag {
-            b"DFK2" => false,
-            b"DFK3" => true,
+            b"DFK5" => false,
+            b"DFK6" => true,
             _ => return None,
         };
         let (&rows, bits) = rows.split_first_chunk::<ROWS>()?;
@@ -125,11 +125,48 @@ impl Handover {
         (rows != [0; ROWS] && held.alternate == bits).then_some(Self { held, queued })
     }
 
-    pub fn reply(self, previous: Option<KeyReport>) -> &'static [u8] {
-        if self.queued && previous == Some(self.held) {
-            Self::SEEN
-        } else {
-            Self::ACCEPT
+    pub fn reply(self, previous: Option<KeyReport>, session: Session) -> [u8; 1] {
+        let seen = self.queued && previous == Some(self.held);
+        [0x40 | (session.0 << 1) | u8::from(seen)]
+    }
+}
+
+/// A one-byte charge status that also reports an idle matrix on a negotiated link.
+pub const IDLE_STATUS: u8 = 0xa9;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Session(u8);
+
+impl Session {
+    pub fn next(self) -> Self {
+        Self((self.0 + 1) & 31)
+    }
+
+    pub fn confirmation(payload: &[u8]) -> Option<(Self, bool)> {
+        match payload {
+            &[byte @ 0x40..=0x7f] => Some((Self((byte >> 1) & 31), byte & 1 != 0)),
+            _ => None,
+        }
+    }
+
+    pub fn idle_status(self, status: u8) -> Option<[u8; 1]> {
+        let code = match status {
+            0..=3 => status,
+            255 => 4,
+            _ => return None,
+        };
+        Some([(self.0 << 3) | code])
+    }
+
+    pub fn read_idle(self, payload: &[u8]) -> Option<u8> {
+        let &[byte] = payload else { return None };
+        if byte >> 3 != self.0 {
+            return None;
+        }
+        match byte & 7 {
+            status @ 0..=3 => Some(status),
+            4 => Some(255),
+            _ => None,
         }
     }
 }

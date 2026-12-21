@@ -4,9 +4,9 @@ On 20 December 2026 we verified the [Defy 2.6.0 keyscanner package](https://gith
 
 ## Wired lab build
 
-**Do not install this package on the keyboard.** The wired application has passed offline tests. It has no battery charging control, battery monitoring, radio or Bluetooth pairing. Independent scanner recovery, the installed loader and board power limits are unverified. [Dygma’s recovery guide](https://support.dygma.com/hc/en-us/articles/15268333842333-I-can-t-flash-the-firmware-of-my-Dygma-Defy-or-Dygma-Raise-2) covers the Neuron. Its UF2 instructions apply to the wired Neuron. They do not establish a recovery route for either half.
+**Do not install this package on the keyboard.** The wired application has passed offline tests. The [coprocessor protocol](defy-power.md) is tested offline only. The board build has no physical battery monitoring, charging control, radio or Bluetooth pairing. Independent scanner recovery, the installed loader and board power limits are unverified. [Dygma’s recovery guide](https://support.dygma.com/hc/en-us/articles/15268333842333-I-can-t-flash-the-firmware-of-my-Dygma-Defy-or-Dygma-Raise-2) covers the Neuron. Its UF2 instructions apply to the wired Neuron. They do not establish a recovery route for either half.
 
-Run the [lab tests](../keyboards/dygma/defy/rp2040/layout/test.sh) from the repository root in the project Nix shell. They need `uv`, the stock [2.6.0 release](stock-half.md#reproduce-the-trace) and the local Git mirror below. The script reads local files and uses no keyboard transport. It replaces the output only after replay, readback and rollback tests pass.
+Run the [lab tests](../keyboards/dygma/defy/rp2040/layout/test.sh) from the repository root in the project Nix shell. They need `uv`, the stock [2.6.0 release](stock-half.md#reproduce-the-trace) and the local Git mirror below. The [historical RF loader replay](defy-power.md#historical-rf-loader-replay) uses the same mirror. The [reply queue replay](defy-power.md#delayed-radio-replies) then checks the embedded coprocessor application. The script reads local files and uses no keyboard transport. It replaces the output only after replay, readback and rollback tests pass.
 
 ```sh
 mkdir -p official/boot-audit
@@ -17,7 +17,7 @@ keyboards/dygma/defy/rp2040/layout/test.sh
 sha256sum target/half/defy-wired-lab.bin
 ```
 
-The 20 December 2026 package is 14,848 bytes with SHA256 `535431c666f328d2bd825e91e2a1269d9d833e1eebc14b1612df04e7f3e2d564`. Two builds matched. The [packager](../keyboards/dygma/defy/rp2040/layout/package.py) uses program version `0x00010000`, a 28 byte seal at offset zero, a checksummed program at file offset 4096 and zero fill to a 256 byte boundary. Program offset 0x100 holds the exception table, 0x1c0 holds the two lighting parameters and 0x200 holds linked code. The published loader already runs from XIP. This package relies on that loader and contains no boot ROM flash setup or replacement loader. Both halves use the same program and sample GPIO 25.
+The 21 December 2026 package is 16,384 bytes with SHA256 `e5a6bf13143bb0643d498a884e4f60ed3ebc717a858dd72718b7730399a22e84`. Two builds matched. Compared with the earlier `b5b335dd` package, three Thumb instructions changed order at file offset 9812. They store the same value in two stack slots and copy it to R5. Only the two CRC fields changed elsewhere. The [packager](../keyboards/dygma/defy/rp2040/layout/package.py) uses program version `0x00010000`, a 28 byte seal at offset zero, a checksummed program at file offset 4096 and zero fill to a 256 byte boundary. Program offset 0x100 holds the exception table, 0x1c0 holds the two lighting parameters and 0x200 holds linked code. The published loader already runs from XIP. This package relies on that loader and contains no boot ROM flash setup or replacement loader. Both halves use the same program and sample GPIO 25.
 
 The exported lab settings use the existing simulated LED current register value 37 and leave strip power untouched. The strip tests also build a separate in-memory variant with brightness capped at 64. Neither number has been verified as a hardware limit. The Neuron and Voyager installers must never receive these files.
 
@@ -31,6 +31,8 @@ The exported lab settings use the existing simulated LED current register value 
 
 ## Source inventory
 
+No public Defy implementation was found in RMK. Its [matrix scanner](https://github.com/rmk-rs/rmk/blob/ecd26eca6b75a1e67c77b62bef1b6eada0f66ea8/rmk/src/matrix.rs#L314-L343) also waits for GPIO activity when idle. Its [RP2040 split example](https://github.com/rmk-rs/rmk/blob/ecd26eca6b75a1e67c77b62bef1b6eada0f66ea8/examples/use_config/rp2040_split/keyboard.toml#L44-L74) uses UART. The Defy needs the Neuron SPI protocol and its own loader sequence.
+
 The public Dygmalab organisation listed 60 repositories. Searches found the includes for `Keyscanner.hpp`, `WiredCommunication.hpp` and `LEDManagement.hpp` but no implementations of those headers. The following reference checkouts are under ignored `official/`. The first column identifies the fresh checkouts. Use the revisions in the last column to trace 2.6.0.
 
 | Repository | Evidence | Release revision |
@@ -42,6 +44,32 @@ The public Dygmalab organisation listed 60 repositories. Searches found the incl
 
 The pinned objects are in the existing [Neuron submodules](defy-2.6.0.md#source-revisions). The 2.6.0 Makefile builds `Upgrade.cpp` and `KeyScannerFlasher.cpp`. The newer checkout has different paths and behaviour.
 
+## Restoring stock with Bazecor
+
+The Defy Wireless Neuron keeps its original N2 bootloader. Both half packages start at flash offset `0x5000` and leave the RP2040 bootloaders in place. The [physical recovery button](neuron-flash.md#return-to-stock-with-bazecor) puts the Neuron into N2. [Bazecor 1.13.0](https://github.com/Dygmalab/Bazecor/blob/v1.13.0/src/renderer/controller/FlashingProcedure/machine.ts#L128-L145) skips the halves when it finds the Neuron in bootloader mode. After restoring the Neuron, its stock application handles the second pass over the cables.
+
+The [stock Neuron](https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L76-L125) resets the halves, sends Begin to both loaders and checks the left half for confirmation. Its [connection handler](https://github.com/Dygmalab/DefyCommunications/blob/bd2d9b0f94764b793dd5e9f46671c403ccbdec02/src/device/neuron/common/Communications_side.cpp#L200-L221) accepts CONNECTED by command and answers with an empty payload. The scanner advertises its faster timeout in the CONNECTED payload and still accepts this reply. The ARM tests include a press and release at row zero, bit zero. The physical confirmation on stock with custom halves remains untested.
+
+Bazecor sends [Focus upgrade commands](history/focus-upgrade.md) to the stock application. It targets the right half first, then the left. The [stock bridge](https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L222-L300) forwards writes over I2C, erases each 4096 byte sector on its first write, checks the CRC32 of each 256 byte block, requests validation and resets both halves after Finish. The old Rust Focus handler discarded binary writes. The Rust controller continues to use HID and has no live half writer.
+
+Run the [offline Bazecor test](../keyboards/dygma/defy/tests/bazecor.mjs) after the [wired lab build](#wired-lab-build) from the repository root. Use Node 24.22.3 with the Bazecor v1.13.0 Git object in `official/Bazecor` and the local 2.6.0 release.
+
+```sh
+node --experimental-vm-modules keyboards/dygma/defy/tests/bazecor.mjs
+```
+
+The test runs the pinned TypeScript Neuron and half flashers with simulated ports, delays, CRC32 and logging. It supplies the images directly. It checks contiguous addresses, the Neuron application payload digest, both half seals, every write and the final flash contents. This exercises the flashing routines only. It does not run the Electron interface, real USB, the stock bridge or physical flash.
+
+| Starting state | Observed result |
+| --- | --- |
+| Two stock halves with the lab image supplied | 64 blocks written per half, both valid |
+| Neuron bootloader with stock HEX and pairing erase off | 178,008 bytes from `0x27000`, erase ended at `0x72000` exclusive |
+| Both lab halves with the stock image supplied | 863 blocks and 54 sector erases per half, both restored |
+| Stock right and lab left | Right skipped, left restored |
+| Erased right seal and stock left seal over the wrong program | Right restored, invalid left skipped |
+
+**An interrupted restore can leave a half unbootable.** The [side flasher](https://github.com/Dygmalab/Bazecor/blob/v1.13.0/src/api/flash/defyFlasher/sideFlasher.ts#L257-L319) compares the program CRC from the seal. The [normal update](https://github.com/Dygmalab/Bazecor/blob/v1.13.0/src/renderer/controller/FlashingProcedure/actions.ts#L168-L181) disables forced writes. A matching seal can therefore suppress repair even if the body fails validation. Dygma describes Force Sides Flash in a [separate factory tool](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard). We have not verified that tool or independent recovery on this board.
+
 ## Recovery rehearsal
 
 The [loader library](../crates/defy-half-loader/src/lib.rs) models a single selected half after reset. The tagged Neuron's `src/common.h` gives P0.04 SDA, P0.05 SCL and 100 kHz. `Twi_master.h` selects TWIM0. `KeyboardManager.h` gives left 0x5a and right 0x5b. `KeyboardManager.cpp` drives reset low for 10 ms, releases to an input and waits 50 ms. Check socket assignment and actual PCB wiring before using these signals.
@@ -50,11 +78,13 @@ The first 28 bytes form a seal. Its CRC32 with the checksum field zeroed is `ac9
 
 The simulated loader uses the example's flash offset 0x5000, program offset 0x6000, 4096 byte erase and 256 byte write units. The active loader must report its own geometry. The rehearsal reads the 44 byte info and current seal, checks the rounded extent, erases 54 pages covering 0x5000 to 0x3b000 exclusive, checks all 863 write replies, reads back all 864 blocks including the unused tail and requires validation before the jump. Both mock addresses produced identical bytes. CRC checks detect corruption. They do not establish device identity or authorise a write.
 
+The restore rehearsal also protects the [stock RF address sector](defy-power.md#rf-startup-and-pairing). A valid test image extending 256 bytes into that sector failed before the first erase. An ordinary restore left the sector unchanged.
+
 The separate [installed image comparison](../crates/defy-half-loader/src/lib.rs) checks the loader layout, available space and installed seal before reading the package in 256 byte blocks. It stops at the first mismatch and sends no erase, program, validation or jump commands. It ignores bytes after the package because the stock release does not specify them. The simulation compared all 220,928 bytes across 863 blocks on each mock address and rejected damage in every block of a smaller fixture. This checks a proposed recovery image against simulated flash. It does not make a backup or extend the physical Neuron survey beyond the seal.
 
 The [interruption tests](../crates/defy-half-loader/tests/recovery.rs) stop each of the 54 erases and 863 writes halfway through or after completion before acknowledgement. All 1,834 cases stopped without a jump. Restarting with the retained flash and a fresh simulated loader restored the exact package and left the final 256 bytes erased. This assumes the loader remains accessible with a damaged seal. Real power loss can leave other patterns of damage.
 
-The loader replay also checked each 256 byte stock read through the published read handler with the copy and I2C calls modelled. The Rust rehearsal rejects a mismatch in the seal, padding, program, vectors or erased tail before asking for validation. The lab package needs four erase operations and 58 writes. Starting from stock on each side, the rehearsal interrupted each operation halfway and after completion before acknowledgement. All 248 interrupted installs and two successful installs rolled back to the exact stock bytes, with flash beyond the candidate erase span untouched during the install. Each reboot took its program version from retained flash.
+The loader replay also checked each 256 byte stock read through the published read handler with the copy and I2C calls modelled. The Rust rehearsal rejects a mismatch in the seal, padding, program, vectors or erased tail before asking for validation. The lab package needs four erase operations and 64 writes. Starting from stock on each side, the rehearsal interrupted each operation halfway and after completion before acknowledgement. All 272 interrupted installs and two successful installs rolled back to the exact stock bytes, with flash beyond the candidate erase span untouched during the install. Each reboot took its program version from retained flash.
 
 The recovery writer only runs against a model. Before any write, verify BOOTSEL or independent recovery on the actual board, identify both devices and confirm the offsets, flash capacity semantics, page sizes, stop conditions and reset timing. Check the last page's unused 256 bytes and establish rollback after interrupted writes. Keep the published backup outside the build. The Neuron cannot hold a complete package in RAM, so a device installer needs a verified host stream.
 
@@ -70,6 +100,8 @@ cargo run --locked -p defy-half-loader --example check-half-backup -- \
 ```
 
 ### Cable recovery limits
+
+The published loader passed 18 Begin and Finish replays across the stock and lab images, including checks at 199,999 µs, 200,000 µs and 90 seconds. In 12 recovery cases a simulated repair followed by Finish left the loader servicing commands. Preserve the Neuron reset after Finish. Using the advertised `0x5100` as a jump target reads zero vectors. The [validated seal](#watchdog-recovery) points to `0x6000`.
 
 In the [published loader replay](#watchdog-recovery), a reset followed by Begin at 50 ms kept the loader listening through 3 seconds. Without Begin, the last tested command opportunity was at 199,999 µs on the loader timer. Validation started at 200,000 µs. Startup consumes part of that window. A bad seal or program checksum returned to command handling. A valid application that hangs can still pass validation, so a fresh external reset and early Begin are needed to intercept it. A watchdog reset alone can start the same faulty image again.
 
@@ -134,13 +166,15 @@ The stock dirty flag and 15 ms timer at `511C..5136` and `527E` limit refresh. R
 
 The [DMA driver](../keyboards/dygma/defy/rp2040/src/board/dma.rs) uses SPI0 transmit and receive requests 16 and 17 as described in the [RP2040 datasheet](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf) and [Pico SPI example](https://github.com/raspberrypi/pico-examples/blob/master/spi/spi_dma/spi_dma.c). Channel 1 drains received bytes to a fixed sink. Channel 0 sends a static 200 byte PWM frame. Startup writes remain synchronous. Only reuse the buffers after completion or a peripheral reset. The error path stops optional underglow before resetting the whole DMA block. No other DMA users may share this controller.
 
-Call `Board::poll` between scans to release chip select once both channels and SPI0 are idle. A bus error or a pending transfer after 2,100 µs invalidates the cached frame and resets the bus. These checks require ongoing service. While the transfer owns SPI0, `scan` still samples and debounces keys. Neuron communication waits for a free bus.
+The ARM loop checks completion after a DMA interrupt or timer wake. Manual tests call `Board::poll` between scans to release chip select once both channels and SPI0 are idle. A bus error or a pending transfer after 2,100 µs invalidates the cached frame and resets the bus. These checks require ongoing service. While the transfer owns SPI0, `scan` still samples and debounces keys. Neuron communication waits for a free bus.
 
 The first DMA implementation still spent 1,293 µs in the scan that sent the layer key change. It waited synchronously for the Neuron between transactions. The following change addresses that overrun.
 
 ### Nonblocking Neuron exchange
 
-Call `Board::scan(now_ms)` every millisecond and `Board::poll()` frequently between scans until it reports idle. Each scan samples and debounces the matrix, even during an unfinished exchange. The [protocol](../keyboards/dygma/defy/rp2040/src/lib.rs) retains the transmitted rows until confirmation. A new stable matrix can then be sent on the next service. Multiple pending service requests collapse to the latest scan. The synchronous host adapter drives the same protocol to completion.
+The [wired lab entry](#idle-and-wake) schedules its own work. For manual driver tests, call `Board::scan(now_ms)` every millisecond and `Board::poll()` frequently between scans until it reports idle. Each scan samples and debounces the matrix, even during an unfinished exchange. The [protocol](../keyboards/dygma/defy/rp2040/src/lib.rs) retains the transmitted rows until confirmation. A new stable matrix can then be sent on the next service. Multiple pending service requests collapse to the latest scan. The synchronous host adapter drives the same protocol to completion.
+
+The [shared SPI tests](defy-power.md#shared-spi-scheduling) add a third client to this model. The wired lab leaves its pins untouched.
 
 Once the first matrix snapshot is confirmed, a change to a debounced key starts a write request immediately. That saves one status transfer and its rearm delay on each key change. The request still validates the armed status and waits for the grant, data reply and confirmation. Startup and resynchronisation retain the initial status check. Idle scans still poll for Neuron traffic because only the halves can supply the SPI clock. The debounce loop skips a row only when the new sample matches both the previous sample and the stable state.
 
@@ -200,11 +234,11 @@ The jump command at `68A` uses the supplied offset. With `0x5100` its vector rea
 
 The normal boot fragment starts at `9CC` after validation. It disables SysTick, disables and clears interrupts in the NVIC, sets reset bits `0x01fbeda3` and reads the program offset from `0x1000500c`. With the stock seal the helper at `4E0` sets VTOR to `0x10006100`, loads MSP with `0x20042000` and branches to `0x100061f6` with PRIMASK clear. Replay stops there. The stock application never executes. The reset write sets bits and does not establish the previous register value.
 
-The [Rust startup code](../keyboards/dygma/defy/rp2040/src/board/boot.rs) assumes core 0, a parked second core, initialised RAM, idle peripherals and exclusive clock ownership. The inspection entry masks interrupts. Startup checks the reference selection, stable oscillator, inactive watchdog and reset reason. For the exact reset mask above it restarts PLL_USB and releases GPIO, pads and timer. The prepared path requires released peripherals and a locked USB PLL with the expected factors.
+The [Rust startup code](../keyboards/dygma/defy/rp2040/src/board/boot.rs) assumes core 0, a parked second core, initialised RAM, idle peripherals and exclusive clock ownership. The inspection entry masks interrupts. Startup checks the reference selection, stable oscillator, inactive watchdog and reset reason. The loader sets reset bits without clearing existing ones. Startup accepts the mask above with any combination of DMA, I2C0 and I2C1 already in reset. It restarts PLL_USB and releases GPIO, pads and timer. The scanner resets DMA itself and leaves I2C untouched. All seven extra combinations passed ARM replay. The prepared path requires released peripherals and a locked USB PLL with the expected factors.
 
 Startup switches the system clock to the reference before configuring the PLLs. Assuming 12 MHz input, feedback divider 100 and post dividers 5 and 4 give 60 MHz for PLL_SYS. PLL_USB uses 5 and 5 for the 48 MHz peripheral clock. Each wait is bounded and startup checks that the microsecond counter advances before enabling the watchdog or driving pins. Failure after a clock change can leave a partial configuration. No rollback to the loader is implemented.
 
-The wired loop samples every millisecond, skips missed ticks without drifting and polls the link between scans. It feeds the two second watchdog after scans at intervals of at least 100 ms. The watchdog monitors loop progress, so communication errors alone do not trigger reset. The watchdog is armed after clock checks and before board initialisation. A failure before arming cannot rely on a watchdog reset.
+The [wired scheduler](#idle-and-wake) skips missed ticks without drifting. It feeds the two second watchdog at intervals of at least 100 ms. The watchdog monitors loop progress, so communication errors alone do not trigger reset. The watchdog is armed after clock checks and before board initialisation. A failure before arming cannot rely on a watchdog reset.
 
 #### Watchdog recovery
 
@@ -232,7 +266,7 @@ RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Zemit-stack-sizes" cargo build -Zbuild-std=core \
 python3 keyboards/dygma/defy/rp2040/layout/check.py target/thumbv6m-none-eabi/release/half-layout
 ```
 
-The [layout check](../keyboards/dygma/defy/rp2040/layout/check.py) accepts only three loadable segments with the intended addresses and permissions. On 20 December 2026 the ELF contained 9,904 bytes of code and constants, 416 bytes of zero initialised static RAM and no initialised data. The 31 compiler stack records totalled 8,640 bytes with a largest frame of 4,016 bytes. The sum is a screening check. It does not establish actual peak stack use or account for unreported frames, recursion or interrupts. Seven modified layouts failed inspection, including attempts to place a segment at the start of flash.
+The [layout check](../keyboards/dygma/defy/rp2040/layout/check.py) accepts only three loadable segments with the intended addresses and permissions. On 21 December 2026 the ELF contained 11,580 bytes of code and constants, 416 bytes of zero initialised static RAM and no initialised data. The 32 compiler stack records totalled 10,060 bytes with a largest frame of 4,712 bytes. The sum is a screening check. It does not establish actual peak stack use or account for unreported frames, recursion or interrupts. Seven modified layouts failed inspection, including attempts to place a segment at the start of flash.
 
 Run the replay with `uv` and a local mirror of the release history. Both input files are pinned by SHA256.
 
@@ -245,11 +279,11 @@ uv run keyboards/dygma/defy/rp2040/layout/replay.py \
   'official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin'
 ```
 
-A Cortex M0 instance validates the sealed program and executes either the normal loader jump or the command jump. The CPU loads the initial stack and entry from the packaged vectors. RAM begins filled with `A5`. The entry masks interrupts and clears exactly the linked BSS. Replay checks the stack pointer, all 416 cleared bytes, the reserved prefix and the next 32 bytes. A guard page sits below the stack. The peripheral model supplies either the loader reset mask or prepared hardware and advances the timer on reads. Both reset states passed on each side with a key press spanning timer wrap, a release, key LED output and a watchdog feed. The right side also submitted strip DMA. Stack patterns changed across at most 7,332 bytes. Eleven injected startup failures stopped with the expected error codes. These checks cannot measure physical latency or establish electrical behaviour.
+A Cortex M0 instance validates the sealed program and executes either the normal loader jump or the command jump. The CPU loads the initial stack and entry from the packaged vectors. RAM begins filled with `A5`. The entry masks interrupts and clears exactly the linked BSS. Replay checks the stack pointer, all 416 cleared bytes, the reserved prefix and the next 32 bytes. A guard page sits below the stack. The peripheral model supplies either the loader reset mask or prepared hardware and advances the timer on reads. Both reset states passed on each side with a key press spanning timer wrap, a release, key LED output and a watchdog feed. The right side also submitted strip DMA. Stack patterns changed across at most 8,516 bytes. Eleven injected startup failures stopped with the expected error codes. These checks cannot measure physical latency or establish electrical behaviour.
 
 ## Wired prototype
 
-The [RP2040 library](../keyboards/dygma/defy/rp2040/src/lib.rs) takes five sampled switch bytes and debounces each bit independently for 5 ms. It exchanges SPI frames with the existing Neuron controller, sends changed rows and reads one pending packet per service. It stores ten layers of 35 key and 53 underglow indices, a 16 entry RGBW palette and independent brightness levels. The [shared renderer](../crates/keyboard-lighting/src/lib.rs) with the [Defy packet and LED mapping](../keyboards/dygma/defy/rp2040/src/lights.rs) handles layers, optional 200 ms layer fades, Rainbow, Rainbow Wave, local Stalker trails and solid RGBW colours. Animations use the half’s local clock with a 16 ms refresh interval. The halves can differ in phase following a restart. The sleep command blanks illumination while scanning continues. A brightness update can restore it.
+The [RP2040 library](../keyboards/dygma/defy/rp2040/src/lib.rs) takes five sampled switch bytes and debounces each bit independently for 5 ms. It exchanges SPI frames with the existing Neuron controller, sends changed rows and reads one pending packet per service. It stores ten layers of 35 key and 53 underglow indices, a 16 entry RGBW palette and independent brightness levels. The [shared renderer](../crates/keyboard-lighting/src/lib.rs) with the [Defy packet and LED mapping](../keyboards/dygma/defy/rp2040/src/lights.rs) handles layers, optional 200 ms layer fades, Rainbow, Rainbow Wave, local Stalker trails and solid RGBW colours. Animations use the half’s local clock with a 16 ms refresh interval. The halves can differ in phase following a restart. The sleep command blanks illumination and keeps switch wake enabled. A brightness update can restore it.
 
 ### Energy saving and wake
 
@@ -257,7 +291,7 @@ The Neuron forwards the saved `wireless.battery.savingMode` byte as command 42 o
 
 The [idle timers](lighting-stock.md#automatic-idle-lighting-and-side-sleep) default to ten minutes when fully wired and five minutes otherwise. True sleep defaults to off. When enabled, its default delay is one more minute after the wireless lights go out. A fully cabled keyboard never requests side sleep. In the [wired test](../keyboards/dygma/defy/rp2040/tests/wired.rs) with one second for each timer, the controller requests sleep at 2,002 ms. A layer press at 2,040 ms cancels sleep at 2,045 ms and activates that layer on either hand. The simulated scan continues while dark.
 
-The lab half skips animation updates at zero brightness. When saving is enabled, a supplied battery level of 20 percent or less turns off the underglow and leaves the key LEDs available. This is our policy. Bazecor describes the threshold but the stock reduction has not been verified. A link reset retains the local reading. A fresh boot starts with no reading. The lab application has no physical battery input, charging control or processor sleep. Actual current, sleep and wake remain unmeasured.
+The lab half skips animation updates at zero brightness. When saving is enabled, a supplied battery level of 20 percent or less turns off the underglow and leaves the key LEDs available. This is our policy. Bazecor describes the threshold but the stock reduction has not been verified. A link reset retains the local reading. A fresh boot starts with no reading. The lab application has no physical battery input or charging control. It uses processor wait between events. Actual current, sleep and wake remain unmeasured.
 
 ### Firmware status displays
 
@@ -267,9 +301,19 @@ The battery packet carries a spare byte. Each half needs a local reading via `Ha
 
 These displays have host tests with simulated readings. The lab build lacks battery sensing, charging control and a live Bluetooth connection. The controller sends inactive pairing data. Actual colours and positions still need checking on hardware.
 
-Each half initiates SPI transfers. For this experiment we service the link once per millisecond while wired. Idle scans read a second status because the first reply was already armed. This uses the existing wiring without assuming a spare interrupt pin. The [integration test](../keyboards/dygma/defy/rp2040/tests/wired.rs) gives the idle half the first turn on every tick. After the engine switches layer, the idle half selects the new colours on its next tick for press and release, either initiating hand and both socket assignments. The test also covers a corrupted slot and a Neuron reset across timer wrap.
+### Idle and wake
 
-The [paired ARM tests](../keyboards/dygma/defy/rp2040/layout/replay.py) boot two copies of the same package and relay their SPI transactions to a [native Rust controller](../keyboards/dygma/defy/rp2040/examples/half-peer.rs) using the normal split link and keyboard engine. The tests run with either hand holding a momentary layer, with and without strip output. They verify matrix state, layer, key PWM and strip frames before, during and after the press. The timers advance on register reads, the CPUs alternate at 100 tick intervals and DMA completes immediately. Use the separate timed register model for latency estimates.
+The [stock and Rust scanner comparison](defy-power.md#comparing-the-scanners) covers clean presses, bounce, rapid taps and idle activity.
+
+The [ARM loop](../keyboards/dygma/defy/rp2040/src/board/idle.rs) samples the matrix once at startup. When raw and debounced rows are clear, all rows drive low and the eight column inputs enable low level interrupts. A press wakes the core, restores the row outputs and starts a scan. While any switch is held or settling, a 1 ms timer drives scans with independent 5 ms debounce. This also detects additional keys on a held column. The timer runs across counter wrap.
+
+Core 0 uses `DSB` and `WFI` with interrupts masked. Pending enabled interrupts wake the core without entering the exception stops. Timer alarm 0 covers deadlines including the 131 µs Neuron rearm delay. [DMA IRQ 0](https://github.com/raspberrypi/pico-sdk/blob/master/src/rp2040/hardware_regs/include/hardware/regs/intctrl.h) wakes it for key LED receive completion on channel 1. The timer also bounds the wait if an interrupt is lost. Short SPI transfers still require FIFO service. A sleep command permits 8 ms between idle link checks. A switch can wake the half earlier.
+
+In 100 ms of ARM replay each idle half sampled once and sent one matrix snapshot. With one 15 ms press each half scanned 23 times and sent initial, pressed and released rows. The replay checks both edges arrive within 7 ms of the simulated switch transition, including wake from sleep. A separate run on each hand rejected a 500 µs pulse, then reported two overlapping presses and releases on the same column in order. It models the interrupts and timer. It cannot measure real latency, current draw or electrical behaviour.
+
+Each half initiates SPI transfers. In normal operation we service the wired link once per millisecond. Idle scans read a second status because the first reply was already armed. This uses the existing wiring without assuming a spare interrupt pin. The [integration test](../keyboards/dygma/defy/rp2040/tests/wired.rs) gives the idle half the first turn on every tick. After the engine switches layer, the idle half selects the new colours on its next tick for press and release, either initiating hand and both socket assignments. The test also covers a corrupted slot and a Neuron reset across timer wrap.
+
+The [paired ARM tests](../keyboards/dygma/defy/rp2040/layout/replay.py) boot two copies of the same package and relay their SPI transactions to a [native Rust controller](../keyboards/dygma/defy/rp2040/examples/half-peer.rs) using the normal split link and keyboard engine. The tests run with either hand holding a momentary layer, with and without strip output. They verify matrix state, layer, key PWM and strip frames before, during and after the press. Timers advance on register reads and simulated waits. The CPUs alternate at 100 tick intervals. Key LED DMA takes 800 simulated microseconds and strip DMA completes immediately. Use the separate timed register model for latency estimates.
 
 The simpler wired test rearms immediately. The register tests above also simulate delayed replies. Actual transfer spacing, scan load, LED refresh, power and visible latency remain unmeasured. The wired lab package still needs physical verification of reset, loader compatibility, GPIO, LEDs, power and timing. Charging and radio require separate board work. Keep the devices on stock half firmware until recovery is demonstrated.
 

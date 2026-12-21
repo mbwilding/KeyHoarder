@@ -1,0 +1,302 @@
+# Defy half battery telemetry
+
+[Monitor](../keyboards/dygma/defy/rp2040/src/power.rs) processes readings from the half’s coprocessor. It only issues read requests. It does not configure a charger, drive GPIOs or provide battery protection. No physical charging, discharge, current draw or low voltage cut-off has been verified. The monitor alone cannot establish that a half is ready to install.
+
+## Evidence
+
+Offsets below are file offsets in the [2.6.0 wireless scanner](https://github.com/Dygmalab/Firmware-release/blob/main/Defy/Wireless%20Neuron/2.6.0/keyscanner.bin), SHA256 `ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d`. See [stock half analysis](stock-half.md) for the layout. The recovered interface is between processors. The available scanner sources do not identify charger pins, a gauge model or a safe charge current.
+
+The service at `f090` schedules three requests once a second. The request queue at `13a94` dispatches them using the table at `21930`. All three requests use empty payloads. The parser at `1f0c` and table at `20558` establish payload sizes. The dispatcher at `1310c` checks outstanding requests for replies and dispatches events independently. Its two tables are at `217c4` and `21858`. The application callback at `15178` uses the table at `31924`.
+
+| Reading | Builder | Request | Reply | Event | Payload | Callback |
+| --- | --- | --- | --- | --- | --- | --- |
+| Mode | `2c0c` | `0025` | `8025` | `4025` | One byte | `151be` |
+| Charge status | `2e2c` | `0022` | `8022` | `4022` | One byte | `eb04` |
+| Battery voltage | `2c94` | `0021` | `8021` | `4021` | Two bytes, little endian mV | `f948` |
+
+The LED routine at `ca80` shows the level for status 0, animates charging for 1 and displays full for 2. Status 3 and 255 have no corresponding display. Leaving status 1 or 2 clears the voltage history so a fresh reading is needed. The Neuron receives one byte each for charge status (command 41 at `f008`) and percentage (command 40 at `edac`). Repeated status reports matter because the [Neuron filter](../crates/dygma-split-link/src/battery.rs) counts matching samples.
+
+## Conversion and timing
+
+The scanner ignores measurements at or below 2700 mV, caps readings at 4155 mV and seeds 60 slots with the first reading. The filter at `f6cc` selects the most frequent voltage. Our rolling counts use fixed storage and two bounded passes. A tie uses the first matching slot. Stock tie order depends on its hash table.
+
+The percentage routine at `e868` searches a logarithmic curve, then `f1ac` converts the result to a percentage. For percentage `p`, the corresponding voltage in volts is
+
+```text
+t = 19.78 * (1 - p / 100)
+V = (100 + 0.21 * log10(0.1 * (20 - t)) - 98.4) / 0.4163332
+```
+
+The firmware uses integer thresholds rounded up to the next millivolt for percentages 2 through 100. The host test checks every integer voltage from 2701 to 4155 against the inverse using the original coefficient precision. The minimum is 1%. We saturate at 100% from 3995 mV upwards. Stock substitutes 3.994 V above 3995 mV, which can report 99% at a higher voltage. Mode byte 1 selects the extra stepped conversion at `eb48`. Other known mode bytes 2, 3 and 255 use the unadjusted percentage. No mode is inferred from a cable or a pin.
+
+Use `wake_in_ms(now_ms)` to schedule the next request or timeout. Each unsolicited reading suppresses its corresponding request in the next one second cycle. With all three readings arriving as events, the monitor sends no queries. Call `request(now_ms)` when the transport can send. A missing reply allows the next request after 200 ms. Call `accept` only on complete frames with a valid CRC. An event can update a value without completing a pending request. A missing reading expires after three sample periods as `request` advances. These timeouts are local policy. There is no transaction number to distinguish a reply delayed a full cycle. Reset the monitor on a coprocessor restart.
+
+Run `cargo test --locked --release -p defy-half power` in the Nix shell. The tests cover synthetic replies, unsolicited events, stale and malformed input, timer wrap, charge transitions, filtering and conversion. They do not exercise the coprocessor or charger. Next, compare the three request and response pairs against traffic from stock halves, confirm status transitions and characterise independent charging and shutdown behaviour before enabling battery operation.
+
+## Application frames and radio
+
+The [Rust framing code](../keyboards/dygma/defy/rp2040/src/coprocessor.rs) handles a stream of `DS` frames. Each has a little endian command and total length, up to 64 payload bytes, and a little endian CRC16 over the header and payload with polynomial `0x1021` and initial value zero. See stock offsets `1f0c`, `3ae0`, `20558` and `207b8`. A data ready event can supply part of a frame or several. The application startup sequence waits for a valid reply to each of three queries. It retains the two data replies without interpreting them. It has no loader commands and cannot update the coprocessor.
+
+The stock pipe selection at `15948` and table at `20780` distinguish the hands. Pipe 1 sends command `0017` and reads with `001f` followed by `801f`. Pipe 2 sends `0018` and reads with `0211` followed by `8211`. The inner `DP` packets use the [shared radio protocol](../crates/dygma-protocol/src/rf.rs), with device 3 on the left, 4 on the right and 6 for the Neuron. See `27f8`, `2958` and `153c8`. The [ARM replay](../keyboards/dygma/defy/rp2040/layout/replay.py) executes the stock builders with a simulated memory copy routine. Ten reference frames match Rust byte for byte, covering application startup, the three readings, a read request and a key report on each pipe. The inner key reports are test inputs. The stock builder supplies the outer frames.
+
+### RF startup and pairing
+
+The [stock Neuron handler](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/RF_manager/Radio_manager.cpp#L122-L136) broadcasts command 50 with a four byte little endian address. The [callback registration](history/focus-hardware.md#spi-and-half-evidence) maps it to scanner offset `14c44`. The scanner ignores zero. A changed address updates the RAM copy, sets a dirty flag and calls `b588`. A repeat still queues the radio command without another erase.
+
+The [ARM replay](../keyboards/dygma/defy/rp2040/layout/replay.py) runs the stock settings initialisation at `154e4`, including `b524` and `157cc`, with allocation, timer and flash services simulated. It reads four bytes at XIP address `101ff000`. With a synthetic address change, the stock code requested one erase at this address and a four byte write. Reinitialising the settings from the simulated sector recovered the new address. The published loader includes this sector in its available capacity. The [Rust restore rehearsal](../crates/defy-half-loader/src/lib.rs) rejects a rounded erase span crossing into flash offset `1ff000` before the first erase. The existing stock application capture excludes this sector.
+
+For the stock scanner role at `200015be` equal to 1, the replay delivers `8005` to `1310c` with callback `15178` and runs the request queue at `13a94`. It supplies the side, a simulated SPI queue and clock, and skips the unrelated identity notification. Both hands produce the same sequence up to pipe selection.
+
+| Command in hex | Payload in hex | Purpose |
+| --- | --- | --- |
+| `0013` | `02` | Select the radio role |
+| `0217` | `08` | Set the stock power code |
+| `0219` | `78 56 34 12` | Use the test address `12345678` |
+| `0011` | Empty | Enable the radio |
+| `0015` | `01` left or `02` right | Open the physical pipe |
+
+Each step waits for `8002`. Status 2 left each request pending and status 0 advanced to the next step. An open pipe still needs a separate `4012` connection event. A rejection, timeout or processor restart during initial setup stops that attempt. A [restart during use](#restarting-the-radio-during-use) has a separate recovery path. The [shared tests](../keyboards/dygma/defy/tests/radio_startup.rs) check all eight outbound frames including CRC. The power code is a compatibility fixture. Its use on a board remains unverified.
+
+The [gateway](../crates/dygma-rf-gateway/src/radio.rs) retains the address accepted during startup. In the host model and RF replay builds, an explicit `Bridge::request_rf_pairing` queues it only when both cables and both handshakes are present. Losing a connection cancels outstanding delivery. The request has no receipt, so a partial delivery can leave the hands with different addresses. Discovery, backups and reconnects never request pairing. A half can use four bytes supplied by the board through `Half::with_stored_address`. Rust treats zero and erased bytes as unpaired and accepts address changes only over cable, in RAM. It does not read or write physical pairing storage.
+
+### Coprocessor SPI
+
+The scanner uses the same [SPI transaction types](stock-half.md#transactions) on its second chip select. At `15624` the call to `1f04` sets the transfer payload limit to 72 bytes. The stock dispatcher at `12dbc` wraps the test address frame in `0e 03`, confirms the write with status `83`, then checks for replies. With the modelled ready input low it remained idle. A high input selected a status read. Status `85` prompted `02 02` and a variable length reply. The replay supplies bus responses and completion signals. It checks that the scanner strips both header bytes from the reply.
+
+The [Rust SPI link](../keyboards/dygma/defy/rp2040/src/coprocessor/spi.rs) starts on queued output or a ready notification. Each transfer completion selects the next operation. Keep chip select asserted from a header through its body only. A second notification during a read schedules one more check. A busy link waits for a signal or an explicit retry. An uncertain write is never repeated automatically. Before sleeping, `Link::prepare_wait` asks the caller to arm the interrupt, sample the level and consume any latched rising edge. An initial high or a short pulse starts work. The same high level cannot restart a busy transaction indefinitely. The tests supply these inputs.
+
+### Shared SPI scheduling
+
+The [bus driver](../keyboards/dygma/defy/rp2040/src/board/shared.rs) builds in register tests and with `shared-spi`. The wired lab omits it. No build configures GPIO 18 or 24 for this driver. The [tests](../keyboards/dygma/defy/rp2040/src/board/tests/shared.rs) supply chip select responses and ready signals. Both hands finish eight commands through the simulated FIFO and wait for the pipe event. The wired path can process battery events while the Neuron sends layer changes.
+
+The final `8002` can share an SPI transfer with `4012` and `4011`. The startup handler previously rejected these events before the caller could switch to the live adapter. It now passes events to that adapter as soon as the last command succeeds. The register test splits the two events at each of 19 byte boundaries on both hands and checks that exactly one read follows. Battery events during startup preserve the deadline. A coprocessor restart clears cached battery readings.
+
+An active transaction owns the bus until completion or timeout. LED DMA finishes before the next selection. The Neuron and coprocessor use mode 1 and the LEDs use mode 0. The coprocessor can use the gap while the Neuron rearms. Its header and body retain one selection. Each part has the wired FIFO deadline of 100 µs plus 10 µs per byte. A timeout releases chip select, discards the uncertain transaction and resets SPI. A malformed header releases chip select without clocking a body.
+
+Under contention a battery report or a full 72 byte read delayed a simulated layer change by up to 1,900 µs after debounce. The scheduler now defers new coprocessor transfers and battery reports when a key is due to settle within 2 ms. A key report takes priority once the switch settles. Neither rule interrupts a transfer already underway.
+
+The test injects a full status burst every 5 ms on both halves and varies the start across 100 offsets at 50 µs intervals. It includes a 120 µs Neuron rearm, 900 µs of USB work per millisecond, a right hand layer press and release, PWM updates, underglow and timer wrap. The worst delay from the end of debounce to the Neuron layer change was **900 µs**. Both status reports reached the Neuron and both halves repainted. This excludes the 5 ms debounce and time to visible light. Actual board timing and sustained contention remain unmeasured.
+
+### Cable to RF handover
+
+The original [USB simulation](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf/scanners.rs) called `poll_usb`, which assumes both cables are absent. Running the full selector with `Pair::step` exposed a second Ctrl+P when the cable timed out before RF could join. In the wireless board model with `Release::LatchedLoss`, the selector now maps the hands to their actual sockets. An unplug signal allows the RF handshake to start during the 50 ms cable timeout. The previous keys remain down across a successful early handover. This assumes the two connector signals follow socket order.
+
+If the cable expires first, the Neuron releases the disconnected hand immediately. Our scanners can add `DFH1` and five row bytes to the RF `CONNECTED` packet for positions still held from the last cable key transfer. This is a private extension between the Rust halves and Neuron. Ordinary handshakes retain an empty payload. The Neuron applies the mask only in the guarded mode after the cable expires. Each debounced release clears its own bit, so a fresh press works independently of other held keys. No stock loader messages change.
+
+During startup call `RadioStartup::track_held` once per millisecond until it returns false. After startup, `Radio::advance` continues sampling held keys even before the link comes up. A release and second press that occur entirely without matrix samples cannot be distinguished from one continuous hold.
+
+Tests use reversed sockets, immediate and delayed RF, a single remaining cable on either side, a release and new press during the gap and a fresh Ctrl+P after handover. They check USB reports, including the release at cable expiry. Physical connector sensing, RF discovery, pin isolation and interrupts still need verification.
+
+### Returning to an enabled radio
+
+The [stock scanner replay](../keyboards/dygma/defy/rp2040/layout/replay.py) opens the pipe, delivers `4012` and exercises the cable callback at file offset `1610c`, registered at `162c8`. It supplies a wired probe to `15c80` and injects cable loss as event 2. The branch at `1605e` checks the enabled byte at `20001ffe` and the relay flag at `2000b6f0`. The replay sets these flags and the link state, supplies empty disconnect listeners and simulates SPI, timer and indicator services.
+
+* Both hands retained an enabled radio for senders 5 and 7, whether or not the pipe was connected. In all eight cases the next service call at `16128` left the command queue idle and preserved the link flag. The Rust cable decoder still takes sender 5 only.
+* With RF disabled or the relay flag set for sender 8, all four cases queued command `0003` with frame `4453030008002485`. The [coprocessor replay](../keyboards/dygma/defy/rp2040/layout/rf_replies.py) follows that command through `22d28` to `21da0`. It stops immediately after the write of `05fa0004` to the simulated reset register at `e000ed0c`. No acknowledgement was queued before reset. The Rust handover does not send this command.
+* Before driver startup, command `0219` accepted address `12345678`. The replay runs the stock initialisation instructions with simulated hardware services and placeholder callbacks. The driver at `20003dbc` sets its active byte at offset `15` during startup at `2e68e`. A new address `aabbccdd` then returned `010b` and left both the copy at `20003dac` and the simulated register at `40001520` unchanged.
+* Disable command `0012` returned `0102` in states 0, 1 and 3. Only state 2 at `20003880` acknowledged success and moved to 3. With an active role at `2000388c`, the loop at `26138` stayed in 3 and `0219` still returned `010b`. The next service pass requested a driver stop through `26e66` and `2d2d0`.
+
+The replay starts with an active role and calls the driver at `2eb60` with clock and radio services simulated. It clears the driver byte at `2de02` and queues internal event 5. The role stays registered until the interrupt handler at `27594` drains the queue through the callback at `2d6dc`. This clears the flags at `20003871..20003872`. The next two passes through `26138` remove the role and return to idle. No completion frame appeared on the scanner link in these passes. Role selection `0013` returned `0104` before the driver ran, while its callback was pending and after the role was removed but before idle. Only after idle did role selection, power and address all succeed. The replay supplies the interrupt timing. It cannot measure the delay on hardware.
+
+On both hands the stock scanner handler at `14c44` wrote the new address to simulated flash and queued `445319020c00ddccbbaab5e5`. Injecting status `010b` in reply `8002` left the new address in flash and the enabled flag set. Eight passes through `13a94` produced no retry. This test uses simulated erase and write operations and does not establish what happens later. The Rust startup sequence stops on `010b`.
+
+Keep the same [Radio](../keyboards/dygma/defy/rp2040/src/radio.rs) and SPI link across a normal cable session. Use `Radio::cable()` to drive the wired half and keep passing coprocessor frames to `Radio::receive`. The cable owns matrix sampling and lighting. The radio drops partial packets and queued keys, retains outstanding notifications and accepts battery events. An interrupted exchange uses the [existing reply check](#delayed-radio-replies). Once the cable detaches, `Radio::resume` waits for a fresh Neuron handshake without repeating radio setup. If the pipe went down it first needs a link event.
+
+A different pairing address prevents resuming the old connection. Once the cable detaches, `Radio::reconfigure` consumes the parked adapter. Keep the SPI decoder. The three startup queries separate outstanding replies from the disable command. The device identity must match. After disable succeeds, only a busy role response (`0104` to `0013`) schedules another selection attempt. The first delay is 1 ms and each subsequent delay doubles up to the remaining request timeout. All attempts share one deadline starting at the disable acknowledgement. These are Rust timing choices. An uncertain write is never repeated. A successful selection continues the normal sequence from `0217`. A confirmed coprocessor restart instead needs normal startup.
+
+The [USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf/scanners.rs) cover the new address on both hands with and without an injected restart. They check the SPI frames and a fresh Ctrl+P. The simulated gateway delivers packets by pipe and does not test physical address matching. Rust retains the new pairing in RAM only.
+
+The USB model also holds Ctrl+P through three complete cable round trips with one press and release per key. It returns each hand to cable during a pending read with the pipe continuously up or lost before or after the wired handshake. The [SPI test](../keyboards/dygma/defy/rp2040/src/board/tests/shared.rs) switches at all 51 boundaries of a 50 byte stream on each side, keeping the decoder alive across an old probe reply, disconnect, battery event, reconnect and new data notification. Only the fresh probe gets an answer.
+
+### Cable return during a pairing change
+
+The [shared bus driver](../keyboards/dygma/defy/rp2040/src/board.rs) can now run the cable with a plain half, a radio in setup or an open radio. If a cable returns during shutdown, use `RadioStartup::cable` and continue processing coprocessor replies. The cable owns the matrix and lighting immediately. While parked, `track_held` does no extra scanning. If the cable drops before setup completes, call `RadioStartup::resume` after the wired transaction ends and track held keys again. If setup completes first, the returned radio remains parked until `Radio::resume` succeeds.
+
+The latest pairing received over cable replaces the target until the SPI link accepts `0219` for transmission. Once queued, its address stays fixed. If a different address arrives later, resume returns `UnexpectedDevice` and the caller must reconfigure after detaching. The old connection cannot send keys.
+
+Use `Link::advance_startup` for the shared SPI path. The link records the remaining time when accepting a command. The driver calls `expire_queued` before asserting chip select. A late ready signal used to request a write (`02 01`) for an expired role selection. Now the driver cancels that command before requesting the write and can read the pending battery report (`02 02`). A write already requested continues through its grant and transfer. A busy response permits cancellation before the next request. A confirmed restart after timeout clears battery state and requires a new startup.
+
+The [register tests](../keyboards/dygma/defy/rp2040/src/board/tests/shared/pairing.rs) split the ten byte disable reply at all 11 boundaries. Both hands reconnect in each trial and each takes a turn holding the layer key. All 22 trials produced one layer press and release, correct PWM on both hands, no missed cable transfers and the expected address on the wire. The model supplies the initial change and the Neuron sends a second address over the simulated cables. Separate tests cover unplugging during shutdown, both busy responses and a late restart. The [SPI tests](../keyboards/dygma/defy/rp2040/src/coprocessor/spi.rs) check expiry at six transfer stages across timer wrap. The wired lab still omits RF. These checks do not measure physical timing or verify pairing storage.
+
+### Missing disable acknowledgement
+
+The [2.6.0 coprocessor replay](../keyboards/dygma/defy/rp2040/layout/rf_replies.py) exercises all 257 free byte counts at two positions in the reply queue. With fewer than ten bytes free, `0012` still moved the radio from state 2 to state 3 but queued no acknowledgement. Where both replies fit, the disable status always preceded the response to `0004`. With 10 to 13 bytes left after the disable reply, the identity query returned status 1 instead of the 14 byte identity frame. After draining the queue, the identity response preceded the busy role response in all 514 cases.
+
+On a disable timeout the scanner requests the six byte identity once. It ignores delayed status frames while waiting for that distinct reply. A match establishes reply order. The scanner still needs successful role selection to confirm readiness. The identity check and any busy role retries share one further timeout measured from the original deadline. Neither a late wake nor a busy reply extends it. A failed check leaves RF closed. The scanner never repeats the disable write. Both simulated hands completed setup with the status missing, delayed or replaced by a queue error. Hardware queue timing remains unverified.
+
+### RF events and recovery
+
+The 2.6.0 scanner dispatches decoded events at `1310c` and calls the application at `15178`. The ARM replay seeds empty pipe buffers and a registered callback, and skips three helper calls during teardown. It checks both hands against the following paths.
+
+| Event | Payload | Observed in stock replay |
+| --- | --- | --- |
+| `4012` | Pipe number | Callback `0e` sets the link flag at `2000b6ee`. |
+| `4011` | Pipe number | `14474` flags the pipe. `14480` selects it for a read and clears the flag. |
+| `4013` | Pipe number | Callback `0f` clears the link flag through `150a8`. |
+| `4001` | Empty | `131fe` clears the pipes and schedules application startup again. |
+
+The embedded coprocessor application builds those events at file offsets `26910`, `267ee` (command loaded at `2657a`), `2688e` and `273f4`. A data notification is distinct from GPIO 24 signalling traffic on the shared bus.
+
+The [radio adapter](../keyboards/dygma/defy/rp2040/src/radio.rs) requires an idle wired link and waits for the selected pipe to come up. A data notification starts a read. Multiple notifications before a read collapse into one. Another notification during a read schedules one follow up. The adapter retains incomplete packets across reads. Even after a full 64 byte reply, a partial packet or an empty read, it waits for a notification before reading again. The timeout starts only once the transport accepts the request. The board supplies the timeout and calls `advance` at each wake before passing in decoded frames.
+
+### Delayed radio replies
+
+RF replies have no transaction number. In a simulated reconnect, an old probe arrived during a fresh read and triggered an unwanted connection acknowledgement. The adapter sends one application status query `0001` when a pipe reopens after an interrupted request. It discards old read replies and write acknowledgements while waiting for `8001 01`. Repeated disconnects reuse the pending query. A clean connection and normal typing require no extra exchange.
+
+The [stock reply replay](../keyboards/dygma/defy/rp2040/layout/rf_replies.py) executes the 2.6.0 coprocessor dispatcher at file offset `25114`, called from `26de0`. Reads at `25248`, writes at `25214` and status at `253ea` share an output queue. In 5,140 cases the queue contained each read or write acknowledgement before the next status reply, including successful and busy writes. The replay checked the complete frames and checksums at all 257 starting positions in the simulated ring.
+
+A further 6,168 cases varied available space from 0 to 256 bytes. A status reply needed nine free bytes and a write acknowledgement needed ten. A read used eight bytes of framing and up to 64 bytes of data, leaving any remainder for a later read. At eight free bytes the dispatcher returned an empty read even with data pending.
+
+Another 1,028 cases used the stock read handler at `229a8`. The handler cleared the notification flag at `22b12`. After freeing the output queue, the replay ran four passes of the event loop from `26570` to `26852`. The loop queued exactly one new `4011` when bytes remained and none when the input was empty. Both hands behaved this way with 11 and 65 bytes of input at every tested output capacity.
+
+### Unread data on reconnect
+
+The replay runs the stock queue initialisation from `27246` to `2732a`. It creates four descriptors over two 128 byte buffers, each with 127 usable bytes. The test supplies the connected state, queue contents and callback pointers, and simulates no further data arriving over the air. The link callback at `22094` goes through `21ee4` and `21ef0` to the role 2 reset at `2218c` and event handler at `21dc4`.
+
+In 160 cases, both link changes reset the read and write positions and counts in all four queues. A pending data notification stayed set. New data then generated no further notification until a read cleared the flag. The adapter preserves the outstanding read across a pipe change and drops any partial packet. A delayed read reply accounts for the old notification without consuming a new one. A blocked read waits for transport capacity.
+
+With zero or one pass through the simulated event loop between link changes, the coprocessor sent neither `4013` nor `4012`. With two or four passes it sent both. A read during the gap returned `8002` with status `0108`. On this response the adapter clears the partial packet, synchronises once and retries the read once. It retains the key state until a disconnect, a new handshake or another failure. Clearing the session immediately lost the USB release of a held key when the Neuron stayed connected. The [USB test](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf/scanners.rs) now verifies this release on either hand.
+
+### Recovery after a missing status reply
+
+If `0001` times out, the adapter sends the distinct startup query `0004` once when the pipe is up. The reply must match all six bytes captured at startup. A late `8001` cannot complete this exchange. The [shared bus test](../keyboards/dygma/defy/rp2040/src/board/tests/shared.rs) receives both replies together, reconnects and sends a press and release. A different identity immediately stops traffic at `Pipe::NeedsStartup`. A confirmed [coprocessor restart](#restarting-the-radio-during-use) starts a new exchange on the same SPI link.
+
+If both queries time out, the adapter normally enters `Pipe::NeedsStartup`. When a brief outage hides the disconnect and the last confirmed report still holds keys, stopping immediately left Ctrl or P held at the simulated USB host. In that case `Pipe::Releasing` first queues one empty key report. Continue driving `transmit` until the transport accepts it. A disconnect, restart or different identity cancels the queued release. A late matching identity cannot reopen the session. The USB test covers zero, one and two missing replies on each hand. Delivery of the final release depends on a working uplink.
+
+The stock handler at `22d9e` reads the six bytes from `100000a4` and `100000a8`. The replay supplies synthetic values. With the radio state byte at `20003880` set to 1, 2 or 3, repeated role selection (`0013`) returned `0104` and repeated enable (`0011`) returned `0101`. All three startup queries succeeded. Use the [existing radio session](#returning-to-an-enabled-radio) when possible. Interrupt timing and on air delivery remain unmeasured.
+
+### RF transmit acknowledgements
+
+The coprocessor builds command `8002` with a two byte status at `25056` and `2645e`. The stock scanner records the number of bytes submitted at `13fb6`. The ARM replay seeds an outstanding write of 11 bytes on each pipe. Status 2 left all 11 bytes queued at `136e6`. Status 0 took the path through `13484` and `1844`, advanced the buffer and cleared the pending count. This confirms local acceptance by the coprocessor. Delivery to the Neuron still depends on the radio link.
+
+The Rust adapter normally waits for one outstanding RF request at a time. It holds queued keys until a successful acknowledgement, with exceptions for a [final release](#wake-with-a-missing-key-reply) and a [missing release reply](#loss-after-local-acceptance). Status 2 leaves the original deadline in place. Other nonzero responses stop the session and report the code. This conservative error policy differs from stock, which has additional retry paths. A blocked send leaves the command queued without starting a timer.
+
+Closing the pipe clears fragments and queued taps. The next Neuron handshake sends the current debounced keys. A timeout or rejection can occur while the gateway still reports a connection. If the confirmed or outstanding snapshot contained held keys, the adapter queues one release and retains it while transmission is blocked. It never resends an uncertain press. Once the transport accepts the release, the adapter ignores ambiguous acknowledgements until the [status reply](#delayed-radio-replies). Delivery still requires a working upstream link.
+
+The [Neuron USB tests](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf/scanners.rs) connect both Rust scanners to the Neuron RF model with `Release::LatchedLoss` and a simulated USB host. The 32 Ctrl+P cases cover either hand, a key held or released during the outage, a gap of zero or 8 ms and four starting conditions. The scanner is idle, owes a read, has a probe in flight or loses the status reply after that probe. Only the disconnected hand releases its keys. Reconnecting restores held keys and lighting without repeating released keys. A separate test withholds the read reply while keeping the gateway online and blocks the first release attempt. The 200 ms timeout is a test input.
+
+The adapter shares debounce, commands, lights, key reports and battery feedback with the cable path. The [tests](../keyboards/dygma/defy/rp2040/tests/radio.rs) drive the Neuron connection state machine and matrix callbacks on both pipes, including a repeated probe, fragments, consecutive commands, rejected sends and a complete tap under backpressure. The queue holds eight changed snapshots. Further changes replace the newest snapshot so the final release is preserved, but intermediate taps may be lost under sustained blockage. The [wired test](../keyboards/dygma/defy/rp2040/tests/wired.rs) delivers both battery percentages and repeated status readings through the Neuron filter while a layer key changes.
+
+### Interrupts during pairing
+
+The [sleep loop](../keyboards/dygma/defy/rp2040/src/board/idle.rs) services a selected SPI transfer until the FIFO drains. Sleeping between the coprocessor header and body could otherwise exceed the transfer timeout. An LED transfer can still run during sleep. A queued radio event waits for DMA completion or a key report that has priority. Setup can shorten an 8 ms cable sleep for a retry or timeout even when SPI is blocked.
+
+In the register model, the [shared bus](../keyboards/dygma/defy/rp2040/src/board/shared.rs) enables GPIO 24 rising edges for a radio adapter. It reads the level and latched edge together in `INTR3` and clears only the rising edge, using the [RP2040 register definitions](https://github.com/raspberrypi/pico-sdk/blob/master/src/rp2040/hardware_regs/include/hardware/regs/io_bank0.h#L5902-L5927). The column inputs use a different register. A high level wakes the link once. Another pulse can wake it again even if the low interval was missed. The wired lab leaves GPIO 24 alone.
+
+The [scheduler tests](../keyboards/dygma/defy/rp2040/src/board/tests/shared/pairing/sleep.rs) inject a simultaneous key press and ready pulse at every microsecond from 0 to 801 after starting LED DMA, across timer wrap. All 1,604 cases delivered one layer press and release and opened the correct pipe. A missing disable status triggered the identity check at 214 ms and a busy role retried at 215 ms. A blocked link woke at 214 and 414 ms. For an outstanding role request expiring at 214 ms, a pulse 500 µs early allowed completion. A pulse 1 µs early, exactly on time or 1 µs late delivered battery data without issuing the expired write. These are simulated timings.
+
+### Untethered scheduler
+
+The [board scheduler](../keyboards/dygma/defy/rp2040/src/board/idle.rs) uses the radio adapter's current mode. During startup, `RadioStartup::cable` gives the cable ownership and `resume` returns to RF after detachment. The scheduler keeps the SPI decoder and finishes any LED DMA. During the initial quiet interval it leaves the ready interrupt off and sends no radio commands. Check `RadioStartup::outcome` between cycles. On `Ready`, use `finish` and retain the bus and scheduler. An error or timeout still needs handling by the caller.
+
+Once untethered, the half makes no wired Neuron requests. Key and data traffic goes ahead of battery queries. Before a transaction starts, the link can withdraw a queued report when the cable returns or its deadline expires. A write already requested finishes its grant sequence. The matrix, lighting, battery monitor, pending radio operations and watchdog supply separate deadlines. Idle columns and the coprocessor can wake the core before its alarm.
+
+The [register tests](../keyboards/dygma/defy/rp2040/src/board/tests/shared/pairing/sleep/wireless.rs) drive both hands from an initial quiet interval through all eight startup commands, a pipe notification, the Neuron handshake, lighting, three battery queries and a key press and release. With steady lighting and no pending work each hand woke eight times in 800 ms to service the watchdog. Neither hand selected the wired Neuron. A blocked press could not escape after a timeout or a cable change. Both sides also resumed setup with half a disable reply already buffered.
+
+The model supplies cable transitions, the stored address, the quiet interval and coprocessor responses. The hardware entry still runs only the wired driver. The tests do not establish the installed loader timing or prove physical RF, cable detection or power consumption.
+
+### Scheduled halves on USB
+
+The [USB tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb.rs) connect both RP2040 register models to the Neuron bridge, RF selector and USB keyboard. The [coprocessor model](../keyboards/dygma/defy/rp2040/src/board/tests/usb/bus.rs) answers the SPI commands, queues replies and signals ready. It uses delays of 0, 100 and 350 µs with at most 72, 11 and 5 bytes per read respectively. The gateway runs once per simulated millisecond. Within each interval a sleeping half waits for a deadline, DMA, ready or column event. The model supplies cable presence, a failed transfer on unplug and matching addresses. It does not measure airtime or model a physical connector.
+
+One trial lost a 6 ms P tap with Ctrl held. P closed at 275 ms, settled at unplug at 280 ms and debounced open at 286 ms. The RF handshake finished at 288 ms. The half had been sending only the final matrix. On return to an already open RF pipe, [Radio](../keyboards/dygma/defy/rp2040/src/radio.rs) now queues fresh debounced changes in its existing eight entry queue. Handshake reads take priority until the acknowledgement. Unconfirmed changes expire at the 50 ms cable timeout or on link loss, disconnection or cable return. A later connection gets the current matrix. The [radio tests](../keyboards/dygma/defy/rp2040/tests/radio.rs) cover acknowledgement at 49 and 50 ms across timer wrap and loss of the pipe.
+
+All 360 typing trials delivered exactly four expected keyboard reports. Twelve held Ctrl+P through repeated cable changes. Another 340 varied the edge from 8 ms before to 8 ms after a cable change, with either key held and either one or both cables moving. Eight stalled the USB endpoint until after both keys were released. The tests check the full reports, including the final release.
+
+The [loss tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/loss.rs) disconnect one pipe for 60 ms. In 22 shortcut trials the second press would reach USB at 226 ms. Dropping the pipe at or before that tick suppressed the second press. Later drops released just that hand on the following tick. No old press returned on reconnect. Eight more trials checked the layer on the remaining hand during loss and on both hands after a held or released layer key rejoined.
+
+### Wake with a missing key reply
+
+The [sleep tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/sleep.rs) let both hands go dark and enter sleep before pressing Ctrl or P at 2,300 ms. With a missing acknowledgement and no disconnect signal, USB saw the press at 2,306 ms. Originally, a switch released at 2,325 ms could remain down on USB until 2,506 ms. The next tap was lost because the scanner waited for a reconnect that never happened.
+
+Once SPI finishes the press write, the scanner can send a final release if the raw and debounced matrices are clear and there are no other queued presses. It discards ambiguous write acknowledgements until a [status reply](#delayed-radio-replies) and then reports the current matrix. A pipe change or cable takeover cancels the pending release. If a key write expires with keys still down, the scanner sends a neutral report and waits for all keys on that hand to come up before requesting status. This can cut a hold short and suppress further input on that hand during recovery. It avoids replaying the uncertain press. A second timeout on the empty baseline stops the session.
+
+All 24 simulated trials passed. Eight used a 60 ms disconnect and eight used a 5 ms gateway pause with no disconnect signal. On the latter path the first release reached USB 6 to 8 ms after the switch opened. Six holds ended around or beyond the 200 ms request deadline. Both hands restored key and strip lighting and the next tap reached USB exactly once. Two more trials kept overlapping Shift changes in order. These timings use the simulated scheduler and gateway. They do not measure physical RF latency or prove delivery when the upstream link is unavailable.
+
+### Loss after local acceptance
+
+The [gateway model](../keyboards/dygma/defy/rp2040/src/board/tests/usb/bus.rs) can discard one matching matrix packet on the way to the Neuron while the coprocessor acknowledges the write normally. Neither end sees a disconnect. In the original failure, Ctrl went down at 226 ms while P was held. Losing the release at 266 ms hid the next Ctrl press at 272 ms. USB saw a single hold until 302 ms.
+
+After a successful write that clears any previously held bit, the [scanner](../keyboards/dygma/defy/rp2040/src/radio.rs) schedules one more report of the current five rows after 3 ms. This interval fits inside the 5 ms debounce time in the model. A new debounced change, cable takeover, disconnect or new handshake cancels an unsent refresh. The timer needs no extra matrix scan. A due refresh takes precedence over an ordinary lighting read. The existing Neuron treats an identical matrix as unchanged.
+
+If a write adds no new presses and the local reply is missing after 3 ms, the scanner requests [status](#delayed-radio-replies) once the transport has capacity. The original release remains queued until synchronisation. A missing reply to the extra copy needs no further copy. This short deadline never retries a write that adds a press.
+
+The [delivery tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/delivery.rs) ran 54 shortcut cases across both hands, three reply timings and tap gaps of 6, 20 and 200 ms. Each lost the release packet, its local reply or the extra copy's local reply. All six USB transitions arrived in order. Six partial releases cleared Shift at 269 ms while the other key stayed down. In 12 [lighting trials](../keyboards/dygma/defy/rp2040/src/board/tests/usb/lighting.rs), both halves left the momentary layer within 13 simulated ms of the switch opening, with at most 3 ms between their key LED updates.
+
+Four simulated typing runs each sent 20 taps. With a 1 ms gap within each pair, the active hand sent 50 key packets for 40 changes. With a 20 ms gap it sent 60. These counts exclude the connection snapshot. Each extra packet adds 11 bytes to the gateway stream. The idle hand sent no further keys. USB saw exactly 40 changes per run, each 6 ms after the physical edge in the model. These results do not establish battery cost, physical airtime or delivery if both copies disappear. The wired lab image still omits RF.
+
+### Restarting the radio during use
+
+The [scheduled driver](../keyboards/dygma/defy/rp2040/src/board/shared.rs) now handles an empty `4001` on a running adapter. It clears outstanding radio operations and battery readings, keeps the matrix and cable running and repeats application startup after the configured quiet interval. The device address must match the six bytes from the original startup. An identity mismatch or expired request stops recovery before the pipe can open. The test interval of 2 ms and timeout of 200 ms are synthetic.
+
+The [half](../keyboards/dygma/defy/rp2040/src/radio.rs) asks for a fresh handshake if the Neuron misses the disconnect. After local acceptance, one retry is due in 50 ms if no probe comes back. After a second accepted attempt the next debounced input can start another exchange. A Neuron probe cancels a pending retry. Two probes can cross on the link, so a second probe while waiting for `CONNECTED` must leave the first acknowledgement valid.
+
+The half includes keys still down from the last confirmed or outstanding write in the existing `DFH1` handover field. If the Neuron already released a key, it suppresses that key until the switch opens. A key still held on the Neuron stays down until release. A restart from an idle matrix uses the existing 50 ms handover queue for new taps. A sustained outage can still lose input.
+
+The [restart tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart.rs) use a single simulated Neuron session throughout each trial.
+
+* In 48 trials one hand restarted at 240 ms with Ctrl or P held, with or without the original write acknowledgement. A visible disconnect released the key at 241 ms without a second press. When the Neuron missed the outage, a release at 242 ms arrived at USB at 249 to 261 ms. A release at 340 ms arrived at 346 ms. The other hand kept its original USB timings. The next tap and both layer displays recovered.
+* Twelve cable trials unplugged during or after recovery. Four trials kept a 6 ms tap through an idle restart. Four more lost one or both initial probes and delivered the next 6 ms tap. Neither hand kept probing while idle.
+* Four checks across timer wrap stopped on a missing identity reply or a different address.
+
+### Layer timing with the RF selector
+
+The stock selector checks USB every 250 ms. In the model the first RF layer was still unset at 179 ms even with USB ready. For a wireless board using `Release::LatchedLoss`, [Pair::step](../crates/usb-composite/src/rf.rs) now lets a ready USB host trigger the first check at the next `CheckUsb` step. The [selector](../crates/dygma-connection/src/lib.rs) keeps the ordinary deadline with Bluetooth active or forced, during pairing, and once the host is present. Stock replay still uses `Selector::step`.
+
+The [lighting trials](../keyboards/dygma/defy/rp2040/src/board/tests/usb/lighting.rs) press a momentary layer key at 180 or 420 ms and release it 100 ms later. Across 48 trials the key LED transfers on both hands finished within 10 simulated milliseconds of each edge, including debounce. Both RF hands finished in the same millisecond. The largest gap was 1 ms with two cables and 3 ms with one. Both key frames and both underglow frames had the expected colours on each hand. This measures the model at 1 ms resolution. The hardware entry is still wired only.
+
+### Comparing the scanners
+
+Run [the lab checks](../keyboards/dygma/defy/rp2040/layout/test.sh) to repeat the [matrix comparison](../keyboards/dygma/defy/rp2040/layout/replay.py). The ARM replay calls the 2.6.0 scanner at file offset `fdb4` every millisecond with modelled GPIO and timer inputs. Setup at `fd56` sets 20,000 ticks. The check at `10290` accepts an edge when more than that interval has elapsed since the previous accepted edge for that switch. The Rust half requires a stable sample for 5 ms. The stock column records submission to `10814`. The Rust column records the wired SPI report in the lab model. Neither measures physical USB latency.
+
+| Switch input in ms | Stock submission in ms | Rust wired report in ms |
+| --- | --- | --- |
+| Down 30, up 70 | 30, 70 | 34.383, 75.383 |
+| Down 30, up 45 | 30, 51 | 34.383, 50.383 |
+| Down 30, up 31, down 33, up 70 | 30, 70 | 37.383, 75.383 |
+| Single pulse from 30 to 31 | 30, 51 | None |
+| Two taps from 30 to 40 and 50 to 60 | 30, 60 | 34.383, 45.383, 54.383, 65.383 |
+
+Stock accepted a clean press earlier. Rust rejected a one millisecond pulse and separated two fast taps. Both kept the bounce trace to one tap. Each stock scan read 40 individual column levels. Rust reads five groups of eight and scanned just once during the 100 ms idle trial. The harness sets the stock scan rate, so the idle trial cannot establish stock wake frequency or energy use.
+
+For 20 alternating 40 ms taps, the stock scanner submitted 40 changes with either a 1 ms or 20 ms gap within each pair. The [Rust RF model](#loss-after-local-acceptance) sent 50 or 60 key reports respectively, excluding the connection snapshot. This compares matrix messages at two stages. Stock packet buffering, retries and actual radio airtime remain unmeasured. Battery service, LED updates and the watchdog can wake the Rust processor independently of scanning. Compare current draw at the same brightness, connection, idle settings and input pattern before drawing a battery life conclusion.
+
+### Matrix and lighting wakes
+
+The first call to `Radio::advance` samples the matrix. Once the raw and debounced keys are clear, only a column interrupt requests another sample. Held and settling keys use a 1 ms timer. After handling frames and draining reports, `Radio::wake` tells the board whether to watch the columns and when it next needs a timer. Static lights have no frame deadline. A blocked transport waits for capacity, while the matrix and animations keep their own deadlines. Battery requests use the monitor's separate deadline when the transport is ready.
+
+In simulation, a 15 ms press across clock wrap took 21 samples from the first column event through the debounced release on each hand. Battery replies, rainbow frames and a layer fade took no extra matrix samples. This measures the radio adapter. The [wired lab](defy-halves.md#idle-and-wake) also services the Neuron over SPI.
+
+These are offline protocol tests. Board code still needs verified startup, interrupt routing, physical discovery, pairing storage, loss detection and transport selection. The radio adapter is separate from Bluetooth host support. No physical RF path is enabled in the lab image.
+
+## Coprocessor startup
+
+**Stock can reuse an installed coprocessor application.** It checks a separate loader first. The [historical RF loader](#historical-rf-loader-replay) can leave its command window without a request from the scanner. Neither SPI presence nor the loader's version reply proves that the application runs. Keep coprocessor traffic disabled on the physical board pending verification.
+
+The stock scanner includes a second image in file range `21a60..31924` (end excluded). This region has 65,220 bytes and SHA256 `7f9088d62875e59c8fafad2a72513c37e2e49cbe2b8e2cf819a04bd28eb65187`. Its first words are `20008000` and `00027405`. For static inspection use the same ELF as in [the trace](stock-half.md#reproduce-the-trace) with `llvm-objdump --triple=thumbv7em-none-eabi -d --no-show-raw-insn`. Mapping its first byte to `1c000` places the reset code at file offset `2ce64`. This image independently constructs the mode, charge and voltage replies at `2545a`, `25590` and `2551a` and the corresponding events at `26060`, `24f70` and `266c0`. The status checks at `22cb0` and `24f44` allow 0, 1, 2, 3 and 255. The status setup at `25d68..25d94` stores `6a` in a driver object. This alone cannot identify the charger, its bus or a pin assignment.
+
+### Before the ordinary scanner loop
+
+1. The startup copy descriptor at `1234` maps file byte `35647` (value 1) to `200015bf`. After communications setup at `1450`, the call at `1454` enters `14bb8`. The initial flag runs the state machine at `146dc` with table `21a14`, servicing the transport between steps.
+2. State 0 waits up to 100 ms for transport presence. If absent it clears the queues and exits at `14b3c`. Loss of presence also exits at `14726`. The probe at `1300c` accepts a second returned byte from 1 through 254.
+3. States 1 and 2 queue separate single byte B and I requests at `1478c` and `147c4`. A 250 ms timer starts when B is queued. State 3 at `147f6` expects 44 bytes. At `14b8e` the scanner compares the little endian word at reply offset 12 against `00010300`. A match, timeout or unexpected nonzero reply length takes state 17, which queues F at `14742`. State 18 waits for transmit drain then clears the link at `14770`. No image is sent on this path.
+4. A different version takes state 7 at `14a82`, entering an update path which includes an erase request, a 28 byte descriptor at `149be` and image blocks of up to 64 bytes at `14894..14924`. An incompatible version should stop a diagnostic. This path is outside the monitor.
+5. The framed application sequence starts separately at `137c4..13834`. Queue entries 1, 2 and 3 construct empty commands `0001`, `0004` and `0005` at `2384`, `2494` and `251c`. The expected replies are `8001` with byte 1, `8004` with six bytes and `8005` with eight bytes. Follow `1340a`, `13704`, `133cc`, `136ca`, `13394` and `136d0`. The embedded application constructs the first reply at `253ea..25410`. These are separate from both the loader exchange and the three battery requests.
+
+### Historical RF loader replay
+
+The [offline replay](../keyboards/dygma/defy/rp2040/layout/rf_boot.py) runs Dygma's [RF loader 1.0.0](https://github.com/Dygmalab/Firmware-release/blob/acab66fdeed2367979a9b135a3bbebcca73bcc74/Defy/rf_bootloader_1.0.0.hex) from the same revision as the [half loader](defy-halves.md). It starts at state 1 with a simulated clock, transport state and decoded commands. It supplies the memory layout and a reconstructed 28 byte seal for the embedded application above. The installed loader revision is unknown.
+
+* With the link present or absent and no commands, the loader stayed in state 2 at 9,829 RTC ticks and entered state 4 at 9,830. Begin (`B`) held it in state 3 past that deadline. Finish (`F`) after a matching Info reply took it to state 4.
+* The replay stops at `394c4`, before the MBR service call to forward interrupts to `1000` (command 6 in the SDK's `nrf_mbr.h`). This leaves the actual start of the application at `1c000` unverified.
+* The full validator at `399a0` rejected damage to either the program or its seal. Info (`I`) still returned version `00010300` with a damaged program and intact seal. Feeding these 44 bytes to the 2.6.0 scanner at file offset `14b8e` selected Finish. With a damaged seal, the version became `ffffffff` and the scanner selected state 7. The replay stops before any update.
+
+The Rust startup sequence lets the board specify a quiet interval and a reply timeout. It resumes on a deadline, a reply or space in the transport queue. Only accepted requests start a reply timer. A timeout stops the sequence without retries or loader commands. The timings in the tests are synthetic. Measure the delay to the first valid application reply on both cold and warm starts before choosing board values.
+
+### Pins and remaining checks
+
+The RP2040 configuration at `15624..1566e` shares the SPI bus set up at `1402..1420` on GPIO 20, 22 and 23. It requests 2 MHz and the same format bytes as the Neuron client. GPIO 18 is chip select, initially high at `3164..31aa`, asserted low at `31de` and released at `320c`. The word `01021801` enables a separate GPIO 24 input, with pull down and rising edge configuration through `12c1a..12c42`, `3c60`, `3cba` and table `20db8`. The link checks for a high level at `123f4..12408` and also has a timed fallback. A configured edge does not prove a working interrupt handler.
+
+GPIO 17 is sampled with a pull up into `2000b6d8` at `becc..bede`. No use of that sample as a power gate was established. GPIO 25 selects the hand. The traced RP2040 GPIO initialisation calls do not establish a role for GPIO 16 or 26 through 29. They do not prove those pins are electrically unused. No dedicated power enable or reset sequence can be inferred from the startup check.
+
+Before considering activation, verify chip select isolation, idle levels, power rails and boot timing on both board revisions. Observe a stock cold start and an RP2040 restart with the other processor powered. Distinguish loader responses from the framed application exchange and verify independent recovery for both processors. The separate coprocessor loader, installed versions and charger behaviour have not been inspected on hardware.

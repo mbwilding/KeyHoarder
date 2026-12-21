@@ -28,6 +28,7 @@ mod timing;
 pub(super) use bus::Bus;
 
 const DOWN: [[u8; 5]; 2] = [[0, 0, 0, 0, 1], [0, 4, 0, 0, 0]];
+const SHIFT: [[u8; 5]; 2] = [[0, 0, 0, 0, 128], [0, 0, 1, 0, 0]];
 const SIDES: [Side; 2] = [Side::Left, Side::Right];
 const PORTS: [Socket; 2] = [Socket::Two, Socket::One];
 const START_MS: u32 = 40;

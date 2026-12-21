@@ -1,5 +1,5 @@
 //! One receive turn on a stable view of the RF gateway ring.
-use super::{DELIMITER, Error, HEADER, MAX_RF_SIZE, MORE, Packet};
+use super::{DELIMITER, Error, HEADER, MAX_RF_SIZE, MORE, Packet, ROWS};
 
 pub trait Radio {
     type Error;
@@ -11,9 +11,46 @@ pub trait Radio {
 
 pub const QUEUE_CAPACITY: usize = 127;
 pub const RF_ADDRESS: u8 = 50;
-/// Optional CONNECTED prefix followed by the five rows still held from the previous session.
-pub const HANDOVER_HELD: &[u8; 4] = b"DFH1";
 pub const HALF_ADDRESS_OFFSET: u32 = 0x001f_f000;
+
+/// Optional CONNECTED payload. Only a queued report can be acknowledged here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Handover {
+    pub held: [u8; ROWS],
+    pub queued: bool,
+}
+
+impl Handover {
+    pub const SEEN: &'static [u8] = &[1];
+
+    pub fn encode(self) -> [u8; 4 + ROWS] {
+        let mut bytes = [0; 4 + ROWS];
+        bytes[..4].copy_from_slice(if self.queued { b"DFH2" } else { b"DFH1" });
+        bytes[4..].copy_from_slice(&self.held);
+        bytes
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let (tag, rows) = bytes.split_first_chunk::<4>()?;
+        let queued = match tag {
+            b"DFH1" => false,
+            b"DFH2" => true,
+            _ => return None,
+        };
+        Some(Self {
+            held: rows.try_into().ok()?,
+            queued,
+        })
+    }
+
+    pub fn reply(self, previous: Option<[u8; ROWS]>) -> &'static [u8] {
+        if self.queued && previous == Some(self.held) {
+            Self::SEEN
+        } else {
+            &[]
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Address([u8; 4]);

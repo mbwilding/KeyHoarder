@@ -1,6 +1,8 @@
 use super::*;
 use bus::KeyAck;
 
+mod taps;
+
 #[test]
 fn a_bad_identity_or_silent_coprocessor_stops_recovery() {
     use StartupState::{TimedOut, WaitMs};

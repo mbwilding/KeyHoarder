@@ -6,6 +6,33 @@ use dygma_protocol::{
 const KEYS: &[u8] = &[0x44, 0x50, 10, 4, 5, 0x12, 1, 2, 0, 0, 128];
 
 #[test]
+fn only_an_exact_queued_handover_can_skip_a_report() {
+    use dygma_protocol::rf::Handover;
+    let held = [1, 2, 0, 0, 128];
+    for queued in [false, true] {
+        let handover = Handover { held, queued };
+        let bytes = handover.encode();
+        assert_eq!(&bytes[..4], if queued { b"DFH2" } else { b"DFH1" });
+        assert_eq!(Handover::decode(&bytes), Some(handover));
+        assert_eq!(
+            handover.reply(Some(held)),
+            if queued { Handover::SEEN } else { &[] }
+        );
+        assert!(handover.reply(None).is_empty());
+        for i in 0..held.len() {
+            let mut other = held;
+            other[i] ^= 1;
+            assert!(handover.reply(Some(other)).is_empty());
+        }
+        for end in 0..bytes.len() {
+            assert_eq!(Handover::decode(&bytes[..end]), None);
+        }
+        assert_eq!(Handover::decode(&[bytes.as_slice(), &[0]].concat()), None);
+    }
+    assert_eq!(Handover::decode(b"DFH3abcde"), None);
+}
+
+#[test]
 fn split_reads_leave_the_next_frame_untouched_and_retry_without_reordering() {
     let left = Packet {
         command: 10,

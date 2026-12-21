@@ -213,22 +213,27 @@ impl Pipe {
                     .is_some_and(|p| rf::incoming(self.side, p) == Incoming::Reconnect),
             },
         );
+        let handover = packet
+            .filter(|_| {
+                effects.callback == Some(CONNECTED)
+                    && release == Release::LatchedLoss
+                    && !registered
+                    && !cable
+            })
+            .and_then(|p| rf::Handover::decode(p.payload))
+            .unwrap_or_default();
         if let Some(command) = effects.send {
             let request = Packet {
                 device: 0,
                 command,
                 more: false,
-                payload: &[],
+                payload: handover.reply(self.last_keys),
             };
             self.tx.enqueue(rf::outgoing(self.side, request)?)?;
         }
         let result = match effects.callback {
             Some(CONNECTED) => {
-                self.released = packet
-                    .filter(|_| release == Release::LatchedLoss && !registered)
-                    .and_then(|p| p.payload.strip_prefix(rf::HANDOVER_HELD))
-                    .and_then(|rows| rows.try_into().ok())
-                    .unwrap_or_default();
+                self.released = handover.held;
                 // A half can lose the acknowledgement before its press reaches us.
                 let seen = self.last_keys.unwrap_or([u8::MAX; ROWS]);
                 for ((mask, down), previous) in self

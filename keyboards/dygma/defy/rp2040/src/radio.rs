@@ -63,6 +63,11 @@ enum Rejoin {
     OnInput,
 }
 
+struct RejoinWindow {
+    since: u32,
+    report: rf::Handover,
+}
+
 pub struct Radio<'a> {
     half: &'a mut Half,
     pairing: (Side, rf::Address),
@@ -72,7 +77,7 @@ pub struct Radio<'a> {
     keys: heapless::Deque<[u8; ROWS], 8>,
     released_at: Option<u32>,
     // Allow fresh edges to queue while the live RF pipe completes its handshake.
-    handover: Option<u32>,
+    handover: Option<RejoinWindow>,
     connect: bool,
     rejoin: Rejoin,
     last_scan: Option<u32>,
@@ -290,6 +295,7 @@ impl<'a> Radio<'a> {
                 self.pipe = Pipe::Up;
             }
             self.cancel_traffic(true);
+            self.clear_handover();
             if self.pipe == Pipe::Releasing {
                 self.pipe = Pipe::NeedsStartup;
             }
@@ -326,7 +332,9 @@ impl<'a> Radio<'a> {
             return Err(Error::UnexpectedDevice);
         }
         self.leave_cable(now)?;
-        self.handover = (self.pipe == Pipe::Up).then_some(now);
+        if self.pipe == Pipe::Up {
+            self.begin_handover(now, self.half.handover_held);
+        }
         Ok(())
     }
 
@@ -390,12 +398,26 @@ impl<'a> Radio<'a> {
                 || (self.keys.is_empty() && self.release_in_ms(self.now) != Some(0)))
     }
 
+    fn begin_handover(&mut self, now: u32, held: [u8; ROWS]) {
+        self.handover = Some(RejoinWindow {
+            since: now,
+            report: rf::Handover {
+                held,
+                queued: held != [0; ROWS] && self.keys.front() == Some(&held),
+            },
+        });
+    }
+
+    fn clear_handover(&mut self) {
+        self.handover = None;
+        self.keys.clear();
+    }
+
     fn cancel_traffic(&mut self, keep_sync: bool) {
         self.released_at = None;
         if self.drain == Some(Drain::Release) {
             self.drain = Some(Drain::Status);
         }
-        self.handover = None;
         self.len = 0;
         self.connect = false;
         self.rejoin = Rejoin::Idle;
@@ -411,7 +433,6 @@ impl<'a> Radio<'a> {
         {
             self.drain.get_or_insert(Drain::Status);
         }
-        self.keys.clear();
     }
 
     fn detach(&mut self, state: Pipe) {
@@ -422,6 +443,9 @@ impl<'a> Radio<'a> {
             && held;
         self.pipe = state;
         self.cancel_traffic(state == Pipe::Down);
+        if state != Pipe::Restarted || self.handover.is_none() {
+            self.clear_handover();
+        }
         if release {
             let _ = self.keys.push_back([0; ROWS]);
         } else if state == Pipe::Releasing {
@@ -498,10 +522,10 @@ impl<'a> Radio<'a> {
         self.now = now;
         if self
             .handover
-            .is_some_and(|start| now.wrapping_sub(start) >= dygma_protocol::FAST_DISCONNECT_MS)
+            .as_ref()
+            .is_some_and(|h| now.wrapping_sub(h.since) >= dygma_protocol::FAST_DISCONNECT_MS)
         {
-            self.handover = None;
-            self.keys.clear();
+            self.clear_handover();
         }
         if self.timeout_in_ms(now) == Some(0) {
             match (self.pending, self.drain) {
@@ -596,7 +620,7 @@ impl<'a> Radio<'a> {
         }
         if matches!(self.rejoin, Rejoin::OnInput) {
             self.rejoin = Rejoin::Probe;
-            self.handover = Some(now);
+            self.begin_handover(now, self.half.handover_held);
         }
         if self.half.online() || self.handover.is_some() {
             self.released_at = None;
@@ -699,20 +723,24 @@ impl<'a> Radio<'a> {
 
     fn restart(&mut self) {
         if !self.parked {
-            let mut held = self.half.sent.unwrap_or_default();
-            if let Some((_, Pending::Write(Outgoing::Keys(rows)))) = self.pending {
-                for (mask, row) in held.iter_mut().zip(rows) {
-                    *mask |= row;
-                }
+            let mut held = self.half.handover_held;
+            let stable = self.half.keys.stable;
+            let sent = self.half.sent.unwrap_or_default();
+            let pending = match self.pending {
+                Some((_, Pending::Write(Outgoing::Keys(rows)))) => rows,
+                _ => [0; ROWS],
+            };
+            for i in 0..ROWS {
+                held[i] |= sent[i] | pending[i];
+                self.half.handover_held[i] = held[i] & stable[i];
             }
-            for ((mask, seen), down) in self
-                .half
-                .handover_held
-                .iter_mut()
-                .zip(held)
-                .zip(self.half.keys.stable)
-            {
-                *mask |= seen & down;
+            if self.handover.is_none() && (self.half.online() || self.watch_columns()) {
+                // A local acknowledgement does not prove the Neuron saw the press.
+                if self.keys.is_empty() && stable != [0; ROWS] {
+                    let _ = self.keys.push_back(stable);
+                }
+                let first = self.keys.front().copied().unwrap_or_default();
+                self.begin_handover(self.now, core::array::from_fn(|i| held[i] & first[i]));
             }
         }
         self.half.monitor = Default::default();
@@ -762,16 +790,7 @@ impl<'a> Radio<'a> {
             if !frame.payload.is_empty() {
                 return Err(Error::InvalidLength);
             }
-            let fresh = self.half.online()
-                && self.half.sent == Some([0; ROWS])
-                && !matches!(self.pending, Some((_, Pending::Write(Outgoing::Keys(_)))));
             self.restart();
-            if !self.parked && (self.watch_columns() || fresh) {
-                self.handover = Some(self.now);
-                if self.half.keys.stable != [0; ROWS] {
-                    let _ = self.keys.push_back(self.half.keys.stable);
-                }
-            }
             self.startup = Startup::for_radio(
                 self.now,
                 self.quiet_ms,
@@ -833,19 +852,25 @@ impl<'a> Radio<'a> {
             self.len += 1;
             loop {
                 let consumed = match Packet::from_rf(&self.input[..self.len]) {
-                    Ok((packet, rest)) => {
+                    Ok((mut packet, rest)) => {
+                        let consumed = self.len - rest.len();
                         if packet.device != rf::NEURON {
                             error.get_or_insert(Error::UnexpectedDevice);
                         } else if packet.command == rf::RF_ADDRESS {
                             error.get_or_insert(Error::UnexpectedCommand);
                         } else if packet.command == 3 && packet.payload.is_empty() {
                             self.released_at = None;
-                            self.handover = None;
+                            self.clear_handover();
                             self.connect = false;
                             self.rejoin = Rejoin::Idle;
                             self.half.reset();
-                            self.keys.clear();
                         } else {
+                            let seen = packet.command == 2
+                                && packet.payload == rf::Handover::SEEN
+                                && self.half.phase == Phase::Ack;
+                            if seen {
+                                packet.payload = &[];
+                            }
                             match self.half.command(packet) {
                                 Ok(Step::Request(Outgoing::Connect)) => {
                                     self.released_at = None;
@@ -859,7 +884,13 @@ impl<'a> Radio<'a> {
                                     self.rejoin = Rejoin::Idle;
                                 }
                                 Ok(_) if self.half.online() => {
-                                    self.handover = None;
+                                    if let Some(window) = self.handover.take()
+                                        && seen
+                                        && window.report.queued
+                                        && self.keys.front() == Some(&window.report.held)
+                                    {
+                                        self.half.sent = self.keys.pop_front();
+                                    }
                                     self.connect = false;
                                 }
                                 Ok(_) => (),
@@ -869,7 +900,7 @@ impl<'a> Radio<'a> {
                                 }
                             }
                         }
-                        self.len - rest.len()
+                        consumed
                     }
                     Err(Error::Truncated) => break,
                     Err(Error::InvalidCrc) => {
@@ -989,11 +1020,19 @@ impl<'a> Radio<'a> {
         let mut bytes = [0; MAX_RF_SIZE];
         let side = self.half.side;
         let mut packet = out.packet(rf::side_device(side));
-        let mut handover = [0; rf::HANDOVER_HELD.len() + ROWS];
-        if matches!(out, Outgoing::Connect) && self.half.handover_held != [0; ROWS] {
-            handover[..rf::HANDOVER_HELD.len()].copy_from_slice(rf::HANDOVER_HELD);
-            handover[rf::HANDOVER_HELD.len()..].copy_from_slice(&self.half.handover_held);
-            packet.payload = &handover;
+        let handover;
+        if matches!(out, Outgoing::Connect) {
+            let report = self.handover.as_ref().map_or(
+                rf::Handover {
+                    held: self.half.handover_held,
+                    queued: false,
+                },
+                |window| window.report,
+            );
+            if report.held != [0; ROWS] {
+                handover = report.encode();
+                packet.payload = &handover;
+            }
         }
         if !send(Frame::radio(side, packet, &mut bytes)?) {
             return Ok(false);

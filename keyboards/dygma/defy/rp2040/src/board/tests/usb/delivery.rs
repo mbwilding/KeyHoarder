@@ -8,8 +8,6 @@ enum Loss {
     RefreshReply,
 }
 
-const SHIFT: [[u8; 5]; 2] = [[0, 0, 0, 0, 128], [0, 0, 1, 0, 0]];
-
 #[test]
 fn newer_input_replaces_the_refresh_without_delaying_a_key() {
     for active in 0..2 {

@@ -106,7 +106,10 @@ pub fn exercise() {
         fail(b"pipe cases\0")
     }
     transmit();
-    bursts();
+    bursts(false);
+    print(b"pipe drained 5632 key frames across 256 paired backlogs\n\0");
+    bursts(true);
+    print(b"pipe drained 6656 mixed key frames across 256 full rings\n\0");
     routing();
     print(b"pipe passed 18676 RF receive cases\n\0");
 }
@@ -294,8 +297,8 @@ fn routing() {
 
 const BURST: usize = 0x20039000;
 const RING: usize = 128;
-const FRAME: usize = 11;
-const FRAMES: usize = (RING - 1) / FRAME;
+const STOCK_FRAMES: usize = 11;
+const MIXED_FRAMES: usize = 13;
 
 extern "C" fn burst_buffer(id: u32, out: *mut usize) -> u32 {
     if !(1..=2).contains(&id) {
@@ -307,7 +310,7 @@ extern "C" fn burst_buffer(id: u32, out: *mut usize) -> u32 {
     0
 }
 
-fn bursts() {
+fn bursts(mixed: bool) {
     let init: extern "C" fn(usize, u32) = unsafe { core::mem::transmute(0x4b625usize) };
     let connect: extern "C" fn(usize) = unsafe { core::mem::transmute(0x4b755usize) };
     let run: extern "C" fn(usize) = unsafe { core::mem::transmute(0x4b6e3usize) };
@@ -316,24 +319,45 @@ fn bursts() {
     let pipes = [PIPE, 0x2003a000];
 
     let buffers = [BURST, BURST + 256];
-    let frame = |hand: usize, index: usize, chord: bool| {
-        let mut buf = [0; MAX_RF_SIZE];
-        let rows = if index + 1 == FRAMES {
+    let frames = if mixed { MIXED_FRAMES } else { STOCK_FRAMES };
+    let frame = |hand: usize, index: usize, chord: bool, out: &mut [u8; MAX_RF_SIZE]| {
+        let key = [[0, 0, 0, 0, 1], [0, 4, 0, 0, 0]][hand];
+        let mut encoded = [0; 10];
+        let rows = if index + 1 == frames {
             [0; 5]
         } else if chord {
-            [[0, 0, 0, 0, 1], [0, 4, 0, 0, 0]][hand]
+            key
         } else {
             [index as u8 + 1, 0, 0, 0, 0]
         };
-        let packet = Packet {
+        let payload = if mixed {
+            let report = match index {
+                1 | 10..=12 => rf::KeyReport::default(),
+                2 | 4 | 6 | 8 => rf::KeyReport::new(key, key),
+                _ => rf::KeyReport::new(key, [0; 5]),
+            };
+            report.encode(&mut encoded)
+        } else {
+            &rows
+        };
+        Packet {
             command: 10,
             device: hand as u8 + 3,
             more: false,
-            payload: &rows,
-        };
-        packet.write_rf(&mut buf).unwrap();
-        buf
+            payload,
+        }
+        .write_rf(out)
+        .unwrap()
+        .len()
     };
+    let mut offsets = [0; MIXED_FRAMES + 1];
+    for i in 0..frames {
+        offsets[i + 1] = offsets[i] + frame(0, i, false, &mut [0; MAX_RF_SIZE]);
+    }
+    let total = offsets[frames];
+    if total != if mixed { RING - 1 } else { STOCK_FRAMES * 11 } {
+        fail(b"burst frame sizes\0");
+    }
     for start in 0..RING {
         for blocked in 0..2 {
             let filler = Packet {
@@ -354,12 +378,14 @@ fn bursts() {
                 word(buf + 4, (buf + 32) as u32);
                 half(buf + 8, RING);
                 half(buf + 10, positions[hand]);
-                half(buf + 12, (positions[hand] + FRAME * FRAMES) % RING);
-                half(buf + 14, FRAME * FRAMES);
-                half(buf + 16, RING - 1 - FRAME * FRAMES);
-                for i in 0..FRAMES {
-                    for (j, &byte) in frame(hand, i, chord)[..FRAME].iter().enumerate() {
-                        put(buf + 32 + (positions[hand] + i * FRAME + j) % RING, byte);
+                half(buf + 12, (positions[hand] + total) % RING);
+                half(buf + 14, total);
+                half(buf + 16, RING - 1 - total);
+                for i in 0..frames {
+                    let mut bytes = [0; MAX_RF_SIZE];
+                    let len = frame(hand, i, chord, &mut bytes);
+                    for (j, &byte) in bytes[..len].iter().enumerate() {
+                        put(buf + 32 + (positions[hand] + offsets[i] + j) % RING, byte);
                     }
                 }
                 if hand == blocked {
@@ -372,16 +398,16 @@ fn bursts() {
                     half(pipe + WRITE - PIPE, QUEUE_CAPACITY);
                 }
             }
-            for t in 0..FRAMES + QUEUE_CAPACITY {
+            for t in 0..frames + QUEUE_CAPACITY {
                 for hand in 0..2 {
                     let pipe = pipes[hand];
                     let buf = buffers[hand];
                     run(pipe);
                     let delay = usize::from(hand == blocked);
-                    let consumed = (t + 1 - delay).min(FRAMES) * FRAME;
+                    let consumed = offsets[(t + 1 - delay).min(frames)];
                     if read(buf + 10) != (positions[hand] + consumed) % RING
-                        || read(buf + 14) != FRAME * FRAMES - consumed
-                        || read(buf + 16) != RING - 1 - FRAME * FRAMES + consumed
+                        || read(buf + 14) != total - consumed
+                        || read(buf + 16) != RING - 1 - total + consumed
                     {
                         fail(b"burst ring cursor\0");
                     }
@@ -391,18 +417,19 @@ fn bursts() {
                     if t < prior && slot[..5] != filler[..5] {
                         fail(b"burst previous queue\0");
                     }
-                    if got != (t < prior + FRAMES) {
+                    if got != (t < prior + frames) {
                         fail(b"burst queue count\0");
                     }
-                    if (prior..prior + FRAMES).contains(&t)
-                        && slot[..FRAME - 2] != frame(hand, t - prior, chord)[2..FRAME]
-                    {
-                        fail(b"burst key order\0");
+                    if (prior..prior + frames).contains(&t) {
+                        let mut bytes = [0; MAX_RF_SIZE];
+                        let len = frame(hand, t - prior, chord, &mut bytes);
+                        if slot[..len - 2] != bytes[2..len] {
+                            fail(b"burst key order\0");
+                        }
                     }
                 }
             }
         }
     }
     word(TABLE + 0x44, buffer as *const () as u32);
-    print(b"pipe drained 5632 key frames across 256 paired backlogs\n\0");
 }

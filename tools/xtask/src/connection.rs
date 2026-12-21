@@ -48,6 +48,7 @@ const EXPECTED: &[Expect<'static>] = &[
     Expect::Prefix("channels passed"),
     Expect::Prefix("channels verified"),
     Expect::Prefix("pipe drained 5632"),
+    Expect::Prefix("pipe drained 6656"),
     Expect::Prefix("pipe passed"),
     Expect::Prefix("gateway passed"),
     Expect::Prefix("hands passed"),

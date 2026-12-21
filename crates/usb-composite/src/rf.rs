@@ -61,6 +61,7 @@ pub struct Pipe {
     lost: bool,
     parked: bool,
     released: [u8; ROWS],
+    last_keys: Option<[u8; ROWS]>,
     fresh: bool,
     link: Link,
     rx: Deque<OwnedPacket, QUEUE_CAPACITY>,
@@ -79,6 +80,7 @@ impl Pipe {
             lost: false,
             parked: false,
             released: [0; ROWS],
+            last_keys: None,
             fresh: false,
             link,
             rx: Deque::new(),
@@ -188,6 +190,9 @@ impl Pipe {
         registered: bool,
         release: Release,
     ) -> Result<(Option<u8>, bool), Error> {
+        if registered || cable {
+            self.last_keys = None;
+        }
         if cable && self.link.state == State::Detached {
             self.parked = release == Release::LatchedLoss;
             if self.parked {
@@ -224,8 +229,15 @@ impl Pipe {
                     .and_then(|p| p.payload.strip_prefix(rf::HANDOVER_HELD))
                     .and_then(|rows| rows.try_into().ok())
                     .unwrap_or_default();
-                for (mask, down) in self.released.iter_mut().zip(hands.rows(self.side)) {
-                    *mask &= !down;
+                // A half can lose the acknowledgement before its press reaches us.
+                let seen = self.last_keys.unwrap_or([u8::MAX; ROWS]);
+                for ((mask, down), previous) in self
+                    .released
+                    .iter_mut()
+                    .zip(hands.rows(self.side))
+                    .zip(seen)
+                {
+                    *mask &= previous & !down;
                 }
                 hands.connected(rf::side_device(self.side), false);
                 Ok(())
@@ -240,12 +252,16 @@ impl Pipe {
                 battery,
                 packet.expect("battery callback requires a received frame"),
             ),
-            Some(HAS_KEYS) => hands
-                .keys_after_handover(
-                    packet.expect("key callback requires a received frame"),
-                    &mut self.released,
-                )
-                .map(|_| ()),
+            Some(HAS_KEYS) => {
+                let packet = packet.expect("key callback requires a received frame");
+                hands
+                    .keys_after_handover(packet, &mut self.released)
+                    .map(|_| {
+                        if release == Release::LatchedLoss && !registered && !cable {
+                            self.last_keys = packet.payload.try_into().ok();
+                        }
+                    })
+            }
             _ => Ok(()),
         };
         let more = packet.is_some_and(|p| p.more);

@@ -191,60 +191,84 @@ fn reset_before_grant_or_confirmation_does_not_repeat_a_key() {
     ] {
         for (delay, fragment) in REPLIES {
             for active in 0..2 {
-                for at in [200, 280] {
-                    session(
-                        delay,
-                        fragment,
-                        |_| {},
-                        |io, rig, poll| {
-                            let mut reports = Vec::new();
-                            for now in START_MS..430 {
-                                let mut rows = [[0; 5]; 2];
-                                if (200..280).contains(&now) || (360..380).contains(&now) {
-                                    rows[active] = DOWN[active];
-                                }
-                                if now == at {
-                                    rig.hands[active].bus().fault = Some(fault);
-                                }
-                                rig.tick(now, 0, rows);
-                                poll();
-                                keyboard_reports(io, now, &mut reports);
-                            }
-                            let bus = rig.hands[active].bus();
-                            assert_eq!(bus.fault, None);
-                            assert_eq!(bus.opens, 1 + usize::from(fault != SkipGrant));
-                            assert_eq!(bus.syncs, usize::from(fault == SkipGrant));
-                            rig.connected(0);
-                            let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
-                            let lost = at == 200 && matches!(fault, Restart(Confirm | Read));
-                            assert_eq!(
-                                reports.len(),
-                                if lost { 2 } else { 4 },
-                                "{at} {fault:?} {active} {delay} {reports:?}"
-                            );
-                            if !lost {
-                                let (down, mods, keys) = reports[0];
-                                let (up, 0, 0) = reports[1] else {
-                                    panic!("{reports:?}")
-                                };
-                                assert_eq!((mods, keys), (m, k));
-                                let bound = if fault == SkipGrant { 8 } else { 25 };
-                                assert!((204..=200 + bound).contains(&down));
-                                assert!((284..=280 + bound).contains(&up));
-                                if matches!(fault, ForwardAndRestart(_)) {
-                                    assert_eq!(if at == 200 { down } else { up }, at + 4);
-                                }
-                            }
-                            let next = reports[reports.len() - 2];
-                            assert!((364..=367).contains(&next.0));
-                            assert_eq!((next.1, next.2), (m, k));
-                            assert_eq!(reports.last(), Some(&(384, 0, 0)));
-                        },
-                    );
+                for visible in [false, true] {
+                    if visible && fault == SkipGrant {
+                        continue;
+                    }
+                    for at in [200, 280] {
+                        check_fault(delay, fragment, active, fault, at, visible);
+                    }
                 }
             }
         }
     }
+}
+
+fn check_fault(
+    delay: u32,
+    fragment: usize,
+    active: usize,
+    fault: bus::Fault,
+    at: u32,
+    visible: bool,
+) {
+    use bus::Fault::{ForwardAndRestart, SkipGrant};
+    session(
+        delay,
+        fragment,
+        |_| {},
+        |io, rig, poll| {
+            let mut reports = Vec::new();
+            for now in START_MS..430 {
+                let mut rows = [[0; 5]; 2];
+                if (200..280).contains(&now) || (360..380).contains(&now) {
+                    rows[active] = DOWN[active];
+                }
+                if now == at {
+                    rig.hands[active].bus().fault = Some(fault);
+                }
+                if visible && now == at + 5 {
+                    rig.pair.pipe(SIDES[active]).set_online(false);
+                }
+                rig.tick(now, 0, rows);
+                poll();
+                keyboard_reports(io, now, &mut reports);
+            }
+            let bus = rig.hands[active].bus();
+            assert_eq!(bus.fault, None);
+            assert_eq!(bus.opens, 1 + usize::from(fault != SkipGrant));
+            assert_eq!(bus.syncs, usize::from(fault == SkipGrant));
+            rig.connected(0);
+            let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+            assert_eq!(
+                reports.len(),
+                4,
+                "{at} {fault:?} {active} {delay} {visible} {reports:?}"
+            );
+            let (down, mods, keys) = reports[0];
+            let (up, 0, 0) = reports[1] else {
+                panic!("{reports:?}")
+            };
+            assert_eq!((mods, keys), (m, k));
+            let bound = if fault == SkipGrant { 8 } else { 25 };
+            assert!(
+                (204..=200 + bound).contains(&down),
+                "{at} {fault:?} {active} {delay} {visible} {reports:?}"
+            );
+            if visible && at == 200 && matches!(fault, ForwardAndRestart(_)) {
+                assert_eq!(up, 206);
+            } else {
+                assert!((284..=280 + bound).contains(&up));
+            }
+            if matches!(fault, ForwardAndRestart(_)) {
+                assert_eq!(if at == 200 { down } else { up }, at + 4);
+            }
+            let next = reports[reports.len() - 2];
+            assert!((364..=367).contains(&next.0));
+            assert_eq!((next.1, next.2), (m, k));
+            assert!(matches!(reports[3], (384..=387, 0, 0)), "{reports:?}");
+        },
+    );
 }
 
 #[test]

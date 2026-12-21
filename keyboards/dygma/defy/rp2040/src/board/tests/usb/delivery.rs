@@ -48,7 +48,7 @@ fn newer_input_replaces_the_refresh_without_delaying_a_key() {
                     }
                     let bus = rig.hands[active].bus();
                     assert_eq!(bus.syncs, 0);
-                    let refreshes = if gap == 1 { 10 } else { 20 };
+                    let refreshes = if gap == 1 { 20 } else { 40 };
                     assert_eq!(bus.key_writes.len(), 1 + reports.len() + refreshes);
                     assert_eq!(rig.hands[1 - active].bus().key_writes, [[0; 5]]);
                 },
@@ -121,7 +121,12 @@ fn check_shortcut(delay: u32, fragment: usize, active: usize, gap: u32, loss: Lo
             if matches!(loss, Loss::Release) {
                 let down = DOWN[active];
                 let up = [0; 5];
-                assert_eq!(bus.key_writes, [up, down, up, up, down, up, up]);
+                let mut expected = vec![up, down, up, up];
+                if gap > 9 {
+                    expected.push(up);
+                }
+                expected.extend([down, up, up, up]);
+                assert_eq!(bus.key_writes, expected);
                 assert_eq!(bus.syncs, 0);
             }
         },
@@ -132,39 +137,48 @@ fn check_shortcut(delay: u32, fragment: usize, active: usize, gap: u32, loss: Lo
 fn a_lost_partial_release_keeps_only_the_other_key_down() {
     for (delay, fragment) in REPLIES {
         for active in 0..2 {
-            session(
-                delay,
-                fragment,
-                |_| {},
-                |io, rig, poll| {
-                    let mut reports = Vec::new();
-                    for now in START_MS..420 {
-                        let mut rows = [[0; 5]; 2];
-                        if (190..360).contains(&now) {
-                            rows[active] = DOWN[active];
-                        }
-                        if (220..260).contains(&now) {
-                            for (bits, shift) in rows[active].iter_mut().zip(SHIFT[active]) {
-                                *bits |= shift;
+            for lost in 1..=2 {
+                session(
+                    delay,
+                    fragment,
+                    |_| {},
+                    |io, rig, poll| {
+                        let mut reports = Vec::new();
+                        for now in START_MS..420 {
+                            let mut rows = [[0; 5]; 2];
+                            if (190..360).contains(&now) {
+                                rows[active] = DOWN[active];
                             }
+                            if (220..260).contains(&now) {
+                                for (bits, shift) in rows[active].iter_mut().zip(SHIFT[active]) {
+                                    *bits |= shift;
+                                }
+                            }
+                            if now == 260 || (lost == 2 && now == 265) {
+                                assert!(rig.hands[active].bus().drop_keys.is_none());
+                                rig.hands[active].bus().drop_keys = Some(DOWN[active]);
+                            }
+                            rig.tick(now, 0, rows);
+                            poll();
+                            keyboard_reports(io, now, &mut reports);
                         }
-                        if now == 260 {
-                            rig.hands[active].bus().drop_keys = Some(DOWN[active]);
-                        }
-                        rig.tick(now, 0, rows);
-                        poll();
-                        keyboard_reports(io, now, &mut reports);
-                    }
-                    let bus = rig.hands[active].bus();
-                    assert!(bus.drop_keys.is_none());
-                    assert_eq!(bus.key_writes.len(), 7);
-                    let (m, k, shift) = if active == 0 { (1, 0, 2) } else { (0, 8, 32) };
-                    assert_eq!(
-                        reports,
-                        [(194, m, k), (224, m | shift, k), (267, m, k), (364, 0, 0)]
-                    );
-                },
-            );
+                        let bus = rig.hands[active].bus();
+                        assert!(bus.drop_keys.is_none());
+                        assert_eq!(bus.key_writes.len(), 9);
+                        let release = if lost == 1 { 267 } else { 273 };
+                        let (m, k, shift) = if active == 0 { (1, 0, 2) } else { (0, 8, 32) };
+                        assert_eq!(
+                            reports,
+                            [
+                                (194, m, k),
+                                (224, m | shift, k),
+                                (release, m, k),
+                                (364, 0, 0)
+                            ]
+                        );
+                    },
+                );
+            }
         }
     }
 }

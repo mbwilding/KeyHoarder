@@ -248,11 +248,11 @@ fn a_held_modifier_is_distinct_from_the_interrupted_key() {
 }
 
 #[test]
-fn a_new_press_after_two_lost_releases_is_not_a_continuous_hold() {
+fn a_new_press_after_lost_releases_is_not_a_continuous_hold() {
     for (delay, fragment) in REPLIES {
         for active in 0..2 {
             for shift in [false, true] {
-                for loss in 0..=2 {
+                for loss in 0..=3 {
                     for at in [240, 244, 247, 252] {
                         for visible in [false, true] {
                             check_repeated(
@@ -306,7 +306,7 @@ fn check_repeated(
                 if now == 220 || now == 270 {
                     dropped = 0;
                 }
-                let drop_release = dropped < loss && matches!(now, 220..240 | 270..300);
+                let drop_release = dropped < loss && matches!(now, 220..240 | 270..304);
                 if drop_release {
                     rig.hands[active].bus().drop_keys = Some([0; 5]);
                 }
@@ -314,8 +314,12 @@ fn check_repeated(
                 if drop_release && rig.hands[active].bus().drop_keys.is_none() {
                     dropped += 1;
                 }
-                if now == 239 || now == 299 {
+                if now == 239 {
                     assert_eq!(dropped, loss);
+                } else if now == 303 {
+                    let replaced = delay == 350 && reset == Some((252, true));
+                    assert_eq!(dropped, if replaced { loss.min(2) } else { loss });
+                    rig.hands[active].bus().drop_keys = None;
                 }
                 poll();
                 keyboard_reports(io, now, &mut reports);
@@ -354,10 +358,13 @@ fn check_repeated(
                 assert_eq!(taps[2].0, 244);
                 assert_eq!(taps[5].0, 324);
                 if loss == 2 {
+                    assert_eq!((taps[1].0, taps[3].0), (233, 283));
+                }
+                if loss == 3 {
                     assert_eq!(taps[1].0, taps[2].0);
                     assert_eq!(taps[3].0, taps[4].0);
                 }
-                assert_eq!(rig.hands[active].bus().key_writes.len(), 10);
+                assert_eq!(rig.hands[active].bus().key_writes.len(), 13);
             }
         },
     )
@@ -437,10 +444,10 @@ fn recovering_a_partial_release_leaves_the_shift_on_the_same_half_down() {
                                 *row |= bits;
                             }
                         }
-                        if now == 225 || now == 240 {
+                        if matches!(now, 225 | 230 | 240) {
                             assert!(rig.hands[active].bus().drop_keys.is_none());
                         }
-                        if now == 220 || now == 225 {
+                        if matches!(now, 220 | 225 | 230) {
                             rig.hands[active].bus().drop_keys = Some(SHIFT[active]);
                         }
                         if now == 244 {

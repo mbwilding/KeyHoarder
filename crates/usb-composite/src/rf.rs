@@ -277,7 +277,7 @@ impl Pipe {
             ),
             Some(HAS_KEYS) => {
                 let packet = packet.expect("key callback requires a received frame");
-                if self.tagged && !registered && !cable {
+                if self.tagged {
                     rf::KeyReport::decode(packet.payload).and_then(|keys| {
                         if let Some(previous) = self.last_keys {
                             repeated = keys.repeated(previous);
@@ -292,7 +292,9 @@ impl Pipe {
                             },
                             &mut self.released,
                         )?;
-                        self.last_keys = Some(keys);
+                        if !registered && !cable {
+                            self.last_keys = Some(keys);
+                        }
                         Ok(())
                     })
                 } else {

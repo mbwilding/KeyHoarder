@@ -367,39 +367,83 @@ fn release_while_awaiting_the_press_acknowledgement_is_not_lost_or_duplicated() 
 #[test]
 fn a_release_refresh_survives_wrap_and_backpressure_without_scanning_again() {
     for side in [Side::Left, Side::Right] {
-        let mut half = radio_startup::paired(side);
-        let mut radio = connected(&mut half, side);
-        let start = u32::MAX - 12;
-        assert!(radio.battery_request(start).is_some());
-        confirmed_tap(&mut radio, side, start);
-        let released = start.wrapping_add(11);
-        assert_eq!(radio.wake(released, true).in_ms, Some(3));
-        radio.advance(0, false, || panic!());
-        assert!(!radio.transmit(|_| panic!()).unwrap());
-        assert_eq!(radio.wake(0, true).in_ms, Some(1));
-        radio.advance(1, false, || panic!());
-        assert!(!radio.transmit(|_| false).unwrap());
-        assert_eq!(radio.wake(1, false).in_ms, None);
-        radio.receive(event(side, 0x4011)).unwrap();
-        send(&mut radio, side, |p| assert_eq!(p.payload, [0; 5]));
-        read_request(&mut radio, side);
-        radio.receive(incoming(side, &[])).unwrap();
-        radio.advance(20, false, || panic!());
-        assert!(!radio.transmit(|_| panic!()).unwrap());
-        assert_eq!(radio.wake(20, true).in_ms, Some(167));
+        for ack in [&[][..], rf::Handover::ACCEPT] {
+            let mut half = radio_startup::paired(side);
+            let mut radio = connected(&mut half, side);
+            let start = u32::MAX - 12;
+            assert!(radio.battery_request(start).is_some());
+            confirmed_tap(&mut radio, side, start, ack);
+            let released = start.wrapping_add(11);
+            assert_eq!(radio.wake(released, true).in_ms, Some(3));
+            radio.advance(0, false, || panic!());
+            assert!(!radio.transmit(|_| panic!()).unwrap());
+            assert_eq!(radio.wake(0, true).in_ms, Some(1));
+            radio.advance(1, false, || panic!());
+            assert!(!radio.transmit(|_| false).unwrap());
+            assert_eq!(radio.wake(1, false).in_ms, None);
+            radio.receive(event(side, 0x4011)).unwrap();
+            send(&mut radio, side, |p| {
+                assert_eq!(p.payload, released_rows(ack))
+            });
+            read_request(&mut radio, side);
+            radio.receive(incoming(side, &[])).unwrap();
+            if !ack.is_empty() {
+                assert_eq!(radio.wake(1, true).in_ms, Some(6));
+                radio.advance(6, false, || panic!());
+                assert!(!radio.transmit(|_| panic!()).unwrap());
+                radio.advance(7, false, || panic!());
+                send(&mut radio, side, |p| assert!(p.payload.is_empty()));
+            }
+            radio.advance(20, false, || panic!());
+            assert!(!radio.transmit(|_| panic!()).unwrap());
+            assert_eq!(radio.wake(20, true).in_ms, Some(167));
+        }
     }
 }
 
-fn confirmed_tap(radio: &mut Radio<'_>, side: Side, start: u32) {
+fn released_rows(ack: &[u8]) -> &'static [u8] {
+    if ack.is_empty() { &[0; 5] } else { &[] }
+}
+
+fn confirmed_tap(radio: &mut Radio<'_>, side: Side, start: u32, ack: &[u8]) {
     read(radio, side, &controller(side, 1, &[])).unwrap();
     send(radio, side, |p| assert_eq!(p.command, 2));
-    read(radio, side, &controller(side, 2, &[])).unwrap();
-    send(radio, side, |p| assert_eq!(p.payload, [0; 5]));
+    read(radio, side, &controller(side, 2, ack)).unwrap();
+    send(radio, side, |p| assert_eq!(p.payload, released_rows(ack)));
     for t in 0..=11 {
         let rows = [u8::from(t < 6); 5];
         radio.advance(start.wrapping_add(t), t == 0, || rows);
         if t == 5 || t == 11 {
-            send(radio, side, |p| assert_eq!(p.payload, rows));
+            send(radio, side, |p| {
+                assert_eq!(p.payload, if t == 11 { released_rows(ack) } else { &rows })
+            });
+        }
+    }
+}
+
+#[test]
+fn a_fragmented_read_can_only_defer_the_last_refresh_briefly() {
+    for side in [Side::Left, Side::Right] {
+        for complete in [false, true] {
+            let mut half = radio_startup::paired(side);
+            let mut radio = connected(&mut half, side);
+            assert!(radio.battery_request(0).is_some());
+            confirmed_tap(&mut radio, side, 0, rf::Handover::ACCEPT);
+            radio.advance(14, false, || panic!());
+            send(&mut radio, side, |p| assert!(p.payload.is_empty()));
+            let frame = controller(side, 20, &[255; 4]);
+            read(&mut radio, side, &frame[..2]).unwrap();
+            radio.advance(20, false, || panic!());
+            assert!(!radio.transmit(|_| panic!()).unwrap());
+            assert_eq!(radio.wake(20, true).in_ms, Some(12));
+            if complete {
+                read(&mut radio, side, &frame[2..]).unwrap();
+            } else {
+                radio.advance(32, false, || panic!());
+            }
+            send(&mut radio, side, |p| assert!(p.payload.is_empty()));
+            radio.advance(50, false, || panic!());
+            assert!(!radio.transmit(|_| panic!()).unwrap());
         }
     }
 }
@@ -416,7 +460,9 @@ fn alternate_press_bits_require_an_explicit_ack_on_every_connection() {
                 assert_eq!(p.payload, rf::Handover::OFFER)
             });
             read(&mut radio, side, &controller(side, 2, ack)).unwrap();
-            send(&mut radio, side, |p| assert_eq!(p.payload, [0; 5]));
+            send(&mut radio, side, |p| {
+                assert_eq!(p.payload, released_rows(ack))
+            });
             for tap in 0..2 {
                 for down in [true, false] {
                     let rows = [0, 0, u8::from(down), 0, 0];
@@ -425,7 +471,9 @@ fn alternate_press_bits_require_an_explicit_ack_on_every_connection() {
                         now += 1;
                     }
                     send(&mut radio, side, |p| {
-                        if !ack.is_empty() && tap == 1 && down {
+                        if !down {
+                            assert_eq!(p.payload, released_rows(ack));
+                        } else if !ack.is_empty() && tap == 1 {
                             assert_eq!(p.payload, [0, 0, 1, 0, 0, 1]);
                         } else {
                             assert_eq!(p.payload, rows);
@@ -450,36 +498,45 @@ fn newer_keys_and_link_changes_cancel_the_release_refresh() {
     use Change::*;
     for side in [Side::Left, Side::Right] {
         for change in [Press, Reconnect, Cable, Disconnect, Probe] {
-            let mut half = radio_startup::paired(side);
-            let mut radio = connected(&mut half, side);
-            confirmed_tap(&mut radio, side, 0);
-            match change {
-                Press => {
-                    for t in 12..=17 {
-                        radio.advance(t, t == 12, || [2; 5]);
+            for ack in [&[][..], rf::Handover::ACCEPT] {
+                let mut half = radio_startup::paired(side);
+                let mut radio = connected(&mut half, side);
+                confirmed_tap(&mut radio, side, 0, ack);
+                let start = if ack.is_empty() {
+                    12
+                } else {
+                    radio.advance(14, false, || panic!());
+                    send(&mut radio, side, |p| assert!(p.payload.is_empty()));
+                    15
+                };
+                match change {
+                    Press => {
+                        for t in start..=start + 5 {
+                            radio.advance(t, t == start, || [2; 5]);
+                        }
+                        send(&mut radio, side, |p| assert_eq!(p.payload, [2; 5]));
                     }
-                    send(&mut radio, side, |p| assert_eq!(p.payload, [2; 5]));
+                    Reconnect => {
+                        radio.receive(event(side, 0x4013)).unwrap();
+                        radio.receive(event(side, 0x4012)).unwrap();
+                    }
+                    Cable => {
+                        radio.cable();
+                        radio.resume(start).unwrap();
+                    }
+                    Disconnect => read(&mut radio, side, &controller(side, 3, &[])).unwrap(),
+                    Probe => {
+                        read(&mut radio, side, &controller(side, 1, &[])).unwrap();
+                        send(&mut radio, side, |p| assert_eq!(p.command, 2));
+                    }
                 }
-                Reconnect => {
-                    radio.receive(event(side, 0x4013)).unwrap();
-                    radio.receive(event(side, 0x4012)).unwrap();
-                }
-                Cable => {
-                    radio.cable();
-                    radio.resume(12).unwrap();
-                }
-                Disconnect => read(&mut radio, side, &controller(side, 3, &[])).unwrap(),
-                Probe => {
-                    read(&mut radio, side, &controller(side, 1, &[])).unwrap();
-                    send(&mut radio, side, |p| assert_eq!(p.command, 2));
-                }
+                radio.advance(70, false, || [2; 5]);
+                assert!(
+                    !radio
+                        .transmit(|_| panic!("stale refresh {change:?}"))
+                        .unwrap()
+                );
             }
-            radio.advance(70, false, || [2; 5]);
-            assert!(
-                !radio
-                    .transmit(|_| panic!("stale refresh {change:?}"))
-                    .unwrap()
-            );
         }
     }
 }

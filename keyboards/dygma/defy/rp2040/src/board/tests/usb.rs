@@ -20,6 +20,7 @@ use usb_sim::{Io, MockDriver, drain};
 
 mod bus;
 mod delivery;
+mod final_release;
 mod lighting;
 mod loss;
 mod restart;

@@ -38,6 +38,9 @@ pub(in crate::board::tests) struct Bus {
     pub(super) syncs: usize,
     pub(super) paused: bool,
     pub(super) drop_keys: Option<[u8; 5]>,
+    pub(super) key_bytes: usize,
+    pub(super) rx_bytes: usize,
+    pub(super) transfers: usize,
     pub(super) key_writes: Vec<[u8; 5]>,
     pub(super) opens: usize,
     pub(super) probes: usize,
@@ -136,6 +139,7 @@ impl Bus {
             let rows = dygma_protocol::rf::KeyReport::decode(packet.payload)
                 .unwrap()
                 .rows;
+            self.key_bytes += data.len();
             self.key_writes.push(rows);
             if self.drop_keys.take_if(|wanted| *wanted == rows).is_some() {
                 data.clear();
@@ -145,6 +149,7 @@ impl Bus {
         let free = (256 - self.downstream.len()).min(MAX_RF_SIZE);
         let (rx, _) = pipe
             .gateway([&data, &[]], MAX_RF_SIZE + 1, free, |bytes| {
+                self.rx_bytes += bytes.len();
                 self.downstream.extend(bytes);
             })
             .unwrap();
@@ -317,6 +322,7 @@ impl Bus {
             assert!(self.sent.replace(tx.to_vec()).is_none());
             return;
         }
+        self.transfers += 1;
         self.phase = match (&self.phase, tx) {
             (Phase::Status | Phase::Confirm, [255, 255]) => Phase::Status,
             (Phase::Status, [2, 1]) => Phase::Grant,

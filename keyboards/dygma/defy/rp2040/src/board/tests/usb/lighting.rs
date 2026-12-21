@@ -17,7 +17,7 @@ fn layer_changes_reach_both_led_drivers() {
         for mask in 0..4 {
             for active in 0..2 {
                 for press in [180, 420] {
-                    check_layer(delay, fragment, mask, active, press, false);
+                    check_layer(delay, fragment, mask, active, press, 0);
                 }
             }
         }
@@ -29,13 +29,15 @@ fn both_halves_leave_the_layer_if_the_gateway_drops_its_release() {
     for (delay, fragment) in REPLIES {
         for active in 0..2 {
             for mask in [0, 1 << (1 - active)] {
-                check_layer(delay, fragment, mask, active, 180, true);
+                for lost in 1..=2 {
+                    check_layer(delay, fragment, mask, active, 180, lost);
+                }
             }
         }
     }
 }
 
-fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32, lost: bool) {
+fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32, lost: usize) {
     session(delay, fragment, layers, |io, rig, poll| {
         let release = press + 100;
         let mut before = [(0, 0); 2];
@@ -45,7 +47,8 @@ fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32,
             if (press..release).contains(&now) {
                 rows[active][0] = 1;
             }
-            if lost && now == release {
+            if lost > 0 && now == release || lost == 2 && now == release + 5 {
+                assert!(rig.hands[active].bus().drop_keys.is_none());
                 rig.hands[active].bus().drop_keys = Some([0; 5]);
             }
             rig.tick(now, mask, rows);
@@ -96,7 +99,11 @@ fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32,
                 3 => 1,
                 _ => 3,
             };
-            let bound = if lost && edge == 1 { 7..=11 } else { 3..=9 };
+            let bound = match (edge, lost) {
+                (1, 1) => 7..=11,
+                (1, 2) => 13..=17,
+                _ => 3..=9,
+            };
             assert!(
                 bound.contains(&left) && bound.contains(&right) && left.abs_diff(right) <= skew,
                 "delay {delay} mask {mask} active {active} left {left} right {right}"

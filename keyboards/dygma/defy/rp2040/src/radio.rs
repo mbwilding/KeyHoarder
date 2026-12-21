@@ -56,6 +56,12 @@ enum Drain {
     Address,
 }
 
+#[derive(Clone, Copy)]
+enum Refresh {
+    First(u32),
+    Final(u32),
+}
+
 enum Rejoin {
     Idle,
     Probe,
@@ -77,7 +83,7 @@ pub struct Radio<'a> {
     keys: heapless::Deque<rf::KeyReport, 8>,
     alternate: [u8; ROWS],
     tagged: bool,
-    released_at: Option<u32>,
+    refresh: Option<Refresh>,
     // Allow fresh edges to queue while the live RF pipe completes its handshake.
     handover: Option<RejoinWindow>,
     connect: bool,
@@ -127,7 +133,7 @@ impl Half {
                 keys: heapless::Deque::new(),
                 alternate: [u8::MAX; ROWS],
                 tagged: false,
-                released_at: None,
+                refresh: None,
                 handover: None,
                 connect: false,
                 rejoin: Rejoin::Idle,
@@ -423,7 +429,7 @@ impl<'a> Radio<'a> {
     }
 
     fn cancel_traffic(&mut self, keep_sync: bool) {
-        self.released_at = None;
+        self.refresh = None;
         if self.drain == Some(Drain::Release) {
             self.drain = Some(Drain::Status);
         }
@@ -480,7 +486,7 @@ impl<'a> Radio<'a> {
     }
 
     fn release_and_sync(&mut self) {
-        self.released_at = None;
+        self.refresh = None;
         self.keys.clear();
         self.pending = None;
         self.half.sent = None;
@@ -640,7 +646,7 @@ impl<'a> Radio<'a> {
             self.begin_handover(now, self.half.handover_held);
         }
         if self.half.online() || self.handover.is_some() {
-            self.released_at = None;
+            self.refresh = None;
             if self.keys.is_full() {
                 self.keys.pop_back();
             }
@@ -729,7 +735,15 @@ impl<'a> Radio<'a> {
                             .zip(rows)
                             .any(|(before, after)| before & !after != 0)
                     });
-                    self.released_at = (released && self.keys.is_empty()).then_some(self.now);
+                    self.refresh = if !self.keys.is_empty() {
+                        None
+                    } else if released {
+                        Some(Refresh::First(self.now))
+                    } else if self.tagged && matches!(self.refresh, Some(Refresh::First(_))) {
+                        Some(Refresh::Final(self.now))
+                    } else {
+                        None
+                    };
                 }
                 self.connect = false;
                 self.half.confirm(out);
@@ -882,7 +896,7 @@ impl<'a> Radio<'a> {
                         } else if packet.command == rf::RF_ADDRESS {
                             error.get_or_insert(Error::UnexpectedCommand);
                         } else if packet.command == 3 && packet.payload.is_empty() {
-                            self.released_at = None;
+                            self.refresh = None;
                             self.clear_handover();
                             self.connect = false;
                             self.rejoin = Rejoin::Idle;
@@ -898,7 +912,7 @@ impl<'a> Radio<'a> {
                             }
                             match self.half.command(packet) {
                                 Ok(Step::Request(Outgoing::Connect)) => {
-                                    self.released_at = None;
+                                    self.refresh = None;
                                     if self.half.phase != Phase::Ack {
                                         self.half.reset();
                                     }
@@ -951,8 +965,13 @@ impl<'a> Radio<'a> {
     }
 
     fn release_in_ms(&self, now: u32) -> Option<u32> {
-        self.released_at
-            .map(|at| KEY_RECOVERY_MS.saturating_sub(now.wrapping_sub(at)))
+        let (sent, delay) = match self.refresh? {
+            Refresh::First(sent) => (sent, KEY_RECOVERY_MS),
+            // Let a fragmented downlink finish without waiting forever for its tail.
+            Refresh::Final(sent) if self.len != 0 => (sent, 6 * KEY_RECOVERY_MS),
+            Refresh::Final(sent) => (sent, 2 * KEY_RECOVERY_MS),
+        };
+        Some(delay.saturating_sub(now.wrapping_sub(sent)))
     }
 
     fn rejoin_in_ms(&self, now: u32) -> Option<u32> {
@@ -1018,7 +1037,7 @@ impl<'a> Radio<'a> {
                 return Ok(false);
             }
             if let Some((_, Pending::Write(Outgoing::Keys(rows)))) = self.pending {
-                self.released_at = None;
+                self.refresh = None;
                 if self.half.sent != Some(rows) {
                     self.half.sent = None;
                 }

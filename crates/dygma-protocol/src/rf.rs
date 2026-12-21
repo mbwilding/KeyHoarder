@@ -42,6 +42,9 @@ impl KeyReport {
     }
 
     pub fn encode(self, out: &mut [u8; ROWS * 2]) -> &[u8] {
+        if self.rows == [0; ROWS] {
+            return &[];
+        }
         out[..ROWS].copy_from_slice(&self.rows);
         let mut len = ROWS;
         if self.alternate != [0; ROWS] {
@@ -56,6 +59,9 @@ impl KeyReport {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.is_empty() {
+            return Ok(Self::default());
+        }
         let (rows, mut extra) = bytes
             .split_first_chunk::<ROWS>()
             .ok_or(Error::InvalidLength)?;

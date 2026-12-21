@@ -56,7 +56,8 @@ fn alternate_presses_only_tag_occupied_rows_and_never_retrigger_a_hold() {
     for occupied in 0..32 {
         let rows = core::array::from_fn(|i| if occupied & (1 << i) != 0 { 0x81 } else { 0 });
         let first = KeyReport::new(rows, [0; 5]);
-        assert_eq!(first.encode(&mut out), rows);
+        let base = if occupied == 0 { &[][..] } else { &rows };
+        assert_eq!(first.encode(&mut out), base);
         for toggles in 0..32 {
             let bits = core::array::from_fn(|i| {
                 if toggles & (1 << i) != 0 {
@@ -72,7 +73,7 @@ fn alternate_presses_only_tag_occupied_rows_and_never_retrigger_a_hold() {
             } else {
                 rows.iter().filter(|&&r| r != 0).count()
             };
-            assert_eq!(bytes.len(), 5 + extra);
+            assert_eq!(bytes.len(), base.len() + extra);
             assert_eq!(KeyReport::decode(bytes), Ok(next));
             assert_eq!(first.repeated(next), bits);
             assert_eq!(next.repeated(first), bits);
@@ -90,6 +91,31 @@ fn alternate_presses_only_tag_occupied_rows_and_never_retrigger_a_hold() {
     ] {
         assert_eq!(KeyReport::decode(invalid), Err(Error::InvalidLength));
     }
+}
+
+#[test]
+fn only_the_negotiated_format_accepts_an_empty_key_payload() {
+    use dygma_protocol::rf::KeyReport;
+    let mut out = [0; MAX_RF_SIZE];
+    let empty = KeyReport::default();
+    let mut buffer = [0; 10];
+    let packet = Packet {
+        command: 10,
+        device: 3,
+        more: false,
+        payload: empty.encode(&mut buffer),
+    };
+    let mut frame = packet.write_rf(&mut out).unwrap().to_vec();
+    assert_eq!(frame.len(), 6);
+    assert_eq!(Packet::from_rf(&frame), Ok((packet, &[][..])));
+    assert_eq!(packet.key_state(), Err(Error::InvalidLength));
+    assert_eq!(KeyReport::decode(packet.payload), Ok(empty));
+    assert_eq!(KeyReport::decode(&[0; 5]), Ok(empty));
+    for len in 1..5 {
+        assert_eq!(KeyReport::decode(&[0; 5][..len]), Err(Error::InvalidLength));
+    }
+    frame[5] ^= 1;
+    assert!(Packet::from_rf(&frame).is_err());
 }
 
 #[test]

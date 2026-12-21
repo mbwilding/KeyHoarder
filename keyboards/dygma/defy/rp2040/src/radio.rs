@@ -725,33 +725,37 @@ impl<'a> Radio<'a> {
                     };
                     return Ok(());
                 }
-                if let Outgoing::Keys(rows) = out {
-                    if self.keys.front().is_some_and(|r| r.rows == rows) {
-                        self.keys.pop_front();
-                    }
-                    // A local acknowledgement cannot confirm delivery to the Neuron.
-                    let released = self.half.sent.is_some_and(|old| {
-                        old.iter()
-                            .zip(rows)
-                            .any(|(before, after)| before & !after != 0)
-                    });
-                    self.refresh = if !self.keys.is_empty() {
-                        None
-                    } else if released {
-                        Some(Refresh::First(self.now))
-                    } else if self.tagged && matches!(self.refresh, Some(Refresh::First(_))) {
-                        Some(Refresh::Final(self.now))
-                    } else {
-                        None
-                    };
-                }
-                self.connect = false;
-                self.half.confirm(out);
+                self.finish_write(out, self.now);
             }
             2 => (),
             code => self.detach(Pipe::Rejected(code)),
         }
         Ok(())
+    }
+
+    fn finish_write(&mut self, out: Outgoing, at: u32) {
+        if let Outgoing::Keys(rows) = out {
+            if self.keys.front().is_some_and(|r| r.rows == rows) {
+                self.keys.pop_front();
+            }
+            // A local acknowledgement cannot confirm delivery to the Neuron.
+            let released = self.half.sent.is_some_and(|old| {
+                old.iter()
+                    .zip(rows)
+                    .any(|(before, after)| before & !after != 0)
+            });
+            self.refresh = if !self.keys.is_empty() {
+                None
+            } else if released {
+                Some(Refresh::First(at))
+            } else if self.tagged && matches!(self.refresh, Some(Refresh::First(_))) {
+                Some(Refresh::Final(at))
+            } else {
+                None
+            };
+        }
+        self.connect = false;
+        self.half.confirm(out);
     }
 
     fn restart(&mut self) {
@@ -1036,10 +1040,14 @@ impl<'a> Radio<'a> {
             }) {
                 return Ok(false);
             }
-            if let Some((_, Pending::Write(Outgoing::Keys(rows)))) = self.pending {
-                self.refresh = None;
-                if self.half.sent != Some(rows) {
-                    self.half.sent = None;
+            if let Some((sent, Pending::Write(out @ Outgoing::Keys(rows)))) = self.pending {
+                if self.tagged && self.keys.len() <= 1 && self.half.keys.stable == rows {
+                    self.finish_write(out, sent);
+                } else {
+                    self.refresh = None;
+                    if self.half.sent != Some(rows) {
+                        self.half.sent = None;
+                    }
                 }
             }
             self.drain = Some(drain);

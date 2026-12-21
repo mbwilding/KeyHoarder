@@ -91,3 +91,95 @@ fn last_tap(
         Some(n) => assert_eq!(reports, [(204, m, k), ([244, 247, 253][n], 0, 0)]),
     }
 }
+
+#[test]
+fn lost_local_replies_do_not_cancel_release_recovery() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for partial in [false, true] {
+                for replies in 0..27 {
+                    session(
+                        delay,
+                        fragment,
+                        |_| {},
+                        |io, rig, poll| {
+                            mixed_loss(io, rig, poll, active, partial, replies);
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn mixed_loss(
+    io: &Io,
+    rig: &mut Rig<'_>,
+    poll: &mut dyn FnMut(),
+    active: usize,
+    partial: bool,
+    mut replies: usize,
+) {
+    use bus::KeyAck;
+
+    let up = if partial { SHIFT[active] } else { [0; 5] };
+    let mut reports = Vec::new();
+    let mut syncs = 0;
+    let mut attempt = 0;
+    let start = if partial { 3 } else { 2 };
+    for now in START_MS..430 {
+        let mut rows = [[0; 5]; 2];
+        if (170..370).contains(&now) {
+            rows[active] = up;
+        }
+        if (200..240).contains(&now) || (320..340).contains(&now) {
+            for (bits, down) in rows[active].iter_mut().zip(DOWN[active]) {
+                *bits |= down;
+            }
+        }
+        let bus = rig.hands[active].bus();
+        if now >= 240 && attempt < 3 && bus.key_writes.len() == start + attempt {
+            assert!(bus.drop_keys.is_none());
+            if attempt < 2 {
+                bus.drop_keys = Some(up);
+            }
+            bus.key_ack = match replies % 3 {
+                0 => KeyAck::Normal,
+                1 => KeyAck::DropNext,
+                _ => KeyAck::DelayNext,
+            };
+            syncs += usize::from(bus.key_ack != KeyAck::Normal);
+            replies /= 3;
+            attempt += 1;
+        }
+        if now == 319 {
+            assert_eq!(bus.key_ack, KeyAck::Normal);
+            assert_eq!(bus.syncs, syncs);
+            assert_eq!(&bus.key_writes[start..], &[up; 3]);
+        }
+        rig.tick(now, 0, rows);
+        poll();
+        keyboard_reports(io, now, &mut reports);
+    }
+    rig.connected(0);
+    let (m, k, shift) = if active == 0 { (1, 0, 2) } else { (0, 8, 32) };
+    let held = if partial { shift } else { 0 };
+    let taps = if partial {
+        assert_eq!(reports.first(), Some(&(174, shift, 0)));
+        assert_eq!(reports.last(), Some(&(374, 0, 0)));
+        &reports[1..reports.len() - 1]
+    } else {
+        &reports[..]
+    };
+    assert_eq!(taps.len(), 4);
+    assert!((253..=254).contains(&taps[1].0));
+    assert_eq!(
+        taps,
+        [
+            (204, m | held, k),
+            (taps[1].0, held, 0),
+            (324, m | held, k),
+            (344, held, 0)
+        ]
+    );
+}

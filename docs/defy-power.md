@@ -81,7 +81,7 @@ The test injects a full status burst every 5 ms on both halves and varies the st
 
 The original [USB simulation](../keyboards/dygma/defy/neuron-wireless/tests/usb/rf/scanners.rs) called `poll_usb`, which assumes both cables are absent. Running the full selector with `Pair::step` exposed a second Ctrl+P when the cable timed out before RF could join. In the wireless board model with `Release::LatchedLoss`, the selector now maps the hands to their actual sockets. An unplug signal allows the RF handshake to start during the 50 ms cable timeout. The previous keys remain down across a successful early handover. This assumes the two connector signals follow socket order.
 
-If the cable expires first, the Neuron releases the disconnected hand immediately. Our scanners can add `DFH1` and five row bytes to the RF `CONNECTED` packet for positions still held from the last cable key transfer. This is a private extension between the Rust halves and Neuron. Ordinary handshakes retain an empty payload. The Neuron applies the mask only in the guarded mode after the cable expires. Each debounced release clears its own bit, so a fresh press works independently of other held keys. No stock loader messages change.
+If the cable expires first, the Neuron releases the disconnected hand immediately. The scanner includes the positions still held from the last cable transfer in its [RF handover](#repeated-presses-after-lost-releases). The Neuron applies the mask only in guarded mode after the cable expires. Each debounced release clears its own bit, so a fresh press works independently of other held keys. Neither loader changes.
 
 During startup call `RadioStartup::track_held` once per millisecond until it returns false. After startup, `Radio::advance` continues sampling held keys even before the link comes up. A release and second press that occur entirely without matrix samples cannot be distinguished from one continuous hold.
 
@@ -277,7 +277,7 @@ A visible disconnect at 205 ms released an already delivered press at 206 ms eve
 
 Before this change, 140 of 300 simulated pairs of 6 ms taps lost a press. In 120 cases the first press never reached the Neuron. In 20 it arrived but the next tap disappeared. The [scanner](../keyboards/dygma/defy/rp2040/src/radio.rs) now retains its queue of eight matrix reports during the existing 50 ms handover window. If the queue is empty it keeps the debounced held state, since the coprocessor can acknowledge a write locally and still lose it. Later releases stay behind the press. A further restart within the window does not extend it. Cable takeover and expiry discard the queue.
 
-The [RF handshake](../crates/dygma-protocol/src/rf.rs) still uses an empty payload for ordinary connections and `DFH1` for a held mask. When that mask exactly describes the first queued report, the half uses `DFH2` followed by the same five rows. The [Neuron](../crates/usb-composite/src/rf.rs) returns one byte (`01`) in the existing acknowledgement only if those rows match the last report received from that hand. The half can then skip that one report. This saved 1 ms in six delayed release tests compared with resending every uncertain press. The extension is private to our RF model. It adds no polling or extra handshake packets and does not change either loader.
+The [Neuron](../crates/usb-composite/src/rf.rs) acknowledges a queued report in its existing connection reply only when it has already received that report from the same hand. Skipping the duplicate saved 1 ms in six delayed release tests. The [current handshake](#repeated-presses-after-lost-releases) also checks the identity of each held press.
 
 The [USB tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart/taps.rs) ran 652 scenarios with a simulated Neuron and both halves.
 
@@ -286,7 +286,23 @@ The [USB tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart/taps.
 * In 24 trials with Shift held, a hidden restart preserved the modifier. A visible disconnect released it. Subsequent taps then arrived without Shift until the user released and pressed it again.
 * In four longer outages, losing one or both probes discarded the expired tap and delivered a fresh tap once.
 
-A matching matrix cannot distinguish a continuous hold from a release and another press if every intervening release report is lost. These timings reflect the model and exclude physical radio latency.
+These timings reflect the model and exclude physical radio latency.
+
+### Repeated presses after lost releases
+
+The Neuron missed a second press in 84 of 288 restart trials. Every failure followed the loss of both the release and its 3 ms refresh. The two presses looked like one continuous hold.
+
+The [scanner](../keyboards/dygma/defy/rp2040/src/radio.rs) now flips one bit per switch on each debounced press. It stores those bits with each queued report so a retry preserves the original press. If a key is still down but its bit has changed, the Neuron emits a release for that key before processing the new press. Other held keys stay down. There is no extra poll, timer or radio packet.
+
+The Rust endpoints negotiate the [private format](../crates/dygma-protocol/src/rf.rs) in the existing RF `CONNECTED` exchange.
+
+* The half offers `DFK1` with no held keys. `DFK2` includes five held rows and five rows of press bits. `DFK3` means those ten bytes describe the first queued report.
+* The Neuron replies with `02` to accept or `03` to accept and skip an exact queued match. An empty reply keeps five byte key reports for that connection. A second confirmation after connection no longer resets the agreement or repeats the lighting and settings setup. Stock handshakes with an empty request still receive an empty reply.
+* A negotiated key report starts with the five matrix rows. When any held switch has its alternate bit set, one byte follows for each occupied row, in row order. A single key takes five or six payload bytes. All keys up takes five. The [protocol tests](../crates/dygma-protocol/tests/rf.rs) cover 1,024 row and bit combinations and reject malformed masks. Physical stock interoperability remains untested.
+
+The [USB tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart/taps.rs) cover 324 sequences of three taps, dropping zero, one or both copies of each intervening release. They exercise both hands, three reply speeds, optional Shift held on the other hand, four restart times with visible or hidden disconnects, and runs without a restart. All three presses arrived once in order. With no restart each press arrived in 4 simulated ms, with ten key packets including connection and refreshes. Across the restart cases the second press took 4 to 25 ms. Each hand ran setup once at startup, and only the restarting hand ran it again. Twelve further trials held the second press through restart without duplicating it. Six recovered a partial release with Shift held on the same hand.
+
+The bit distinguishes one missed release between observed presses. Two missed press cycles on the same switch can return the bit to its previous value. Losing both copies of the final release can also leave a key down until another report or disconnect. These tests cannot establish physical radio timing or battery cost.
 
 ### Layer timing with the RF selector
 

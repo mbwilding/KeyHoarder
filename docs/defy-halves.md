@@ -17,7 +17,9 @@ keyboards/dygma/defy/rp2040/layout/test.sh
 sha256sum target/half/defy-wired-lab.bin
 ```
 
-The 21 December 2026 package is 16,384 bytes with SHA256 `cf71fe4e6d767206780b088637dcd35456b596df8457de1821301428ece75f58`. Two builds matched. This build includes the [per switch timing changes](defy-power.md#switch-timing-across-both-halves). The [packager](../keyboards/dygma/defy/rp2040/layout/package.py) uses program version `0x00010000`, a 28 byte seal at offset zero, a checksummed program at file offset 4096 and zero fill to a 256 byte boundary. Program offset 0x100 holds the exception table, 0x1c0 holds the two lighting parameters and 0x200 holds linked code. The published loader already runs from XIP. This package relies on that loader and contains no boot ROM flash setup or replacement loader. Both halves use the same program and sample GPIO 25.
+The 21 December 2026 package is 16,384 bytes with SHA256 `2c122f5d4f3adfcbecdd1335085cde479fc35c52c793799302c6fb9586669db0`. Two builds matched. This build includes the [per switch timing changes](defy-power.md#switch-timing-across-both-halves). The [packager](../keyboards/dygma/defy/rp2040/layout/package.py) uses program version `0x00010000`, a 28 byte seal at offset zero, a checksummed program at file offset 4096 and zero fill to a 256 byte boundary. Program offset 0x100 holds the exception table, 0x1c0 holds the two lighting parameters and 0x200 holds linked code. The published loader already runs from XIP. This package relies on that loader and contains no boot ROM flash setup or replacement loader. Both halves use the same program and sample GPIO 25.
+
+After the [RF changes](defy-power.md#repeated-presses-after-lost-releases), the compiler emitted separate functions for `Half::new` and `Half::reset` in the wired lab build. The 11,816 byte code section pushed the package into a fifth erase sector. Inlining those functions in the inspection build kept the original four sectors. The bytes differ from the earlier build, so the loader replay and rollback tests were repeated. RF is still absent from the wired lab image.
 
 The exported lab settings use the existing simulated LED current register value 37 and leave strip power untouched. The strip tests also build a separate in-memory variant with brightness capped at 64. Neither number has been verified as a hardware limit. The Neuron and Voyager installers must never receive these files.
 
@@ -266,7 +268,7 @@ RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Zemit-stack-sizes" cargo build -Zbuild-std=core \
 python3 keyboards/dygma/defy/rp2040/layout/check.py target/thumbv6m-none-eabi/release/half-layout
 ```
 
-The [layout check](../keyboards/dygma/defy/rp2040/layout/check.py) accepts only three loadable segments with the intended addresses and permissions. On 21 December 2026 the ELF contained 11,752 bytes of code and constants, 416 bytes of zero initialised static RAM and no initialised data. The 32 compiler stack records totalled 10,268 bytes with a largest frame of 4,832 bytes. The sum is a screening check. It does not establish actual peak stack use or account for unreported frames, recursion or interrupts. Seven modified layouts failed inspection, including attempts to place a segment at the start of flash.
+The [layout check](../keyboards/dygma/defy/rp2040/layout/check.py) accepts only three loadable segments with the intended addresses and permissions. On 21 December 2026 the ELF contained 11,748 bytes of code and constants, 416 bytes of zero initialised static RAM and no initialised data. The 32 compiler stack records totalled 10,268 bytes with a largest frame of 4,832 bytes. The sum is a screening check. It does not establish actual peak stack use or account for unreported frames, recursion or interrupts. Seven modified layouts failed inspection, including attempts to place a segment at the start of flash.
 
 Run the replay with `uv` and a local mirror of the release history. Both input files are pinned by SHA256.
 

@@ -1,5 +1,6 @@
 mod lighting;
 mod mixed;
+mod scanners;
 use super::{Events, session, typing::reports};
 use crate::commands::{PARTIAL, QUERY, incoming, post, scalar};
 use config_protocol::Request;

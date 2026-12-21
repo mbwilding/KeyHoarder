@@ -8,10 +8,45 @@ use embassy_usb::driver::Event;
 use std::{
     cell::Cell,
     future::poll_fn,
+    io::{self, Read, Write},
     pin::pin,
     task::{Context, Poll, Waker},
 };
-use usb_sim::MockDriver;
+use usb_sim::{Io, MockDriver};
+
+struct Cdc<'a> {
+    io: &'a Io,
+    pump: &'a mut dyn FnMut() -> bool,
+    pending: Vec<u8>,
+}
+
+impl Write for Cdc<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if !self.io.pullup() {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        self.io.send(1, data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Read for Cdc<'_> {
+    fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
+        if self.pending.is_empty() {
+            if (self.pump)() {
+                return Ok(0);
+            }
+            self.pending = self.io.recv(0x82).expect("missing capture packet");
+        }
+        let n = self.pending.len().min(data.len()).min(17);
+        data[..n].copy_from_slice(&self.pending[..n]);
+        self.pending.drain(..n);
+        Ok(n)
+    }
+}
 
 struct Lines {
     pulses: usize,
@@ -35,7 +70,7 @@ impl ResetLines for Lines {
 
 struct Bus<'a> {
     blocks: usize,
-    failure: bool,
+    trial: Trial,
     bytes: &'a [u8],
 }
 impl survey::Transport for Bus<'_> {
@@ -60,7 +95,12 @@ impl survey::Transport for Bus<'_> {
                     dst.copy_from_slice(&value.to_le_bytes());
                 }
             }
-            Operation::ReadSeal(out) => out.copy_from_slice(&self.bytes[..28]),
+            Operation::ReadSeal(out) => {
+                out.copy_from_slice(&self.bytes[..28]);
+                if self.trial == Trial::BadRightSeal && addr == 0x5b {
+                    out[0] ^= 1;
+                }
+            }
             _ => assert!(matches!(
                 op.command().unwrap(),
                 b"B" | b"I" | b"R" | [0, 80, 0, 0, 28, 0, 0, 0]
@@ -72,13 +112,20 @@ impl survey::Transport for Bus<'_> {
 
 impl backup::Transport for Bus<'_> {
     fn read_block(&mut self, req: Request, out: &mut [u8; CHUNK]) -> Result<(), Fault> {
-        if self.failure {
+        if self.trial == Trial::Transfer
+            || (self.trial == Trial::LastRead && self.blocks + 1 == 2 * SIZE / CHUNK)
+        {
             return Err(Fault::Timeout);
         }
         let at = self.blocks * CHUNK % SIZE;
         assert_eq!(req.address(), 0x5a + (self.blocks * CHUNK / SIZE) as u8);
         assert_eq!(req.region()[..4], (0x5000 + at as u32).to_le_bytes());
         out.copy_from_slice(&self.bytes[at..at + CHUNK]);
+        if (self.trial == Trial::CorruptLeft && self.blocks == 1)
+            || (self.trial == Trial::CorruptRight && self.blocks + 1 == 2 * SIZE / CHUNK)
+        {
+            out[CHUNK - 1] ^= 1;
+        }
         self.blocks += 1;
         Ok(())
     }
@@ -87,6 +134,10 @@ impl backup::Transport for Bus<'_> {
 #[derive(Clone, Copy, PartialEq)]
 enum Trial {
     Success,
+    BadRightSeal,
+    CorruptLeft,
+    CorruptRight,
+    LastRead,
     BadHello,
     Abort,
     Short,
@@ -108,7 +159,7 @@ fn run(trial: Trial, bytes: &[u8]) {
     };
     let mut bus = Bus {
         blocks: 0,
-        failure: trial == Trial::Transfer,
+        trial,
         bytes,
     };
     let expired = Cell::new(0u64);
@@ -155,7 +206,37 @@ fn run(trial: Trial, bytes: &[u8]) {
         assert!(!pump());
         assert_eq!(io.control(), Some(Ok(vec![])));
         assert_eq!(io.control(), Some(Ok(vec![])));
-        if trial == Trial::Idle {
+        if matches!(
+            trial,
+            Trial::Success
+                | Trial::BadRightSeal
+                | Trial::CorruptLeft
+                | Trial::CorruptRight
+                | Trial::LastRead
+        ) {
+            io.limit_in(0x82, 1);
+            let mut port = Cdc {
+                io: &io,
+                pump: &mut pump,
+                pending: Vec::new(),
+            };
+            let captures = defy_half_loader::receiver::receive(&mut port, &bytes[..SIZE - CHUNK]);
+            if trial == Trial::Success {
+                let [left, right] = captures.unwrap();
+                assert_eq!(left, bytes);
+                assert_eq!(right, bytes);
+            } else {
+                let expected = match trial {
+                    Trial::BadRightSeal => "Right loader",
+                    Trial::CorruptLeft => "Left capture",
+                    Trial::CorruptRight => "Right capture",
+                    Trial::LastRead => "Right block 863",
+                    _ => unreachable!(),
+                };
+                let message = captures.unwrap_err().to_string();
+                assert!(message.contains(expected), "{message}");
+            }
+        } else if trial == Trial::Idle {
             expired.set(10000);
         } else if trial == Trial::BadHello {
             io.send(1, b"nonsense");
@@ -163,13 +244,10 @@ fn run(trial: Trial, bytes: &[u8]) {
             io.send(1, &HELLO);
             assert!(!pump());
             assert_eq!(io.recv(0x82).unwrap(), READY);
-            for (side, start) in START.into_iter().enumerate() {
-                io.send(1, &start);
-                if trial == Trial::Stuck {
-                    break;
-                }
+            io.send(1, &START[0]);
+            if trial != Trial::Stuck {
                 assert!(!pump());
-                assert_eq!(io.recv(0x82).unwrap(), start);
+                assert_eq!(io.recv(0x82).unwrap(), START[0]);
                 match trial {
                     Trial::Abort => io.send(1, &STOP),
                     Trial::Short => io.send(1, &block(0, 0)[..7]),
@@ -184,35 +262,21 @@ fn run(trial: Trial, bytes: &[u8]) {
                         assert!(!pump());
                         expired.set(90000);
                     }
-                    Trial::Success => {
-                        let mut result = Vec::new();
-                        for index in 0..SIZE / CHUNK {
-                            let command = block(side, index);
-                            io.send(1, &command);
-                            assert!(!pump());
-                            for _ in 0..4 {
-                                result.extend(io.recv(0x82).unwrap());
-                            }
-                            assert_eq!(io.recv(0x82).unwrap(), command);
-                        }
-                        assert_eq!(result, bytes);
-                        continue;
-                    }
                     _ => unreachable!(),
                 }
-                break;
-            }
-            if trial == Trial::Success {
-                assert_eq!(io.recv(0x82).unwrap(), END);
-                io.send(1, &STOP);
             }
         }
-        assert!(pump());
+        if io.pullup() {
+            assert!(pump());
+        }
         assert!(!io.pullup());
     }
     assert!(lines.high);
     let (resets, blocks) = match trial {
-        Trial::Success => (4, 2 * SIZE / CHUNK),
+        Trial::Success | Trial::CorruptRight => (4, 2 * SIZE / CHUNK),
+        Trial::LastRead => (4, 2 * SIZE / CHUNK - 1),
+        Trial::BadRightSeal => (4, SIZE / CHUNK),
+        Trial::CorruptLeft => (2, SIZE / CHUNK),
         Trial::Idle | Trial::BadHello | Trial::Stuck => (0, 0),
         Trial::Backpressure => (2, 1),
         _ => (2, 0),
@@ -256,5 +320,13 @@ fn both_stock_applications_over_cdc() {
     )
     .unwrap();
     data.resize(SIZE, 255);
-    run(Trial::Success, &data)
+    for trial in [
+        Trial::Success,
+        Trial::BadRightSeal,
+        Trial::CorruptLeft,
+        Trial::CorruptRight,
+        Trial::LastRead,
+    ] {
+        run(trial, &data);
+    }
 }

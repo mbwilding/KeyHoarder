@@ -21,7 +21,7 @@ path = "src/capture.rs"
 required-features = ["half-capture"]
 
 [features]
-half-capture = ["dep:keyboards", "dep:defy-half-loader", "dep:serialport"]
+half-capture = ["dep:keyboards", "defy-half-loader/host", "dep:serialport"]
 recovery = ["dep:serde_json"]
 flash = ["dep:keyboards", "config-protocol/half-probe", "dep:defy-half-loader", "dep:serialport", "dep:config-client", "dep:keyboard-settings"]
 

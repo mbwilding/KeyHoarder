@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+host = []
+
 [dependencies]
 dygma-protocol.workspace = true
 settings-store.workspace = true

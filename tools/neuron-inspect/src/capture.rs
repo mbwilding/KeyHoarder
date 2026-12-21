@@ -1,4 +1,4 @@
-use defy_half_loader::backup::{self, CHUNK, SIZE, protocol::*};
+use defy_half_loader::backup::protocol::PRODUCT;
 use neuron_inspect::{Result, sha256_hex};
 use serialport::{SerialPort, SerialPortType};
 use std::{
@@ -43,41 +43,11 @@ fn wait_for_capture() -> Result<Box<dyn SerialPort>> {
     Err("No Defy stock capture device found".into())
 }
 
-fn expect(port: &mut impl Read, expected: [u8; 8]) -> Result<()> {
-    let mut reply = [0; 8];
-    port.read_exact(&mut reply)?;
-    if reply != expected {
-        return Err("Unexpected capture response".into());
-    }
-    Ok(())
-}
-
 fn receive(port: &mut (impl Read + Write), reference: &[u8]) -> Result<[Vec<u8>; 2]> {
     if sha256_hex(reference) != STOCK {
         return Err("Expected the published 2.6.0 keyscanner.bin".into());
     }
-    port.write_all(&HELLO)?;
-    expect(port, READY)?;
-    let mut captures = [vec![0; SIZE], vec![0; SIZE]];
-    let result = (|| -> Result<()> {
-        for (side, data) in captures.iter_mut().enumerate() {
-            port.write_all(&START[side])?;
-            expect(port, START[side])?;
-            for (index, chunk) in data.as_chunks_mut::<CHUNK>().0.iter_mut().enumerate() {
-                let request = block(side, index);
-                port.write_all(&request)?;
-                port.read_exact(chunk)?;
-                expect(port, request)?;
-            }
-            backup::verify(data, reference)
-                .map_err(|e| format!("Capture {} failed verification ({e:?})", side + 1))?;
-        }
-        expect(port, END)
-    })();
-    let stop = port.write_all(&STOP);
-    result?;
-    stop?;
-    Ok(captures)
+    Ok(defy_half_loader::receiver::receive(port, reference)?)
 }
 
 fn save(directory: &Path, captures: &[Vec<u8>; 2]) -> Result<()> {
@@ -121,6 +91,7 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use defy_half_loader::backup::{CHUNK, SIZE, protocol::*};
     use std::io::{self, Cursor};
 
     #[derive(Default)]

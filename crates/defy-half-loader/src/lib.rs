@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 pub mod backup;
+#[cfg(all(feature = "host", not(target_os = "none")))]
+pub mod receiver;
 pub mod survey;
 
 use dygma_protocol::Side;

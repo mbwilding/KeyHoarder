@@ -231,7 +231,7 @@ The [scheduled driver](../keyboards/dygma/defy/rp2040/src/board/shared.rs) now h
 
 The [half](../keyboards/dygma/defy/rp2040/src/radio.rs) asks for a fresh handshake if the Neuron misses the disconnect. After local acceptance, one retry is due in 50 ms if no probe comes back. After a second accepted attempt the next debounced input can start another exchange. A Neuron probe cancels a pending retry. Two probes can cross on the link, so a second probe while waiting for `CONNECTED` must leave the first acknowledgement valid.
 
-The half includes keys still down from the last confirmed or outstanding write in the existing `DFH1` handover field. If the Neuron already released a key, it suppresses that key until the switch opens. A key still held on the Neuron stays down until release. A restart from an idle matrix uses the existing 50 ms handover queue for new taps. A sustained outage can still lose input.
+The half reports positions that might already have reached the Neuron in the [handover](#short-taps-during-radio-restart). If the Neuron already released a key, it suppresses that key until the switch opens. A key still held on the Neuron stays down until release. A sustained outage can still lose input.
 
 The [restart tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart.rs) use a single simulated Neuron session throughout each trial.
 
@@ -271,7 +271,22 @@ After sending a key, a half that loses the confirmation cannot tell whether the 
 
 The [restart tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart.rs) injected 132 faults during a press or release across both hands and three reply speeds. Twelve lost grants recovered within 8 simulated milliseconds. The other 120 cases restarted before the grant, confirmation or acknowledgement read, with the disconnect visible to the Neuron in 60 cases. All 12 previously missed presses were recovered. Each of the two taps per case produced one press and one release. The first press arrived within 25 simulated milliseconds.
 
-A visible disconnect at 205 ms released an already delivered press at 206 ms even though the switch stayed down until 280 ms. A press lost in transit and released before rejoining can still disappear. The timings exclude physical radio latency. The wired lab image still omits RF.
+A visible disconnect at 205 ms released an already delivered press at 206 ms even though the switch stayed down until 280 ms. The timings exclude physical radio latency. The wired lab image still omits RF.
+
+### Short taps during radio restart
+
+Before this change, 140 of 300 simulated pairs of 6 ms taps lost a press. In 120 cases the first press never reached the Neuron. In 20 it arrived but the next tap disappeared. The [scanner](../keyboards/dygma/defy/rp2040/src/radio.rs) now retains its queue of eight matrix reports during the existing 50 ms handover window. If the queue is empty it keeps the debounced held state, since the coprocessor can acknowledge a write locally and still lose it. Later releases stay behind the press. A further restart within the window does not extend it. Cable takeover and expiry discard the queue.
+
+The [RF handshake](../crates/dygma-protocol/src/rf.rs) still uses an empty payload for ordinary connections and `DFH1` for a held mask. When that mask exactly describes the first queued report, the half uses `DFH2` followed by the same five rows. The [Neuron](../crates/usb-composite/src/rf.rs) returns one byte (`01`) in the existing acknowledgement only if those rows match the last report received from that hand. The half can then skip that one report. This saved 1 ms in six delayed release tests compared with resending every uncertain press. The extension is private to our RF model. It adds no polling or extra handshake packets and does not change either loader.
+
+The [USB tests](../keyboards/dygma/defy/rp2040/src/board/tests/usb/restart/taps.rs) ran 652 scenarios with a simulated Neuron and both halves.
+
+* All 600 interruptions of a press or release delivered both taps once in order. The gap between taps varied from 5 to 80 ms. Across 120 deliberately dropped first presses, USB saw the press 12 to 25 ms after switch closure. The 120 forwarded first presses arrived in 4 ms without retransmission. The second press arrived within 21 ms in all 600 cases.
+* All 24 trials with a successful local acknowledgement kept both taps, including 12 where the radio dropped the first press.
+* In 24 trials with Shift held, a hidden restart preserved the modifier. A visible disconnect released it. Subsequent taps then arrived without Shift until the user released and pressed it again.
+* In four longer outages, losing one or both probes discarded the expired tap and delivered a fresh tap once.
+
+A matching matrix cannot distinguish a continuous hold from a release and another press if every intervening release report is lost. These timings reflect the model and exclude physical radio latency.
 
 ### Layer timing with the RF selector
 

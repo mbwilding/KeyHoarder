@@ -35,6 +35,20 @@ pub struct Signals {
 }
 
 impl Signals {
+    fn dock_ready(&self) -> bool {
+        self.connectors[0] != self.connectors[1]
+            && !self.battery_status.iter().any(|&s| matches!(s, 1 | 2))
+    }
+
+    fn automatic_ble(&self) -> bool {
+        self.wireless_board
+            && !self.usb_ready
+            && !self.rf_started
+            && self.ble == Ble::Off
+            && !self.pairing_pressed
+            && self.dock_ready()
+    }
+
     pub fn requests_ble_restart(&self, key: u16, state: u8) -> bool {
         const BLUETOOTH_PAIRING: u16 = 0xd35d;
         self.ble == Ble::Off
@@ -122,16 +136,35 @@ impl Selector {
         self.advance(now, signals, false)
     }
 
-    pub fn step_with_usb_events(&mut self, now: u32, signals: Signals) -> Effects {
-        let ready = signals.usb_ready
-            && !self.host
-            && !self.force
-            && !signals.pairing_pressed
-            && signals.ble == Ble::Off;
+    pub fn step_with_events(&mut self, now: u32, signals: Signals) -> Effects {
+        use Phase::*;
+        if self.force {
+            return self.step(now, signals);
+        }
+        let ready =
+            signals.usb_ready && !self.host && !signals.pairing_pressed && signals.ble == Ble::Off;
+        match self.phase {
+            Notify if self.host && !signals.usb_ready && signals.ble == Ble::Off => {
+                self.phase = CheckUsb;
+                return self.advance(now, signals, true);
+            }
+            Board | Timeout | Connectors | InitialiseBle if ready => self.phase = CheckUsb,
+            CheckUsb if self.denied && !self.host && signals.automatic_ble() => {
+                self.denied = false;
+                self.phase = Connectors;
+            }
+            Connectors | InitialiseBle => {
+                self.denied = !signals.automatic_ble();
+                if self.denied {
+                    self.phase = Pairing;
+                }
+            }
+            _ => (),
+        }
         self.advance(now, signals, ready)
     }
 
-    fn advance(&mut self, now: u32, signals: Signals, usb_ready_event: bool) -> Effects {
+    fn advance(&mut self, now: u32, signals: Signals, usb_changed: bool) -> Effects {
         use Phase::*;
         let mut effects = Effects::default();
         self.host_requested |= signals.request_host;
@@ -145,7 +178,7 @@ impl Selector {
                 self.phase = CheckUsb;
             }
             CheckUsb => {
-                if !usb_ready_event && now.wrapping_sub(self.last_check) < CHECK_MS {
+                if !usb_changed && now.wrapping_sub(self.last_check) < CHECK_MS {
                     return effects;
                 }
                 self.last_check = now;
@@ -203,12 +236,7 @@ impl Selector {
                 };
             }
             Connectors => {
-                if signals.connectors[0] == signals.connectors[1]
-                    || signals
-                        .battery_status
-                        .iter()
-                        .any(|&status| matches!(status, 1 | 2))
-                {
+                if !signals.dock_ready() {
                     self.denied = true;
                     self.phase = Pairing;
                 } else if !self.denied {

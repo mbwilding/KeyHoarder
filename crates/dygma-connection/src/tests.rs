@@ -47,21 +47,21 @@ fn forced_start_ignores_usb_and_keeps_the_boot_flag_cached() {
 fn usb_ready_starts_rf_once_without_waiting_for_the_stock_check() {
     let mut model = start(false);
     advance(&mut model, 0, board(), 2);
-    assert_eq!(model.step_with_usb_events(15, board()), Effects::default());
+    assert_eq!(model.step_with_events(15, board()), Effects::default());
     assert!(!model.host);
     let mut signals = Signals {
         usb_ready: true,
         ..board()
     };
-    assert_eq!(model.step_with_usb_events(16, signals), Effects::default());
+    assert_eq!(model.step_with_events(16, signals), Effects::default());
     assert!(model.host);
     assert_eq!(model.last_check, 16);
-    let ready = model.step_with_usb_events(17, signals);
+    let ready = model.step_with_events(17, signals);
     assert_eq!(ready.notify_host, Some(true));
     assert_eq!(ready.action, Some(Action::StartRf));
     signals.rf_started = true;
     for now in 18..=300 {
-        assert_eq!(model.step_with_usb_events(now, signals), Effects::default());
+        assert_eq!(model.step_with_events(now, signals), Effects::default());
     }
     assert_eq!(model.last_check, 266);
 }
@@ -82,10 +82,10 @@ fn pairing_and_bluetooth_keep_the_stock_usb_deadline() {
             ..board()
         };
         for now in 0..250 {
-            model.step_with_usb_events(now, signals);
+            model.step_with_events(now, signals);
             assert!(!model.host);
         }
-        model.step_with_usb_events(250, signals);
+        model.step_with_events(250, signals);
         assert!(model.host);
     }
 }
@@ -439,6 +439,124 @@ fn late_handover_only_suppresses_continuously_held_positions() {
                 )
                 .unwrap();
             assert_eq!(hands.rows(side), expected);
+        }
+    }
+}
+
+#[test]
+fn a_valid_dock_retries_immediately_after_a_connector_or_power_change() {
+    for connectors in [[false, false], [true, true], [true, false], [false, true]] {
+        for battery_status in [[0, 0], [1, 0], [2, 0], [0, 1], [0, 2]] {
+            let initial = Signals {
+                connectors,
+                battery_status,
+                ..board()
+            };
+            if connectors[0] != connectors[1] && battery_status == [0, 0] {
+                continue;
+            }
+            for dock in [[true, false], [false, true]] {
+                let mut model = start(false);
+                for _ in 0..7 {
+                    assert_eq!(model.step_with_events(501, initial).action, None);
+                }
+                assert_eq!(model.phase(), Phase::CheckUsb);
+                let mut signals = Signals {
+                    connectors: dock,
+                    ..board()
+                };
+                assert_eq!(model.step_with_events(502, signals).action, None);
+                assert_eq!(
+                    model.step_with_events(503, signals).action,
+                    Some(Action::StartBleAndClearForce)
+                );
+                signals.ble = Ble::Advertising;
+                for _ in 0..5 {
+                    assert_eq!(model.step_with_events(1001, signals).action, None);
+                }
+                assert!(model.host);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_late_usb_host_takes_priority_over_automatic_bluetooth() {
+    for turns in 3..=6 {
+        let mut model = start(false);
+        for _ in 0..turns {
+            assert_eq!(model.step_with_events(501, board()).action, None);
+        }
+        let signals = Signals {
+            usb_ready: true,
+            ..board()
+        };
+        assert_eq!(model.step_with_events(502, signals).action, None);
+        let usb = model.step_with_events(503, signals);
+        assert_eq!(usb.action, Some(Action::StartRf));
+        assert_eq!(usb.notify_host, Some(true));
+    }
+}
+
+#[test]
+fn losing_usb_before_rf_start_cancels_the_pending_request() {
+    let mut model = start(false);
+    let usb = Signals {
+        usb_ready: true,
+        ..board()
+    };
+    for _ in 0..3 {
+        assert_eq!(model.step_with_events(501, usb).action, None);
+    }
+    assert_eq!(model.phase(), Phase::Notify);
+    let unplugged = model.step_with_events(502, board());
+    assert_eq!(unplugged.action, None);
+    assert_eq!(unplugged.notify_host, None);
+    assert!(!model.host);
+    for _ in 0..3 {
+        assert_eq!(model.step_with_events(502, board()).action, None);
+    }
+    assert_eq!(
+        model.step_with_events(502, board()).action,
+        Some(Action::StartBleAndClearForce)
+    );
+}
+
+#[test]
+fn automatic_bluetooth_rechecks_the_dock_before_starting() {
+    for changed in [
+        Signals {
+            connectors: [false; 2],
+            ..board()
+        },
+        Signals {
+            connectors: [true; 2],
+            ..board()
+        },
+        Signals {
+            battery_status: [0, 2],
+            ..board()
+        },
+        Signals {
+            ble: Ble::Advertising,
+            ..board()
+        },
+        Signals {
+            rf_started: true,
+            ..board()
+        },
+        Signals {
+            wireless_board: false,
+            ..board()
+        },
+    ] {
+        let mut model = start(false);
+        for _ in 0..6 {
+            assert_eq!(model.step_with_events(501, board()).action, None);
+        }
+        assert_eq!(model.phase(), Phase::InitialiseBle);
+        for _ in 0..7 {
+            assert_eq!(model.step_with_events(751, changed).action, None);
         }
     }
 }

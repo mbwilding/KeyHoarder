@@ -356,7 +356,7 @@ impl Pair {
         let now = (now_us / 1000) as u32;
         let wireless = self.release == Release::LatchedLoss && signals.wireless_board;
         let effects = if wireless {
-            selector.step_with_usb_events(now, signals)
+            selector.step_with_events(now, signals)
         } else {
             selector.step(now, signals)
         };

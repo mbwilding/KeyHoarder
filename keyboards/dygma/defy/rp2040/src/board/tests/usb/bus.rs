@@ -11,14 +11,21 @@ pub(super) enum KeyAck {
     Pending,
 }
 
-#[derive(Default)]
-enum Phase {
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub(super) enum Phase {
     #[default]
     Status,
     Grant,
     Write,
     Confirm,
     Read,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Fault {
+    SkipGrant,
+    Restart(Phase),
+    ForwardAndRestart(Phase),
 }
 
 #[derive(Default)]
@@ -35,6 +42,8 @@ pub(in crate::board::tests) struct Bus {
     pub(super) opens: usize,
     pub(super) probes: usize,
     pub(super) drop_probes: usize,
+    pub(super) fault: Option<Fault>,
+    in_flight: Option<Vec<u8>>,
     delay: u32,
     fragment: usize,
     pipe: u8,
@@ -96,6 +105,13 @@ impl Bus {
     }
 
     pub(super) fn gateway(&mut self, pair: &mut Pair, side: Side, now: u32, irq: &mut Interrupts) {
+        if let Some(bytes) = self.in_flight.take() {
+            let (rx, _) = pair
+                .pipe(side)
+                .gateway([&bytes, &[]], MAX_RF_SIZE + 1, 0, |_| panic!())
+                .unwrap();
+            assert_eq!(rx.consumed(), bytes.len());
+        }
         if !self.opened || self.paused {
             return;
         }
@@ -317,5 +333,19 @@ impl Bus {
             }
             _ => panic!("unexpected SPI transfer {tx:?}"),
         };
+        match self.fault {
+            Some(Fault::SkipGrant) if self.phase == Phase::Grant => (),
+            Some(Fault::Restart(phase) | Fault::ForwardAndRestart(phase))
+                if self.phase == phase =>
+            {
+                if matches!(self.fault, Some(Fault::ForwardAndRestart(_))) {
+                    self.in_flight = Some(self.upstream.pop_front().unwrap());
+                }
+                self.restart(now, irq);
+            }
+            _ => return,
+        }
+        self.fault = None;
+        self.phase = Phase::Status;
     }
 }

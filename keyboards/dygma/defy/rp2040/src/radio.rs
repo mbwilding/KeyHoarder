@@ -8,7 +8,7 @@ use dygma_protocol::{Error, MAX_RF_SIZE, Packet, ROWS, Side, rf};
 const DATA_READY: u16 = 0x4011;
 const PIPE_UP: u16 = 0x4012;
 const PIPE_DOWN: u16 = 0x4013;
-const RELEASE_REFRESH_MS: u32 = 3;
+const KEY_RECOVERY_MS: u32 = 3;
 
 fn battery_frame(command: u16) -> bool {
     matches!(command & 0x3fff, 0x21 | 0x22 | 0x25)
@@ -35,6 +35,7 @@ pub struct Wake {
 #[derive(Clone, Copy)]
 enum Pending {
     Drain,
+    Ungranted,
     Read { retry: bool },
     Write(Outgoing),
 }
@@ -432,8 +433,13 @@ impl<'a> Radio<'a> {
     }
 
     fn timeout_in_ms(&self, now: u32) -> Option<u32> {
-        self.pending
-            .map(|(sent, _)| self.timeout_ms.saturating_sub(now.wrapping_sub(sent)))
+        let (sent, pending) = self.pending?;
+        let limit = if matches!(pending, Pending::Ungranted) {
+            self.timeout_ms.min(KEY_RECOVERY_MS)
+        } else {
+            self.timeout_ms
+        };
+        Some(limit.saturating_sub(now.wrapping_sub(sent)))
     }
 
     pub(super) fn watch_columns(&self) -> bool {
@@ -459,7 +465,14 @@ impl<'a> Radio<'a> {
         rows.iter()
             .zip(previous)
             .all(|(after, before)| after & !before == 0)
-            .then(|| RELEASE_REFRESH_MS.saturating_sub(now.wrapping_sub(sent)))
+            .then(|| KEY_RECOVERY_MS.saturating_sub(now.wrapping_sub(sent)))
+    }
+
+    pub(super) fn lost_grant(&mut self, since: u32) {
+        if matches!(self.pending, Some((sent, Pending::Write(Outgoing::Keys(_)))) if sent == since)
+        {
+            self.pending = Some((since, Pending::Ungranted));
+        }
     }
 
     /// The bus finished the write. Only bypass a missing press reply for a final release.
@@ -492,6 +505,10 @@ impl<'a> Radio<'a> {
         }
         if self.timeout_in_ms(now) == Some(0) {
             match (self.pending, self.drain) {
+                (Some((_, Pending::Ungranted)), _) => {
+                    self.pending = None;
+                    self.drain = Some(Drain::Status);
+                }
                 (Some((_, Pending::Drain)), Some(Drain::Status)) => {
                     self.pending = None;
                     self.drain = Some(Drain::Address);
@@ -879,7 +896,7 @@ impl<'a> Radio<'a> {
 
     fn release_in_ms(&self, now: u32) -> Option<u32> {
         self.released_at
-            .map(|at| RELEASE_REFRESH_MS.saturating_sub(now.wrapping_sub(at)))
+            .map(|at| KEY_RECOVERY_MS.saturating_sub(now.wrapping_sub(at)))
     }
 
     fn rejoin_in_ms(&self, now: u32) -> Option<u32> {

@@ -23,8 +23,12 @@ enum Step {
     Header,
     Write,
     Confirm,
-    Receive,
-    Reply,
+    Receive {
+        retry: bool,
+    },
+    Reply {
+        retry: bool,
+    },
     Read(usize),
     Blocked,
 }
@@ -40,6 +44,7 @@ pub struct Link {
     tx: [u8; MAX_FRAME],
     len: usize,
     queued: Option<Queued>,
+    lost_grant: Option<u32>,
     ready: bool,
     high: bool,
     decoder: burst::Bursts,
@@ -52,6 +57,7 @@ impl Default for Link {
             tx: [0; MAX_FRAME],
             len: 0,
             queued: None,
+            lost_grant: None,
             ready: false,
             high: false,
             decoder: burst::Bursts::default(),
@@ -100,6 +106,9 @@ impl Link {
 
     /// Submit after Radio::advance. Data and key reports take priority over telemetry.
     pub fn offer_radio(&mut self, now: u32, radio: &mut Radio<'_>) -> Result<(), Error> {
+        if let Some(since) = self.lost_grant.take() {
+            radio.lost_grant(since);
+        }
         if radio.pipe() == Pipe::Restarted {
             self.offer_setup(now, radio)?;
             return Ok(());
@@ -131,6 +140,7 @@ impl Link {
 
     /// Cancel unsent traffic when the cable takes over. Keep setup on the same link.
     pub fn cancel_radio(&mut self) {
+        self.lost_grant = None;
         if let Some(queued) = &mut self.queued
             && queued.live
         {
@@ -203,11 +213,13 @@ impl Link {
         match self.step {
             Step::Idle => Transfer::Idle,
             Step::Blocked => Transfer::Blocked,
-            Step::Status | Step::Grant | Step::Confirm | Step::Reply => Transfer::Header([255; 2]),
+            Step::Status | Step::Grant | Step::Confirm | Step::Reply { .. } => {
+                Transfer::Header([255; 2])
+            }
             Step::Request => Transfer::Header([2, 1]),
             Step::Header => Transfer::Header([self.len as u8 + 2, 3]),
             Step::Write => Transfer::WriteBody(&self.tx[..self.len]),
-            Step::Receive => Transfer::Header([2, 2]),
+            Step::Receive { .. } => Transfer::Header([2, 2]),
             Step::Read(len) => Transfer::ReadBody(len),
         }
     }
@@ -244,13 +256,15 @@ impl Link {
             return Err(Error::InvalidLength);
         };
         self.step = match (&self.step, status) {
-            (Step::Reply, 3) if (3..=MAX_FRAME + 2).contains(&usize::from(len)) => {
+            (Step::Reply { .. }, 3) if (3..=MAX_FRAME + 2).contains(&usize::from(len)) => {
                 Step::Read(usize::from(len) - 2)
             }
-            (Step::Reply, 3) => return Err(Error::InvalidLength),
+            (Step::Reply { .. }, 3) => return Err(Error::InvalidLength),
             _ if len != 2 => return Err(Error::InvalidLength),
+            (Step::Reply { retry: false }, 0x85) => Step::Receive { retry: true },
+            (Step::Reply { .. }, 0x82) => self.after_read(),
             (Step::Status, 0x80 | 0x82 | 0x85) if self.len > 0 => Step::Request,
-            (Step::Status, 0x85) => Step::Receive,
+            (Step::Status, 0x85) => Step::Receive { retry: false },
             (Step::Status, 0x80 | 0x82) => self.after_read(),
             (Step::Status, 0x83 | 0x84) | (Step::Grant, 0x84) => {
                 if core::mem::take(&mut self.ready) {
@@ -261,13 +275,28 @@ impl Link {
             }
             (Step::Request, 1..=254) => Step::Grant,
             (Step::Grant, 0x80) => Step::Header,
+            (Step::Grant | Step::Confirm, 0x82 | 0x85) => {
+                if self.step == Step::Grant
+                    && let Some(queued) = &self.queued
+                    && queued.live
+                {
+                    self.lost_grant = Some(queued.since);
+                }
+                self.len = 0;
+                self.queued = None;
+                if status == 0x85 {
+                    Step::Receive { retry: false }
+                } else {
+                    self.after_read()
+                }
+            }
             (Step::Header, 0x80 | 0x82 | 0x85) => Step::Write,
             (Step::Confirm, 0x80 | 0x83) => {
                 self.len = 0;
                 self.queued = None;
                 Step::Status
             }
-            (Step::Receive, 1..=254) => Step::Reply,
+            (Step::Receive { retry }, 1..=254) => Step::Reply { retry: *retry },
             _ => return Err(Error::UnexpectedCommand),
         };
         Ok(())
@@ -389,6 +418,20 @@ mod tests {
             Err(Error::UnexpectedCommand)
         );
         link.retry();
+        assert_eq!(link.transfer(), Transfer::Idle);
+    }
+
+    #[test]
+    fn repeated_ready_without_a_reply_body_cannot_spin() {
+        let mut link = Link::default();
+        link.data_ready();
+        for _ in 0..4 {
+            link.complete(&[2, 0x85], |_| panic!()).unwrap();
+        }
+        assert_eq!(
+            link.complete(&[2, 0x85], |_| panic!()),
+            Err(Error::UnexpectedCommand)
+        );
         assert_eq!(link.transfer(), Transfer::Idle);
     }
 

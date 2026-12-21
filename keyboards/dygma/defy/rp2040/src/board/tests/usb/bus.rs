@@ -135,6 +135,29 @@ impl Bus {
         }
     }
 
+    pub(super) fn read_drained(&self) -> bool {
+        self.downstream.is_empty()
+            && self.responses.is_empty()
+            && matches!(self.phase, Phase::Status)
+    }
+
+    pub(super) fn partial_strip(&mut self, now: u32, irq: &mut Interrupts, cut: usize) {
+        let mut payload = [0x22; 28];
+        payload[0] = 0;
+        let mut buf = [0; MAX_RF_SIZE];
+        let packet = dygma_protocol::Packet {
+            command: 25,
+            device: dygma_protocol::rf::NEURON,
+            more: false,
+            payload: &payload,
+        }
+        .write_rf(&mut buf)
+        .unwrap();
+        assert!(self.read_drained() && (1..packet.len()).contains(&cut));
+        self.downstream.extend(&packet[..cut]);
+        self.queue(now, irq, 0x4011, &[self.pipe]);
+    }
+
     pub(super) fn restart(&mut self, now: u32, irq: &mut Interrupts) {
         assert!(self.opened);
         self.opened = false;

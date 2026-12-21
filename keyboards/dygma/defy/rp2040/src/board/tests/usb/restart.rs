@@ -66,6 +66,95 @@ fn restart(rig: &mut Rig<'_>, active: usize, now: u32, visible: bool) {
 }
 
 #[test]
+fn a_restart_discards_every_partial_strip_packet_before_rejoining() {
+    for active in 0..2 {
+        for visible in [false, true] {
+            for cut in 1..MAX_RF_SIZE {
+                check_partial_strip(active, visible, cut, 244, 330);
+            }
+        }
+    }
+}
+
+#[test]
+fn layer_updates_crossing_a_rejoin_do_not_interrupt_recovery() {
+    for active in 0..2 {
+        for at in 234..=274 {
+            check_partial_strip(active, false, 16, at, 330);
+        }
+    }
+}
+
+#[test]
+fn continued_lighting_reads_do_not_starve_releases_after_a_restart() {
+    for active in 0..2 {
+        for up in 280..=370 {
+            check_partial_strip(active, false, 16, 244, up);
+        }
+    }
+}
+
+fn check_partial_strip(active: usize, visible: bool, cut: usize, at: u32, release: u32) {
+    session(350, 5, lighting::layers, |io, rig, poll| {
+        let mut reports = Vec::new();
+        for now in START_MS..510 {
+            let mut rows = [[0; 5]; 2];
+            if (200..release).contains(&now) || (430..470).contains(&now) {
+                rows[active] = DOWN[active];
+            }
+            if (at..386).contains(&now) {
+                rows[1 - active][0] = 1;
+            }
+            if now == 216 {
+                let regs = &mut rig.hands[active].driver.matrix.0.regs;
+                regs.bus.as_mut().unwrap().partial_strip(
+                    ORIGIN.wrapping_add(now * 1000),
+                    &mut regs.irq,
+                    cut,
+                );
+            }
+            if now == 231 {
+                assert!(rig.hands[active].bus().read_drained());
+            }
+            if now == 240 {
+                restart(rig, active, now, visible);
+            }
+            rig.tick(now, 0, rows);
+            poll();
+            keyboard_reports(io, now, &mut reports);
+            if matches!(now, 231 | 380 | 420) {
+                rig.connected(0);
+                let on = now == 380;
+                let color = if on { 0x40000000 } else { 0x00400000 };
+                for hand in &rig.hands {
+                    assert_eq!(hand.driver.half.lights().layer(), Some(u8::from(on)));
+                    assert_eq!(
+                        hand.driver.matrix.0.regs.strips.last().unwrap().1,
+                        [color; 53]
+                    );
+                }
+            }
+        }
+        assert_eq!(rig.hands[active].bus().opens, 2);
+        let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+        let up = reports[1].0;
+        if visible {
+            assert_eq!(up, 241);
+        } else {
+            assert!(
+                (release + 4..=release + 7).contains(&up),
+                "{active} {release} {reports:?}"
+            );
+        }
+        assert_eq!(
+            reports,
+            [(204, m, k), (up, 0, 0), (434, m, k), (474, 0, 0)],
+            "{active} {visible} {cut}"
+        );
+    });
+}
+
+#[test]
 fn a_coprocessor_restart_recovers_on_the_same_neuron() {
     for (delay, fragment) in REPLIES {
         for active in 0..2 {
@@ -188,11 +277,6 @@ fn a_coprocessor_restart_keeps_the_cable_running() {
                         rig.connected(0);
                         assert_eq!(rig.hands[active].driver.half.lights().layer(), Some(0));
                         let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
-                        let up = if delay == 350 && unplug == 244 {
-                            287
-                        } else {
-                            284
-                        };
                         let down = if delay == 350 && unplug == 360 {
                             456
                         } else {
@@ -200,7 +284,7 @@ fn a_coprocessor_restart_keeps_the_cable_running() {
                         };
                         assert_eq!(
                             reports,
-                            [(204, m, k), (up, 0, 0), (down, m, k), (484, 0, 0)],
+                            [(204, m, k), (284, 0, 0), (down, m, k), (484, 0, 0)],
                             "{active} {delay} {unplug}"
                         );
                     },

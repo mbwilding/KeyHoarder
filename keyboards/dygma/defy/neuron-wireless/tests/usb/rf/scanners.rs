@@ -17,6 +17,7 @@ struct Scanner<'a> {
     side: Side,
     radio: Radio<'a>,
     spi: Link,
+    downstream: Option<Vec<u8>>,
 }
 
 impl<'a> Scanner<'a> {
@@ -25,6 +26,7 @@ impl<'a> Scanner<'a> {
             side,
             radio: radio_startup::open(half, side),
             spi: Link::default(),
+            downstream: None,
         }
     }
 
@@ -33,7 +35,9 @@ impl<'a> Scanner<'a> {
             side,
             radio,
             mut spi,
+            downstream,
         } = self;
+        assert!(downstream.is_none());
         let mut setup = radio.reconfigure(now).unwrap();
         assert_eq!(
             setup.accept(
@@ -57,7 +61,12 @@ impl<'a> Scanner<'a> {
             });
         }
         let radio = radio_startup::configure(setup, &mut spi, side, address, Some(now));
-        Self { side, radio, spi }
+        Self {
+            side,
+            radio,
+            spi,
+            downstream,
+        }
     }
 
     fn input(&mut self, command: u16, payload: &[u8]) {
@@ -71,6 +80,9 @@ impl<'a> Scanner<'a> {
     }
 
     fn link(&mut self, pair: &mut Pair, online: bool) {
+        if !online {
+            self.downstream = None;
+        }
         pair.pipe(self.side).set_online(online);
         self.event(if online { 0x4012 } else { 0x4013 });
     }
@@ -130,44 +142,55 @@ impl<'a> Scanner<'a> {
         assert!(!self.radio.transmit(|_| panic!()).unwrap());
     }
 
-    fn step(&mut self, pair: &mut Pair, now: u32, rows: &[u8]) {
-        self.radio
-            .advance(now, rows != UP, || rows.try_into().unwrap());
+    fn offer(&mut self) -> Vec<u8> {
         let mut upstream = Vec::new();
+        let read = Frame::read_pipe(self.side).command;
         let tx = if self.side == Left { 0x17 } else { 0x18 };
-        self.radio
+        let sent = self
+            .radio
             .transmit(|frame| {
                 let wire = radio_startup::write(&mut self.spi, frame);
                 let (frame, _) = Frame::parse(&wire).unwrap();
-                assert_eq!(frame.command, tx);
-                upstream.extend_from_slice(frame.payload);
+                if frame.command == read {
+                    assert!(frame.payload.is_empty());
+                } else {
+                    assert_eq!(frame.command, tx);
+                    assert!(!frame.payload.is_empty());
+                    upstream.extend_from_slice(frame.payload);
+                }
                 true
             })
             .unwrap();
-        if !upstream.is_empty() {
-            self.input(0x8002, &[0, 0]);
+        if sent {
+            if upstream.is_empty() {
+                let bytes = self.downstream.take().expect("read without queued data");
+                self.input(read | 0x8000, &bytes);
+            } else {
+                self.input(0x8002, &[0, 0]);
+            }
         }
+        upstream
+    }
+
+    fn step(&mut self, pair: &mut Pair, now: u32, rows: &[u8]) {
+        self.radio
+            .advance(now, rows != UP, || rows.try_into().unwrap());
+        let upstream = self.offer();
         let pipe = pair.pipe(self.side);
         if self.radio.pipe() == Pipe::Down {
             assert!(upstream.is_empty());
             return;
         }
+        let free = if self.downstream.is_none() {
+            MAX_RF_SIZE
+        } else {
+            0
+        };
         let (rx, _) = pipe
-            .gateway([&upstream, &[]], MAX_RF_SIZE + 1, MAX_RF_SIZE, |bytes| {
+            .gateway([&upstream, &[]], MAX_RF_SIZE + 1, free, |bytes| {
+                assert!(self.downstream.replace(bytes.to_vec()).is_none());
                 self.event(0x4011);
-                let reply = if self.side == Left { 0x801f } else { 0x8211 };
-                assert!(
-                    self.radio
-                        .transmit(|query| {
-                            let wire = radio_startup::write(&mut self.spi, query);
-                            let (query, _) = Frame::parse(&wire).unwrap();
-                            assert_eq!(query.command | 0x8000, reply);
-                            assert!(query.payload.is_empty());
-                            true
-                        })
-                        .unwrap()
-                );
-                self.input(reply, bytes);
+                assert!(self.offer().is_empty());
             })
             .unwrap();
         assert_eq!(rx.consumed(), upstream.len());

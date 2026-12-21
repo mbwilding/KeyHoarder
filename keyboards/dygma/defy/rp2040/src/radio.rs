@@ -43,6 +43,7 @@ enum Pending {
 enum Read {
     Idle,
     Ready,
+    Deferred(u32),
     Unconfirmed,
     Retry,
 }
@@ -363,17 +364,29 @@ impl<'a> Radio<'a> {
             .filter(|&drain| drain == Drain::Release || self.pipe == Pipe::Up)
     }
 
+    fn key_settling(&self) -> bool {
+        self.half.online() && self.half.keys.sample != self.half.keys.stable
+    }
+
     fn read_due(&self) -> bool {
-        self.pipe == Pipe::Up
-            && match self.read {
-                Read::Idle => false,
-                Read::Retry => true,
-                Read::Ready | Read::Unconfirmed => {
-                    !self.connect
-                        && (self.handover.is_some()
-                            || (self.keys.is_empty() && self.release_in_ms(self.now) != Some(0)))
+        if self.pipe != Pipe::Up {
+            return false;
+        }
+        match self.read {
+            Read::Idle => return false,
+            Read::Retry => return true,
+            Read::Deferred(since) => {
+                if self.key_settling()
+                    && self.now.wrapping_sub(since) < u32::from(crate::RF_SETTLE_MS)
+                {
+                    return false;
                 }
             }
+            Read::Ready | Read::Unconfirmed => (),
+        }
+        !self.connect
+            && (self.handover.is_some()
+                || (self.keys.is_empty() && self.release_in_ms(self.now) != Some(0)))
     }
 
     fn cancel_traffic(&mut self, keep_sync: bool) {
@@ -606,7 +619,7 @@ impl<'a> Radio<'a> {
             PIPE_DOWN if self.pipe == Pipe::Releasing => self.detach(Pipe::NeedsStartup),
             PIPE_DOWN => self.detach(Pipe::Down),
             DATA_READY if self.pipe != Pipe::Down => {
-                if self.read != Read::Retry {
+                if matches!(self.read, Read::Idle | Read::Unconfirmed) {
                     self.read = Read::Ready;
                 }
             }
@@ -827,6 +840,7 @@ impl<'a> Radio<'a> {
                                     self.connect = false;
                                 }
                                 Ok(_) => (),
+                                Err(Error::UnexpectedCommand) if self.stale_update(packet) => (),
                                 Err(e) => {
                                     error.get_or_insert(e);
                                 }
@@ -849,6 +863,12 @@ impl<'a> Radio<'a> {
             }
         }
         error.map_or(Ok(()), Err)
+    }
+
+    fn stale_update(&self, packet: Packet<'_>) -> bool {
+        // A Neuron that missed the outage can still be sending its previous display state.
+        !matches!(self.rejoin, Rejoin::Idle)
+            && matches!(packet.command, 4 | 20 | 21 | 23..=25 | 40..=42 | 52)
     }
 
     fn release_in_ms(&self, now: u32) -> Option<u32> {
@@ -927,6 +947,9 @@ impl<'a> Radio<'a> {
             self.drain = Some(drain);
             self.pending = Some((self.now, Pending::Drain));
             return Ok(true);
+        }
+        if self.read == Read::Ready && self.key_settling() {
+            self.read = Read::Deferred(self.now);
         }
         if self.read_due() {
             if !send(Frame::read_pipe(self.half.side)) {

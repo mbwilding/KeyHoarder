@@ -886,6 +886,34 @@ fn read_request(radio: &mut Radio<'_>, side: Side) {
 }
 
 #[test]
+fn repeated_notifications_and_chatter_do_not_extend_the_read_delay() {
+    for side in [Side::Left, Side::Right] {
+        let mut half = radio_startup::paired(side);
+        let mut radio = connected(&mut half, side);
+        read(&mut radio, side, &controller(side, 1, &[])).unwrap();
+        send(&mut radio, side, |p| assert_eq!(p.command, 2));
+        read(&mut radio, side, &controller(side, 2, &[])).unwrap();
+        send(&mut radio, side, |p| assert_eq!(p.payload, [0; 5]));
+        let start = u32::MAX - 1;
+        assert!(radio.battery_request(start).is_some());
+        for t in 0..=3 {
+            let now = start.wrapping_add(t);
+            radio.advance(now, t == 0, || [1 << t; 5]);
+            radio.receive(event(side, 0x4011)).unwrap();
+            if t == 3 {
+                read_request(&mut radio, side);
+                radio.receive(incoming(side, &[])).unwrap();
+            } else {
+                assert!(!radio.transmit(|_| panic!()).unwrap());
+                assert_eq!(radio.wake(now, true).in_ms, Some(1));
+            }
+        }
+        radio.advance(2, false, || [0; 5]);
+        assert!(!radio.transmit(|_| panic!()).unwrap());
+    }
+}
+
+#[test]
 fn split_full_and_empty_reads_wait_for_the_next_data_notification() {
     for side in [Side::Left, Side::Right] {
         let mut half = radio_startup::paired(side);

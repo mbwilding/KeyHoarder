@@ -453,13 +453,9 @@ fn wired_effects_and_idle_recover_across_wrap() {
                 455 => assert_eq!(lights.rgbw(0), [0, 0, 0, 255]),
                 526 => {
                     assert_eq!(lights.layer(), Some(1));
-                    assert_eq!(lights.rgbw(0), [255, 0, 0, 0]);
+                    assert!((51..60).contains(&lights.rgbw(0)[1]));
                 }
-                625 => {
-                    let [r, g, b, w] = lights.rgbw(0);
-                    assert!((120..135).contains(&g));
-                    assert_eq!([r, b, w], [255 - g, 0, 0]);
-                }
+                625 => assert!((145..160).contains(&lights.rgbw(0)[1])),
                 750 => assert_eq!(lights.rgbw(0), [0, 255, 0, 0]),
                 775 => assert_eq!(lights.layer(), Some(0)),
                 _ => {}

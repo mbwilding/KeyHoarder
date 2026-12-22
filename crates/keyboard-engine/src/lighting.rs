@@ -100,6 +100,7 @@ impl Lighting {
             let (row, col) = leds.position(i);
             rows[usize::from(row)] & (1 << col) != 0
         });
+        let level = animation.level(self.brightness[0]);
         for i in 0..N {
             let (_, col) = leds.position(i);
             let colour = animation.colour(i, col.wrapping_mul(leds.wave_step), |layer| {
@@ -110,7 +111,7 @@ impl Lighting {
                     .copied()
                     .unwrap_or_default()
             });
-            write(i, colour, self.brightness[0]);
+            write(i, colour, level);
         }
     }
 }

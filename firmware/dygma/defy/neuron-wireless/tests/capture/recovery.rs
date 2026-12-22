@@ -539,7 +539,6 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
     let previous = read("bright-levels");
     let rejoin = read("bright-rejoin");
     let retry = read("bright-retry");
-    let timing = read("bright-timing");
     let dim = read("strip-lab");
     let bright = read("bright-lab");
     assert_eq!(&bright[4544..4546], &[255, 255]);
@@ -549,7 +548,7 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
         let up = Plan::new(side, &stock, Mode::Bright, Some(&bright)).unwrap();
         let down = Plan::new(side, &stock, Mode::Underglow, Some(&dim)).unwrap();
         let check = Plan::new(side, &stock, Mode::Check, None).unwrap();
-        for bytes in [&dim, &installed, &previous, &rejoin, &retry, &timing] {
+        for bytes in [&dim, &installed, &previous, &rejoin, &retry] {
             assert!(Plan::new(side, &stock, Mode::Bright, Some(bytes)).is_err());
         }
         for index in [8, 4544, 4545, bright.len() - 1] {
@@ -571,7 +570,6 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
             (&previous, &up, &bright, Mode::Bright),
             (&rejoin, &up, &bright, Mode::Bright),
             (&retry, &up, &bright, Mode::Bright),
-            (&timing, &up, &bright, Mode::Bright),
             (&bright, &down, &dim, Mode::Underglow),
             (&dim, &up, &bright, Mode::Bright),
         ] {
@@ -580,7 +578,7 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
                 ..Default::default()
             };
             install_fixture(&mut loader.bytes, source);
-            if [&previous, &rejoin, &retry, &timing].contains(&source) {
+            if source == &previous || source == &rejoin || source == &retry {
                 assert_eq!(run(&mut loader, &check), Some(Mode::Bright));
             }
             assert_eq!(run_on(&mut loader, plan, other), None);

@@ -78,17 +78,17 @@ Rehearse in the project shell with the private export in `DYGMA_BACKUP`. The cur
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade --radio-trial
-prior=5c9d50e8bea84915e0658baec4187f4b2ffe95e973bf7d56bd3cf6b877e31f5e
-trial=6f9720f18979a2a54f0ef52e2d8c186a3fd1ac9a6b23df425644df75c39c8bb1
+prior=cbc1ce4a90e6700e14e586c1cc2263cbed05537ce98071611c0fcbc8417575e3
+trial=5c9d50e8bea84915e0658baec4187f4b2ffe95e973bf7d56bd3cf6b877e31f5e
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo flash-neuron --guarded-radio-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-radio-return "$release" "$radio" "target/trial-candidate/$prior/neuron-wireless.elf"
 ```
 
-Both commands preview only. The guard checks `09d7294b` and installs 146,656 bytes with CRC32 `5332c0bb`. Return restores `09d7294b`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
+Both commands preview only. The guard checks `12efab1d` and installs 146,520 bytes with CRC32 `09d7294b`. Return restores `12efab1d`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
 
-**Settings compatibility.** Both builds read [sections 12 and 13](settings-store.md#record). Back up the live record before entering the loader and compare it after the restart. Both builds include the [save timing change](settings-store.md). The new Neuron recognises the [layer fade packages](defy-halves.md) for the scanners. The scanner on each half renders its own fades. The Neuron update alone leaves the previous lighting behaviour in place.
+**Settings compatibility.** Both builds read [sections 12 and 13](settings-store.md#record). Back up the live record before entering the loader and compare it after the restart. Only the Neuron needs the [save timing change](settings-store.md). Leave the scanners installed.
 
 **First trial requires the Neuron button.** CRC32 `5f469079` bypasses confirmation sampling in the mixed input path. The physical switches work but loader requests return `Unavailable`. This affects the Neuron and both scanner recovery requests. This historical image is outside the current pair. The revision samples the wired matrix before merging RF input. Only a cabled press can confirm a request.
 

@@ -143,7 +143,7 @@ impl Lights {
             let entry = (pairs[led / 2] >> (4 * (led % 2))) & 15;
             self.palette[usize::from(entry)]
         });
-        (colour, level)
+        (colour, self.animation.level(level))
     }
 
     fn mode(&mut self, payload: &[u8]) -> Result<(), Error> {
@@ -340,12 +340,6 @@ mod tests {
             brightness: [255; 2],
             ..Default::default()
         };
-        lights.palette[1] = [255, 0, 0, 0];
-        lights.palette[2] = [0, 0, 255, 0];
-        lights.keys[0][0] = 0x11;
-        lights.keys[1][0] = 0x12;
-        lights.glow[0][26] = 2;
-        lights.glow[1][26] = 1;
         let send = |display: &Display, lights: &mut Lights| {
             let mut buf = [0; dygma_protocol::MAX_PAYLOAD];
             let packet = display
@@ -358,17 +352,10 @@ mod tests {
         send(&display, &mut lights);
         display.set_layer(1);
         send(&display, &mut lights);
-        assert_eq!(lights.rgbw(0), [255, 0, 0, 0]);
-        assert_eq!(lights.rgbw(87), [0, 0, 255, 0]);
         lights.tick(300, Side::Left, [0; 5]);
-        assert_eq!(lights.rgbw(0), [128, 0, 128, 0]);
-        assert_eq!(lights.rgbw(1), [255, 0, 0, 0]);
-        assert_eq!(lights.rgbw(87), [128, 0, 128, 0]);
-        assert_eq!(lights.key_buffer()[..4], [102, 0, 102, 0]);
-        assert_eq!(lights.strip_buffer(255)[52].to_be_bytes(), [0, 64, 64, 0]);
+        assert_eq!(lights.animation.level(255), 153);
         lights.tick(600, Side::Left, [0; 5]);
-        assert_eq!(lights.rgbw(0), [0, 0, 255, 0]);
-        assert_eq!(lights.rgbw(87), [255, 0, 0, 0]);
+        assert_eq!(lights.animation.level(255), 255);
         model.set_mode(1).unwrap();
         model.apply_lighting(&mut display);
         send(&display, &mut lights);

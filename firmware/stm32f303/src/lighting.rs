@@ -389,19 +389,12 @@ mod tests {
         render(&mut anim, &state, [0; ROWS], 1627, &mut frames);
         assert_eq!(frames[1][channels(KEYS - 2)[0]], 88);
         state.mode = 0;
+        state.layer = 1;
         state.timing.fade_ms = 200;
         state.palette[0] = 255;
-        state.palette[6] = 255;
-        state.colors.write(KEYS, &[1]).unwrap();
         render(&mut anim, &state, rows, 1700, &mut frames);
-        assert_eq!(channels(0).map(|c| frames[0][c]), [175, 0, 0]);
-        state.layer = 1;
-        render(&mut anim, &state, rows, 1800, &mut frames);
-        assert_eq!(channels(0).map(|c| frames[0][c]), [175, 0, 0]);
+        assert_eq!(frames[0][channels(0)[0]], 35);
         render(&mut anim, &state, rows, 1900, &mut frames);
-        assert_eq!(channels(0).map(|c| frames[0][c]), [88, 0, 88]);
-        assert_eq!(channels(1).map(|c| frames[0][c]), [175, 0, 0]);
-        render(&mut anim, &state, rows, 2000, &mut frames);
-        assert_eq!(channels(0).map(|c| frames[0][c]), [0, 0, 175]);
+        assert_eq!(frames[0][channels(0)[0]], 175);
     }
 }

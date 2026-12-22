@@ -104,51 +104,12 @@ const PHASE: u32 = FRAME_MS * 100;
 const CYCLE: u32 = PHASE * 255;
 
 #[cfg(has_animations)]
-struct LayerFade {
-    from: u8,
-    elapsed_ms: u16,
-    weight: u16,
-}
-
-#[cfg(has_animations)]
-impl LayerFade {
-    fn start(previous: Option<&Self>, from: u8, to: u8, duration: u16) -> Option<Self> {
-        if duration == 0 {
-            return None;
-        }
-        if let Some(fade) = previous
-            && fade.from == to
-        {
-            return (fade.weight != 0).then(|| Self {
-                from,
-                elapsed_ms: duration.saturating_sub(fade.elapsed_ms),
-                weight: 256 - fade.weight,
-            });
-        }
-        // A third layer starts from whichever layer is contributing more colour.
-        let from = previous.filter(|f| f.weight < 128).map_or(from, |f| f.from);
-        Some(Self {
-            from,
-            elapsed_ms: 0,
-            weight: 0,
-        })
-    }
-
-    fn blend(&self, from: Rgbw, to: Rgbw) -> Rgbw {
-        let w = self.weight;
-        core::array::from_fn(|i| {
-            ((u16::from(from[i]) * (256 - w) + u16::from(to[i]) * w + 128) >> 8) as u8
-        })
-    }
-}
-
-#[cfg(has_animations)]
 pub struct Animation<const KEYS: usize> {
     timing: Timing,
     progress: u32,
     effect: Effect,
     trail: [u8; KEYS],
-    fade: Option<LayerFade>,
+    fade: Option<u32>,
     frame: u32,
 }
 
@@ -182,13 +143,13 @@ impl<const KEYS: usize> Animation<KEYS> {
 
     pub fn select(&mut self, effect: Effect, timing: Timing, now: u32) {
         self.timing = timing;
+        let fade = timing.fade_ms != 0;
+        if !fade {
+            self.fade = None;
+        }
         if self.effect != effect {
-            self.fade = match (self.effect, effect) {
-                (Effect::Layer(from), Effect::Layer(to)) => {
-                    LayerFade::start(self.fade.as_ref(), from, to, timing.fade_ms)
-                }
-                _ => None,
-            };
+            self.fade = (fade && self.effect != Effect::Off && matches!(effect, Effect::Layer(_)))
+                .then_some(now);
             self.trail.fill(0);
             self.progress = if matches!(effect, Effect::Rainbow { .. }) {
                 (now % CYCLE * u32::from(timing.speed_percent)) % CYCLE
@@ -197,8 +158,6 @@ impl<const KEYS: usize> Animation<KEYS> {
             };
             self.frame = now;
             self.effect = effect;
-        } else if timing.fade_ms == 0 {
-            self.fade = None;
         }
     }
 
@@ -230,32 +189,35 @@ impl<const KEYS: usize> Animation<KEYS> {
                 changed
             }
             _ => {
-                let Some(fade) = &mut self.fade else {
-                    return false;
-                };
-                let elapsed = u32::from(fade.elapsed_ms).saturating_add(elapsed);
-                let duration = u32::from(self.timing.fade_ms);
-                if elapsed >= duration {
+                let Some(start) = self.fade else { return false };
+                if now.wrapping_sub(start) >= u32::from(self.timing.fade_ms) {
                     self.fade = None;
-                } else {
-                    fade.elapsed_ms = elapsed as u16;
-                    fade.weight = ((elapsed << 8) / duration) as u16;
                 }
                 true
             }
         }
     }
 
-    pub fn colour(&self, index: usize, wave_offset: u8, layer_colour: impl Fn(u8) -> Rgbw) -> Rgbw {
+    pub fn level(&self, brightness: u8) -> u8 {
+        match self.fade {
+            Some(start) => {
+                let duration = u32::from(self.timing.fade_ms);
+                let elapsed = self.frame.wrapping_sub(start).min(duration);
+                (u32::from(brightness) * (duration + 4 * elapsed) / (5 * duration)) as u8
+            }
+            None => brightness,
+        }
+    }
+
+    pub fn colour(
+        &self,
+        index: usize,
+        wave_offset: u8,
+        layer_colour: impl FnOnce(u8) -> Rgbw,
+    ) -> Rgbw {
         match self.effect {
             Effect::Off => [0; 4],
-            Effect::Layer(layer) => {
-                let to = layer_colour(layer);
-                match &self.fade {
-                    Some(fade) => fade.blend(layer_colour(fade.from), to),
-                    None => to,
-                }
-            }
+            Effect::Layer(layer) => layer_colour(layer),
             Effect::Solid(colour) => colour,
             Effect::Stalker(colour) => scale(colour, self.trail.get(index).copied().unwrap_or(0)),
             Effect::Rainbow { wave } => {
@@ -287,7 +249,10 @@ impl<const KEYS: usize> Animation<KEYS> {
     pub fn tick(&mut self, _: u32, _: impl FnMut(usize) -> bool) -> bool {
         false
     }
-    pub fn colour(&self, _: usize, _: u8, layer_colour: impl Fn(u8) -> Rgbw) -> Rgbw {
+    pub fn level(&self, brightness: u8) -> u8 {
+        brightness
+    }
+    pub fn colour(&self, _: usize, _: u8, layer_colour: impl FnOnce(u8) -> Rgbw) -> Rgbw {
         match self.0 {
             Effect::Layer(layer) => layer_colour(layer),
             Effect::Solid(colour) => colour,
@@ -310,15 +275,7 @@ fn static_effects_skip_animations_in_both_directions() {
 fn static_lighting_uses_no_trail_or_frame_timer() {
     assert_eq!(size_of::<Animation<80>>(), size_of::<Effect>());
     let mut lights = Animation::<80>::default();
-    lights.select(Effect::Layer(1), Timing::default(), 0);
-    lights.select(
-        Effect::Layer(2),
-        Timing {
-            fade_ms: 200,
-            ..Timing::default()
-        },
-        1,
-    );
+    lights.select(Effect::Layer(2), Timing::default(), 0);
     assert_eq!(lights.colour(1, 0, |layer| [layer; 4]), [2; 4]);
     assert!(!lights.tick(100, |_| panic!()));
     assert!(!lights.needs_frame());
@@ -351,88 +308,23 @@ mod tests {
     }
 
     #[test]
-    fn layer_fade_blends_each_channel_and_preserves_unchanged_leds() {
-        let mut a = Animation::<2>::default();
-        let timing = Timing {
-            fade_ms: 400,
-            ..Timing::default()
-        };
-        let colours = [[255, 0, 77, 10], [0, 255, 77, 110]];
-        let key = |a: &Animation<2>| a.colour(0, 0, |i| colours[usize::from(i)]);
-        a.select(Effect::Layer(0), timing, 0);
-        assert!(!a.needs_frame());
-        a.select(Effect::Layer(1), timing, 20);
-        assert_eq!(key(&a), colours[0]);
-        for (now, expected) in [
-            (120, [191, 64, 77, 35]),
-            (220, [128, 128, 77, 60]),
-            (320, [64, 191, 77, 85]),
-            (420, colours[1]),
-        ] {
-            assert!(a.tick(now, |_| false));
-            assert_eq!(key(&a), expected);
-            assert_eq!(a.colour(1, 0, |_| [255; 4]), [255; 4]);
-        }
-        assert!(!a.needs_frame());
-        a.select(Effect::Layer(0), Timing::default(), 421);
-        assert_eq!(key(&a), colours[0]);
-        assert!(!a.needs_frame());
-    }
-
-    #[test]
-    fn releasing_a_layer_reverses_the_fade_from_the_displayed_colour() {
-        let mut a = Animation::<1>::default();
-        let timing = Timing {
-            fade_ms: 200,
-            ..Timing::default()
-        };
-        let key = |a: &Animation<1>| a.colour(0, 0, |i| [i * 200; 4]);
-        a.select(Effect::Layer(0), timing, 0);
-        a.select(Effect::Layer(1), timing, 0);
-        a.tick(50, |_| false);
-        assert_eq!(key(&a), [50; 4]);
-        a.select(Effect::Layer(0), timing, 50);
-        assert_eq!(key(&a), [50; 4]);
-        a.tick(75, |_| false);
-        assert_eq!(key(&a), [25; 4]);
-        a.tick(100, |_| false);
-        assert_eq!(key(&a), [0; 4]);
-        assert!(!a.needs_frame());
-        a.select(Effect::Layer(1), timing, 120);
-        a.tick(140, |_| false);
-        a.select(Effect::Layer(1), Timing::default(), 140);
-        assert_eq!(key(&a), [200; 4]);
-        assert!(!a.needs_frame());
-    }
-
-    #[test]
-    fn a_fast_layer_chord_skips_the_intermediate_colour() {
-        let mut a = Animation::<1>::default();
-        let timing = Timing {
-            fade_ms: 200,
-            ..Timing::default()
-        };
-        let key = |a: &Animation<1>| a.colour(0, 0, |i| SOLIDS[usize::from(i)]);
-        a.select(Effect::Layer(0), timing, 0);
-        a.select(Effect::Layer(1), timing, 1);
-        a.select(Effect::Layer(0), timing, 2);
-        assert!(!a.needs_frame());
-        a.select(Effect::Layer(1), timing, 3);
-        a.select(Effect::Layer(2), timing, 4);
-        assert_eq!(key(&a), [255, 0, 0, 0]);
-        a.tick(104, |_| false);
-        assert_eq!(key(&a), [128, 0, 128, 0]);
-        a.tick(204, |_| false);
-        assert_eq!(key(&a), [0, 0, 255, 0]);
-    }
-
-    #[test]
-    fn timing_controls_rainbows_and_trails() {
+    fn timing_controls_layer_fades_rainbows_and_trails() {
         let mut a = Animation::<1>::default();
         let mut timing = Timing {
+            fade_ms: 400,
             speed_percent: 50,
-            ..Timing::default()
         };
+        a.select(Effect::Layer(0), timing, 0);
+        a.select(Effect::Layer(1), timing, 20);
+        assert_eq!(a.level(255), 51);
+        a.tick(220, |_| false);
+        assert_eq!(a.level(255), 153);
+        a.tick(420, |_| false);
+        assert_eq!(a.level(255), 255);
+        a.select(Effect::Layer(2), Timing::default(), 421);
+        assert_eq!(a.level(255), 255);
+        assert!(!a.needs_frame());
+
         let effect = Effect::Rainbow { wave: false };
         let colour = |anim: &Animation<1>| anim.colour(0, 0, |_| unreachable!());
         a.select(effect, timing, 0);
@@ -482,23 +374,22 @@ mod tests {
     #[test]
     fn repeated_layer_packets_preserve_fade_across_wrap() {
         let mut a = Animation::<1>::default();
-        let key = |a: &Animation<1>| a.colour(0, 0, |i| [255 * i; 4]);
         let timing = Timing {
             fade_ms: 200,
             ..Timing::default()
         };
         a.select(Effect::Layer(0), timing, u32::MAX - 110);
         assert!(!a.needs_frame());
-        assert_eq!(key(&a), [0; 4]);
+        assert_eq!(a.level(255), 255);
         a.select(Effect::Layer(1), timing, u32::MAX - 99);
         assert!(a.needs_frame());
-        assert_eq!(key(&a), [0; 4]);
+        assert_eq!(a.level(255), 51);
         a.select(Effect::Layer(1), timing, 0);
         assert!(a.tick(0, |_| false));
-        assert_eq!(key(&a), [128; 4]);
+        assert_eq!(a.level(255), 153);
         assert!(a.tick(100, |_| false));
         assert!(!a.needs_frame());
-        assert_eq!(key(&a), [255; 4]);
+        assert_eq!(a.level(255), 255);
         assert!(!a.tick(101, |_| false));
     }
 

@@ -76,7 +76,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
         }
         Ok(t)
     })?;
-    let src = out.join("keyboards/dygma/defy/neuron-wireless");
+    let src = out.join("firmware/dygma/defy/neuron-wireless");
     let guests = out.join("qemu/replay-guests");
     edit(&guests.join("examples/rearm.rs"), |t| {
         let t = crate::harness::append_after(t, "#![no_main]", "mod alarm;")?;

@@ -3,7 +3,7 @@ name = "keyboards"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Every keyboard.toml under this directory as constants: identity, USB IDs, matrix, key layout, LEDs and factory layers."
+description = "Every keyboard.toml in the keyboard catalogue as constants: identity, USB IDs, matrix, key layout, LEDs and factory layers."
 build = "build.rs"
 
 [build-dependencies]

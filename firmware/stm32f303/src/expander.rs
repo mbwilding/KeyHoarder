@@ -11,7 +11,7 @@ pub const VERIFY_MS: u32 = 100;
 const GPIOA: u8 = 0x12;
 const GPIOB: u8 = 0x13;
 /// Port A released, with the two status LEDs on port B's top bits off. They light when low.
-const RELEASED: [u8; 2] = [if cfg!(moonlander) { 0xff } else { 0x7f }, 0xc0];
+const RELEASED: [u8; 2] = [if crate::A7_HIGH { 0xff } else { 0x7f }, 0xc0];
 /// Registers 0x00 to 0x0d: port A all outputs, port B's six sense lines inputs with pull-ups,
 /// no inversion and no interrupts.
 const SETUP: [u8; 14] = [0x00, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x3f];

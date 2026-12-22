@@ -35,7 +35,7 @@ The three colour keys show their respective red, green and blue. The lighting as
 
 The drawing uses Oryx’s column pitch as one unit. Rows are 1.03 units apart. The tallest column is the fourth from each outside edge. The thumb clusters rotate 30 degrees in opposite directions. Each has one shaped key above three tall keys.
 
-The five rows of sixteen positions are a logical matrix. The first three rows have seven switches on each side. Row four includes the shaped keys. Row five includes the other six thumbs. The 72 LED indices follow Oryx key order, left 0 through 35 and right 36 through 71. The [shared scanner](../keyboards/zsa/stm32f303/src/wiring.rs) derives the switch table from the [manifest wiring](keyboards.md#zsa-wiring).
+The five rows of sixteen positions are a logical matrix. The first three rows have seven switches on each side. Row four includes the shaped keys. Row five includes the other six thumbs. The 72 LED indices follow Oryx key order, left 0 through 35 and right 36 through 71. The [shared scanner](../firmware/stm32f303/src/wiring.rs) derives the switch table from the [manifest wiring](keyboards.md#stm32f303-wiring).
 
 ```sh
 cargo config-desktop --snap target/moonlander.png --scene moonlander --settle --size 1500x950 --scale 1
@@ -46,6 +46,6 @@ KEYBOARD=zsa/moonlander cargo test --locked -p keyboard-engine the_factory_layer
 
 The wiring reference is [ZSA QMK at 677f1bb](https://github.com/zsa/qmk_firmware/tree/677f1bb/keyboards/zsa/moonlander). The left matrix uses PB10 through PB15 with PA0 through PA3, PA6, PA7 and PB0. The right matrix uses an MCP23018 on PB6 and PB7. Each IS31FL3731 has 36 RGB keys. The Configurator controls our lighting effects. The Oryx colour and audio actions remain placeholders.
 
-The [linker script](../keyboards/zsa/moonlander/stm32f303/memory.x) places the application at `0x08000000`. The [settings store](../keyboards/zsa/stm32f303/src/store.rs) uses two 8 KiB slots starting at `0x0801C000`. A physical Flash action sets a marker in retained RAM. Startup consumes it once and enters the ROM vector at `0x1FFFD800`. Revision B uses a different loader and is unsupported.
+The [linker script](../firmware/stm32f303/rom-dfu.x) places the application at `0x08000000`. The [settings store](../firmware/stm32f303/src/store.rs) uses two 8 KiB slots starting at `0x0801C000`. A physical Flash action sets a marker in retained RAM. Startup consumes it once and enters the ROM vector at `0x1FFFD800`. Revision B uses a different loader and is unsupported.
 
-On 22 December 2026 the attached revision A reported `0483:df11` with 128 pages of 2 KiB. The [installer](../keyboards/zsa/moonlander/flash.py) verified the original flash, installed an 80,576 byte image over 40 pages and verified all 262,144 bytes before leaving DFU. USB returned as ZSA Moonlander. The attached Configurator test loaded ten layers and 31 scalars and decoded a backup record. Physical switches, LED order, saving across a restart and Flash key entry still need hardware checks.
+On 22 December 2026 the attached revision A reported `0483:df11` with 128 pages of 2 KiB. The [installer](../tools/flash-moonlander.py) verified the original flash, installed an 80,576 byte image over 40 pages and verified all 262,144 bytes before leaving DFU. USB returned as ZSA Moonlander. The attached Configurator test loaded ten layers and 31 scalars and decoded a backup record. Physical switches, LED order, saving across a restart and Flash key entry still need hardware checks.

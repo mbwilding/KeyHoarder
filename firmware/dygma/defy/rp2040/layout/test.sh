@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../../../../.."
-layout=keyboards/dygma/defy/rp2040/layout
+layout=firmware/dygma/defy/rp2040/layout
 elf=target/thumbv6m-none-eabi/release/half-layout
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin'
 mkdir -p target/half

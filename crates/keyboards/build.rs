@@ -17,10 +17,12 @@ fn directories(path: &PathBuf) -> Vec<PathBuf> {
 }
 
 fn main() {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../keyboards");
     println!("cargo::rerun-if-changed={}", root.display());
     let mut out = String::new();
     let mut names = Vec::new();
+    let mut wired = Vec::new();
+    let mut artifacts = std::collections::BTreeSet::new();
     for vendor in directories(&root) {
         for model in directories(&vendor) {
             let path = model.join("keyboard.toml");
@@ -36,6 +38,14 @@ fn main() {
                 "{} must name its own directory",
                 path.display()
             );
+            for f in &m.firmware {
+                let artifact = f.artifact.as_ref().unwrap_or(&f.package);
+                assert!(
+                    artifacts.insert((f.target.clone(), artifact.clone())),
+                    "duplicate firmware output {artifact} for {}",
+                    f.target
+                );
+            }
             let (width, height) = m.extent();
             let name = format!("{}_{}", m.keyboard.vendor, m.keyboard.model)
                 .to_uppercase()
@@ -65,8 +75,8 @@ fn main() {
                 m.firmware
                     .iter()
                     .map(|f| format!(
-                        "Firmware {{ board: {:?}, package: {:?}, target: {:?}, features: &{:?} }}",
-                        f.board, f.package, f.target, f.features
+                        "Firmware {{ board: {:?}, package: {:?}, artifact: {:?}, target: {:?}, features: &{:?} }}",
+                        f.board, f.package, f.artifact.as_ref().unwrap_or(&f.package), f.target, f.features
                     ))
                     .collect::<Vec<_>>()
                     .join(", "),
@@ -112,6 +122,7 @@ fn main() {
             }
             out.push_str("] };\n");
             if m.layout.keys[0].switch.is_some() {
+                wired.push(name.clone());
                 let mut keys = m.layout.keys.iter().collect::<Vec<_>>();
                 keys.sort_by_key(|k| k.led);
                 let wiring = keys
@@ -146,6 +157,9 @@ fn main() {
         names.join(", ")
     )
     .unwrap();
+    if wired.contains(&board) {
+        writeln!(out, "pub use {board}_WIRING as BOARD_WIRING;").unwrap();
+    }
     let target = PathBuf::from(env::var("OUT_DIR").unwrap()).join("keyboards.rs");
     fs::write(target, out).unwrap();
 }

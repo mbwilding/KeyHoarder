@@ -320,6 +320,7 @@ pub fn copy_workspace(root: &Path, out: &Path) -> Result<()> {
     for dir in [
         "apps/configurator",
         "keyboards",
+        "firmware",
         "crates",
         "fixtures",
         "qemu",

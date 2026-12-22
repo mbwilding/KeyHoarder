@@ -1,4 +1,4 @@
-#[path = "../../../../keyboards/dygma/defy/neuron-wireless/src/power/mask.rs"]
+#[path = "../../../../firmware/dygma/defy/neuron-wireless/src/power/mask.rs"]
 mod mask;
 
 use super::*;

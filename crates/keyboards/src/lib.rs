@@ -42,6 +42,7 @@ pub struct Features {
 pub struct Firmware {
     pub board: &'static str,
     pub package: &'static str,
+    pub artifact: &'static str,
     pub target: &'static str,
     pub features: &'static [&'static str],
 }

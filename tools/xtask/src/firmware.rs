@@ -2,7 +2,7 @@
 
 use crate::Result;
 use keyboards::{ALL, Firmware, Keyboard};
-use std::{path::Path, process::Command};
+use std::{fs, path::Path, process::Command};
 
 pub fn list() -> Result<()> {
     for keyboard in ALL {
@@ -75,21 +75,40 @@ pub fn build(root: &Path, filter: Option<&str>) -> Result<()> {
             "Building {}/{}/{}",
             keyboard.vendor, keyboard.model, firmware.board
         );
-        let status = Command::new(env!("CARGO"))
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map_or_else(|| root.join("target"), |dir| root.join(dir));
+        let release = target.join(firmware.target).join("release");
+        let mut cargo = Command::new(env!("CARGO"));
+        cargo
             .current_dir(root)
             .env(
                 "KEYBOARD",
                 format!("{}/{}", keyboard.vendor, keyboard.model),
             )
-            .args(arguments(firmware))
-            .status()?;
-        if !status.success() {
+            .args(arguments(firmware));
+        let shared = firmware.artifact != firmware.package;
+        let build_dir = if shared {
+            let dir = target.join("controllers").join(firmware.artifact);
+            cargo.arg("--target-dir").arg(&dir);
+            dir
+        } else {
+            target
+        };
+        if !cargo.status()?.success() {
             return Err(format!("{} failed to build", firmware.package).into());
         }
-        println!(
-            "Built target/{}/release/{}",
-            firmware.target, firmware.package
-        );
+        let image = release.join(firmware.artifact);
+        if shared {
+            fs::create_dir_all(&release)?;
+            let binary = build_dir
+                .join(firmware.target)
+                .join("release")
+                .join(firmware.package);
+            let staged = image.with_extension("tmp");
+            fs::copy(binary, &staged)?;
+            fs::rename(staged, &image)?;
+        }
+        println!("Built {}", image.display());
     }
     Ok(())
 }
@@ -112,20 +131,20 @@ mod tests {
             selected(None).unwrap().len(),
             ALL.iter().map(|k| k.firmware.len()).sum::<usize>()
         );
-        assert_eq!(selected(Some("zsa")).unwrap().len(), 2);
-        assert_eq!(
-            selected(Some("zsa/moonlander")).unwrap()[0].1.package,
-            "zsa-moonlander"
-        );
     }
 
     #[test]
-    fn the_voyager_has_its_own_build() {
-        let builds = selected(Some("zsa/voyager")).unwrap();
-        assert_eq!(builds, selected(Some("zsa/voyager/stm32f303")).unwrap());
-        assert_eq!(
-            arguments(builds[0].1).join(" "),
-            "build --locked --release --target thumbv7em-none-eabihf -p zsa-voyager --features zsa-voyager/device"
+    fn shared_controller_builds_keep_separate_images_and_loaders() {
+        let moonlander = selected(Some("zsa/moonlander")).unwrap()[0].1;
+        let voyager = selected(Some("zsa/voyager/stm32f303")).unwrap()[0].1;
+        assert_eq!(moonlander.package, voyager.package);
+        assert_eq!(moonlander.artifact, "zsa-moonlander");
+        assert_eq!(voyager.artifact, "zsa-voyager");
+        assert!(
+            arguments(moonlander)
+                .join(" ")
+                .contains("stm32f303/rom-dfu")
         );
+        assert!(arguments(voyager).join(" ").contains("stm32f303/ignition"));
     }
 }

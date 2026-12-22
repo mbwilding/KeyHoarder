@@ -1,6 +1,6 @@
 # ZSA Voyager. Read by the firmware tooling and the Configurator.
 # The matrix is logical: four rows of twelve finger keys, then a row whose columns 4 to 7
-# are the thumb keys. A board crate maps its wiring to these positions. `led` follows the
+# are the thumb keys. The STM32F303 driver maps the wiring to these positions. `led` follows the
 # vendor's key order. Positions were measured from the vendor configurator's drawing, see
 # docs/voyager.md.
 
@@ -31,9 +31,10 @@ lighting = true
 # One entry per controller. `cargo xtask firmware zsa/voyager` builds them.
 [[firmware]]
 board = "stm32f303"
-package = "zsa-voyager"
+package = "stm32f303"
+artifact = "zsa-voyager"
 target = "thumbv7em-none-eabihf"
-features = ["device"]
+features = ["device", "ignition"]
 
 [layout]
 mirror = true

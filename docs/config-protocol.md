@@ -4,7 +4,7 @@ The Rust firmware is configured only over a vendor HID interface. Browsers reach
 
 ## Interface
 
-The device has two interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../keyboards/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
+The device has two interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
 
 ## Frames and messages
 
@@ -57,7 +57,7 @@ Without Focus the ordinary image is 82,776 bytes, 19,472 smaller than with both 
 ## Tests
 
 - **Protocol crate.** Frames split and reassemble at every boundary length. Bad sequences, foreign IDs and overflow are rejected and the assembler recovers. Every request and response round trips through postcard.
-- **USB sessions.** The [`usb-sim` sessions](../keyboards/dygma/defy/neuron-wireless/tests/usb/config.rs) cover:
+- **USB sessions.** The [`usb-sim` sessions](../firmware/dygma/defy/neuron-wireless/tests/usb/config.rs) cover:
   - describe, and tables written and read back by offset and whole table;
   - scalar ranges and layer names;
   - malformed, misaligned and oversized requests;

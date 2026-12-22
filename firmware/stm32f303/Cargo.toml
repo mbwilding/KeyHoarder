@@ -1,23 +1,23 @@
 [package]
-name = "zsa-voyager"
+name = "stm32f303"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-build = "../../stm32f303/build.rs"
-
-[lib]
-path = "../../stm32f303/src/lib.rs"
-
 [[bin]]
-path = "../../stm32f303/src/main.rs"
-name = "zsa-voyager"
+name = "stm32f303"
 test = false
 bench = false
 required-features = ["device"]
 
 [features]
 device = []
+ignition = []
+rom-dfu = []
+expander-a7-high = []
+
+[build-dependencies]
+keyboards.workspace = true
 
 [target.thumbv7em-none-eabihf.dependencies]
 embassy-time = { workspace = true, features = ["tick-hz-32_768"] }

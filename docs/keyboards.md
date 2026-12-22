@@ -97,9 +97,24 @@ segments = [[5.29, 10.49, 5.71, 10.32]]
 
 The Defy numbers follow the stock color map: 0 to 34 are the left keys in matrix order, 35 to 69 the right keys mirrored, 70 to 122 and 123 to 175 the underglow and 176 to 177 the Neuron. An LED outside `count`, used twice or shared between a key and a strip is a build error.
 
-### ZSA wiring
+### STM32F303 wiring
 
 The Moonlander and Voyager list `switch = [row, column]` and `rgb = [red, green, blue]` on each left key. These are local switch coordinates and zero based PWM channels. The registry mirrors both fields and orders them by LED index. The shared STM32 scanner offsets the right row by six and reverses the seven columns. Each half has its own LED driver. Key counts come from the expanded layout. Without strips, the LED count defaults to the number of keys with an LED.
+
+The [STM32F303 controller](../firmware/stm32f303) is available to any vendor with this hardware. Check the 8 MHz crystal, USB on PA11 and PA12, six left row outputs on PB10 through PB15, and inputs on PA0 through PA3, PA6, PA7 and PB0. The right MCP23018 at `0x20` and IS31FL3731 drivers at `0x74` and `0x77` use I²C1 on PB6 and PB7. The first half of the key LED indices belongs to the left side. This driver supports key LEDs only.
+
+```toml
+[[firmware]]
+board = "stm32f303"
+package = "stm32f303"
+artifact = "example-split"
+target = "thumbv7em-none-eabihf"
+features = ["device", "rom-dfu", "expander-a7-high"]
+```
+
+Choose exactly one loader. `rom-dfu` links at `0x08000000` and enters the STM32 ROM on a Flash request. `ignition` reserves the first 8 KiB, links at `0x08002000` and uses PA9 and PA8 for entry. Both reserve two settings slots at `0x0801C000..0x08020000`. The `expander-a7-high` feature keeps port A bit 7 high while scanning. Leave it out for a low level. Check the schematic and loader before selecting these options.
+
+The build isolates shared package outputs in `target/controllers/<artifact>` and publishes each ELF at `target/<target>/release/<artifact>`. The [Voyager](../keyboards/zsa/voyager/keyboard.toml) and [Moonlander](../keyboards/zsa/moonlander/keyboard.toml) use different loader profiles. Their installation tools are specific to those devices.
 
 ### Flash key
 
@@ -140,7 +155,7 @@ The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-ma
 
 ## Registry
 
-The [`keyboards`](../keyboards/src/lib.rs) crate reads every manifest in its build script and generates one constant per keyboard, such as `keyboards::DYGMA_DEFY`, and `keyboards::ALL`, a `no_std` table of them. Use `keyboards::find(vendor, model)` on the host. Firmware reads fields of its own constant so the key layout stays out of the image: the Neuron takes its `Describe` vendor, model and matrix size from `DYGMA_DEFY`, and `dygma-device` takes the USB vendor and product IDs from it. Nothing is parsed at run time.
+The [`keyboards`](../crates/keyboards/src/lib.rs) crate reads every manifest in its build script and generates one constant per keyboard, such as `keyboards::DYGMA_DEFY`, and `keyboards::ALL`, a `no_std` table of them. Use `keyboards::find(vendor, model)` on the host. Firmware reads fields of its own constant so the key layout stays out of the image: the Neuron takes its `Describe` vendor, model and matrix size from `DYGMA_DEFY`, and `dygma-device` takes the USB vendor and product IDs from it. Nothing is parsed at run time.
 
 ```sh
 cargo xtask keyboards
@@ -154,8 +169,8 @@ cargo xtask firmware dygma/defy/neuron-wireless
 ## Add a keyboard
 
 1. Create `keyboards/<vendor>/<model>/keyboard.toml` with the identity, USB IDs, matrix, features, one layout entry per key, the LEDs and the factory layers.
-2. Add one thin crate per firmware binary beside it, add it to the workspace members and name it in a `[[firmware]]` entry.
-3. Make the firmware report the same `vendor` and `model` in `Describe`.
+2. Select a compatible controller in `[[firmware]]`. Keep the model directory limited to `keyboard.toml`. An editor only layout can omit firmware.
+3. Give each controller image a unique `artifact` name. It defaults to the package name. For new hardware, put the controller under `firmware/` and report the manifest identity in `Describe`.
 4. Run `cargo test -p keyboards`, `cargo xtask keyboards` and `cargo xtask firmware <vendor>/<model>`.
 
 The Configurator needs no change: it draws the new layout and offers the editors the manifest enables.

@@ -134,8 +134,9 @@ pub struct Features {
 pub struct Firmware {
     /// The board name the firmware reports.
     pub board: String,
-    /// Cargo package of the firmware crate, in `keyboards/<vendor>/<model>/<board>/`.
+    /// Cargo package of the controller under `firmware/`.
     pub package: String,
+    pub artifact: Option<String>,
     pub target: String,
     #[serde(default)]
     pub features: Vec<String>,
@@ -217,6 +218,7 @@ pub enum Error {
     OutsideMatrix([u8; 2]),
     Duplicate([u8; 2]),
     Wiring([u8; 2]),
+    Artifact(String),
     Mirror,
     Shape([u8; 2]),
     UnknownShape([u8; 2]),
@@ -244,6 +246,7 @@ impl fmt::Display for Error {
                 f,
                 "key {at:?} needs a unique switch, RGB channels and a consecutive LED index"
             ),
+            Self::Artifact(name) => write!(f, "invalid firmware artifact {name:?}"),
             Self::Duplicate(at) => write!(f, "key {at:?} appears twice"),
             Self::Shape(at) => write!(f, "key {at:?} has an invalid position or size"),
             Self::UnknownShape(at) => write!(f, "key {at:?} names a shape that is not defined"),
@@ -377,6 +380,16 @@ impl Manifest {
         }
         if self.matrix.rows == 0 || self.matrix.columns == 0 || self.layout.keys.is_empty() {
             return Err(Error::Empty);
+        }
+        for firmware in &self.firmware {
+            if let Some(name) = &firmware.artifact
+                && (name.is_empty()
+                    || !name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+            {
+                return Err(Error::Artifact(name.clone()));
+            }
         }
         for (name, points) in &self.shapes {
             if points.len() < 3 || points.iter().flatten().any(|v| !v.is_finite()) {

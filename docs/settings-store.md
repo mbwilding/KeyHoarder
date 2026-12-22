@@ -31,7 +31,7 @@ The previous record stays valid until the new header is complete. A host test cu
 | `0x75000..0x77000` | Stock 2.6.0 settings pages, never written by the Rust store |
 | `0x77000` | Historical N2 loader |
 
-The [board adapter](../keyboards/dygma/defy/neuron-wireless/src/nvmc/store.rs) is enabled by `first-save`. It accepts reads, writes and erases only inside `0x6F000..0x75000`. It erases a page in ten 10 ms partial erase slices and yields between slices, so each CPU stall stays bounded. It verifies that the page is blank afterwards. It writes only to erased words, and only while USB power is stable and the watchdog is stopped. The store is used only when the MBR and UICR agree on the loader at `0x77000`.
+The [board adapter](../firmware/dygma/defy/neuron-wireless/src/nvmc/store.rs) is enabled by `first-save`. It accepts reads, writes and erases only inside `0x6F000..0x75000`. It erases a page in ten 10 ms partial erase slices and yields between slices, so each CPU stall stays bounded. It verifies that the page is blank afterwards. It writes only to erased words, and only while USB power is stable and the watchdog is stopped. The store is used only when the MBR and UICR agree on the loader at `0x77000`.
 
 A stock update's sized erase reaches `0x72000` and clears slot A. That loses Rust settings only when stock firmware is deliberately reinstalled.
 

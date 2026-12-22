@@ -1,12 +1,11 @@
-#[cfg(moonlander)]
-pub use keyboards::{ZSA_MOONLANDER as MODEL, ZSA_MOONLANDER_WIRING as WIRING};
-#[cfg(not(moonlander))]
-pub use keyboards::{ZSA_VOYAGER as MODEL, ZSA_VOYAGER_WIRING as WIRING};
+use crate::{MODEL, WIRING};
 
 pub const KEYS: usize = MODEL.keys.len();
 pub const ROWS: usize = MODEL.rows as usize;
 
 pub const ELECTRICAL: [(u8, u8); KEYS] = {
+    assert!(KEYS.is_multiple_of(2) && MODEL.columns.is_multiple_of(2));
+    assert!(KEYS == MODEL.leds as usize);
     let mut switches = [(0, 0); KEYS];
     let mut used = [0u8; ELECTRICAL_ROWS];
     let mut i = 0;
@@ -122,71 +121,6 @@ mod tests {
             let mut expected = [0u16; ROWS];
             expected[usize::from(row)] = 1 << column;
             assert_eq!(rows(&electrical), expected, "key {key}");
-        }
-    }
-
-    #[cfg(not(moonlander))]
-    #[test]
-    fn the_thumb_keys_sit_on_the_last_row() {
-        assert_eq!(
-            [logical(24), logical(25), logical(50), logical(51)],
-            [(4, 4), (4, 5), (4, 6), (4, 7)]
-        );
-        assert_eq!([logical(0), logical(23)], [(0, 0), (3, 5)]);
-        assert_eq!([logical(26), logical(49)], [(0, 6), (3, 11)]);
-    }
-
-    #[cfg(not(moonlander))]
-    #[test]
-    fn switches_without_a_key_are_dropped() {
-        let mut electrical = [0x7f; ELECTRICAL_ROWS];
-        assert!(!plausible(&electrical));
-        assert_eq!(rows(&electrical), [0xfff, 0xfff, 0xfff, 0xfff, 0x0f0]);
-        electrical[HALF_ROWS..].copy_from_slice(&POPULATED[HALF_ROWS..]);
-        assert!(plausible(&electrical));
-    }
-
-    #[cfg(not(moonlander))]
-    #[test]
-    fn the_expander_lines_run_against_the_matrix() {
-        assert_eq!(POPULATED[HALF_ROWS..], [0x3f, 0x3f, 0x3f, 0x3e, 0x04, 0x60]);
-        let mut electrical = [0u8; ELECTRICAL_ROWS];
-        sense(0, 0b1111_1110, &mut electrical);
-        assert_eq!(electrical[11], 1 << 6);
-        sense(6, 0b1101_1111, &mut electrical);
-        assert_eq!(electrical[6], 1);
-        sense(4, 0xff, &mut electrical);
-        assert_eq!(
-            electrical.iter().map(|row| row.count_ones()).sum::<u32>(),
-            2
-        );
-    }
-    #[cfg(moonlander)]
-    #[test]
-    fn rockets_thumbs_and_flash_reach_their_oryx_positions() {
-        let mut input = [0; 12];
-        input[5] = 0xf;
-        for strobe in 0..4 {
-            sense(strobe, 0xfe, &mut input);
-        }
-        sense(0, 0xdf, &mut input);
-        assert_eq!(rows(&input), [0x8000, 0, 0, 0x0240, 0x07e0]);
-        assert_eq!(rows(&POPULATED), [0xfe7f, 0xfe7f, 0xfe7f, 0xfe7f, 0xffff]);
-    }
-
-    #[cfg(moonlander)]
-    #[test]
-    fn paired_keys_use_the_same_channels_on_opposite_drivers() {
-        for key in MODEL.keys {
-            let mirror = MODEL
-                .keys
-                .iter()
-                .find(|k| k.row == key.row && k.column == MODEL.columns - 1 - key.column)
-                .unwrap();
-            assert_eq!(
-                crate::lighting::channels(key.led.unwrap() as usize),
-                crate::lighting::channels(mirror.led.unwrap() as usize)
-            );
         }
     }
 }

@@ -965,7 +965,7 @@ impl Trial {
             .open(work.join("Cargo.toml"))?;
         manifest.write_all(b"\n[patch.crates-io]\nembassy-nrf = { path = \"hal\" }\n")?;
         edit(
-            &work.join("keyboards/dygma/defy/neuron-wireless/src/main.rs"),
+            &work.join("firmware/dygma/defy/neuron-wireless/src/main.rs"),
             |t| {
                 let mut out = String::new();
                 let mut done = 0;

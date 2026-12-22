@@ -21,13 +21,13 @@ cargo xtask firmware zsa/moonlander &&
   cargo xtask image bin target/thumbv7em-none-eabihf/release/zsa-moonlander target/moonlander.bin
 backup=$(mktemp -d "$HOME/moonlander.XXXXXX")/original.bin
 dfu-util -d ,0483:df11 -a 0 -s 0x08000000:262144 -U "$backup" &&
-  python3 keyboards/zsa/moonlander/flash.py "$backup"
+  python3 tools/flash-moonlander.py "$backup"
 ```
 
 The check reads the device again. To install, use the printed image SHA256 in place of `DIGEST`. The installer checks the backup again, writes whole application pages, compares the full flash and exits DFU only on a match.
 
 ```bash
-python3 keyboards/zsa/moonlander/flash.py "$backup" --install DIGEST
+python3 tools/flash-moonlander.py "$backup" --install DIGEST
 ATTACHED="ZSA Moonlander" cargo test --locked -p configurator an_attached -- --ignored --nocapture
 ```
 
@@ -129,12 +129,12 @@ For previously saved settings, expect `Loaded`. Check the layout against the bac
 
 ## Sharing code across keyboards
 
-Start with a [keyboard manifest](keyboards/zsa/voyager/keyboard.toml) for the matrix, key positions, LED indices, factory layers, USB identity and features. The board crate owns pin assignments, electrical scanning, buses, startup, flash layout and loader entry.
+Start with a [keyboard manifest](keyboards/zsa/voyager/keyboard.toml) for the matrix, key positions, LED indices, factory layers, USB identity and features. A compatible keyboard needs only this file. See [STM32F303 wiring and loader selection](docs/keyboards.md#stm32f303-wiring). The controller under `firmware/` owns pin assignments, electrical scanning, buses, startup, flash layout and loader entry.
 
 * Feed the logical rows through [matrix debounce](crates/split-matrix/src/debounce.rs). Use `Whole` for one timer across a stable scan or `PerKey` for independent timers on eight bit rows. Both accept a debounce interval in milliseconds.
 * To align a label with an angled key face, set its shape name in `[legend_angles]` to the clockwise rotation in degrees relative to the key. The Configurator centres the label on the face and reverses the angle for flipped shapes. This leaves key positions and hit areas unchanged.
-* For a controller driving its own LEDs, build [KeyLeds](crates/keyboard-engine/src/lighting.rs) from the manifest and a wave step per column. Number key LEDs consecutively from zero, followed by any strips. The Voyager uses this table for both [switch positions](keyboards/zsa/stm32f303/src/wiring.rs) and lighting. Call `Lighting::render_keys` with the current rows and a callback that writes each colour to the driver buffer. The board sets the PWM limit and handles shutdown and bus retries.
+* For a controller driving its own LEDs, build [KeyLeds](crates/keyboard-engine/src/lighting.rs) from the manifest and a wave step per column. Number key LEDs consecutively from zero, followed by any strips. The Voyager uses this table for both [switch positions](firmware/stm32f303/src/wiring.rs) and lighting. Call `Lighting::render_keys` with the current rows and a callback that writes each colour to the driver buffer. The board sets the PWM limit and handles shutdown and bus retries.
 * To draw a closed strip in the Configurator, list each LED centre in wiring order as an `[x, y]` pair in `leds.strips.outline`, in key units. For a mirrored strip, give it its own LED range and set `mirror = { first = 70, axis = 8.105 }` as in the [Defy manifest](keyboards/dygma/defy/keyboard.toml). Here `70` identifies the source strip by its first LED and `8.105` is the horizontal coordinate of the vertical mirror line. Optional `bends` entries use `[preceding LED offset, x, y]` in path order to shape the line between LEDs. Repeat an offset for more guide points along the same curve. Only the geometry is mirrored.
-* For a separate LED processor, use [keyboard-lighting](crates/keyboard-lighting/src/lib.rs) directly. It needs no USB or board dependencies. Pass the effect, time, pressed keys, wave offsets and palette lookup. The [Defy halves](keyboards/dygma/defy/rp2040/src/lights.rs) unpack their own packets and apply temporary status displays locally.
+* For a separate LED processor, use [keyboard-lighting](crates/keyboard-lighting/src/lib.rs) directly. It needs no USB or board dependencies. Pass the effect, time, pressed keys, wave offsets and palette lookup. The [Defy halves](firmware/dygma/defy/rp2040/src/lights.rs) unpack their own packets and apply temporary status displays locally.
 
 The Configurator reads the nine effect names from the same crate. Battery and pairing displays remain specific to the Defy. A new transport still needs its own integration and recovery tests.

@@ -18,7 +18,7 @@ The [tagged linker script](https://github.com/Dygmalab/NeuronWireless_defy/blob/
 
 The RF vector pair is `0x20009400`, `0x287F5`. The stock application pair is `0x20020000`, `0x4C935`. The first word is the initial descending stack pointer. The second contains the Thumb bit. These values establish image locations only. Interrupt forwarding and startup state still need verification.
 
-The [Rust linker](../keyboards/dygma/defy/neuron-wireless/memory.x) allows 244 KiB for the application. Check load bytes including initialisers copied to RAM, runtime extents including zeroed data, and worst case stack use separately.
+The [Rust linker](../firmware/dygma/defy/neuron-wireless/memory.x) allows 244 KiB for the application. Check load bytes including initialisers copied to RAM, runtime extents including zeroed data, and worst case stack use separately.
 
 ### Bluetooth and settings pages
 
@@ -117,7 +117,7 @@ The [wired build](spis.md) at `47f7296` passed the expanded vector checks. SP an
 
 ### Stage 4 socket scheduling update
 
-At `0bed547` the [linker](../keyboards/dygma/defy/neuron-wireless/memory.x) includes the alignment padding before the eight byte aligned RAM initialisers. The inspector caught a four byte gap after the layout changed. It still requires contiguous flash loads. Both the stock comparison and the four offline upload rehearsals passed. The [timing replay](spis-timing.md) is a separate emulator example and must never be uploaded.
+At `0bed547` the [linker](../firmware/dygma/defy/neuron-wireless/memory.x) includes the alignment padding before the eight byte aligned RAM initialisers. The inspector caught a four byte gap after the layout changed. It still requires contiguous flash loads. Both the stock comparison and the four offline upload rehearsals passed. The [timing replay](spis-timing.md) is a separate emulator example and must never be uploaded.
 
 | Measurement | Result |
 | --- | --- |

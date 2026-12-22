@@ -6,10 +6,10 @@
 
 The [locked dependency](../../Cargo.lock) is `embassy-nrf` 0.11.0. The following references are to its `src/usb/mod.rs`. Addresses refer to the [default application](../memory.md#focus-candidate) with SHA256 beginning `5e38967e`. These are CDC bulk OUT 1 measurements. EP0 uses a different path.
 
-1. The USBD handler at lines 70 to 83 clears EPDATA, acknowledges EPDATASTATUS, latches the ready bits and wakes the corresponding endpoint tasks. OUT 1 uses bit 17. The [device](../../keyboards/dygma/defy/neuron-wireless/src/main.rs) gives USBD priority P2 and [both SPIS interrupts](../../keyboards/dygma/defy/neuron-wireless/src/spis.rs) P6.
+1. The USBD handler at lines 70 to 83 clears EPDATA, acknowledges EPDATASTATUS, latches the ready bits and wakes the corresponding endpoint tasks. OUT 1 uses bit 17. The [device](../../firmware/dygma/defy/neuron-wireless/src/main.rs) gives USBD priority P2 and [both SPIS interrupts](../../firmware/dygma/defy/neuron-wireless/src/spis.rs) P6.
 2. `EndpointOut::read` at lines 575 to 583 calls `wait_data_ready` at lines 499 to 524. It registers the waker, checks that the endpoint is enabled and waits for its bit. Pending returns control to the executor. Once ready, an atomic operation clears the bit. The device ELF briefly masks interrupts in waker registration at `0x385DC` and restores PRIMASK at `0x38614`. The ready bit clear at `0x32ECA` can retry.
 3. `read_dma` at lines 526 to 547 rejects oversized packets. It writes the [CDC receive buffer](https://github.com/mbwilding/keyboard/blob/0bbc045/crates/usb-composite/src/cdc.rs) address directly to PTR, sets MAXCNT equal to SIZE, clears ENDEPOUT and starts STARTEPOUT. It polls ENDEPOUT synchronously without a timeout, clears it and writes zero to SIZE to rearm OUT. Compiler fences at lines 729 to 735 bracket the transfer. The bulk receive path contains no CPU payload copy.
-4. The polling loop leaves interrupts enabled. A SPI interrupt can wake the task but the [joined bridge](../../keyboards/dygma/defy/neuron-wireless/src/main.rs) cannot rearm either socket until the USB poll returns. A ready HID write in the same [USB turn](../../crates/usb-composite/src/lib.rs) can add another synchronous DMA wait. Never cancel a transfer while the peripheral owns the buffer.
+4. The polling loop leaves interrupts enabled. A SPI interrupt can wake the task but the [joined bridge](../../firmware/dygma/defy/neuron-wireless/src/main.rs) cannot rearm either socket until the USB poll returns. A ready HID write in the same [USB turn](../../crates/usb-composite/src/lib.rs) can add another synchronous DMA wait. Never cancel a transfer while the peripheral owns the buffer.
 
 ## Instruction comparison
 
@@ -61,7 +61,7 @@ sed -i.bak -e 's/let regs = T::regs();/let regs = probe_regs();/' \
   -e 's/regs.tasks_startepout(i).write_value(1);/& complete_packet(regs, i, buf);/' \
   "$dir/private/src/usb/mod.rs"
 cat tools/xtask/patches/embassy-nrf-usb/out.rs >> "$dir/private/src/usb/mod.rs"
-examples="$dir/keyboards/dygma/defy/neuron-wireless/examples"
+examples="$dir/firmware/dygma/defy/neuron-wireless/examples"
 sed -i.bak 's/fn main() -> ! {/fn main() -> ! { embassy_nrf::usb::probe_start();/' "$examples/focus-replay.rs"
 sed -i.bak 's/buf\[\.\.n\]\.copy_from_slice(\&input\[\.\.n\]);/embassy_nrf::usb::probe_read(\&input[..n], buf).await;/' "$examples/spis-replay/usb.rs"
 (cd "$dir" && DEFY_SUPERKEY_PHASES=1 cargo build --offline --release -p dygma-neuron-wireless \

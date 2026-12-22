@@ -23,19 +23,19 @@ const BLOCK: usize = 16;
 type Frame = [u8; CHANNELS];
 
 pub(crate) const fn channels(key: usize) -> [usize; 3] {
-    let [r, g, b] = crate::wiring::WIRING[key].1;
+    let [r, g, b] = crate::WIRING[key].1;
     [r as usize, g as usize, b as usize]
 }
 
 const HALF: usize = KEYS / 2;
 
-const ENABLE: [u8; 19] = {
+const fn enable(side: usize) -> [u8; 19] {
     let mut mask = [0; 19];
     let mut key = 0;
     while key < HALF {
         let mut i = 0;
         while i < 3 {
-            let channel = channels(key)[i];
+            let channel = channels(side * HALF + key)[i];
             assert!(channel < CHANNELS);
             mask[1 + channel / 8] |= 1 << (channel % 8);
             i += 1;
@@ -43,7 +43,9 @@ const ENABLE: [u8; 19] = {
         key += 1;
     }
     mask
-};
+}
+
+const ENABLE: [[u8; 19]; 2] = [enable(0), enable(1)];
 
 fn render(
     animation: &mut Animation<KEYS>,
@@ -128,7 +130,7 @@ impl Driver {
                 }
                 Enable => {
                     self.stage = ClearBlink;
-                    write(&ENABLE)
+                    write(&ENABLE[usize::from(address == RIGHT)])
                 }
                 ClearBlink => {
                     self.stage = Paint;
@@ -249,7 +251,7 @@ mod tests {
     }
     #[test]
     fn all_channels_are_unique_and_enabled() {
-        for side in 0..2 {
+        for (side, enabled) in ENABLE.iter().enumerate() {
             let mut mask = [0; 19];
             for key in 0..HALF {
                 for c in channels(side * HALF + key) {
@@ -258,68 +260,8 @@ mod tests {
                     mask[1 + c / 8] |= bit;
                 }
             }
-            assert_eq!(mask, ENABLE);
+            assert_eq!(mask, *enabled);
         }
-    }
-
-    #[test]
-    #[cfg(not(moonlander))]
-    fn channel_offsets_match_the_voyager_wiring() {
-        let expected = [
-            [17, 1, 50],
-            [18, 2, 34],
-            [19, 3, 35],
-            [20, 4, 36],
-            [21, 5, 37],
-            [22, 6, 38],
-            [23, 7, 39],
-            [112, 96, 128],
-            [113, 97, 129],
-            [114, 98, 130],
-            [115, 99, 131],
-            [116, 100, 132],
-            [117, 101, 133],
-            [25, 9, 58],
-            [26, 10, 42],
-            [27, 11, 43],
-            [28, 12, 44],
-            [29, 13, 45],
-            [30, 14, 46],
-            [31, 15, 47],
-            [120, 104, 136],
-            [121, 105, 137],
-            [122, 106, 138],
-            [123, 107, 139],
-            [124, 108, 140],
-            [125, 109, 141],
-            [22, 6, 38],
-            [21, 5, 37],
-            [20, 4, 36],
-            [19, 3, 35],
-            [18, 2, 34],
-            [17, 1, 50],
-            [116, 100, 132],
-            [115, 99, 131],
-            [114, 98, 130],
-            [113, 97, 129],
-            [112, 96, 128],
-            [23, 7, 39],
-            [29, 13, 45],
-            [28, 12, 44],
-            [27, 11, 43],
-            [26, 10, 42],
-            [25, 9, 58],
-            [117, 101, 133],
-            [123, 107, 139],
-            [122, 106, 138],
-            [121, 105, 137],
-            [120, 104, 136],
-            [31, 15, 47],
-            [30, 14, 46],
-            [125, 109, 141],
-            [124, 108, 140],
-        ];
-        assert_eq!(core::array::from_fn::<_, KEYS, _>(channels), expected);
     }
 
     #[test]

@@ -1,4 +1,3 @@
-#![no_std]
 #![forbid(unsafe_code)]
 
 pub mod debounce;
@@ -21,7 +20,5 @@ pub trait Bus {
     fn read(&mut self, address: u8, register: u8, out: &mut [u8]) -> bool;
 }
 
-#[cfg(test)]
-extern crate std;
 #[cfg(test)]
 pub(crate) mod mock;

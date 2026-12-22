@@ -1,11 +1,16 @@
 #![no_std]
 #![no_main]
 
-use controller::{
-    Bus, BusPowered, Controller, Events, Usb, lighting,
+#[path = "driver.rs"]
+mod driver;
+pub use driver::*;
+use keyboards::{BOARD as MODEL, BOARD_WIRING as WIRING};
+const A7_HIGH: bool = cfg!(feature = "expander-a7-high");
+
+use crate::{
     scan::{Left, STEPS, Scanner},
     store::{END, LAYOUT, Store},
-    wiring::{ELECTRICAL_COLUMNS, HALF_ROWS, MODEL, ROWS},
+    wiring::{ELECTRICAL_COLUMNS, HALF_ROWS},
 };
 use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
@@ -23,19 +28,6 @@ use embassy_stm32::{
 };
 use embassy_time::{Duration, Instant, Ticker, Timer};
 use keyboard_settings::Configuration;
-use keyboards::BOARD;
-#[cfg(moonlander)]
-use zsa_moonlander as controller;
-#[cfg(not(moonlander))]
-use zsa_voyager as controller;
-
-const _: () = assert!(
-    BOARD.usb_vendor == MODEL.usb_vendor
-        && BOARD.usb_product == MODEL.usb_product
-        && BOARD.rows as usize == ROWS,
-    "KEYBOARD must match the controller package"
-);
-
 const CORE_HZ: u32 = 72_000_000;
 /// Time for a driven row to reach the columns when the right half is absent.
 const SETTLE_CYCLES: u32 = CORE_HZ / 1_000_000 * 30;
@@ -48,14 +40,14 @@ bind_interrupts!(struct Irqs {
     USB_LP_CAN_RX0 => usb::InterruptHandler<peripherals::USB>;
 });
 
-#[cfg(moonlander)]
+#[cfg(feature = "rom-dfu")]
 #[unsafe(link_section = ".uninit.dfu")]
 static mut DFU: MaybeUninit<u32> = MaybeUninit::uninit();
 
-#[cfg(moonlander)]
+#[cfg(feature = "rom-dfu")]
 const REQUEST: u32 = 0x4d4f4f4e;
 
-#[cfg(moonlander)]
+#[cfg(feature = "rom-dfu")]
 fn enter_dfu() -> ! {
     cortex_m::interrupt::disable();
     // No USB tasks or interrupts run again before reset.
@@ -67,7 +59,7 @@ fn enter_dfu() -> ! {
     }
 }
 
-#[cfg(moonlander)]
+#[cfg(feature = "rom-dfu")]
 core::arch::global_asm!(
     ".section .text.__pre_init, \"ax\"",
     ".global __pre_init",
@@ -99,7 +91,7 @@ core::arch::global_asm!(
 // the loader's SysTick, mask and clear
 // every interrupt it may have enabled, drop pending SysTick and PendSV, then allow interrupts
 // and faults again.
-#[cfg(not(moonlander))]
+#[cfg(feature = "ignition")]
 core::arch::global_asm!(
     ".section .text.__pre_init, \"ax\"",
     ".global __pre_init",
@@ -272,9 +264,9 @@ async fn run(settings: &'static mut Configuration) {
         &BusPowered,
         Controller {
             store,
-            #[cfg(moonlander)]
+            #[cfg(feature = "rom-dfu")]
             enter_dfu,
-            #[cfg(not(moonlander))]
+            #[cfg(feature = "ignition")]
             loader_pins: (p.PA9, p.PA8),
         },
     );

@@ -6,9 +6,9 @@ use usb_composite::{Identity, Platform, SessionPower};
 
 pub struct Controller<F> {
     pub store: Store<F>,
-    #[cfg(all(target_arch = "arm", moonlander))]
+    #[cfg(all(target_arch = "arm", feature = "rom-dfu"))]
     pub enter_dfu: fn() -> !,
-    #[cfg(all(target_arch = "arm", not(moonlander)))]
+    #[cfg(all(target_arch = "arm", feature = "ignition"))]
     pub loader_pins: (
         embassy_stm32::Peri<'static, embassy_stm32::peripherals::PA9>,
         embassy_stm32::Peri<'static, embassy_stm32::peripherals::PA8>,
@@ -29,12 +29,12 @@ impl<F: NorFlash> Platform for Controller<F> {
         }
     }
 
-    #[cfg(all(target_arch = "arm", moonlander))]
+    #[cfg(all(target_arch = "arm", feature = "rom-dfu"))]
     async fn enter_loader_from_key(&mut self) {
         (self.enter_dfu)()
     }
 
-    #[cfg(all(target_arch = "arm", not(moonlander)))]
+    #[cfg(all(target_arch = "arm", feature = "ignition"))]
     async fn enter_loader_from_key(&mut self) {
         use embassy_stm32::gpio::{Level, Output, Speed};
         let (a9, a8) = &mut self.loader_pins;

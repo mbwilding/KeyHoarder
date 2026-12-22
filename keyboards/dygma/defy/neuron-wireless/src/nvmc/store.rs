@@ -22,36 +22,32 @@ pub(crate) const LAYOUT: Layout = Layout {
     base: SETTINGS_START,
     slot_size: SLOT_SIZE,
 };
-const END: u32 = LAYOUT.base + 2 * LAYOUT.slot_size;
 /// Partial erase slices, in milliseconds, and how many add up to a full page erase.
 const SLICE_MS: u8 = 10;
 const SLICES: usize = 10;
 const RECORD: usize = (MAX_RECORD + 3) & !3;
 
-struct Region<'a, 'd>(&'a mut Nvmc<'d>);
+struct Region<'a, 'd, const PEERS: bool>(&'a mut Nvmc<'d>);
 
-fn bounds(offset: u32, len: usize) -> Result<(), Error> {
-    let end = (offset as usize)
-        .checked_add(len)
-        .ok_or(Error::OutOfBounds)?;
-    if offset < LAYOUT.base || end > END as usize {
+fn bounds<const PEERS: bool>(offset: u32, len: usize) -> Result<(), Error> {
+    if !super::contains::<PEERS>(offset, len) {
         return Err(Error::OutOfBounds);
     }
     Ok(())
 }
 
-impl ErrorType for Region<'_, '_> {
+impl<const PEERS: bool> ErrorType for Region<'_, '_, PEERS> {
     type Error = Error;
 }
 
-impl ReadNorFlash for Region<'_, '_> {
+impl<const PEERS: bool> ReadNorFlash for Region<'_, '_, PEERS> {
     const READ_SIZE: usize = 1;
     fn capacity(&self) -> usize {
         512 * 1024
     }
 
     async fn read(&mut self, offset: u32, data: &mut [u8]) -> Result<(), Error> {
-        bounds(offset, data.len())?;
+        bounds::<PEERS>(offset, data.len())?;
         for (i, bytes) in data.chunks_mut(64).enumerate() {
             yield_now().await;
             self.0
@@ -66,12 +62,15 @@ fn ready() {
     while !pac::NVMC.ready().read().ready() {}
 }
 
-impl NorFlash for Region<'_, '_> {
+impl<const PEERS: bool> NorFlash for Region<'_, '_, PEERS> {
     const WRITE_SIZE: usize = 4;
     const ERASE_SIZE: usize = PAGE as usize;
 
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
-        bounds(from, (to - from) as usize)?;
+        bounds::<PEERS>(
+            from,
+            to.checked_sub(from).ok_or(Error::OutOfBounds)? as usize,
+        )?;
         if !from.is_multiple_of(PAGE) || !to.is_multiple_of(PAGE) {
             return Err(Error::NotAligned);
         }
@@ -101,7 +100,7 @@ impl NorFlash for Region<'_, '_> {
     }
 
     async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Error> {
-        bounds(offset, bytes.len())?;
+        bounds::<PEERS>(offset, bytes.len())?;
         if !offset.is_multiple_of(4) || !bytes.len().is_multiple_of(4) {
             return Err(Error::NotAligned);
         }
@@ -137,7 +136,7 @@ pub fn boot(
 
 pub(crate) fn load(config: &mut Configuration, flash: &mut Nvmc<'_>, current: &mut Option<Found>) {
     let mut record = [0u8; RECORD];
-    let mut region = Region(flash);
+    let mut region = Region::<false>(flash);
     config.save_state = match block_on(settings_store::load(&mut region, LAYOUT, &mut record)) {
         Ok(Some(found)) => {
             *current = Some(found);
@@ -166,12 +165,30 @@ pub async fn save(
     let Ok(len) = config.model().encode_record(&mut record) else {
         return SaveState::Failed;
     };
-    let mut region = Region(loader.flash());
+    let mut region = Region::<false>(loader.flash());
     match settings_store::save(&mut region, LAYOUT, *current, &record[..len]).await {
         Ok(found) => {
             *current = Some(found);
             SaveState::Saved
         }
         Err(_) => SaveState::Failed,
+    }
+}
+
+#[cfg(feature = "radio-trial")]
+pub struct BondFlash<'d>(N2<Nvmc<'d>>);
+
+#[cfg(feature = "radio-trial")]
+impl<'d> BondFlash<'d> {
+    pub fn open(flash: Nvmc<'d>) -> Option<Self> {
+        if !powered() {
+            return None;
+        }
+        let uicr = core::array::from_fn(|i| pac::UICR.nrffw(i).read());
+        N2::probe(flash, uicr).map(Self)
+    }
+
+    pub fn pages(&mut self) -> impl NorFlash + '_ {
+        Region::<true>(self.0.flash())
     }
 }

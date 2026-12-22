@@ -32,6 +32,7 @@ cargo flash-neuron --radio-status --device <hidraw>
 cargo flash-neuron --test-rf --device <hidraw> --confirm-restart
 cargo flash-neuron --test-ble --device <hidraw> --confirm-restart
 cargo flash-neuron --test-pair --device <hidraw> --confirm-restart
+cargo flash-neuron --test-devices --device <hidraw> --confirm-bond-storage
 cargo flash-neuron --restart-neuron [--device <hidraw> --confirm-restart]
 cargo flash-neuron --restart-halves [--device <hidraw> --confirm-restart]
 cargo flash-neuron --left-recovery [--device <hidraw> --confirm-recovery]
@@ -279,6 +280,16 @@ pub fn run(args: &[OsString]) -> Result<()> {
             )
         }
         [
+            "--test-devices",
+            "--device",
+            device,
+            "--confirm-bond-storage",
+        ] => {
+            let mut client = open(device)?;
+            require_defy(&mut client)?;
+            test_radio(device, client, Maintenance::TestDevices)
+        }
+        [
             what @ ("--restart-neuron" | "--restart-halves" | "--test-rf" | "--test-ble"
             | "--test-pair"),
             "--device",
@@ -317,6 +328,7 @@ fn test_radio(device: &str, mut client: Client<Hidraw>, action: Maintenance) -> 
         Maintenance::TestRf => Mode::Rf,
         Maintenance::TestBle => Mode::Ble,
         Maintenance::TestPair => Mode::Pair,
+        Maintenance::TestDevices => Mode::Devices,
         _ => return Err(USAGE.into()),
     };
     let watch = Watch::hid(Path::new(device))?;
@@ -332,14 +344,20 @@ fn test_radio(device: &str, mut client: Client<Hidraw>, action: Maintenance) -> 
     })?;
     drop(client);
     println!("{mode:?} trial acknowledged. Waiting for wired mode.");
-    if mode == Mode::Pair {
+    if mode == Mode::Devices {
         println!(
-            "Choose Defy Trial within 60 seconds. Type the six digits privately within 28 seconds of connecting. Use the physical top row without a layer key.\nCancel  1  2  3  4  5  6     7  8  9  0  .  .  Delete\nRelease the sixth digit to submit. To return to USB, hold both outer top corners for one second and release. USB returns automatically after {} seconds of typing.",
+            "Within {} seconds, tap a top row slot on the left. Skip the outer corner, then count 1 to 5. Empty slots pair and save. Occupied slots reconnect. To forget a device, hold the key below its slot for three seconds. Tap the outer left corner to cancel.",
+            typing::MENU_SECONDS
+        );
+    }
+    if mode.typing() {
+        println!(
+            "For a new pairing choose Defy Trial within 60 seconds. Type the six digits privately within 28 seconds of connecting. Use the physical top row without a layer key.\nCancel  1  2  3  4  5  6     7  8  9  0  .  .  Delete\nRelease the sixth digit to submit. To return to USB, hold both outer top corners for one second and release. USB returns automatically after {} seconds of typing.",
             typing::SECONDS
         );
     }
-    let path = watch.wait_for_hid(if mode == Mode::Pair {
-        u64::from(typing::DEADLINE) + 15
+    let path = watch.wait_for_hid(if mode.typing() {
+        u64::from(mode.deadline()) + 15
     } else {
         30
     })?;
@@ -392,8 +410,14 @@ fn radio_report(
             "Bluetooth HID registration and advertising completed. S140 reported RAM base {:#010x}. Pairing was disabled.",
             report.detail
         ),
-        Mode::Pair => println!(
-            "Authenticated Bluetooth session ended {}. S140 accepted {} HID reports (capped at {}). Scanner reconnects during typing on sockets 1 and 2 were {} and {} (capped at 255). No bond was saved.",
+        Mode::Devices if report.detail == 0 => {
+            println!("Exited the device menu without changing a slot.")
+        }
+        Mode::Devices if report.detail & 0xffff == 0 => {
+            println!("Forgot Bluetooth device {}.", report.detail >> 16)
+        }
+        Mode::Pair | Mode::Devices => println!(
+            "Authenticated Bluetooth session ended {}. S140 accepted {} HID reports (capped at {}). Scanner reconnects during typing on sockets 1 and 2 were {} and {} (capped at 255). {}",
             match report.detail & (typing::CORNERS | typing::EXPIRED) {
                 typing::CORNERS => "by the two corner keys",
                 typing::EXPIRED => "at the time limit",
@@ -402,15 +426,20 @@ fn radio_report(
             report.detail & typing::REPORTS,
             typing::REPORTS,
             (report.detail >> 16) & 0xff,
-            report.detail >> 24
+            report.detail >> 24,
+            if report.mode == Mode::Devices {
+                "Device slot saved."
+            } else {
+                "No bond was saved."
+            }
         ),
     }
     Ok(())
 }
 
 fn trial_failure(mut report: dygma_device::defy::trial::Report) -> String {
-    use dygma_device::defy::trial::{Mode, Stage, entry};
-    if (report.mode, report.stage, report.result) != (Mode::Pair, Stage::TIMEOUT, 2) {
+    use dygma_device::defy::trial::{Stage, entry};
+    if !report.mode.typing() || (report.stage, report.result) != (Stage::TIMEOUT, 2) {
         return trial_hint(report).into();
     }
     let detail = report.detail;
@@ -466,11 +495,21 @@ fn timeout_shows_counts_and_input_issues_only_for_pairing() {
 }
 
 fn trial_hint(report: dygma_device::defy::trial::Report) -> &'static str {
-    use dygma_device::defy::trial::{Mode, Stage, entry};
-    if report.mode != Mode::Pair {
+    use dygma_device::defy::trial::{Stage, entry};
+    if !report.mode.typing() {
         return "";
     }
     match (report.stage, report.result, report.detail) {
+        (Stage::TIMEOUT, 7, 0) => " No slot selected before the menu closed.",
+        (Stage::SETTINGS, 3, 0) => " Power or loader check failed. No storage access.",
+        (Stage::SETTINGS, 4, 0) => {
+            " Bluetooth pages could not be read or recognised. No pages erased."
+        }
+        (Stage::SETTINGS, 5, 0) => " Forget could not be verified. Check the selected device.",
+        (Stage::SETTINGS, 6, 0) => {
+            " Saving could not be verified. The host may need to forget this keyboard."
+        }
+        (Stage::SECURITY, 4, 0x14) => " The host did not authenticate with the selected slot.",
         (Stage::CONNECT, 1, 0x26) => " Advertising ended before a host connected.",
         (Stage::PASSKEY, 3, 0) => " The top left key cancelled entry.",
         (Stage::PASSKEY, 4, 0) => " A scanner was unavailable during entry. Check both cables.",

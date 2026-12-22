@@ -139,6 +139,16 @@ impl Service {
         self.handles[input as usize - 1].value
     }
 
+    pub fn subscriptions(&self) -> impl Iterator<Item = (Input, u16)> {
+        CHARACTERISTICS
+            .into_iter()
+            .zip(&self.handles)
+            .filter_map(|(item, handles)| match item {
+                Characteristic::Input(input) => Some((input, handles.cccd)),
+                _ => None,
+            })
+    }
+
     /// Only forward complete writes from this connection after the stack accepts them.
     pub fn write(&self, handle: u16, offset: u16, data: &[u8]) -> Option<Event> {
         if handle == 0 || offset != 0 {

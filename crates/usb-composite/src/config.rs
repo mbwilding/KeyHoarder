@@ -386,7 +386,7 @@ pub fn handle<'s>(
                     return (Response::Table(&scratch[..16]), After::Nothing);
                 }
                 #[cfg(feature = "radio-trial")]
-                TestRf | TestBle | TestPair => {
+                TestRf | TestBle | TestPair | TestDevices => {
                     if !matches!(save_state(config), SaveState::Loaded | SaveState::Saved) {
                         return reject(Reason::Busy);
                     }
@@ -631,12 +631,13 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                     match action {
                         RestartHalves => events.maintenance.restart_halves.set(true),
                         #[cfg(feature = "radio-trial")]
-                        TestRf | TestBle | TestPair => {
+                        TestRf | TestBle | TestPair | TestDevices => {
                             use dygma_device::defy::trial::Mode;
                             events.maintenance.radio.set(Some(match action {
                                 TestRf => Mode::Rf,
                                 TestBle => Mode::Ble,
                                 TestPair => Mode::Pair,
+                                TestDevices => Mode::Devices,
                                 _ => unreachable!(),
                             }));
                             events.maintenance.stop.signal(());

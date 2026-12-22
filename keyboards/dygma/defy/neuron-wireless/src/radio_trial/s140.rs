@@ -17,6 +17,15 @@ use embassy_nrf::{
 };
 
 pub(super) static PAIRING: AtomicBool = AtomicBool::new(false);
+pub(super) static DEVICES: AtomicBool = AtomicBool::new(false);
+
+fn typing_mode() -> Mode {
+    if DEVICES.load(Ordering::Acquire) {
+        Mode::Devices
+    } else {
+        Mode::Pair
+    }
+}
 static WAKE: embassy_sync::waitqueue::AtomicWaker = embassy_sync::waitqueue::AtomicWaker::new();
 static EVENT: AtomicBool = AtomicBool::new(false);
 
@@ -30,7 +39,7 @@ unsafe extern "C" fn EGU2_SWI2() {
 extern "C" fn fault(id: u32, pc: u32, _info: u32) -> ! {
     restart(Mail::Result(Report {
         mode: if PAIRING.load(Ordering::Acquire) {
-            Mode::Pair
+            typing_mode()
         } else {
             Mode::Ble
         },

@@ -4,7 +4,7 @@ use core::{cell::Cell, future::poll_fn, task::Poll};
 use dygma_device::defy::trial::typing;
 use dygma_neuron_wireless::{
     ble_host::{
-        Action, Link,
+        Action, Link, Session,
         pairing::{Cancel, Exchange, Keypad, PARAMETERS, Pairing, Step},
     },
     bluetooth::{Endpoint, NotifyError},
@@ -12,6 +12,9 @@ use dygma_neuron_wireless::{
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Timer};
 use zeroize::Zeroizing;
+
+#[path = "saved.rs"]
+pub(crate) mod saved;
 
 const NAME: &[u8; 10] = b"Defy Trial";
 static mut ADVERT: [u8; 23] = *b"\x02\x01\x06\x03\x03\x12\x18\x03\x19\xc1\x03\x0b\x09Defy Trial";
@@ -40,9 +43,9 @@ async fn cable_clock() -> Result<(), Failure> {
     Err((Stage::RESOURCES, 0xffff_0003, 0x44))
 }
 
-fn discoverable() -> Result<u8, Failure> {
+fn discoverable(filter: u32) -> Result<u8, Failure> {
     let data = [(&raw mut ADVERT) as u32, 23, 0, 0];
-    let params = [1u32, 0, 160, 6000, 0, 1 << 8];
+    let params = [1u32, 0, 160, 6000, 0, (1 << 8) | filter];
     let mut handle = 0xffu8;
     check::<0x7c>(
         Stage::ADVERTISING,
@@ -77,13 +80,40 @@ async fn exchange() -> Result<Exchange, Failure> {
     Exchange::new(&random).ok_or((Stage::SECURITY, 1, 0x31))
 }
 
-fn negotiate(handle: u16) -> Result<(), Failure> {
+trait Challenge {
+    const PARAMETERS: [u8; 5];
+    type Outcome;
+    fn key_buffers() -> (u32, u32);
+    fn step(&mut self, link: &Link, data: &[u8]) -> Step;
+    fn submit(&mut self) -> bool;
+    fn complete(self, link: Link) -> Option<Self::Outcome>;
+}
+
+impl Challenge for Pairing {
+    const PARAMETERS: [u8; 5] = PARAMETERS;
+    type Outcome = Link;
+    fn key_buffers() -> (u32, u32) {
+        (0, 0)
+    }
+    fn step(&mut self, link: &Link, data: &[u8]) -> Step {
+        self.receive(link, data)
+    }
+    fn submit(&mut self) -> bool {
+        self.submitted()
+    }
+    fn complete(self, link: Link) -> Option<Link> {
+        self.authorise(link)
+    }
+}
+
+fn negotiate<P: Challenge>(handle: u16) -> Result<(), Failure> {
     let local = &raw mut LOCAL;
     let peer = &raw mut PEER;
-    let mut keys = [0, 0, 0, local as u32, 0, 0, 0, peer as u32];
+    let (encryption, identity) = P::key_buffers();
+    let mut keys = [encryption, 0, 0, local as u32, 0, identity, 0, peer as u32];
     check::<0x7f>(
         Stage::SECURITY,
-        [handle.into(), 0, address(&PARAMETERS), output(&mut keys)],
+        [handle.into(), 0, address(&P::PARAMETERS), output(&mut keys)],
     )
 }
 
@@ -173,18 +203,21 @@ fn management(handle: u16, data: &[u8]) -> Result<(), Failure> {
     }
 }
 
-async fn authenticate(
+async fn authenticate<P: Challenge>(
     rx: &mut Receiver,
     service: &Service,
     keypad: &Keypad,
     handle: u16,
     exchange: Exchange,
-) -> Result<Link, Failure> {
+    mut pairing: P,
+) -> Result<P::Outcome, Failure> {
     let mut key = Some(exchange);
     let mut link = Link::new(handle, startup::MTU).ok_or((Stage::CONNECT, 1, 0))?;
-    let mut pairing = Pairing::default();
     check::<0xb1>(Stage::CONNECT, [handle.into(), 0, 0, 0])?;
-    check::<0x7e>(Stage::SECURITY, [handle.into(), address(&PARAMETERS), 0, 0])?;
+    check::<0x7e>(
+        Stage::SECURITY,
+        [handle.into(), address(&P::PARAMETERS), 0, 0],
+    )?;
     loop {
         let packet = match select(rx.next(), keypad.answer()).await {
             Either::First(p) => p?,
@@ -194,7 +227,7 @@ async fn authenticate(
                     Cancel::Disconnected(mask) => (Stage::PASSKEY, 4, u32::from(mask)),
                     Cancel::Invalid => (Stage::PASSKEY, 5, 0),
                 })?;
-                if !pairing.submitted() {
+                if !pairing.submit() {
                     return Err((Stage::PASSKEY, 6, 0));
                 }
                 check::<0x80>(Stage::PASSKEY, [handle.into(), 1, address(&*digits), 0])?;
@@ -212,11 +245,11 @@ async fn authenticate(
             },
             u32::from(bytes[0]),
         );
-        match pairing.receive(&link, bytes) {
-            Step::Parameters => negotiate(handle)?,
+        match pairing.step(&link, bytes) {
+            Step::Parameters => negotiate::<P>(handle)?,
             Step::RequestDigits => keypad.request(),
             Step::Exchange(pointer) => shared(handle, key.take().ok_or(error)?, pointer)?,
-            Step::Ready => return pairing.authorise(link).ok_or(error),
+            Step::Ready => return pairing.complete(link).ok_or(error),
             Step::Reject => return Err(error),
             Step::Forward if link.receive(service, bytes, mtu) == Action::Close => {
                 return Err(error);
@@ -250,22 +283,20 @@ fn connections() -> [u16; 2] {
 async fn type_keys(
     rx: &mut Receiver,
     handle: u16,
-    link: Link,
-    endpoint: Endpoint<'_>,
+    session: Session<'_>,
     service: &Service,
     keypad: &Keypad,
 ) -> Trial {
-    let session = link.bind_endpoint(endpoint).ok_or((Stage::HID, 1, 0))?;
     let sent = Cell::new(0u32);
     let failure = Cell::new(None);
     let task = session.run(
         service,
         async || match rx.next().await.and_then(|p| {
-            management(handle, p.as_ref())?;
-            match p.data[0] {
-                0x13..=0x1b | 0x3b | 0x56 => Err((Stage::HID, 2, u32::from(p.data[0]))),
-                _ => Ok(p),
+            if matches!(p.data[0], 0x13..=0x1b | 0x3b | 0x52 | 0x56) {
+                return Err((Stage::HID, 2, u32::from(p.data[0])));
             }
+            management(handle, p.as_ref())?;
+            Ok(p)
         }) {
             Ok(p) => Some(p),
             Err(e) => {
@@ -311,25 +342,25 @@ async fn type_keys(
     Ok(detail)
 }
 
-pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &Keypad) -> Trial {
-    timeout_report(Mode::Pair, 0x10);
-    let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;
-    let _enabled = resources
-        .start(Stack::default(), Storage::Volatile, &core.NVIC)
-        .map_err(startup_failure)?;
-    let service = register()?;
-    cable_clock().await?;
-    timeout_report(Mode::Pair, 0x31);
+async fn prepare_exchange() -> Result<Exchange, Failure> {
+    timeout_report(typing_mode(), 0x31);
     let secret = with_timeout(Duration::from_secs(3), exchange())
         .await
         .map_err(|_| (Stage::TIMEOUT, 3, 0x31))??;
     unsafe { (&raw mut LOCAL).cast::<[u8; 64]>().write(secret.public()) };
+    Ok(secret)
+}
+
+async fn connect(
+    rx: &mut Receiver,
+    keypad: &Keypad,
+    filter: u32,
+) -> Result<(u16, Packet), Failure> {
     with_timeout(Duration::from_secs(3), keypad.wait_ready())
         .await
         .map_err(|_| (Stage::PASSKEY, 7, u32::from(keypad.missing())))?;
-    let advert = discoverable()?;
-    timeout_report(Mode::Pair, 0x73);
-    let mut rx = Receiver { ready: false };
+    let advert = discoverable(filter)?;
+    timeout_report(typing_mode(), 0x73);
     let packet = with_timeout(Duration::from_secs(61), rx.next())
         .await
         .map_err(|_| (Stage::TIMEOUT, 4, 0x73))??;
@@ -338,12 +369,47 @@ pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &K
         return Err((Stage::CONNECT, 1, u32::from(data[0])));
     }
     let handle = u16::from_le_bytes([data[4], data[5]]);
-    timeout_report(Mode::Pair, 0x7e);
+    timeout_report(typing_mode(), 0x7e);
+    Ok((handle, packet))
+}
+
+async fn disconnect(rx: &mut Receiver, handle: u16) -> Result<(), Failure> {
+    check::<0x76>(Stage::STOP, [handle.into(), 0x13, 0, 0])?;
+    with_timeout(Duration::from_millis(500), async {
+        loop {
+            let packet = rx.next().await?;
+            if packet.data[..2] == [0x11, 0] && packet.data[4..6] == handle.to_le_bytes() {
+                return Ok(());
+            }
+        }
+    })
+    .await
+    .map_err(|_| (Stage::TIMEOUT, 5, 0x76))?
+}
+
+pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &Keypad) -> Trial {
+    timeout_report(typing_mode(), 0x10);
+    let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;
+    let _enabled = resources
+        .start(Stack::default(), Storage::Volatile, &core.NVIC)
+        .map_err(startup_failure)?;
+    let service = register()?;
+    cable_clock().await?;
+    let secret = prepare_exchange().await?;
+    let mut rx = Receiver { ready: false };
+    let (handle, _) = connect(&mut rx, keypad, 0).await?;
     #[cfg(feature = "spi-diagnostics")]
     let initial = connections();
     let link = with_timeout(
         Duration::from_secs(28),
-        authenticate(&mut rx, &service, keypad, handle, secret),
+        authenticate(
+            &mut rx,
+            &service,
+            keypad,
+            handle,
+            secret,
+            Pairing::default(),
+        ),
     )
     .await
     .map_err(|_| {
@@ -358,17 +424,9 @@ pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &K
     if !keypad.unlock() {
         return Err((Stage::PASSKEY, 2, 0));
     }
-    timeout_report(Mode::Pair, 0xae);
-    let result = type_keys(&mut rx, handle, link, endpoint, &service, keypad).await;
-    if check::<0x76>(Stage::STOP, [handle.into(), 0x13, 0, 0]).is_ok() {
-        let _ = with_timeout(Duration::from_millis(500), async {
-            while let Ok(p) = rx.next().await {
-                if p.data[0] == 0x11 {
-                    break;
-                }
-            }
-        })
-        .await;
-    }
+    timeout_report(typing_mode(), 0xae);
+    let session = link.bind_endpoint(endpoint).ok_or((Stage::HID, 1, 0))?;
+    let result = type_keys(&mut rx, handle, session, &service, keypad).await;
+    let _ = disconnect(&mut rx, handle).await;
     result
 }

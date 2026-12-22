@@ -23,16 +23,18 @@ fn frame(code: &[u8]) -> Option<u32> {
         .checked_add(u32::from(small & 127) * 4)
 }
 
-// Reserve another model and 4 KiB for other calls and interrupts. This checks two frames only.
-fn budget(main: u32, load: u32, available: u32) -> Result<()> {
-    let used = main.saturating_add(load);
+// Settings load and the device menu run sequentially under the executor poll.
+fn budget(main: u32, load: u32, devices: u32, available: u32) -> Result<()> {
+    let used = main.saturating_add(load.max(devices));
     if available.saturating_sub(used) < 12 * 1024 {
         return Err(format!(
-            "pairing settings frames use {used} of {available} bytes, insufficient stack reserve"
+            "pairing frames use {used} of {available} bytes, insufficient stack reserve"
         )
         .into());
     }
-    println!("Pairing settings frames use {used} of {available} stack bytes.");
+    println!(
+        "Pairing frames use {used} of {available} stack bytes. Main {main}, settings {load}, devices {devices}."
+    );
     Ok(())
 }
 
@@ -55,11 +57,13 @@ pub(super) fn check(path: &Path) -> Result<()> {
     };
     let main = measure("_RNCNvNv", "_____embassy_main_task_inner_function0")?;
     let load = measure("_RNvNtNt", "dygma_neuron_wireless4nvmc5store4load")?;
+    let devices = measure("_RNCNvNt", "dygma_neuron_wireless11radio_trial7devices0")?;
     let top = symbol(path, "_stack_start")?;
     let floor = symbol(path, "__euninit")?;
     budget(
         main,
         load,
+        devices,
         top.checked_sub(floor)
             .ok_or("invalid stack range")?
             .try_into()?,
@@ -80,8 +84,9 @@ mod tests {
         let old = size(0x4dcd, 0xb087).unwrap();
         let fixed = size(0x5d15, 0xb08f).unwrap();
         assert_eq!((main, old, fixed), (10272, 26304, 9632));
-        assert!(budget(main, old, 40612).is_err());
-        assert!(budget(main, fixed, 40612).is_ok());
+        assert!(budget(main, old, fixed, 40612).is_err());
+        assert!(budget(main, fixed, old, 40612).is_err());
+        assert!(budget(main, fixed, 15280, 40612).is_ok());
         assert_eq!(size(0, 0), None);
         assert_eq!(frame(&[]), None);
     }

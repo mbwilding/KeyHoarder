@@ -119,7 +119,7 @@ impl<'a> Bridge<'a> {
         let mut controller = self.controller.borrow_mut();
         #[cfg(feature = "radio-trial")]
         if let Some(keypad) = self.keypad
-            && controller.advertise_bluetooth(keypad.pairing().then_some(0))
+            && controller.advertise_bluetooth(keypad.advertising())
         {
             invalidate_polls();
         }

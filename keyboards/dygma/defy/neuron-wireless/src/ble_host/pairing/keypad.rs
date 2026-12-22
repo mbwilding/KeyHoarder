@@ -1,4 +1,5 @@
 use core::cell::RefCell;
+use dygma_connection::channel::{Choice, Menu};
 use dygma_device::defy::trial::entry;
 use dygma_protocol::ROWS;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
@@ -30,6 +31,8 @@ pub enum Cancel {
 #[derive(Default)]
 struct Entry {
     phase: Phase,
+    menu: Option<(Menu, [bool; 5])>,
+    slot: u8,
     columns: u16,
     ready: bool,
     last: Rows,
@@ -43,12 +46,22 @@ struct Entry {
 #[derive(Default)]
 pub struct Keypad {
     state: RefCell<Entry>,
+    choice: Signal<NoopRawMutex, Choice>,
     ready: Signal<NoopRawMutex, ()>,
     changed: Signal<NoopRawMutex, ()>,
     usb: Signal<NoopRawMutex, ()>,
 }
 
 impl Keypad {
+    pub async fn choose(&self, occupied: [bool; 5]) -> Choice {
+        self.state.borrow_mut().menu = Some((Menu::default(), occupied));
+        self.choice.wait().await
+    }
+
+    pub(crate) fn advertising(&self) -> Option<u8> {
+        self.pairing().then(|| self.state.borrow().slot)
+    }
+
     pub(crate) fn pairing(&self) -> bool {
         !matches!(
             self.state.borrow().phase,
@@ -115,6 +128,15 @@ impl Keypad {
         true
     }
 
+    pub fn resume(&self) -> bool {
+        let mut state = self.state.borrow_mut();
+        if !matches!(state.phase, Phase::Locked) {
+            return false;
+        }
+        state.phase = Phase::Drain;
+        true
+    }
+
     pub async fn wait_for_usb(&self) {
         self.usb.wait().await;
     }
@@ -142,6 +164,17 @@ impl Keypad {
             return [0; ROWS];
         }
         entry.columns = columns;
+        if let Some((menu, occupied)) = &mut entry.menu {
+            if let Some(choice) = menu.sample(rows, columns, *occupied, now_ms) {
+                if let Choice::Pair(slot) | Choice::Reconnect(slot) = choice {
+                    entry.slot = slot;
+                }
+                entry.menu = None;
+                entry.ready = both && rows == [0; ROWS];
+                self.choice.signal(choice);
+            }
+            return [0; ROWS];
+        }
         if matches!(entry.phase, Phase::Locked) {
             let ready = both && rows == [0; ROWS];
             if ready && !entry.ready {

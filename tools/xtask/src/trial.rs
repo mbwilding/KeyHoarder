@@ -34,7 +34,8 @@ const HAL_LIB_SHA256: &str = "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a
 const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f";
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
-const PRIOR_RADIO: &str = "72eac14c5ac85c5fcb1da5b6624a83c5c7f6b3b2a5bf34c9b97867c1c11a7129";
+const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
+const PRIOR_RADIO: &str = "816b8a138481bfd269b07834f00ac23b2e772cc02b2101c9744e1c053324e7e5";
 const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
 const INSTALLED_HID: &str = "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
 const TRIAL_SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
@@ -477,6 +478,8 @@ impl Trial {
                 "dygma-neuron-wireless",
                 "--features",
                 "radio-guest",
+                "--config",
+                RADIO_SIZE,
                 "--bin",
                 "radio-guest",
             ],
@@ -487,7 +490,7 @@ impl Trial {
             .join("release/radio-guest");
         let vectors = self.p("radio-vectors.bin");
         fs::write(&vectors, crate::harness::section(&guest, ".vector_table")?)?;
-        for case in 0..18 {
+        for case in 0..31 {
             Guest {
                 machine: "mps2-an386",
                 kernel: &guest,
@@ -500,7 +503,7 @@ impl Trial {
             .map_err(|e| format!("S140 scenario {case} failed. {e}"))?;
         }
         println!(
-            "S140 SVC rehearsal passed eighteen simulated cases including cable clock errors, delayed scanner startup, secure pairing, scanner reconnection, refusal, cabled typing and deliberate USB return."
+            "S140 SVC rehearsal passed 31 simulated cases including pairing, saved host reconnects, rejected hosts, subscription restoration, cabled typing and deliberate USB return."
         );
         Ok(())
     }
@@ -1021,24 +1024,24 @@ impl Trial {
         }
         let manifest_path = work.join("Cargo.toml").display().to_string();
         let target_dir = work.join("target").display().to_string();
-        cargo(
-            root,
-            &[
-                "build",
-                "--manifest-path",
-                &manifest_path,
-                "--target-dir",
-                &target_dir,
-                "--release",
-                "--target",
-                TARGET,
-                "-p",
-                "dygma-neuron-wireless",
-                "--features",
-                &features,
-            ],
-            &[],
-        )?;
+        let mut args = vec![
+            "build",
+            "--manifest-path",
+            &manifest_path,
+            "--target-dir",
+            &target_dir,
+            "--release",
+            "--target",
+            TARGET,
+            "-p",
+            "dygma-neuron-wireless",
+            "--features",
+            &features,
+        ];
+        if self.o.half == Some(HalfDiagnostic::RadioTrial) {
+            args.extend(["--config", RADIO_SIZE]);
+        }
+        cargo(root, &args, &[])?;
         let elf = work
             .join("target")
             .join(TARGET)

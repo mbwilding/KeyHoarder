@@ -24,6 +24,8 @@ mod n2;
 mod neuron;
 #[cfg(any(test, target_arch = "arm"))]
 mod nvmc;
+#[cfg(all(feature = "first-save", feature = "radio-trial", target_arch = "arm"))]
+pub use nvmc::store::BondFlash;
 #[cfg(all(feature = "rf-replay", target_os = "none"))]
 pub mod rf_host;
 pub mod rf_resources;

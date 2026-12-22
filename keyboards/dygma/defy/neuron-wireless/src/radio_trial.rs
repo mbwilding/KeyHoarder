@@ -32,7 +32,11 @@ static mut MAILBOX: MaybeUninit<[u32; 6]> = MaybeUninit::uninit();
 pub fn abort_pair(result: u32, detail: u32) {
     if s140::PAIRING.load(Ordering::Acquire) {
         restart(Mail::Result(Report {
-            mode: Mode::Pair,
+            mode: if s140::DEVICES.load(Ordering::Acquire) {
+                Mode::Devices
+            } else {
+                Mode::Pair
+            },
             stage: Stage::FAULT,
             result,
             detail,
@@ -100,14 +104,10 @@ fn deadline(mode: Mode) {
     timer.tasks_clear().write_value(1);
     timer.prescaler().write(|w| w.0 = 0);
     timer.events_compare(0).write_value(0);
-    let seconds = if mode == Mode::Pair {
-        dygma_device::defy::trial::typing::DEADLINE
-    } else {
-        15
-    };
+    let seconds = mode.deadline();
     timer.cc(0).write(|w| w.set_compare(seconds * 32768));
     timer.intenset().write(|w| w.set_compare(0, true));
-    interrupt::RTC2.set_priority(if mode == Mode::Pair {
+    interrupt::RTC2.set_priority(if mode.typing() {
         Priority::P2
     } else {
         Priority::P6
@@ -118,7 +118,8 @@ fn deadline(mode: Mode) {
 }
 
 pub async fn run(mode: Mode, p: Peripherals) -> ! {
-    s140::PAIRING.store(mode == Mode::Pair, Ordering::Release);
+    s140::DEVICES.store(mode == Mode::Devices, Ordering::Release);
+    s140::PAIRING.store(mode.typing(), Ordering::Release);
     let outcome = match preflight() {
         Err(e) => Err(e),
         Ok(mut api) => {
@@ -126,7 +127,7 @@ pub async fn run(mode: Mode, p: Peripherals) -> ! {
             match mode {
                 Mode::Rf => rf(p, &mut api),
                 Mode::Ble => s140::test(p),
-                Mode::Pair => pair(p).await,
+                Mode::Pair | Mode::Devices => pair(p, mode).await,
             }
         }
     };
@@ -143,12 +144,12 @@ pub async fn run(mode: Mode, p: Peripherals) -> ! {
 }
 
 #[cfg(not(feature = "first-save"))]
-async fn pair(_: Peripherals) -> Trial {
+async fn pair(_: Peripherals, _: Mode) -> Trial {
     Err((Stage::SETTINGS, 1, 0))
 }
 
 #[cfg(feature = "first-save")]
-async fn pair(mut p: Peripherals) -> Trial {
+async fn pair(mut p: Peripherals, mode: Mode) -> Trial {
     use crate::spis;
     use core::{pin::Pin, task::Context};
     use dygma_neuron_wireless::{
@@ -192,11 +193,77 @@ async fn pair(mut p: Peripherals) -> Trial {
             timer = Some(next);
         }
     });
-    let radio = s140::peer::run(s140::resources!(p), endpoint, &keypad);
+    let radio = async {
+        let resources = s140::resources!(p);
+        if mode == Mode::Devices {
+            devices(resources, endpoint, &keypad).await
+        } else {
+            s140::peer::run(resources, endpoint, &keypad).await
+        }
+    };
     match select(split, radio).await {
         Either::First(never) => never,
         Either::Second(outcome) => outcome,
     }
+}
+
+#[cfg(feature = "first-save")]
+async fn devices(
+    mut resources: dygma_neuron_wireless::ble_host::startup::Resources,
+    endpoint: dygma_neuron_wireless::bluetooth::Endpoint<'_>,
+    keypad: &dygma_neuron_wireless::ble_host::pairing::Keypad,
+) -> Trial {
+    use dygma_device::defy::trial::typing;
+    use dygma_neuron_wireless::{
+        BondFlash,
+        ble_host::{bonds::Bonds, pairing::bonded::Peer},
+        connection::channel::Choice,
+    };
+    use embassy_nrf::nvmc::Nvmc;
+    use embassy_time::Duration;
+
+    let mut store = {
+        let mut flash =
+            BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).ok_or((Stage::SETTINGS, 3, 0))?;
+        Bonds::load(&mut flash.pages())
+            .await
+            .map_err(|_| (Stage::SETTINGS, 4, 0))?
+    };
+    for (slot, occupied) in store.occupied().into_iter().enumerate() {
+        if occupied && Peer::at(&store, slot as u8).is_err() {
+            return Err((Stage::SETTINGS, 4, 0));
+        }
+    }
+    let choice = with_timeout(
+        Duration::from_secs(typing::MENU_SECONDS.into()),
+        keypad.choose(store.occupied()),
+    )
+    .await
+    .map_err(|_| (Stage::TIMEOUT, 7, 0))?;
+    let slot = match choice {
+        Choice::Exit => return Ok(0),
+        Choice::Forget(slot) => {
+            s140::require_disabled()?;
+            let mut flash =
+                BondFlash::open(Nvmc::new(resources.nvmc)).ok_or((Stage::SETTINGS, 3, 0))?;
+            store
+                .clear(&mut flash.pages(), slot)
+                .await
+                .map_err(|_| (Stage::SETTINGS, 5, 0))?;
+            return Ok((u32::from(slot) + 1) << 16);
+        }
+        Choice::Pair(slot) | Choice::Reconnect(slot) => slot,
+    };
+    let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;
+    let (complete, resources) =
+        s140::peer::saved::run(resources, &core.NVIC, endpoint, keypad, &store, slot).await?;
+    let detail = complete.detail;
+    let mut flash = BondFlash::open(Nvmc::new(resources.nvmc)).ok_or((Stage::SETTINGS, 3, 0))?;
+    complete
+        .save(&mut store, &mut flash.pages())
+        .await
+        .map_err(|_| (Stage::SETTINGS, 6, 0))?;
+    Ok(detail)
 }
 
 fn preflight() -> Result<Api, Failure> {

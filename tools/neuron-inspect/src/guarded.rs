@@ -37,10 +37,10 @@ const PREVIOUS_RESCUE: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e51
 const PREVIOUS_RESCUE_CRC: &str = "C0002e000,00019550,4689216f#";
 const RESCUE: &str = "606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b24c260e";
 const RESCUE_CRC: &str = "C0002e000,00019bd0,319d4fa5#";
-const PRIOR_RADIO: &str = "72eac14c5ac85c5fcb1da5b6624a83c5c7f6b3b2a5bf34c9b97867c1c11a7129";
-const PRIOR_RADIO_CRC: &str = "C0002e000,00021880,c3b60360#";
-const RADIO_TRIAL: &str = "816b8a138481bfd269b07834f00ac23b2e772cc02b2101c9744e1c053324e7e5";
-const RADIO_TRIAL_CRC: &str = "C0002e000,00021a08,0e7ec221#";
+const PRIOR_RADIO: &str = "816b8a138481bfd269b07834f00ac23b2e772cc02b2101c9744e1c053324e7e5";
+const PRIOR_RADIO_CRC: &str = "C0002e000,00021a08,0e7ec221#";
+const RADIO_TRIAL: &str = "3668c861dad996324555425e6bb6fe0e82b9a2ff19c515e20e2b6680db16e2d9";
+const RADIO_TRIAL_CRC: &str = "C0002e000,00023408,79340d3a#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -261,10 +261,8 @@ impl<'a> Guard<'a> {
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
-            Mode::RadioReturn => {
-                Some((RADIO_TRIAL_CRC.into(), "extended typing trial application"))
-            }
-            Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "cable clock trial application")),
+            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "device slot trial application")),
+            Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "extended typing trial application")),
             Mode::ExitRescue | Mode::UndoRescueUpdate => {
                 Some((RESCUE_CRC.into(), "stock brightness recovery application"))
             }
@@ -299,13 +297,13 @@ impl<'a> Guard<'a> {
             Mode::Capture => Some(CAPTURE_CRC),
             _ => None,
         };
-        let limit = if matches!(self.mode, Mode::RadioTrial | Mode::RadioReturn) {
-            0x50000
-        } else {
-            PERSISTENCE_ERASE_END
+        let wrong_extent = match self.mode {
+            Mode::RadioTrial => plan.erase_end != 0x52000,
+            Mode::RadioReturn => plan.erase_end != 0x50000,
+            _ => plan.erase_end > PERSISTENCE_ERASE_END,
         };
         if let Some(crc) = target
-            && (plan.erase_end > limit || plan.crc_request() != crc)
+            && (wrong_extent || plan.crc_request() != crc)
         {
             return Err("image differs from the pinned controller build".into());
         }
@@ -438,12 +436,12 @@ pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Pr
             "scanner reconnect trial",
             Profile::Hid,
         ),
-        (PRIOR_RADIO_CRC.into(), "cable clock trial", Profile::Hid),
         (
-            RADIO_TRIAL_CRC.into(),
+            PRIOR_RADIO_CRC.into(),
             "extended typing trial",
             Profile::Hid,
         ),
+        (RADIO_TRIAL_CRC.into(), "device slot trial", Profile::Hid),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
     ]
 }
@@ -579,11 +577,11 @@ pub fn run(args: &[OsString]) -> Result<()> {
             "Require the sixth HID build via {UPGRADED}. Recovery requires a separate host request and key confirmation."
         ),
         Mode::RadioTrial => println!(
-            "Require cable clock trial via {PRIOR_RADIO_CRC}. Install the extended typing trial."
+            "Require extended typing trial via {PRIOR_RADIO_CRC}. Install the device slot trial."
         ),
         Mode::RadioReturn => {
             println!(
-                "Require extended typing trial via {RADIO_TRIAL_CRC}. Restore the cable clock trial."
+                "Require device slot trial via {RADIO_TRIAL_CRC}. Restore the extended typing trial."
             )
         }
         Mode::UpdateRescue => {

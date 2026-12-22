@@ -30,6 +30,10 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Bluetooth return verified and device slots prepared, 22 December 2026.** Installed [Neuron `0e7ec221`](docs/neuron-flash.md#neuron-radio-trial). Both hands and lighting worked over Bluetooth. The two corner keys returned to USB after about 90 seconds. S140 accepted 728 reports with no scanner reconnections during typing. Both wired links, the desktop Configurator and all 7,852 settings bytes checked out after return.
+
+The [five slot trial](docs/connection.md#bluetooth-peer-storage) in `79340d3a` passed 31 S140 simulations, 6,960 recovery states per erase limit, 14 QEMU suites, 719 host tests and the focused radio checks. A first simulated stack overflow exposed unnecessary copies of the peer table. The final stack check leaves 15,688 bytes beyond the measured frames. The trial requires cabled halves. Real bond writes, reconnects after a power cycle, a second host and selective removal remain unverified. Next, with owner confirmation, test slot 1 on BlueZ.
+
 **Longer Bluetooth trial and RF configuration, 22 December 2026.** Prepared [Neuron `0e7ec221`](docs/neuron-flash.md#neuron-radio-trial) with three minutes of typing and return to USB by holding and releasing the top corners. The [RF replay](docs/connection.md#configurator-access) verified a live key edit, readback, both halves' live positions and Ctrl+Q over simulated USB. [Five peer slots](docs/connection.md#bluetooth-peer-storage) now validate the S140 records and simulated reconnect events. A new pairing and its selection commit together. The device still pairs temporarily. All 14 emulator suites, 18 S140 cases and 6,844 recovery states per erase limit passed. Hardware remains on `c3b60360` with both scanners wired. Next, test the extended session with the owner, then integrate peer storage with the stack and verify RF on hardware.
 
 **Bluetooth typing verified with cabled halves, 22 December 2026.** Installed the [clock and first press revision](docs/neuron-flash.md#neuron-radio-trial) after 6,832 simulated recovery states per erase limit. All four right digit presses registered in the controlled test. The two authenticated 30 second typing sessions accepted 156 and 356 reports with no scanner handshakes during typing. The owner confirmed the second worked perfectly. Automatic USB return, all settings, three recovery requests and Configurator load passed. Next, exercise a longer session and deliberate return to USB before enabling stored device slots. RF between halves, battery operation, docking and current measurements are still outstanding.
@@ -641,7 +645,7 @@ The ARM application now connects both SPIS peripherals to composite USB. Physica
 
 ## 5. Restore wireless operation
 
-* [ ] Run the [extended Bluetooth trial](docs/connection.md#returning-from-the-bluetooth-trial) with both halves cabled. Check typing, a layer hold, idle lighting and deliberate USB return. Confirm the exit reason, both link counters and a byte comparison of the settings.
+* [x] Run the [extended Bluetooth trial](docs/connection.md#returning-from-the-bluetooth-trial) with both halves cabled. Check typing, a layer hold, idle lighting and deliberate USB return. Confirm the exit reason, both link counters and a byte comparison of the settings.
 * [ ] Connect the [five peer slots](docs/connection.md#bluetooth-peer-storage) to S140, verify reconnect on two hosts after a power cycle and forget one without changing the other. Exercise the mapped pairing key and slot menu.
 * [ ] With both halves on RF and the Neuron on USB, verify [Configurator access](docs/connection.md#configurator-access), including live keys, an edit, Save and a fresh read after restart. Test Bluetooth configuration separately if an authenticated vendor channel is added.
 

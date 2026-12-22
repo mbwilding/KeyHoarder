@@ -170,6 +170,8 @@ pub enum Maintenance {
     RadioStatus,
     #[cfg(feature = "radio-trial")]
     TestPair,
+    #[cfg(feature = "radio-trial")]
+    TestDevices,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

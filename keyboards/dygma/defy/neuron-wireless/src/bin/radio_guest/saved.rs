@@ -1,0 +1,283 @@
+use super::*;
+use dygma_neuron_wireless::ble_host::{
+    bonds::{Bonds, simulated::Flash},
+    pairing::bonded::{MAX_ATTRIBUTES, Peer},
+};
+use embassy_futures::block_on;
+use s140::peer::saved::{Completed, run as radio};
+
+pub(super) const ADDRESS: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
+const ATTRIBUTES: [u8; 9] = [7; 9];
+static RESUME: AtomicU32 = AtomicU32::new(0);
+static FILTER: AtomicU32 = AtomicU32::new(0);
+static SUBSCRIPTIONS: AtomicU32 = AtomicU32::new(0);
+static DISABLED: AtomicU32 = AtomicU32::new(0);
+
+pub(super) fn resumed() -> bool {
+    RESUME.load(Ordering::Relaxed) == 1
+}
+
+pub(super) fn parameters() -> [u8; 5] {
+    if scenario() >= 18 {
+        [0x27, 16, 16, 1, 2]
+    } else {
+        [0x26, 16, 16, 0, 0]
+    }
+}
+
+fn key() -> [u8; 17] {
+    let mut value = [3; 17];
+    value[16] = 0x43;
+    value
+}
+
+fn identity() -> [u8; 23] {
+    let mut value = [9; 23];
+    value[16..].copy_from_slice(&ADDRESS);
+    value
+}
+
+pub(super) fn distribute_keys(d: u32) {
+    assert!(!resumed());
+    assert_eq!(read(d) % 4, 0);
+    assert_eq!(read(d + 20) % 4, 0);
+    write(read(d), key());
+    if scenario() != 29 {
+        write(read(d + 20), identity());
+    }
+}
+
+fn attempt(store: &Bonds) -> Result<Completed, Failure> {
+    let p = unsafe { Peripherals::steal() };
+    let core = unsafe { cortex_m::Peripherals::steal() };
+    let mut events = Events::new();
+    let keypad = Keypad::default();
+    let endpoint = Endpoint::new(&mut events);
+    let bridge = Bridge::pairing(endpoint.events(), &keypad);
+    bridge.tick(0, [true; 2]);
+    connect(&bridge, One);
+    connect(&bridge, Two);
+    use dygma_neuron_wireless::connection::channel::Choice;
+    let mut menu = pin!(keypad.choose(store.occupied()));
+    assert!(poll_once(menu.as_mut()).is_pending());
+    bridge.tick(0, [true; 2]);
+    let slot = (scenario() % 5) as u8;
+    let (port, key) = if resumed() {
+        (One, 5 - slot)
+    } else {
+        (Two, slot + 1)
+    };
+    send(&bridge, port, HAS_KEYS, &[1 << key, 0, 0, 0, 0]);
+    assert!(poll_once(menu.as_mut()).is_pending());
+    send(&bridge, port, HAS_KEYS, &[0; 5]);
+    assert_eq!(
+        poll_once(menu.as_mut()),
+        Poll::Ready(if resumed() {
+            Choice::Reconnect(slot)
+        } else {
+            Choice::Pair(slot)
+        })
+    );
+    let mut task = pin!(radio(
+        s140::resources!(p),
+        &core.NVIC,
+        endpoint,
+        &keypad,
+        store,
+        slot
+    ));
+    if let Poll::Ready(result) = poll_once(task.as_mut()) {
+        return result.map(|r| r.0);
+    }
+    bridge.tick(1, [true; 2]);
+    if resumed() {
+        assert_eq!(SUBSCRIPTIONS.load(Ordering::Relaxed), 6);
+        assert_eq!(PHASE.load(Ordering::Relaxed), 4);
+    } else {
+        assert_eq!(PHASE.load(Ordering::Relaxed), 5);
+        for (port, bit) in [(Two, 1), (Two, 2), (Two, 3), (One, 6), (One, 5), (One, 3)] {
+            send(&bridge, port, HAS_KEYS, &[1 << bit, 0, 0, 0, 0]);
+            assert!(poll_once(task.as_mut()).is_pending());
+            send(&bridge, port, HAS_KEYS, &[0; 5]);
+        }
+        if let Poll::Ready(result) = poll_once(task.as_mut()) {
+            return result.map(|r| r.0);
+        }
+    }
+    bridge.tick(2, [true; 2]);
+    send(&bridge, One, HAS_KEYS, &[0, 4, 0, 0, 0]);
+    assert!(poll_once(task.as_mut()).is_pending());
+    send(&bridge, One, HAS_KEYS, &[0; 5]);
+    assert!(poll_once(task.as_mut()).is_pending());
+    assert_eq!(SENT.load(Ordering::Relaxed), 3);
+    if !resumed() {
+        for now in [10, 510, 1010] {
+            for port in [One, Two] {
+                send_at(&bridge, port, HAS_KEYS, &[1, 0, 0, 0, 0], now);
+            }
+            assert!(poll_once(task.as_mut()).is_pending());
+        }
+        send_at(&bridge, One, HAS_KEYS, &[0; 5], 1030);
+        send_at(&bridge, Two, HAS_KEYS, &[0; 5], 1050);
+    } else {
+        PHASE.store(10, Ordering::Relaxed);
+        raise();
+    }
+    let Poll::Ready(result) = poll_once(task.as_mut()) else {
+        panic!()
+    };
+    result.map(|r| r.0)
+}
+
+#[inline(never)]
+fn persist(complete: Completed, mut store: Bonds, flash: &mut Flash) {
+    block_on(complete.save(&mut store, flash)).unwrap();
+}
+
+pub(crate) fn run() -> ! {
+    use dygma_device::defy::trial::typing;
+    use embassy_nrf::interrupt::InterruptExt;
+    let mut flash = Flash::new();
+    let initial = block_on(Bonds::load(&mut flash)).unwrap();
+    let result = attempt(&initial);
+    let failure = match scenario() {
+        24 => Some((Stage::STOP, 6, 0xb2)),
+        25 => Some((Stage::STOP, 8, 0x76)),
+        29 => Some((Stage::SECURITY, 1, 0x1a)),
+        30 => Some((Stage::STACK, 1, 0x12)),
+        _ => None,
+    };
+    if let Some(reason) = failure {
+        assert_eq!(result.err(), Some(reason));
+        assert!(block_on(Bonds::load(&mut flash)).unwrap().peer().is_none());
+        exit(0);
+    }
+    let complete = result.unwrap();
+    assert_eq!(complete.detail, 3 | typing::CORNERS);
+    assert_eq!(DISABLED.load(Ordering::Relaxed), 2);
+    persist(complete, initial, &mut flash);
+
+    interrupt::EGU2_SWI2.disable();
+    for value in [&STEP, &ITEM, &CLOCK, &PHASE, &PUBLIC, &SENT, &DISABLED] {
+        value.store(0, Ordering::Relaxed);
+    }
+    RESUME.store(1, Ordering::Relaxed);
+    let reloaded = block_on(Bonds::load(&mut flash)).unwrap();
+    assert_eq!(Peer::load(&reloaded).unwrap().attributes(), ATTRIBUTES);
+    let next = attempt(&reloaded);
+    let failure = match scenario() {
+        19 | 20 | 21 | 26 | 27 => Some((Stage::SECURITY, 4, 0x14)),
+        22 => Some((Stage::CONNECT, 11, 0xb1)),
+        23 => Some((Stage::HID, 5, 0xad)),
+        _ => None,
+    };
+    assert_eq!(DISABLED.load(Ordering::Relaxed), 2);
+    if let Some(reason) = failure {
+        assert_eq!(next.err(), Some(reason));
+        assert_eq!(SENT.load(Ordering::Relaxed), 0);
+    } else {
+        let next = next.unwrap();
+        assert_eq!(next.detail, 3);
+        persist(next, reloaded, &mut flash);
+    }
+    let after = block_on(Bonds::load(&mut flash)).unwrap();
+    let peer = Peer::load(&after).unwrap();
+    assert_eq!(peer.identity(), &identity());
+    assert_eq!(
+        peer.attributes(),
+        if scenario() == 28 { [8; 9] } else { ATTRIBUTES }
+    );
+    exit(0)
+}
+
+pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
+    match id {
+        0x6f => {
+            assert!(resumed());
+            assert_eq!(FILTER.fetch_add(1, Ordering::Relaxed), 0);
+            assert_eq!((b, c, d), (0, 1, 0));
+            assert_eq!(bytes::<23>(read(a)), identity());
+        }
+        0x6e => {
+            assert_eq!(FILTER.fetch_add(1, Ordering::Relaxed), 1);
+            assert_eq!((b, c, d), (1, 0, 0));
+            assert_eq!(bytes::<7>(read(a)), ADDRESS);
+        }
+        0x72 => {
+            assert_eq!(
+                FILTER.load(Ordering::Relaxed),
+                if resumed() { 2 } else { 0 }
+            );
+            assert_eq!(read(c + 20), if resumed() { 258 } else { 256 });
+            return None;
+        }
+        0xb1 if resumed() => {
+            assert_ne!(scenario(), 19);
+            assert_eq!((a, c, d), (3, 9, 0));
+            assert_eq!(bytes::<9>(b), ATTRIBUTES);
+            if scenario() == 22 {
+                return Some(11);
+            }
+        }
+        0x86 => {
+            assert!(resumed());
+            assert!(!matches!(scenario(), 19 | 20 | 27));
+            assert_eq!((a, c, d), (3, 0, 0));
+            assert_eq!(bytes::<17>(b), key());
+            if scenario() == 26 {
+                return Some(8);
+            }
+        }
+        0xad => {
+            assert!(resumed());
+            assert_eq!(PHASE.load(Ordering::Relaxed), 4);
+            let i = SUBSCRIPTIONS.fetch_add(1, Ordering::Relaxed);
+            assert_eq!((a, b, read(c), d), (3, 11 + 4 * i, 2, 0));
+            write(
+                read(c + 4),
+                if i == 5 && scenario() == 23 {
+                    2u16
+                } else {
+                    u16::from(i == 0)
+                },
+            );
+        }
+        0x76 => {
+            assert_eq!((a, b), (3, 0x13));
+            if scenario() == 25 {
+                return Some(8);
+            }
+            PHASE.store(10, Ordering::Relaxed);
+            raise();
+        }
+        0xb2 => {
+            assert_eq!(PHASE.load(Ordering::Relaxed), 11);
+            assert_eq!((a, d), (3, 0));
+            assert_eq!(u16::from_le_bytes(bytes(c)), MAX_ATTRIBUTES as u16);
+            write(
+                b,
+                if resumed() && scenario() == 28 {
+                    [8; 9]
+                } else {
+                    ATTRIBUTES
+                },
+            );
+            write(
+                c,
+                if scenario() == 24 {
+                    MAX_ATTRIBUTES as u16 + 1
+                } else {
+                    9u16
+                },
+            );
+        }
+        0x11 => assert_eq!(DISABLED.fetch_add(1, Ordering::Relaxed), 0),
+        0x12 => {
+            assert_eq!(DISABLED.fetch_add(1, Ordering::Relaxed), 1);
+            write(a, u8::from(scenario() == 30));
+        }
+        0x31 | 0x7f | 0x81 | 0x80 if resumed() => panic!(),
+        _ => return None,
+    }
+    Some(0)
+}

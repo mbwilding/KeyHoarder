@@ -13,6 +13,9 @@ use dygma_protocol::{HAS_KEYS, Packet};
 use dygma_split_link::wired::Port::{self, One, Two};
 use embassy_futures::poll_once;
 
+#[path = "saved.rs"]
+pub(crate) mod saved;
+
 static PHASE: AtomicU32 = AtomicU32::new(0);
 static PUBLIC: AtomicU32 = AtomicU32::new(0);
 static SENT: AtomicU32 = AtomicU32::new(0);
@@ -146,8 +149,14 @@ fn packet(a: u32, b: u32) -> u32 {
     let n = PHASE.load(Ordering::Relaxed);
     let mut data = [0; 48];
     data[4] = 3;
+    let resumed = saved::resumed();
     let (id, len): (u8, u16) = match n {
         0 => {
+            if resumed {
+                data[8..15].copy_from_slice(&saved::ADDRESS);
+                data[8] |= 1;
+                data[9] ^= u8::from(scenario() == 19);
+            }
             data[15] = 1;
             data[24] = 2;
             (0x10, 44)
@@ -156,8 +165,22 @@ fn packet(a: u32, b: u32) -> u32 {
             data[6] = 247;
             (0x55, 8)
         }
+        2 if resumed => {
+            data[8..15].copy_from_slice(&saved::ADDRESS);
+            data[9] ^= u8::from(scenario() == 20);
+            data[26] = 1;
+            (if scenario() == 27 { 0x13 } else { 0x14 }, 28)
+        }
+        3 if resumed => {
+            data[8..10].copy_from_slice(&[if scenario() == 21 { 0x21 } else { 0x41 }, 16]);
+            (0x1a, 10)
+        }
+        4 if resumed => return 5,
         2 => {
             data[8..13].copy_from_slice(&[if scenario() == 8 { 0x41 } else { 0x45 }, 0, 16, 0, 0]);
+            if scenario() >= 18 {
+                data[11] = 2;
+            }
             (0x13, 13)
         }
         3 => {
@@ -170,6 +193,9 @@ fn packet(a: u32, b: u32) -> u32 {
         }
         6 => {
             data[8..11].copy_from_slice(&[if scenario() == 9 { 0x81 } else { 0 }, 8, 15]);
+            if scenario() >= 18 {
+                data[9..14].copy_from_slice(&[12, 15, 0, 1, 2]);
+            }
             (0x19, 14)
         }
         7 => {
@@ -195,6 +221,11 @@ fn packet(a: u32, b: u32) -> u32 {
 }
 
 pub fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
+    if scenario() >= 18
+        && let Some(result) = saved::dispatch(id, [a, b, c, d])
+    {
+        return result;
+    }
     match id {
         0x32 | 0x42 | 0x44 => {
             let n = CLOCK.fetch_add(1, Ordering::Relaxed);
@@ -235,10 +266,13 @@ pub fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
         0x4b => return 5,
         0x61 => return packet(a, b),
         0xb1 => assert_eq!((a, b, c, d), (3, 0, 0, 0)),
-        0x7e => assert_eq!(bytes::<5>(b), [0x26, 16, 16, 0, 0]),
+        0x7e => assert_eq!(bytes::<5>(b), saved::parameters()),
         0xb5 => assert_eq!((a, b), (3, 247)),
         0x7f => {
-            assert_eq!(bytes::<5>(c), [0x26, 16, 16, 0, 0]);
+            assert_eq!(bytes::<5>(c), saved::parameters());
+            if scenario() >= 18 {
+                saved::distribute_keys(d);
+            }
             let local = read(d + 12);
             let peer = read(d + 28);
             assert_eq!(

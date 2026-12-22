@@ -36,6 +36,9 @@ fn timeout_report(mode: Mode, detail: u32) {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
+    if scenario() >= 18 {
+        pairing::saved::run();
+    }
     if scenario() >= 7 {
         pairing::run();
     }

@@ -290,6 +290,7 @@ fn main() -> Result<()> {
                 | "--test-rf"
                 | "--test-ble"
                 | "--test-pair"
+                | "--test-devices"
                 | "--restart-neuron"
                 | "--restart-halves"
                 | "--left-recovery"

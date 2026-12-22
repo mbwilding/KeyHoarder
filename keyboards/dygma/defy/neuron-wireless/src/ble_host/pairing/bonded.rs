@@ -1,11 +1,12 @@
 use super::{LEVEL, Link, Pairing, Step, word};
-use crate::ble_host::bonds::{Bonds, COUNT, Error};
+use crate::ble_host::bonds::{Bonds, COUNT, Error, MAX_PEER};
 use embedded_storage_async::nor_flash::NorFlash;
 use zeroize::Zeroizing;
 
 pub const PARAMETERS: [u8; 5] = [0x27, 16, 16, 1, 2];
-const FORMAT: u8 = 1;
-const RECORD: usize = 2 + 17 + 23;
+const FORMAT: u8 = 2;
+const HEADER: usize = 2 + 17 + 23;
+pub const MAX_ATTRIBUTES: usize = MAX_PEER - HEADER;
 
 pub struct Bonding {
     slot: u8,
@@ -13,13 +14,15 @@ pub struct Bonding {
 }
 
 pub struct Pending {
+    refresh: bool,
     slot: u8,
-    record: Zeroizing<[u8; RECORD]>,
+    record: Zeroizing<[u8; MAX_PEER]>,
 }
 
 pub struct Peer<'a> {
     encryption: &'a [u8; 17],
     identity: &'a [u8; 23],
+    attributes: &'a [u8],
 }
 
 impl Bonding {
@@ -51,14 +54,15 @@ impl Bonding {
         identity: &[u8; 23],
     ) -> Option<(Link, Pending)> {
         let link = self.pairing.authorise(link)?;
-        Peer::new(encryption, identity)?;
-        let mut record = Zeroizing::new([0; RECORD]);
+        Peer::new(encryption, identity, &[])?;
+        let mut record = Zeroizing::new([0; MAX_PEER]);
         record[..2].copy_from_slice(&[FORMAT, self.slot]);
         record[2..19].copy_from_slice(encryption);
-        record[19..].copy_from_slice(identity);
+        record[19..HEADER].copy_from_slice(identity);
         Some((
             link,
             Pending {
+                refresh: false,
                 slot: self.slot,
                 record,
             },
@@ -67,15 +71,31 @@ impl Bonding {
 }
 
 impl Pending {
-    pub async fn save(self, store: Bonds, flash: &mut impl NorFlash) -> Result<Bonds, Error> {
-        store
-            .pair_new(flash, self.slot, self.record.as_slice())
-            .await
+    pub async fn save(
+        mut self,
+        store: &mut Bonds,
+        flash: &mut impl NorFlash,
+        attributes: &[u8],
+    ) -> Result<(), Error> {
+        if attributes.is_empty() || attributes.len() > MAX_ATTRIBUTES {
+            return Err(Error::Length);
+        }
+        let end = HEADER + attributes.len();
+        self.record[HEADER..end].copy_from_slice(attributes);
+        let current = store.peer_at(usize::from(self.slot));
+        if self.refresh {
+            if current.and_then(|p| p.get(..HEADER)) != Some(&self.record[..HEADER]) {
+                return Err(Error::Slot);
+            }
+        } else if current.is_some() {
+            return Err(Error::Occupied);
+        }
+        store.commit(flash, self.slot, &self.record[..end]).await
     }
 }
 
 impl<'a> Peer<'a> {
-    fn new(encryption: &'a [u8; 17], identity: &'a [u8; 23]) -> Option<Self> {
+    fn new(encryption: &'a [u8; 17], identity: &'a [u8; 23], attributes: &'a [u8]) -> Option<Self> {
         let address = &identity[16..];
         if encryption[16] != (16 << 2 | 3)
             || encryption[..16] == [0; 16]
@@ -90,16 +110,41 @@ impl<'a> Peer<'a> {
         Some(Self {
             encryption,
             identity,
+            attributes,
         })
     }
 
     pub fn load(store: &'a Bonds) -> Result<Self, Error> {
-        let slot = store.selected();
-        let raw = store.peer().ok_or(Error::Slot)?;
-        if raw.len() != RECORD || raw[..2] != [FORMAT, slot] {
+        Self::at(store, store.selected())
+    }
+
+    pub fn at(store: &'a Bonds, slot: u8) -> Result<Self, Error> {
+        let raw = store.peer_at(usize::from(slot)).ok_or(Error::Slot)?;
+        if raw.len() <= HEADER || raw[..2] != [FORMAT, slot] {
             return Err(Error::Format);
         }
-        Self::new(raw[2..].first_chunk().unwrap(), raw.last_chunk().unwrap()).ok_or(Error::Format)
+        Self::new(
+            raw[2..].first_chunk().unwrap(),
+            raw[19..].first_chunk().unwrap(),
+            &raw[HEADER..],
+        )
+        .ok_or(Error::Format)
+    }
+
+    pub fn attributes(&self) -> &[u8] {
+        self.attributes
+    }
+
+    pub fn refresh(store: &Bonds, slot: u8) -> Result<Pending, Error> {
+        Peer::at(store, slot)?;
+        let mut record = Zeroizing::new([0; MAX_PEER]);
+        record[..HEADER]
+            .copy_from_slice(&store.peer_at(usize::from(slot)).ok_or(Error::Slot)?[..HEADER]);
+        Ok(Pending {
+            refresh: true,
+            slot,
+            record,
+        })
     }
 
     pub fn identity(&self) -> &[u8; 23] {

@@ -7,15 +7,31 @@ pub enum Mode {
     Rf = 1,
     Ble = 2,
     Pair = 3,
+    Devices = 4,
+}
+
+impl Mode {
+    pub fn typing(self) -> bool {
+        matches!(self, Self::Pair | Self::Devices)
+    }
+
+    pub fn deadline(self) -> u32 {
+        match self {
+            Self::Devices => typing::DEADLINE + typing::MENU_SECONDS,
+            Self::Pair => typing::DEADLINE,
+            Self::Rf | Self::Ble => 15,
+        }
+    }
 }
 
 pub mod typing {
+    pub const MENU_SECONDS: u32 = 30;
     pub const SECONDS: u32 = 180;
     pub const DEADLINE: u32 = SECONDS + 110;
     pub const REPORTS: u32 = (1 << 14) - 1;
     pub const CORNERS: u32 = 1 << 14;
     pub const EXPIRED: u32 = 1 << 15;
-    const _: () = assert!(DEADLINE < 512);
+    const _: () = assert!(DEADLINE + MENU_SECONDS < 512);
 }
 
 pub mod entry {
@@ -136,6 +152,7 @@ impl Report {
             1 => Mode::Rf,
             2 => Mode::Ble,
             3 => Mode::Pair,
+            4 => Mode::Devices,
             _ => return None,
         };
         (1..=Stage::HID.0).contains(&stage).then_some(Self {
@@ -173,6 +190,7 @@ impl Mail {
             [1, 0, 0, 0] => Some(Self::Run(Mode::Rf)),
             [2, 0, 0, 0] => Some(Self::Run(Mode::Ble)),
             [3, 0, 0, 0] => Some(Self::Run(Mode::Pair)),
+            [4, 0, 0, 0] => Some(Self::Run(Mode::Devices)),
             data => Report::decode(data).map(Self::Result),
         }
     }
@@ -183,7 +201,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_torn_request_or_result_cannot_start_a_trial() {
-        for mode in [Mode::Rf, Mode::Ble, Mode::Pair] {
+        for mode in [Mode::Rf, Mode::Ble, Mode::Pair, Mode::Devices] {
             let report = Report {
                 mode,
                 stage: Stage::COMPLETE,

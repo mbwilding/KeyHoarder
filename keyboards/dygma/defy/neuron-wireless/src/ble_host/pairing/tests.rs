@@ -1,6 +1,6 @@
 use super::bonded::{Bonding, Peer};
 use super::*;
-use crate::ble_host::bonds::{Bonds, Error, tests::Flash};
+use crate::ble_host::bonds::{Bonds, Error, simulated::Flash};
 use core::task::Poll;
 use embassy_futures::block_on;
 use embassy_futures::poll_once;
@@ -85,7 +85,9 @@ fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
             id[16] = 0;
             let (connected, peer) = pairing.finish(link(), &key, &id).unwrap();
             assert!(connected.encrypted && connected.secure_only);
-            store = peer.save(store, &mut flash).await.unwrap();
+            peer.save(&mut store, &mut flash, &[slot; 16])
+                .await
+                .unwrap();
             assert_eq!(Bonding::start(&store, slot).err(), Some(Error::Occupied));
         }
         drop(store);
@@ -102,10 +104,12 @@ fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
         for slot in 0..4 {
             store = store.select(&mut flash, slot).await.unwrap();
             let other = Peer::load(&store).unwrap();
+            assert_eq!(other.attributes(), [slot; 16]);
             assert!(other.reconnect(&link(), &connected).is_none());
         }
         store = store.select(&mut flash, 4).await.unwrap();
         let peer = Peer::load(&store).unwrap();
+        assert_eq!(peer.attributes(), [4; 16]);
         let start = || peer.reconnect(&link(), &connected).unwrap();
         for offset in [0, 2, 4, 9, 16, 25, 26] {
             let mut bad = info;
@@ -592,4 +596,83 @@ fn pairing_lights(restart: Option<usize>) {
         assert_eq!(events.display.borrow().mode(), 0);
     }
     assert_eq!(visited, [true; 53]);
+}
+
+#[test]
+fn slot_subscriptions_only_refresh_for_the_same_peer() {
+    block_on(async {
+        let mut flash = Flash::new();
+        let mut store = Bonds::load(&mut flash).await.unwrap();
+        let mut key = [5; 17];
+        key[16] = 0x43;
+        let mut identity = [6; 23];
+        identity[16] = 0;
+        for slot in [0, 3] {
+            identity[17] = slot + 1;
+            let link = Link::new(3, 247).unwrap();
+            let mut bond = start_bond(&store, slot, &link);
+            assert_eq!(bond.receive(&link, &BONDED), Step::Waiting);
+            assert_eq!(bond.receive(&link, &SECURITY), Step::Ready);
+            let (_, pending) = bond.finish(link, &key, &identity).unwrap();
+            pending
+                .save(&mut store, &mut flash, &[slot; 3])
+                .await
+                .unwrap();
+        }
+        for invalid in [&[][..], &[1; bonded::MAX_ATTRIBUTES + 1][..]] {
+            let pending = Peer::refresh(&store, 0).unwrap();
+            assert_eq!(
+                pending.save(&mut store, &mut flash, invalid).await,
+                Err(Error::Length)
+            );
+            assert_eq!(store.selected(), 3);
+        }
+        Peer::refresh(&store, 0)
+            .unwrap()
+            .save(&mut store, &mut flash, &[8; bonded::MAX_ATTRIBUTES])
+            .await
+            .unwrap();
+        let mut store = Bonds::load(&mut flash).await.unwrap();
+        assert_eq!(store.selected(), 0);
+        assert_eq!(
+            Peer::load(&store).unwrap().attributes(),
+            [8; bonded::MAX_ATTRIBUTES]
+        );
+        assert_eq!(Peer::at(&store, 3).unwrap().attributes(), [3; 3]);
+        let stale = Peer::refresh(&store, 0).unwrap();
+        store.clear(&mut flash, 0).await.unwrap();
+        assert_eq!(
+            stale.save(&mut store, &mut flash, &[9]).await,
+            Err(Error::Slot)
+        );
+        assert_eq!(
+            Bonds::load(&mut flash).await.unwrap().occupied(),
+            [false, false, false, true, false]
+        );
+    });
+}
+
+#[test]
+fn the_scanner_menu_requires_a_clean_gesture_before_removing_a_device() {
+    use dygma_connection::channel::Choice;
+    let keypad = Keypad::default();
+    let mut menu = core::pin::pin!(keypad.choose([false, true, false, false, true]));
+    assert!(poll_once(menu.as_mut()).is_pending());
+    let down = [0, 1 << 2, 0, 0, 0];
+    for (time, rows, columns) in [
+        (0, down, u16::MAX),
+        (3100, down, u16::MAX),
+        (3200, [0; 5], u16::MAX),
+        (3300, down, u16::MAX),
+        (3500, down, 0xff),
+        (6600, down, u16::MAX),
+        (6800, [0; 5], u16::MAX),
+        (6900, down, u16::MAX),
+        (9899, down, u16::MAX),
+    ] {
+        assert_eq!(keypad.filter(rows, columns, time), [0; 5]);
+        assert!(poll_once(menu.as_mut()).is_pending());
+    }
+    assert_eq!(keypad.filter(down, u16::MAX, 9900), [0; 5]);
+    assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Forget(1)));
 }

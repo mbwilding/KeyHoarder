@@ -40,6 +40,18 @@ pub struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
+    pub fn restore_subscriptions<E>(
+        mut self,
+        service: &Service,
+        mut read: impl FnMut(u16, u16) -> Result<bool, E>,
+    ) -> Result<Self, E> {
+        for (input, cccd) in service.subscriptions() {
+            self.connection
+                .subscribe(input, read(self.link.handle, cccd)?);
+        }
+        Ok(self)
+    }
+
     pub fn events(&self) -> &'a crate::Events {
         self.connection.events()
     }

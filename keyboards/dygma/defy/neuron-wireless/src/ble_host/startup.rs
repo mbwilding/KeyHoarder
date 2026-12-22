@@ -144,6 +144,11 @@ pub struct Enabled<B> {
 }
 
 impl<B: Backend> Enabled<B> {
+    pub fn stop<E>(self, disable: impl FnOnce(B) -> Result<(), E>) -> Result<Resources, E> {
+        disable(self.backend)?;
+        Ok(self._resources)
+    }
+
     pub fn backend(&mut self) -> &mut B {
         &mut self.backend
     }

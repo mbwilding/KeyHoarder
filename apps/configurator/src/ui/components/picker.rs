@@ -1,7 +1,7 @@
 //! The key picker: tabs of everything a key can do. It calls [`State::pick`] with a key code,
 //! and the page decides what that code is assigned to.
 
-use super::controls::{chip, field, outline, primary, tool};
+use super::controls::{chip, field, outline, primary, primary_tool, tool};
 use super::surface::heading;
 use crate::app::{ChordDraft, Keyboard, State, panel::PickerLayout};
 use crate::model::keycode::{self as kc, Action, Special};
@@ -230,7 +230,6 @@ fn key(p: &Palette, usage: u8, width: f32, rows: f32, current: Option<u8>, enabl
         .center()
         .radius(5.0)
         .checked(selected)
-        .border(1., if selected { p.accent } else { p.chip })
         .fill(if selected { p.selected } else { p.chip })
         .child(face(
             p,
@@ -239,6 +238,7 @@ fn key(p: &Palette, usage: u8, width: f32, rows: f32, current: Option<u8>, enabl
             (83..=99).contains(&usage),
             if enabled { p.text } else { p.faint },
         ));
+    let b = p.frame(b, if selected { p.accent } else { p.chip });
     if enabled {
         b.hover_fill(if selected { p.selected } else { p.chip_hover })
             .on_press(move |s: &mut State| {
@@ -678,7 +678,7 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
             .center()
             .radius(theme::RADIUS)
             .fill(if open { p.selected } else { p.chip })
-            .hover_brightness(1.15)
+            .hover_brightness(if p.dark { 1.15 } else { 0.9 })
             .on_press(|s: &mut State| s.ui.custom_open = !s.ui.custom_open)
             .child(
                 el().size(20.0, 20.0).shape(
@@ -917,11 +917,13 @@ fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
         ("Screen", "Bright") => "M3 5h18v12H3zM8 21h8M9 11h6M12 8v6",
         ("System", "Sleep") => "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11",
         ("System", "Power") => "M12 2v10M7 5a9 9 0 1 0 10 0",
-        ("Mouse", _) => "M5 10a7 7 0 0 1 14 0v4a7 7 0 0 1-14 0zM12 3v7M5 10h14",
-        ("Move", "Up") | ("Wheel", "Up") => "M6 10l6-6 6 6M12 4v16",
-        ("Move", "Down") | ("Wheel", "Down") => "M6 14l6 6 6-6M12 20V4",
-        ("Move", "Left") | ("Wheel", "Left") => "M10 6l-6 6 6 6M5 12h15",
-        ("Move", "Right") | ("Wheel", "Right") => "M14 6l6 6-6 6M19 12H4",
+        ("Click", _) | ("Mouse", "Back" | "Fwd") => {
+            "M5 10a7 7 0 0 1 14 0v4a7 7 0 0 1-14 0zM12 3v7M5 10h14"
+        }
+        ("Mouse", "Up") | ("Scroll", "Up") => "M6 10l6-6 6 6M12 4v16",
+        ("Mouse", "Down") | ("Scroll", "Down") => "M6 14l6 6 6-6M12 20V4",
+        ("Mouse", "Left") | ("Scroll", "Left") => "M10 6l-6 6 6 6M5 12h15",
+        ("Mouse", "Right") | ("Scroll", "Right") => "M14 6l6 6-6 6M19 12H4",
         ("Batt", "Level") => "M3 7h15v10H3zM18 10h3v4h-3M7 10v4M11 10v4",
         ("BT", "Pair") => "M5 6l14 12-7 4V2l7 4L5 18",
         _ => return el(),
@@ -1249,7 +1251,12 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                     row()
                         .flex_wrap()
                         .gap(8.)
-                        .child(tool(p, "macro-create", "New macro", true, State::new_macro))
+                        .child(primary_tool(
+                            p,
+                            "macro-create",
+                            "New macro",
+                            State::new_macro,
+                        ))
                         .child(if runs {
                             tool(p, "macro-edit", "Edit macro", true, State::edit_macro_here)
                         } else {
@@ -1275,8 +1282,8 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         PickerTab::Mouse => col()
             .gap(12.0)
             .child(specials(p, "Buttons", kc::MOUSE_BUTTONS, code))
-            .child(specials(p, "Movement", kc::MOUSE_MOVE, code))
-            .child(specials(p, "Wheel", kc::MOUSE_WHEEL, code)),
+            .child(specials(p, "Mouse", kc::MOUSE_MOVE, code))
+            .child(specials(p, "Scroll", kc::MOUSE_WHEEL, code)),
         PickerTab::Wireless => col()
             .gap(16.0)
             .children(

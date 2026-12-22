@@ -68,7 +68,7 @@ impl Transport for Fake {
                 Response::Done
             }
             Request::ScalarInfo { .. } => Response::ScalarInfo {
-                name: "led.fade",
+                name: "lighting.layer_fade_ms",
                 min: 0,
                 max: 255,
             },
@@ -106,7 +106,7 @@ fn describe_and_chunked_tables_round_trip_while_collecting_events() {
     assert!(client.events.iter().all(|&e| e == Event::Layer(3)));
     assert_eq!(client.events.len(), 1 + 2 * 2048usize.div_ceil(MAX_CHUNK));
     let scalars = client.scalars(1).unwrap();
-    assert_eq!(scalars[0].name, "led.fade");
+    assert_eq!(scalars[0].name, "lighting.layer_fade_ms");
     assert_eq!(scalars[0].value, 9);
 }
 

@@ -23,6 +23,7 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
 };
 use dygma_device::defy::usb;
+#[cfg(defy_matrix)]
 use dygma_split_link::Matrix;
 use embassy_futures::{
     join::join,
@@ -95,12 +96,12 @@ pub struct Events {
     pub keyboard: RefCell<Keyboard>,
     pub display: RefCell<Display>,
     #[cfg(feature = "loader-key")]
-    wired_sample: Cell<[u16; dygma_protocol::ROWS]>,
+    wired_sample: Cell<[u16; keyboard_engine::geometry::ROWS]>,
     #[cfg(feature = "loader-key")]
-    wired_presses: [Cell<u16>; dygma_protocol::ROWS],
+    wired_presses: [Cell<u16>; keyboard_engine::geometry::ROWS],
     #[cfg(feature = "loader-key")]
     loader_requested: Cell<bool>,
-    scanned: [Cell<u16>; dygma_protocol::ROWS],
+    scanned: [Cell<u16>; keyboard_engine::geometry::ROWS],
     overflow: Cell<bool>,
     pub rescan: Cell<bool>,
     reports: Reports,
@@ -375,17 +376,22 @@ impl Events {
         }
     }
 
+    #[cfg(defy_matrix)]
     pub fn scan(&self, matrix: &Matrix) {
         self.scan_rows(matrix.rows(), &mut || {});
     }
 
     /// Mark the wired contribution to the next scan before mixing in radio input.
     #[cfg(feature = "loader-key")]
-    pub fn wired_sample(&self, rows: [u16; dygma_protocol::ROWS]) {
+    pub fn wired_sample(&self, rows: [u16; keyboard_engine::geometry::ROWS]) {
         self.wired_sample.set(rows);
     }
 
-    pub fn scan_rows(&self, rows: [u16; dygma_protocol::ROWS], service: &mut dyn FnMut()) {
+    pub fn scan_rows(
+        &self,
+        rows: [u16; keyboard_engine::geometry::ROWS],
+        service: &mut dyn FnMut(),
+    ) {
         #[cfg(feature = "loader-key")]
         let wired = self.wired_sample.take();
         let mut changed = false;

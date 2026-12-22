@@ -2,6 +2,9 @@
 
 use rune::{Color, ColorScheme, TextStyle};
 
+mod bazecor;
+mod style;
+
 pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0);
 pub const HEADING: TextStyle = TextStyle::new(15.0, 600.0);
 pub const BODY: TextStyle = TextStyle::new(13.0, 500.0);
@@ -15,6 +18,12 @@ pub const RADIUS: f32 = 6.0;
 pub const CARD_RADIUS: f32 = 6.0;
 
 pub struct Palette {
+    pub gradient: Gradient,
+    pub tool: Color,
+    pub tool_hover: Color,
+    pub tick: Color,
+    pub on_selected: Color,
+    pub disabled_primary: Color,
     pub on_dark: Color,
     pub shadow: Color,
     pub selection: Color,
@@ -49,210 +58,85 @@ pub struct Palette {
     pub well: Color,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Theme {
-    System,
-    #[default]
-    Night,
-    Storm,
-    Moon,
-    Day,
-    Latte,
-    Frappe,
-    Macchiato,
-    Mocha,
-    GitHubDark,
-    GitHubLight,
+#[derive(Clone, Copy)]
+pub struct Gradient {
+    pub start: Color,
+    pub end: Color,
+    pub glow: Color,
+    pub ink: Color,
 }
 
-struct Swatches {
-    surfaces: [u32; 4],
-    text: [u32; 2],
-    accents: [u32; 3],
-    status: [u32; 3],
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    #[default]
+    System,
+    Dark,
+    Light,
 }
 
 impl Theme {
-    pub const ALL: [Self; 11] = [
-        Self::System,
-        Self::Night,
-        Self::Storm,
-        Self::Moon,
-        Self::Day,
-        Self::Latte,
-        Self::Frappe,
-        Self::Macchiato,
-        Self::Mocha,
-        Self::GitHubDark,
-        Self::GitHubLight,
-    ];
+    pub const ALL: [Self; 3] = [Self::System, Self::Dark, Self::Light];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::System => "System",
-            Self::Night => "Tokyo Night",
-            Self::Storm => "Tokyo Storm",
-            Self::Moon => "Tokyo Moon",
-            Self::Day => "Tokyo Day",
-            Self::Latte => "Catppuccin Latte",
-            Self::Frappe => "Catppuccin Frappé",
-            Self::Macchiato => "Catppuccin Macchiato",
-            Self::Mocha => "Catppuccin Mocha",
-            Self::GitHubDark => "GitHub Dark",
-            Self::GitHubLight => "GitHub Light",
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Self {
+        match name.trim() {
+            "Dark"
+            | "Bazecor"
+            | "Tokyo Night"
+            | "Tokyo Storm"
+            | "Tokyo Moon"
+            | "Catppuccin Frappé"
+            | "Catppuccin Macchiato"
+            | "Catppuccin Mocha"
+            | "GitHub Dark" => Self::Dark,
+            "Light" | "Tokyo Day" | "Catppuccin Latte" | "GitHub Light" => Self::Light,
+            _ => Self::System,
         }
     }
 
     pub fn scheme(self) -> ColorScheme {
         match self {
             Self::System => ColorScheme::System,
-            Self::Day | Self::Latte | Self::GitHubLight => ColorScheme::Light,
-            _ => ColorScheme::Dark,
-        }
-    }
-
-    fn swatches(self) -> Swatches {
-        match self {
-            Self::Night | Self::System => Swatches {
-                surfaces: [0x16161e, 0x1a1b26, 0x292e42, 0x3b4261],
-                text: [0xc0caf5, 0x9aa5ce],
-                accents: [0x7aa2f7, 0xbb9af7, 0x3d59a1],
-                status: [0x9ece6a, 0xe0af68, 0xf7768e],
-            },
-            Self::Storm => Swatches {
-                surfaces: [0x1f2335, 0x24283b, 0x323950, 0x495273],
-                text: [0xc0caf5, 0xa9b1d6],
-                accents: [0x7aa2f7, 0x7dcfff, 0x3d59a1],
-                status: [0x9ece6a, 0xe0af68, 0xf7768e],
-            },
-            Self::Moon => Swatches {
-                surfaces: [0x1e2030, 0x222436, 0x2f334d, 0x494e72],
-                text: [0xc8d3f5, 0xa1acd4],
-                accents: [0x82aaff, 0xc099ff, 0x3e68d7],
-                status: [0xc3e88d, 0xffc777, 0xff757f],
-            },
-            Self::Day => Swatches {
-                surfaces: [0xe1e2e7, 0xf3f4fa, 0xe4e8f3, 0xbcc4d6],
-                text: [0x283457, 0x515e7d],
-                accents: [0x3760bf, 0x7943bd, 0x315fbd],
-                status: [0x49672d, 0x815b25, 0xc32452],
-            },
-            Self::Latte => Swatches {
-                surfaces: [0xe6e9ef, 0xeff1f5, 0xdce0e8, 0xbcc0cc],
-                text: [0x4c4f69, 0x5c5f77],
-                accents: [0x1e66f5, 0x8839ef, 0x1c58d0],
-                status: [0x35752b, 0x895817, 0xc31740],
-            },
-            Self::Frappe => Swatches {
-                surfaces: [0x292c3c, 0x303446, 0x414559, 0x575b70],
-                text: [0xc6d0f5, 0xb5bfe2],
-                accents: [0x8caaee, 0xca9ee6, 0x425fb1],
-                status: [0xa6d189, 0xe5c890, 0xe78284],
-            },
-            Self::Macchiato => Swatches {
-                surfaces: [0x1e2030, 0x24273a, 0x363a4f, 0x494d64],
-                text: [0xcad3f5, 0xa5adcb],
-                accents: [0x8aadf4, 0xc6a0f6, 0x425eb7],
-                status: [0xa6da95, 0xeed49f, 0xed8796],
-            },
-            Self::Mocha => Swatches {
-                surfaces: [0x181825, 0x1e1e2e, 0x313244, 0x45475a],
-                text: [0xcdd6f4, 0xa6adc8],
-                accents: [0x89b4fa, 0xcba6f7, 0x405eb8],
-                status: [0xa6e3a1, 0xf9e2af, 0xf38ba8],
-            },
-            Self::GitHubDark => Swatches {
-                surfaces: [0x0d1117, 0x151b23, 0x262e38, 0x3d444d],
-                text: [0xf0f6fc, 0x9faab7],
-                accents: [0x58a6ff, 0x79c0ff, 0x0969da],
-                status: [0x3fb950, 0xe3b341, 0xff7b72],
-            },
-            Self::GitHubLight => Swatches {
-                surfaces: [0xf6f8fa, 0xffffff, 0xeff2f5, 0xd1d9e0],
-                text: [0x1f2328, 0x59636e],
-                accents: [0x0969da, 0x0550ae, 0x0969da],
-                status: [0x1a7f37, 0x9a6700, 0xcf222e],
-            },
-        }
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn update_browser(self, system_dark: bool) {
-        use std::cell::Cell;
-        thread_local! {
-            static LAST: Cell<Option<Theme>> = const { Cell::new(None) };
-        }
-        let theme = self.resolved(system_dark);
-        if LAST.replace(Some(theme)) != Some(theme)
-            && let Some(meta) = web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|doc| doc.get_element_by_id("theme-colour"))
-        {
-            let colour = theme.swatches().surfaces[0];
-            let _ = meta.set_attribute("content", &format!("#{colour:06x}"));
-        }
-    }
-
-    fn resolved(self, system_dark: bool) -> Self {
-        match self {
-            Self::System if system_dark => Self::Night,
-            Self::System => Self::Day,
-            other => other,
+            Self::Dark => ColorScheme::Dark,
+            Self::Light => ColorScheme::Light,
         }
     }
 
     pub fn palette(self, system_dark: bool) -> Palette {
-        let dark = self.scheme().is_dark(system_dark);
-        let swatches = self.resolved(system_dark).swatches();
-        let colour = |rgb: u32| Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
-        let [page, card, chip, line] = swatches.surfaces.map(colour);
-        let [text, muted] = swatches.text.map(colour);
-        let [accent, detail, primary] = swatches.accents.map(colour);
-        let [good, warn, bad] = swatches.status.map(colour);
-        let key = if dark { chip.mix(line, 0.55) } else { muted };
-        Palette {
-            dark,
-            page,
-            card,
-            chip,
-            line,
-            text,
-            muted,
-            accent,
-            detail,
-            primary,
-            good,
-            warn,
-            bad,
-            on_dark: Color::WHITE,
-            shadow: Color::BLACK,
-            selection: accent,
-            led_hover: Color::WHITE.alpha(0.25),
-            sidebar: if dark {
-                page.mix(Color::BLACK, 0.35)
-            } else {
-                card
-            },
-            panel: card.mix(chip, 0.42),
-            raised: if dark { card.mix(chip, 0.65) } else { card },
-            soft: text.mix(muted, 0.36),
-            faint: muted.mix(card, if dark { 0.24 } else { 0.02 }),
-            accent_soft: accent.mix(text, if dark { 0.46 } else { 0.52 }),
-            selected: card.mix(accent, if dark { 0.10 } else { 0.17 }),
-            chip_hover: chip.mix(line, 0.63),
-            key,
-            key_base: if dark {
-                chip
-            } else {
-                muted.mix(Color::BLACK, 0.42)
-            },
-            key_line: key.mix(muted, 0.2),
-            key_outline: colour(0x0d1117).alpha(0.94),
-            scrim: page
-                .mix(Color::BLACK, 0.93)
-                .alpha(if dark { 0.75 } else { 0.42 }),
-            gray: line,
-            well: page,
+        if self.scheme().is_dark(system_dark) {
+            bazecor::dark()
+        } else {
+            bazecor::light()
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Palette {
+    pub fn update_browser(&self) {
+        use std::cell::Cell;
+        thread_local! {
+            static LAST: Cell<Option<Color>> = const { Cell::new(None) };
+        }
+        if LAST.replace(Some(self.page)) == Some(self.page) {
+            return;
+        }
+        let Some(doc) = web_sys::window().and_then(|window| window.document()) else {
+            return;
+        };
+        if let Some(root) = doc.document_element() {
+            let _ = root.set_attribute("data-theme", if self.dark { "dark" } else { "light" });
+        }
+        if let Some(meta) = doc.get_element_by_id("theme-colour") {
+            let [r, g, b, _] = self.page.premul_srgb(1.).map(|c| (c * 255.).round() as u8);
+            let _ = meta.set_attribute("content", &format!("#{r:02x}{g:02x}{b:02x}"));
         }
     }
 }
@@ -262,21 +146,44 @@ fn readable_labels_in_every_theme() {
     fn luminance(c: Color) -> f32 {
         0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
     }
-    for choice in Theme::ALL {
-        let p = choice.palette(true);
+    fn contrast(ink: Color, fill: Color) -> f32 {
+        let (a, b) = (luminance(ink), luminance(fill));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+    for choice in [Theme::Dark, Theme::Light] {
+        let p = choice.palette(false);
         for (ink, fill) in [
             (p.text, p.chip),
             (p.soft, p.page),
             (p.muted, p.card),
-            (p.accent_soft, p.selected),
+            (p.muted, p.gradient.glow),
+            (p.on_selected, p.selected),
+            (p.on_selected, p.option_hover(true)),
+            (p.accent_soft, p.card),
             (p.on_dark, p.primary),
             (p.good, p.card),
             (p.warn, p.card),
             (p.bad, p.card),
         ] {
-            let (a, b) = (luminance(ink), luminance(fill));
-            let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
-            assert!(contrast >= 4.5, "{choice:?} contrast {contrast}");
+            let ratio = contrast(ink, fill);
+            assert!(ratio >= 4.5, "{choice:?} contrast {ratio}");
+        }
+        if !p.dark {
+            assert!(contrast(p.muted, p.option_hover(false)) >= 4.5);
+            assert!(contrast(p.on_dark, p.accent_soft) >= 4.5);
+            for fill in [p.card, p.panel, p.well] {
+                assert!(contrast(p.text, fill) >= 4.5);
+            }
+        }
+        let g = p.gradient;
+        assert_ne!(g.start, g.end);
+        let minimum = match choice {
+            Theme::Dark => contrast(Color::srgb(0xf0f2f4), Color::srgb(0xfe007c)),
+            _ => 4.5,
+        };
+        for step in 0..=20 {
+            let ratio = contrast(g.ink, g.start.mix(g.end, step as f32 / 20.));
+            assert!(ratio >= minimum, "{choice:?} button contrast {ratio}");
         }
     }
 }
@@ -299,4 +206,38 @@ impl Palette {
         kit.c.border_focus = self.accent;
         kit
     }
+}
+
+#[test]
+fn saved_themes_keep_their_brightness() {
+    for theme in Theme::ALL {
+        assert_eq!(Theme::from_name(theme.name()), theme);
+    }
+    for name in ["", "unknown"] {
+        assert_eq!(Theme::from_name(name), Theme::System);
+    }
+    for name in ["Bazecor", "Tokyo Night", "Catppuccin Mocha", "GitHub Dark"] {
+        assert_eq!(Theme::from_name(name), Theme::Dark);
+    }
+    for name in ["Tokyo Day", "Catppuccin Latte", "GitHub Light\n"] {
+        assert_eq!(Theme::from_name(name), Theme::Light);
+    }
+}
+
+#[test]
+fn bazecor_keeps_the_original_glow_gradients_and_key_selection() {
+    let p = Theme::Dark.palette(false);
+    let pink = Color::srgb(0xfe007c);
+    let violet = Color::srgb(0x6b14f9);
+    assert_eq!(p.card, Color::srgb(0x25273b));
+    assert_eq!(p.gradient.start, pink);
+    assert_eq!(p.gradient.end, violet);
+    assert_eq!(p.gradient.ink, Color::srgb(0xf0f2f4));
+    assert_eq!(p.gradient.glow, Color::srgb(0x28234a));
+    assert_eq!(p.selection, Color::WHITE);
+    assert_eq!(p.chip, Color::srgb(0x57617e).alpha(0.25));
+    let action = p.action_card(true, true);
+    assert_eq!(action.vis.border(), pink);
+    assert_eq!(action.border_bottom_color(), Some(violet));
+    assert_eq!(action.vis.border_width(), 2.);
 }

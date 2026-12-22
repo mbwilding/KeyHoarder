@@ -89,7 +89,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                 }),
             );
     }
-    row()
+    p.header()
         .w_full()
         .min_h(HEADER)
         .px(inset)
@@ -98,8 +98,6 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
         .flex_wrap()
         .items_center()
         .radius(theme::RADIUS)
-        .fill(p.card)
-        .border(1., p.line)
         .child(nav::bar(s, p))
         .child(
             row()
@@ -217,9 +215,9 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    #[cfg(target_arch = "wasm32")]
-    s.manager.appearance.update_browser(cx.system_dark());
     let p = s.manager.appearance.palette(cx.system_dark());
+    #[cfg(target_arch = "wasm32")]
+    p.update_browser();
     let side = if s.ui.expanded || cx.window_width() < NARROW {
         12.0
     } else {
@@ -242,6 +240,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(p.page)
+        .child(p.page_glow())
         .child(
             col()
                 .grow(1.0)

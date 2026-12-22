@@ -36,6 +36,19 @@ fn legend_line(label: &str, size: f32, room: f32, ink: LabelInk) -> El {
             font.size *= room / width;
         }
     }
+    if let Some((word @ ("Mouse" | "Scroll"), rest)) = label.split_once(' ')
+        && let Some(arrow @ ('↑' | '↓' | '←' | '→')) = rest.chars().next()
+    {
+        let mut line = rune::row()
+            .items_center()
+            .gap(font.size * 0.14)
+            .child(super::key_label(word, font, ink))
+            .child(super::key_label(&arrow.to_string(), font, ink));
+        if rest.ends_with('/') {
+            line = line.child(super::key_label("/", font, ink));
+        }
+        return line;
+    }
     super::key_label(label, font, ink)
 }
 
@@ -83,7 +96,6 @@ fn cap(
     let led = led.map(|[r, g, b]| rune::Color::srgb_u8(r, g, b));
     let base = outline::rounded(&base, outline::BASE_RADIUS * unit);
     let rounded_top = outline::rounded(&top, 4.0 * px);
-    // A selected key keeps its face and gets an accent ring.
     let mark = p.selection;
     let (line, width) = if face.selected {
         (mark, 3.0)

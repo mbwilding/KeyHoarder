@@ -1,4 +1,4 @@
-use crate::lighting::{Direction, Lighting, Timing, Update};
+use crate::lighting::{ColorMap, Direction, Lighting, Timing, Update};
 
 const PALETTE: u32 = 0b111;
 const KEYS: u32 = 0x3ff << 3;
@@ -92,13 +92,13 @@ impl Display {
         }
     }
 
-    pub fn set_palette(&mut self, palette: &[u8; 64]) {
+    pub fn set_palette(&mut self, palette: &[u8; crate::geometry::PALETTE_BYTES]) {
         self.state.palette.copy_from_slice(palette);
         self.mark(PALETTE | MODE);
     }
 
-    pub fn set_colors(&mut self, colors: &[u8; crate::geometry::COLORS]) {
-        self.state.colors.copy_from_slice(colors);
+    pub fn set_colors(&mut self, colors: &ColorMap) {
+        self.state.colors.clone_from(colors);
         self.mark(KEYS | GLOW | MODE);
     }
 

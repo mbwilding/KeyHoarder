@@ -336,7 +336,13 @@ mod tests {
     fn delayed_keys_wake_at_the_decision_and_keep_resolved_holds_active() {
         for (code, limit) in [(0xc015, 235), (0xd367, 175), (53980, 235)] {
             let mut k = blanked(&[code]);
-            k.shift.configure(true, 175, true, 5000, 7);
+            k.shift.configure(
+                crate::shift::AutoShift {
+                    enabled: true,
+                    ..Default::default()
+                },
+                Default::default(),
+            );
             let mut bindings = [u16::MAX; 774];
             bindings[..6].copy_from_slice(&[4, 5, 6, 7, 8, 1]);
             k.entries.set_map(&bindings);
@@ -354,7 +360,13 @@ mod tests {
     fn delayed_taps_and_consumed_triggers_are_distinct_from_an_unbound_key() {
         for code in [0xc015, 0xd367] {
             let mut k = blanked(&[code]);
-            k.shift.configure(true, 175, true, 5000, 7);
+            k.shift.configure(
+                crate::shift::AutoShift {
+                    enabled: true,
+                    ..Default::default()
+                },
+                Default::default(),
+            );
             assert!(scan(&mut k, 1).is_empty());
             let events = cycle(&mut k, 1020, 0);
             assert_eq!(

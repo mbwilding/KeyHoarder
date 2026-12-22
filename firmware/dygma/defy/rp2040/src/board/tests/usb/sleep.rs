@@ -1,18 +1,11 @@
 use super::*;
 use bus::KeyAck;
-use keyboard_settings::Model as Settings;
+use keyboard_settings::{Field, Model};
 
-fn idle(model: &mut Settings) {
+fn idle(model: &mut Model) {
     lighting::layers(model);
-    for name in [
-        "idleleds.wireless",
-        "idleleds.true_sleep",
-        "idleleds.true_sleep_time",
-    ] {
-        let index = (0..Settings::scalar_count())
-            .find(|&i| Settings::scalar_info(i).unwrap().0 == name)
-            .unwrap();
-        model.set_scalar(index, 1).unwrap();
+    for field in [Field::WirelessIdle, Field::SleepEnabled, Field::SleepDelay] {
+        model.set(field, 1).unwrap();
     }
 }
 

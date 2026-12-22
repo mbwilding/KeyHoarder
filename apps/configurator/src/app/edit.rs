@@ -983,15 +983,14 @@ impl State {
 
     // Settings.
 
-    pub fn set_scalar(&mut self, index: usize, value: u16) {
-        let Some(scalar) = self.kb.as_mut().and_then(|kb| kb.scalars.get_mut(index)) else {
+    pub fn set_setting(&mut self, field: keyboard_settings::Field, value: u16) {
+        let Some(kb) = &mut self.kb else { return };
+        let Some(index) = kb.fields.iter().position(|&id| id == field) else {
             return;
         };
-        let value = value.clamp(scalar.min, scalar.max);
-        if scalar.value == value {
+        if field.get(&kb.settings) == value || field.set(&mut kb.settings, value).is_err() {
             return;
         }
-        scalar.value = value;
         self.write(&Request::WriteScalar {
             index: index as u16,
             value,
@@ -999,9 +998,11 @@ impl State {
     }
 
     pub fn set_mode(&mut self, mode: u8) {
-        if let Some(kb) = &mut self.kb {
-            kb.mode = mode;
+        let Some(kb) = &mut self.kb else { return };
+        if !kb.supports_effect(mode) {
+            return;
         }
+        kb.mode = mode;
         self.write(&Request::WriteMode { mode });
     }
 

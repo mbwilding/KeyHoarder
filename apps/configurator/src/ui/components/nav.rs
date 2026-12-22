@@ -26,17 +26,15 @@ fn icon(page: Page, color: Color) -> El {
 }
 
 fn item(p: &Palette, page: Page) -> El {
-    el().key(format!("nav/{page:?}"))
+    el().size(36., 36.)
+        .hover_fill(p.surface_hover())
+        .key(format!("nav/{page:?}"))
         .role("button")
         .label(page.title())
         .help(page.title())
         .focusable(true)
-        .size(40., 40.)
         .center()
         .radius(theme::RADIUS)
-        .border(1., p.line)
-        .fill(p.well)
-        .hover_fill(p.chip_hover)
         .child(icon(page, p.soft))
         .on_press(move |s: &mut State| s.go(page))
 }
@@ -44,7 +42,8 @@ fn item(p: &Palette, page: Page) -> El {
 fn selector(s: &State, p: &Palette) -> El {
     use super::select;
     let multiple = s.sessions().count() > 1;
-    let trigger = row()
+    let trigger = p
+        .frame(row(), p.line)
         .key("keyboard-select")
         .role("button")
         .focusable(true)
@@ -55,9 +54,13 @@ fn selector(s: &State, p: &Palette) -> El {
         .items_center()
         .gap(8.)
         .radius(theme::RADIUS)
-        .fill(p.well)
-        .border(1., p.line)
-        .hover_fill(p.raised)
+        .fill(if p.dark {
+            p.sidebar.alpha(0.25)
+        } else {
+            p.well
+        })
+        .hover_fill(if p.dark { p.raised } else { p.tool_hover })
+        .hover_border(p.accent)
         .child(
             text(s.session_name())
                 .font(theme::STRONG)
@@ -114,10 +117,10 @@ fn selector(s: &State, p: &Palette) -> El {
                     .gap(3.)
                     .radius(theme::RADIUS)
                     .fill(if s.id == id { p.selected } else { p.raised })
-                    .hover_brightness(1.2)
+                    .hover_fill(p.option_hover(s.id == id))
                     .child(text(name).font(theme::STRONG).color(p.text))
                     .child(text(sub).font(theme::SMALL).color(if s.id == id {
-                        p.accent_soft
+                        p.on_selected
                     } else {
                         p.muted
                     }))
@@ -180,26 +183,43 @@ pub fn status(s: &State, p: &Palette) -> El {
     pills
 }
 
-pub fn logo(size: f32) -> El {
-    thread_local! {
-        static LOGO: rune::Pixels = rune::Pixels::from_rgba(
-            112,
-            112,
-            include_bytes!(concat!(env!("OUT_DIR"), "/mark.rgba")).to_vec(),
-        );
-    }
-    let edge = size * 64. / 56.;
+pub fn logo(p: &Palette, size: f32) -> El {
+    let g = p.gradient;
+    let u = size / 52.0;
     el().size(size, size)
-        .center()
-        .child(LOGO.with(|pixels| el().size(edge, edge).pixels(pixels)))
+        .radius(13.0 * u)
+        .gradient(g.start, g.end)
+        .child(
+            el().pin(Some(6.0 * u), Some(3.0 * u), Some(6.0 * u), Some(9.0 * u))
+                .radius(9.0 * u)
+                .fill(Color::WHITE.alpha(0.18)),
+        )
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).shape(
+                rune::Shape::new()
+                    .stroke_svg(
+                        "M15 17h22M15 29h22",
+                        3.5,
+                        rune::LineCap::Round,
+                        p.on_dark.alpha(0.75),
+                    )
+                    .stroke_svg(
+                        "M31 17h.01M21 29h.01",
+                        10.5,
+                        rune::LineCap::Round,
+                        p.on_dark,
+                    )
+                    .view_box(52.0, 52.0),
+            ),
+        )
 }
 
 pub fn bar(s: &State, p: &Palette) -> El {
     row()
         .items_center()
-        .gap(if crate::ui::room() < 360. { 6. } else { 10. })
+        .gap(6.)
         .child(
-            logo(40.)
+            logo(p, 36.)
                 .key("nav/Devices")
                 .role("button")
                 .label("Keyboard Manager")

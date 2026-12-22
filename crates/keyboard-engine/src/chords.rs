@@ -1,6 +1,7 @@
 use crate::geometry::{COLUMNS, POSITIONS, ROWS};
 
 pub const DEFAULT_WINDOW_MS: u16 = 30;
+pub const EMPTY_ROW: [u16; 9] = [255, 255, 255, 255, 255, 255, 0, 0, 0];
 
 type Rows = [u16; ROWS];
 type State = (Rows, Option<u16>);
@@ -60,7 +61,7 @@ pub fn upload(map: &mut [u16; 289], count: u16, fields: &[u16]) {
         write_row(row, src);
     }
     let remaining = &mut rows[full.len()..];
-    remaining.fill([255, 255, 255, 255, 255, 255, 0, 0, 0]);
+    remaining.fill(EMPTY_ROW);
     if !partial.is_empty() {
         let mut last = remaining[0];
         last[..partial.len()].copy_from_slice(partial);

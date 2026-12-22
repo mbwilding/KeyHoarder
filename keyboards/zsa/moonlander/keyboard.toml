@@ -16,12 +16,15 @@ rows = 5
 columns = 16
 
 [features]
-macros = true
-multi = true
+animations = true
+battery = false
 chords = true
-mouse = true
 lighting = true
+macros = true
+mouse = true
+multi = true
 split = true
+wireless = false
 
 [[firmware]]
 board = "stm32f303"

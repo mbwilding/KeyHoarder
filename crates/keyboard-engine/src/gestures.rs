@@ -35,29 +35,32 @@ fn multi(entry: &Entry) -> bool {
 
 /// Times in milliseconds, and the overlap as a percentage.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Timing {
+pub struct TapHold {
     /// A key held this long takes its hold action.
-    pub hold: u16,
+    pub hold_ms: u16,
     /// A second press this soon after a tap continues the gesture.
-    pub tap_window: u16,
+    pub double_tap_ms: u16,
     /// When the key is released during another key's press, the share of that press the two
     /// must overlap for the hold action. Zero never holds on a rollover.
-    pub overlap: u8,
+    pub overlap_percent: u8,
     /// Another key pressed and released while this one is down makes a hold only after this.
-    pub min_hold: u16,
+    pub minimum_hold_ms: u8,
     /// A key pressed this soon after typing a letter is always a tap.
-    pub prior: u16,
+    pub typing_protection_ms: u8,
 }
 
-impl Default for Timing {
+impl TapHold {
+    pub const DEFAULT: Self = Self {
+        hold_ms: 236,
+        double_tap_ms: 144,
+        overlap_percent: 80,
+        minimum_hold_ms: 50,
+        typing_protection_ms: 75,
+    };
+}
+impl Default for TapHold {
     fn default() -> Self {
-        Self {
-            hold: 236,
-            tap_window: 144,
-            overlap: 80,
-            min_hold: 50,
-            prior: 75,
-        }
+        Self::DEFAULT
     }
 }
 
@@ -109,7 +112,7 @@ enum Decision {
 }
 
 pub struct Gestures {
-    pub timing: Timing,
+    pub timing: TapHold,
     queue: [Edge; QUEUE],
     len: usize,
     typed: Option<u32>,
@@ -119,7 +122,7 @@ pub struct Gestures {
 impl Default for Gestures {
     fn default() -> Self {
         Self {
-            timing: Timing::default(),
+            timing: TapHold::default(),
             queue: [Edge {
                 position: 0,
                 time: 0,
@@ -203,7 +206,7 @@ impl Gestures {
                 Kind::Down(None) => {
                     let entry = lookup(position);
                     let recent = self.typed.is_some_and(|time| {
-                        head.time.wrapping_sub(time) <= u32::from(self.timing.prior)
+                        head.time.wrapping_sub(time) <= u32::from(self.timing.typing_protection_ms)
                     });
                     let entry = if gesture(&entry) && recent && !modifier(entry[0]) {
                         [entry[0], NONE, NONE, NONE, NONE]
@@ -286,7 +289,7 @@ impl Gestures {
             });
             let end = up.unwrap_or(self.len);
             let released = up.map_or(now, |i| self.queue[i].time);
-            if released.wrapping_sub(pressed) >= u32::from(t.hold) {
+            if released.wrapping_sub(pressed) >= u32::from(t.hold_ms) {
                 return hold;
             }
             let other_down = |e: &Edge| e.position != key && matches!(e.kind, Kind::Down(_));
@@ -302,14 +305,14 @@ impl Gestures {
                     e.position == edge.position && matches!(e.kind, Kind::Up)
                 });
                 if let Some(k) = lifted.filter(|&k| k < end)
-                    && self.queue[k].time.wrapping_sub(pressed) >= u32::from(t.min_hold)
+                    && self.queue[k].time.wrapping_sub(pressed) >= u32::from(t.minimum_hold_ms)
                 {
                     return hold;
                 }
             }
             // This key went up while a later key was still down: a rollover, held only on
             // enough overlap.
-            if up.is_some() && t.overlap != 0 {
+            if up.is_some() && t.overlap_percent != 0 {
                 let lift = |j: usize| {
                     let position = self.queue[j].position;
                     self.find(j + 1, |e| {
@@ -325,8 +328,8 @@ impl Gestures {
                     let whole = other_up
                         .map_or(now, |k| self.queue[k].time)
                         .wrapping_sub(from);
-                    let enough =
-                        shared.saturating_mul(100) >= whole.saturating_mul(u32::from(t.overlap));
+                    let enough = shared.saturating_mul(100)
+                        >= whole.saturating_mul(u32::from(t.overlap_percent));
                     match other_up {
                         Some(_) if enough => return hold,
                         None if enough => return Decision::Wait,
@@ -352,14 +355,14 @@ impl Gestures {
                     Some(i)
                         if self.queue[i].position == key
                             && self.queue[i].time.wrapping_sub(released)
-                                <= u32::from(t.tap_window) =>
+                                <= u32::from(t.double_tap_ms) =>
                     {
                         let lifted =
                             self.find(i + 1, |e| e.position == key && matches!(e.kind, Kind::Up));
                         let held = now.wrapping_sub(self.queue[i].time);
                         if lifted.is_some() {
                             double
-                        } else if held >= u32::from(t.hold) {
+                        } else if held >= u32::from(t.hold_ms) {
                             Decision::Hold {
                                 code: entry[4],
                                 down: i,
@@ -369,7 +372,7 @@ impl Gestures {
                         }
                     }
                     Some(_) => double,
-                    None if now.wrapping_sub(released) > u32::from(t.tap_window) => double,
+                    None if now.wrapping_sub(released) > u32::from(t.double_tap_ms) => double,
                     None => Decision::Wait,
                 };
             }
@@ -384,12 +387,13 @@ impl Gestures {
             match self.find(up + 1, |e| matches!(e.kind, Kind::Down(_))) {
                 Some(i)
                     if self.queue[i].position == key
-                        && self.queue[i].time.wrapping_sub(released) <= u32::from(t.tap_window) =>
+                        && self.queue[i].time.wrapping_sub(released)
+                            <= u32::from(t.double_tap_ms) =>
                 {
                     down = i;
                 }
                 Some(_) => return tap,
-                None if now.wrapping_sub(released) > u32::from(t.tap_window) => return tap,
+                None if now.wrapping_sub(released) > u32::from(t.double_tap_ms) => return tap,
                 None => return Decision::Wait,
             }
         }
@@ -545,7 +549,7 @@ mod tests {
 
         // With no overlap setting a rollover is always a tap, at once.
         let mut b = Bench::default();
-        b.g.timing.overlap = 0;
+        b.g.timing.overlap_percent = 0;
         b.down(0, 0, TAP_HOLD).down(1, 10, PLAIN_B).up(0, 100);
         assert_eq!(b.take(), [tap(0, A), press(1, B)]);
     }
@@ -565,7 +569,7 @@ mod tests {
 
     #[test]
     fn five_actions_follow_taps_and_holds() {
-        let window = u32::from(Timing::default().tap_window);
+        let window = u32::from(TapHold::default().double_tap_ms);
         // Tap: waits out the window, because a second press could follow.
         let mut b = Bench::default();
         b.down(0, 0, FULL).up(0, 50).at(50 + window);

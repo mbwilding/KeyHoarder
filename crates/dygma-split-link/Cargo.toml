@@ -14,3 +14,6 @@ dygma-device = { workspace = true, optional = true }
 dygma-protocol.workspace = true
 keyboard-engine.workspace = true
 split-matrix.workspace = true
+
+[build-dependencies]
+keyboards.workspace = true

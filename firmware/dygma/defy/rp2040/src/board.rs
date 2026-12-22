@@ -142,6 +142,7 @@ impl<R: Registers> Port<R> {
         });
     }
 
+    #[cfg_attr(all(feature = "layout", not(feature = "keys-only")), inline(always))]
     fn transfer(&mut self, cs: u8, bytes: &mut [u8]) -> Result<bool, Error> {
         if self.shift.is_none() {
             if cs == NEURON && self.rearming() {

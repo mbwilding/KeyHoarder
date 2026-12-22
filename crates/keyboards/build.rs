@@ -64,7 +64,7 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ macros: {}, multi: {}, chords: {}, mouse: {}, lighting: {}, battery: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ macros: {}, multi: {}, chords: {}, mouse: {}, lighting: {}, animations: {}, battery: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.brand(),
                 m.keyboard.model,
@@ -83,6 +83,7 @@ fn main() {
                 m.features.chords,
                 m.features.mouse,
                 m.features.lighting,
+                m.features.lighting && m.features.animations,
                 m.features.battery,
                 m.features.wireless,
                 m.features.split,

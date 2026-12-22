@@ -281,6 +281,7 @@ fn main() -> Result<()> {
             "--identify"
                 | "--half-loaders"
                 | "--half-links"
+                | "--watch-half-links"
                 | "--check-switches"
                 | "--check-loader-keys"
                 | "--backup"

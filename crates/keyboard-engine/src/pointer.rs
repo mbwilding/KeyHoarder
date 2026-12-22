@@ -1,3 +1,31 @@
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mouse {
+    pub speed: u8,
+    pub repeat_ms: u16,
+    pub acceleration: u8,
+    pub acceleration_interval_ms: u16,
+    pub scroll_speed: u8,
+    pub scroll_repeat_ms: u16,
+    pub max_speed: u8,
+}
+
+impl Mouse {
+    pub const DEFAULT: Self = Self {
+        speed: 1,
+        repeat_ms: 1,
+        acceleration: 1,
+        acceleration_interval_ms: 64,
+        scroll_speed: 1,
+        scroll_repeat_ms: 50,
+        max_speed: 127,
+    };
+}
+impl Default for Mouse {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 use crate::hid::mouse_report;
 
 const UP: u8 = 1;
@@ -8,7 +36,7 @@ const WHEEL: u8 = 16;
 const BUTTON: u8 = 64;
 
 pub struct Pointer {
-    settings: [u16; 7],
+    settings: Mouse,
     held: u32,
     buttons: u8,
     last_move: u16,
@@ -21,7 +49,7 @@ pub struct Pointer {
 impl Default for Pointer {
     fn default() -> Self {
         Self {
-            settings: [1, 1, 1, 64, 1, 50, 127],
+            settings: Mouse::DEFAULT,
             held: 0,
             buttons: 0,
             last_move: 0,
@@ -38,7 +66,7 @@ impl Pointer {
         self.held != 0
     }
 
-    pub fn configure(&mut self, settings: [u16; 7]) {
+    pub fn configure(&mut self, settings: Mouse) {
         self.settings = settings;
     }
 
@@ -53,15 +81,7 @@ impl Pointer {
         merge: impl FnOnce(u8) -> u8,
     ) -> Option<[u8; 6]> {
         let now = now as u16;
-        let [
-            speed,
-            delay,
-            accel,
-            accel_delay,
-            wheel_speed,
-            wheel_delay,
-            limit,
-        ] = self.settings;
+        let settings = self.settings;
         let mut keys = 0;
         let mut buttons = 0;
         let mut movement = 0;
@@ -84,18 +104,18 @@ impl Pointer {
         if keys & !self.held != 0 {
             self.last_move = now;
             self.last_accel = now;
-            self.last_wheel = now.wrapping_sub(wheel_delay);
+            self.last_wheel = now.wrapping_sub(settings.scroll_repeat_ms);
         }
         self.held = keys;
 
         let mut delta = [0; 2];
         if movement == 0 {
             self.step = 0;
-        } else if now.wrapping_sub(self.last_move) > delay {
+        } else if now.wrapping_sub(self.last_move) > settings.repeat_ms {
             self.last_move = now;
-            if now.wrapping_sub(self.last_accel) > accel_delay {
+            if now.wrapping_sub(self.last_accel) > settings.acceleration_interval_ms {
                 self.last_accel = now;
-                let increment = accel as u8;
+                let increment = settings.acceleration;
                 if self.step < 255 - increment {
                     self.step += increment;
                 }
@@ -103,10 +123,10 @@ impl Pointer {
             let axis = |positive, negative| {
                 let direction =
                     i8::from(movement & positive != 0) - i8::from(movement & negative != 0);
-                i16::from(direction.wrapping_mul(speed as i8))
+                i16::from(direction.wrapping_mul(settings.speed as i8))
             };
             let mut axes = [axis(RIGHT, LEFT), axis(DOWN, UP)];
-            let mut limit = i16::from(limit as u8);
+            let mut limit = i16::from(settings.max_speed);
             if !axes.contains(&0) {
                 axes = axes.map(diagonal);
                 limit = diagonal(limit);
@@ -125,9 +145,9 @@ impl Pointer {
 
         let mut wheel = 0;
         let mut pan = 0;
-        if scroll != 0 && now.wrapping_sub(self.last_wheel) > wheel_delay {
+        if scroll != 0 && now.wrapping_sub(self.last_wheel) > settings.scroll_repeat_ms {
             self.last_wheel = now;
-            let speed = wheel_speed as i8;
+            let speed = settings.scroll_speed as i8;
             if scroll & UP != 0 {
                 wheel = speed;
             } else if scroll & DOWN != 0 {
@@ -197,7 +217,13 @@ mod tests {
     #[test]
     fn acceleration_limits_diagonal_drag_and_resets_when_idle() {
         let mut p = Pointer::default();
-        p.configure([24, 0, 64, 1, 1, 50, 127]);
+        p.configure(Mouse {
+            speed: 24,
+            repeat_ms: 0,
+            acceleration: 64,
+            acceleration_interval_ms: 1,
+            ..Mouse::DEFAULT
+        });
         let drag = [0x5009, 0x5042];
         assert_eq!(p.update(0, drag.into_iter()), Some([2, 2, 0, 0, 0, 0]));
         assert_eq!(p.update(1, drag.into_iter()), Some([2, 2, 1, 255, 0, 0]));
@@ -222,7 +248,11 @@ mod tests {
             (0x5018, 0, 3),
         ] {
             let mut p = Pointer::default();
-            p.configure([1, 1, 1, 64, 3, 5, 127]);
+            p.configure(Mouse {
+                scroll_speed: 3,
+                scroll_repeat_ms: 5,
+                ..Mouse::DEFAULT
+            });
             let report = Some([2, 0, 0, 0, wheel, pan]);
             assert_eq!(p.update(0, [key].into_iter()), None);
             assert_eq!(p.update(1, [key].into_iter()), report);

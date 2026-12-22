@@ -86,11 +86,7 @@ fn store(name: &str, value: &str) -> Option<()> {
 const APPEARANCE: &str = "keyhoarder.appearance";
 
 pub fn load_appearance() -> Theme {
-    let name = load(APPEARANCE);
-    Theme::ALL
-        .into_iter()
-        .find(|t| Some(t.name()) == name.as_deref().map(str::trim))
-        .unwrap_or_default()
+    Theme::from_name(&load(APPEARANCE).unwrap_or_default())
 }
 
 impl State {

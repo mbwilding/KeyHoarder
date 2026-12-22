@@ -26,9 +26,9 @@ Brightness sliders cover all 256 settings from 0 through 255. The [Defy scanner 
 
 On the Defy, Lighting settings control the wired and wireless idle timeouts. Battery settings control energy saving and True sleep separately. With True sleep enabled, the delay starts when the wireless lights turn off automatically. The controller requests sleep only when at least one half is wireless. The experimental half firmware simulates the lighting response. Physical sleep and wake still need hardware testing.
 
-**Settings → Theme** defaults to **Tokyo Night**. The theme picker is also available in Keyboard Manager before connecting. Choose Night, Storm, Moon or Day from [Tokyo Night](https://github.com/folke/tokyonight.nvim), any of the four [Catppuccin flavours](https://catppuccin.com/palette/), or GitHub Dark or Light. **System** follows the desktop and switches between Tokyo Night and Tokyo Day. The app remembers your choice locally. The shared [interface colours](src/ui/theme.rs) leave the keyboard LED values unchanged.
+Choose **System**, **Dark** or **Light** in Keyboard Manager before connecting or under **Settings → Theme**. **System** is the default and follows your device. **Dark** is the original Bazecor look. **Light** pairs the pink and violet gradient with white panels and a lavender background. The app remembers your choice locally and opens older named themes in the corresponding light or dark mode. The theme leaves keyboard LED colours unchanged.
 
-**Lighting** separates wired and wireless controls. **Fade between layers** sets the time for the incoming layer to reach full brightness. Zero is instant. **Animation speed** ranges from 25% to 200% for Rainbow wave, Rainbow and Key trail. Earlier firmware offers only the fade switch. The Defy needs updated firmware on both halves and the Neuron to use both sliders.
+**Lighting** separates wired and wireless controls. **Fade between layers** sets the time for the incoming layer to reach full brightness. Zero is instant. **Animation speed** ranges from 25% to 200% for Rainbow wave, Rainbow and Key trail. The [animations flag](../../docs/keyboards.md#lighting) controls the effects, sliders and saved fields. Static lighting still supports layer colours, the four solid colours and Off. The Defy needs updated firmware on both halves and the Neuron to use both sliders.
 
 **Radio** keeps transmit power as a saved preference. Wireless backups retain both RF power and channel hopping for the planned radio support. Neither value controls the current radio. The wired Defy scanner checks the matrix every millisecond independently of the original keyscan value.
 
@@ -64,6 +64,10 @@ Before saving, KeyHoarder reads back the key assignments and multi-action entrie
 
 **Settings → Backups** saves the current settings, including unsaved edits, in a TOML file such as `dygma-defy-2026-12-22-21-05-37.toml`. The suggested name uses the local date and time. The file contains the keyboard identity, named settings, layers, key codes and tables. Lighting data follows the keyboard manifest. Only the used portions of macro, chord and multi action tables need storing. KeyHoarder fills trailing defaults during reconstruction.
 
+The file groups settings under headings such as `[settings.tap_hold]`, `[settings.caps_word]` and `[settings.lighting.wired]`. Names carry units where applicable, such as `hold_ms` and `idle_timeout_s`. Caps Word has separate switches for digits and Backspace. Only file input and output depend on TOML. The live editor uses the same Rust settings types as the firmware. Use matching firmware and Configurator builds.
+
+The Mouse picker names movement, clicks and scrolling separately. On a shared key, **Mouse ↑** identifies the direction while leaving the tap visible.
+
 Restore checks the model, layout, setting ranges and file format before applying live edits. It preserves the keyboard’s original keyscan value and any settings excluded for that model. Choose **Save changes** to keep the edits on restart. The [firmware tool](../../docs/neuron-flash.md) and internal snapshots still use binary settings records.
 
 ## Structure
@@ -79,6 +83,10 @@ src/
 The app queues encoded requests on a `Port`. Replies come back in order through a continuation, so the same logic runs over the hidraw thread, WebHID and the inline simulated keyboard. The simulator sizes key and colour tables from the selected manifest and uses the firmware’s `keyboard_settings::Model` for the other settings.
 
 The keyboard drawing comes from the [`keyboards`](../../docs/keyboards.md) registry, matched on the vendor and model the device reports. An unknown keyboard falls back to a plain matrix grid.
+
+### Adding a theme
+
+The [Bazecor palettes](src/ui/theme/bazecor.rs) define the colours for each mode. The [shared styles](src/ui/theme/style.rs) apply them to buttons, selected actions, tabs and backgrounds. To add a mode, define its palette, register it in [Theme](src/ui/theme.rs) and give it an [icon](src/ui/components/controls.rs). Keep saved names stable and match the [browser loading screen](assets/web/index.html) to the page colours. Run `cargo test --locked -p configurator theme` to check the picker, saved names and contrast.
 
 ## Run
 
@@ -128,7 +136,7 @@ cargo config-desktop --inspect-socket /tmp/configurator.sock --inspect-backgroun
 
 ## Rune
 
-Edit [icon.svg](assets/icon.svg) to change the KeyHoarder mark. The desktop build renders it for the navigation bar, window PNG and seven sizes in the Windows `.ico`. Windows loads the embedded executable icon as resource 1. The browser build uses the same SVG for its navigation bar, favicon, touch icon and sharing preview. Run `cargo config-web build` to regenerate the site in `target/web`.
+Edit [icon.svg](assets/icon.svg) to change the desktop window icon, the seven sizes in the Windows `.ico`, the favicon, touch icon and sharing preview. Windows loads the embedded executable icon as resource 1. The [navigation bar](src/ui/components/nav.rs) and Keyboard Manager draw the mark with the current theme gradient. Run `cargo config-web build` to regenerate the site in `target/web`.
 
 Pinned to Rune `daff516`, which needs no `[patch.crates-io]` entries. Every Rune line must name the same revision. The browser build disables Rune's default features and enables `embedded-fonts`, `layer-effects` and `webgl`; without `layer-effects` the web renderer skips every shape, so keys and icons vanish. WebHID needs `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.
 

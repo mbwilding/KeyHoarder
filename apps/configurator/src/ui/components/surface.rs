@@ -5,10 +5,10 @@ use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
 
 pub fn card(p: &Palette, title: &str, body: El) -> El {
-    let mut c = col()
+    let mut c = p
+        .frame(col(), p.line)
         .w_full()
         .padding(14.)
-        .border(1., p.line)
         .gap(12.0)
         .radius(theme::CARD_RADIUS)
         .fill(p.card);
@@ -106,7 +106,14 @@ pub fn empty(p: &Palette, title: &str, line: &str) -> El {
         .gap(8.0)
         .padding(40.0)
         .child(text(title).font(theme::HEADING).color(p.soft))
-        .child(text(line).font(theme::BODY).color(p.muted))
+        .child(
+            text(line)
+                .font(theme::BODY)
+                .color(p.muted)
+                .wrap()
+                .w_full()
+                .align(rune::Align::Center),
+        )
 }
 
 pub fn tone_color(p: &Palette, tone: Tone) -> rune::Color {
@@ -179,7 +186,7 @@ pub fn slider_row(
                 .justify_between()
                 .items_center()
                 .child(name)
-                .child(text(value).font(theme::TOOL).color(p.accent_soft)),
+                .child(text(value).font(theme::TOOL).color(p.soft)),
         )
         .child(
             row()

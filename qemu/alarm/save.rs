@@ -6,6 +6,7 @@ const STOCK_END: usize = 0x77000;
 const FIXTURE: usize = 0x150000;
 const MAGIC: u32 = 0x3153_424b;
 const PARTIAL: usize = 0x2000c518;
+const PARTIAL_CFG: usize = 0x2000c51c;
 
 const UPLOAD: usize = 0;
 const QUERIES: usize = 2;
@@ -57,7 +58,7 @@ fn stream(thread: &'static Executor, bus: &usb::Traffic, input: usize, replies: 
     for _ in 0..8192 {
         USB_WAKE.wake();
         service(thread, true);
-        erase_requests();
+        assert_eq!(get(PARTIAL), 0);
         if bus.output_len.get() == reply.len() && bus.input.get().is_empty() {
             EXPECTED[0].store(0, Ordering::Relaxed);
             return;
@@ -66,22 +67,23 @@ fn stream(thread: &'static Executor, bus: &usb::Traffic, input: usize, replies: 
     panic!("configuration stream stalled");
 }
 
-/// Applies a partial page erase the firmware requested since the last turn, returning a bit for
-/// the page within the region.
-fn erase_requests() -> u32 {
-    let page = get(PARTIAL) as usize;
-    if page == 0 {
-        return 0;
-    }
+fn erase_slice(page: usize, slices: &mut [u32; 6]) -> u32 {
     assert!(
         (REGION..REGION_END).contains(&page) && page % 4096 == 0,
         "erase {page:#x}"
     );
+    assert_eq!(get(PARTIAL_CFG), 1);
+    put(PARTIAL, 0);
+    let index = (page - REGION) / 4096;
+    slices[index] += 1;
+    assert!(slices[index] <= 100);
+    if slices[index] < 100 {
+        return 0;
+    }
     for addr in (page..page + 4096).step_by(4) {
         put(addr, u32::MAX);
     }
-    put(PARTIAL, 0);
-    1 << ((page - REGION) / 4096)
+    1 << index
 }
 
 fn crc32(bytes: &[u8]) -> u32 {
@@ -132,14 +134,28 @@ fn save(
 ) -> config_protocol::SaveState {
     let request = send(bus, &Request::Save);
     let mut erased = 0u32;
-    let mut slices = 0;
+    let mut slices = [0; 6];
+    let mut last_erase = None;
     let mut injected = false;
     for _ in 0..16384 {
+        if get(SET) == CC0 {
+            put(COUNTER, get(CC));
+            fire();
+        }
         USB_WAKE.wake();
         service(thread, true);
-        let page = erase_requests();
-        erased |= page;
-        slices += usize::from(page != 0);
+        let page = get(PARTIAL) as usize;
+        if page != 0 {
+            let now = get(COUNTER);
+            if let Some(last) = last_erase {
+                assert!(now - last >= 33);
+            }
+            last_erase = Some(now);
+            erased |= erase_slice(page, &mut slices);
+            // A scanner interrupt alone must not start the next flash operation.
+            service(thread, true);
+            assert_eq!(get(PARTIAL), 0);
+        }
         let erases = erased.count_ones();
         let written = (REGION..REGION_END)
             .step_by(4)
@@ -159,8 +175,8 @@ fn save(
         }
         if let Some(response) = reply(bus, request) {
             assert!(
-                erased.count_ones() == 3 && slices >= 3,
-                "case {id} erased {erased:#b} in {slices}"
+                matches!(erased, 0b111 | 0b111000) && slices.iter().sum::<u32>() == 300,
+                "case {id} erased {erased:#b} in {slices:?}"
             );
             assert_eq!(injected, inject != 0);
             let Response::Save(state) = response else {

@@ -8,7 +8,7 @@
   <link rel="canonical" href="https://keyhoarder.com/">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <meta id="theme-colour" name="theme-color" content="#16161e">
+  <meta id="theme-colour" name="theme-color" content="#1c1d2c">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="KeyHoarder">
   <meta property="og:title" content="KeyHoarder | Split keyboard configurator">
@@ -37,8 +37,21 @@
     "description": "Configure keyboard layouts, layers, macros and lighting in the browser."
   }
   </script>
+  <script>
+    let choice;
+    try { choice = localStorage.getItem("keyhoarder.appearance")?.trim(); } catch {}
+    const light = ["Light", "Tokyo Day", "Catppuccin Latte", "GitHub Light"].includes(choice);
+    const dark = ["Dark", "Bazecor", "Tokyo Night", "Tokyo Storm", "Tokyo Moon", "Catppuccin Frappé",
+                  "Catppuccin Macchiato", "Catppuccin Mocha", "GitHub Dark"].includes(choice);
+    if (light || (!dark && matchMedia("(prefers-color-scheme: light)").matches)) {
+      document.documentElement.dataset.theme = "light";
+      document.getElementById("theme-colour").content = "#f4f4fb";
+    }
+  </script>
   <style>
-    html, body { margin: 0; height: 100%; color-scheme: dark; background: #16161e; color: #c0caf5; }
+    html, body { margin: 0; height: 100%; }
+    html { color-scheme: dark; background: #1c1d2c; color: #f0f2f4; }
+    html[data-theme="light"] { color-scheme: light; background: #f4f4fb; color: #222139; }
     main { box-sizing: border-box; max-width: 38rem; margin: auto; padding: 10vh 2rem; font: 1rem/1.55 system-ui, sans-serif; }
     h1 { margin: .5em 0; font-size: 2rem; line-height: 1.2; }
   </style>

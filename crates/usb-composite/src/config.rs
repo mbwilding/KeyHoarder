@@ -15,10 +15,10 @@ use embassy_usb::{
     class::hid::{self, HidReader, HidReaderWriter, HidWriter, ReadError},
     driver::{Driver, EndpointError},
 };
-use keyboard_engine::geometry::{COLORS, KEYS};
+use keyboard_engine::geometry::{COLORS, KEYS, LIGHTING, PALETTE_BYTES};
 use keyboard_settings::{Configuration, Model};
 
-const TABLES: [usize; 6] = [KEYS * 2, 774 * 2, 289 * 2, 2048, 64, COLORS];
+const TABLES: [usize; 6] = [KEYS * 2, 774 * 2, 289 * 2, 2048, PALETTE_BYTES, COLORS];
 
 pub struct Config<'d, D: Driver<'d>> {
     reader: HidReader<'d, D, REPORT>,
@@ -144,7 +144,11 @@ fn read_table(model: &Model, table: Table, offset: usize, out: &mut [u8]) {
         Table::Chords => put_words(out, &mut |i| model.chords()[i]),
         Table::Macros => out.copy_from_slice(&model.macros()[offset..offset + out.len()]),
         Table::Palette => out.copy_from_slice(&model.palette()[offset..offset + out.len()]),
-        Table::Colors => out.copy_from_slice(&model.colors()[offset..offset + out.len()]),
+        Table::Colors => {
+            for (i, byte) in (offset..).zip(out) {
+                *byte = model.colors().get(i).unwrap();
+            }
+        }
     }
 }
 
@@ -239,7 +243,9 @@ pub fn handle<'s>(
                 Ok(()) => {
                     config.scalar_written(usize::from(index));
                     #[cfg(has_battery)]
-                    if usize::from(index) == Configuration::SAVING_MODE {
+                    if keyboard_settings::SCHEMA.field(usize::from(index))
+                        == Some(keyboard_settings::Field::BatterySaving)
+                    {
                         events.battery_saving.set(Some(config.saving_mode()));
                     }
                     Response::Done
@@ -264,7 +270,8 @@ pub fn handle<'s>(
                 Err(_) => return reject(Reason::OutOfRange),
             }
         }
-        Request::ReadMode => Response::Mode(config.model().mode()),
+        Request::ReadMode => Response::Mode(if LIGHTING { config.model().mode() } else { 0 }),
+        Request::WriteMode { .. } if !LIGHTING => return reject(Reason::Unsupported),
         Request::WriteMode { mode } => match config.model_mut().set_mode(mode) {
             Ok(()) => Response::Done,
             Err(_) => return reject(Reason::OutOfRange),
@@ -531,7 +538,7 @@ pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starti
     } else {
         config.apply_keyboard_with(&mut keyboard, |out| events.output(out));
     }
-    if keyboard_engine::geometry::LIGHTING {
+    if LIGHTING {
         let mut display = events.change_display();
         config.apply_lighting(&mut display);
         display.set_layer(keyboard.top_layer());
@@ -595,7 +602,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
             return Ok(());
         };
         config.set_telemetry(events.telemetry.get());
-        if keyboard_engine::geometry::LIGHTING {
+        if LIGHTING {
             config.sync_display(&events.change_display());
         }
         config.update_keyboard(&events.keyboard.borrow());
@@ -717,7 +724,7 @@ fn live_reports_match_every_switch_on_the_compiled_board() {
     let up = protocol::Event::Keys([0; protocol::KEY_BYTES]);
     assert_eq!(events.take_config_event(), Some(up));
     for key in board.keys {
-        let mut rows = [0; dygma_protocol::ROWS];
+        let mut rows = [0; keyboard_engine::geometry::ROWS];
         rows[usize::from(key.row)] = 1 << key.column;
         events.scan_rows(rows, &mut || {});
         let (byte, mask) = protocol::key_bit(board.rows, board.columns, board.index(key)).unwrap();
@@ -727,7 +734,7 @@ fn live_reports_match_every_switch_on_the_compiled_board() {
             events.take_config_event(),
             Some(protocol::Event::Keys(expected))
         );
-        events.scan_rows([0; dygma_protocol::ROWS], &mut || {});
+        events.scan_rows([0; keyboard_engine::geometry::ROWS], &mut || {});
         assert_eq!(events.take_config_event(), Some(up));
     }
 }

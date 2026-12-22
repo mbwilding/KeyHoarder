@@ -68,7 +68,6 @@ impl HalfLighting for Lighting {
             }
             Update::Palette(_) => return None,
             Update::Keys(layer) | Update::Underglow(layer) => {
-                let row = self.colors.as_chunks::<178>().0.get(usize::from(layer))?;
                 let (command, start, count) = match (update, side) {
                     (Update::Keys(_), Side::Left) => (24, 0, 35),
                     (Update::Keys(_), Side::Right) => (24, 35, 35),
@@ -76,12 +75,14 @@ impl HalfLighting for Lighting {
                     (_, Side::Right) => (25, 123, 53),
                 };
                 buf[0] = layer;
-                let (pairs, last) = row[start..start + count].as_chunks::<2>();
-                for (out, &[low, high]) in buf[1..].iter_mut().zip(pairs) {
-                    *out = (low & 15) | (high << 4);
+                let first = 178 * usize::from(layer) + start;
+                for i in 0..count / 2 {
+                    let low = self.colors.get(first + 2 * i)?;
+                    let high = self.colors.get(first + 2 * i + 1)?;
+                    buf[1 + i] = low | (high << 4);
                 }
-                buf[1 + pairs.len()] = last[0] & 15;
-                (command, 2 + pairs.len())
+                buf[1 + count / 2] = self.colors.get(first + count - 1)?;
+                (command, 2 + count / 2)
             }
         };
         Some(Packet {
@@ -107,6 +108,7 @@ fn mode_bytes(lighting: &Lighting, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize>
             0,
             &[layer, u8::from(lighting.timing.fade_ms != 0)],
         ),
+        1..=3 if !keyboard_engine::geometry::ANIMATIONS => return None,
         1 => (0xe50aa21e, 255, 40, &[]),
         2 => (0x863116bf, 255, 40, &[]),
         // Released halves read Stalker RGBW at payload offsets 10, 12, 14 and 16.
@@ -166,10 +168,9 @@ mod tests {
 
     #[test]
     fn split_maps_exclude_neuron_and_zero_unused_nibble() {
-        let lights = Lighting {
-            colors: core::array::from_fn(|i| (i % 16) as u8),
-            ..Lighting::default()
-        };
+        let mut lights = Lighting::default();
+        let indices: [u8; 1780] = core::array::from_fn(|i| (i % 16) as u8);
+        lights.colors.write(0, &indices).unwrap();
         for (side, command, offset, count) in [
             (Side::Left, 24, 0, 35),
             (Side::Right, 24, 35, 35),
@@ -192,7 +193,7 @@ mod tests {
                 assert_eq!(packet.payload.last().unwrap() >> 4, 0);
                 for i in 0..count {
                     let index = packet.payload[1 + i / 2] >> (4 * (i % 2)) & 15;
-                    assert_eq!(index, lights.colors[178 * usize::from(layer) + offset + i]);
+                    assert_eq!(index, indices[178 * usize::from(layer) + offset + i]);
                 }
             }
         }

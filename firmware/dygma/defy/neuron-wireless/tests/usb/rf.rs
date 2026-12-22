@@ -534,12 +534,12 @@ fn edits_broadcast_in_order_and_only_the_reconnecting_hand_gets_its_mode() {
                 super::request(io, poll, &format!("hardware.keyscanInterval {value}\n")).is_empty()
             );
             assert!(
-                super::request(io, poll, &format!("wireless.battery.savingMode {value}\n"))
+                super::request(io, poll, &format!("power.battery_saving_mode {value}\n"))
                     .is_empty()
             );
         }
         assert_eq!(
-            super::request(io, poll, "wireless.battery.savingMode\n"),
+            super::request(io, poll, "power.battery_saving_mode\n"),
             b"255 "
         );
         turn(&mut pair, events, 6);
@@ -665,16 +665,16 @@ fn blocked_brightness_edits_select_the_pair_at_each_write_and_reach_the_survivor
                 outgoing(&mut pair, side, 52, &signals.host_status(true), false);
             }
             for line in [
-                "led.brightness 187\n",
-                "led.brightnessUG 48\n",
-                "led.brightness.wireless 82\n",
+                "lighting.wired.key_brightness 187\n",
+                "lighting.wired.underglow_brightness 48\n",
+                "lighting.wireless.key_brightness 82\n",
             ] {
                 assert!(super::request(io, poll, line).is_empty());
             }
             io.limit_in(0x82, 0);
             for (id, name, value) in [
-                (QUERY, "led.brightnessUG.wireless", 29),
-                (PARTIAL, "led.brightness", 99),
+                (QUERY, "lighting.wireless.underglow_brightness", 29),
+                (PARTIAL, "lighting.wired.key_brightness", 99),
             ] {
                 let index = scalar(name).unwrap();
                 post(io, id, &Request::WriteScalar { index, value });

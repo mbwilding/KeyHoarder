@@ -41,12 +41,9 @@ impl State {
             }
             .map_err(|_| reject("tables"))?;
         }
-        if !Model::supports_scalar_count(kb.scalars.len()) {
-            return Err(reject("settings"));
-        }
-        for (index, scalar) in kb.scalars.iter().enumerate() {
+        for &field in &kb.fields {
             model
-                .set_scalar(index, scalar.value)
+                .set(field, field.get(&kb.settings))
                 .map_err(|_| reject("settings"))?;
         }
         model.set_mode(kb.mode).map_err(|_| reject("lighting"))?;
@@ -82,18 +79,13 @@ impl State {
         let Some(kb) = self.ready() else {
             return self.notify(Tone::Bad, "Connect a keyboard first.");
         };
-        if self.saving || self.discarding || !model.fits_scalar_count(kb.scalars.len()) {
-            return self.notify(Tone::Bad, "This keyboard cannot take that backup.");
+        if self.saving || self.discarding {
+            return self.notify(
+                Tone::Bad,
+                "Wait for the keyboard to finish the current change.",
+            );
         }
-        let changes: Vec<_> = kb
-            .scalars
-            .iter()
-            .enumerate()
-            .filter_map(|(index, scalar)| {
-                let value = model.scalar(index)?;
-                (value != scalar.value).then_some((index, value))
-            })
-            .collect();
+        let fields = kb.fields.clone();
         let keyscan = kb.keyscan;
         let lighting = kb.layout.is_none_or(|b| b.features.lighting);
         let mode = kb.mode;
@@ -114,7 +106,7 @@ impl State {
                 Table::Chords => bytes(model.chords()),
                 Table::Macros => model.macros().to_vec(),
                 Table::Palette => model.palette().to_vec(),
-                Table::Colors => model.colors().to_vec(),
+                Table::Colors => model.colors().unpack().to_vec(),
             };
             data.truncate(sizes[table as usize].into());
             if discard {
@@ -125,8 +117,8 @@ impl State {
                 self.write_table(table, data);
             }
         }
-        for (index, value) in changes {
-            self.set_scalar(index, value);
+        for field in fields {
+            self.set_setting(field, field.get(model.settings()));
         }
         if lighting && mode != model.mode() {
             self.set_mode(model.mode());

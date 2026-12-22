@@ -9,18 +9,19 @@ use crate::ui::components::{controls, keyboard, surface};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
 use keyboard_lighting::EFFECTS;
+use keyboard_settings::Field;
 use rune::{El, col, el, row, text};
 
 fn control(
     p: &Palette,
     kb: &Keyboard,
-    name: &str,
+    field: Field,
     label: &str,
     shown: &Control,
 ) -> Option<(String, El)> {
-    let (index, scalar) = kb.scalar(name)?;
-    let range = (scalar.min, scalar.max);
-    let value = scalar.value;
+    let name = field.name();
+    let range = field.range();
+    let value = field.get(&kb.settings);
     let shown = *shown;
 
     Some(match shown {
@@ -32,23 +33,9 @@ fn control(
                 format!("setting/{name}"),
                 label,
                 value != 0,
-                move |s: &mut State| s.set_scalar(index, u16::from(value == 0)),
+                move |s: &mut State| s.set_setting(field, u16::from(value == 0)),
             )),
         ),
-        Control::Flags(flags) => {
-            let mut chips = row().gap(6.).flex_wrap().shrink();
-            for &(bit, label) in flags {
-                chips = chips.child(controls::chip(
-                    p,
-                    format!("setting/{name}/{bit}"),
-                    label,
-                    value & bit != 0,
-                    true,
-                    move |s: &mut State| s.set_scalar(index, value ^ bit),
-                ));
-            }
-            (String::new(), chips)
-        }
         Control::Choice(names) => {
             let mut chips = row().gap(6.0).grow(1.0).flex_wrap().shrink();
             for (i, label) in names.iter().enumerate() {
@@ -58,7 +45,7 @@ fn control(
                     label,
                     usize::from(value) == i,
                     true,
-                    move |s: &mut State| s.set_scalar(index, i as u16),
+                    move |s: &mut State| s.set_setting(field, i as u16),
                 ));
             }
             (String::new(), chips)
@@ -70,12 +57,12 @@ fn control(
                 format!("setting/{name}"),
                 label,
                 settings::fraction(&shown, range, value),
-                move |s: &mut State, f| s.set_scalar(index, settings::at(&shown, range, f)),
+                move |s: &mut State, f| s.set_setting(field, settings::at(&shown, range, f)),
                 move |s: &mut State, by| {
                     let next = i32::from(value) + by * i32::from(step.max(1));
                     let lo = i32::from(min.max(range.0));
                     let hi = i32::from(max.min(range.1)).max(lo);
-                    s.set_scalar(index, next.clamp(lo, hi) as u16);
+                    s.set_setting(field, next.clamp(lo, hi) as u16);
                 },
             ),
         ),
@@ -83,30 +70,26 @@ fn control(
 }
 
 fn setting_row(p: &Palette, kb: &Keyboard, setting: &Setting) -> Option<El> {
-    if !kb.supports_setting(setting.name) {
-        return None;
-    }
-    if setting.name == "idleleds.true_sleep_time"
-        && kb
-            .scalar("idleleds.true_sleep")
-            .is_some_and(|(_, s)| s.value == 0)
+    let field = setting.field;
+    if !kb.supports_setting(field)
+        || (field == Field::SleepDelay && !kb.settings.power.sleep_enabled)
     {
         return None;
     }
-    let (value, control) = control(p, kb, setting.name, setting.label, &setting.control)?;
-    Some(match (setting.control, kb.scalar(setting.name)) {
-        (shown @ Control::Slider { min, max, .. }, Some((_, scalar))) => surface::slider_row(
+    let (value, control) = control(p, kb, field, setting.label, &setting.control)?;
+    Some(match setting.control {
+        shown @ Control::Slider { min, max, .. } => surface::slider_row(
             p,
             setting.label,
             setting.hint,
             &value,
             (
-                &settings::display(&shown, min.max(scalar.min)),
-                &settings::display(&shown, max.min(scalar.max)),
+                &settings::display(&shown, min),
+                &settings::display(&shown, max),
             ),
             control,
         ),
-        (Control::Toggle, _) => row()
+        Control::Toggle => row()
             .w_full()
             .items_center()
             .gap(12.)
@@ -127,8 +110,13 @@ fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
     let features = kb.features();
     let mut rows = col().gap(10.);
     let mut any = false;
-    for setting in settings::SETTINGS.iter().filter(|s| s.section == section) {
-        if let Some(line) = setting_row(p, kb, setting) {
+    for setting in settings::ORDER
+        .iter()
+        .copied()
+        .map(settings::setting)
+        .filter(|s| s.section == section)
+    {
+        if let Some(line) = setting_row(p, kb, &setting) {
             rows = rows.child(line);
             any = true;
         }
@@ -136,16 +124,13 @@ fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
     if section == Section::Battery
         && features.lighting
         && kb.has_radio()
-        && kb
-            .scalar("idleleds.true_sleep")
-            .is_some_and(|(_, s)| s.value != 0)
-        && let Some((_, idle)) = kb.scalar("idleleds.wireless")
-        && let Some(setting) = settings::find("idleleds.wireless")
+        && kb.settings.power.sleep_enabled
     {
-        let note = if idle.value == 0 {
+        let idle = kb.settings.lighting.wireless.idle_timeout_s;
+        let note = if idle == 0 {
             "Wireless lights stay on when idle. Set an idle timeout in Lighting for automatic sleep.".into()
         } else {
-            let time = settings::display(&setting.control, idle.value);
+            let time = settings::display(&settings::setting(Field::WirelessIdle).control, idle);
             format!("Wireless lights turn off after {time} of inactivity. Change this in Lighting.")
         };
         rows = rows.child(surface::note(p, note).key("sleep-summary"));
@@ -190,7 +175,11 @@ fn lighting(p: &Palette, kb: &Keyboard) -> El {
     use keyboard_lighting::Effect;
     use rune::Color;
     let columns = if crate::ui::room() < 316. { 2 } else { 3 };
-    let effects = controls::grid(EFFECTS.len(), columns, |i| {
+    let modes: Vec<_> = (0..EFFECTS.len())
+        .filter(|&i| kb.supports_effect(i as u8))
+        .collect();
+    let effects = controls::grid(modes.len(), columns, |slot| {
+        let i = modes[slot];
         let mode = i as u8;
         let selected = kb.mode == mode;
         let stroke = |path: &str| controls::line_icon(p, path, selected);
@@ -230,15 +219,12 @@ fn lighting(p: &Palette, kb: &Keyboard) -> El {
         )
     });
     let mut body = col().gap(10.).child(effects);
-    for mut setting in settings::SETTINGS
+    for setting in settings::ORDER
         .iter()
         .copied()
+        .map(settings::setting)
         .filter(|s| s.section == Section::Lighting)
     {
-        if setting.name == "led.fade" && kb.scalar("led.speed").is_none() {
-            setting.control = Control::Toggle;
-            setting.hint = "Fade in the new layer when switching layers.";
-        }
         if let Some(line) = setting_row(p, kb, &setting) {
             body = body.child(line);
         }
@@ -252,41 +238,6 @@ fn battery(p: &Palette, kb: &Keyboard) -> El {
         None => surface::note(p, "No reading yet."),
     };
     surface::card(p, "Battery level", status)
-}
-
-fn other(p: &Palette, kb: &Keyboard) -> Option<El> {
-    let mut rows = col().gap(16.);
-    let mut any = false;
-    for scalar in &kb.scalars {
-        if settings::find(&scalar.name).is_some() {
-            continue;
-        }
-        let shown = settings::generic(scalar.min, scalar.max);
-        let mut label = String::new();
-        for ch in scalar.name.chars() {
-            if !ch.is_alphanumeric() {
-                label.push(' ');
-            } else if label.is_empty() {
-                label.push(ch.to_ascii_uppercase());
-            } else {
-                if ch.is_uppercase() && !label.ends_with(' ') {
-                    label.push(' ');
-                }
-                label.push(ch.to_ascii_lowercase());
-            }
-        }
-        if let Some((value, control)) = control(p, kb, &scalar.name, &label, &shown) {
-            any = true;
-            rows = rows.child(surface::setting_row(
-                p,
-                &label,
-                &format!("{} to {}", scalar.min, scalar.max),
-                &value,
-                control,
-            ));
-        }
-    }
-    any.then(|| surface::card(p, "Other settings", rows))
 }
 
 fn backups(p: &Palette) -> El {
@@ -336,13 +287,11 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let mut tabs = if narrow {
         row().w_full().gap(6.).flex_wrap()
     } else {
-        col()
+        p.sidebar_card(col())
             .w_full()
             .gap(4.)
             .padding(14.)
             .radius(theme::CARD_RADIUS)
-            .fill(p.card)
-            .border(1., p.line)
     };
     if !narrow {
         if let Some(layout) = kb.layout
@@ -408,7 +357,7 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                     },
                     1.5,
                     rune::LineCap::Round,
-                    if active { p.accent_soft } else { p.soft },
+                    if active { p.text } else { p.soft },
                 )
                 .view_box(24.0, 24.0),
         );
@@ -446,7 +395,7 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                     Section::CapsWord,
                 ],
             ))
-            .children(other(p, kb)),
+,
         PrefsTab::Mouse => sections(p, kb, &[Section::Mouse]),
         PrefsTab::Lighting => {
             let mut list = col().gap(12.).child(lighting(p, kb));

@@ -37,10 +37,10 @@ const PREVIOUS_RESCUE: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e51
 const PREVIOUS_RESCUE_CRC: &str = "C0002e000,00019550,4689216f#";
 const RESCUE: &str = "606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b24c260e";
 const RESCUE_CRC: &str = "C0002e000,00019bd0,319d4fa5#";
-const PRIOR_RADIO: &str = "bc4e99bdc8fcb5f4f9b123bcb28f6cc4d85d8184e4c4180b69dc9ecfd9650311";
-const PRIOR_RADIO_CRC: &str = "C0002e000,000234b8,6b9d70c6#";
-const RADIO_TRIAL: &str = "2fafadaab974dc69b14c0c92d31c4f6f58ebebf71aa46f435ab240cfb04b0b81";
-const RADIO_TRIAL_CRC: &str = "C0002e000,00023610,7c8c31ad#";
+const PRIOR_RADIO: &str = "cbc1ce4a90e6700e14e586c1cc2263cbed05537ce98071611c0fcbc8417575e3";
+const PRIOR_RADIO_CRC: &str = "C0002e000,00023bf0,12efab1d#";
+const RADIO_TRIAL: &str = "5c9d50e8bea84915e0658baec4187f4b2ffe95e973bf7d56bd3cf6b877e31f5e";
+const RADIO_TRIAL_CRC: &str = "C0002e000,00023c58,09d7294b#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -261,8 +261,8 @@ impl<'a> Guard<'a> {
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
-            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "slot selection trial application")),
-            Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "bond power trial application")),
+            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "save timing trial application")),
+            Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "typed settings trial application")),
             Mode::ExitRescue | Mode::UndoRescueUpdate => {
                 Some((RESCUE_CRC.into(), "stock brightness recovery application"))
             }
@@ -436,8 +436,8 @@ pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Pr
             "scanner reconnect trial",
             Profile::Hid,
         ),
-        (PRIOR_RADIO_CRC.into(), "bond power trial", Profile::Hid),
-        (RADIO_TRIAL_CRC.into(), "slot selection trial", Profile::Hid),
+        (PRIOR_RADIO_CRC.into(), "typed settings trial", Profile::Hid),
+        (RADIO_TRIAL_CRC.into(), "save timing trial", Profile::Hid),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
     ]
 }
@@ -573,11 +573,11 @@ pub fn run(args: &[OsString]) -> Result<()> {
             "Require the sixth HID build via {UPGRADED}. Recovery requires a separate host request and key confirmation."
         ),
         Mode::RadioTrial => println!(
-            "Require bond power trial via {PRIOR_RADIO_CRC}. Install the slot selection trial."
+            "Require typed settings trial via {PRIOR_RADIO_CRC}. Install the save timing trial."
         ),
         Mode::RadioReturn => {
             println!(
-                "Require slot selection trial via {RADIO_TRIAL_CRC}. Restore the bond power trial."
+                "Require save timing trial via {RADIO_TRIAL_CRC}. Restore the typed settings trial."
             )
         }
         Mode::UpdateRescue => {

@@ -2,17 +2,10 @@ use super::*;
 extern crate std;
 use std::vec::Vec;
 
-fn scalar(name: &str) -> usize {
-    (0..Model::scalar_count())
-        .find(|&i| Model::scalar_info(i).is_some_and(|(n, _, _)| n == name))
-        .unwrap()
-}
-
 #[test]
 fn scalars_reject_out_of_range_values() {
     for i in 0..Model::scalar_count() {
         let (name, min, max) = Model::scalar_info(i).unwrap();
-        let max = if name == "wireless.rf.power" { 2 } else { max };
         for value in [min, max, min + (max - min) / 2] {
             let mut model = Model::default();
             model.set_scalar(i, value).unwrap();
@@ -78,13 +71,15 @@ fn configured() -> Model {
     model.set_macros(0, &macros).unwrap();
     let palette: Vec<u8> = (0..64).map(|i| (i * 3) as u8).collect();
     model.set_palette(0, &palette).unwrap();
-    let colors: Vec<u8> = (0..model.colors().len()).map(|i| (i % 16) as u8).collect();
+    let colors: Vec<u8> = (0..keyboard_engine::geometry::COLORS)
+        .map(|i| (i % 16) as u8)
+        .collect();
     model.set_colors(0, &colors).unwrap();
     model
         .set_chords(&[0, 1, 2, 255, 255, 255, 255, 4, 5])
         .unwrap();
     model.set_mode(4).unwrap();
-    model.set_scalar(scalar("mouse.speedLimit"), 90).unwrap();
+    model.set(Field::MouseMaxSpeed, 90).unwrap();
     model.keyscan = 9;
     while model.remap_step() {}
     model.set_layer_name(2, "Gaming").unwrap();
@@ -132,12 +127,12 @@ fn records_round_trip_the_configured_model() {
     while loaded.remap_step() {}
     assert_eq!(loaded.custom, model.custom);
     assert_eq!(loaded.transparency, model.transparency);
-    assert_eq!(loaded.settings.multi_actions, model.settings.multi_actions);
-    assert_eq!(loaded.settings.macros, model.settings.macros);
-    assert_eq!(loaded.settings.palette, model.settings.palette);
-    assert_eq!(loaded.settings.colors, model.settings.colors);
-    assert_eq!(loaded.settings.chords, model.settings.chords);
-    assert_eq!(loaded.settings.mode, 4);
+    assert_eq!(loaded.tables.multi_actions, model.tables.multi_actions);
+    assert_eq!(loaded.tables.macros, model.tables.macros);
+    assert_eq!(loaded.tables.palette, model.tables.palette);
+    assert_eq!(loaded.tables.colors, model.tables.colors);
+    assert_eq!(loaded.tables.chords, model.tables.chords);
+    assert_eq!(loaded.tables.mode, 4);
     assert_eq!(loaded.keyscan, 9);
     assert_eq!(loaded.layer_name(2), Some("Gaming"));
     assert_eq!(loaded.layer_name(0), Some(""));
@@ -156,33 +151,20 @@ fn records_skip_unknown_sections_and_keep_defaults_for_bad_values() {
     let len = model.encode_record(&mut record[8..]).unwrap();
     record[..8].copy_from_slice(&[0x99, 0x7f, 3, 0, 1, 2, 3, 0]);
     let loaded = Model::decode_record(&record[..len + 8]).unwrap();
-    assert_eq!(loaded.settings.macros, model.settings.macros);
-    let limit = Model::scalar_count();
-    let mut bad = std::vec![0u8; 4 + limit * 2];
-    // Section 7 held the scalars in an older order and is no longer read.
-    bad[..2].copy_from_slice(&7u16.to_le_bytes());
-    bad[2..4].copy_from_slice(&((limit * 2) as u16).to_le_bytes());
-    bad[4..].fill(0xff);
-    let skipped = Model::decode_record(&bad).unwrap();
-    for i in 0..limit {
-        assert_eq!(skipped.scalar(i), Model::default().scalar(i));
-    }
-    bad[..2].copy_from_slice(&11u16.to_le_bytes());
+    assert_eq!(loaded.tables.macros, model.tables.macros);
+    let mut bad = [12, 0, 3, 0, 0x80 | Field::CapsWordEnabled as u8, 2, 63, 0];
     let loaded = Model::decode_record(&bad).unwrap();
-    for i in 0..limit {
-        let (_, _, max) = Model::scalar_info(i).unwrap();
-        let expected = if max == u16::MAX {
-            u16::MAX
-        } else {
-            Model::default().scalar(i).unwrap()
-        };
-        assert_eq!(
-            loaded.scalar(i),
-            Some(expected),
-            "{:?}",
-            Model::scalar_info(i)
-        );
-    }
+    assert_eq!(loaded.settings, Settings::DEFAULT);
+    bad[5] = 0;
+    assert!(
+        !Model::decode_record(&bad)
+            .unwrap()
+            .settings
+            .caps_word
+            .enabled
+    );
+    bad[6] = 0xff;
+    assert!(Model::decode_record(&bad).is_err());
     assert!(Model::decode_record(&record[..len + 8 - 2]).is_err());
 }
 
@@ -236,37 +218,217 @@ fn a_session_reset_fails_a_pending_save_and_drops_requests() {
 
 #[test]
 fn a_saved_chord_window_overrides_the_factory_default() {
-    let window = scalar("chords.window");
     let mut model = Model::default();
-    model.set_scalar(window, 10).unwrap();
+    model.set(Field::ChordWindow, 10).unwrap();
     let mut record = std::vec![0u8; MAX_RECORD];
     let len = model.encode_record(&mut record).unwrap();
     let mut loaded = Model::decode_record(&record[..len]).unwrap();
     let mut keyboard = Keyboard::default();
     loaded.apply_settings(&mut keyboard, &mut |_| {});
-    assert_eq!(loaded.scalar(window), Some(10));
+    assert_eq!(loaded.settings.chords.window_ms, 10);
     assert_eq!(keyboard.chords.status()[1], 10);
 }
 
 #[test]
 fn an_unsaved_keyboard_runs_the_settings_it_reports() {
     let model = Model::default();
-    let get = |name| model.scalar(scalar(name)).unwrap();
+    let settings = model.settings();
     let keyboard = Keyboard::default();
-    assert_eq!(get("chords.window"), 30);
-    assert_eq!(keyboard.chords.status()[1], get("chords.window"));
+    assert_eq!(settings.chords.window_ms, 30);
+    assert_eq!(keyboard.chords.status()[1], settings.chords.window_ms);
     assert_eq!(
         Configuration::new().engine_state(0),
         keyboard.chords.status()
     );
-    assert_eq!(get("autoshift.enabled"), 0);
+    assert!(!settings.auto_shift.enabled);
     assert_eq!(
         keyboard.shift.auto_state()[..2],
-        [get("autoshift.enabled"), get("autoshift.timeout")]
+        [
+            u16::from(settings.auto_shift.enabled),
+            settings.auto_shift.hold_ms
+        ]
     );
-    let timing = keyboard.entries.timing;
+    assert_eq!(keyboard.entries.timing, settings.tap_hold);
+}
+
+#[test]
+fn settings_match_the_board_capabilities() {
+    use Field::*;
+    for board in keyboards::ALL {
+        let schema = Schema::for_board(board);
+        let has = |field| schema.fields().contains(&field);
+        let f = board.features;
+        assert_eq!(has(WiredKeys), f.lighting);
+        assert_eq!(has(LayerFade), f.lighting && f.animations);
+        assert_eq!(has(AnimationSpeed), f.lighting && f.animations);
+        assert_eq!(has(WiredUnderglow), f.lighting && !board.strips.is_empty());
+        assert_eq!(has(WirelessKeys), f.lighting && f.wireless);
+        assert_eq!(has(WirelessUnderglow), f.wireless && has(WiredUnderglow));
+        assert_eq!(has(BatterySaving), f.battery);
+        assert_eq!(has(ChannelHop), f.wireless);
+        for &field in schema.fields() {
+            assert_eq!(Field::from_id(field as u8), Some(field));
+            assert_eq!(Field::from_name(field.name()), Some(field));
+            assert_eq!(field.path().join("."), field.name());
+        }
+    }
+    let mut board = keyboards::DYGMA_DEFY;
+    board.features = Default::default();
+    let schema = Schema::for_board(&board);
     assert_eq!(
-        [timing.hold, timing.tap_window].map(u32::from),
-        [get("taphold.hold"), get("taphold.tapWindow")].map(u32::from)
+        schema.fields(),
+        &[
+            CapsWordEnabled,
+            CapsWordIdleTimeout,
+            ContinueOnDigits,
+            ContinueOnBackspace,
+            AutoShiftEnabled,
+            AutoShiftHold
+        ]
     );
+}
+
+#[test]
+fn record_contains_only_the_compiled_settings() {
+    let mut bytes = [0; MAX_RECORD];
+    let len = Model::default().encode_record(&mut bytes).unwrap();
+    let mut sections = Vec::new();
+    let mut data = &bytes[..len];
+    while let [id, 0, lo, hi, rest @ ..] = data {
+        let length = usize::from(u16::from_le_bytes([*lo, *hi]));
+        sections.push(*id);
+        if *id == 12 {
+            let mut bytes = &rest[..length];
+            for &field in SCHEMA.fields() {
+                assert_eq!(bytes[0] & 63, field as u8);
+                bytes = &bytes[match bytes[0] >> 6 {
+                    0 | 1 => 1,
+                    2 => 2,
+                    _ => 3,
+                }..];
+            }
+            assert!(bytes.is_empty());
+        }
+        data = &rest[length.next_multiple_of(4)..];
+    }
+    assert!(data.is_empty() && sections.contains(&12));
+    let features = keyboards::BOARD.features;
+    for (id, present) in [
+        (2, features.multi),
+        (3, features.macros),
+        (4, features.lighting),
+        (13, features.lighting),
+        (6, features.chords),
+        (10, features.lighting),
+    ] {
+        assert_eq!(sections.contains(&id), present);
+    }
+}
+
+#[test]
+fn packed_settings_skip_unknown_tags_of_every_width() {
+    let record = [
+        12, 0, 11, 0, 0x3f, 0x7f, 0xbf, 0xa5, 0xff, 0xcd, 0xab, 0xc3, 0x34, 0x12, 0x45, 0,
+    ];
+    let model = Model::decode_record(&record).unwrap();
+    assert_eq!(model.settings.caps_word.idle_timeout_ms, 0x1234);
+    assert!(model.settings.auto_shift.enabled);
+}
+
+#[test]
+fn a_truncated_setting_does_not_apply_earlier_edits() {
+    let mut model = Model::default();
+    model.set(Field::AutoShiftEnabled, 0).unwrap();
+    for (len, tag) in [(2, 0xbf), (2, 0xff), (3, 0xff)] {
+        let record = [12, 0, len, 0, 0x45, tag, 0x34, 0];
+        assert_eq!(model.load_record(&record), Err(Rejected));
+        assert!(!model.settings.auto_shift.enabled);
+    }
+}
+
+#[test]
+fn packed_settings_round_trip_the_minimum_and_maximum_of_each_field() {
+    for max in [false, true] {
+        let mut model = Model::default();
+        for &field in SCHEMA.fields() {
+            let (lo, hi) = field.range();
+            model.set(field, if max { hi } else { lo }).unwrap();
+        }
+        let mut bytes = [0; MAX_RECORD];
+        let len = model.encode_record(&mut bytes).unwrap();
+        assert_eq!(
+            Model::decode_record(&bytes[..len]).unwrap().settings,
+            model.settings
+        );
+        for (i, chunk) in bytes[..len].chunks(29).enumerate() {
+            let mut part = [0; 29];
+            assert_eq!(model.encode_part(i * 29, &mut part), len);
+            assert_eq!(chunk, &part[..chunk.len()]);
+        }
+    }
+}
+
+#[test]
+fn colour_edits_preserve_the_neighbour_and_reject_invalid_indices_atomically() {
+    let mut model = Model::default();
+    if !keyboard_engine::geometry::LIGHTING {
+        assert_eq!(model.set_colors(0, &[1]), Err(Rejected));
+        return;
+    }
+    model.set_colors(0, &[1, 2, 3, 4]).unwrap();
+    model.set_colors(1, &[15, 0]).unwrap();
+    assert_eq!(&model.colors().packed()[..2], &[0xf1, 0x40]);
+    assert_eq!(model.set_colors(1, &[2, 16]), Err(Rejected));
+    assert_eq!(model.set_colors(usize::MAX, &[0]), Err(Rejected));
+    assert_eq!(&model.colors().unpack()[..4], &[1, 15, 0, 4]);
+}
+
+#[test]
+fn short_sections_replace_old_tails_and_keep_interior_padding() {
+    let mut model = Model::default();
+    model.set_multi_actions(0, &[u16::MAX; 774]).unwrap();
+    model.set_multi_actions(0, &[8, u16::MAX, 5]).unwrap();
+    model.set_macros(0, &[1, 0, 2]).unwrap();
+    model
+        .set_colors(0, &[0; keyboard_engine::geometry::COLORS])
+        .unwrap();
+    if keyboard_engine::geometry::LIGHTING {
+        model.set_colors(0, &[15, 0, 0, 0, 7]).unwrap();
+    }
+    model
+        .set_chords(&[1, 1, 2, 255, 255, 255, 255, 4, 5, 6])
+        .unwrap();
+    let mut record = [0; MAX_RECORD];
+    let len = model.encode_record(&mut record).unwrap();
+    let mut loaded = Model::default();
+    loaded.set_macros(2047, &[42]).unwrap();
+    loaded.set_chord_words(288, &[42]).unwrap();
+    if let Some(last) = keyboard_engine::geometry::COLORS.checked_sub(1) {
+        loaded.set_colors(last, &[14]).unwrap();
+    }
+    loaded.load_record(&record[..len]).unwrap();
+    assert_eq!(loaded.multi_actions(), model.multi_actions());
+    assert_eq!(loaded.macros(), model.macros());
+    assert_eq!(loaded.colors(), model.colors());
+    assert_eq!(loaded.chords(), model.chords());
+    assert!(len < MAX_RECORD - 3_500);
+}
+
+#[test]
+fn full_tables_still_fit_the_maximum_record() {
+    let mut model = Model::default();
+    model.set_macros(2047, &[1]).unwrap();
+    model.set_chord_words(288, &[1]).unwrap();
+    model.set_multi_actions(773, &[1]).unwrap();
+    if let Some(last) = keyboard_engine::geometry::COLORS.checked_sub(1) {
+        model.set_colors(last, &[15]).unwrap();
+    }
+    let mut bytes = [0; MAX_RECORD];
+    assert_eq!(model.encode_record(&mut bytes), Ok(MAX_RECORD));
+    assert_eq!(model.encode_record(&mut [0; MAX_RECORD - 1]), Err(Rejected));
+    let loaded = Model::decode_record(&bytes).unwrap();
+    assert_eq!(loaded.multi_actions(), model.multi_actions());
+    assert_eq!(loaded.macros(), model.macros());
+    assert_eq!(loaded.colors(), model.colors());
+    assert_eq!(loaded.chords(), model.chords());
 }

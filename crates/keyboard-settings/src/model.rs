@@ -5,6 +5,7 @@ pub use record::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD};
 
 pub struct Model {
     pub(crate) settings: Settings,
+    pub(crate) tables: Tables,
     pub(crate) lighting: LightingEdits,
     pub(crate) custom: [u16; keyboard_engine::geometry::KEYS],
     pub(crate) transparency: Transparency,
@@ -36,7 +37,8 @@ impl Default for Model {
 impl Model {
     pub const fn new() -> Self {
         Self {
-            settings: Settings::new(),
+            settings: Settings::DEFAULT,
+            tables: Tables::new(),
             lighting: LightingEdits::new(),
             custom: keyboard_engine::layout::default_keys(),
             transparency: Transparency::new(),
@@ -85,25 +87,25 @@ impl Model {
     pub fn apply_lighting(&mut self, display: &mut Display) {
         let edits = core::mem::take(&mut self.lighting);
         if edits.palette {
-            display.set_palette(&self.settings.palette);
+            display.set_palette(&self.tables.palette);
         }
         if edits.colors {
-            display.set_colors(&self.settings.colors);
+            display.set_colors(&self.tables.colors);
         }
         if edits.brightness {
             let [wired, wireless] = self.settings.brightness();
             display.set_brightness(wired, wireless);
         }
+        #[cfg(settings_lighting)]
         if edits.mode {
-            const FADE: usize = Settings::scalar_index("led.fade");
-            const SPEED: usize = Settings::scalar_index("led.speed");
-            display.set_mode(
-                self.settings.mode,
-                lighting::Timing {
-                    fade_ms: self.settings.scalar_at(FADE),
-                    speed_percent: self.settings.scalar_at(SPEED) as u8,
-                },
-            );
+            #[cfg(settings_animations)]
+            let timing = lighting::Timing {
+                fade_ms: self.settings.lighting.layer_fade_ms,
+                speed_percent: self.settings.lighting.animation_speed_percent,
+            };
+            #[cfg(not(settings_animations))]
+            let timing = lighting::Timing::default();
+            display.set_mode(self.tables.mode, timing);
         }
     }
 
@@ -115,66 +117,57 @@ impl Model {
         if !core::mem::take(&mut self.macro_dirty) {
             return false;
         }
-        keyboard.replace_macros(&self.settings.macros, &mut emit);
+        keyboard.replace_macros(&self.tables.macros, &mut emit);
         true
     }
 
     /// Apply changed settings to the engine, except the keymap.
     pub fn apply_settings(&mut self, keyboard: &mut Keyboard, emit: &mut impl FnMut(Output)) {
         while self.remap_step() {}
-        macro_rules! get {
-            ($name:literal) => {
-                self.settings
-                    .scalar_at(const { Settings::scalar_index($name) })
-            };
-        }
+        let settings = &self.settings;
+        #[cfg(settings_chords)]
         if core::mem::take(&mut self.chord_dirty) {
             keyboard.chords.configure(
-                &self.settings.chords,
-                get!("chords.window"),
-                get!("chords.idleTime"),
+                &self.tables.chords,
+                settings.chords.window_ms,
+                settings.chords.idle_ms,
             );
         }
         if core::mem::take(&mut self.entry_map_dirty) {
             keyboard
                 .entries
-                .install_map(&self.settings.multi_actions, &self.aliases);
+                .install_map(&self.tables.multi_actions, &self.aliases);
         }
+        #[cfg(settings_multi)]
         if core::mem::take(&mut self.tap_hold_dirty) {
-            keyboard.entries.timing = keyboard_engine::gestures::Timing {
-                hold: get!("taphold.hold"),
-                tap_window: get!("taphold.tapWindow"),
-                overlap: get!("taphold.overlap") as u8,
-                min_hold: get!("taphold.minimumHold"),
-                prior: get!("taphold.priorInterval"),
-            };
+            keyboard.entries.timing = settings.tap_hold;
         }
+        #[cfg(settings_mouse)]
         if core::mem::take(&mut self.pointer_dirty) {
-            keyboard.pointer.configure([
-                get!("mouse.speed"),
-                get!("mouse.speedDelay"),
-                get!("mouse.accelSpeed"),
-                get!("mouse.accelDelay"),
-                get!("mouse.wheelSpeed"),
-                get!("mouse.wheelDelay"),
-                get!("mouse.speedLimit"),
-            ]);
+            keyboard.pointer.configure(settings.mouse);
         }
         if core::mem::take(&mut self.idle_dirty) {
-            keyboard.idle.configure(
-                get!("idleleds.time_limit"),
-                get!("idleleds.wireless"),
-                (get!("idleleds.true_sleep") != 0).then(|| get!("idleleds.true_sleep_time")),
-            );
+            #[cfg(settings_lighting)]
+            let wired = settings.lighting.wired.idle_timeout_s;
+            #[cfg(not(settings_lighting))]
+            let wired = 0;
+            #[cfg(settings_wireless_lighting)]
+            let wireless = settings.lighting.wireless.idle_timeout_s;
+            #[cfg(not(settings_wireless_lighting))]
+            let wireless = 0;
+            #[cfg(settings_battery)]
+            let sleep = settings
+                .power
+                .sleep_enabled
+                .then_some(settings.power.sleep_delay_s);
+            #[cfg(not(settings_battery))]
+            let sleep = None;
+            keyboard.idle.configure(wired, wireless, sleep);
         }
         if core::mem::take(&mut self.shift_dirty) {
-            keyboard.shift.configure(
-                get!("autoshift.enabled") != 0,
-                get!("autoshift.timeout"),
-                get!("capsword.enabled") != 0,
-                get!("capsword.timeout"),
-                get!("capsword.continuation") as u8,
-            );
+            keyboard
+                .shift
+                .configure(settings.auto_shift, settings.caps_word);
         }
         self.apply_macro_map(keyboard, &mut *emit);
     }
@@ -194,7 +187,7 @@ impl Model {
             Some(Remap::Aliases(cursor)) => {
                 if self
                     .aliases
-                    .rebuild_step(&self.settings.multi_actions, cursor)
+                    .rebuild_step(&self.tables.multi_actions, cursor)
                 {
                     return true;
                 }
@@ -206,7 +199,7 @@ impl Model {
         for code in &mut self.custom[start..end] {
             let binding = self.aliases.read(*code);
             self.alias_rewrites |= binding != *code;
-            let next = aliases::store(binding, &self.settings.multi_actions);
+            let next = aliases::store(binding, &self.tables.multi_actions);
             self.keymap_dirty |= next != *code;
             *code = next;
         }
@@ -214,7 +207,7 @@ impl Model {
             let mut cursor = aliases::Rebuild::default();
             if !self
                 .aliases
-                .rebuild_step(&self.settings.multi_actions, &mut cursor)
+                .rebuild_step(&self.tables.multi_actions, &mut cursor)
             {
                 self.remap_remaining = None;
                 return false;
@@ -226,54 +219,62 @@ impl Model {
         true
     }
 
-    /// Marks what a changed setting needs re-applied.
-    pub(crate) fn scalar_changed(&mut self, name: &str) {
-        self.idle_dirty |= name.starts_with("idleleds.");
-        self.lighting.brightness |= name.starts_with("led.brightness");
-        self.lighting.mode |= matches!(name, "led.mode" | "led.fade" | "led.speed");
-        if name == "multiactions.map" {
-            self.entry_map_dirty = true;
-            self.remap_remaining = Some(Remap::Keys(self.entry_end));
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn set(&mut self, field: Field, value: u16) -> Result<(), Rejected> {
+        use Field::*;
+        field.set(&mut self.settings, value)?;
+        match field {
+            ChordWindow | ChordIdle => self.chord_dirty = true,
+            CapsWordEnabled | CapsWordIdleTimeout | ContinueOnDigits | ContinueOnBackspace
+            | AutoShiftEnabled | AutoShiftHold => self.shift_dirty = true,
+            HoldTime | DoubleTapWindow | Overlap | MinimumHold | TypingProtection => {
+                self.tap_hold_dirty = true
+            }
+            MouseSpeed
+            | MouseRepeat
+            | MouseAcceleration
+            | MouseAccelerationInterval
+            | ScrollSpeed
+            | ScrollRepeat
+            | MouseMaxSpeed => self.pointer_dirty = true,
+            WiredKeys | WiredUnderglow | WirelessKeys | WirelessUnderglow => {
+                self.lighting.brightness = true
+            }
+            LayerFade | AnimationSpeed => self.lighting.mode = true,
+            SleepEnabled | SleepDelay | WiredIdle | WirelessIdle => self.idle_dirty = true,
+            BatterySaving | TransmitPower | ChannelHop => {}
         }
-        self.tap_hold_dirty |= name.starts_with("taphold.");
-        self.pointer_dirty |= name.starts_with("mouse.");
-        self.chord_dirty |= name.starts_with("chords.");
-        self.shift_dirty |= name.starts_with("capsword.") || name.starts_with("autoshift.");
+        Ok(())
     }
 
-    pub fn supports_scalar_count(count: usize) -> bool {
-        count == Settings::COUNT || count == Settings::scalar_index("led.speed")
+    pub const fn scalar_count() -> usize {
+        SCHEMA.fields().len()
     }
 
-    pub fn fits_scalar_count(&self, count: usize) -> bool {
-        count == Settings::COUNT
-            || (count == Settings::scalar_index("led.speed")
-                && self.settings.scalar_at(Settings::scalar_index("led.speed")) == 100
-                && self.settings.scalar_at(Settings::scalar_index("led.fade")) <= 255)
-    }
-
-    pub fn scalar_count() -> usize {
-        Settings::COUNT
-    }
-
-    /// The stable name, minimum and maximum of a scalar setting.
     pub fn scalar_info(index: usize) -> Option<(&'static str, u16, u16)> {
-        Settings::field(index)
+        const INFO: [(&str, u16, u16); Model::scalar_count()] = {
+            let mut entries = [("", 0, 0); Model::scalar_count()];
+            let mut i = 0;
+            while i < entries.len() {
+                let field = SCHEMA.fields()[i];
+                let (min, max) = field.range();
+                entries[i] = (field.name(), min, max);
+                i += 1;
+            }
+            entries
+        };
+        INFO.get(index).copied()
     }
 
     pub fn scalar(&self, index: usize) -> Option<u16> {
-        (index < Settings::COUNT).then(|| self.settings.scalar_at(index))
+        Some(SCHEMA.field(index)?.get(&self.settings))
     }
 
-    /// Strict typed write: out of range values are rejected rather than clamped.
     pub fn set_scalar(&mut self, index: usize, value: u16) -> Result<(), Rejected> {
-        let (name, min, max) = Settings::field(index).ok_or(Rejected)?;
-        if !(min..=max).contains(&value) || (name == "wireless.rf.power" && value > 2) {
-            return Err(Rejected);
-        }
-        self.settings.set_scalar_at(index, value);
-        self.scalar_changed(name);
-        Ok(())
+        self.set(SCHEMA.field(index).ok_or(Rejected)?, value)
     }
 
     /// Write keys from `offset`, in raw key codes. Writing from zero in order matches a
@@ -289,7 +290,7 @@ impl Model {
         for (i, &key) in keys.iter().enumerate() {
             let at = offset + i;
             self.transparency.set(at, key);
-            self.custom[at] = aliases::store(key, &self.settings.multi_actions);
+            self.custom[at] = aliases::store(key, &self.tables.multi_actions);
             if conversion::is_tap_hold(key) || (MULTI_ACTION..=54107).contains(&key) {
                 self.pending_entry_end = at + 1;
             }
@@ -303,18 +304,19 @@ impl Model {
 
     pub fn set_multi_actions(&mut self, offset: usize, words: &[u16]) -> Result<(), Rejected> {
         let slot = self
-            .settings
+            .tables
             .multi_actions
             .get_mut(offset..offset + words.len())
             .ok_or(Rejected)?;
         slot.copy_from_slice(words);
-        self.scalar_changed("multiactions.map");
+        self.entry_map_dirty = true;
+        self.remap_remaining = Some(Remap::Keys(self.entry_end));
         Ok(())
     }
 
     pub fn set_macros(&mut self, offset: usize, bytes: &[u8]) -> Result<(), Rejected> {
         let slot = self
-            .settings
+            .tables
             .macros
             .get_mut(offset..offset + bytes.len())
             .ok_or(Rejected)?;
@@ -325,7 +327,7 @@ impl Model {
 
     pub fn set_palette(&mut self, offset: usize, bytes: &[u8]) -> Result<(), Rejected> {
         let slot = self
-            .settings
+            .tables
             .palette
             .get_mut(offset..offset + bytes.len())
             .ok_or(Rejected)?;
@@ -335,12 +337,7 @@ impl Model {
     }
 
     pub fn set_colors(&mut self, offset: usize, bytes: &[u8]) -> Result<(), Rejected> {
-        let slot = self
-            .settings
-            .colors
-            .get_mut(offset..offset + bytes.len())
-            .ok_or(Rejected)?;
-        slot.copy_from_slice(bytes);
+        self.tables.colors.write(offset, bytes).ok_or(Rejected)?;
         self.lighting.colors = true;
         Ok(())
     }
@@ -350,17 +347,17 @@ impl Model {
         if !(1..=289).contains(&args.len()) {
             return Err(Rejected);
         }
-        crate::chords::upload(&mut self.settings.chords, args[0], &args[1..]);
-        self.scalar_changed("chords.map");
+        crate::chords::upload(&mut self.tables.chords, args[0], &args[1..]);
+        self.chord_dirty = true;
         Ok(())
     }
 
     pub fn set_mode(&mut self, mode: u8) -> Result<(), Rejected> {
-        if mode > 10 {
+        if !keyboards::BOARD.features.supports_effect(mode) {
             return Err(Rejected);
         }
-        self.settings.mode = mode;
-        self.scalar_changed("led.mode");
+        self.tables.mode = mode;
+        self.lighting.mode = true;
         Ok(())
     }
 
@@ -370,38 +367,38 @@ impl Model {
     }
 
     pub fn multi_actions(&self) -> &[u16] {
-        &self.settings.multi_actions
+        &self.tables.multi_actions
     }
 
     pub fn chords(&self) -> &[u16] {
-        &self.settings.chords
+        &self.tables.chords
     }
 
     pub fn macros(&self) -> &[u8] {
-        &self.settings.macros
+        &self.tables.macros
     }
 
     pub fn palette(&self) -> &[u8] {
-        &self.settings.palette
+        &self.tables.palette
     }
 
-    pub fn colors(&self) -> &[u8] {
-        &self.settings.colors
+    pub fn colors(&self) -> &lighting::ColorMap {
+        &self.tables.colors
     }
 
     pub fn mode(&self) -> u8 {
-        self.settings.mode
+        self.tables.mode
     }
 
     /// Raw chord table words, as stored rather than in the upload form.
     pub fn set_chord_words(&mut self, offset: usize, words: &[u16]) -> Result<(), Rejected> {
         let slot = self
-            .settings
+            .tables
             .chords
             .get_mut(offset..offset + words.len())
             .ok_or(Rejected)?;
         slot.copy_from_slice(words);
-        self.scalar_changed("chords.map");
+        self.chord_dirty = true;
         Ok(())
     }
 }

@@ -1,142 +1,329 @@
-use crate::keyboard::idle::{SLEEP_SECONDS, WIRED_SECONDS, WIRELESS_SECONDS};
+//! Typed keyboard settings. Numeric indices are local to a board's configuration protocol.
 
-struct Scalar {
-    name: &'static str,
-    initial: u16,
-    min: u16,
-    max: u16,
+use crate::{Rejected, support::Support};
+pub use keyboard_engine::{
+    gestures::TapHold,
+    pointer::Mouse,
+    shift::{AutoShift, CapsWord},
+};
+use keyboards::Keyboard;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Chords {
+    pub window_ms: u16,
+    pub idle_ms: u16,
 }
 
-const fn scalar(name: &'static str, initial: u16, min: u16, max: u16) -> Scalar {
-    Scalar {
-        name,
-        initial,
-        min,
-        max,
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LightingProfile {
+    pub key_brightness: u8,
+    #[cfg(settings_underglow)]
+    pub underglow_brightness: u8,
+    pub idle_timeout_s: u16,
 }
 
-const fn byte(name: &'static str, initial: u8) -> Scalar {
-    scalar(name, initial as u16, 0, u8::MAX as u16)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lighting {
+    #[cfg(settings_animations)]
+    pub layer_fade_ms: u16,
+    #[cfg(settings_animations)]
+    pub animation_speed_percent: u8,
+    pub wired: LightingProfile,
+    #[cfg(settings_wireless_lighting)]
+    pub wireless: LightingProfile,
 }
 
-const FIELDS: &[Scalar] = &[
-    scalar("chords.window", crate::chords::DEFAULT_WINDOW_MS, 5, 500),
-    scalar("chords.idleTime", 100, 0, 1000),
-    scalar("capsword.enabled", 1, 0, 1),
-    scalar("capsword.timeout", 5000, 0, 30000),
-    scalar("capsword.continuation", 7, 0, 7),
-    scalar("autoshift.enabled", 0, 0, 1),
-    scalar("autoshift.timeout", 175, 50, 2000),
-    scalar("taphold.hold", 236, 0, 65535),
-    scalar("taphold.tapWindow", 144, 0, 65535),
-    scalar("taphold.overlap", 80, 0, 100),
-    byte("taphold.minimumHold", 50),
-    byte("taphold.priorInterval", 75),
-    byte("led.brightness", 255),
-    byte("led.brightnessUG", 255),
-    byte("led.brightness.wireless", 125),
-    byte("led.brightnessUG.wireless", 125),
-    scalar("led.fade", 0, 0, 2000),
-    scalar("idleleds.true_sleep", 0, 0, 1),
-    scalar("idleleds.true_sleep_time", SLEEP_SECONDS, 0, 65535),
-    scalar("idleleds.time_limit", WIRED_SECONDS, 0, 65535),
-    scalar("idleleds.wireless", WIRELESS_SECONDS, 0, 65535),
-    byte("mouse.speed", 1),
-    scalar("mouse.speedDelay", 1, 0, 65535),
-    byte("mouse.accelSpeed", 1),
-    scalar("mouse.accelDelay", 64, 0, 65535),
-    byte("mouse.wheelSpeed", 1),
-    scalar("mouse.wheelDelay", 50, 0, 65535),
-    byte("mouse.speedLimit", 127),
-    byte("wireless.battery.savingMode", 0),
-    byte("wireless.rf.power", 0),
-    scalar("wireless.rf.channelHop", 0, 0, u16::MAX),
-    scalar("led.speed", 100, 25, 200),
-];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Power {
+    pub sleep_enabled: bool,
+    pub sleep_delay_s: u16,
+    pub battery_saving_mode: u8,
+}
 
-#[repr(C, align(4))]
-pub(super) struct Settings {
-    pub(super) macros: [u8; 2048],
-    pub(super) colors: [u8; keyboard_engine::geometry::COLORS],
-    pub(super) palette: [u8; 64],
-    pub(super) multi_actions: [u16; 774],
-    pub(super) mode: u8,
-    values: [u16; FIELDS.len()],
-    pub(super) chords: [u16; 289],
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rf {
+    pub transmit_power: u8,
+    pub channel_hop: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    #[cfg(settings_chords)]
+    pub chords: Chords,
+    pub caps_word: CapsWord,
+    pub auto_shift: AutoShift,
+    #[cfg(settings_multi)]
+    pub tap_hold: TapHold,
+    #[cfg(settings_lighting)]
+    pub lighting: Lighting,
+    #[cfg(settings_battery)]
+    pub power: Power,
+    #[cfg(settings_mouse)]
+    pub mouse: Mouse,
+    #[cfg(settings_wireless)]
+    pub rf: Rf,
 }
 
 impl Settings {
-    pub(super) const fn new() -> Self {
-        let mut chords = [0; 289];
-        let mut i = 1;
-        while i < chords.len() {
-            if (i - 1) % 9 < 6 {
-                chords[i] = 255;
+    pub const DEFAULT: Self = Self {
+        #[cfg(settings_chords)]
+        chords: Chords {
+            window_ms: keyboard_engine::chords::DEFAULT_WINDOW_MS,
+            idle_ms: 100,
+        },
+        caps_word: CapsWord::DEFAULT,
+        auto_shift: AutoShift::DEFAULT,
+        #[cfg(settings_multi)]
+        tap_hold: TapHold::DEFAULT,
+        #[cfg(settings_lighting)]
+        lighting: Lighting {
+            #[cfg(settings_animations)]
+            layer_fade_ms: 0,
+            #[cfg(settings_animations)]
+            animation_speed_percent: 100,
+            wired: LightingProfile {
+                key_brightness: 255,
+                #[cfg(settings_underglow)]
+                underglow_brightness: 255,
+                idle_timeout_s: keyboard_engine::keyboard::idle::WIRED_SECONDS,
+            },
+            #[cfg(settings_wireless_lighting)]
+            wireless: LightingProfile {
+                key_brightness: 125,
+                #[cfg(settings_underglow)]
+                underglow_brightness: 125,
+                idle_timeout_s: keyboard_engine::keyboard::idle::WIRELESS_SECONDS,
+            },
+        },
+        #[cfg(settings_battery)]
+        power: Power {
+            sleep_enabled: false,
+            sleep_delay_s: keyboard_engine::keyboard::idle::SLEEP_SECONDS,
+            battery_saving_mode: 0,
+        },
+        #[cfg(settings_mouse)]
+        mouse: Mouse::DEFAULT,
+        #[cfg(settings_wireless)]
+        rf: Rf {
+            transmit_power: 0,
+            channel_hop: 0,
+        },
+    };
+
+    pub fn brightness(&self) -> [[u8; 2]; 2] {
+        #[cfg(settings_lighting)]
+        let wired = self.lighting.wired.brightness();
+        #[cfg(not(settings_lighting))]
+        let wired = [0; 2];
+        #[cfg(settings_wireless_lighting)]
+        let wireless = self.lighting.wireless.brightness();
+        #[cfg(not(settings_wireless_lighting))]
+        let wireless = [0; 2];
+        [wired, wireless]
+    }
+}
+
+#[cfg(settings_lighting)]
+impl LightingProfile {
+    fn brightness(self) -> [u8; 2] {
+        #[cfg(settings_underglow)]
+        let strip = self.underglow_brightness;
+        #[cfg(not(settings_underglow))]
+        let strip = 0;
+        [self.key_brightness, strip]
+    }
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+macro_rules! fields {
+    ($($number:literal $id:ident $([$gate:ident])? => $group:ident $(.$member:ident)+, $min:literal..=$max:literal;)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u8)]
+        pub enum Field { $($id = $number,)* }
+
+        impl Field {
+            pub const ALL: &[Self] = &[$(Self::$id,)*];
+
+            pub const fn from_id(id: u8) -> Option<Self> {
+                match id { $($number => Some(Self::$id),)* _ => None }
+            }
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|field| field.name() == name)
+            }
+
+            pub const fn path(self) -> &'static [&'static str] {
+                match self { $(Self::$id => &[stringify!($group), $(stringify!($member)),+],)* }
+            }
+
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$id => concat!(stringify!($group), $(".", stringify!($member)),+),)*
+                }
+            }
+
+            pub const fn range(self) -> (u16, u16) {
+                match self { $(Self::$id => ($min, $max),)* }
+            }
+
+            pub fn get(self, settings: &Settings) -> u16 {
+                match self {
+                    $( $(#[cfg($gate)])? Self::$id => settings.$group$(.$member)+ as u16,
+                       $(#[cfg(not($gate))] Self::$id => 0,)? )*
+                }
+            }
+
+            pub fn set(self, settings: &mut Settings, value: u16) -> Result<(), Rejected> {
+                let (min, max) = self.range();
+                if !(min..=max).contains(&value) {
+                    return Err(Rejected);
+                }
+                match self {
+                    $( $(#[cfg($gate)])? Self::$id => settings.$group$(.$member)+ = Value::from_wire(value),
+                       $(#[cfg(not($gate))] Self::$id => return Err(Rejected),)? )*
+                }
+                Ok(())
+            }
+        }
+    };
+}
+
+trait Value {
+    fn from_wire(value: u16) -> Self;
+}
+
+impl Value for bool {
+    fn from_wire(value: u16) -> Self {
+        value != 0
+    }
+}
+impl Value for u8 {
+    fn from_wire(value: u16) -> Self {
+        value as u8
+    }
+}
+impl Value for u16 {
+    fn from_wire(value: u16) -> Self {
+        value
+    }
+}
+
+fields! {
+    0 ChordWindow [settings_chords] => chords.window_ms, 5..=500;
+    1 ChordIdle [settings_chords] => chords.idle_ms, 0..=1000;
+    2 CapsWordEnabled => caps_word.enabled, 0..=1;
+    3 CapsWordIdleTimeout => caps_word.idle_timeout_ms, 0..=30000;
+    4 ContinueOnDigits => caps_word.continue_on_digits, 0..=1;
+    32 ContinueOnBackspace => caps_word.continue_on_backspace, 0..=1;
+    5 AutoShiftEnabled => auto_shift.enabled, 0..=1;
+    6 AutoShiftHold => auto_shift.hold_ms, 50..=2000;
+    7 HoldTime [settings_multi] => tap_hold.hold_ms, 0..=65535;
+    8 DoubleTapWindow [settings_multi] => tap_hold.double_tap_ms, 0..=65535;
+    9 Overlap [settings_multi] => tap_hold.overlap_percent, 0..=100;
+    10 MinimumHold [settings_multi] => tap_hold.minimum_hold_ms, 0..=255;
+    11 TypingProtection [settings_multi] => tap_hold.typing_protection_ms, 0..=255;
+    12 WiredKeys [settings_lighting] => lighting.wired.key_brightness, 0..=255;
+    13 WiredUnderglow [settings_underglow] => lighting.wired.underglow_brightness, 0..=255;
+    14 WirelessKeys [settings_wireless_lighting] => lighting.wireless.key_brightness, 0..=255;
+    15 WirelessUnderglow [settings_wireless_underglow] => lighting.wireless.underglow_brightness, 0..=255;
+    16 LayerFade [settings_animations] => lighting.layer_fade_ms, 0..=2000;
+    17 SleepEnabled [settings_battery] => power.sleep_enabled, 0..=1;
+    18 SleepDelay [settings_battery] => power.sleep_delay_s, 0..=65535;
+    19 WiredIdle [settings_lighting] => lighting.wired.idle_timeout_s, 0..=65535;
+    20 WirelessIdle [settings_wireless_lighting] => lighting.wireless.idle_timeout_s, 0..=65535;
+    21 MouseSpeed [settings_mouse] => mouse.speed, 0..=127;
+    22 MouseRepeat [settings_mouse] => mouse.repeat_ms, 0..=65535;
+    23 MouseAcceleration [settings_mouse] => mouse.acceleration, 0..=255;
+    24 MouseAccelerationInterval [settings_mouse] => mouse.acceleration_interval_ms, 0..=65535;
+    25 ScrollSpeed [settings_mouse] => mouse.scroll_speed, 0..=127;
+    26 ScrollRepeat [settings_mouse] => mouse.scroll_repeat_ms, 0..=65535;
+    27 MouseMaxSpeed [settings_mouse] => mouse.max_speed, 0..=255;
+    28 BatterySaving [settings_battery] => power.battery_saving_mode, 0..=255;
+    29 TransmitPower [settings_wireless] => rf.transmit_power, 0..=2;
+    30 ChannelHop [settings_wireless] => rf.channel_hop, 0..=65535;
+    31 AnimationSpeed [settings_animations] => lighting.animation_speed_percent, 25..=200;
+}
+
+impl Field {
+    pub const fn supported(self, board: &Keyboard) -> bool {
+        use Field::*;
+        let f = Support::for_board(board);
+        match self {
+            ChordWindow | ChordIdle => f.chords,
+            HoldTime | DoubleTapWindow | Overlap | MinimumHold | TypingProtection => f.multi,
+            MouseSpeed
+            | MouseRepeat
+            | MouseAcceleration
+            | MouseAccelerationInterval
+            | ScrollSpeed
+            | ScrollRepeat
+            | MouseMaxSpeed => f.mouse,
+            WiredKeys | WiredIdle => f.lighting,
+            LayerFade | AnimationSpeed => f.animations,
+            WiredUnderglow => f.underglow,
+            WirelessKeys | WirelessIdle => f.wireless_lighting,
+            WirelessUnderglow => f.wireless_underglow,
+            SleepEnabled | SleepDelay | BatterySaving => f.battery,
+            TransmitPower | ChannelHop => f.wireless,
+            CapsWordEnabled | CapsWordIdleTimeout | ContinueOnDigits | ContinueOnBackspace
+            | AutoShiftEnabled | AutoShiftHold => true,
+        }
+    }
+
+    pub const fn brightness(self) -> bool {
+        matches!(
+            self,
+            Self::WiredKeys | Self::WiredUnderglow | Self::WirelessKeys | Self::WirelessUnderglow
+        )
+    }
+}
+
+pub const SCHEMA: Schema = Schema::for_board(&keyboards::BOARD);
+
+#[derive(Clone, Copy)]
+pub struct Schema {
+    fields: [Field; Field::ALL.len()],
+    len: usize,
+}
+
+impl Schema {
+    pub const fn for_board(board: &Keyboard) -> Self {
+        let mut schema = Self {
+            fields: [Field::ALL[0]; Field::ALL.len()],
+            len: 0,
+        };
+        let mut i = 0;
+        while i < Field::ALL.len() {
+            let field = Field::ALL[i];
+            if field.supported(board) {
+                schema.fields[schema.len] = field;
+                schema.len += 1;
             }
             i += 1;
         }
-        let mut values = [0; FIELDS.len()];
-        let mut i = 0;
-        while i < values.len() {
-            values[i] = FIELDS[i].initial;
-            i += 1;
-        }
-        Self {
-            mode: 0,
-            values,
-            chords,
-            multi_actions: [0; 774],
-            macros: [0; 2048],
-            palette: keyboard_engine::layout::default_palette(),
-            colors: keyboard_engine::layout::default_colors(),
+        schema
+    }
+
+    pub const fn fields(&self) -> &[Field] {
+        self.fields.split_at(self.len).0
+    }
+
+    pub const fn field(&self, index: usize) -> Option<Field> {
+        if index < self.len {
+            Some(self.fields[index])
+        } else {
+            None
         }
     }
 
-    pub(super) fn brightness(&self) -> [[u8; 2]; 2] {
-        const CHANNELS: [[usize; 2]; 2] = [
-            [
-                Settings::scalar_index("led.brightness"),
-                Settings::scalar_index("led.brightnessUG"),
-            ],
-            [
-                Settings::scalar_index("led.brightness.wireless"),
-                Settings::scalar_index("led.brightnessUG.wireless"),
-            ],
-        ];
-        CHANNELS.map(|pair| pair.map(|index| self.values[index] as u8))
-    }
-
-    pub(super) const COUNT: usize = FIELDS.len();
-
-    pub(super) const fn scalar_index(name: &str) -> usize {
-        let bytes = name.as_bytes();
-        let mut i = 0;
-        while i < FIELDS.len() {
-            let candidate = FIELDS[i].name.as_bytes();
-            if candidate.len() == bytes.len() {
-                let mut j = 0;
-                while j < bytes.len() && bytes[j] == candidate[j] {
-                    j += 1;
-                }
-                if j == bytes.len() {
-                    return i;
-                }
-            }
-            i += 1;
-        }
-        panic!("unknown scalar setting")
-    }
-
-    pub(super) fn field(index: usize) -> Option<(&'static str, u16, u16)> {
-        FIELDS.get(index).map(|f| (f.name, f.min, f.max))
-    }
-
-    pub(super) fn set_scalar_at(&mut self, index: usize, value: u16) {
-        self.values[index] = value;
-    }
-
-    pub(super) fn scalar_at(&self, index: usize) -> u16 {
-        self.values[index]
+    pub fn info(&self, index: usize) -> Option<(&'static str, u16, u16)> {
+        let field = self.field(index)?;
+        let (min, max) = field.range();
+        Some((field.name(), min, max))
     }
 }

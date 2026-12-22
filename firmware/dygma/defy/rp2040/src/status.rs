@@ -9,12 +9,36 @@ pub enum Battery {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum BluetoothSlot {
+    One,
+    Two,
+    Three,
+    Four,
+    Five,
+    Inactive,
+}
+
+impl BluetoothSlot {
+    fn from_index(index: u8) -> Self {
+        match index {
+            0 => Self::One,
+            1 => Self::Two,
+            2 => Self::Three,
+            3 => Self::Four,
+            4 => Self::Five,
+            _ => Self::Inactive,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Battery,
     Pairing {
         paired: u8,
-        connected: Option<u8>,
-        advertising: Option<u8>,
+        connected: BluetoothSlot,
+        advertising: BluetoothSlot,
         erased: bool,
     },
 }
@@ -56,8 +80,8 @@ impl Status {
         };
         Ok(Self::Pairing {
             paired,
-            connected: (connected != 5).then_some(connected),
-            advertising: (advertising != 6).then_some(advertising),
+            connected: BluetoothSlot::from_index(connected),
+            advertising: BluetoothSlot::from_index(advertising),
             erased: erased != 0,
         })
     }
@@ -69,7 +93,7 @@ impl Status {
                 advertising,
                 erased,
                 ..
-            } => advertising.is_some() || (erased && ms < 2000),
+            } => advertising != BluetoothSlot::Inactive || (erased && ms < 2000),
         }
     }
 
@@ -107,7 +131,7 @@ impl Status {
                 if erased && ms < 2000 {
                     return if ms < 1000 { BLUE } else { OFF };
                 }
-                if index >= 35 && advertising.is_some() {
+                if index >= 35 && advertising != BluetoothSlot::Inactive {
                     let head = (ms / 40 % 53) as usize;
                     return if index - 35 == head || index - 35 == (head + 1) % 53 {
                         BLUE
@@ -124,10 +148,11 @@ impl Status {
                 }
                 let channel = (if right { 5 - column } else { column - 1 }) as u8;
                 let saved = paired & (1 << channel) != 0;
-                let active = connected == Some(channel);
+                let slot = BluetoothSlot::from_index(channel);
+                let active = connected == slot;
                 if index >= 7 {
                     if saved || active { [255, 0, 0, 0] } else { OFF }
-                } else if advertising == Some(channel) {
+                } else if advertising == slot {
                     [0, 0, pulse(ms / 8), 0]
                 } else if active {
                     GREEN
@@ -147,6 +172,31 @@ mod tests {
     use dygma_protocol::{Packet, Side};
 
     #[test]
+    fn pairing_preserves_all_slots_and_both_inactive_codes() {
+        use BluetoothSlot::*;
+        let slots = [One, Two, Three, Four, Five];
+        for index in 0..=u8::MAX {
+            let connected = Status::pairing(&[0, index, 6, 0, 0]);
+            let advertising = Status::pairing(&[0, 5, index, 0, 0]);
+            assert_eq!(connected.is_ok(), index <= 5);
+            assert_eq!(advertising.is_ok(), index < 5 || index == 6);
+            let slot = slots.get(usize::from(index)).copied().unwrap_or(Inactive);
+            if let Ok(status) = connected {
+                assert!(
+                    matches!(status, Status::Pairing { connected, advertising: Inactive, .. } if connected == slot)
+                );
+                assert!(!status.animated(None, 0));
+            }
+            if let Ok(status) = advertising {
+                assert!(
+                    matches!(status, Status::Pairing { advertising, connected: Inactive, .. } if advertising == slot)
+                );
+                assert_eq!(status.animated(None, 0), index < 5);
+            }
+        }
+    }
+
+    #[test]
     fn battery_cells_and_charging_across_wrap() {
         let mut h = Half::new(Side::Left);
         h.lights
@@ -160,6 +210,13 @@ mod tests {
         let start = u32::MAX - 100;
         h.lights.tick(start, Side::Left, [0; 5]);
         h.set_status(Some(Status::Battery));
+        if !crate::LIGHTING {
+            h.set_battery(Some(Battery::Charging));
+            assert!(!h.lights.tick(160, Side::Left, [0; 5]));
+            assert_eq!(h.lights.key_buffer(), [0; 198]);
+            assert_eq!(h.lights.strip_buffer(255), [0; 53]);
+            return;
+        }
         for (level, count) in [
             (0, 0),
             (20, 0),
@@ -209,6 +266,13 @@ mod tests {
             h.lights.tick(0, side, [0; 5]);
             let data = [0xd4, 0x8e, 0x80, 0x1f, 0, 0, 0, 20, 1, 1, 2, 0, 1];
             h.lights.accept(packet(21, &data)).unwrap();
+            if !crate::LIGHTING {
+                assert!(h.lights.status().is_none());
+                assert!(!h.lights.tick(1000, side, [0; 5]));
+                assert_eq!(h.lights.key_buffer(), [0; 198]);
+                assert_eq!(h.lights.strip_buffer(255), [0; 53]);
+                continue;
+            }
             assert_eq!(h.lights.rgbw(30), BLUE);
             assert!(h.lights.tick(1000, side, [0; 5]));
             assert_eq!(h.lights.key_buffer(), [0; 198]);

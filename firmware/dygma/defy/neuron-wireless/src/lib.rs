@@ -29,6 +29,8 @@ pub use nvmc::store::BondFlash;
 #[cfg(all(feature = "rf-replay", target_os = "none"))]
 pub mod rf_host;
 pub mod rf_resources;
+#[cfg(any(feature = "first-save", not(target_os = "none")))]
+pub mod save_timing;
 pub mod vbus;
 
 pub use neuron::Neuron;

@@ -14,7 +14,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | --- | --- |
 | `Describe` | Protocol version, firmware version, keyboard, rows, columns, layer limit, scalar count, table lengths and the layer name length |
 | `ReadTable`, `WriteTable` | Slices of keys, multi-action entries, chords, macros, palette or colors. Word tables are little endian and must be word aligned |
-| `ScalarInfo`, `ReadScalar`, `WriteScalar` | Name, range and value of each scalar setting. Writes outside the range are rejected rather than clamped |
+| `ScalarInfo`, `ReadScalar`, `WriteScalar` | Name, range and value of each setting supported by the current board. Out of range writes are rejected |
 | `ReadLayerName`, `WriteLayerName` | Up to 12 bytes of UTF-8 per layer |
 | `ReadMode`, `WriteMode` | LED mode, 0 to 10 |
 | `Layers`, `MoveToLayer` | Displayed layer and active mask, or a move |
@@ -33,6 +33,10 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `Maintenance(LeftRecovery(step))` | Arm, press the top right key, check status and confirm to open the left scanner service. The confirmation works with the left scanner offline. |
 
 Maintenance is appended to the request list. Unsupported builds reject it. A reply acknowledges a request and does not confirm a successful restart. Verify the new HID session or the two wired links afterwards. None of the maintenance requests writes flash.
+
+The colour table uses one byte per LED over HID. Offsets and lengths must be even. Each byte is a palette index from 0 to 15. An invalid index rejects the entire write. The [stored representation](settings-store.md#record) packs two indices per byte.
+
+The [settings schema](../crates/keyboard-settings/src/settings.rs) supplies names such as `caps_word.idle_timeout_ms` and `lighting.wired.key_brightness`. Match the firmware and Configurator builds. Read the advertised fields on connection and use their indices only for that session. A board without strips omits both underglow fields. A board without animations omits the speed and layer fade controls and rejects those effects.
 
 Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for Follow and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
 

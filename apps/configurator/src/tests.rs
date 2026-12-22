@@ -5,6 +5,7 @@ use crate::app::{Link, Page, State, Tone};
 use crate::device::Port;
 use crate::model::{chords, keycode as kc, macros, multi_actions};
 use config_protocol::{self as protocol, MAX_MESSAGE, Request, Response, Table};
+use keyboard_settings::Field;
 use rune::{Env, Runtime};
 
 fn sized(state: State, size: (f32, f32)) -> Runtime<State> {
@@ -100,9 +101,9 @@ fn connecting_reads_every_setting() {
     assert_eq!(kb.keys.len(), 800);
     assert_eq!((kb.key(0, 0), kb.key(1, 1)), (41, 0x3a));
     assert_eq!(kb.layout.unwrap().name, "Dygma Defy");
-    assert_eq!(kb.scalars.len(), keyboard_settings::Model::scalar_count());
-    assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 236);
-    assert_eq!(kb.scalar("chords.window").unwrap().1.value, 30);
+    assert_eq!(kb.fields.len(), keyboard_settings::Model::scalar_count());
+    assert_eq!(kb.settings.tap_hold.hold_ms, 236);
+    assert_eq!(kb.settings.chords.window_ms, 30);
     assert_eq!(kb.layer_names[..2], ["Qwerty", "Numpad"]);
     assert_eq!(kb.layer_title(2), "Layer 3");
     assert_eq!(kb.keyscan, 15);
@@ -162,8 +163,8 @@ fn manifest_features_control_the_layout_editor() {
         }
         click(&mut rt, "nav/Preferences");
         for (id, enabled) in [
-            ("setting/taphold.hold", features.multi),
-            ("setting/chords.window", features.chords),
+            ("setting/tap_hold.hold_ms", features.multi),
+            ("setting/chords.window_ms", features.chords),
             ("prefs-tab/Mouse", features.mouse),
             ("prefs-tab/Lighting", features.lighting),
             ("prefs-tab/Battery", features.battery),
@@ -207,15 +208,15 @@ fn a_plain_keyboard_edits_the_whole_key_without_gesture_controls() {
     assert_eq!(device_words(&mut rt.state, Table::Keys, 18)[17], 4);
     assert!(rt.state.ready().unwrap().multi_actions.is_empty());
     click(&mut rt, "nav/Preferences");
-    assert!(rt.find("setting/autoshift.enabled").is_some());
+    assert!(rt.find("setting/auto_shift.enabled").is_some());
     for id in [
         "prefs-tab/Lighting",
         "prefs-tab/Battery",
         "prefs-tab/Radio",
         "prefs-tab/Mouse",
-        "setting/taphold.hold",
+        "setting/tap_hold.hold_ms",
         "setting/mouse.speed",
-        "setting/chords.window",
+        "setting/chords.window_ms",
     ] {
         assert!(rt.find(id).is_none(), "{id}");
     }
@@ -1042,16 +1043,16 @@ fn chord_settings_are_editable_on_all_keyboards() {
         let mut rt = sized(state, (1360., 1800.));
         assert!(rt.find("picker-tab/Chords").is_some());
         click(&mut rt, "nav/Preferences");
-        for (name, initial, value) in [("chords.window", 30, 45), ("chords.idleTime", 100, 0)] {
+        for (field, initial, value) in [(Field::ChordWindow, 30, 45), (Field::ChordIdle, 100, 0)] {
+            let name = field.name();
             assert!(rt.find(&format!("setting/{name}")).is_some());
-            let (index, scalar) = rt.state.ready().unwrap().scalar(name).unwrap();
-            assert_eq!(scalar.value, initial);
-            rt.state.set_scalar(index, value);
+            assert_eq!(field.get(&rt.state.ready().unwrap().settings), initial);
+            rt.state.set_setting(field, value);
         }
         rt.state.reload();
         let kb = rt.state.ready().unwrap();
-        assert_eq!(kb.scalar("chords.window").unwrap().1.value, 45);
-        assert_eq!(kb.scalar("chords.idleTime").unwrap().1.value, 0);
+        assert_eq!(kb.settings.chords.window_ms, 45);
+        assert_eq!(kb.settings.chords.idle_ms, 0);
     }
 }
 
@@ -1063,36 +1064,30 @@ fn all_settings_are_reachable_from_their_device_menus() {
     let (x, y) = rt.find("prefs/Keys").unwrap();
     rt.wheel(x, y, -600.);
     settle(&mut rt);
-    for (bit, expected) in [(1, 6), (4, 2), (1, 3), (4, 7)] {
-        click(&mut rt, &format!("setting/capsword.continuation/{bit}"));
-        assert_eq!(
-            rt.state
-                .ready()
-                .unwrap()
-                .scalar("capsword.continuation")
-                .unwrap()
-                .1
-                .value,
-            expected
-        );
+    for field in [Field::ContinueOnDigits, Field::ContinueOnBackspace] {
+        let key = format!("setting/{}", field.name());
+        for expected in [0, 1] {
+            click(&mut rt, &key);
+            assert_eq!(field.get(&rt.state.ready().unwrap().settings), expected);
+        }
     }
     click(&mut rt, "prefs-tab/Mouse");
-    for name in [
-        "speed",
-        "speedDelay",
-        "accelSpeed",
-        "accelDelay",
-        "speedLimit",
-        "wheelSpeed",
-        "wheelDelay",
+    for field in [
+        Field::MouseSpeed,
+        Field::MouseRepeat,
+        Field::MouseAcceleration,
+        Field::MouseAccelerationInterval,
+        Field::MouseMaxSpeed,
+        Field::ScrollSpeed,
+        Field::ScrollRepeat,
     ] {
-        assert!(rt.find(&format!("setting/mouse.{name}")).is_some());
+        assert!(rt.find(&format!("setting/{}", field.name())).is_some());
     }
     click(&mut rt, "prefs-tab/Radio");
-    assert!(rt.find("setting/wireless.rf.channelHop").is_none());
+    assert!(rt.find("setting/rf.channel_hop").is_none());
     click(&mut rt, "prefs-tab/Backups");
     assert!(rt.find("backup-restore").is_some());
-    assert!(rt.find("setting/wireless.rf.channelHop").is_none());
+    assert!(rt.find("setting/rf.channel_hop").is_none());
 }
 
 #[test]
@@ -1100,14 +1095,13 @@ fn settings_write_scalars_layout_and_mode() {
     let mut rt = sized(connected(), (1360.0, 2600.0));
     click(&mut rt, "nav/Preferences");
     click(&mut rt, "default-layer/3");
-    click(&mut rt, "setting/autoshift.enabled");
-    let (index, _) = rt.state.ready().unwrap().scalar("taphold.hold").unwrap();
-    rt.state.set_scalar(index, 300);
-    rt.state.set_scalar(index, 300);
+    click(&mut rt, "setting/auto_shift.enabled");
+    rt.state.set_setting(Field::HoldTime, 300);
+    rt.state.set_setting(Field::HoldTime, 300);
     click(&mut rt, "prefs-tab/Lighting");
     click(&mut rt, "led-mode/2");
     click(&mut rt, "prefs-tab/Radio");
-    click(&mut rt, "setting/wireless.rf.power/2");
+    click(&mut rt, "setting/rf.transmit_power/2");
     click(&mut rt, "prefs-tab/Backups");
     assert!(rt.find("backup-save").is_some());
     assert!(rt.find("keyscan").is_none());
@@ -1115,9 +1109,9 @@ fn settings_write_scalars_layout_and_mode() {
     rt.state.reload();
     let kb = rt.state.ready().unwrap();
     assert_eq!((kb.default_layer, kb.mode), (3, 2));
-    assert_eq!(kb.scalar("autoshift.enabled").unwrap().1.value, 1);
-    assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 300);
-    assert_eq!(kb.scalar("wireless.rf.power").unwrap().1.value, 2);
+    assert!(kb.settings.auto_shift.enabled);
+    assert_eq!(kb.settings.tap_hold.hold_ms, 300);
+    assert_eq!(kb.settings.rf.transmit_power, 2);
 }
 
 #[test]
@@ -1125,36 +1119,26 @@ fn battery_controls_keep_the_sleep_delay_separate_from_energy_saving() {
     let mut rt = sized(connected(), (1360., 1240.));
     click(&mut rt, "nav/Preferences");
     click(&mut rt, "prefs-tab/Battery");
-    let delay = "setting/idleleds.true_sleep_time";
-    click(&mut rt, "setting/wireless.battery.savingMode");
+    let delay = "setting/power.sleep_delay_s";
+    click(&mut rt, "setting/power.battery_saving_mode");
     assert!(rt.find(delay).is_none());
     assert!(rt.find("sleep-summary").is_none());
-    click(&mut rt, "setting/idleleds.true_sleep");
+    click(&mut rt, "setting/power.sleep_enabled");
     assert!(rt.find("sleep-summary").is_some());
     click(&mut rt, delay);
-    let saved = rt
-        .state
-        .ready()
-        .unwrap()
-        .scalar("idleleds.true_sleep_time")
-        .unwrap()
-        .1
-        .value;
+    let saved = rt.state.ready().unwrap().settings.power.sleep_delay_s;
     assert!((120..3600).contains(&saved));
     assert_eq!(saved % 60, 0);
-    click(&mut rt, "setting/idleleds.true_sleep");
+    click(&mut rt, "setting/power.sleep_enabled");
     assert!(rt.find(delay).is_none());
-    click(&mut rt, "setting/idleleds.true_sleep");
+    click(&mut rt, "setting/power.sleep_enabled");
     rt.state.save();
     rt.state.reload();
     let kb = rt.state.ready().unwrap();
-    assert_eq!(kb.scalar("wireless.battery.savingMode").unwrap().1.value, 1);
-    assert_eq!(kb.scalar("idleleds.true_sleep").unwrap().1.value, 1);
-    assert_eq!(
-        kb.scalar("idleleds.true_sleep_time").unwrap().1.value,
-        saved
-    );
-    assert_eq!(kb.scalar("idleleds.wireless").unwrap().1.value, 300);
+    assert_eq!(kb.settings.power.battery_saving_mode, 1);
+    assert!(kb.settings.power.sleep_enabled);
+    assert_eq!(kb.settings.power.sleep_delay_s, saved);
+    assert_eq!(kb.settings.lighting.wireless.idle_timeout_s, 300);
 }
 
 #[test]
@@ -1174,8 +1158,7 @@ fn a_backup_restores_every_setting() {
     s.set_mode(3);
     s.set_default_layer(2);
     s.set_keyscan(20);
-    let (index, _) = s.ready().unwrap().scalar("taphold.hold").unwrap();
-    s.set_scalar(index, 321);
+    s.set_setting(Field::HoldTime, 321);
     let record = s.record().unwrap();
     assert!(record.len() < keyboard_settings::MAX_RECORD);
     assert!(keyboard_settings::Model::decode_record(&record).is_ok());
@@ -1196,7 +1179,7 @@ fn a_backup_restores_every_setting() {
         (a.mode, a.default_layer, a.keyscan),
         (b.mode, b.default_layer, b.keyscan)
     );
-    assert_eq!(b.scalar("taphold.hold").unwrap().1.value, 321);
+    assert_eq!(b.settings.tap_hold.hold_ms, 321);
     assert_eq!(b.key(0, 17), 4);
     assert_eq!(other.record().unwrap(), record);
     assert!(b.dirty);
@@ -1205,7 +1188,7 @@ fn a_backup_restores_every_setting() {
 #[test]
 fn a_rejected_change_is_reported() {
     let mut s = connected();
-    s.set_mode(99);
+    s.write(&config_protocol::Request::WriteMode { mode: 99 });
     let (tone, line) = s.notice.clone().unwrap();
     assert_eq!(tone, Tone::Bad);
     assert!(line.contains("OutOfRange"), "{line}");
@@ -1278,15 +1261,12 @@ fn an_attached_keyboard_loads() {
         usize::from(layout.rows) * usize::from(layout.columns)
     );
     assert_eq!(kb.keys.len(), kb.positions() * usize::from(kb.layers()));
-    assert!(!kb.scalars.is_empty() && !kb.dirty);
+    assert!(!kb.fields.is_empty() && !kb.dirty);
     let record = s.record().expect("a backup record");
     assert!(keyboard_settings::Model::decode_record(&record).is_ok());
-    for scalar in &kb.scalars {
-        assert!(
-            (scalar.min..=scalar.max).contains(&scalar.value),
-            "{}",
-            scalar.name
-        );
+    for &field in &kb.fields {
+        let (min, max) = field.range();
+        assert!((min..=max).contains(&field.get(&kb.settings)), "{field:?}");
     }
     println!(
         "{} {} on {}, firmware {}, protocol {}: {} layers, {} macros, {} multi_actions, {} chords, {} scalars, store {:?}",
@@ -1299,7 +1279,7 @@ fn an_attached_keyboard_loads() {
         kb.macros.len(),
         kb.multi_actions.len(),
         kb.chords.len(),
-        kb.scalars.len(),
+        kb.fields.len(),
         kb.save,
     );
 }
@@ -1312,13 +1292,7 @@ fn discard_changes_writes_the_loaded_settings_back() {
     click(&mut rt, "key/17");
     click(&mut rt, "pick/4");
     change(&mut rt, |s| {
-        let scalar = &s.ready().unwrap().scalars[0];
-        let other = if scalar.value == scalar.min {
-            scalar.max
-        } else {
-            scalar.min
-        };
-        s.set_scalar(0, other);
+        s.set_setting(Field::ChordWindow, 40);
         s.ui.layer_name = rune::TextEdit::new("Scratch");
         s.rename_layer();
     });
@@ -2130,9 +2104,15 @@ fn voyager_never_requests_or_displays_batteries() {
     assert!(rt.find("prefs-tab/Battery").is_none());
     assert!(rt.find("battery-refresh").is_none());
     click(&mut rt, "prefs-tab/Lighting");
-    assert!(rt.find("setting/led.brightness.wireless").is_none());
-    assert!(rt.find("setting/led.brightnessUG").is_none());
-    assert!(rt.find("setting/led.brightness").is_some());
+    assert!(
+        rt.find("setting/lighting.wireless.key_brightness")
+            .is_none()
+    );
+    assert!(
+        rt.find("setting/lighting.wired.underglow_brightness")
+            .is_none()
+    );
+    assert!(rt.find("setting/lighting.wired.key_brightness").is_some());
 }
 
 #[test]
@@ -2170,8 +2150,8 @@ fn a_radio_does_not_imply_a_battery() {
     click(&mut rt, "nav/Preferences");
     click(&mut rt, "prefs-tab/Radio");
     assert!(rt.find("battery-refresh").is_none());
-    assert!(rt.find("setting/wireless.battery.savingMode").is_none());
-    assert!(rt.find("setting/wireless.rf.power/2").is_some());
+    assert!(rt.find("setting/power.battery_saving_mode").is_none());
+    assert!(rt.find("setting/rf.transmit_power/2").is_some());
 }
 
 #[test]
@@ -2407,6 +2387,50 @@ fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
 }
 
 #[test]
+fn light_keyboard_selector_and_manager_highlight_actions_on_hover() {
+    fn fill(rt: &Runtime<State>, key: &str) -> Option<rune::Color> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap()
+            .effective_fill
+    }
+    fn hovered(rt: &mut Runtime<State>, key: &str) -> Option<rune::Color> {
+        let before = fill(rt, key);
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_move(x, y);
+        settle(rt);
+        let after = fill(rt, key);
+        assert_ne!(before, after, "{key}");
+        rt.pointer_move(2., 2.);
+        settle(rt);
+        assert_eq!(fill(rt, key), before);
+        after
+    }
+    let mut s = connected();
+    s.manager.appearance = crate::ui::theme::Theme::Light;
+    let other = format!("switch/{}", s.id);
+    s.add_virtual(&keyboards::ZSA_VOYAGER);
+    let active = format!("switch/{}", s.id);
+    let mut rt = runtime(s);
+    hovered(&mut rt, "keyboard-select");
+    click(&mut rt, "keyboard-select");
+    let selected = fill(&rt, &active);
+    assert_ne!(hovered(&mut rt, &other), selected);
+    hovered(&mut rt, &active);
+    click(&mut rt, "manage-keyboards");
+    let p = rt.state.manager.appearance.palette(true);
+    for key in ["disconnect", "reload", "nav/Layout"] {
+        assert_eq!(fill(&rt, key), Some(p.card));
+        hovered(&mut rt, key);
+    }
+    assert_eq!(fill(&rt, "edit-device"), Some(p.primary));
+    hovered(&mut rt, "edit-device");
+    click(&mut rt, "edit-device");
+    assert_eq!(rt.state.page, Page::Layout);
+}
+
+#[test]
 fn switching_sessions_keeps_edits_and_routes_background_events() {
     let mut s = connected();
     let a = s.id;
@@ -2594,34 +2618,50 @@ fn macro_keys_leave_the_bottom_row_visible_on_a_phone() {
 }
 
 #[test]
-fn theme_picker_defaults_to_night_and_only_system_follows_the_desktop() {
+fn theme_picker_defaults_to_system_and_respects_manual_overrides() {
     use crate::ui::theme::Theme;
     let mut rt = runtime(connected());
     let original = rt.state.record().unwrap();
     click(&mut rt, "nav/Preferences");
-    assert_eq!(rt.state.manager.appearance, Theme::Night);
-    let dark = rt.clear_color();
+    assert_eq!(rt.state.manager.appearance, Theme::System);
     rt.set_system_dark(false);
     settle(&mut rt);
-    assert_eq!(rt.clear_color(), dark);
+    assert_eq!(
+        rt.clear_color(),
+        rune::Color::srgb(0xf4f4fb).premul_srgb(1.)
+    );
+    assert_eq!(Theme::ALL, [Theme::System, Theme::Dark, Theme::Light]);
     for choice in Theme::ALL {
         click(&mut rt, "appearance");
         click(&mut rt, &format!("appearance/{choice:?}"));
         assert_eq!(rt.state.manager.appearance, choice);
-        assert_eq!(rt.clear_color(), choice.palette(false).page.premul_srgb(1.));
         assert!(rt.find("theme-list").is_none());
+        for dark in [false, true] {
+            rt.set_system_dark(dark);
+            settle(&mut rt);
+            let page = match choice {
+                Theme::System if dark => 0x1c1d2c,
+                Theme::Dark => 0x1c1d2c,
+                _ => 0xf4f4fb,
+            };
+            assert_eq!(rt.clear_color(), rune::Color::srgb(page).premul_srgb(1.));
+        }
     }
-    click(&mut rt, "appearance");
-    click(&mut rt, "appearance/System");
-    assert_eq!(
-        rt.clear_color(),
-        Theme::Day.palette(false).page.premul_srgb(1.)
-    );
-    rt.set_system_dark(true);
-    settle(&mut rt);
-    assert_eq!(rt.clear_color(), dark);
     assert_eq!(rt.state.record().unwrap(), original);
     assert!(!rt.state.ready().unwrap().dirty);
+}
+
+#[test]
+fn theme_picker_works_before_connecting() {
+    use crate::ui::theme::Theme;
+    let mut rt = runtime(State::new());
+    click(&mut rt, "appearance");
+    click(&mut rt, "appearance/Light");
+    assert_eq!(rt.state.manager.appearance, Theme::Light);
+    click(&mut rt, "appearance");
+    click(&mut rt, "appearance/Dark");
+    assert_eq!(rt.state.manager.appearance, Theme::Dark);
+    assert!(rt.find("theme-list").is_none());
 }
 
 #[test]
@@ -2635,11 +2675,8 @@ fn theme_menu_escapes_the_sidebar_and_stays_on_screen() {
         click(&mut rt, "appearance/System");
         assert_eq!(rt.state.manager.appearance, crate::ui::theme::Theme::System);
         click(&mut rt, "appearance");
-        click(&mut rt, "appearance/GitHubLight");
-        assert_eq!(
-            rt.state.manager.appearance,
-            crate::ui::theme::Theme::GitHubLight
-        );
+        click(&mut rt, "appearance/Light");
+        assert_eq!(rt.state.manager.appearance, crate::ui::theme::Theme::Light);
     }
 }
 
@@ -2676,16 +2713,10 @@ fn discard_keeps_the_colour_picker_layer_and_live_keys_in_place() {
 fn backup_buttons_request_files_and_preserve_the_hidden_radio_value() {
     use rune::FileDialogKind;
     let mut rt = runtime(connected());
-    let (index, _) = rt
-        .state
-        .ready()
-        .unwrap()
-        .scalar("wireless.rf.channelHop")
-        .unwrap();
-    rt.state.set_scalar(index, 4242);
+    rt.state.set_setting(Field::ChannelHop, 4242);
     let record = rt.state.record().unwrap();
     click(&mut rt, "nav/Preferences");
-    assert!(rt.find("setting/wireless.rf.channelHop").is_none());
+    assert!(rt.find("setting/rf.channel_hop").is_none());
     click(&mut rt, "prefs-tab/Backups");
     let dir =
         std::env::temp_dir().join(format!("keyhoarder-{}-{}", std::process::id(), rt.state.id));
@@ -2706,12 +2737,12 @@ fn backup_buttons_request_files_and_preserve_the_hidden_radio_value() {
     let text = std::fs::read_to_string(&path).unwrap();
     let file: toml::Table = toml::from_str(&text).unwrap();
     assert_eq!(
-        file["settings"]["wireless.rf.channelHop"].as_integer(),
+        file["settings"]["rf"]["channel_hop"].as_integer(),
         Some(4242)
     );
     assert!(!file.contains_key("keyscan"));
     assert_eq!(file["layers"].as_array().unwrap().len(), 10);
-    rt.state.set_scalar(index, 0);
+    rt.state.set_setting(Field::ChannelHop, 0);
     click(&mut rt, "backup-restore");
     assert_eq!(rt.file_dialog().unwrap().0, FileDialogKind::Open);
     rt.resolve_file_dialog(None).unwrap();
@@ -2753,23 +2784,23 @@ fn lighting_sliders_change_timing_and_zero_is_instant() {
     let [_, y, _, h] = rt.presented("page-body").unwrap().0;
     let [_, top, _, height] = rt.presented("section/Wireless").unwrap().0;
     assert!(top + height <= y + h + 1.);
-    for (name, position, expected) in [
-        ("led.fade", 0.5, 1000),
-        ("led.speed", 0.999, 200),
-        ("led.fade", 0.001, 0),
+    for (field, position, expected) in [
+        (Field::LayerFade, 0.5, 1000),
+        (Field::AnimationSpeed, 0.999, 200),
+        (Field::LayerFade, 0.001, 0),
     ] {
-        let [x, y, w, h] = rt.presented(&format!("setting/{name}")).unwrap().0;
+        let [x, y, w, h] = rt
+            .presented(&format!("setting/{}", field.name()))
+            .unwrap()
+            .0;
         let (px, py) = (x + w * position, y + h / 2.);
         rt.pointer_down(px, py);
         rt.pointer_up(px, py);
         settle(&mut rt);
         rt.state.reload();
-        assert_eq!(
-            rt.state.ready().unwrap().scalar(name).unwrap().1.value,
-            expected
-        );
+        assert_eq!(field.get(&rt.state.ready().unwrap().settings), expected);
     }
-    let fade = &crate::model::settings::find("led.fade").unwrap().control;
+    let fade = &crate::model::settings::setting(Field::LayerFade).control;
     assert_eq!(crate::model::settings::display(fade, 0), "Instant");
 }
 
@@ -2822,18 +2853,28 @@ fn overflowing_manager_keeps_the_scrollbar_outside_cards() {
 }
 
 #[test]
-fn earlier_firmware_keeps_the_fade_switch_and_has_no_speed_control() {
-    let mut s = connected();
-    let kb = s.kb.as_mut().unwrap();
-    let i = kb.scalar("led.fade").unwrap().0;
-    kb.scalars[i].max = 255;
-    assert_eq!(kb.scalars.pop().unwrap().name, "led.speed");
-    kb.device.scalars -= 1;
-    let mut rt = runtime(s);
+fn static_lighting_has_no_animated_modes_or_timing_sliders() {
+    const BOARD: keyboards::Keyboard = {
+        let mut board = keyboards::DYGMA_DEFY;
+        board.features.animations = false;
+        board
+    };
+    let mut state = State::new();
+    state.connect_virtual(&BOARD);
+    let mut rt = runtime(state);
     click(&mut rt, "nav/Preferences");
     click(&mut rt, "prefs-tab/Lighting");
-    assert!(rt.find("setting/led.speed").is_none());
-    click(&mut rt, "setting/led.fade");
-    assert_eq!(rt.state.ready().unwrap().scalars[i].value, 1);
-    assert!(rt.state.record().is_ok());
+    for mode in 0..=8 {
+        assert_eq!(
+            rt.find(&format!("led-mode/{mode}")).is_some(),
+            !matches!(mode, 1..=3)
+        );
+    }
+    for field in [Field::LayerFade, Field::AnimationSpeed] {
+        assert!(rt.find(&format!("setting/{}", field.name())).is_none());
+    }
+    click(&mut rt, "led-mode/4");
+    assert_eq!(rt.state.ready().unwrap().mode, 4);
+    rt.state.set_mode(1);
+    assert_eq!(rt.state.ready().unwrap().mode, 4);
 }

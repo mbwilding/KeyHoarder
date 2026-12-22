@@ -3,7 +3,7 @@
 
 use config_protocol::{self as protocol, MAX_CHUNK, MAX_MESSAGE, Request, Response, Table};
 use embedded_storage_async::nor_flash::{ErrorType, NorFlash, NorFlashErrorKind, ReadNorFlash};
-use keyboard_settings::{LAYER_NAMES_COUNT, MAX_RECORD, Model};
+use keyboard_settings::{Field, LAYER_NAMES_COUNT, MAX_RECORD, Model};
 use std::{env, fs};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -23,13 +23,13 @@ const TABLES: [(Table, usize); 6] = [
     (Table::Palette, 64),
     (Table::Colors, 1780),
 ];
-const SCALARS: [(&str, u16); 6] = [
-    ("led.brightness", 42),
-    ("led.brightnessUG", 200),
-    ("chords.window", 40),
-    ("capsword.timeout", 3000),
-    ("taphold.hold", 300),
-    ("mouse.speed", 3),
+const SCALARS: [(Field, u16); 6] = [
+    (Field::WiredKeys, 42),
+    (Field::WiredUnderglow, 200),
+    (Field::ChordWindow, 40),
+    (Field::CapsWordIdleTimeout, 3000),
+    (Field::HoldTime, 300),
+    (Field::MouseSpeed, 3),
 ];
 const NAMES: [&str; 3] = ["Base", "Symbols", "Gaming"];
 
@@ -114,7 +114,7 @@ fn table(model: &Model, table: Table) -> Vec<u8> {
         Table::Chords => bytes(model.chords()),
         Table::Macros => model.macros().to_vec(),
         Table::Palette => model.palette().to_vec(),
-        Table::Colors => model.colors().to_vec(),
+        Table::Colors => model.colors().unpack().to_vec(),
     }
 }
 
@@ -126,15 +126,10 @@ fn profile() -> Result<Model> {
     model.set_keys(80, &keys).map_err(reject("keys"))?;
     let palette: Vec<u8> = (0..64).map(|i| (i * 37 + 11) as u8).collect();
     model.set_palette(0, &palette).map_err(reject("palette"))?;
-    let colors: Vec<u8> = (0..1780)
-        .map(|i| (((i * 7) % 16) | (((i * 3) % 16) << 4)) as u8)
-        .collect();
+    let colors: Vec<u8> = (0..1780).map(|i| ((i * 7) % 16) as u8).collect();
     model.set_colors(0, &colors).map_err(reject("colors"))?;
-    for (name, value) in SCALARS {
-        let index = (0..Model::scalar_count())
-            .find(|&i| Model::scalar_info(i).is_some_and(|info| info.0 == name))
-            .ok_or("missing scalar")?;
-        model.set_scalar(index, value).map_err(reject("scalar"))?;
+    for (field, value) in SCALARS {
+        model.set(field, value).map_err(reject("setting"))?;
     }
     for (layer, name) in NAMES.into_iter().enumerate() {
         model.set_layer_name(layer, name).map_err(reject("name"))?;

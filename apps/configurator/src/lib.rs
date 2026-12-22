@@ -86,6 +86,8 @@ fn demo_media(s: &mut State) {
 
 fn demo_mouse(s: &mut State) {
     demo(s);
+    s.ui.slot = 1;
+    s.pick(20481);
     s.ui.picker = ui::components::picker::PickerTab::Mouse;
 }
 
@@ -132,8 +134,7 @@ fn demo_settings(s: &mut State) {
 fn demo_power(s: &mut State) {
     demo_settings(s);
     s.ui.prefs = app::PrefsTab::Battery;
-    let (sleep, _) = s.ready().unwrap().scalar("idleleds.true_sleep").unwrap();
-    s.set_scalar(sleep, 1);
+    s.set_setting(keyboard_settings::Field::SleepEnabled, 1);
 }
 
 fn demo_firmware(s: &mut State) {

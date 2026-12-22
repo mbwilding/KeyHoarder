@@ -55,7 +55,7 @@ fn side(p: &Palette, name: &str, side: &Side) -> El {
         .padding(14.0)
         .grow(1.0)
         .radius(theme::RADIUS)
-        .fill(p.well)
+        .fill(p.raised)
         .child(text(name).font(theme::STRONG).color(p.text))
         .child(
             text(state)
@@ -75,7 +75,8 @@ fn entry(
     run: impl Fn(&mut State) + 'static,
 ) -> El {
     let narrow = crate::ui::narrow();
-    let mut item = row()
+    let mut item = p
+        .frame(row(), p.line)
         .key(key)
         .role("button")
         .label(format!("{button} {name}"))
@@ -86,8 +87,7 @@ fn entry(
         .padding(if narrow { 14. } else { 20. })
         .radius(12.)
         .fill(p.card)
-        .border(1., p.line)
-        .hover_fill(p.chip)
+        .hover_fill(p.surface_hover())
         .on_press(run);
     if !narrow && let Some(layout) = board {
         item = item.child(
@@ -111,14 +111,26 @@ fn entry(
             )
             .child(text(subtitle).font(theme::BODY).color(p.muted).wrap()),
     )
-    .child(
+    .child(if p.dark {
         el().px(14.)
             .h(36.)
             .center()
             .radius(theme::RADIUS)
             .fill(p.accent.alpha(0.2))
-            .child(text(button).font(theme::STRONG).color(p.accent_soft)),
-    )
+            .child(text(button).font(theme::STRONG).color(p.accent_soft))
+    } else {
+        row()
+            .items_center()
+            .gap(6.)
+            .child(text(button).font(theme::TOOL).color(p.accent_soft))
+            .child(
+                el().size(16., 16.).shape(
+                    rune::Shape::new()
+                        .stroke_svg("M6 3l5 5-5 5", 1.6, rune::LineCap::Round, p.accent_soft)
+                        .view_box(16., 16.),
+                ),
+            )
+    })
 }
 
 fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool) -> El {
@@ -228,13 +240,9 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
                 move |s| s.remove_session(id),
             ))
             .child(el().grow(1.))
-            .child(controls::primary(
-                p,
-                key("edit-device"),
-                "Edit",
-                true,
-                move |s| s.edit_session(id),
-            )),
+            .child(controls::edit(p, key("edit-device"), move |s| {
+                s.edit_session(id)
+            })),
     )
 }
 
@@ -382,7 +390,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
                         .items_center()
                         .gap(10.)
                         .grow(1.)
-                        .child(crate::ui::components::nav::logo(36.))
+                        .child(crate::ui::components::nav::logo(p, 36.))
                         .child(
                             text(if choosing {
                                 "Virtual keyboards"

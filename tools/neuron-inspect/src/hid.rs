@@ -22,6 +22,7 @@ use std::{
 pub const USAGE: &str = "cargo flash-neuron --identify [--device <hidraw>]
 cargo flash-neuron --half-loaders [--device <hidraw>]
 cargo flash-neuron --half-links [--device <hidraw>]
+cargo flash-neuron --watch-half-links [--device <hidraw>]
 cargo flash-neuron --check-switches [--device <hidraw> [--remaining <hex-mask>]]
 cargo flash-neuron --check-loader-keys --device <hidraw> [--press]
 cargo flash-neuron --backup <output.record> [--device <hidraw>]
@@ -180,7 +181,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
     match args.as_slice() {
         ["--identify"]
         | ["--half-loaders"]
-        | ["--half-links"]
+        | ["--half-links" | "--watch-half-links"]
         | ["--check-switches"]
         | ["--restart-neuron" | "--restart-halves" | "--left-recovery" | "--right-recovery"]
         | ["--backup", _]
@@ -188,6 +189,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
         | ["--enter-bootloader"] => list(),
         ["--half-loaders", "--device", device] => half_loaders(&mut open(device)?),
         ["--half-links", "--device", device] => half_links(&mut open(device)?),
+        ["--watch-half-links", "--device", device] => watch_links(&mut open(device)?),
         ["--check-loader-keys", "--device", device] => check_loader_keys(&mut open(device)?, false),
         ["--check-loader-keys", "--device", device, "--press"] => {
             check_loader_keys(&mut open(device)?, true)
@@ -682,7 +684,12 @@ fn require_defy(client: &mut Client<impl Transport>) -> Result<()> {
     Ok(())
 }
 
-fn link_report(bytes: &[u8]) -> Option<String> {
+struct LinkReport {
+    details: String,
+    counters: String,
+}
+
+fn link_report(bytes: &[u8]) -> Option<LinkReport> {
     use dygma_device::diagnostic_wire::{EXTRA_WORDS, LENGTHS, LIVE_WORDS, VERSION};
     use std::fmt::Write;
 
@@ -692,6 +699,7 @@ fn link_report(bytes: &[u8]) -> Option<String> {
     if !tail.is_empty() || words[0] != VERSION {
         return None;
     }
+    let mut counters = String::new();
     let mut report = format!("Initial reset mask {:#04b}\n", words[5]);
     let sockets = words[6..28].as_chunks::<11>().0;
     let counts = words[28 + 2 * LIVE_WORDS..]
@@ -717,6 +725,7 @@ fn link_report(bytes: &[u8]) -> Option<String> {
             2 => "right",
             _ => return None,
         };
+        writeln!(counters, "Socket {} ({side}) connections {connected}, expired {expired}, overflow {overflow}, rejected {rejected}", i+1).ok()?;
         writeln!(report, "Socket {} first side {side}, connections {connected}, expired {expired}, state {state:#06x}", i+1).ok()?;
         writeln!(report, "  Armed {armed}, transfers {ends}, first length {first}, last length {last}, last ms {last_ms}, overflow {overflow}, rejected {rejected}").ok()?;
         report.push_str("  Transfers by length");
@@ -726,20 +735,43 @@ fn link_report(bytes: &[u8]) -> Option<String> {
         }
         report.push('\n');
     }
-    Some(report)
+    Some(LinkReport {
+        details: report,
+        counters,
+    })
+}
+
+fn read_links(client: &mut Client<impl Transport>) -> Result<LinkReport> {
+    use config_protocol::{Diagnostic, Request, Response};
+    Ok(
+        client.call(&Request::Diagnostics(Diagnostic::Spi), |response| {
+            let Response::Table(bytes) = response else {
+                return None;
+            };
+            link_report(bytes)
+        })?,
+    )
 }
 
 fn half_links(client: &mut Client<impl Transport>) -> Result<()> {
-    use config_protocol::{Diagnostic, Request, Response};
     require_defy(client)?;
-    let report = client.call(&Request::Diagnostics(Diagnostic::Spi), |response| {
-        let Response::Table(bytes) = response else {
-            return None;
-        };
-        link_report(bytes)
-    })?;
-    print!("{report}");
+    print!("{}", read_links(client)?.details);
     Ok(())
+}
+
+fn watch_links(client: &mut Client<impl Transport>) -> Result<()> {
+    require_defy(client)?;
+    let start = Instant::now();
+    let mut last = String::new();
+    loop {
+        let counters = read_links(client)?.counters;
+        if counters != last {
+            println!("After {} seconds", start.elapsed().as_secs());
+            print!("{counters}");
+            last = counters;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
 }
 
 fn half_loaders(client: &mut Client<impl Transport>) -> Result<()> {
@@ -819,7 +851,11 @@ fn link_snapshot_keeps_socket_order_and_wide_counts() {
         .flat_map(u16::to_le_bytes)
         .collect::<Vec<_>>();
     let report = link_report(&bytes).unwrap();
-    let (one, two) = report.split_once("Socket 2").unwrap();
+    bytes[30] = 1;
+    assert_eq!(report.counters, link_report(&bytes).unwrap().counters);
+    bytes[26] = 1;
+    assert_ne!(report.counters, link_report(&bytes).unwrap().counters);
+    let (one, two) = report.details.split_once("Socket 2").unwrap();
     assert!(one.contains("first side right, connections 0"));
     assert!(one.contains(" 2=65546 "));
     assert!(two.contains("first side left, connections 3"));

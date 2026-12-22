@@ -29,6 +29,7 @@ multi = true
 chords = true
 mouse = true
 lighting = true
+animations = true
 wireless = true
 split = true
 
@@ -75,7 +76,9 @@ For asymmetric layouts, list both sides and use `flip = true` to reflect individ
 
 Set `lighting = true` under `[features]` to enable the lighting editor and firmware output. Omitting the flag or setting it to `false` disables both. Rebuild KeyHoarder and the relevant firmware after changing the flag. For the Defy this includes the scanner images.
 
-You can keep LED wiring and factory colours when disabling lighting. This preserves the settings layout and lets the controller turn off existing LED drivers. For an STM32 board without LEDs, keep `switch` on each key and omit `led`, `right_led`, `rgb`, `[leds]` and `[layers.colors]`.
+Set `animations = true` alongside `lighting = true` for Rainbow Wave, Rainbow, Key trail, speed and layer fades. Without animations, layer colours, solid colours and Off remain available. The key to cycle effects skips disabled modes. Pairing and battery status indicators use the board's separate status display. The Defy and both ZSA boards enable animations. The virtual Corne Mini has battery and wireless support with lighting off.
+
+Under [settings](settings-store.md#record), separate brightness controls for underglow require strips. The wireless profile requires wireless lighting. Turning lighting off removes the palette, colour and mode sections and all lighting settings. You can retain the wiring and factory colours so the controller can shut down existing LED drivers. For an STM32 board without LEDs, keep `switch` on each key and omit `led`, `right_led`, `rgb`, `[leds]` and `[layers.colors]`.
 
 `[leds]` describes what a layer's color map addresses. The map has `count` entries, one per LED, and each entry picks a palette color. A key names its LED with `led` in its layout entry. `strips` are the LEDs under no key. `palette` is the factory palette as `#rrggbb`, or `#rrggbbww` to drive a white LED too. Set `white = true` for RGBW LEDs; without it KeyHoarder offers red, green and blue only and writes the white level as zero.
 

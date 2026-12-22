@@ -21,11 +21,15 @@ rows = 5
 columns = 12
 
 [features]
-macros = true
-multi = true
+animations = true
+battery = false
 chords = true
-mouse = true
 lighting = true
+macros = true
+mouse = true
+multi = true
+split = true
+wireless = false
 
 # One entry per controller. `cargo xtask firmware zsa/voyager` builds them.
 [[firmware]]

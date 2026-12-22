@@ -22,18 +22,24 @@ fn words(bytes: &[u8]) -> Vec<u16> {
         .collect()
 }
 
-fn check(device: &Device) -> Result<()> {
+fn check<T: Transport>(client: &mut Client<T>, device: &Device) -> Result<Vec<crate::Scalar>> {
     if device.tables != [1600, 1548, 578, 2048, 64, 1780]
-        || !Model::supports_scalar_count(usize::from(device.scalars))
+        || Model::scalar_count() != usize::from(device.scalars)
     {
         return Err(Error::Unexpected);
     }
-    Ok(())
+    let scalars = client.scalars(device.scalars)?;
+    for (index, scalar) in scalars.iter().enumerate() {
+        if Model::scalar_info(index) != Some((&scalar.name, scalar.min, scalar.max)) {
+            return Err(Error::Unexpected);
+        }
+    }
+    Ok(scalars)
 }
 
 pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
     let device = client.describe()?;
-    check(&device)?;
+    let scalars = check(client, &device)?;
     let mut model = Model::default();
     let reject = |_: &str| Error::Malformed;
     for (table, len) in TABLES {
@@ -48,8 +54,7 @@ pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
         };
         result.map_err(|_| reject("table"))?;
     }
-    for scalar in client.scalars(device.scalars)?.iter().enumerate() {
-        let (index, scalar) = scalar;
+    for (index, scalar) in scalars.iter().enumerate() {
         model
             .set_scalar(index, scalar.value)
             .map_err(|_| reject(&scalar.name))?;
@@ -69,10 +74,7 @@ pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
 
 pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Result<()> {
     let device = client.describe()?;
-    check(&device)?;
-    if !model.fits_scalar_count(usize::from(device.scalars)) {
-        return Err(Error::Unexpected);
-    }
+    check(client, &device)?;
     let keys: Vec<u16> = (0..800).map(|i| model.key(i).unwrap_or(0)).collect();
     let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
     client.write_table(Table::MultiActions, &bytes(model.multi_actions()))?;
@@ -80,7 +82,7 @@ pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Resul
     client.write_table(Table::Chords, &bytes(model.chords()))?;
     client.write_table(Table::Macros, model.macros())?;
     client.write_table(Table::Palette, model.palette())?;
-    client.write_table(Table::Colors, model.colors())?;
+    client.write_table(Table::Colors, &model.colors().unpack())?;
     for index in 0..usize::from(device.scalars) {
         client.write_scalar(index as u16, model.scalar(index).unwrap_or(0))?;
     }

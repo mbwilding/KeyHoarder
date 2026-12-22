@@ -20,14 +20,17 @@ use crate::entries::{
 pub mod boot_key;
 mod model;
 pub use model::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD, Model, Rejected};
-mod settings;
+pub mod settings;
+mod support;
+mod tables;
 
 use crate::{
     delivery::Display,
     keyboard::{Keyboard, Output, Transparency},
     lighting::Direction,
 };
-use settings::Settings;
+pub use settings::{Field, SCHEMA, Schema, Settings};
+use tables::Tables;
 
 const NO_LAYER: u8 = 0x7e;
 
@@ -121,7 +124,7 @@ impl Configuration {
             active: 1,
             chord_state: [0, chords::DEFAULT_WINDOW_MS, 0, 0, 0, 100],
             auto_state: [0, 175, 0, 0, 0, 0, 0, 0],
-            caps_state: [1, 0, 5000, 7],
+            caps_state: [1, 0, Settings::DEFAULT.caps_word.idle_timeout_ms, 3],
             trigger: None,
             layer_edit: None,
             #[cfg(feature = "spi-diagnostics")]
@@ -268,22 +271,21 @@ impl Configuration {
         } else {
             Direction::Previous
         };
-        let mode = direction.select(self.model.settings.mode);
+        let mode = direction.select(self.model.tables.mode);
         let _ = self.model.set_mode(mode);
     }
 
     /// Side effects of a scalar write beyond the model.
     pub fn scalar_written(&mut self, index: usize) {
-        let Some((name, _, _)) = Model::scalar_info(index) else {
-            return;
-        };
         #[cfg(any(feature = "host-model", feature = "rf-replay"))]
-        if name.starts_with("led.brightness") {
-            self.pending_side = Some(SideEvent::Brightness(self.model.settings.brightness()));
-        } else if index == Self::SAVING_MODE {
-            self.pending_side = Some(SideEvent::BatterySaving(self.saving_mode()));
+        if let Some(field) = SCHEMA.field(index) {
+            if field.brightness() {
+                self.pending_side = Some(SideEvent::Brightness(self.model.settings.brightness()));
+            } else if field == Field::BatterySaving {
+                self.pending_side = Some(SideEvent::BatterySaving(self.saving_mode()));
+            }
         }
-        let _ = name;
+        let _ = index;
     }
 
     /// Engine state readbacks: 0 chords, 1 auto shift, 2 caps word.
@@ -335,10 +337,15 @@ impl Configuration {
         self.model.take_keyscan_interval()
     }
 
-    pub const SAVING_MODE: usize = Settings::scalar_index("wireless.battery.savingMode");
-
     pub fn saving_mode(&self) -> u8 {
-        self.model.settings.scalar_at(Self::SAVING_MODE) as u8
+        #[cfg(settings_battery)]
+        {
+            self.model.settings.power.battery_saving_mode
+        }
+        #[cfg(not(settings_battery))]
+        {
+            0
+        }
     }
 
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
@@ -371,7 +378,7 @@ impl Configuration {
     pub fn sync_display(&mut self, display: &Display) {
         self.layer = display.state.layer;
         if !self.model.lighting.mode {
-            self.model.settings.mode = display.mode();
+            self.model.tables.mode = display.mode();
         }
     }
 

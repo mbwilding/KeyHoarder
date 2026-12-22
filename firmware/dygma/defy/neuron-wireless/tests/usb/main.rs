@@ -277,6 +277,7 @@ fn restore_private<'a>(
     let mut seen = std::collections::HashSet::new();
     for item in document["backup"].as_array().expect("missing settings") {
         let name = item["command"].as_str().expect("missing command");
+        let data = item["data"].as_str().expect("missing data").trim();
         // Translate the stock Bazecor export for this replay.
         let name = match name {
             "wireless.rf.syncPairing"
@@ -284,19 +285,57 @@ fn restore_private<'a>(
             | "superkeys.waitfor"
             | "superkeys.repeat"
             | "superkeys.overlap" => continue,
-            "superkeys.holdstart" => "taphold.hold",
-            "superkeys.timeout" => "taphold.tapWindow",
-            "qukeys.overlapThreshold" => "taphold.overlap",
-            "qukeys.minimumHoldTime" => "taphold.minimumHold",
-            "qukeys.minimumPriorInterval" => "taphold.priorInterval",
+            "superkeys.holdstart" => "tap_hold.hold_ms",
+            "superkeys.timeout" => "tap_hold.double_tap_ms",
+            "qukeys.overlapThreshold" => "tap_hold.overlap_percent",
+            "qukeys.minimumHoldTime" => "tap_hold.minimum_hold_ms",
+            "qukeys.minimumPriorInterval" => "tap_hold.typing_protection_ms",
             "superkeys.map" => "multiactions.map",
             "combos.map" => "chords.map",
-            "combos.window" => "chords.window",
-            "combos.idleTime" => "chords.idleTime",
+            "combos.window" => "chords.window_ms",
+            "combos.idleTime" => "chords.idle_ms",
+            "led.brightness" => "lighting.wired.key_brightness",
+            "led.brightnessUG" => "lighting.wired.underglow_brightness",
+            "led.brightness.wireless" => "lighting.wireless.key_brightness",
+            "led.brightnessUG.wireless" => "lighting.wireless.underglow_brightness",
+            "led.fade" => "lighting.layer_fade_ms",
+            "idleleds.true_sleep" => "power.sleep_enabled",
+            "idleleds.true_sleep_time" => "power.sleep_delay_s",
+            "idleleds.time_limit" => "lighting.wired.idle_timeout_s",
+            "idleleds.wireless" => "lighting.wireless.idle_timeout_s",
+            "mouse.speed" => "mouse.speed",
+            "mouse.speedDelay" => "mouse.repeat_ms",
+            "mouse.accelSpeed" => "mouse.acceleration",
+            "mouse.accelDelay" => "mouse.acceleration_interval_ms",
+            "mouse.wheelSpeed" => "mouse.scroll_speed",
+            "mouse.wheelDelay" => "mouse.scroll_repeat_ms",
+            "mouse.speedLimit" => "mouse.max_speed",
+            "wireless.battery.savingMode" => "power.battery_saving_mode",
+            "wireless.rf.power" => "rf.transmit_power",
+            "wireless.rf.channelHop" => "rf.channel_hop",
+            "autoshift.enabled" => "auto_shift.enabled",
+            "autoshift.timeout" => "auto_shift.hold_ms",
+            "capsword.enabled" => "caps_word.enabled",
+            "capsword.timeout" => "caps_word.idle_timeout_ms",
+            "capsword.continuation" => {
+                let mask = data.parse::<u16>().unwrap();
+                for (name, bit) in [
+                    ("caps_word.continue_on_digits", 1),
+                    ("caps_word.continue_on_backspace", 4),
+                ] {
+                    assert!(seen.insert(name));
+                    backup.push((name, if mask & bit != 0 { "1" } else { "0" }));
+                }
+                continue;
+            }
             name => name,
         };
         assert!(seen.insert(name));
-        let data = item["data"].as_str().expect("missing data").trim();
+        let data = if name == "lighting.layer_fade_ms" && data == "1" {
+            "200"
+        } else {
+            data
+        };
         assert!(data.split(' ').all(|token| token.parse::<u16>().is_ok()));
         backup.push((name, data));
     }
@@ -317,7 +356,7 @@ fn check_backup(io: &Io, poll: &mut dyn FnMut(), backup: &[(&str, &str)], cold: 
     for &(name, data) in backup {
         let reply = request(io, poll, &format!("{name}\n"));
         let raw = std::str::from_utf8(&reply).unwrap();
-        let expected = if cold && name == "wireless.rf.channelHop" {
+        let expected = if cold && name == "rf.channel_hop" {
             "0"
         } else {
             data
@@ -342,7 +381,7 @@ fn pointer_bindings_drag_repeat_and_release() {
             &format!("keymap.custom {} {} {}\n", 0x5041, 0x5008, "0 ".repeat(798)),
         );
         request(io, poll, "mouse.speed 112\n");
-        request(io, poll, "mouse.speedDelay 4\n");
+        request(io, poll, "mouse.repeat_ms 4\n");
         let mut matrix = dygma_split_link::Matrix::default();
         matrix.update(dygma_protocol::Side::Left, [3, 0, 0, 0, 0]);
         events.scan(&matrix);

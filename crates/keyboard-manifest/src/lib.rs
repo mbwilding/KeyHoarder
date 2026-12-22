@@ -135,6 +135,7 @@ pub struct Features {
     pub chords: bool,
     pub mouse: bool,
     pub lighting: bool,
+    pub animations: bool,
     pub battery: bool,
     /// Radio and Bluetooth settings.
     pub wireless: bool,

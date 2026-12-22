@@ -1591,7 +1591,7 @@ if __name__ == "__main__":
     compare_matrix(mask, loader, elf, package)
     wired = build(elf, metadata_for(elf), KEY_LED_CURRENT, 0)
     lit = build(elf, metadata_for(elf), KEY_LED_CURRENT, STRIP_LIMIT)
-    check(len(lit) == len(wired) == 16384, "scanner trial window")
+    check(len(lit) == len(wired) == 16128, "scanner trial window")
     check(lit[28:4545] == wired[28:4545] and lit[4546:] == wired[4546:],
           "only the strip limit and seal may change")
     bright = build(elf, metadata_for(elf), key_current(FULL), FULL)

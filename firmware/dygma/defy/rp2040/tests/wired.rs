@@ -152,10 +152,10 @@ fn neuron() -> Neuron {
     keys[15] = keys[0];
     n.keyboard.configure_keymap(&keys);
     n.display.state.palette[4..16].copy_from_slice(&[255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255]);
-    n.display.state.colors[..178].fill(1);
-    n.display.state.colors[178..356].fill(2);
-    n.display.state.colors[178 + 35 + 34] = 3;
-    n.display.state.colors[178 + 122] = 3;
+    n.display.state.colors.write(0, &[1; 178]).unwrap();
+    n.display.state.colors.write(178, &[2; 178]).unwrap();
+    n.display.state.colors.write(178 + 35 + 34, &[3]).unwrap();
+    n.display.state.colors.write(178 + 122, &[3]).unwrap();
     n.display.state.brightness = [255, 127];
     n
 }
@@ -260,7 +260,7 @@ fn missed_idle_polls_do_not_blank_either_half_or_invent_a_press() {
 
     let mut n = neuron();
     let mut halves = [Half::new(Side::Left), Half::new(Side::Right)];
-    n.display.state.colors[..178].fill(3);
+    n.display.state.colors.write(0, &[3; 178]).unwrap();
     for now in 0..820 {
         for (half, port) in halves.iter_mut().zip([Port::One, Port::Two]) {
             if now == 600 {

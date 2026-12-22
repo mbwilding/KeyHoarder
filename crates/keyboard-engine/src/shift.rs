@@ -1,3 +1,43 @@
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AutoShift {
+    pub enabled: bool,
+    pub hold_ms: u16,
+}
+
+impl AutoShift {
+    pub const DEFAULT: Self = Self {
+        enabled: false,
+        hold_ms: 175,
+    };
+}
+impl Default for AutoShift {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CapsWord {
+    pub enabled: bool,
+    pub idle_timeout_ms: u16,
+    pub continue_on_digits: bool,
+    pub continue_on_backspace: bool,
+}
+
+impl CapsWord {
+    pub const DEFAULT: Self = Self {
+        enabled: true,
+        idle_timeout_ms: 5000,
+        continue_on_digits: true,
+        continue_on_backspace: true,
+    };
+}
+impl Default for CapsWord {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 const AUTO_FIRST: u16 = 0xd363;
 const CAPS_WORD: u16 = AUTO_FIRST + 256;
 const SHIFT: u16 = 0x0800;
@@ -17,8 +57,7 @@ enum Auto {
 }
 
 pub struct Shift {
-    auto_enabled: bool,
-    auto_ms: u16,
+    auto_shift: AutoShift,
     auto: Auto,
     tap: Option<u16>,
     gesture_pending: bool,
@@ -27,9 +66,7 @@ pub struct Shift {
     holds: u16,
     bypassed: u16,
     degraded: u16,
-    caps_enabled: bool,
-    caps_ms: u16,
-    continuation: u8,
+    caps_word: CapsWord,
     active: bool,
     activity: u32,
 }
@@ -37,8 +74,7 @@ pub struct Shift {
 impl Default for Shift {
     fn default() -> Self {
         Self {
-            auto_enabled: false,
-            auto_ms: 175,
+            auto_shift: AutoShift::DEFAULT,
             auto: Auto::Idle,
             tap: None,
             gesture_pending: false,
@@ -47,9 +83,7 @@ impl Default for Shift {
             holds: 0,
             bypassed: 0,
             degraded: 0,
-            caps_enabled: true,
-            caps_ms: 5000,
-            continuation: 7,
+            caps_word: CapsWord::DEFAULT,
             active: false,
             activity: 0,
         }
@@ -57,20 +91,12 @@ impl Default for Shift {
 }
 
 impl Shift {
-    pub fn configure(
-        &mut self,
-        auto_enabled: bool,
-        auto_ms: u16,
-        caps_enabled: bool,
-        caps_ms: u16,
-        continuation: u8,
-    ) {
-        self.auto_enabled = auto_enabled;
-        self.auto_ms = auto_ms.clamp(50, 2000);
-        self.caps_enabled = caps_enabled;
-        self.caps_ms = caps_ms.min(30000);
-        self.continuation = continuation & 7;
-        self.active &= caps_enabled;
+    pub fn configure(&mut self, mut auto_shift: AutoShift, mut caps_word: CapsWord) {
+        auto_shift.hold_ms = auto_shift.hold_ms.clamp(50, 2000);
+        caps_word.idle_timeout_ms = caps_word.idle_timeout_ms.min(30000);
+        self.auto_shift = auto_shift;
+        self.caps_word = caps_word;
+        self.active &= caps_word.enabled;
     }
 
     pub(crate) fn reset(&mut self) {
@@ -81,7 +107,8 @@ impl Shift {
     }
 
     pub(crate) fn pending(&self) -> bool {
-        matches!(self.auto, Auto::Waiting { .. }) || (self.active && self.caps_ms != 0)
+        matches!(self.auto, Auto::Waiting { .. })
+            || (self.active && self.caps_word.idle_timeout_ms != 0)
     }
 
     pub(crate) fn set_gesture_pending(&mut self, pending: bool) {
@@ -90,7 +117,7 @@ impl Shift {
 
     pub(crate) fn transform(&mut self, mut code: u16, position: usize, now: u32) -> u16 {
         if code == CAPS_WORD {
-            self.active = self.caps_enabled && !self.active;
+            self.active = self.caps_word.enabled && !self.active;
             self.activity = now;
             return 0;
         }
@@ -108,7 +135,7 @@ impl Shift {
         if (AUTO_FIRST..CAPS_WORD).contains(&code) {
             self.seen = self.seen.wrapping_add(1);
             code -= AUTO_FIRST;
-            if !self.auto_enabled || self.active || !(4..=0x38).contains(&code) {
+            if !self.auto_shift.enabled || self.active || !(4..=0x38).contains(&code) {
                 self.degraded = self.degraded.wrapping_add(1);
             } else if self.gesture_pending {
                 self.bypassed = self.bypassed.wrapping_add(1);
@@ -142,8 +169,8 @@ impl Shift {
                     self.activity = now;
                 }
                 0xe0..=0xe7 => {}
-                0x1e..=0x27 if self.continuation & 1 != 0 => self.activity = now,
-                0x2a if self.continuation & 4 != 0 => self.activity = now,
+                0x1e..=0x27 if self.caps_word.continue_on_digits => self.activity = now,
+                0x2a if self.caps_word.continue_on_backspace => self.activity = now,
                 0x2d | 0x38 | 0x56 => self.activity = now,
                 _ => self.active = false,
             }
@@ -176,8 +203,8 @@ impl Shift {
     pub(crate) fn tick(&mut self, now: u32, playing: bool) -> Option<(usize, u16)> {
         if !playing
             && self.active
-            && self.caps_ms != 0
-            && now.wrapping_sub(self.activity) > self.caps_ms.into()
+            && self.caps_word.idle_timeout_ms != 0
+            && now.wrapping_sub(self.activity) > self.caps_word.idle_timeout_ms.into()
         {
             self.active = false;
         }
@@ -186,7 +213,7 @@ impl Shift {
             usage,
             start,
         } = self.auto
-            && now.wrapping_sub(start) > self.auto_ms.into()
+            && now.wrapping_sub(start) > self.auto_shift.hold_ms.into()
         {
             self.auto = Auto::Holding { position };
             self.holds = self.holds.wrapping_add(1);
@@ -202,8 +229,8 @@ impl Shift {
             Auto::Holding { .. } => 2,
         };
         [
-            self.auto_enabled.into(),
-            self.auto_ms,
+            self.auto_shift.enabled.into(),
+            self.auto_shift.hold_ms,
             state,
             self.seen,
             self.taps,
@@ -215,10 +242,11 @@ impl Shift {
 
     pub fn caps_state(&self) -> [u16; 4] {
         [
-            self.caps_enabled.into(),
+            self.caps_word.enabled.into(),
             self.active.into(),
-            self.caps_ms,
-            self.continuation.into(),
+            self.caps_word.idle_timeout_ms,
+            u16::from(self.caps_word.continue_on_digits)
+                | (u16::from(self.caps_word.continue_on_backspace) << 1),
         ]
     }
 }
@@ -229,7 +257,18 @@ mod tests {
 
     fn enabled() -> Shift {
         let mut shift = Shift::default();
-        shift.configure(true, 175, true, 5000, 7);
+        shift.configure(
+            AutoShift {
+                enabled: true,
+                hold_ms: 175,
+            },
+            CapsWord {
+                enabled: true,
+                idle_timeout_ms: 5000,
+                continue_on_digits: true,
+                continue_on_backspace: true,
+            },
+        );
         shift
     }
 
@@ -276,12 +315,23 @@ mod tests {
         shift.set_gesture_pending(true);
         assert_eq!(shift.transform(AUTO_FIRST + 6, 2, 12), 6);
         shift.set_gesture_pending(false);
-        shift.configure(false, 0, false, u16::MAX, 255);
+        shift.configure(
+            AutoShift {
+                enabled: false,
+                hold_ms: 0,
+            },
+            CapsWord {
+                enabled: false,
+                idle_timeout_ms: u16::MAX,
+                continue_on_digits: true,
+                continue_on_backspace: true,
+            },
+        );
         assert_eq!(shift.transform(AUTO_FIRST + 5, 3, 13), 5);
         assert_eq!(shift.transform(CAPS_WORD, 4, 14), 0);
         assert_eq!(shift.transform(4, 5, 15), 4);
         assert_eq!(shift.auto_state(), [0, 50, 0, 3, 0, 0, 1, 2]);
-        assert_eq!(shift.caps_state(), [0, 0, 30000, 7]);
+        assert_eq!(shift.caps_state(), [0, 0, 30000, 3]);
         assert!(!shift.pending());
     }
 
@@ -289,7 +339,7 @@ mod tests {
     fn caps_word_shifts_letters_only_and_preserves_hyphenated_words() {
         let mut shift = enabled();
         assert_eq!(shift.transform(CAPS_WORD, 0, 20), 0);
-        assert_eq!(shift.caps_state(), [1, 1, 5000, 7]);
+        assert_eq!(shift.caps_state(), [1, 1, 5000, 3]);
         assert_eq!(shift.transform(AUTO_FIRST + 0x1d, 1, 21), SHIFT | 0x1d);
         assert_eq!(shift.auto_state(), [1, 175, 0, 1, 0, 0, 0, 1]);
         for code in [0x1e, 0x27, 0x2a, 0x2d, 0x38, 0x56, 0xe0, 0x4401, 0xd25c] {
@@ -299,7 +349,18 @@ mod tests {
         assert_eq!(shift.transform(0x0104, 3, 23), 0x0904);
         assert_eq!(shift.transform(0x2c, 4, 24), 0x2c);
         assert_eq!(shift.transform(4, 5, 25), 4);
-        shift.configure(true, 5000, true, 0, 0);
+        shift.configure(
+            AutoShift {
+                enabled: true,
+                hold_ms: 5000,
+            },
+            CapsWord {
+                enabled: true,
+                idle_timeout_ms: 0,
+                continue_on_digits: false,
+                continue_on_backspace: false,
+            },
+        );
         for end in [0x1e, 0x2a, 0x2b, 0x28, 0x37] {
             shift.transform(CAPS_WORD, 0, 30);
             assert!(!shift.pending());
@@ -317,7 +378,18 @@ mod tests {
     #[test]
     fn modifiers_and_synthetic_codes_do_not_extend_idle_timer() {
         let mut shift = enabled();
-        shift.configure(true, 60, true, 20, 1);
+        shift.configure(
+            AutoShift {
+                enabled: true,
+                hold_ms: 60,
+            },
+            CapsWord {
+                enabled: true,
+                idle_timeout_ms: 20,
+                continue_on_digits: true,
+                continue_on_backspace: false,
+            },
+        );
         shift.transform(CAPS_WORD, 0, u32::MAX - 20);
         shift.transform(0x27, 1, u32::MAX - 10);
         shift.transform(0xe1, 2, 5);
@@ -327,7 +399,18 @@ mod tests {
         shift.tick(10, false);
         assert_eq!(shift.caps_state()[1], 0);
         shift.transform(CAPS_WORD, 0, 12);
-        shift.configure(true, 60, false, 20, 1);
+        shift.configure(
+            AutoShift {
+                enabled: true,
+                hold_ms: 60,
+            },
+            CapsWord {
+                enabled: false,
+                idle_timeout_ms: 20,
+                continue_on_digits: true,
+                continue_on_backspace: false,
+            },
+        );
         assert_eq!(shift.caps_state()[1], 0);
         shift.transform(AUTO_FIRST + 4, 79, 13);
         assert!(shift.pending());

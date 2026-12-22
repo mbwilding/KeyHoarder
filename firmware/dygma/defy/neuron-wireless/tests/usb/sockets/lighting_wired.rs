@@ -276,7 +276,7 @@ fn effect_steps_send_only_the_selected_mode_to_both_hands() {
     with_halves(|io, _, halves, _, poll| {
         startup_both(halves, poll);
         request(io, poll, "layer.moveTo 3\n");
-        request(io, poll, "led.fade 200\n");
+        request(io, poll, "lighting.layer_fade_ms 200\n");
         for (argument, index, payload) in [
             ("previous", 8, black),
             ("p", 7, white),
@@ -310,7 +310,7 @@ fn saving_mode_edits_reach_each_socket_and_leave_lighting_idle() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         for mode in [1, 0] {
-            assert!(request(io, poll, &format!("wireless.battery.savingMode {mode}\n")).is_empty());
+            assert!(request(io, poll, &format!("power.battery_saving_mode {mode}\n")).is_empty());
             ms.set(ms.get() + 1);
             bridge.tick(ms.get(), [true; 2]);
             for hand in [RIGHT, LEFT] {
@@ -355,10 +355,10 @@ fn brightness_follows_settings_and_the_reset_inputs() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         for command in [
-            "led.brightness 187\n",
-            "led.brightnessUG 48\n",
-            "led.brightness.wireless 82\n",
-            "led.brightnessUG.wireless 29\n",
+            "lighting.wired.key_brightness 187\n",
+            "lighting.wired.underglow_brightness 48\n",
+            "lighting.wireless.key_brightness 82\n",
+            "lighting.wireless.underglow_brightness 29\n",
         ] {
             request(io, poll, command);
         }
@@ -396,7 +396,7 @@ fn live_map_edits_and_host_requests_refresh_both_stock_receivers() {
             assert_eq!(peer.clock(&POLL), [2, 0x82]);
         }
         request(io, poll, &format!("colormap.map {}\n", "9 ".repeat(1780)));
-        request(io, poll, "led.fade 200\n");
+        request(io, poll, "lighting.layer_fade_ms 200\n");
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
             peer.clock(&POLL);
@@ -827,9 +827,9 @@ fn toggle_blanks_both_hands_and_restores_the_latest_edits() {
         }
         master(halves, LEFT, poll).send(HAS_KEYS, UP);
         request(io, poll, "led.mode 1\n");
-        request(io, poll, "led.brightness 47\n");
-        request(io, poll, "led.brightnessUG 23\n");
-        assert_eq!(request(io, poll, "led.brightness\n"), b"47 ");
+        request(io, poll, "lighting.wired.key_brightness 47\n");
+        request(io, poll, "lighting.wired.underglow_brightness 23\n");
+        assert_eq!(request(io, poll, "lighting.wired.key_brightness\n"), b"47 ");
         assert_eq!(request(io, poll, "led.mode\n"), b"1 ");
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
@@ -879,21 +879,21 @@ fn idle_defaults_and_wired_wake_preserve_the_first_key() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         for (field, default) in [
-            ("time_limit", 600),
-            ("wireless", 300),
-            ("true_sleep", 0),
-            ("true_sleep_time", 60),
+            ("lighting.wired.idle_timeout_s", 600),
+            ("lighting.wireless.idle_timeout_s", 300),
+            ("power.sleep_enabled", 0),
+            ("power.sleep_delay_s", 60),
         ] {
             assert_eq!(
-                request(io, poll, &format!("idleleds.{field}\n")),
+                request(io, poll, &format!("{field}\n")),
                 format!("{default} ").as_bytes()
             );
         }
         for line in [
-            "idleleds.time_limit 1\n",
-            "idleleds.wireless 0\n",
-            "idleleds.true_sleep 1\n",
-            "idleleds.true_sleep_time 0\n",
+            "lighting.wired.idle_timeout_s 1\n",
+            "lighting.wireless.idle_timeout_s 0\n",
+            "power.sleep_enabled 1\n",
+            "power.sleep_delay_s 0\n",
         ] {
             request(io, poll, line);
         }
@@ -928,10 +928,10 @@ fn mixed_reset_inputs_blank_then_send_one_sleep_packet_to_each_peer() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         for line in [
-            "idleleds.time_limit 0\n",
-            "idleleds.wireless 1\n",
-            "idleleds.true_sleep 1\n",
-            "idleleds.true_sleep_time 1\n",
+            "lighting.wired.idle_timeout_s 0\n",
+            "lighting.wireless.idle_timeout_s 1\n",
+            "power.sleep_enabled 1\n",
+            "power.sleep_delay_s 1\n",
         ] {
             request(io, poll, line);
         }
@@ -969,8 +969,8 @@ fn wake_cancels_sleep_before_the_second_hand_reads_it() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         crate::lighting::map_keys(io, poll, &[0x4302, 0xe0]);
-        request(io, poll, "idleleds.true_sleep 1\n");
-        request(io, poll, "idleleds.true_sleep_time 0\n");
+        request(io, poll, "power.sleep_enabled 1\n");
+        request(io, poll, "power.sleep_delay_s 0\n");
         bridge.tick(0, [true, false]);
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
@@ -1003,7 +1003,7 @@ fn fresh_registration_resets_idle_but_repeating_the_handshake_does_not() {
     for fresh in [false, true] {
         with_halves(|io, bridge, halves, ms, poll| {
             startup_both(halves, poll);
-            request(io, poll, "idleleds.time_limit 1\n");
+            request(io, poll, "lighting.wired.idle_timeout_s 1\n");
             ms.set(700);
             bridge.tick(700, [true; 2]);
             let mut right = master(halves, RIGHT, poll);
@@ -1043,7 +1043,7 @@ fn resolved_input_wakes_both_halves_independently_of_hid_reporting() {
     for input in [Input::TapHold, Input::Chord, Input::Macro] {
         with_halves(|io, bridge, halves, ms, poll| {
             startup_both(halves, poll);
-            request(io, poll, "idleleds.time_limit 1\n");
+            request(io, poll, "lighting.wired.idle_timeout_s 1\n");
             match input {
                 Input::TapHold => crate::lighting::map_keys(io, poll, &[0xc015]),
                 Input::Chord => {

@@ -78,15 +78,17 @@ Rehearse in the project shell with the private export in `DYGMA_BACKUP`. The cur
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade --radio-trial
-prior=bc4e99bdc8fcb5f4f9b123bcb28f6cc4d85d8184e4c4180b69dc9ecfd9650311
-trial=2fafadaab974dc69b14c0c92d31c4f6f58ebebf71aa46f435ab240cfb04b0b81
+prior=cbc1ce4a90e6700e14e586c1cc2263cbed05537ce98071611c0fcbc8417575e3
+trial=5c9d50e8bea84915e0658baec4187f4b2ffe95e973bf7d56bd3cf6b877e31f5e
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo flash-neuron --guarded-radio-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-radio-return "$release" "$radio" "target/trial-candidate/$prior/neuron-wireless.elf"
 ```
 
-Both commands preview only. The guard checks `6b9d70c6` and installs 144,912 bytes with CRC32 `7c8c31ad`. Return restores `6b9d70c6`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
+Both commands preview only. The guard checks `12efab1d` and installs 146,520 bytes with CRC32 `09d7294b`. Return restores `12efab1d`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
+
+**Settings compatibility.** Both builds read [sections 12 and 13](settings-store.md#record). Back up the live record before entering the loader and compare it after the restart. Only the Neuron needs the [save timing change](settings-store.md). Leave the scanners installed.
 
 **First trial requires the Neuron button.** CRC32 `5f469079` bypasses confirmation sampling in the mixed input path. The physical switches work but loader requests return `Unavailable`. This affects the Neuron and both scanner recovery requests. This historical image is outside the current pair. The revision samples the wired matrix before merging RF input. Only a cabled press can confirm a request.
 
@@ -140,6 +142,12 @@ The owner confirmed moving or unplugging USB before the four key test. Settings 
 **Cabled Bluetooth power check, 22 December 2026.** The guard verified `79340d3a` and installed `6b9d70c6` after 7,070 recovery states per erase limit. N2 acknowledged CRC and start but the Neuron did not enumerate until the owner reconnected USB. Both scanners then worked and the three loader requests armed and cancelled. Both attempts to select device 1 reached the menu and timed out with result 7. The owner saw blue animations on both sides. A separate wired switch check confirmed the intended press and release at row 0, column 1. Neither attempt reached pairing. All 7,852 settings bytes including the newly assigned Bluetooth key matched after each restart.
 
 **Slot selection trial prepared, 22 December 2026.** A [scanner replay](connection.md#bluetooth-peer-storage) reproduced a missed press on either socket. This is a possible explanation for the two timeouts. The earlier build did not collect menu diagnostics. In wired mode after the second timeout the left handshake count rose from 5 to 29 in roughly five minutes while the right stayed at 5. Neither side reported an expiry. The revised application `7c8c31ad` passed 31 S140 simulations, 288 startup cases and 7,078 recovery states per erase limit. The measured stack frames use 24,880 of 40,552 bytes. Neither scanner needs an update for this test.
+
+**Compact settings installed, 22 December 2026.** With the owner's physical confirmation N2 installed `12efab1d` over `6b9d70c6` and acknowledged the application CRC and start. USB returned normally. The first boot used the factory LED map and earlier saved key and macro data. Restored the verified live backup from immediately before the update, then saved it with the owner's approval. All 2,260 bytes matched a fresh read.
+
+The owner confirmed the right and left scanner updates separately. Each passed the full check before installation and verified all 221,184 bytes afterwards with the [lighting timing build](defy-halves.md#wired-lab-build) `014502d1…1a66`. The settings matched after each restart. Both hands reported active links and all three loader requests armed and cancelled. The attached Configurator loaded ten layers and 33 fields. See [save timing and cable observations](defy-halves.md#brief-wired-interruptions). Bluetooth slot input still needs a physical test.
+
+**Save timing installed, 22 December 2026.** With the owner's confirmation, N2 installed `09d7294b` over `12efab1d` after the loader, pointer, RF and S140 checks. Both scanners stayed on `014502d1…1a66`. USB returned with both links active, all three loader requests armed and cancelled, and the attached Configurator passed. All 2,260 bytes matched after restart and after an unchanged save. The owner confirmed that saving no longer made the LEDs flicker. [Short reconnects](defy-halves.md#brief-wired-interruptions) still occurred.
 
 Both Bluetooth trials require cabled halves. RF typing still needs scanner coprocessor and power checks.
 

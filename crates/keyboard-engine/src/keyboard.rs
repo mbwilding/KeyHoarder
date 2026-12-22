@@ -1013,8 +1013,8 @@ mod tests {
     #[test]
     fn an_earlier_letter_releases_during_a_pending_hold() {
         let mut k = entry_keyboard([4, 0xe1, 1, 1, 1]);
-        k.entries.timing.hold = 200;
-        k.entries.timing.prior = 100;
+        k.entries.timing.hold_ms = 200;
+        k.entries.timing.typing_protection_ms = 100;
         assert_eq!(reports(&mut k, 0, 2), [[0, 1 << 5]]);
         assert!(reports(&mut k, 110, 3).is_empty());
         assert_eq!(reports(&mut k, 120, 1), [[0, 0]]);

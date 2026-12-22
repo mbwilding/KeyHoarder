@@ -16,6 +16,21 @@ pub const EFFECTS: [&str; 9] = [
 ];
 pub const OFF: u8 = EFFECTS.len() as u8 - 1;
 pub const FRAME_MS: u32 = 16;
+
+pub fn step(mode: u8, next: bool, animations: bool) -> u8 {
+    let candidate = match (next, mode) {
+        (true, m) if m >= OFF - 1 => 0,
+        (true, _) => mode + 1,
+        (false, 0) => OFF,
+        (false, _) => mode - 1,
+    };
+    if !animations && matches!(candidate, 1..=3) {
+        if next { 4 } else { 0 }
+    } else {
+        candidate
+    }
+}
+
 pub const SOLIDS: [Rgbw; 5] = [
     [255, 0, 0, 0],
     [0, 255, 0, 0],
@@ -57,6 +72,7 @@ pub fn rgb_pwm([r, g, b, w]: Rgbw, level: u8, max: u8) -> [u8; 3] {
     [r, g, b].map(|c| ((u32::from(c.saturating_add(w)) * gain + 32512) / 65025) as u8)
 }
 
+#[cfg(has_animations)]
 fn rainbow(phase: u8) -> Rgbw {
     let rising = (phase % 85) * 3;
     let falling = 255 - rising;
@@ -82,9 +98,12 @@ impl Default for Timing {
     }
 }
 
+#[cfg(has_animations)]
 const PHASE: u32 = FRAME_MS * 100;
+#[cfg(has_animations)]
 const CYCLE: u32 = PHASE * 255;
 
+#[cfg(has_animations)]
 pub struct Animation<const KEYS: usize> {
     timing: Timing,
     progress: u32,
@@ -94,6 +113,7 @@ pub struct Animation<const KEYS: usize> {
     frame: u32,
 }
 
+#[cfg(has_animations)]
 impl<const KEYS: usize> Default for Animation<KEYS> {
     fn default() -> Self {
         Self {
@@ -107,6 +127,7 @@ impl<const KEYS: usize> Default for Animation<KEYS> {
     }
 }
 
+#[cfg(has_animations)]
 impl<const KEYS: usize> Animation<KEYS> {
     pub fn effect(&self) -> Effect {
         self.effect
@@ -207,7 +228,60 @@ impl<const KEYS: usize> Animation<KEYS> {
     }
 }
 
+#[cfg(not(has_animations))]
+#[derive(Default)]
+pub struct Animation<const KEYS: usize>(Effect);
+
+#[cfg(not(has_animations))]
+impl<const KEYS: usize> Animation<KEYS> {
+    pub fn effect(&self) -> Effect {
+        self.0
+    }
+    pub fn needs_frame(&self) -> bool {
+        false
+    }
+    pub fn select(&mut self, effect: Effect, _: Timing, _: u32) {
+        self.0 = match effect {
+            Effect::Rainbow { .. } | Effect::Stalker(_) => Effect::Off,
+            _ => effect,
+        };
+    }
+    pub fn tick(&mut self, _: u32, _: impl FnMut(usize) -> bool) -> bool {
+        false
+    }
+    pub fn level(&self, brightness: u8) -> u8 {
+        brightness
+    }
+    pub fn colour(&self, _: usize, _: u8, layer_colour: impl FnOnce(u8) -> Rgbw) -> Rgbw {
+        match self.0 {
+            Effect::Layer(layer) => layer_colour(layer),
+            Effect::Solid(colour) => colour,
+            _ => [0; 4],
+        }
+    }
+}
+
 #[cfg(test)]
+#[test]
+fn static_effects_skip_animations_in_both_directions() {
+    assert_eq!(step(0, true, false), 4);
+    assert_eq!(step(4, false, false), 0);
+    assert_eq!(step(0, true, true), 1);
+    assert_eq!(step(4, false, true), 3);
+}
+
+#[cfg(all(test, not(has_animations)))]
+#[test]
+fn static_lighting_uses_no_trail_or_frame_timer() {
+    assert_eq!(size_of::<Animation<80>>(), size_of::<Effect>());
+    let mut lights = Animation::<80>::default();
+    lights.select(Effect::Layer(2), Timing::default(), 0);
+    assert_eq!(lights.colour(1, 0, |layer| [layer; 4]), [2; 4]);
+    assert!(!lights.tick(100, |_| panic!()));
+    assert!(!lights.needs_frame());
+}
+
+#[cfg(all(test, has_animations))]
 mod tests {
     use super::*;
 

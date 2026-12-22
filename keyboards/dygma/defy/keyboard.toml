@@ -21,14 +21,15 @@ columns = 16
 
 # What the Configurator offers for this keyboard.
 [features]
-macros = true
-multi = true
-chords = true
-mouse = true
-lighting = true
+animations = true
 battery = true
-wireless = true
+chords = true
+lighting = true
+macros = true
+mouse = true
+multi = true
 split = true
+wireless = true
 
 # One entry per controller. `cargo xtask firmware dygma/defy` builds them.
 [[firmware]]

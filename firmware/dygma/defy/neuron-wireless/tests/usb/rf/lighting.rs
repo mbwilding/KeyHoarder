@@ -191,9 +191,9 @@ fn idle_sleep_and_key_wake_cancel_a_blocked_hands_pending_request() {
             connect(&mut pair, events);
             drain(&mut pair, events, stream(false));
             for line in [
-                "idleleds.wireless 1\n",
-                "idleleds.true_sleep 1\n",
-                "idleleds.true_sleep_time 1\n",
+                "lighting.wireless.idle_timeout_s 1\n",
+                "power.sleep_enabled 1\n",
+                "power.sleep_delay_s 1\n",
             ] {
                 crate::request(io, poll, line);
             }
@@ -243,7 +243,7 @@ fn only_a_fresh_rf_connection_restarts_the_idle_clock() {
         session(|io, events, poll| {
             let bridge = Bridge::new(events);
             upload_colors(io, poll);
-            crate::request(io, poll, "idleleds.wireless 1\n");
+            crate::request(io, poll, "lighting.wireless.idle_timeout_s 1\n");
             bridge.tick(1001, [false; 2]);
             let mut pair = Pair::default();
             connect_at(&mut pair, events, 0, 1_100_000);
@@ -301,9 +301,9 @@ fn wake_between_queueing_and_submission_preserves_following_edits() {
                 connect(&mut pair, events);
                 drain(&mut pair, events, stream(false));
                 for line in [
-                    "idleleds.wireless 1\n",
-                    "idleleds.true_sleep 1\n",
-                    "idleleds.true_sleep_time 0\n",
+                    "lighting.wireless.idle_timeout_s 1\n",
+                    "power.sleep_enabled 1\n",
+                    "power.sleep_delay_s 0\n",
                 ] {
                     crate::request(io, poll, line);
                 }

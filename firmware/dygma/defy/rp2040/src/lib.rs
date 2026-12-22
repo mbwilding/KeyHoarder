@@ -8,7 +8,7 @@ mod board;
 const LIGHTING: bool = keyboards::DYGMA_DEFY.features.lighting;
 mod lights;
 mod status;
-pub use status::{Battery, Status};
+pub use status::{Battery, BluetoothSlot, Status};
 pub mod coprocessor;
 pub mod matrix;
 pub mod power;
@@ -225,6 +225,7 @@ impl Half {
         Ok(())
     }
 
+    #[cfg_attr(all(feature = "layout", not(feature = "keys-only")), inline(never))]
     fn reply(&mut self) -> Result<Step, Error> {
         let [34, 3, slot @ ..] = self.frame else {
             return Err(Error::InvalidLength);

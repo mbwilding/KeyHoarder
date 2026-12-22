@@ -11,7 +11,7 @@ pub(crate) mod panel;
 mod session;
 
 pub use flash::{Firmware, Flash};
-pub use keyboard::{Keyboard, Scalar};
+pub use keyboard::Keyboard;
 
 use crate::device::Port;
 use crate::ui::components::picker::PickerTab;

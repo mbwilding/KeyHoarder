@@ -110,6 +110,12 @@ The [IS31FL3731 data sheet](https://lumissil.com/assets/pdf/core/IS31FL3731_DS.p
 
 Each scan services one RGB driver after reading the keys. It writes at most 16 PWM bytes, skips unchanged blocks and retries a failed driver from shutdown after 100 ms. Reconnecting the right half forces a full repaint. The Voyager declares USB bus power. Suspend, idle, manual disable, Off and zero brightness shut down the drivers and clear the indicators.
 
-Layer mode reads 52 palette indices per layer and adds any white component to RGB with saturation. The optional layer fade lasts 200 ms. Rainbow wave, Rainbow and Stalker are local effects. Stalker lights a held key red and fades it over 255 ms after release. Red, Green, Blue and White use the same brightness limit.
+Layer mode reads 52 palette indices per layer and adds any white component to RGB with saturation. The layer fade ranges from 0 to 2,000 ms. Zero switches immediately. Animation speed ranges from 25 to 200 per cent. Rainbow wave, Rainbow and Stalker are local effects. Red, Green, Blue and White use the same brightness limit.
 
-On 20 December 2026 the build with shared lighting and the updated HID protocol occupied 81,144 bytes. Statics ended at `0x20005430`, leaving 11,216 bytes for the stack. The earlier stack depth estimate has not been repeated. Only simulated buses have been tested. On hardware, verify the corner and thumb colours, layer transitions, live edits, idle wake, USB suspend, saved settings after a power cycle and typing during animation. Check current draw at maximum white and scan timing under load.
+On 20 December 2026 the build with shared lighting and the updated HID protocol occupied 81,144 bytes. Statics ended at `0x20005430`, leaving 11,216 bytes for the stack. The earlier stack depth estimate has not been repeated.
+
+## Compact settings installation
+
+On 22 December 2026 the STM32 Voyager loader `3297:0791` installed 81,160 bytes starting at `0x08002000`. The readback matched SHA256 `f467ff42ac0b0aaa4d24fea754ea6187c0b1abbb2c50308f6be1ad00c5c7c11b`. Both settings slots matched all 16,384 original bytes before the first boot. USB returned as `3297:1977`.
+
+The old LED map and scalar sections require conversion to the [compact record](settings-store.md#record). The first boot showed the factory white layer. Restoring and saving the owner's converted settings gave an exact 3,720 byte match on a fresh connection. The Configurator reported Saved, ten layers, one macro, seven multi actions and 24 fields. Physical checks remain for colours, typing during animation, idle wake, USB suspend, settings after a power cycle and current draw.

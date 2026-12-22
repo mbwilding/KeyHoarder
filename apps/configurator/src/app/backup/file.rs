@@ -6,6 +6,25 @@ use keyboard_settings::Model;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+type Group = BTreeMap<String, Setting>;
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Setting {
+    Toggle(bool),
+    Number(u16),
+    Group(Group),
+}
+
+impl Setting {
+    fn get(&self, key: &str) -> Option<&Self> {
+        match self {
+            Self::Group(fields) => fields.get(key),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Backup {
@@ -15,7 +34,7 @@ struct Backup {
     default_layer: u8,
     lighting_mode: Option<u8>,
     palette_rgbw: Option<Vec<[u8; 4]>>,
-    settings: BTreeMap<String, u16>,
+    settings: Group,
     layers: Vec<Layer>,
     tables: Tables,
 }
@@ -58,6 +77,31 @@ fn trim_padding<T: Copy + PartialEq>(data: &[T], defaults: &[T]) -> Vec<T> {
     data[..used].to_vec()
 }
 
+fn settings_group(kb: &Keyboard, settings: &keyboard_settings::Settings) -> Group {
+    let mut root = Group::new();
+    for &field in &kb.fields {
+        let mut group = &mut root;
+        let (&key, parents) = field.path().split_last().expect("a setting has a name");
+        for &name in parents {
+            let Setting::Group(next) = group
+                .entry(name.into())
+                .or_insert_with(|| Setting::Group(Group::new()))
+            else {
+                unreachable!("a group cannot also be a setting");
+            };
+            group = next;
+        }
+        let raw = field.get(settings);
+        let value = if field.range() == (0, 1) {
+            Setting::Toggle(raw != 0)
+        } else {
+            Setting::Number(raw)
+        };
+        group.insert(key.into(), value);
+    }
+    root
+}
+
 pub(super) fn encode(kb: &Keyboard) -> Result<Vec<u8>, String> {
     let table = |id: Table| &kb.tables[id as usize];
     let lighting = kb.layout.is_none_or(|b| b.features.lighting);
@@ -86,12 +130,7 @@ pub(super) fn encode(kb: &Keyboard) -> Result<Vec<u8>, String> {
         default_layer: kb.default_layer,
         lighting_mode: lighting.then_some(kb.mode),
         palette_rgbw: lighting.then(|| table(Table::Palette).as_chunks::<4>().0.to_vec()),
-        settings: kb
-            .scalars
-            .iter()
-            .filter(|s| kb.supports_setting(&s.name))
-            .map(|s| (s.name.clone(), s.value))
-            .collect(),
+        settings: settings_group(kb, &kb.settings),
         layers,
         tables: Tables {
             multi_actions: trim_padding(
@@ -124,13 +163,10 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
     let colours = if lighting { size(Table::Colors) } else { 0 };
     if file.layers.len() != kb.layer_names.len()
         || (usize::from(file.default_layer) >= file.layers.len() && file.default_layer != 0x7e)
-        || file.settings.len()
-            != kb
-                .scalars
-                .iter()
-                .filter(|s| kb.supports_setting(&s.name))
-                .count()
         || file.lighting_mode.is_some() != lighting
+        || file
+            .lighting_mode
+            .is_some_and(|mode| !kb.supports_effect(mode))
         || file.palette_rgbw.as_ref().map(|p| p.len() * 4) != lighting.then(|| size(Table::Palette))
         || table.multi_actions.len() * 2 > size(Table::MultiActions)
         || table.chords.len() * 2 > size(Table::Chords)
@@ -142,18 +178,24 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
         return Err("The backup does not match this keyboard’s layout or settings.".into());
     }
     let mut model = Model::default();
-    for (i, s) in kb.scalars.iter().enumerate() {
-        let value = if kb.supports_setting(&s.name) {
-            *file
-                .settings
-                .get(&s.name)
-                .ok_or_else(|| format!("Missing setting for {}.", s.name))?
-        } else {
-            s.value
+    for &field in &kb.fields {
+        let name = field.name();
+        let (&group, path) = field.path().split_first().expect("a setting has a group");
+        let value = file
+            .settings
+            .get(group)
+            .and_then(|root| path.iter().try_fold(root, |node, &key| node.get(key)));
+        let raw = match value {
+            Some(Setting::Toggle(b)) if field.range() == (0, 1) => Some(u16::from(*b)),
+            Some(Setting::Number(n)) if field.range() != (0, 1) => Some(*n),
+            _ => None,
         };
-        if !(s.min..=s.max).contains(&value) || model.set_scalar(i, value).is_err() {
-            return Err(format!("Missing or invalid setting for {}.", s.name));
+        if !raw.is_some_and(|n| model.set(field, n).is_ok()) {
+            return Err(format!("Missing or invalid setting for {name}."));
         }
+    }
+    if settings_group(kb, model.settings()) != file.settings {
+        return Err("The backup contains unknown settings.".into());
     }
     model.set_keyscan(kb.keyscan);
     model.set_default_layer(file.default_layer.into());
@@ -210,23 +252,36 @@ mod tests {
             state.set_default_layer(2);
             if board.features.lighting {
                 state.set_mode(1);
-                for (name, value) in [("led.speed", 175), ("led.fade", 1350)] {
-                    let i = state.ready().unwrap().scalar(name).unwrap().0;
-                    state.set_scalar(i, value);
-                }
+                state.set_setting(keyboard_settings::Field::AnimationSpeed, 175);
+                state.set_setting(keyboard_settings::Field::LayerFade, 1350);
             }
             let kb = state.ready().unwrap();
             let bytes = encode(kb).unwrap();
             let contents = std::str::from_utf8(&bytes).unwrap();
             assert!(!contents.contains("keyscan"));
-            for field in ["wireless.rf.power", "wireless.rf.channelHop"] {
+            assert!(contents.contains("[settings.caps_word]"));
+            assert!(contents.contains("continue_on_backspace = true"));
+            assert_eq!(
+                contents.contains("[settings.power]"),
+                board.features.battery
+            );
+            assert_eq!(
+                contents.contains("[settings.lighting.wired]"),
+                board.features.lighting
+            );
+            for field in ["transmit_power =", "channel_hop ="] {
                 assert_eq!(contents.contains(field), board.features.wireless);
             }
             assert_eq!(
-                contents.contains("brightnessUG"),
+                contents.contains("underglow_brightness"),
                 board.features.lighting && !board.strips.is_empty()
             );
-            for field in ["lighting_mode", "palette_rgbw", "led.speed", "colours"] {
+            for field in [
+                "lighting_mode",
+                "palette_rgbw",
+                "animation_speed_percent",
+                "colours",
+            ] {
                 assert_eq!(contents.contains(field), board.features.lighting);
             }
             let mut target = State::new();
@@ -262,9 +317,23 @@ mod tests {
         file.model = "voyager".into();
         reject(toml::to_string(&file).unwrap().into_bytes());
         file.model = "defy".into();
-        file.settings.insert("led.speed".into(), 0);
-        reject(toml::to_string(&file).unwrap().into_bytes());
-        file.settings.insert("led.speed".into(), 100);
+        let original = toml::to_string(&file).unwrap();
+        for value in ["0", "201", "true"] {
+            reject(
+                original
+                    .replace(
+                        "animation_speed_percent = 100",
+                        &format!("animation_speed_percent = {value}"),
+                    )
+                    .into_bytes(),
+            );
+        }
+        reject(
+            original
+                .replace("continue_on_digits = true", "continue_on_digits = 1")
+                .into_bytes(),
+        );
+        reject(format!("{original}\n[settings.extra]\nfoo = 3").into_bytes());
         file.layers[0].keys.pop();
         reject(toml::to_string(&file).unwrap().into_bytes());
     }

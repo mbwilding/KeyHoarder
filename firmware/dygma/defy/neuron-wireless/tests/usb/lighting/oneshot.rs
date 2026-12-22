@@ -210,7 +210,7 @@ fn autoshift_tap_consumes_the_modifier_before_an_interrupting_macro() {
     for interrupt in [false, true] {
         session(|io, events, poll| {
             map_keys(io, poll, &[OSM_SHIFT, MACRO, 0xd367]);
-            request(io, poll, "autoshift.enabled 1\n");
+            request(io, poll, "auto_shift.enabled 1\n");
             request(io, poll, "macros.map 8 5 0 0\n");
             scan(events, 100, 1);
             scan(events, 101, 0);

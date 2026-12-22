@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use dygma_protocol::{ROWS, Side};
+#[cfg(defy_matrix)]
 use keyboard_engine::keyboard::{Keyboard, Output};
 use keyboard_engine::{delivery, lighting};
 use split_matrix::{Half, MirroredRight, Split};
@@ -15,6 +16,7 @@ pub mod half_lighting;
 pub mod radio_delivery;
 pub mod wired;
 
+#[cfg(defy_matrix)]
 const _: () = assert!(ROWS == keyboard_engine::geometry::ROWS);
 
 /// Both Defy halves. The right half scans its columns from the outer edge.
@@ -47,10 +49,12 @@ impl Matrix {
 }
 
 /// Scans the joined halves of a split [`Matrix`].
+#[cfg(defy_matrix)]
 pub trait ScanMatrix {
     fn scan(&mut self, matrix: &Matrix, emit: impl FnMut(Output));
 }
 
+#[cfg(defy_matrix)]
 impl ScanMatrix for Keyboard {
     fn scan(&mut self, matrix: &Matrix, emit: impl FnMut(Output)) {
         self.scan_rows(matrix.rows(), || {}, emit);

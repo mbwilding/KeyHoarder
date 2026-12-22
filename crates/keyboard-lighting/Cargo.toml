@@ -3,3 +3,6 @@ name = "keyboard-lighting"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+
+[build-dependencies]
+keyboards.workspace = true

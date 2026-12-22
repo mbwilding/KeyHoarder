@@ -186,7 +186,7 @@ fn caps_word_changes_macro_down_but_up_uses_the_original_flags() {
 #[test]
 fn caps_word_uses_the_trigger_time_across_an_asynchronous_macro_wait() {
     session(|io, events, poll| {
-        request(io, poll, "capsword.timeout 50\n");
+        request(io, poll, "caps_word.idle_timeout_ms 50\n");
         request(io, poll, "macros.map 2 0 100 6 5 7 5 0 0\n");
         map_keys(io, poll, &[0xd463]);
         scan(events, 100, 1);

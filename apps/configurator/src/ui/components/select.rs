@@ -31,6 +31,7 @@ fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str, tool_c
         .gap(if crate::ui::room() < 360. { 2. } else { 12. })
         .items_center()
         .radius(theme::RADIUS)
+        .hover_fill(p.surface_hover())
         .on_press(|s: &mut State| s.ui.menu = !s.ui.menu)
         .child(
             el().w(if crate::ui::room() < 360. { 24. } else { 30. })
@@ -88,7 +89,7 @@ fn list(
                 } else {
                     p.accent.alpha(0.0)
                 })
-                .hover_fill(if current { p.selected } else { p.chip_hover })
+                .hover_fill(p.option_hover(current))
                 .on_press(move |s: &mut State| {
                     s.ui.menu = false;
                     choose(s, i);

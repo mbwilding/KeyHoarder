@@ -1,4 +1,4 @@
-//! Rasterise the shared SVG for the app, desktop window and Windows executable.
+//! Rasterise the shared SVG for the desktop window and Windows executable.
 
 mod artwork;
 use artwork::{ICON, png};
@@ -89,7 +89,6 @@ fn main() {
     let out = std::env::var("OUT_DIR").unwrap();
     let out = Path::new(&out);
     scenes(out);
-    std::fs::write(out.join("mark.rgba"), draw(112)).unwrap();
     let images: Vec<(u32, Vec<u8>)> = SIZES.iter().map(|&s| (s, draw(s))).collect();
     std::fs::write(
         out.join("icon.png"),

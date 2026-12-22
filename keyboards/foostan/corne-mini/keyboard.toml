@@ -16,13 +16,15 @@ rows = 4
 columns = 12
 
 [features]
-macros = true
-multi = true
-chords = true
-mouse = true
+animations = false
 battery = true
-wireless = true
+chords = true
+lighting = false
+macros = true
+mouse = true
+multi = true
 split = true
+wireless = true
 
 [layout]
 mirror = true

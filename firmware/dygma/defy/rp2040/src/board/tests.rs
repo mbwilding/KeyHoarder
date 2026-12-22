@@ -460,8 +460,8 @@ fn pair() -> (Rc<RefCell<Peer>>, [Driver<Model>; 2]) {
         keys[0] = keys[15];
         p.keyboard.configure_keymap(&keys);
         p.display.state.palette[4..12].copy_from_slice(&[255, 0, 0, 0, 0, 255, 0, 0]);
-        p.display.state.colors[..178].fill(1);
-        p.display.state.colors[178..356].fill(2);
+        p.display.state.colors.write(0, &[1; 178]).unwrap();
+        p.display.state.colors.write(178, &[2; 178]).unwrap();
         p.display.state.brightness = [255, 127];
     }
     let boards =
@@ -880,61 +880,110 @@ fn missed_exchange(release: bool, target: usize, index: usize, exhausted: bool) 
     }
 }
 
+fn check_neuron_delays(phase: u32, duration_us: u32, delay: impl Fn(u32) -> u32) {
+    let (peer, mut boards) = pair();
+    for board in &mut boards {
+        board.matrix.0.regs.us.set(ORIGIN.wrapping_sub(1));
+        board.matrix.0.enable_strip(255).unwrap();
+    }
+    let mut errors = 0;
+    let mut ready = [0; 2];
+    let mut first_frame = [0; 2];
+    let end_ms = (duration_us / 1000 - 20) / 20 * 20 + 10;
+    for tick in (0u32..duration_us).step_by(10) {
+        let now = tick / 1000;
+        peer.borrow_mut().now = now;
+        for (i, board) in boards.iter_mut().enumerate() {
+            if tick < ready[i] {
+                assert_ne!(tick % 1000, 0);
+                continue;
+            }
+            let regs = &mut board.matrix.0.regs;
+            regs.us.set(ORIGIN.wrapping_add(tick));
+            regs.service();
+            if tick == 50_000 {
+                first_frame[i] = regs.frames.len();
+            }
+            regs.load.rearm_us = delay(tick);
+            regs.held = (70..end_ms).contains(&now)
+                && ((now - 70) / 20) as usize % 2 == i
+                && now % 20 >= 10;
+            let result = if tick % 1000 == 0 {
+                board.scan(now)
+            } else {
+                board.poll().map(|_| ())
+            };
+            ready[i] = board.matrix.0.regs.us.get().wrapping_sub(ORIGIN);
+            errors += usize::from(result.is_err());
+        }
+    }
+
+    for (b, first) in boards.iter().zip(first_frame) {
+        let regs = &b.matrix.0.regs;
+        assert!(regs.frames.len() > first);
+        assert!(
+            regs.frames[first..]
+                .iter()
+                .all(|frame| frame[2..].iter().any(|&v| v != 0))
+        );
+        for (time, strip) in &regs.strips {
+            let at = time.wrapping_sub(ORIGIN);
+            if at >= 50_000 {
+                assert_ne!(
+                    *strip, [0; 53],
+                    "black strip at {at} us, phase {phase}, {errors} errors"
+                );
+            }
+        }
+        assert!(regs.misses > 50);
+        assert!(b.half.online());
+    }
+    assert_eq!(errors, 0, "phase {phase}");
+    let peer = peer.borrow();
+    assert_eq!(peer.layer_edges.len() as u32, (end_ms - 70) / 10);
+    for (i, &(at, layer)) in peer.layer_edges.iter().enumerate() {
+        let due = 74_000 + i as u32 * 10_000;
+        assert!(
+            (due..due + 4000).contains(&at),
+            "phase {phase}, {at} vs {due}"
+        );
+        assert_eq!(layer, 1 - (i % 2) as u8);
+    }
+}
+
 #[test]
 fn periodic_neuron_delays_do_not_interrupt_typing_or_lighting() {
     for phase in (0..7500).step_by(250) {
-        let (peer, mut boards) = pair();
-        for board in &mut boards {
-            board.matrix.0.regs.us.set(ORIGIN.wrapping_sub(1));
-            board.matrix.0.enable_strip(255).unwrap();
-        }
-        let mut errors = 0;
-        let mut ready = [0; 2];
-        for tick in (0u32..250_000).step_by(10) {
-            let now = tick / 1000;
-            peer.borrow_mut().now = now;
-            for (i, board) in boards.iter_mut().enumerate() {
-                if tick < ready[i] {
-                    assert_ne!(tick % 1000, 0);
-                    continue;
-                }
-                let regs = &mut board.matrix.0.regs;
-                regs.us.set(ORIGIN.wrapping_add(tick));
-                regs.service();
-                regs.load.rearm_us = 1800u32.saturating_sub((tick + phase) % 7500);
-                regs.held = (70..230).contains(&now)
-                    && ((now - 70) / 20) as usize % 2 == i
-                    && now % 20 >= 10;
-                let result = if tick % 1000 == 0 {
-                    board.scan(now)
-                } else {
-                    board.poll().map(|_| ())
-                };
-                ready[i] = board.matrix.0.regs.us.get().wrapping_sub(ORIGIN);
-                errors += usize::from(result.is_err());
+        check_neuron_delays(phase, 250_000, |tick| {
+            1800u32.saturating_sub((tick + phase) % 7500)
+        });
+    }
+}
+
+#[test]
+fn settings_save_keeps_both_halves_lit_and_typing() {
+    use dygma_neuron_wireless::save_timing::{SERVICE_MS, WRITE_WORDS, page_erase};
+
+    let (ms, slices) = page_erase::<false>();
+    assert_eq!(u32::from(ms) * slices, 100);
+    let erase_us = u32::from(ms) * 1250;
+    let write_us = WRITE_WORDS as u32 * 50;
+    let erase_period = erase_us + SERVICE_MS * 1000;
+    let write_period = write_us + SERVICE_MS * 1000;
+    let erase = 3 * slices * erase_period;
+    let write = keyboard_settings::MAX_RECORD.div_ceil(4 * WRITE_WORDS) as u32 * write_period;
+    for phase in (0..erase_period).step_by(50) {
+        let start = 50_000 + phase;
+        check_neuron_delays(phase, start + erase + write + 70_000, |tick| {
+            let t = tick.wrapping_sub(start);
+            if t < erase {
+                erase_us.saturating_sub(t % erase_period)
+            } else if t < erase + write {
+                write_us.saturating_sub((t - erase) % write_period)
+            } else {
+                0
             }
-        }
-        assert_eq!(errors, 0, "phase {phase}");
-        let peer = peer.borrow();
-        assert_eq!(peer.layer_edges.len(), 16);
-        for (i, &(at, layer)) in peer.layer_edges.iter().enumerate() {
-            let due = 74_000 + i as u32 * 10_000;
-            assert!(
-                (due..due + 4000).contains(&at),
-                "phase {phase}, {at} vs {due}"
-            );
-            assert_eq!(layer, 1 - (i % 2) as u8);
-        }
-        for board in &boards {
-            let regs = &board.matrix.0.regs;
-            assert!(regs.misses > 50);
-            assert!(board.half.online());
-            for (time, strip) in &regs.strips {
-                if time.wrapping_sub(ORIGIN) >= 70_000 {
-                    assert_ne!(*strip, [0; 53]);
-                }
-            }
-        }
+        });
     }
 }
 

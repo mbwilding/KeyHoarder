@@ -9,8 +9,8 @@ const REPLACEMENT: &str = "multiactions.map 6 7 4 5 8 1\n";
 
 fn setup(io: &Io, poll: &mut dyn FnMut()) {
     request(io, poll, FIRST);
-    request(io, poll, "taphold.hold 10\n");
-    request(io, poll, "taphold.tapWindow 20\n");
+    request(io, poll, "tap_hold.hold_ms 10\n");
+    request(io, poll, "tap_hold.double_tap_ms 20\n");
     map_keys(io, poll, &[53980]);
 }
 

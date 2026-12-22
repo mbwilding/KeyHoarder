@@ -28,13 +28,15 @@ extern "C" fn capture(_: usize, packet: crate::Packet) -> u32 {
 
 fn verify(palette: bool) {
     let mut state = Lighting::default();
-    let data: &mut [u8] = if palette {
-        &mut state.palette
+    if palette {
+        for (i, b) in state.palette.iter_mut().enumerate() {
+            *b = field::<2>(EXPECTED, i) as u8;
+        }
     } else {
-        &mut state.colors
-    };
-    for (i, b) in data.iter_mut().enumerate() {
-        *b = field::<2>(EXPECTED, i) as u8;
+        for i in 0..keyboard_engine::geometry::COLORS {
+            let index = field::<2>(EXPECTED, i) as u8;
+            state.colors.write(i, &[index]).unwrap();
+        }
     }
     assert_eq!(get(COUNT), if palette { 3 } else { 40 });
     for n in 0..get(COUNT) {

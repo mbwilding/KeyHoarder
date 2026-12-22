@@ -151,7 +151,7 @@ fn mover(p: &Palette, key: &str, label: &str, path: &'static str, to: Option<(us
         );
     match to {
         Some((step, right)) => b
-            .hover_brightness(1.2)
+            .hover_fill(p.chip_hover)
             .on_press(move |s: &mut State| s.move_step(step, right)),
         None => b,
     }
@@ -359,7 +359,11 @@ fn configure(s: &State, p: &Palette) -> El {
                     })
                     .key("record-state")
                     .font(theme::HEADING)
-                    .color(if s.ui.macro_recording { p.bad } else { p.soft }),
+                    .color(if s.ui.macro_recording {
+                        p.gradient.start
+                    } else {
+                        p.soft
+                    }),
                 )
                 .child(
                     row().w_full().justify_end().child(

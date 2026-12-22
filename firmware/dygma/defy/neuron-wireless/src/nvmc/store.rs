@@ -4,6 +4,7 @@
 
 use super::{power_check, powered};
 use crate::n2::N2;
+use crate::save_timing::{SERVICE_MS, WRITE_WORDS, page_erase};
 use dygma_device::diagnostic_wire::SettingsPages;
 use embassy_futures::{block_on, yield_now};
 use embassy_nrf::{
@@ -22,10 +23,7 @@ pub(crate) const LAYOUT: Layout = Layout {
     base: SETTINGS_START,
     slot_size: SLOT_SIZE,
 };
-/// Partial erase slices, in milliseconds, and how many add up to a full page erase.
-const SLICE_MS: u8 = 10;
-const SLICES: usize = 10;
-const RECORD: usize = (MAX_RECORD + 3) & !3;
+const _: () = assert!(MAX_RECORD <= LAYOUT.capacity());
 
 struct Region<'a, 'd, const PEERS: bool>(&'a mut Nvmc<'d>);
 
@@ -62,6 +60,15 @@ fn ready() {
     while !pac::NVMC.ready().read().ready() {}
 }
 
+async fn service_links<const PEERS: bool>() {
+    if PEERS {
+        yield_now().await;
+    } else {
+        // A single yield can start the next stall before either scanner retries.
+        embassy_time::Timer::after_millis(SERVICE_MS.into()).await;
+    }
+}
+
 impl<const PEERS: bool> NorFlash for Region<'_, '_, PEERS> {
     const WRITE_SIZE: usize = 4;
     const ERASE_SIZE: usize = PAGE as usize;
@@ -74,19 +81,20 @@ impl<const PEERS: bool> NorFlash for Region<'_, '_, PEERS> {
         if !from.is_multiple_of(PAGE) || !to.is_multiple_of(PAGE) {
             return Err(Error::NotAligned);
         }
+        let (slice_ms, slices) = page_erase::<PEERS>();
         for page in (from..to).step_by(PAGE as usize) {
-            for _ in 0..SLICES {
+            for _ in 0..slices {
                 if power_check::<PEERS>().is_err() {
                     return Err(Error::Other);
                 }
                 pac::NVMC.config().write(|w| w.set_wen(Wen::Een));
                 pac::NVMC
                     .erasepagepartialcfg()
-                    .write(|w| w.set_duration(SLICE_MS));
+                    .write(|w| w.set_duration(slice_ms));
                 pac::NVMC.erasepagepartial().write_value(page);
                 ready();
                 pac::NVMC.config().write(|w| w.set_wen(Wen::Ren));
-                yield_now().await;
+                service_links::<PEERS>().await;
             }
             let mut probe = [0; 64];
             for at in (page..page + PAGE).step_by(probe.len()) {
@@ -105,8 +113,8 @@ impl<const PEERS: bool> NorFlash for Region<'_, '_, PEERS> {
             return Err(Error::NotAligned);
         }
         for (i, word) in bytes.as_chunks::<4>().0.iter().enumerate() {
-            if i % 16 == 0 {
-                yield_now().await;
+            if i % WRITE_WORDS == 0 {
+                service_links::<PEERS>().await;
             }
             let at = offset + 4 * i as u32;
             let mut old = [0; 4];
@@ -135,7 +143,7 @@ pub fn boot(
 }
 
 pub(crate) fn load(config: &mut Configuration, flash: &mut Nvmc<'_>, current: &mut Option<Found>) {
-    let mut record = [0u8; RECORD];
+    let mut record = [0u8; LAYOUT.capacity()];
     let mut region = Region::<false>(flash);
     config.save_state = match block_on(settings_store::load(&mut region, LAYOUT, &mut record)) {
         Ok(Some(found)) => {
@@ -161,7 +169,7 @@ pub async fn save(
     if !powered() {
         return SaveState::Failed;
     }
-    let mut record = [0u8; RECORD];
+    let mut record = [0u8; MAX_RECORD];
     let Ok(len) = config.model().encode_record(&mut record) else {
         return SaveState::Failed;
     };

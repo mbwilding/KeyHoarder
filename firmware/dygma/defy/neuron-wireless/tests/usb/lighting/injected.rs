@@ -102,7 +102,7 @@ fn injected_letters_keep_the_modifier_usage_and_its_attached_flags() {
     for trigger in [53981, 53852] {
         session(|io, events, poll| {
             request(io, poll, "multiactions.map 2052 736 1 1 1 1 5 5 6 7 8 1\n");
-            request(io, poll, "taphold.tapWindow 20\n");
+            request(io, poll, "tap_hold.double_tap_ms 20\n");
             request(io, poll, "macros.map 8 5 0 0\n");
             map_keys(io, poll, &[53980, trigger]);
             scan(events, 100, TAP_HOLD);

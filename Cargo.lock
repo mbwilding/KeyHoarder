@@ -597,6 +597,7 @@ dependencies = [
  "dygma-device",
  "dygma-protocol",
  "keyboard-engine",
+ "keyboards",
  "split-matrix",
 ]
 
@@ -1329,6 +1330,9 @@ dependencies = [
 [[package]]
 name = "keyboard-lighting"
 version = "0.1.0"
+dependencies = [
+ "keyboards",
+]
 
 [[package]]
 name = "keyboard-manifest"
@@ -1349,6 +1353,7 @@ dependencies = [
  "dygma-split-link",
  "hid-reports",
  "keyboard-engine",
+ "keyboards",
 ]
 
 [[package]]

@@ -20,7 +20,7 @@ enum Kind {
 pub struct Entries {
     map: [[u16; 5]; ACTIVE],
     aliases: Aliases,
-    pub timing: crate::gestures::Timing,
+    pub timing: crate::gestures::TapHold,
 }
 
 impl Default for Entries {
@@ -28,7 +28,7 @@ impl Default for Entries {
         Self {
             map: [[1; 5]; ACTIVE],
             aliases: Aliases::default(),
-            timing: crate::gestures::Timing::default(),
+            timing: crate::gestures::TapHold::default(),
         }
     }
 }

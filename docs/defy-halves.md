@@ -17,16 +17,18 @@ firmware/dygma/defy/rp2040/layout/test.sh
 sha256sum target/half/defy-{wired,keys,strip,bright}-lab.bin
 ```
 
-The [scanner retry build](#brief-wired-interruptions) produced these files twice on 22 December. Compare each downloaded or rebuilt file before use.
+The lighting timing build produced these files on 22 December. Compare each downloaded or rebuilt file before use.
 
 | File in `target/half` | Bytes | SHA256 |
 | --- | ---: | --- |
-| `defy-keys-lab.bin` | 15,104 | `bc851859fae98d88f68f6f365c37101dec041f771dc918a87db29bfea6493dd3` |
-| `defy-wired-lab.bin` | 16,384 | `4f38fbac103a1163cffc334d9813bbc8e7f7b0cb1f8a3934de2b532f871f7c62` |
-| `defy-strip-lab.bin` | 16,384 | `d8529f8a668095aff56bd13489fc62af9a1be1985d950023beb34f05035995b8` |
-| `defy-bright-lab.bin` | 16,384 | `17bccf53613801eee055f692791c4d1a4886e7fa535f95a24fa63c9431e48605` |
+| `defy-keys-lab.bin` | 15,104 | `ae62f3abba1b0c73ae8a67765cde2e76520cac26cbcdb7f766600da362ca5e05` |
+| `defy-wired-lab.bin` | 16,128 | `0de655df24a1e55448e2b58fa7c54748920751da2b74d31bd0783393d88a1b09` |
+| `defy-strip-lab.bin` | 16,128 | `bf4c49ca28ea5995d86496d6b70dc1a563e71dfb4171b2d00a3fe0c225853c2f` |
+| `defy-bright-lab.bin` | 16,128 | `014502d16bd74d70d3d39840aba620bd6037c6e3cc2ff9a4c8cc5bcbd2171a66` |
 
-The keys only package digest covers the file as built. The loader also checks all four sectors after filling the remaining bytes with `0xff`.
+The 16,384 byte write window includes a 4,096 byte seal page and 512 bytes before the code. The previous lit build used 11,756 of the remaining 11,776 bytes. The first timing build used 12,116. Inlining the SPI transfer and lighting command paths and keeping the reply handler separate reduced that to 11,624. Representing the five [Bluetooth slots](../firmware/dygma/defy/rp2040/src/status.rs) and the inactive state with an enum brought the code to 11,276 bytes, leaving 500 bytes spare. BSS is 416 bytes. The lit package needs 63 writes. The last 256 bytes of the four sector window stay erased and are checked on readback.
+
+The package digests cover the files as built. The loader also checks all four sectors after filling the remaining bytes with `0xff`.
 
 The key LED build includes the [per switch timing changes](defy-power.md#switch-timing-across-both-halves). The [packager](../firmware/dygma/defy/rp2040/layout/package.py) uses program version `0x00010000`, a 28 byte seal at offset zero, a checksummed program at file offset 4096 and zero fill to a 256 byte boundary. Program offset 0x100 holds the exception table, 0x1c0 holds the two lighting parameters and 0x200 holds linked code. The published loader already runs from XIP. This package relies on that loader and contains no boot ROM flash setup or replacement loader. Both halves use the same program and sample GPIO 25.
 
@@ -109,7 +111,7 @@ The separate [installed image comparison](../crates/defy-half-loader/src/lib.rs)
 
 The [interruption tests](../crates/defy-half-loader/tests/recovery.rs) stop each of the 54 erases and 863 writes halfway through or after completion before acknowledgement. All 1,834 cases stopped without a jump. Restarting with the retained flash and a fresh simulated loader restored the exact package and left the final 256 bytes erased. This assumes the loader remains accessible with a damaged seal. Real power loss can leave other patterns of damage.
 
-The loader replay also checked each 256 byte stock read through the published read handler with the copy and I2C calls modelled. The Rust rehearsal rejects a mismatch in the seal, padding, program, vectors or erased tail before asking for validation. The lab package needs four erase operations and 64 writes. Starting from stock on each side, the rehearsal interrupted each operation halfway and after completion before acknowledgement. All 272 interrupted installs and two successful installs rolled back to the exact stock bytes, with flash beyond the candidate erase span untouched during the install. Each reboot took its program version from retained flash.
+The loader replay also checked each 256 byte stock read through the published read handler with the copy and I2C calls modelled. The Rust rehearsal rejects a mismatch in the seal, padding, program, vectors or erased tail before asking for validation. The current lit package needs four erase operations and 63 writes. Starting from stock on each side, the rehearsal interrupted each operation halfway and after completion before acknowledgement. All 268 interrupted installs and two successful installs rolled back to the exact stock bytes, with flash beyond the candidate erase span untouched during the install. Each reboot took its program version from retained flash.
 
 The full 54 sector writer runs only against a model. Verify independent recovery, device identity, geometry, reset timing and rollback on a recoverable board before attempting a full erase. Keep the stock backup outside the build. The Neuron can stage the [limited scanner trial](#forced-scanner-recovery) in RAM.
 
@@ -158,7 +160,9 @@ The host and Neuron check the entire source before installing keys. They reject 
 
 The Neuron checks the 16 KiB staged image against the selected digest before reset. The host must separately confirm after reading the current bytes. The Neuron then completes programming and loader validation without further host input while power remains available. It checks each write CRC, verifies the body before writing the seal and requires successful loader validation. Both ends check the full result before reporting success. A missing reply after confirmation leaves the result unknown. Recheck the installed image before starting another trial.
 
-The [paired USB test](../firmware/dygma/defy/neuron-wireless/tests/capture/recovery.rs) interrupts each of four erases and 59 keys writes or 64 stock writes halfway through and after completion before acknowledgement. All 262 simulated restarts restored stock exactly. Both direct keys transitions also passed, with a further 252 interruptions covering every erase and write in both directions. Another 262 interruptions covered the right keys to key LED change and its reverse. The left stock to key LED change and stock restore added 272. Installing and removing underglow on both sides added 544. Migrating the earlier keys, key LED and strip packages to their respective revisions and earlier left key LEDs directly to the revised strip package added 534. Another 816 interruptions covered both hands changing from the SPI strip build to stock brightness, back to the new dim build and up to stock brightness again. All 2,942 interrupted installs and restores recovered. Crossed sessions rejected the greeting before either reset line moved. Run the ignored tests with the earlier working package at `target/half/defy-keys-verified.bin` and the three [first lab packages](neuron-flash.md#right-underglow-trial) at `target/half/defy-{keys,wired,strip}-first.bin`. Include their three SPI revisions at `target/half/defy-{keys,wired,strip}-spi.bin`. This assumes the loader remains reachable and no other sectors change. No intentional power cuts on the owner's keyboard.
+The [paired USB test](../firmware/dygma/defy/neuron-wireless/tests/capture/recovery.rs) interrupts each of the four erases and each write halfway through and after completion before acknowledgement. It covers 59 writes for keys only, 63 for lit builds and 64 for stock recovery. On 22 December all 3,716 interrupted installs and restores recovered, including updates from the installed brightness build on both halves. Each successful update checked the erased tail and the unchanged bytes outside the window. Crossed sessions rejected the greeting before either reset line moved.
+
+Run the ignored tests with `target/half/defy-keys-verified.bin`, the [first lab packages](neuron-flash.md#right-underglow-trial) at `target/half/defy-{keys,wired,strip}-first.bin`, `defy-strip-spi.bin` and `defy-bright-{levels,rejoin,retry}.bin` in the same directory. The retry input is the installed `17bccf53…8605` scanner. Recovery assumes the loader remains reachable and no other sectors change. There were no intentional power cuts on the owner's keyboard.
 
 #### Loader lights
 
@@ -301,6 +305,16 @@ The [ARM replay](../firmware/dygma/defy/rp2040/layout/replay.py) ran the stock c
 
 ### Brief wired interruptions
 
+Use `cargo flash-neuron --watch-half-links --device /dev/hidrawN` on the Defy configuration interface with SPI diagnostics. Stop with Ctrl+C. It samples once a second, prints elapsed time and reports changes in handshakes, expiries, overflows and rejections. It does not record key positions. Use `--half-links` for a single snapshot. Rebooting resets the counters.
+
+At 17:57 AWST on 22 December the Neuron reported 29 left handshakes and five right. After a reported left blackout and repeated input, the count was 62 left at 21:47. It then rose to 63, 64 and 65 by 21:49. The right stayed at five. A fresh read at 22:27 showed the same counts and identical settings. No expiry, rejection or overflow was recorded. The samples establish repeated left handshakes. They cannot distinguish a cable fault, power interruption, scanner restart or a retry and do not timestamp the original blackout.
+
+At 22:34 AWST on 22 December the Neuron `12efab1d` saved the restored settings with both scanners on `17bccf53…8605`. The left handshake count rose from two to three and the right from two to five across the save. Neither socket expired. The [save routine](../firmware/dygma/defy/neuron-wireless/src/nvmc/store.rs) erases three pages in 30 intervals of 10 ms. It waits for flash within each interval and yields between intervals. This can delay cable service. A handshake alone does not establish that the LEDs went dark.
+
+With `014502d1…1a66` on both halves the owner reported that every save on `12efab1d` made all LEDs flicker. A simulation with 10 ms stalls separated by 100 µs of service produced a black strip frame 303,774 µs after the first stall. The 100 µs gap was a test input. The actual gaps were not measured.
+
+The [save timing replay](../firmware/dygma/defy/rp2040/src/board/tests.rs) exercises both scanners over 45 start offsets. It allows 1,250 µs for each erase interval and 50 µs per written word with a 1 ms service window. Both halves stayed online, key and strip frames stayed lit and every simulated press and release reached the controller within 4 ms of debounce. On hardware the [revised Neuron](neuron-flash.md#neuron-radio-trial) saved 2,260 bytes in 840 ms. Handshakes rose from two to four on the left and five to six on the right without expiry, overflow or rejection. The replay does not account for all live reconnects.
+
 The owner saw blue underglow turn off and back on while idle and while typing. A separate settings read over USB added no 34 byte transfers on either cable. USB runtime suspend time was zero. These observations do not identify the cause of the original flash.
 
 On 22 December, 13 read only snapshots over 61 seconds on Neuron `a4e9362c` counted 121,518 short transfers on the left and 121,516 on the right. The 34 byte counts stayed at 4,257 and 3,371 respectively. No expiry, rejection or overflow appeared. This build cannot count fast reconnects. There was no visual confirmation of a flash during this sample.
@@ -386,7 +400,7 @@ The [RP2040 library](../firmware/dygma/defy/rp2040/src/lib.rs) takes five sample
 
 ### Energy saving and wake
 
-The Neuron forwards the saved `wireless.battery.savingMode` byte as command 42 on each wired connection and forwards changes to connected halves. Pending changes coalesce. The socket sends configuration, host status and any pending scan interval first. Only boards compiled with battery support produce the setting event. The RF replay shares the command number.
+The Neuron forwards the saved `power.battery_saving_mode` byte as command 42 on each wired connection and forwards changes to connected halves. Pending changes coalesce. The socket sends configuration, host status and any pending scan interval first. Only boards compiled with battery support produce the setting event. The RF replay shares the command number.
 
 The [idle timers](lighting-stock.md#automatic-idle-lighting-and-side-sleep) default to ten minutes when fully wired and five minutes otherwise. True sleep defaults to off. When enabled, its default delay is one more minute after the wireless lights go out. A fully cabled keyboard never requests side sleep. In the [wired test](../firmware/dygma/defy/rp2040/tests/wired.rs) with one second for each timer, the controller requests sleep at 2,002 ms. A layer press at 2,040 ms cancels sleep at 2,045 ms and activates that layer on either hand. The simulated scan continues while dark.
 

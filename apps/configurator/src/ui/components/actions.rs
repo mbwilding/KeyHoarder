@@ -8,7 +8,7 @@ use crate::model::{
 };
 use crate::ui::components::controls::Scroll;
 use crate::ui::theme::{self, Palette};
-use rune::{El, col, el, row, text};
+use rune::{El, el, row, text};
 
 pub const HEIGHT: f32 = 62.0;
 
@@ -77,7 +77,8 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
                 );
             }
         }
-        let mut card = col()
+        let mut card = p
+            .action_card(on, slots.is_some())
             .key(format!("action/{i}"))
             .role("button")
             .label(ACTION_NAMES[i])
@@ -91,7 +92,6 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             .py(7.0)
             .gap(5.0)
             .radius(theme::RADIUS)
-            .fill(if on { p.selected } else { p.card })
             .child(
                 row()
                     .gap(8.0)
@@ -107,15 +107,9 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             )
             .child(value);
         if slots.is_some() {
-            card = card
-                .hover_fill(if on { p.selected } else { p.chip })
-                .on_press(move |s: &mut State| s.select_slot(i));
+            card = card.on_press(move |s: &mut State| s.select_slot(i));
         }
-        cards = cards.child(if on {
-            card.border(2.0, p.accent)
-        } else {
-            card.border(1., p.line)
-        });
+        cards = cards.child(card);
     }
     if shared > 0 {
         cards = cards.child(

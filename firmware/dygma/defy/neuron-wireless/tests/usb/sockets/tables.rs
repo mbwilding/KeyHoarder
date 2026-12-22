@@ -369,10 +369,10 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
 fn multi_action_holds_and_cross_hand_chords_survive_color_map_transfers() {
     staggered_session(|io, events, _, halves, poll| {
         request(io, poll, "multiactions.map 100 101 1 1 1 0\n");
-        request(io, poll, "taphold.hold 0\n");
+        request(io, poll, "tap_hold.hold_ms 0\n");
         let keys = format!("53980 {}", "4 ".repeat(799));
         request(io, poll, &format!("keymap.custom {keys}\n"));
-        request(io, poll, "chords.idleTime 0\n");
+        request(io, poll, "chords.idle_ms 0\n");
         let chords = format!("1 1 15 255 255 255 255 0 1 102 {}", "0 ".repeat(279));
         request(io, poll, &format!("chords.map {chords}\n"));
 

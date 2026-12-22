@@ -194,6 +194,23 @@ fn run_on(loader: &mut Loader, plan: &Plan<'_>, side: Side) -> Option<Mode> {
     outcome
 }
 
+fn install_fixture(bytes: &mut [u8], package: &[u8]) {
+    let len = package.len().min(WINDOW);
+    bytes[..len].copy_from_slice(&package[..len]);
+    bytes[len..WINDOW].fill(255);
+}
+
+fn verify_install(loader: &Loader, package: &[u8], stock: &[u8]) {
+    assert_eq!((loader.erase, loader.writes), (4, package.len() / 256));
+    assert_eq!(&loader.bytes[..package.len()], package);
+    assert!(
+        loader.bytes[package.len()..WINDOW]
+            .iter()
+            .all(|&b| b == 255)
+    );
+    assert_eq!(loader.bytes[WINDOW..], stock[WINDOW..]);
+}
+
 fn packages() -> (Vec<u8>, Vec<u8>) {
     let root = std::path::Path::new("../../../..");
     let mut stock = std::fs::read(
@@ -255,7 +272,7 @@ fn keys_updates_in_both_directions_skip_stock_and_recover_after_interruption() {
     };
     assert_eq!(run(&mut loader, &light), None);
     assert_eq!((loader.erase, loader.writes), (0, 0));
-    for at in [8, 4096 + 448, 4096 + 449, WINDOW - 1] {
+    for at in [8, 4096 + 448, 4096 + 449, leds.len() - 1] {
         let mut changed = leds.clone();
         changed[at] ^= 1;
         assert!(Plan::new(Side::Right, &stock, Mode::KeyLeds, Some(&changed)).is_err());
@@ -278,12 +295,9 @@ fn keys_updates_in_both_directions_skip_stock_and_recover_after_interruption() {
             ..Default::default()
         };
         assert_eq!(run(&mut loader, &update), Some(mode));
-        assert_eq!(&loader.bytes[..new.len()], new);
-        assert!(loader.bytes[new.len()..WINDOW].iter().all(|&b| b == 255));
-        assert_eq!(&loader.bytes[WINDOW..], &stock[WINDOW..]);
+        verify_install(&loader, new, &stock);
         assert_eq!(run(&mut loader, &check), Some(mode));
         assert_eq!(run(&mut loader, &update), None);
-        assert_eq!((loader.erase, loader.writes), (4, new.len() / 256));
     }
 }
 
@@ -416,10 +430,8 @@ fn left_recovery_checks_both_directions_and_rejects_crossed_sessions() {
     assert_eq!(run(&mut loader, &install), Some(Mode::KeyLeds));
     assert_eq!(run(&mut loader, &check), Some(Mode::KeyLeds));
     assert_eq!(run(&mut loader, &install), None);
-    assert_eq!((loader.erase, loader.writes), (4, 64));
-    assert_eq!(&loader.bytes[..WINDOW], leds);
-    assert_eq!(loader.bytes[WINDOW..], stock[WINDOW..]);
-    cuts(&stock, &install, WINDOW, &stock);
+    verify_install(&loader, &leds, &stock);
+    cuts(&stock, &install, leds.len(), &stock);
     cuts(&loader.bytes, &restore, WINDOW, &stock);
     let mut loader = Loader {
         bytes: loader.bytes,
@@ -435,8 +447,8 @@ fn underglow_upgrades_and_reverts_only_the_selected_scanner() {
     let (stock, keys) = packages();
     let leds = std::fs::read("../../../../target/half/defy-wired-lab.bin").unwrap();
     let strip = std::fs::read("../../../../target/half/defy-strip-lab.bin").unwrap();
-    assert_eq!(leds.len(), WINDOW);
-    assert_eq!(strip.len(), WINDOW);
+    assert_eq!(leds.len(), Mode::KeyLeds.len_bytes());
+    assert_eq!(strip.len(), Mode::Underglow.len_bytes());
     assert_eq!(&leds[28..4545], &strip[28..4545]);
     assert_eq!(&strip[4544..4546], &[12, 4]);
     assert_eq!(&leds[4546..], &strip[4546..]);
@@ -455,14 +467,14 @@ fn underglow_upgrades_and_reverts_only_the_selected_scanner() {
         loader.bytes[..WINDOW].fill(255);
         loader.bytes[..keys.len()].copy_from_slice(&keys);
         assert_eq!(run(&mut loader, &install), None);
-        loader.bytes[..WINDOW].copy_from_slice(&leds);
+        install_fixture(&mut loader.bytes, &leds);
         assert_eq!(run_on(&mut loader, &install, other), None);
         assert_eq!((loader.erase, loader.writes), (0, 0));
         for (plan, expected, mode) in [
             (&install, &strip, Mode::Underglow),
             (&undo, &leds, Mode::KeyLeds),
         ] {
-            cuts(&loader.bytes, plan, WINDOW, &stock);
+            cuts(&loader.bytes, plan, expected.len(), &stock);
             loader = Loader {
                 bytes: loader.bytes,
                 ..Default::default()
@@ -470,9 +482,7 @@ fn underglow_upgrades_and_reverts_only_the_selected_scanner() {
             assert_eq!(run(&mut loader, plan), Some(mode));
             assert_eq!(run(&mut loader, &check), Some(mode));
             assert_eq!(run(&mut loader, plan), None);
-            assert_eq!((loader.erase, loader.writes), (4, 64));
-            assert_eq!(&loader.bytes[..WINDOW], expected);
-            assert_eq!(loader.bytes[WINDOW..], stock[WINDOW..]);
+            verify_install(&loader, expected, &stock);
         }
     }
 }
@@ -514,10 +524,8 @@ fn installed_scanners_can_update_but_old_packages_are_never_write_targets() {
         assert_eq!(run(&mut loader, &check), Some(from));
         cuts(&loader.bytes, &update, new.len(), &stock);
         assert_eq!(run(&mut loader, &update), Some(to));
-        assert_eq!(&loader.bytes[..new.len()], new);
-        assert_eq!(&loader.bytes[WINDOW..], &stock[WINDOW..]);
+        verify_install(&loader, &new, &stock);
         assert_eq!(run(&mut loader, &update), None);
-        assert_eq!((loader.erase, loader.writes), (4, new.len() / 256));
     }
 }
 
@@ -530,6 +538,7 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
     let installed = read("strip-spi");
     let previous = read("bright-levels");
     let rejoin = read("bright-rejoin");
+    let retry = read("bright-retry");
     let dim = read("strip-lab");
     let bright = read("bright-lab");
     assert_eq!(&bright[4544..4546], &[255, 255]);
@@ -539,10 +548,10 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
         let up = Plan::new(side, &stock, Mode::Bright, Some(&bright)).unwrap();
         let down = Plan::new(side, &stock, Mode::Underglow, Some(&dim)).unwrap();
         let check = Plan::new(side, &stock, Mode::Check, None).unwrap();
-        for bytes in [&dim, &installed, &previous, &rejoin] {
+        for bytes in [&dim, &installed, &previous, &rejoin, &retry] {
             assert!(Plan::new(side, &stock, Mode::Bright, Some(bytes)).is_err());
         }
-        for index in [8, 4544, 4545, WINDOW - 1] {
+        for index in [8, 4544, 4545, bright.len() - 1] {
             let mut damaged = bright.clone();
             damaged[index] ^= 1;
             assert!(Plan::new(side, &stock, Mode::Bright, Some(&damaged)).is_err());
@@ -552,7 +561,7 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
                 bytes: stock.clone(),
                 ..Default::default()
             };
-            loader.bytes[..WINDOW].copy_from_slice(&image[..WINDOW]);
+            install_fixture(&mut loader.bytes, image);
             assert_eq!(run(&mut loader, &up), None);
             assert_eq!((loader.erase, loader.writes), (0, 0));
         }
@@ -560,6 +569,7 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
             (&installed, &up, &bright, Mode::Bright),
             (&previous, &up, &bright, Mode::Bright),
             (&rejoin, &up, &bright, Mode::Bright),
+            (&retry, &up, &bright, Mode::Bright),
             (&bright, &down, &dim, Mode::Underglow),
             (&dim, &up, &bright, Mode::Bright),
         ] {
@@ -567,8 +577,8 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
                 bytes: stock.clone(),
                 ..Default::default()
             };
-            loader.bytes[..WINDOW].copy_from_slice(source);
-            if source == &previous || source == &rejoin {
+            install_fixture(&mut loader.bytes, source);
+            if source == &previous || source == &rejoin || source == &retry {
                 assert_eq!(run(&mut loader, &check), Some(Mode::Bright));
             }
             assert_eq!(run_on(&mut loader, plan, other), None);
@@ -576,11 +586,9 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
             assert_eq!(run(&mut loader, plan), None);
             loader.bytes[4544] ^= 1;
             assert_eq!((loader.erase, loader.writes), (0, 0));
-            cuts(&loader.bytes, plan, WINDOW, &stock);
+            cuts(&loader.bytes, plan, expected.len(), &stock);
             assert_eq!(run(&mut loader, plan), Some(mode));
-            assert_eq!((loader.erase, loader.writes), (4, 64));
-            assert_eq!(&loader.bytes[..WINDOW], expected);
-            assert_eq!(loader.bytes[WINDOW..], stock[WINDOW..]);
+            verify_install(&loader, expected, &stock);
             assert_eq!(run(&mut loader, &check), Some(mode));
         }
     }

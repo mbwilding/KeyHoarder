@@ -69,23 +69,12 @@ pub const fn default_keys() -> [u16; crate::geometry::KEYS] {
 }
 
 /// The factory palette of `keyboard.toml` as RGBW bytes.
-pub const fn default_palette() -> [u8; 64] {
+pub const fn default_palette() -> [u8; crate::geometry::PALETTE_BYTES] {
     let palette = keyboards::BOARD.palette;
-    let mut out = [0; 64];
+    let mut out = [0; crate::geometry::PALETTE_BYTES];
     let mut i = 0;
     while i < out.len() && i / 4 < palette.len() {
         out[i] = palette[i / 4][i % 4];
-        i += 1;
-    }
-    out
-}
-
-/// The factory color maps of `keyboard.toml`, a palette entry per LED and layer.
-pub const fn default_colors() -> [u8; crate::geometry::COLORS] {
-    let mut out = [0; crate::geometry::COLORS];
-    let mut i = 0;
-    while i < out.len() {
-        out[i] = keyboards::BOARD.factory_color(i);
         i += 1;
     }
     out
@@ -153,10 +142,10 @@ mod tests {
     fn lighting_defaults_come_from_the_manifest() {
         let palette = default_palette();
         assert_eq!(palette[..8], [0, 0, 0, 255, 255, 0, 0, 0]);
-        let colors = default_colors();
+        let colors = crate::lighting::ColorMap::factory();
         assert_eq!(
-            (colors[0], colors[70], colors[178 + 1], colors[2 * 178]),
-            (0, 7, 13, 0)
+            [0, 70, 178 + 1, 2 * 178].map(|i| colors.get(i).unwrap()),
+            [0, 7, 13, 0]
         );
     }
 }

@@ -194,7 +194,8 @@ impl Lights {
         Ok(())
     }
 
-    #[cfg_attr(feature = "layout", inline(never))]
+    #[cfg_attr(feature = "keys-only", inline(never))]
+    #[cfg_attr(all(feature = "layout", not(feature = "keys-only")), inline(always))]
     pub(super) fn accept(&mut self, p: Packet<'_>) -> Result<bool, Error> {
         if !crate::LIGHTING && matches!(p.command, 21 | 23..=25) {
             return Ok(false);
@@ -329,12 +330,10 @@ mod tests {
         use keyboard_settings::Model;
 
         let mut model = Model::default();
-        for (name, value) in [("led.fade", 600), ("led.speed", 150)] {
-            let index = (0..Model::scalar_count())
-                .find(|&i| Model::scalar_info(i).unwrap().0 == name)
-                .unwrap();
-            model.set_scalar(index, value).unwrap();
-        }
+        model.set(keyboard_settings::Field::LayerFade, 600).unwrap();
+        model
+            .set(keyboard_settings::Field::AnimationSpeed, 150)
+            .unwrap();
         let mut display = Display::default();
         let mut lights = Lights {
             host: true,

@@ -129,25 +129,25 @@ pub const SYSTEM: &[Special] = &[
 ];
 
 pub const MOUSE_BUTTONS: &[Special] = &[
-    special(20545, "Mouse", "Left", "Left click"),
-    special(20548, "Mouse", "Middle", "Middle click"),
-    special(20546, "Mouse", "Right", "Right click"),
-    special(20552, "Mouse", "Back", "Back"),
-    special(20560, "Mouse", "Fwd", "Forward"),
+    special(20545, "Click", "Left", "Left click"),
+    special(20548, "Click", "Middle", "Middle click"),
+    special(20546, "Click", "Right", "Right click"),
+    special(20552, "Mouse", "Back", "Mouse back"),
+    special(20560, "Mouse", "Fwd", "Mouse forward"),
 ];
 
 pub const MOUSE_MOVE: &[Special] = &[
-    special(20481, "Move", "Up", "Pointer up"),
-    special(20482, "Move", "Down", "Pointer down"),
-    special(20484, "Move", "Left", "Pointer left"),
-    special(20488, "Move", "Right", "Pointer right"),
+    special(20481, "Mouse", "Up", "Mouse up"),
+    special(20482, "Mouse", "Down", "Mouse down"),
+    special(20484, "Mouse", "Left", "Mouse left"),
+    special(20488, "Mouse", "Right", "Mouse right"),
 ];
 
 pub const MOUSE_WHEEL: &[Special] = &[
-    special(20497, "Wheel", "Up", "Scroll up"),
-    special(20498, "Wheel", "Down", "Scroll down"),
-    special(20500, "Wheel", "Left", "Scroll left"),
-    special(20504, "Wheel", "Right", "Scroll right"),
+    special(20497, "Scroll", "Up", "Scroll up"),
+    special(20498, "Scroll", "Down", "Scroll down"),
+    special(20500, "Scroll", "Left", "Scroll left"),
+    special(20504, "Scroll", "Right", "Scroll right"),
 ];
 
 pub const BATTERY: &[Special] = &[special(54108, "Batt", "Level", "Show battery level")];
@@ -394,6 +394,16 @@ impl Legend {
     }
 
     pub fn compact(self) -> String {
+        if matches!(self.top.as_str(), "Mouse" | "Scroll") {
+            let arrow = match self.label.as_str() {
+                "Up" => "↑",
+                "Down" => "↓",
+                "Left" => "←",
+                "Right" => "→",
+                _ => return format!("{} {}", self.top, self.label),
+            };
+            return format!("{} {arrow}", self.top);
+        }
         if self.top.is_empty() {
             self.label
         } else if let Some(hold) = self.top.strip_suffix(" /") {
@@ -681,4 +691,19 @@ mod tests {
         assert_eq!(name(17492), "Move to layer 1");
         assert_eq!(name(22733), "Play or pause");
     }
+}
+
+#[test]
+fn mouse_legends_distinguish_movement_clicks_and_scrolling_on_shared_keys() {
+    for (movement, arrow) in MOUSE_MOVE.iter().zip(["↑", "↓", "←", "→"]) {
+        assert_eq!(describe(movement.code).top, "Mouse");
+        let hold = describe_actions([4, movement.code, 0, 0, 0]);
+        assert_eq!(hold.top, format!("Mouse {arrow} /"));
+        assert_eq!(hold.label, "A");
+        let tap = describe_actions([movement.code, 225, 0, 0, 0]);
+        assert_eq!(tap.label, format!("Mouse {arrow}"));
+    }
+    assert_eq!(describe(20545).compact(), "Click Left");
+    assert_eq!(describe(20484).compact(), "Mouse ←");
+    assert_eq!(describe(20500).compact(), "Scroll ←");
 }

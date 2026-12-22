@@ -19,8 +19,8 @@ fn main() -> io::Result<()> {
     keys[15] = keys[0];
     keyboard.configure_keymap(&keys);
     display.state.palette[4..12].copy_from_slice(&[255, 0, 0, 0, 0, 255, 0, 0]);
-    display.state.colors[..178].fill(1);
-    display.state.colors[178..356].fill(2);
+    display.state.colors.write(0, &[1; 178]).unwrap();
+    display.state.colors.write(178, &[2; 178]).unwrap();
     display.state.brightness = [255; 2];
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();

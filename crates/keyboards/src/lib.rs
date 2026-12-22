@@ -47,9 +47,23 @@ pub struct Features {
     pub chords: bool,
     pub mouse: bool,
     pub lighting: bool,
+    pub animations: bool,
     pub battery: bool,
     pub wireless: bool,
     pub split: bool,
+}
+
+impl Features {
+    pub const fn supports_effect(self, mode: u8) -> bool {
+        match mode {
+            0 => true,
+            1..=3 => self.lighting && self.animations,
+            4..=8 => self.lighting,
+            9 => self.lighting && self.battery,
+            10 => self.lighting && self.wireless,
+            _ => false,
+        }
+    }
 }
 
 /// A firmware binary built for one controller of a keyboard.

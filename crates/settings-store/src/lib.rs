@@ -25,7 +25,7 @@ impl Layout {
         self.base + self.slot_size * index as u32
     }
 
-    pub fn capacity(self) -> usize {
+    pub const fn capacity(self) -> usize {
         (self.slot_size - PAYLOAD) as usize
     }
 }

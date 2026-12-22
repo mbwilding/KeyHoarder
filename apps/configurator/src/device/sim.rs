@@ -36,14 +36,19 @@ fn tables(board: &keyboards::Keyboard) -> [usize; 6] {
         774 * 2,
         289 * 2,
         2048,
-        64,
-        LAYER_NAMES_COUNT * usize::from(board.leds),
+        if board.features.lighting { 64 } else { 0 },
+        if board.features.lighting {
+            LAYER_NAMES_COUNT * usize::from(board.leds)
+        } else {
+            0
+        },
     ]
 }
 
 pub struct Sim {
     board: &'static keyboards::Keyboard,
     model: Model,
+    schema: keyboard_settings::Schema,
     keys: Vec<u16>,
     colors: Vec<u8>,
     top: u8,
@@ -86,6 +91,7 @@ impl Sim {
         }
         Self {
             board,
+            schema: keyboard_settings::Schema::for_board(board),
             model,
             keys,
             colors,
@@ -232,7 +238,7 @@ impl Sim {
                 rows: self.board.rows,
                 columns: self.board.columns,
                 layers: LAYER_NAMES_COUNT as u8,
-                scalars: Model::scalar_count() as u16,
+                scalars: self.schema.fields().len() as u16,
                 tables: tables(self.board).map(|n| n as u16),
                 layer_name_bytes: LAYER_NAME_BYTES as u8,
                 chip_id: None,
@@ -256,16 +262,18 @@ impl Sim {
                     && self.write(table, offset.into(), data);
                 done(ok, Reason::OutOfRange)
             }
-            Request::ScalarInfo { index } => match Model::scalar_info(index.into()) {
+            Request::ScalarInfo { index } => match self.schema.info(index.into()) {
                 Some((name, min, max)) => Response::ScalarInfo { name, min, max },
                 None => Response::Rejected(Reason::OutOfRange),
             },
-            Request::ReadScalar { index } => match self.model.scalar(index.into()) {
-                Some(value) => Response::Scalar(value),
+            Request::ReadScalar { index } => match self.schema.field(index.into()) {
+                Some(field) => Response::Scalar(field.get(self.model.settings())),
                 None => Response::Rejected(Reason::OutOfRange),
             },
             Request::WriteScalar { index, value } => done(
-                self.model.set_scalar(index.into(), value).is_ok(),
+                self.schema
+                    .field(index.into())
+                    .is_some_and(|field| self.model.set(field, value).is_ok()),
                 Reason::OutOfRange,
             ),
             Request::ReadLayerName { layer } => match self.model.layer_name(layer.into()) {
@@ -280,11 +288,16 @@ impl Sim {
                 Reason::OutOfRange,
             ),
             Request::ReadMode => Response::Mode(self.model.mode()),
-            Request::WriteMode { mode } => {
-                done(self.model.set_mode(mode).is_ok(), Reason::OutOfRange)
-            }
+            Request::WriteMode { mode } => done(
+                self.board.features.supports_effect(mode) && self.model.set_mode(mode).is_ok(),
+                Reason::OutOfRange,
+            ),
             Request::StepMode { next } => {
-                let mode = (self.model.mode() + if next { 1 } else { 10 }) % 11;
+                let mode = if self.board.features.lighting {
+                    keyboard_lighting::step(self.model.mode(), next, self.board.features.animations)
+                } else {
+                    0
+                };
                 let _ = self.model.set_mode(mode);
                 Response::Mode(mode)
             }

@@ -90,7 +90,10 @@ fn describe_reports_the_model_shape() {
         assert_eq!((d.rows, d.columns, d.layers), (5, 16, 10));
         assert_eq!(d.tables, [1600, 1548, 578, 2048, 64, 1780]);
         assert_eq!(d.layer_name_bytes, 12);
-        assert_eq!(usize::from(d.scalars), 32);
+        assert_eq!(
+            usize::from(d.scalars),
+            keyboard_settings::SCHEMA.fields().len()
+        );
     });
 }
 
@@ -194,7 +197,7 @@ fn scalars_and_layer_names_round_trip() {
         assert_eq!(
             response(&reply),
             Response::ScalarInfo {
-                name: "chords.window",
+                name: "chords.window_ms",
                 min: 5,
                 max: 500,
             }
@@ -209,8 +212,8 @@ fn scalars_and_layer_names_round_trip() {
             },
         );
         assert_eq!(response(&reply), Response::Done);
-        assert_eq!(request(io, poll, "chords.window\n"), b"77 ");
-        request(io, poll, "chords.window 99\n");
+        assert_eq!(request(io, poll, "chords.window_ms\n"), b"77 ");
+        request(io, poll, "chords.window_ms 99\n");
         let reply = link.ask(poll, &Request::ReadScalar { index: 0 });
         assert_eq!(response(&reply), Response::Scalar(99));
         let reply = link.ask(
@@ -305,7 +308,9 @@ fn client_backup_and_restore_round_trip_the_whole_model() {
         model.set_keys(0, &keys).unwrap();
         model.set_macros(0, &[1, 2, 3, 4, 5]).unwrap();
         model.set_palette(0, &[9; 64]).unwrap();
-        model.set_scalar(5, 1).unwrap();
+        model
+            .set(keyboard_settings::Field::AutoShiftEnabled, 1)
+            .unwrap();
         model.set_mode(2).unwrap();
         model.set_layer_name(4, "Symbols").unwrap();
         while model.remap_step() {}

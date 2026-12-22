@@ -4,11 +4,19 @@ The Rust firmware stores settings in its own versioned record. The stock 2.6.0 p
 
 ## Record
 
-`keyboard_settings::Model::encode_record` writes a sequence of tagged sections ([record](../crates/keyboard-settings/src/model/record.rs)). Each section has a 16 bit identifier, a 16 bit length and data padded to four bytes. The sections are multi-action entries, keys as user-facing key codes, macros, palette, colors, chords, LED mode, scalar settings in table order, layout (only custom, keyscan interval and default layer) and layer names. Superkeys come first so keys decode against their aliases. The scalars are stored by position, so a change to the table's order needs a new section identifier: they are section 11 since the tap-hold timing was merged, and section 7 from before is skipped.
+The [record encoder](../crates/keyboard-settings/src/model/record.rs) writes a 16 bit section identifier and a 16 bit length, followed by data padded to four bytes. Multi action entries come before keys so the decoder can resolve their aliases. The other sections contain macros, palette, colours, chords, lighting mode, settings, layout and layer names. The keyboard manifest controls which optional sections are saved.
+
+Section 12 stores [typed settings](../crates/keyboard-settings/src/settings.rs). Each tag uses six bits for a stable field ID. The top two bits mean false, true, one byte or two little endian bytes, respectively. A reader can skip an unknown field without losing its place. Keep IDs unique and never reuse them. HID indices are local to the board and do not appear in flash. Earlier positional sections 7 and 11 are ignored. Back up any custom values with the matching client before an update.
+
+The Defy uses 33 of 64 available IDs. Five flags fit entirely in their tags. Fourteen values use one additional byte and fourteen use two. That makes 75 bytes of data and one byte of padding, plus the four byte section header. If a future group needs more IDs, give it a new section. The [capabilities](../crates/keyboard-settings/src/support.rs) also determine which struct fields are compiled for a device. A desktop or web build can model all boards.
 
 `Model::decode_record` starts from defaults, skips unknown sections and keeps the default for any value outside its range. A newer firmware can therefore add sections without a migration. Layer names are up to 12 bytes of UTF-8 for each of the ten custom layers. The largest record is `MAX_RECORD`, under 8 KiB.
 
-Host tests check range rejection, chunked key writes and table bounds. A configured model round trips, and a decoded record re-encodes to identical bytes.
+Section 13 stores the [LED map](../crates/keyboard-engine/src/lighting/colors.rs) in the same form used by the controller. Each LED selects one of 16 palette entries. The first index occupies the low four bits and the next occupies the high four. A full Defy map takes 890 bytes across ten layers. The RGBW palette retains all eight bits per channel. A larger palette would need a new map section. Section 5 is ignored.
+
+The encoder omits only exact trailing padding. Macro bytes and packed colours end in zeroes, unused multi action words in `0xffff` and empty chord rows in six `255` words followed by three zeroes. Loading restores each tail even when replacing a longer live table. Interior padding stays intact. A full Defy record uses 6,976 bytes. Shorter records reduce the amount written, with no change to slot sizes or erase ranges.
+
+[Host tests](../crates/keyboard-settings/src/tests.rs) check the full record, partial reads, truncated fields, unknown tags, edits spanning packed pairs and shorter records loaded over longer ones.
 
 ## Slots
 
@@ -31,7 +39,9 @@ The previous record stays valid until the new header is complete. A host test cu
 | `0x75000..0x77000` | Stock 2.6.0 settings pages, never written by the Rust store |
 | `0x77000` | Historical N2 loader |
 
-The [board adapter](../firmware/dygma/defy/neuron-wireless/src/nvmc/store.rs) is enabled by `first-save`. It accepts reads, writes and erases only inside `0x6F000..0x75000`. It erases a page in ten 10 ms partial erase slices and yields between slices, so each CPU stall stays bounded. It verifies that the page is blank afterwards. It writes only to erased words, and only while USB power is stable and the watchdog is stopped. The store is used only when the MBR and UICR agree on the loader at `0x77000`.
+The [board adapter](../firmware/dygma/defy/neuron-wireless/src/nvmc/store.rs) is enabled by `first-save`. Its boot buffer fits the slot payload so a longer record with unknown sections can still be checked. Saving only reserves the current maximum record size. It accepts settings reads, writes and erases only inside `0x6F000..0x75000`. It verifies each erased page and writes only to blank words while USB power is stable and the watchdog is stopped. The store is used only when the MBR and UICR agree on the loader at `0x77000`.
+
+The Neuron erases each page in 100 intervals of 1 ms, keeping the cumulative 100 ms erase time. See the [nRF52833 flash specification](https://docs.nordicsemi.com/r/bundle/ps_nrf52833/page/nvmc.html?section=register.ERASEPAGEPARTIALCFG). A timer gives the wired scanners 1 ms to exchange data after each interval and before each batch of up to 16 words. A single executor yield could start another erase before a scanner retried. The separate Bluetooth peer store still uses ten 10 ms intervals. The [scanner replay](defy-halves.md#brief-wired-interruptions) checks both lighting and typing during saves.
 
 A stock update's sized erase reaches `0x72000` and clears slot A. That loses Rust settings only when stock firmware is deliberately reinstalled.
 
@@ -60,10 +70,7 @@ At boot the firmware loads the newest valid record. Without one it starts from d
 | 54 | Preloaded record, VBUS lost while saving to slot B | `failed`; slot A unchanged |
 | 55 | Three saves | Sequences 1, 2 and 3 alternate between slots A, B and A |
 
-Every case also checks:
-- exactly three pages were erased for each save;
-- the stock pages and the words just outside the region did not change;
-- NVMC was left read only.
+The [save replay](../qemu/alarm/save.rs) advances the virtual RTC to each alarm. It requires at least 33 ticks between partial erases, checks the 1 ms duration register and applies a page erase after the hundredth interval. Each enabled save must erase exactly the three pages of one slot. All cases check that the stock pages and adjacent words are unchanged and that NVMC returns to read only mode.
 
 ## Image padding
 

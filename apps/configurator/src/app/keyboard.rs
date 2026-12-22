@@ -9,13 +9,7 @@ use crate::model::{
 use config_client::Device;
 use config_protocol::{SaveState, Side, Table};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Scalar {
-    pub name: String,
-    pub min: u16,
-    pub max: u16,
-    pub value: u16,
-}
+use keyboard_settings::{Field, Settings};
 
 pub struct Keyboard {
     pub device: Device,
@@ -27,7 +21,8 @@ pub struct Keyboard {
     pub multi_actions: Vec<MultiAction>,
     pub macros: Vec<Macro>,
     pub chords: Vec<Chord>,
-    pub scalars: Vec<Scalar>,
+    pub fields: Vec<Field>,
+    pub settings: Settings,
     pub mode: u8,
     pub layer_names: Vec<String>,
     pub default_layer: u8,
@@ -47,15 +42,8 @@ impl Keyboard {
         let layers = usize::from(device.layers);
         let tables = core::array::from_fn(|i| vec![0; usize::from(device.tables[i])]);
         Self {
-            scalars: vec![
-                Scalar {
-                    name: String::new(),
-                    min: 0,
-                    max: 0,
-                    value: 0,
-                };
-                usize::from(device.scalars)
-            ],
+            fields: Vec::with_capacity(usize::from(device.scalars)),
+            settings: Settings::default(),
             layer_names: vec![String::new(); layers],
             device,
             layout,
@@ -81,25 +69,13 @@ impl Keyboard {
             .unwrap_or_default()
     }
 
-    pub fn supports_setting(&self, name: &str) -> bool {
-        use crate::model::settings::{Section::*, find};
-        let (Some(layout), Some(setting)) = (self.layout, find(name)) else {
-            return true;
-        };
-        let f = layout.features;
-        if name.starts_with("led.brightnessUG") && layout.strips.is_empty() {
-            return false;
-        }
-        match setting.section {
-            TapHold => f.multi,
-            Mouse => f.mouse,
-            Chords => f.chords,
-            Wired | Lighting => f.lighting,
-            Wireless => f.lighting && f.wireless,
-            Radio => f.wireless,
-            Battery => f.battery,
-            CapsWord | AutoShift => true,
-        }
+    pub fn supports_setting(&self, field: Field) -> bool {
+        self.fields.contains(&field) && self.layout.is_none_or(|layout| field.supported(layout))
+    }
+
+    pub fn supports_effect(&self, mode: u8) -> bool {
+        self.features().supports_effect(mode)
+            && (!matches!(mode, 1..=3) || self.supports_setting(Field::AnimationSpeed))
     }
 
     pub fn has_battery(&self) -> bool {
@@ -207,13 +183,6 @@ impl Keyboard {
             Some(name) if !name.is_empty() => name.clone(),
             _ => format!("Layer {}", u16::from(layer) + 1),
         }
-    }
-
-    pub fn scalar(&self, name: &str) -> Option<(usize, &Scalar)> {
-        self.scalars
-            .iter()
-            .enumerate()
-            .find(|(_, s)| s.name == name)
     }
 
     pub fn macro_capacity(&self) -> usize {

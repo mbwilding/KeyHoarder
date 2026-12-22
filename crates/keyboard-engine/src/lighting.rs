@@ -1,3 +1,6 @@
+mod colors;
+pub use colors::ColorMap;
+
 pub use keyboard_lighting::{Animation, Effect, OFF as EFFECT_BOUNDARY, SOLIDS, Timing, rgb_pwm};
 pub const RETRY_LAYERS: u8 = 28;
 pub const SLEEP: u8 = 4;
@@ -22,19 +25,18 @@ pub enum Direction {
 
 impl Direction {
     pub fn select(self, mode: u8) -> u8 {
-        match self {
-            Self::Next if mode >= EFFECT_BOUNDARY - 1 => 0,
-            Self::Next => mode + 1,
-            Self::Previous if mode == 0 => EFFECT_BOUNDARY,
-            Self::Previous => mode - 1,
-        }
+        keyboard_lighting::step(
+            mode,
+            self == Self::Next,
+            keyboards::BOARD.features.animations,
+        )
     }
 }
 
 #[repr(C, align(4))]
 pub struct Lighting {
-    pub palette: [u8; 64],
-    pub colors: [u8; crate::geometry::COLORS],
+    pub palette: [u8; crate::geometry::PALETTE_BYTES],
+    pub colors: ColorMap,
     pub brightness: [u8; 2],
     pub wireless: [u8; 2],
     pub mode: u8,
@@ -46,8 +48,8 @@ pub struct Lighting {
 impl Default for Lighting {
     fn default() -> Self {
         Self {
-            palette: [0; 64],
-            colors: [0; crate::geometry::COLORS],
+            palette: [0; crate::geometry::PALETTE_BYTES],
+            colors: ColorMap::default(),
             brightness: DEFAULT_LEVELS[0],
             wireless: DEFAULT_LEVELS[1],
             mode: 0,
@@ -105,7 +107,7 @@ impl Lighting {
                 let index = usize::from(layer) * leds.stride + i;
                 self.colors
                     .get(index)
-                    .and_then(|&entry| self.palette.as_chunks::<4>().0.get(usize::from(entry)))
+                    .and_then(|entry| self.palette.as_chunks::<4>().0.get(usize::from(entry)))
                     .copied()
                     .unwrap_or_default()
             });

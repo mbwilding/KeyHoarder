@@ -365,6 +365,8 @@ For the full update, append `--device "$hid" --backup "$new_record" --write "$sc
 
 **Hardware result, 23 December 2026.** With `f5c2d72f`, one tap updated both scanners to `aa30b203…2e9b` and verified 221,184 bytes on each side. The Neuron returned directly to HID. All 2,256 settings bytes matched. That build disabled the USB peripheral before the loader power check, which requires USB regulator readiness. The revision calls the guarded loader path while USB is still active. The simulator checks this ordering and rejects a controller handoff after a failed scanner check.
 
+Installed the 143,728 byte revision `18ffed63` through the individual Neuron loader. The application CRC and start were acknowledged. On the next single tap, Linux saw `Defy update` at 00:43:19 AWST, N2 at 00:44:04 and the original Defy HID in the same second. Both complete scanner reads matched, as did the Neuron application CRC. All three image writes were skipped. The settings matched the fresh backup, both links returned and the attached Configurator loaded the keyboard. A second single tap repeated the same sequence from 00:44:47 to 00:45:32 with identical settings and a fresh Configurator load. Installing three changed images in one session remains untested on hardware.
+
 ### Firmware size checks
 
 The [controller build](../tools/xtask/src/firmware.rs) and [Neuron rehearsal](../tools/xtask/src/trial.rs) compile Rust’s `core` library with the firmware release profile. The Nix lock file pins the toolchain and the shell includes `rust-src`. Cargo’s `-Zbuild-std=core` is experimental. Only the firmware Cargo subprocess receives `RUSTC_BOOTSTRAP=1`. The scanner build already uses this option.

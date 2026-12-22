@@ -37,6 +37,7 @@ wireless = true
 [[firmware]]
 board = "neuron-wireless"
 package = "dygma-neuron-wireless"
+artifact = "dygma-defy-neuron-wireless"
 target = "thumbv7em-none-eabihf"
 features = ["device"]
 

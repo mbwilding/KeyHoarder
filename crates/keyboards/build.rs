@@ -24,6 +24,7 @@ fn main() {
     let mut wired = Vec::new();
     let mut preview = std::collections::BTreeMap::new();
     let mut artifacts = std::collections::BTreeSet::new();
+    let mut published = std::collections::BTreeSet::new();
     for vendor in directories(&root) {
         for model in directories(&vendor) {
             let path = model.join("keyboard.toml");
@@ -53,12 +54,20 @@ fn main() {
                 path.display()
             );
             for f in &m.firmware {
-                let artifact = f.artifact.as_ref().unwrap_or(&f.package);
+                let artifact = f.artifact();
                 assert!(
-                    artifacts.insert((f.target.clone(), artifact.clone())),
+                    artifacts.insert((f.target.clone(), artifact.to_owned())),
                     "duplicate firmware output {artifact} for {}",
                     f.target
                 );
+                if f.first_install.is_some() {
+                    for name in std::iter::once(artifact).chain(f.scanner_artifact().as_deref()) {
+                        assert!(
+                            published.insert(name.to_ascii_lowercase()),
+                            "duplicate web firmware output {name}.bin"
+                        );
+                    }
+                }
             }
             for action in m.preview.values() {
                 if let Some(prior) = preview.insert(action.code, action.clone()) {
@@ -106,10 +115,10 @@ fn main() {
                     .iter()
                     .map(|f| format!(
                         "Firmware {{ board: {:?}, package: {:?}, artifact: {:?}, target: {:?}, features: &{:?}, first_install: {} }}",
-                        f.board, f.package, f.artifact.as_ref().unwrap_or(&f.package), f.target, f.features,
+                        f.board, f.package, f.artifact(), f.target, f.features,
                         f.first_install.as_ref().map_or_else(|| "None".to_owned(), |i| format!(
-                            "Some(FirstInstall {{ driver: InstallDriver::{:?}, hardware: {:?}, loader_usb: {:?}, description: {:?} }})",
-                            i.driver, i.hardware,i.loader_usb,i.description
+                            "Some(FirstInstall {{ driver: InstallDriver::{:?}, scanner_artifact: {:?}, hardware: {:?}, loader_usb: {:?}, description: {:?} }})",
+                            i.driver, f.scanner_artifact(), i.hardware, i.loader_usb, i.description
                         ))
                     ))
                     .collect::<Vec<_>>()

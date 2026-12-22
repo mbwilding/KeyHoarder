@@ -173,6 +173,19 @@ pub struct Firmware {
     pub features: Vec<String>,
 }
 
+impl Firmware {
+    pub fn artifact(&self) -> &str {
+        self.artifact.as_deref().unwrap_or(&self.package)
+    }
+
+    pub fn scanner_artifact(&self) -> Option<String> {
+        match self.first_install.as_ref()?.driver {
+            InstallDriver::FocusN2 => Some(format!("{}-keyscanner", self.artifact())),
+            InstallDriver::Stm32Dfu => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
@@ -462,19 +475,26 @@ impl Manifest {
         if self.matrix.rows == 0 || self.matrix.columns == 0 || self.layout.keys.is_empty() {
             return Err(Error::Empty);
         }
+        let model = format!("{}-{}", self.keyboard.vendor, self.keyboard.model);
         for firmware in &self.firmware {
-            let name = firmware.artifact.as_ref().unwrap_or(&firmware.package);
+            let name = firmware.artifact();
             if name.is_empty()
                 || !name
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
             {
-                return Err(Error::Artifact(name.clone()));
+                return Err(Error::Artifact(name.into()));
             }
             if let Some(install) = &firmware.first_install {
+                let variant = format!("{model}-{}", firmware.board);
+                if name != variant && !(install.driver == InstallDriver::Stm32Dfu && name == model)
+                {
+                    return Err(Error::Artifact(name.into()));
+                }
                 let compatible = match install.driver {
                     InstallDriver::FocusN2 => {
-                        firmware.package == "dygma-neuron-wireless"
+                        firmware.board == "neuron-wireless"
+                            && firmware.package == "dygma-neuron-wireless"
                             && self.features.split
                             && self.features.wireless
                     }
@@ -1052,6 +1072,26 @@ mod tests {
             DEFY.replace("focus-n2", "stm32-dfu"),
             DEFY.replace("0x0013", "0x0012"),
             DEFY.replace("Defy-wireless", ""),
+        ] {
+            assert!(Manifest::parse(&bad).is_err());
+        }
+    }
+
+    #[test]
+    fn published_firmware_identifies_the_model_and_each_component() {
+        let manifest = Manifest::parse(DEFY).unwrap();
+        let f = &manifest.firmware[0];
+        assert_eq!(f.artifact(), "dygma-defy-neuron-wireless");
+        assert_eq!(
+            f.scanner_artifact().as_deref(),
+            Some("dygma-defy-neuron-wireless-keyscanner")
+        );
+        for bad in [
+            DEFY.replace("dygma-defy-neuron-wireless", "dygma-neuron-wireless"),
+            DEFY.replace("dygma-defy-neuron-wireless", "dygma-raise-neuron-wireless"),
+            DEFY.replace("dygma-defy-neuron-wireless", "dygma-defy-neuron-wired"),
+            DEFY.replace("dygma-defy-neuron-wireless", "dygma-defy"),
+            DEFY.replace("board = \"neuron-wireless\"", "board = \"neuron-wired\""),
         ] {
             assert!(Manifest::parse(&bad).is_err());
         }

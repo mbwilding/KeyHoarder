@@ -86,7 +86,7 @@ node --experimental-vm-modules firmware/dygma/defy/tests/bazecor.mjs
 To check the exact scanner package built by [Pages](hosted-firmware.md#building-the-web-app), pass it as an argument.
 
 ```sh
-node --experimental-vm-modules firmware/dygma/defy/tests/bazecor.mjs target/web-firmware/dygma-neuron-wireless-scanner.bin
+node --experimental-vm-modules firmware/dygma/defy/tests/bazecor.mjs target/web-firmware/dygma-defy-neuron-wireless-keyscanner.bin
 ```
 
 On 23 December the simulated Bazecor update installed `aa30b203` in 62 blocks per half. A normal update then restored all 863 stock blocks on each half and both programs validated. This assumes the stock Neuron reached the scanner loaders. In four ARM replays of the same build the left scanner set row zero bit zero on press and cleared it on release. The [stock upgrade handler](https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L389-L427) checks row zero and column zero. Physical confirmation with the stock Neuron and these scanners is still unverified.

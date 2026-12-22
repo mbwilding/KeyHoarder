@@ -153,7 +153,10 @@ pub fn web(root: &Path) -> Result<()> {
                 if !status.success() {
                     return Err("Scanner build failed".into());
                 }
-                let scanner = format!("{artifact}-scanner.bin");
+                let scanner = format!(
+                    "{}.bin",
+                    install.scanner_artifact.ok_or("Missing scanner profile")?
+                );
                 let status = Command::new("python3")
                     .arg(root.join("firmware/dygma/defy/rp2040/layout/package.py"))
                     .arg(target.join("thumbv6m-none-eabi/release/half-layout"))

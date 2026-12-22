@@ -77,6 +77,7 @@ pub enum InstallDriver {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FirstInstall {
     pub driver: InstallDriver,
+    pub scanner_artifact: Option<&'static str>,
     pub loader_usb: [u16; 2],
     pub description: &'static str,
     pub hardware: &'static str,

@@ -39,10 +39,10 @@ impl Target {
         (self.keyboard.usb_vendor, self.keyboard.usb_product)
     }
     pub fn image(self) -> Result<&'static [u8], String> {
-        self.part(".bin")
+        Self::part(self.firmware.artifact)
     }
-    pub(crate) fn part(self, suffix: &str) -> Result<&'static [u8], String> {
-        let name = format!("{}{suffix}", self.firmware.artifact);
+    pub(crate) fn part(artifact: &str) -> Result<&'static [u8], String> {
+        let name = format!("{artifact}.bin");
         IMAGES
             .iter()
             .find(|(id, _)| *id == name)

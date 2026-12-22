@@ -92,7 +92,7 @@ To [return to stock with Bazecor](docs/neuron-flash.md#return-to-stock-with-baze
 cargo xtask firmware dygma/defy
 ```
 
-This produces `target/thumbv7em-none-eabihf/release/dygma-neuron-wireless`. **Do not install this standard build on the trial keyboard.** It lacks the trial clock changes, persistent Save and key entry to the loader.
+This produces `target/thumbv7em-none-eabihf/release/dygma-defy-neuron-wireless`. **Do not install this standard build on the trial keyboard.** It lacks the trial clock changes, persistent Save and key entry to the loader.
 
 The [Neuron radio trial](docs/neuron-flash.md#neuron-radio-trial) checks RF startup and Bluetooth advertising with both halves cabled. The wired build remains the default.
 

@@ -76,7 +76,7 @@ Run from the repository root with the two files described in the [release check]
 
 ```sh
 cargo neuron
-elf=target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
+elf=target/thumbv7em-none-eabihf/release/dygma-defy-neuron-wireless
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo inspect-neuron --elf "$elf"
@@ -818,7 +818,7 @@ The [workspace refactor](../PLAN.md#architecture) moves code between crates with
 
 ```sh
 cargo neuron
-cargo xtask image compare target/thumbv7em-none-eabihf/release/dygma-neuron-wireless tools/xtask/baseline/neuron.txt
+cargo xtask image compare target/thumbv7em-none-eabihf/release/dygma-defy-neuron-wireless tools/xtask/baseline/neuron.txt
 ```
 
 | Build | Flash | Static RAM | `.text` bytes | Application SHA256 |
@@ -839,7 +839,7 @@ git worktree add target/wt-base 3be676b
 (cd target/wt-base && cargo build --locked --release --target thumbv7em-none-eabihf \
   --target-dir ../xtask/base-build -p dygma-neuron-wireless --features dygma-neuron-wireless/device)
 cp target/xtask/base-build/thumbv7em-none-eabihf/release/dygma-neuron-wireless target/xtask/image/neuron-3be676b.elf
-cargo xtask image functions target/xtask/image/neuron-3be676b.elf target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
+cargo xtask image functions target/xtask/image/neuron-3be676b.elf target/thumbv7em-none-eabihf/release/dygma-defy-neuron-wireless
 ```
 
 The [function comparison](../tools/xtask/src/functions.rs) normalises legacy and v0 mangled names, strips crate hashes and back references and applies [the rename table](../tools/xtask/renames.tsv). It requires every function to exist with the same size and the same bytes after masking Thumb call offsets, literal words and adjacent MOVW and MOVT pairs that hold flash or RAM addresses. ARM mapping symbols separate code from literal pools. A first save build compared against the ordinary baseline reported 25 added, 2 removed, 12 resized and 41 changed functions, so the check discriminates. `cargo xtask image compare` against the record now requires matching ranges, sizes and stack pointer, and reports digest changes. `--exact` restores full digest identity.

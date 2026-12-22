@@ -14,7 +14,12 @@ pub fn package(target: Target) -> Result<(&'static [u8], Image, Vec<Op>), String
     if target.profile.driver != Driver::FocusN2 {
         return Err("Wrong controller type.".into());
     }
-    let scanner = target.part("-scanner.bin")?;
+    let scanner = Target::part(
+        target
+            .profile
+            .scanner_artifact
+            .ok_or("Missing scanner profile.")?,
+    )?;
     focus::validate(scanner)?;
     let controller = Image::from_bin(target.image()?).map_err(|e| e.text())?;
     let ops = neuron_loader::stock_script(&controller).map_err(|e| e.text())?;

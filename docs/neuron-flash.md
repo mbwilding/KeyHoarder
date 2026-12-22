@@ -656,7 +656,7 @@ Run from the repository root with the [local 2.6.0 files](defy-2.6.0.md#repeat-t
 ```sh
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
-elf=target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
+elf=target/thumbv7em-none-eabihf/release/dygma-defy-neuron-wireless
 cargo neuron
 cargo flash-neuron "$release" "$radio"
 cargo flash-neuron "$release" "$radio" --combined

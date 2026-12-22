@@ -35,8 +35,8 @@ fn main() {
         for f in keyboards::ALL.iter().flat_map(|k| k.firmware) {
             if let Some(install) = f.first_install {
                 add(&format!("{}.bin", f.artifact));
-                if install.driver == keyboards::InstallDriver::FocusN2 {
-                    add(&format!("{}-scanner.bin", f.artifact));
+                if let Some(scanner) = install.scanner_artifact {
+                    add(&format!("{scanner}.bin"));
                 }
             }
         }

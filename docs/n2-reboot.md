@@ -38,7 +38,7 @@ The Rust code omits the [stock EEPROM erase](recovery.md#software-entry-can-eras
 cargo test --locked -p dygma-neuron-wireless --lib bootloader
 cargo clippy --locked -p dygma-neuron-wireless --features device,n2-reboot --target thumbv7em-none-eabihf -- -D warnings
 cargo neuron --features dygma-neuron-wireless/n2-reboot
-cargo inspect-neuron --elf target/thumbv7em-none-eabihf/release/dygma-neuron-wireless
+cargo inspect-neuron --elf target/thumbv7em-none-eabihf/release/dygma-defy-neuron-wireless
 cargo neuron
 ```
 

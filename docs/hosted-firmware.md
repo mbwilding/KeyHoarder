@@ -58,4 +58,6 @@ cargo config-web build
 
 Use `cargo config-web serve` with the same environment for localhost. Without the environment variable the development app omits first install. The [firmware task](../tools/xtask/src/firmware.rs) reads the [manifests](keyboards.md#manifest), builds the selected STM32 images, uses the Neuron clock and settings build, and seals the shared RP2040 scanner image. The [installer build](../crates/firmware-installer/build.rs) verifies each required binary against the generated SHA256 list and embeds it in WebAssembly. Missing or altered images fail the build. The checksums identify the outputs of this build. They do not attest to a hardware test or independent approval.
 
+The Defy Wireless Neuron uses `dygma-defy-neuron-wireless.bin` and both cabled halves use `dygma-defy-neuron-wireless-keyscanner.bin`. The name identifies the controller hardware even when it is connected by cable. The wired Neuron is a separate hardware variant and has no build here.
+
 The Corne Mini has no native firmware target. Its [ZMK build](https://github.com/mbwilding/zmk-config/blob/HEAD/build.yaml) produces separate UF2 files for the two nice!nano v2 controllers. Check the display variant, enter the bootloader on each side and [copy the matching UF2](https://zmk.dev/docs/user-setup) to the mounted drive.

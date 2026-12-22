@@ -16,6 +16,7 @@ pub const TAP_HOLD_MODIFIER: u16 = 49169;
 pub const TAP_HOLD_LAYER: u16 = 51218;
 /// Layers a tap-hold key can hold.
 pub const TAP_HOLD_LAYERS: u16 = 8;
+pub const BOOTLOADER: u16 = 0xf00c;
 pub const CAPS_WORD: u16 = 54371;
 const FIRST_MODIFIER: u16 = 0xe0;
 
@@ -44,6 +45,7 @@ const SHORT: &[(&str, u16)] = &[
     ("LeftClick", 0x5041),
     ("RightClick", 0x5042),
     ("BrowserBack", 0x4a24),
+    ("Bootloader", BOOTLOADER),
     // Oryx actions retained for virtual layouts only.
     ("LayerRed", 0xf000),
     ("LayerGreen", 0xf001),
@@ -57,7 +59,6 @@ const SHORT: &[(&str, u16)] = &[
     ("AudioToggle", 0xf009),
     ("MusicToggle", 0xf00a),
     ("MusicMode", 0xf00b),
-    ("Bootloader", 0xf00c),
     ("MediaPlay", 22733),
     ("MediaStop", 22711),
     ("MediaPrevious", 22710),

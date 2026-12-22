@@ -1,4 +1,8 @@
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(moonlander)");
+    if env!("CARGO_PKG_NAME") == "zsa-moonlander" {
+        println!("cargo::rustc-cfg=moonlander");
+    }
     if std::env::var("TARGET").as_deref() != Ok("thumbv7em-none-eabihf") {
         return;
     }

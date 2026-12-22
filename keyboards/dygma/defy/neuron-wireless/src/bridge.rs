@@ -84,6 +84,8 @@ impl<'a> Bridge<'a> {
             );
             rows
         };
+        #[cfg(feature = "n2-reboot")]
+        self.events.wired_sample(rows);
         #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
         let rows = {
             let mut inputs = self.events.inputs.borrow_mut();

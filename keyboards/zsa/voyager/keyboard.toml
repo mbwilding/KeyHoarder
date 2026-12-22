@@ -38,36 +38,35 @@ features = ["device"]
 [layout]
 mirror = true
 keys = [
-  { at = [0, 0], x = 0.00, y = 0.29, led = 0, right_led = 31 },
-  { at = [0, 1], x = 1.00, y = 0.29, led = 1, right_led = 30 },
-  { at = [0, 2], x = 2.00, y = 0.15, led = 2, right_led = 29 },
-  { at = [0, 3], x = 3.00, y = 0.00, led = 3, right_led = 28 },
-  { at = [0, 4], x = 4.00, y = 0.15, led = 4, right_led = 27 },
-  { at = [0, 5], x = 5.00, y = 0.29, led = 5, right_led = 26 },
-  { at = [1, 0], x = 0.00, y = 1.32, led = 6, right_led = 37 },
-  { at = [1, 1], x = 1.00, y = 1.32, led = 7, right_led = 36 },
-  { at = [1, 2], x = 2.00, y = 1.17, led = 8, right_led = 35 },
-  { at = [1, 3], x = 3.00, y = 1.02, led = 9, right_led = 34 },
-  { at = [1, 4], x = 4.00, y = 1.17, led = 10, right_led = 33 },
-  { at = [1, 5], x = 5.00, y = 1.32, led = 11, right_led = 32 },
-  { at = [2, 0], x = 0.00, y = 2.34, led = 12, right_led = 43 },
-  { at = [2, 1], x = 1.00, y = 2.34, led = 13, right_led = 42 },
-  { at = [2, 2], x = 2.00, y = 2.19, led = 14, right_led = 41 },
-  { at = [2, 3], x = 3.00, y = 2.05, led = 15, right_led = 40 },
-  { at = [2, 4], x = 4.00, y = 2.19, led = 16, right_led = 39 },
-  { at = [2, 5], x = 5.00, y = 2.34, led = 17, right_led = 38 },
-  { at = [3, 0], x = 0.00, y = 3.36, led = 18, right_led = 49 },
-  { at = [3, 1], x = 1.00, y = 3.36, led = 19, right_led = 48 },
-  { at = [3, 2], x = 2.00, y = 3.22, led = 20, right_led = 47 },
-  { at = [3, 3], x = 3.00, y = 3.07, led = 21, right_led = 46 },
-  { at = [3, 4], x = 4.00, y = 3.22, led = 22, right_led = 45 },
-  { at = [3, 5], x = 5.00, y = 3.36, led = 23, right_led = 44 },
-  { at = [4, 4], x = 5.18, y = 4.74, w = 0.94, h = 0.96, r = 30.0, led = 24, right_led = 51 },
-  { at = [4, 5], x = 5.88, y = 5.17, w = 0.94, h = 1.43, r = 30.0, led = 25, right_led = 50 },
+  { at = [0, 0], x = 0.00, y = 0.29, led = 0, right_led = 31, switch = [0, 1], rgb = [17, 1, 50] },
+  { at = [0, 1], x = 1.00, y = 0.29, led = 1, right_led = 30, switch = [0, 2], rgb = [18, 2, 34] },
+  { at = [0, 2], x = 2.00, y = 0.15, led = 2, right_led = 29, switch = [0, 3], rgb = [19, 3, 35] },
+  { at = [0, 3], x = 3.00, y = 0.00, led = 3, right_led = 28, switch = [0, 4], rgb = [20, 4, 36] },
+  { at = [0, 4], x = 4.00, y = 0.15, led = 4, right_led = 27, switch = [0, 5], rgb = [21, 5, 37] },
+  { at = [0, 5], x = 5.00, y = 0.29, led = 5, right_led = 26, switch = [0, 6], rgb = [22, 6, 38] },
+  { at = [1, 0], x = 0.00, y = 1.32, led = 6, right_led = 37, switch = [1, 1], rgb = [23, 7, 39] },
+  { at = [1, 1], x = 1.00, y = 1.32, led = 7, right_led = 36, switch = [1, 2], rgb = [112, 96, 128] },
+  { at = [1, 2], x = 2.00, y = 1.17, led = 8, right_led = 35, switch = [1, 3], rgb = [113, 97, 129] },
+  { at = [1, 3], x = 3.00, y = 1.02, led = 9, right_led = 34, switch = [1, 4], rgb = [114, 98, 130] },
+  { at = [1, 4], x = 4.00, y = 1.17, led = 10, right_led = 33, switch = [1, 5], rgb = [115, 99, 131] },
+  { at = [1, 5], x = 5.00, y = 1.32, led = 11, right_led = 32, switch = [1, 6], rgb = [116, 100, 132] },
+  { at = [2, 0], x = 0.00, y = 2.34, led = 12, right_led = 43, switch = [2, 1], rgb = [117, 101, 133] },
+  { at = [2, 1], x = 1.00, y = 2.34, led = 13, right_led = 42, switch = [2, 2], rgb = [25, 9, 58] },
+  { at = [2, 2], x = 2.00, y = 2.19, led = 14, right_led = 41, switch = [2, 3], rgb = [26, 10, 42] },
+  { at = [2, 3], x = 3.00, y = 2.05, led = 15, right_led = 40, switch = [2, 4], rgb = [27, 11, 43] },
+  { at = [2, 4], x = 4.00, y = 2.19, led = 16, right_led = 39, switch = [2, 5], rgb = [28, 12, 44] },
+  { at = [2, 5], x = 5.00, y = 2.34, led = 17, right_led = 38, switch = [2, 6], rgb = [29, 13, 45] },
+  { at = [3, 0], x = 0.00, y = 3.36, led = 18, right_led = 49, switch = [3, 1], rgb = [30, 14, 46] },
+  { at = [3, 1], x = 1.00, y = 3.36, led = 19, right_led = 48, switch = [3, 2], rgb = [31, 15, 47] },
+  { at = [3, 2], x = 2.00, y = 3.22, led = 20, right_led = 47, switch = [3, 3], rgb = [120, 104, 136] },
+  { at = [3, 3], x = 3.00, y = 3.07, led = 21, right_led = 46, switch = [3, 4], rgb = [121, 105, 137] },
+  { at = [3, 4], x = 4.00, y = 3.22, led = 22, right_led = 45, switch = [3, 5], rgb = [122, 106, 138] },
+  { at = [3, 5], x = 5.00, y = 3.36, led = 23, right_led = 44, switch = [4, 4], rgb = [123, 107, 139] },
+  { at = [4, 4], x = 5.18, y = 4.74, w = 0.94, h = 0.96, r = 30.0, led = 24, right_led = 51, switch = [5, 0], rgb = [124, 108, 140] },
+  { at = [4, 5], x = 5.88, y = 5.17, w = 0.94, h = 1.43, r = 30.0, led = 25, right_led = 50, switch = [5, 1], rgb = [125, 109, 141] },
 ]
 
 [leds]
-count = 52
 palette = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffaa00", "#00ffff", "#ff00ff"]
 
 [[layers]]
@@ -97,11 +96,11 @@ __     __       __        __        Trans            Trans            Trans  0  
 keys = 6
 
 # The vendor's layer also has lighting brightness, a plain color mode, a layer color
-# toggle and a loader key, which this firmware has no keys for yet.
+# toggle, which this firmware has no keys for yet.
 [[layers]]
 name = "Brd+Sys"
 keys = """
-ToggleLeds  __             NextEffect  __          __         __     Trans     Trans           Trans     Trans  Trans  __
+ToggleLeds  __             NextEffect  __          __         __     Trans     Trans           Trans     Trans  Trans  Bootloader
 Trans       Trans          VolumeDown  VolumeUp    MediaMute  Trans  PageUp    Home            Up        End    Trans  Trans
 Trans       MediaPrevious  MediaNext   MediaStop   MediaPlay  Trans  PageDown  Left            Down      Right  Trans  Trans
 Trans       Trans          Trans       Trans       Trans      Trans  Trans     Ctrl+Shift+Tab  Ctrl+Tab  Trans  Trans  Trans

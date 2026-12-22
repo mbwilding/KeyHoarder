@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+loader-key = ["keyboard-engine/loader-key"]
 radio-trial = ["maintenance", "config-protocol/radio-trial"]
 ble-replay = []
 half-probe = ["config-protocol/half-probe"]

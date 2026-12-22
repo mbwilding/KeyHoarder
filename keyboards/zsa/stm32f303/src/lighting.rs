@@ -22,29 +22,21 @@ const CHANNELS: usize = 144;
 const BLOCK: usize = 16;
 type Frame = [u8; CHANNELS];
 
-const fn channels(key: usize) -> [usize; 3] {
-    let index = match key {
-        0..26 => key,
-        26..50 => {
-            let pos = key - 26;
-            pos / 6 * 6 + 5 - pos % 6
-        }
-        _ => 25 - (key - 50),
-    };
-    let bank = index / 13 * 8;
-    let slot = index % 13;
-    let green = bank + if slot < 7 { slot + 1 } else { 96 + slot - 7 };
-    let blue = if slot == 0 { bank + 50 } else { green + 32 };
-    [green + 16, green, blue]
+pub(crate) const fn channels(key: usize) -> [usize; 3] {
+    let [r, g, b] = crate::wiring::WIRING[key].1;
+    [r as usize, g as usize, b as usize]
 }
+
+const HALF: usize = KEYS / 2;
 
 const ENABLE: [u8; 19] = {
     let mut mask = [0; 19];
     let mut key = 0;
-    while key < 26 {
+    while key < HALF {
         let mut i = 0;
         while i < 3 {
             let channel = channels(key)[i];
+            assert!(channel < CHANNELS);
             mask[1 + channel / 8] |= 1 << (channel % 8);
             i += 1;
         }
@@ -65,7 +57,7 @@ fn render(
             .into_iter()
             .zip(rgb_pwm(colour, level, MAX_PWM))
         {
-            frames[key / 26][channel] = value;
+            frames[key / HALF][channel] = value;
         }
     });
 }
@@ -259,8 +251,8 @@ mod tests {
     fn all_channels_are_unique_and_enabled() {
         for side in 0..2 {
             let mut mask = [0; 19];
-            for key in 0..26 {
-                for c in channels(side * 26 + key) {
+            for key in 0..HALF {
+                for c in channels(side * HALF + key) {
                     let bit = 1 << (c % 8);
                     assert_eq!(mask[1 + c / 8] & bit, 0);
                     mask[1 + c / 8] |= bit;
@@ -271,6 +263,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(moonlander))]
     fn channel_offsets_match_the_voyager_wiring() {
         let expected = [
             [17, 1, 50],
@@ -351,20 +344,20 @@ mod tests {
         };
         run(&mut lights, Some(&display.state), true);
         assert_eq!(wires.leds.get(), [Some(true); 2]);
-        assert_eq!(wires.pwm.get()[0][17], 175);
-        assert_eq!(wires.pwm.get()[1][125], 175);
+        assert_eq!(wires.pwm.get()[0][channels(0)[0]], 175);
+        assert_eq!(wires.pwm.get()[1][channels(KEYS - 2)[0]], 175);
         display.set_layer(1);
         run(&mut lights, Some(&display.state), true);
-        assert_eq!(wires.pwm.get()[0][17], 0);
-        assert_eq!(wires.pwm.get()[1][109], 175);
-        model.set_colors(KEYS + 50, &[1]).unwrap();
+        assert_eq!(wires.pwm.get()[0][channels(0)[0]], 0);
+        assert_eq!(wires.pwm.get()[1][channels(KEYS - 2)[1]], 175);
+        model.set_colors(KEYS + KEYS - 2, &[1]).unwrap();
         model.set_palette(4, &[0, 0, 255, 0]).unwrap();
         model.apply_lighting(&mut display);
         display.state.brightness[0] = 128;
         run(&mut lights, Some(&display.state), true);
-        assert_eq!(wires.pwm.get()[1][141], 88);
-        assert_eq!(wires.pwm.get()[1][109], 0);
-        assert_eq!(wires.pwm.get()[0][1], 88);
+        assert_eq!(wires.pwm.get()[1][channels(KEYS - 2)[2]], 88);
+        assert_eq!(wires.pwm.get()[1][channels(KEYS - 2)[1]], 0);
+        assert_eq!(wires.pwm.get()[0][channels(0)[1]], 88);
         let before = wires.transfers.get();
         run(&mut lights, Some(&display.state), true);
         assert_eq!(wires.transfers.get(), before);
@@ -372,7 +365,7 @@ mod tests {
         run(&mut lights, Some(&display.state), false);
         wires.plug_in();
         run(&mut lights, Some(&display.state), true);
-        assert_eq!(wires.pwm.get()[1][141], 88);
+        assert_eq!(wires.pwm.get()[1][channels(KEYS - 2)[2]], 88);
         assert_eq!(wires.leds.get(), [Some(true); 2]);
         for off in [None, Some(8), Some(0)] {
             display.state.mode = off.unwrap_or(0);
@@ -428,7 +421,8 @@ mod tests {
         let mut state = Lighting::default();
         let mut frames = [[0; CHANNELS]; 2];
         let mut rows = [0; ROWS];
-        rows[4] = 1 << 6;
+        let (row, col) = crate::wiring::logical(KEYS - 2);
+        rows[row as usize] = 1 << col;
         for (mode, expected) in [
             (4, [175, 0, 0]),
             (5, [0, 175, 0]),
@@ -441,24 +435,24 @@ mod tests {
         }
         state.mode = 1;
         render(&mut anim, &state, rows, 0, &mut frames);
-        assert_ne!(frames[0][17], frames[0][18]);
+        assert_ne!(frames[0][channels(0)[0]], frames[0][channels(1)[0]]);
         state.mode = 2;
         render(&mut anim, &state, rows, 85 * 16, &mut frames);
-        assert_eq!(frames[0][1], 175);
-        assert_eq!(frames[1][109], 175);
+        assert_eq!(frames[0][channels(0)[1]], 175);
+        assert_eq!(frames[1][channels(KEYS - 2)[1]], 175);
         state.mode = 3;
         render(&mut anim, &state, rows, 1500, &mut frames);
-        assert_eq!(frames[1][125], 175);
-        assert_eq!(frames[1][124], 0);
+        assert_eq!(frames[1][channels(KEYS - 2)[0]], 175);
+        assert_eq!(frames[1][channels(KEYS - 1)[0]], 0);
         render(&mut anim, &state, [0; ROWS], 1627, &mut frames);
-        assert_eq!(frames[1][125], 88);
+        assert_eq!(frames[1][channels(KEYS - 2)[0]], 88);
         state.mode = 0;
         state.layer = 1;
         state.fade = true;
         state.palette[0] = 255;
         render(&mut anim, &state, rows, 1700, &mut frames);
-        assert_eq!(frames[0][17], 35);
+        assert_eq!(frames[0][channels(0)[0]], 35);
         render(&mut anim, &state, rows, 1900, &mut frames);
-        assert_eq!(frames[0][17], 175);
+        assert_eq!(frames[0][channels(0)[0]], 175);
     }
 }

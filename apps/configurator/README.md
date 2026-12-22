@@ -8,7 +8,9 @@ On the Defy, connect the Neuron to the computer by USB to configure it. The [Blu
 
 ## Workspace
 
-The [ZSA Moonlander Mark I](../../docs/moonlander.md) is available under **Keyboard Manager → Add virtual** with all three Oryx default layers. Hardware installation is unavailable.
+The [ZSA Moonlander Mark I](../../docs/moonlander.md) is available under **Keyboard Manager → Add virtual** with all three Oryx default layers. Use [STM32 DFU](../../README.md#zsa-moonlander) to install revision A firmware.
+
+To assign the [Flash key](../../docs/keyboards.md#flash-key), select a physical key and choose **Media & LED → System → Flash (enter bootloader)**. Save your changes before pressing it. Entering the loader pauses typing. Installing an image is a separate step.
 
 The Layout Editor stays open behind Keyboard Manager, Settings and Firmware Update. Use the logo to manage keyboards. With several sessions open, use the keyboard name to switch between them. Each session keeps its own edits, active layer and live events. The manager shows the colours of each active layer. A virtual keyboard lasts until you remove it or close the app. Export a backup to keep its edits.
 

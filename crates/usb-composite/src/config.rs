@@ -572,6 +572,11 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         config.set_bootloader_available(platform.loader_available());
         let mut frame = [0; REPORT];
         loop {
+            #[cfg(feature = "loader-key")]
+            if events.loader_requested.take() && events.online() {
+                platform.enter_loader_from_key().await;
+                config.set_bootloader_available(platform.loader_available());
+            }
             match select(self.read(&mut frame), events.config_wake.wait()).await {
                 Either::First(n) => {
                     let n = n?;

@@ -31,6 +31,8 @@ pub struct Keyboard {
     /// The matrix as last scanned; `previous` is what the gestures have let through.
     target: [u16; ROWS],
     resolved: Option<u16>,
+    #[cfg(feature = "loader-key")]
+    loader_press: Option<u8>,
     map: Keymap,
     oneshot: oneshot::OneShot,
     mouse_positions: [u16; ROWS],
@@ -512,7 +514,16 @@ impl Keyboard {
         }
     }
 
+    #[cfg(feature = "loader-key")]
+    pub fn take_loader_press(&mut self) -> Option<usize> {
+        self.loader_press.take().map(usize::from)
+    }
+
     fn hold(&mut self, position: usize, code: u16, emit: &mut impl FnMut(Output)) {
+        #[cfg(feature = "loader-key")]
+        if code == hid_reports::names::BOOTLOADER {
+            self.loader_press = Some(position as u8);
+        }
         let row = position / COLUMNS;
         let column = position % COLUMNS;
         self.held[row][column] = code;
@@ -936,6 +947,41 @@ mod tests {
         }
         k.tick(time);
         k.scan_rows(rows, || {}, |_| {});
+    }
+
+    #[cfg(feature = "loader-key")]
+    #[test]
+    fn flash_is_reported_once_at_each_mapped_switch() {
+        let mut k = Keyboard::default();
+        k.configure_keymap(&[hid_reports::names::BOOTLOADER; KEYS]);
+        for key in keyboards::BOARD.keys {
+            let pos = keyboards::BOARD.index(key);
+            let now = pos as u32 * 10;
+            press(&mut k, now, Some(pos));
+            assert_eq!(k.take_loader_press(), Some(pos));
+            assert_eq!(k.keys, [0; 29]);
+            press(&mut k, now + 1, Some(pos));
+            press(&mut k, now + 2, None);
+            assert_eq!(k.take_loader_press(), None);
+        }
+    }
+
+    #[cfg(feature = "loader-key")]
+    #[test]
+    fn loader_gestures_report_the_physical_position_once() {
+        use hid_reports::names::BOOTLOADER;
+        for (actions, time, down) in [
+            ([4, BOOTLOADER, 1, 1, 1], 500, true),
+            ([BOOTLOADER, 0xe0, 1, 1, 1], 20, false),
+        ] {
+            let mut k = entry_keyboard(actions);
+            press(&mut k, 0, Some(0));
+            press(&mut k, time, down.then_some(0));
+            assert_eq!(k.take_loader_press(), Some(0), "{actions:?}");
+            assert_eq!(k.keys, [0; 29]);
+            press(&mut k, time + 10, None);
+            assert_eq!(k.take_loader_press(), None);
+        }
     }
 
     #[test]

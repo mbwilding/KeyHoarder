@@ -40,6 +40,15 @@ pub trait Platform {
         async {}
     }
 
+    #[cfg(feature = "loader-key")]
+    fn enter_loader_from_key(&mut self) -> impl Future<Output = ()> {
+        async {
+            if self.loader_available() {
+                self.enter_loader().await;
+            }
+        }
+    }
+
     /// Returns only when the loader refused, after which it is no longer available.
     fn enter_loader(&mut self) -> impl Future<Output = ()> {
         async {}

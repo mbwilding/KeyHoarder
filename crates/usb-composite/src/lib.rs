@@ -94,6 +94,12 @@ pub struct Events {
     invalidate_hid: Signal<NoopRawMutex, ()>,
     pub keyboard: RefCell<Keyboard>,
     pub display: RefCell<Display>,
+    #[cfg(feature = "loader-key")]
+    wired_sample: Cell<[u16; dygma_protocol::ROWS]>,
+    #[cfg(feature = "loader-key")]
+    wired_presses: [Cell<u16>; dygma_protocol::ROWS],
+    #[cfg(feature = "loader-key")]
+    loader_requested: Cell<bool>,
     scanned: [Cell<u16>; dygma_protocol::ROWS],
     overflow: Cell<bool>,
     pub rescan: Cell<bool>,
@@ -136,6 +142,12 @@ impl Default for Events {
             invalidate_hid: Signal::new(),
             keyboard: RefCell::default(),
             display: RefCell::default(),
+            #[cfg(feature = "loader-key")]
+            wired_sample: Cell::default(),
+            #[cfg(feature = "loader-key")]
+            wired_presses: Default::default(),
+            #[cfg(feature = "loader-key")]
+            loader_requested: Cell::default(),
             scanned: Default::default(),
             overflow: Cell::new(false),
             rescan: Cell::new(true),
@@ -360,13 +372,28 @@ impl Events {
         self.scan_rows(matrix.rows(), &mut || {});
     }
 
+    /// Mark the wired contribution to the next scan before mixing in radio input.
+    #[cfg(feature = "loader-key")]
+    pub fn wired_sample(&self, rows: [u16; dygma_protocol::ROWS]) {
+        self.wired_sample.set(rows);
+    }
+
     pub fn scan_rows(&self, rows: [u16; dygma_protocol::ROWS], service: &mut dyn FnMut()) {
+        #[cfg(feature = "loader-key")]
+        let wired = self.wired_sample.take();
         let mut changed = false;
         let mut pressed = false;
-        for (saved, &now) in self.scanned.iter().zip(&rows) {
-            let old = saved.replace(now);
+        for (row, &now) in rows.iter().enumerate() {
+            let old = self.scanned[row].replace(now);
+            let down = now & !old;
             changed |= old != now;
-            pressed |= now & !old != 0;
+            pressed |= down != 0;
+            #[cfg(feature = "loader-key")]
+            if down != 0 && self.online() {
+                // A tap can resolve after release. Keep its origin until the next press.
+                let source = &self.wired_presses[row];
+                source.set((source.get() & !down) | (wired[row] & down));
+            }
         }
         if changed && self.watching_keys.get() {
             self.keys_changed.set(true);
@@ -388,6 +415,17 @@ impl Events {
         self.keyboard
             .borrow_mut()
             .scan_rows(rows, service, |out| self.output(out));
+        #[cfg(feature = "loader-key")]
+        if let Some(pos) = self.keyboard.borrow_mut().take_loader_press() {
+            let cols = usize::from(BOARD.columns);
+            let origin = &self.wired_presses[pos / cols];
+            let mask = 1 << (pos % cols);
+            if origin.get() & mask != 0 {
+                origin.set(origin.get() & !mask);
+                self.loader_requested.set(true);
+                self.config_wake.signal(());
+            }
+        }
         self.change_display()
             .set_layer(self.keyboard.borrow().top_layer());
         self.rescan.set(false);
@@ -425,6 +463,14 @@ impl Events {
     }
 
     fn transition(&self) {
+        #[cfg(feature = "loader-key")]
+        {
+            self.loader_requested.set(false);
+            self.wired_sample.take();
+            for row in &self.wired_presses {
+                row.set(0);
+            }
+        }
         #[cfg(feature = "key-confirm")]
         self.cancel_confirmation();
         invalidate_polls();

@@ -27,7 +27,7 @@ rearm-recovery = ["device", "usb-composite/rearm-recovery"]
 hid-tracking = ["usb-composite/hid-tracking"]
 rearm-tracked = ["rearm-recovery", "hid-tracking"]
 rearm-interrupt = ["device", "embassy-executor/executor-interrupt"]
-n2-reboot = ["dep:embedded-storage", "dep:sha2"]
+n2-reboot = ["usb-composite/loader-key", "dep:embedded-storage", "dep:sha2"]
 key-confirm = ["device", "n2-reboot", "keyboard-settings/key-confirm", "usb-composite/key-confirm"]
 
 [target.thumbv7em-none-eabihf.dependencies]

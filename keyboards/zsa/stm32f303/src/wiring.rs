@@ -1,73 +1,39 @@
-//! How the Voyager's switches are wired, and where each sits in the logical matrix of
-//! `keyboard.toml`. The left half is a matrix on the controller's own pins. The right half's
-//! is behind an MCP23018, whose port A strobes seven lines and port B senses six.
+#[cfg(moonlander)]
+pub use keyboards::{ZSA_MOONLANDER as MODEL, ZSA_MOONLANDER_WIRING as WIRING};
+#[cfg(not(moonlander))]
+pub use keyboards::{ZSA_VOYAGER as MODEL, ZSA_VOYAGER_WIRING as WIRING};
 
-/// Logical rows, as the manifest has them.
-pub const ROWS: usize = 5;
-pub const KEYS: usize = 52;
+pub const KEYS: usize = MODEL.keys.len();
+pub const ROWS: usize = MODEL.rows as usize;
+
+pub const ELECTRICAL: [(u8, u8); KEYS] = {
+    let mut switches = [(0, 0); KEYS];
+    let mut used = [0u8; ELECTRICAL_ROWS];
+    let mut i = 0;
+    while i < KEYS {
+        let [mut row, mut col] = WIRING[i].0;
+        assert!((row as usize) < HALF_ROWS && (col as usize) < ELECTRICAL_COLUMNS);
+        let right = logical(i).1 >= MODEL.columns / 2;
+        assert!(right == (i >= KEYS / 2));
+        if right {
+            row += HALF_ROWS as u8;
+            col = ELECTRICAL_COLUMNS as u8 - 1 - col;
+        }
+        assert!(used[row as usize] & (1 << col) == 0);
+        used[row as usize] |= 1 << col;
+        switches[i] = (row, col);
+        i += 1;
+    }
+    switches
+};
+
 pub const ELECTRICAL_ROWS: usize = 12;
 pub const ELECTRICAL_COLUMNS: usize = 7;
 /// Electrical rows 0 to 5 are the left half's, 6 to 11 the right half's.
 pub const HALF_ROWS: usize = ELECTRICAL_ROWS / 2;
 
-/// The electrical row and column of each key, in the vendor's key order.
-pub const ELECTRICAL: [(u8, u8); KEYS] = [
-    (0, 1),
-    (0, 2),
-    (0, 3),
-    (0, 4),
-    (0, 5),
-    (0, 6),
-    (1, 1),
-    (1, 2),
-    (1, 3),
-    (1, 4),
-    (1, 5),
-    (1, 6),
-    (2, 1),
-    (2, 2),
-    (2, 3),
-    (2, 4),
-    (2, 5),
-    (2, 6),
-    (3, 1),
-    (3, 2),
-    (3, 3),
-    (3, 4),
-    (3, 5),
-    (4, 4),
-    (5, 0),
-    (5, 1),
-    (6, 0),
-    (6, 1),
-    (6, 2),
-    (6, 3),
-    (6, 4),
-    (6, 5),
-    (7, 0),
-    (7, 1),
-    (7, 2),
-    (7, 3),
-    (7, 4),
-    (7, 5),
-    (8, 0),
-    (8, 1),
-    (8, 2),
-    (8, 3),
-    (8, 4),
-    (8, 5),
-    (10, 2),
-    (9, 1),
-    (9, 2),
-    (9, 3),
-    (9, 4),
-    (9, 5),
-    (11, 5),
-    (11, 6),
-];
-
 pub const LEDS: keyboard_engine::lighting::KeyLeds<KEYS> =
-    keyboard_engine::lighting::KeyLeds::new(&keyboards::ZSA_VOYAGER, 20);
+    keyboard_engine::lighting::KeyLeds::new(&MODEL, 20);
 
 pub const fn logical(key: usize) -> (u8, u8) {
     LEDS.position(key)
@@ -116,12 +82,11 @@ pub fn plausible(electrical: &[u8; ELECTRICAL_ROWS]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyboards::ZSA_VOYAGER;
 
     #[test]
     fn every_key_maps_to_its_manifest_position() {
-        assert_eq!(ZSA_VOYAGER.keys.len(), KEYS);
-        assert_eq!(usize::from(ZSA_VOYAGER.rows), ROWS);
+        assert_eq!(MODEL.keys.len(), KEYS);
+        assert_eq!(usize::from(MODEL.rows), ROWS);
         let mut electrical = [0u8; ELECTRICAL_ROWS];
         let mut seen = [0u16; ROWS];
         for (key, &(row, column)) in ELECTRICAL.iter().enumerate() {
@@ -133,7 +98,7 @@ mod tests {
             let (row, column) = logical(key);
             assert_eq!(seen[usize::from(row)] & 1 << column, 0, "key {key}");
             seen[usize::from(row)] |= 1 << column;
-            let listed = ZSA_VOYAGER
+            let listed = MODEL
                 .keys
                 .iter()
                 .find(|k| (k.row, k.column) == (row, column))
@@ -141,7 +106,10 @@ mod tests {
             assert_eq!(listed.led, Some(key as u16));
         }
         assert_eq!(rows(&electrical), seen);
-        assert_eq!(seen.iter().map(|row| row.count_ones()).sum::<u32>(), 52);
+        assert_eq!(
+            seen.iter().map(|row| row.count_ones()).sum::<u32>(),
+            KEYS as u32
+        );
         assert_eq!(electrical, POPULATED);
     }
 
@@ -157,6 +125,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(moonlander))]
     #[test]
     fn the_thumb_keys_sit_on_the_last_row() {
         assert_eq!(
@@ -167,6 +136,7 @@ mod tests {
         assert_eq!([logical(26), logical(49)], [(0, 6), (3, 11)]);
     }
 
+    #[cfg(not(moonlander))]
     #[test]
     fn switches_without_a_key_are_dropped() {
         let mut electrical = [0x7f; ELECTRICAL_ROWS];
@@ -176,6 +146,7 @@ mod tests {
         assert!(plausible(&electrical));
     }
 
+    #[cfg(not(moonlander))]
     #[test]
     fn the_expander_lines_run_against_the_matrix() {
         assert_eq!(POPULATED[HALF_ROWS..], [0x3f, 0x3f, 0x3f, 0x3e, 0x04, 0x60]);
@@ -189,5 +160,33 @@ mod tests {
             electrical.iter().map(|row| row.count_ones()).sum::<u32>(),
             2
         );
+    }
+    #[cfg(moonlander)]
+    #[test]
+    fn rockets_thumbs_and_flash_reach_their_oryx_positions() {
+        let mut input = [0; 12];
+        input[5] = 0xf;
+        for strobe in 0..4 {
+            sense(strobe, 0xfe, &mut input);
+        }
+        sense(0, 0xdf, &mut input);
+        assert_eq!(rows(&input), [0x8000, 0, 0, 0x0240, 0x07e0]);
+        assert_eq!(rows(&POPULATED), [0xfe7f, 0xfe7f, 0xfe7f, 0xfe7f, 0xffff]);
+    }
+
+    #[cfg(moonlander)]
+    #[test]
+    fn paired_keys_use_the_same_channels_on_opposite_drivers() {
+        for key in MODEL.keys {
+            let mirror = MODEL
+                .keys
+                .iter()
+                .find(|k| k.row == key.row && k.column == MODEL.columns - 1 - key.column)
+                .unwrap();
+            assert_eq!(
+                crate::lighting::channels(key.led.unwrap() as usize),
+                crate::lighting::channels(mirror.led.unwrap() as usize)
+            );
+        }
     }
 }

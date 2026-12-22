@@ -17,7 +17,7 @@ const POWER_ON: [u8; REGISTERS] = {
 
 pub struct Wires {
     /// Closed switches, one bit per key in the vendor's key order.
-    pub pressed: Cell<u64>,
+    pub pressed: Cell<u128>,
     pub unplugged: Cell<bool>,
     /// Pulls the cable after this many more transfers.
     pub fail_after: Cell<Option<u32>>,

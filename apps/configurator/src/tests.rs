@@ -1442,6 +1442,30 @@ fn the_simulated_loader_reports_progress_through_every_stage() {
 }
 
 #[test]
+fn flash_is_a_key_assignment_on_each_keyboard() {
+    use hid_reports::names::BOOTLOADER;
+    for board in keyboards::ALL {
+        let mut state = State::new();
+        state.connect_virtual(board);
+        let mut rt = sized(state, (1500., 1100.));
+        click(&mut rt, "key/1");
+        click(&mut rt, "picker-tab/Media");
+        click(&mut rt, &format!("pick/code/{BOOTLOADER}"));
+        assert_eq!(rt.state.ready().unwrap().key(0, 1), BOOTLOADER);
+        assert_eq!(kc::describe(BOOTLOADER).label, "Flash");
+        assert_eq!(rt.state.flash, crate::app::Flash::Idle);
+        rt.state.reload();
+        assert_eq!(rt.state.ready().unwrap().key(0, 1), BOOTLOADER);
+        if board.vendor == "zsa" {
+            assert_eq!(
+                board.layers[2].keys[usize::from(board.columns) - 1],
+                BOOTLOADER
+            );
+        }
+    }
+}
+
+#[test]
 fn voyager_shows_its_flash_instructions_without_the_defy_installer() {
     let mut s = State::new();
     s.connect_virtual(&keyboards::ZSA_VOYAGER);
@@ -1465,6 +1489,8 @@ fn moonlander_preserves_oryx_keys_and_switches_layers() {
         for key in board.keys {
             let id = key.led.unwrap();
             let pos = board.index(key);
+            let entry = factory.colors[usize::from(id)];
+            assert_eq!(kb.led_entry(layer as u8, id), Some(entry));
             let code = kb.key(layer as u8, pos);
             assert_eq!(code, factory.keys[pos]);
             assert!(
@@ -1474,6 +1500,15 @@ fn moonlander_preserves_oryx_keys_and_switches_layers() {
         }
     }
     let position = |id| board.index(board.keys.iter().find(|k| k.led == Some(id)).unwrap());
+    let colour = |layer, id| kb.led_color(layer, position(id));
+    assert_eq!(colour(0, 8), Some([144, 19, 254]));
+    assert_eq!(colour(0, 1), Some([0, 255, 0]));
+    assert_eq!(colour(0, 14), Some([0, 0, 255]));
+    assert_eq!(colour(0, 59), Some([255, 123, 0]));
+    assert_eq!(colour(1, 6), None);
+    assert_eq!(colour(1, 44), Some([255, 255, 0]));
+    assert_eq!(colour(2, 42), Some([201, 0, 0]));
+    assert_eq!(colour(2, 56), Some([0, 255, 255]));
     let key = |layer, id| kb.key(layer, position(id));
     assert_eq!(key(0, 32), kc::tap_hold_modifier(2, 101));
     assert_eq!(key(0, 68), kc::tap_hold_modifier(0, 41));

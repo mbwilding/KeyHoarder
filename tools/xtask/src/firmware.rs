@@ -112,12 +112,16 @@ mod tests {
             selected(None).unwrap().len(),
             ALL.iter().map(|k| k.firmware.len()).sum::<usize>()
         );
-        assert!(selected(Some("zsa/moonlander")).is_err());
+        assert_eq!(selected(Some("zsa")).unwrap().len(), 2);
+        assert_eq!(
+            selected(Some("zsa/moonlander")).unwrap()[0].1.package,
+            "zsa-moonlander"
+        );
     }
 
     #[test]
     fn the_voyager_has_its_own_build() {
-        let builds = selected(Some("zsa")).unwrap();
+        let builds = selected(Some("zsa/voyager")).unwrap();
         assert_eq!(builds, selected(Some("zsa/voyager/stm32f303")).unwrap());
         assert_eq!(
             arguments(builds[0].1).join(" "),

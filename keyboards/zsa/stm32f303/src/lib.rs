@@ -4,15 +4,15 @@
 pub mod debounce;
 pub mod expander;
 pub mod lighting;
+mod platform;
 pub mod scan;
 pub mod store;
-mod voyager;
 pub mod wiring;
 
+pub use platform::{BusPowered, Controller};
 pub use usb_composite::{Events, Platform, SessionPower};
-pub use voyager::{BusPowered, Voyager};
 
-pub type Usb<'a, F> = usb_composite::Usb<'a, Voyager<F>>;
+pub type Usb<'a, F> = usb_composite::Usb<'a, Controller<F>>;
 
 /// The I2C bus shared by the right half's expander and the LED drivers. Every transfer is
 /// bounded by the implementation and reports failure instead of waiting.

@@ -204,6 +204,9 @@ pub struct Key {
     #[serde(default)]
     pub led: Option<u16>,
     pub right_led: Option<u16>,
+    /// Switch coordinates and RGB channels local to one half.
+    pub switch: Option<[u8; 2]>,
+    pub rgb: Option<[u8; 3]>,
 }
 
 #[derive(Debug)]
@@ -213,6 +216,7 @@ pub enum Error {
     Empty,
     OutsideMatrix([u8; 2]),
     Duplicate([u8; 2]),
+    Wiring([u8; 2]),
     Mirror,
     Shape([u8; 2]),
     UnknownShape([u8; 2]),
@@ -235,6 +239,10 @@ impl fmt::Display for Error {
             Self::OutsideMatrix(at) => write!(f, "key {at:?} is outside the matrix"),
             Self::Mirror => f.write_str(
                 "mirrored layouts need left keys only, paired LED indices and an even column count",
+            ),
+            Self::Wiring(at) => write!(
+                f,
+                "key {at:?} needs a unique switch, RGB channels and a consecutive LED index"
             ),
             Self::Duplicate(at) => write!(f, "key {at:?} appears twice"),
             Self::Shape(at) => write!(f, "key {at:?} has an invalid position or size"),
@@ -273,6 +281,15 @@ impl Manifest {
     pub fn parse(text: &str) -> Result<Self, Error> {
         let mut manifest: Self = toml::from_str(text).map_err(Error::Parse)?;
         manifest.resolve_mirrors()?;
+        if manifest.leds.count == 0 && manifest.leds.strips.is_empty() {
+            let count = manifest
+                .layout
+                .keys
+                .iter()
+                .filter(|k| k.led.is_some())
+                .count();
+            manifest.leds.count = count.try_into().map_err(|_| Error::Led(u16::MAX))?;
+        }
         manifest.validate()?;
         Ok(manifest)
     }
@@ -371,8 +388,26 @@ impl Manifest {
                 return Err(Error::Outline(name.clone()));
             }
         }
+        let keys = &self.layout.keys;
+        let wired = keys
+            .iter()
+            .any(|key| key.switch.is_some() || key.rgb.is_some());
+        let mut switches = std::collections::BTreeSet::new();
+        let mut channels = std::collections::BTreeSet::new();
         let mut seen = vec![false; self.positions()];
-        for key in &self.layout.keys {
+        for key in keys {
+            if wired {
+                let half = self.layout.mirror && key.at[1] >= self.matrix.columns / 2;
+                let (Some(switch), Some(rgb), Some(led)) = (key.switch, key.rgb, key.led) else {
+                    return Err(Error::Wiring(key.at));
+                };
+                if usize::from(led) >= keys.len()
+                    || !switches.insert((half, switch))
+                    || rgb.iter().any(|c| !channels.insert((half, *c)))
+                {
+                    return Err(Error::Wiring(key.at));
+                }
+            }
             let [row, column] = key.at;
             if row >= self.matrix.rows || column >= self.matrix.columns {
                 return Err(Error::OutsideMatrix(key.at));
@@ -650,6 +685,24 @@ mod tests {
         format!(
             "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nname = \"n\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[layout]\nkeys = [{keys}]\n"
         )
+    }
+
+    #[test]
+    fn mirrored_wiring_is_unique_within_each_half() {
+        let text = include_str!("../../../keyboards/zsa/moonlander/keyboard.toml");
+        let m = Manifest::parse(text).unwrap();
+        assert_eq!(usize::from(m.leds.count), m.layout.keys.len());
+        let first = &m.layout.keys[0];
+        let last = &m.layout.keys[13];
+        assert_eq!(first.switch, last.switch);
+        assert_eq!(first.rgb, last.rgb);
+        for bad in [
+            text.replacen("switch = [0, 0], ", "", 1),
+            text.replacen("switch = [0, 0]", "switch = [0, 1]", 1),
+            text.replacen("rgb = [33, 0, 49]", "rgb = [33, 0, 33]", 1),
+        ] {
+            assert!(matches!(Manifest::parse(&bad), Err(Error::Wiring(_))));
+        }
     }
 
     #[test]

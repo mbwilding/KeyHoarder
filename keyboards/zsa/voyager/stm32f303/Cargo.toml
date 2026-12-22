@@ -4,7 +4,13 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+build = "../../stm32f303/build.rs"
+
+[lib]
+path = "../../stm32f303/src/lib.rs"
+
 [[bin]]
+path = "../../stm32f303/src/main.rs"
 name = "zsa-voyager"
 test = false
 bench = false
@@ -23,7 +29,7 @@ embassy-stm32 = { workspace = true, features = ["stm32f303cc", "time", "time-dri
 [dependencies]
 split-matrix.workspace = true
 keyboards.workspace = true
-usb-composite = { workspace = true, features = ["first-save"] }
+usb-composite = { workspace = true, features = ["first-save", "loader-key"] }
 settings-store.workspace = true
 embedded-storage.workspace = true
 embedded-storage-async.workspace = true

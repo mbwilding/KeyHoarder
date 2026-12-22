@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn unplugging_releases_the_right_half_and_keeps_the_left() {
         let (mut scanner, wires, mut now) = (Scanner::default(), Wires::default(), 0);
-        wires.pressed.set(1 << 3 | 1 << 30 | 1 << 51);
+        wires.pressed.set(1 << 3 | 1 << (KEYS / 2) | 1 << 51);
         let held = run(&mut scanner, &wires, &mut now, 10);
         assert_eq!(held.iter().map(|row| row.count_ones()).sum::<u32>(), 3);
 

@@ -111,6 +111,19 @@ fn main() {
                 .unwrap();
             }
             out.push_str("] };\n");
+            if m.layout.keys[0].switch.is_some() {
+                let mut keys = m.layout.keys.iter().collect::<Vec<_>>();
+                keys.sort_by_key(|k| k.led);
+                let wiring = keys
+                    .into_iter()
+                    .map(|k| (k.switch.unwrap(), k.rgb.unwrap()))
+                    .collect::<Vec<_>>();
+                writeln!(
+                    out,
+                    "pub const {name}_WIRING: [([u8; 2], [u8; 3]); {name}.keys.len()] = {wiring:?};"
+                )
+                .unwrap();
+            }
             names.push(name);
         }
     }

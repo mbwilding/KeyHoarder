@@ -641,3 +641,75 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         }
     }
 }
+
+#[cfg(feature = "n2-reboot")]
+#[test]
+fn only_a_fresh_wired_flash_key_enters_the_controller_loader() {
+    use crate::{
+        configure,
+        support::{MockDriver, drain},
+        typing::{connect, send},
+    };
+    use dygma_neuron_wireless::{Events, Neuron, Platform, bridge::Bridge};
+    use dygma_protocol::HAS_KEYS;
+    use dygma_split_link::wired::Port;
+    use std::cell::Cell;
+
+    struct Board<'a>(&'a Cell<usize>);
+    impl Platform for Board<'_> {
+        fn identity(&self) -> usb_composite::Identity {
+            Neuron::default().identity()
+        }
+        fn loader_available(&self) -> bool {
+            true
+        }
+        async fn enter_loader(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    let driver = MockDriver::default();
+    let io = driver.io();
+    let events = Events::new();
+    let entries = Cell::new(0);
+    let mut device = usb_composite::Usb::with_platform([1, 2], &events, &io, Board(&entries));
+    let mut usb = std::pin::pin!(device.run(driver));
+    let mut poll = || drain(usb.as_mut());
+    configure(&io, &mut poll);
+    let mut link = Link::new(&io);
+    let bridge = Bridge::new(&events);
+    bridge.tick(100, [true; 2]);
+    connect(&bridge, Port::One, 100);
+    let code = hid_reports::names::BOOTLOADER.to_le_bytes();
+    for offset in [0, 30] {
+        let reply = link.ask(
+            &mut poll,
+            &Request::WriteTable {
+                table: Table::Keys,
+                offset,
+                data: &code,
+            },
+        );
+        assert_eq!(response(&reply), Response::Done);
+    }
+    events.scan_rows([1, 0, 0, 0, 0], &mut || {});
+    events.scan_rows([0; 5], &mut || {});
+    poll();
+    assert_eq!(entries.get(), 0);
+    for (ms, bits, expected) in [(101, 1, 1), (102, 1, 1), (103, 0, 1), (104, 1, 2)] {
+        send(&bridge, Port::One, ms, HAS_KEYS, &[&[bits, 0, 0, 0, 0]]);
+        poll();
+        assert_eq!(entries.get(), expected, "scan {ms}");
+    }
+    events.rescan.set(true);
+    bridge.tick(105, [true; 2]);
+    poll();
+    assert_eq!(entries.get(), 2);
+    send(&bridge, Port::One, 106, HAS_KEYS, &[&[0; 5]]);
+    send(&bridge, Port::One, 107, HAS_KEYS, &[&[1, 0, 0, 0, 0]]);
+    events.set_configured(false);
+    poll();
+    events.set_configured(true);
+    poll();
+    assert_eq!(entries.get(), 2);
+}

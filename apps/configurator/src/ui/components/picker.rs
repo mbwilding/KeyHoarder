@@ -1183,6 +1183,11 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                 )),
         );
     }
+    let system = if layout && !picking && !s.ui.macro_open {
+        kc::SYSTEM
+    } else {
+        &kc::SYSTEM[1..]
+    };
     let content = match shown {
         PickerTab::Keys => keys_tab(s, p, code, if narrow { COMPACT } else { height }),
         PickerTab::Layers => layers_tab(kb, p, code, !layout),
@@ -1226,7 +1231,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             .gap(16.0)
             .child(specials(p, "Media", &kc::MEDIA[..8], code))
             .child(specials(p, "Lighting", kc::LED, code))
-            .child(specials(p, "System", kc::SYSTEM, code)),
+            .child(specials(p, "System", system, code)),
         PickerTab::Mouse => col()
             .gap(16.0)
             .child(specials(p, "Buttons", kc::MOUSE_BUTTONS, code))

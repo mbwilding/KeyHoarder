@@ -118,6 +118,12 @@ pub const LED: &[Special] = &[
 ];
 
 pub const SYSTEM: &[Special] = &[
+    special(
+        hid_reports::names::BOOTLOADER,
+        "",
+        "Flash",
+        "Flash (enter bootloader)",
+    ),
     special(0x4a24, "Browser", "Back", "Browser back"),
     special(22712, "Media", "Eject", "Eject"),
     special(18834, "App", "Calc", "Calculator"),
@@ -194,7 +200,6 @@ const ORYX: &[Special] = &[
     special(0xf009, "Audio", "Toggle", "Toggle audio (preview only)"),
     special(0xf00a, "Music", "Toggle", "Toggle music (preview only)"),
     special(0xf00b, "Music", "Mode", "Next music mode (preview only)"),
-    special(0xf00c, "", "Reset", "Enter bootloader (preview only)"),
 ];
 
 const GROUPS: [&[Special]; 10] = [

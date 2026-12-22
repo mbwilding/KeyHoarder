@@ -97,6 +97,22 @@ segments = [[5.29, 10.49, 5.71, 10.32]]
 
 The Defy numbers follow the stock color map: 0 to 34 are the left keys in matrix order, 35 to 69 the right keys mirrored, 70 to 122 and 123 to 175 the underglow and 176 to 177 the Neuron. An LED outside `count`, used twice or shared between a key and a strip is a build error.
 
+### ZSA wiring
+
+The Moonlander and Voyager list `switch = [row, column]` and `rgb = [red, green, blue]` on each left key. These are local switch coordinates and zero based PWM channels. The registry mirrors both fields and orders them by LED index. The shared STM32 scanner offsets the right row by six and reverses the seven columns. Each half has its own LED driver. Key counts come from the expanded layout. Without strips, the LED count defaults to the number of keys with an LED.
+
+### Flash key
+
+Assign `Bootloader` (`0xf00c`) on a key or one of its tap and hold actions. The Configurator calls it **Flash (enter bootloader)**. The factory Voyager and Moonlander layouts place it at the top right of the third layer. The Defy has no default binding. Existing saved layouts retain their assignments.
+
+Save edits before pressing Flash. The USB runtime accepts a fresh wired press and keeps its origin while a gesture resolves. A held key cannot repeat entry. USB session changes clear pending requests. The key requests the controller loader only. It does not install an image or select a half for recovery.
+
+* Defy builds with `n2-reboot` use the existing [N2 checks and request page](n2-reboot.md). The host installer still uses its own confirmation sequence.
+* The [Voyager](voyager.md#firmware-crate) uses its Ignition loader. Update the firmware before trying the key.
+* The [Moonlander](moonlander.md) revision A enters the STM32 ROM loader on reset after a Flash key press.
+
+For a new board, enable `usb-composite/loader-key`, supply the cabled matrix to `Events::wired_sample` before each scan and implement `Platform::enter_loader_from_key` if entry differs from the existing loader service. Virtual keyboards store the assignment without rebooting.
+
 ### Factory layers
 
 Each `[[layers]]` entry is one factory layer, first layer first. `keys` is a block of text with one name per matrix position and a matrix row per line, so it reads like the keyboard: the left half, the right half, and the thumb keys on the last row.

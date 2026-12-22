@@ -1,6 +1,12 @@
 #![no_std]
 #![no_main]
 
+use controller::{
+    Bus, BusPowered, Controller, Events, Usb, lighting,
+    scan::{Left, STEPS, Scanner},
+    store::{END, LAYOUT, Store},
+    wiring::{ELECTRICAL_COLUMNS, HALF_ROWS, MODEL, ROWS},
+};
 use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
 use embassy_executor::Executor;
@@ -17,19 +23,17 @@ use embassy_stm32::{
 };
 use embassy_time::{Duration, Instant, Ticker, Timer};
 use keyboard_settings::Configuration;
-use keyboards::{BOARD, ZSA_VOYAGER};
-use zsa_voyager::{
-    Bus, BusPowered, Events, Usb, Voyager, lighting,
-    scan::{Left, STEPS, Scanner},
-    store::{END, LAYOUT, Store},
-    wiring::{ELECTRICAL_COLUMNS, HALF_ROWS, ROWS},
-};
+use keyboards::BOARD;
+#[cfg(moonlander)]
+use zsa_moonlander as controller;
+#[cfg(not(moonlander))]
+use zsa_voyager as controller;
 
 const _: () = assert!(
-    BOARD.usb_vendor == ZSA_VOYAGER.usb_vendor
-        && BOARD.usb_product == ZSA_VOYAGER.usb_product
+    BOARD.usb_vendor == MODEL.usb_vendor
+        && BOARD.usb_product == MODEL.usb_product
         && BOARD.rows as usize == ROWS,
-    "build with KEYBOARD=zsa/voyager"
+    "KEYBOARD must match the controller package"
 );
 
 const CORE_HZ: u32 = 72_000_000;
@@ -44,16 +48,73 @@ bind_interrupts!(struct Irqs {
     USB_LP_CAN_RX0 => usb::InterruptHandler<peripherals::USB>;
 });
 
-// The vendor loader jumps here with whatever it left running. Before memory is set up: stop
-// the loader's SysTick, mask and clear
-// every interrupt it may have enabled, drop pending SysTick and PendSV, then allow interrupts
-// and faults again.
+#[cfg(moonlander)]
+#[unsafe(link_section = ".uninit.dfu")]
+static mut DFU: MaybeUninit<u32> = MaybeUninit::uninit();
+
+#[cfg(moonlander)]
+const REQUEST: u32 = 0x4d4f4f4e;
+
+#[cfg(moonlander)]
+fn enter_dfu() -> ! {
+    cortex_m::interrupt::disable();
+    // No USB tasks or interrupts run again before reset.
+    unsafe {
+        let _detach = Output::new(peripherals::PA12::steal(), Level::Low, Speed::Low);
+        cortex_m::asm::delay(CORE_HZ / 20);
+        core::ptr::addr_of_mut!(DFU).write_volatile(MaybeUninit::new(REQUEST));
+        cortex_m::peripheral::SCB::sys_reset();
+    }
+}
+
+#[cfg(moonlander)]
 core::arch::global_asm!(
     ".section .text.__pre_init, \"ax\"",
     ".global __pre_init",
     ".type __pre_init,%function",
     ".thumb_func",
     "__pre_init:",
+    "ldr r0, ={marker}",
+    "ldr r1, [r0]",
+    "movs r2, #0",
+    "str r2, [r0]",
+    "ldr r2, ={request}",
+    "cmp r1, r2",
+    "bne 2f",
+    "ldr r0, =0x1fffd800",
+    "ldr r1, =0xe000ed08",
+    "str r0, [r1]",
+    "dsb",
+    "isb",
+    "ldr sp, [r0]",
+    "ldr r1, [r0, #4]",
+    "bx r1",
+    "2: b reset_peripherals",
+    ".ltorg",
+    marker = sym DFU,
+    request = const REQUEST,
+);
+
+// The vendor loader jumps here with whatever it left running. Before memory is set up: stop
+// the loader's SysTick, mask and clear
+// every interrupt it may have enabled, drop pending SysTick and PendSV, then allow interrupts
+// and faults again.
+#[cfg(not(moonlander))]
+core::arch::global_asm!(
+    ".section .text.__pre_init, \"ax\"",
+    ".global __pre_init",
+    ".type __pre_init,%function",
+    ".thumb_func",
+    "__pre_init:",
+    "b reset_peripherals",
+);
+
+core::arch::global_asm!(
+    ".section .text.reset_peripherals, \"ax\"",
+    ".global reset_peripherals",
+    ".type reset_peripherals,%function",
+    ".thumb_func",
+    "reset_peripherals:",
     "movs r1, #0",
     "ldr r0, =0xe000e010",
     "str r1, [r0]",
@@ -205,7 +266,18 @@ async fn run(settings: &'static mut Configuration) {
     let mut store = Store::new(Flash::new_blocking(p.FLASH));
     store.boot(settings, saved());
     let id = [word(0) ^ word(8), word(4)];
-    let mut usb = Usb::with_platform(id, &events, &BusPowered, Voyager { store });
+    let mut usb = Usb::with_platform(
+        id,
+        &events,
+        &BusPowered,
+        Controller {
+            store,
+            #[cfg(moonlander)]
+            enter_dfu,
+            #[cfg(not(moonlander))]
+            loader_pins: (p.PA9, p.PA8),
+        },
+    );
 
     let tick = async {
         let mut ticker = Ticker::every(Duration::from_millis(1));
@@ -225,6 +297,7 @@ async fn run(settings: &'static mut Configuration) {
                 yield_now().await;
             }
             let rows = scanner.finish(now);
+            events.wired_sample(rows);
             events.scan_rows(rows, &mut || {});
             let now = now_ms();
             if events.online() {

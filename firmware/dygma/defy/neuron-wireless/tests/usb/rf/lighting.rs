@@ -55,7 +55,7 @@ fn read(pair: &mut Pair, side: Side, expected: Update) {
                         color,
                     );
                 }
-                Brightness => assert_eq!((p.command, p.payload), (20, &[125, 125, 0, 1][..])),
+                Brightness => assert_eq!((p.command, p.payload), (20, &[128, 128, 0, 1][..])),
                 Mode => assert_eq!(
                     (p.command, p.payload),
                     (21, &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 0, 0][..])
@@ -246,7 +246,7 @@ fn only_a_fresh_rf_connection_restarts_the_idle_clock() {
             crate::request(io, poll, "lighting.wireless.idle_timeout_s 1\n");
             bridge.tick(1001, [false; 2]);
             let mut pair = Pair::default();
-            connect_at(&mut pair, events, 0, 1_100_000);
+            connect_at(&mut pair, events, 1, 1_100_000);
             drain(&mut pair, events, stream(false));
             bridge.tick(2100, [false; 2]);
             assert_eq!(pair.poll_lighting(events), [None; 2]);

@@ -79,7 +79,7 @@ fn trim_padding<T: Copy + PartialEq>(data: &[T], defaults: &[T]) -> Vec<T> {
 
 fn settings_group(kb: &Keyboard, settings: &keyboard_settings::Settings) -> Group {
     let mut root = Group::new();
-    for &field in &kb.fields {
+    for &field in kb.fields.iter().flatten() {
         let mut group = &mut root;
         let (&key, parents) = field.path().split_last().expect("a setting has a name");
         for &name in parents {
@@ -178,7 +178,7 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
         return Err("The backup does not match this keyboard’s layout or settings.".into());
     }
     let mut model = Model::default();
-    for &field in &kb.fields {
+    for &field in kb.fields.iter().flatten() {
         let name = field.name();
         let (&group, path) = field.path().split_first().expect("a setting has a group");
         let value = file
@@ -253,14 +253,19 @@ mod tests {
             if board.features.lighting {
                 state.set_mode(1);
                 state.set_setting(keyboard_settings::Field::AnimationSpeed, 175);
-                state.set_setting(keyboard_settings::Field::LayerFade, 1350);
             }
             let kb = state.ready().unwrap();
             let bytes = encode(kb).unwrap();
             let contents = std::str::from_utf8(&bytes).unwrap();
             assert!(!contents.contains("keyscan"));
-            assert!(contents.contains("[settings.caps_word]"));
-            assert!(contents.contains("continue_on_backspace = true"));
+            assert_eq!(
+                contents.contains("[settings.caps_word]"),
+                board.features.caps_word
+            );
+            assert_eq!(
+                contents.contains("continue_on_backspace = true"),
+                board.features.caps_word
+            );
             assert_eq!(
                 contents.contains("[settings.power]"),
                 board.features.battery

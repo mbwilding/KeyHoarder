@@ -416,13 +416,7 @@ fn wired_effects_and_idle_recover_across_wrap() {
                 470 => n.display.set_mode(4, Default::default()),
                 480 => n.display.set_enabled(false),
                 490 => n.display.set_enabled(true),
-                500 => n.display.set_mode(
-                    0,
-                    keyboard_lighting::Timing {
-                        fade_ms: 200,
-                        ..Default::default()
-                    },
-                ),
+                500 => n.display.set_mode(0, Default::default()),
                 _ => {}
             }
             let mut rows = [0; 5];
@@ -451,13 +445,14 @@ fn wired_effects_and_idle_recover_across_wrap() {
                 435 => assert_eq!(lights.rgbw(0), [0, 255, 0, 0]),
                 445 => assert_eq!(lights.rgbw(0), [0, 0, 255, 0]),
                 455 => assert_eq!(lights.rgbw(0), [0, 0, 0, 255]),
-                526 => {
+                526 | 625 | 750 => {
                     assert_eq!(lights.layer(), Some(1));
-                    assert!((51..60).contains(&lights.rgbw(0)[1]));
+                    assert_eq!(lights.rgbw(0), [0, 255, 0, 0]);
                 }
-                625 => assert!((145..160).contains(&lights.rgbw(0)[1])),
-                750 => assert_eq!(lights.rgbw(0), [0, 255, 0, 0]),
-                775 => assert_eq!(lights.layer(), Some(0)),
+                775 => {
+                    assert_eq!(lights.layer(), Some(0));
+                    assert_eq!(lights.rgbw(0), [255, 0, 0, 0]);
+                }
                 _ => {}
             }
         }

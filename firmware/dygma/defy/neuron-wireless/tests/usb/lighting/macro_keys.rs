@@ -32,6 +32,7 @@ fn check(held: Held, program: &str, expected: &[(u8, u8)]) {
                     scan(events, 110, TAP_HOLD);
                     keyboard_reports(io, poll, &[(SHIFT, 0), (SHIFT, A)]);
                     if matches!(held, Held::CapsShiftA) {
+                        request(io, poll, "caps_word.enabled 1\n");
                         scan(events, 113, TAP_HOLD | 8);
                         scan(events, 114, TAP_HOLD);
                         scan(events, 115, TAP_HOLD);
@@ -186,6 +187,7 @@ fn caps_word_changes_macro_down_but_up_uses_the_original_flags() {
 #[test]
 fn caps_word_uses_the_trigger_time_across_an_asynchronous_macro_wait() {
     session(|io, events, poll| {
+        request(io, poll, "caps_word.enabled 1\n");
         request(io, poll, "caps_word.idle_timeout_ms 50\n");
         request(io, poll, "macros.map 2 0 100 6 5 7 5 0 0\n");
         map_keys(io, poll, &[0xd463]);

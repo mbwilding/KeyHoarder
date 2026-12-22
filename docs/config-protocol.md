@@ -36,7 +36,7 @@ Maintenance is appended to the request list. Unsupported builds reject it. A rep
 
 The colour table uses one byte per LED over HID. Offsets and lengths must be even. Each byte is a palette index from 0 to 15. An invalid index rejects the entire write. The [stored representation](settings-store.md#record) packs two indices per byte.
 
-The [settings schema](../crates/keyboard-settings/src/settings.rs) supplies names such as `caps_word.idle_timeout_ms` and `lighting.wired.key_brightness`. Match the firmware and Configurator builds. Read the advertised fields on connection and use their indices only for that session. A board without strips omits both underglow fields. A board without animations omits the speed and layer fade controls and rejects those effects.
+The [settings schema](../crates/keyboard-settings/src/settings.rs) supplies names such as `caps_word.idle_timeout_ms` and `lighting.wired.key_brightness`. Match the firmware and Configurator builds. Read the advertised fields on connection and use their indices only for that session. A board without strips omits both underglow fields. A board without animations omits the speed control and rejects those effects.
 
 Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for Follow and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
 

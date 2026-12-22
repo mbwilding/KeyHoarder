@@ -1041,7 +1041,7 @@ mod tests {
         assert_eq!(reports(&mut k, 20, 0).len(), 2);
         assert_eq!(k.keys, [0; 29]);
 
-        assert!(reports(&mut k, 100, 1).is_empty());
+        assert!(reports(&mut k, 136, 1).is_empty());
         assert!(reports(&mut k, 335, 1).is_empty());
         assert_eq!(reports(&mut k, 336, 1), [[2, 0]]);
         assert_eq!(reports(&mut k, 340, 3), [[2, 1 << 5]]);
@@ -1069,10 +1069,10 @@ mod tests {
         let mut k = entry_keyboard([TOGGLE + 1, 5, 6, 7, 8]);
         scan(&mut k, 1);
         scan(&mut k, 0);
-        k.tick(144);
+        k.tick(250);
         scan(&mut k, 0);
         assert_eq!(k.active_layers(), 1);
-        k.tick(145);
+        k.tick(251);
         scan(&mut k, 0);
         assert_eq!(k.active_layers(), 3);
         scan(&mut k, 1);

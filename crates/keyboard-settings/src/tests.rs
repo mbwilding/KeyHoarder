@@ -155,9 +155,9 @@ fn records_skip_unknown_sections_and_keep_defaults_for_bad_values() {
     let mut bad = [12, 0, 3, 0, 0x80 | Field::CapsWordEnabled as u8, 2, 63, 0];
     let loaded = Model::decode_record(&bad).unwrap();
     assert_eq!(loaded.settings, Settings::DEFAULT);
-    bad[5] = 0;
+    bad[5] = 1;
     assert!(
-        !Model::decode_record(&bad)
+        Model::decode_record(&bad)
             .unwrap()
             .settings
             .caps_word
@@ -254,12 +254,22 @@ fn an_unsaved_keyboard_runs_the_settings_it_reports() {
 #[test]
 fn settings_match_the_board_capabilities() {
     use Field::*;
+    assert_eq!(Field::from_id(16), None);
+    assert!(!Settings::default().caps_word.enabled);
+    assert_eq!(Configuration::new().engine_state(2), &[0, 0, 5000, 3]);
     for board in keyboards::ALL {
         let schema = Schema::for_board(board);
         let has = |field| schema.fields().contains(&field);
         let f = board.features;
+        for field in [
+            CapsWordEnabled,
+            CapsWordIdleTimeout,
+            ContinueOnDigits,
+            ContinueOnBackspace,
+        ] {
+            assert_eq!(has(field), f.caps_word);
+        }
         assert_eq!(has(WiredKeys), f.lighting);
-        assert_eq!(has(LayerFade), f.lighting && f.animations);
         assert_eq!(has(AnimationSpeed), f.lighting && f.animations);
         assert_eq!(has(WiredUnderglow), f.lighting && !board.strips.is_empty());
         assert_eq!(has(WirelessKeys), f.lighting && f.wireless);
@@ -275,17 +285,7 @@ fn settings_match_the_board_capabilities() {
     let mut board = keyboards::DYGMA_DEFY;
     board.features = Default::default();
     let schema = Schema::for_board(&board);
-    assert_eq!(
-        schema.fields(),
-        &[
-            CapsWordEnabled,
-            CapsWordIdleTimeout,
-            ContinueOnDigits,
-            ContinueOnBackspace,
-            AutoShiftEnabled,
-            AutoShiftHold
-        ]
-    );
+    assert_eq!(schema.fields(), &[AutoShiftEnabled, AutoShiftHold]);
 }
 
 #[test]

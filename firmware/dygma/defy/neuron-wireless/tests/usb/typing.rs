@@ -57,7 +57,7 @@ pub(super) fn connect(bridge: &Bridge, port: Port, ms: u32) -> Vec<u8> {
     read(bridge, port, ms, 51);
     let status = read(bridge, port, ms, 52);
     if status[0] != 0 {
-        assert_eq!(read(bridge, port, ms, 42), [0]);
+        assert_eq!(read(bridge, port, ms, 42), [1]);
     }
     status
 }

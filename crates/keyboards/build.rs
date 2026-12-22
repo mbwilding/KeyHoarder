@@ -32,6 +32,19 @@ fn main() {
             };
             println!("cargo::rerun-if-changed={}", path.display());
             let m = Manifest::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let flags = text
+                .lines()
+                .map(str::trim)
+                .skip_while(|s| *s != "[features]")
+                .skip(1)
+                .take_while(|s| !s.starts_with('['))
+                .filter(|s| !s.starts_with('#'))
+                .filter_map(|s| s.split_once('=').map(|(key, _)| key.trim()));
+            assert!(
+                flags.is_sorted(),
+                "{} must list features alphabetically",
+                path.display()
+            );
             let place = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
             assert_eq!(
                 (place(&vendor), place(&model)),
@@ -64,7 +77,7 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ macros: {}, multi: {}, chords: {}, mouse: {}, lighting: {}, animations: {}, battery: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, battery: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.brand(),
                 m.keyboard.model,
@@ -78,15 +91,16 @@ fn main() {
                 width,
                 m.layout.mirror,
                 height,
-                m.features.macros,
-                m.features.multi,
-                m.features.chords,
-                m.features.mouse,
-                m.features.lighting,
                 m.features.lighting && m.features.animations,
                 m.features.battery,
-                m.features.wireless,
+                m.features.caps_word,
+                m.features.chords,
+                m.features.lighting,
+                m.features.macros,
+                m.features.mouse,
+                m.features.multi,
                 m.features.split,
+                m.features.wireless,
                 m.firmware
                     .iter()
                     .map(|f| format!(

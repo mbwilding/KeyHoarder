@@ -268,7 +268,7 @@ fn momentary_layer_and_next_effect_update_both_hands_without_reuploading_tables(
 
 #[test]
 fn effect_steps_send_only_the_selected_mode_to_both_hands() {
-    let layer = &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 3, 1][..];
+    let layer = &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 3, 0][..];
     let black = &[0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 0, 0, 0][..];
     let white = &[0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 0, 0, 255][..];
     let pairing = &[0xd4, 0x8e, 0x80, 0x1f, 0, 0, 0, 20, 0, 5, 6, 0, 0][..];
@@ -276,7 +276,6 @@ fn effect_steps_send_only_the_selected_mode_to_both_hands() {
     with_halves(|io, _, halves, _, poll| {
         startup_both(halves, poll);
         request(io, poll, "layer.moveTo 3\n");
-        request(io, poll, "lighting.layer_fade_ms 200\n");
         for (argument, index, payload) in [
             ("previous", 8, black),
             ("p", 7, white),
@@ -309,7 +308,7 @@ fn effect_steps_send_only_the_selected_mode_to_both_hands() {
 fn saving_mode_edits_reach_each_socket_and_leave_lighting_idle() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
-        for mode in [1, 0] {
+        for mode in [0, 1] {
             assert!(request(io, poll, &format!("power.battery_saving_mode {mode}\n")).is_empty());
             ms.set(ms.get() + 1);
             bridge.tick(ms.get(), [true; 2]);
@@ -396,7 +395,7 @@ fn live_map_edits_and_host_requests_refresh_both_stock_receivers() {
             assert_eq!(peer.clock(&POLL), [2, 0x82]);
         }
         request(io, poll, &format!("colormap.map {}\n", "9 ".repeat(1780)));
-        request(io, poll, "lighting.layer_fade_ms 200\n");
+        request(io, poll, "layer.moveTo 2\n");
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
             peer.clock(&POLL);
@@ -408,7 +407,7 @@ fn live_map_edits_and_host_requests_refresh_both_stock_receivers() {
                     assert_eq!(peer.read(command, true), expected);
                 }
             }
-            assert_eq!(&peer.read(21, false)[8..], [0, 1]);
+            assert_eq!(&peer.read(21, false)[8..], [2, 0]);
         }
         request(io, poll, "led.mode 1\n");
         master(halves, LEFT, poll).send(53, &[0]);
@@ -879,10 +878,10 @@ fn idle_defaults_and_wired_wake_preserve_the_first_key() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         for (field, default) in [
-            ("lighting.wired.idle_timeout_s", 600),
+            ("lighting.wired.idle_timeout_s", 0),
             ("lighting.wireless.idle_timeout_s", 300),
-            ("power.sleep_enabled", 0),
-            ("power.sleep_delay_s", 60),
+            ("power.sleep_enabled", 1),
+            ("power.sleep_delay_s", 300),
         ] {
             assert_eq!(
                 request(io, poll, &format!("{field}\n")),
@@ -944,7 +943,7 @@ fn mixed_reset_inputs_blank_then_send_one_sleep_packet_to_each_peer() {
                 match time {
                     1 => {
                         assert_eq!(peer.read(52, true), [1, 0, 0, 0]);
-                        assert_eq!(peer.read(20, false), [125, 125, 0, 1]);
+                        assert_eq!(peer.read(20, false), [128, 128, 0, 1]);
                     }
                     1001 => assert_eq!(peer.read(20, false), [0, 0, 0, 1]),
                     2002 => assert!(peer.read(4, false).is_empty()),
@@ -957,7 +956,7 @@ fn mixed_reset_inputs_blank_then_send_one_sleep_packet_to_each_peer() {
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
             peer.clock(&POLL);
-            assert_eq!(peer.read(20, true), [125, 125, 0, 1]);
+            assert_eq!(peer.read(20, true), [128, 128, 0, 1]);
             mode(&mut peer, 0);
             assert_eq!(peer.clock(&POLL), [2, 0x82]);
         }
@@ -976,7 +975,7 @@ fn wake_cancels_sleep_before_the_second_hand_reads_it() {
             let mut peer = master(halves, hand, poll);
             peer.clock(&POLL);
             assert_eq!(peer.read(52, true), [1, 0, 0, 0]);
-            assert_eq!(peer.read(20, false), [125, 125, 0, 1]);
+            assert_eq!(peer.read(20, false), [128, 128, 0, 1]);
         }
         master(halves, LEFT, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
         master(halves, LEFT, poll).send(HAS_KEYS, UP);

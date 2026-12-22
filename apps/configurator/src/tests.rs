@@ -102,7 +102,8 @@ fn connecting_reads_every_setting() {
     assert_eq!((kb.key(0, 0), kb.key(1, 1)), (41, 0x3a));
     assert_eq!(kb.layout.unwrap().name, "Dygma Defy");
     assert_eq!(kb.fields.len(), keyboard_settings::Model::scalar_count());
-    assert_eq!(kb.settings.tap_hold.hold_ms, 236);
+    assert!(!kb.settings.caps_word.enabled);
+    assert_eq!(kb.settings.tap_hold.hold_ms, 200);
     assert_eq!(kb.settings.chords.window_ms, 30);
     assert_eq!(kb.layer_names[..2], ["Qwerty", "Numpad"]);
     assert_eq!(kb.layer_title(2), "Layer 3");
@@ -165,6 +166,7 @@ fn manifest_features_control_the_layout_editor() {
         for (id, enabled) in [
             ("setting/tap_hold.hold_ms", features.multi),
             ("setting/chords.window_ms", features.chords),
+            ("setting/caps_word.enabled", features.caps_word),
             ("prefs-tab/Mouse", features.mouse),
             ("prefs-tab/Lighting", features.lighting),
             ("prefs-tab/Battery", features.battery),
@@ -1120,6 +1122,8 @@ fn battery_controls_keep_the_sleep_delay_separate_from_energy_saving() {
     click(&mut rt, "nav/Preferences");
     click(&mut rt, "prefs-tab/Battery");
     let delay = "setting/power.sleep_delay_s";
+    assert!(rt.find(delay).is_some());
+    click(&mut rt, "setting/power.sleep_enabled");
     click(&mut rt, "setting/power.battery_saving_mode");
     assert!(rt.find(delay).is_none());
     assert!(rt.find("sleep-summary").is_none());
@@ -1135,7 +1139,7 @@ fn battery_controls_keep_the_sleep_delay_separate_from_energy_saving() {
     rt.state.save();
     rt.state.reload();
     let kb = rt.state.ready().unwrap();
-    assert_eq!(kb.settings.power.battery_saving_mode, 1);
+    assert_eq!(kb.settings.power.battery_saving_mode, 0);
     assert!(kb.settings.power.sleep_enabled);
     assert_eq!(kb.settings.power.sleep_delay_s, saved);
     assert_eq!(kb.settings.lighting.wireless.idle_timeout_s, 300);
@@ -1264,7 +1268,7 @@ fn an_attached_keyboard_loads() {
     assert!(!kb.fields.is_empty() && !kb.dirty);
     let record = s.record().expect("a backup record");
     assert!(keyboard_settings::Model::decode_record(&record).is_ok());
-    for &field in &kb.fields {
+    for &field in kb.fields.iter().flatten() {
         let (min, max) = field.range();
         assert!((min..=max).contains(&field.get(&kb.settings)), "{field:?}");
     }
@@ -2777,18 +2781,15 @@ fn lighting_groups_are_responsive_and_every_effect_selects_its_firmware_mode() {
 }
 
 #[test]
-fn lighting_sliders_change_timing_and_zero_is_instant() {
+fn lighting_speed_slider_updates_and_reloads() {
     let mut rt = sized(connected(), (1888., 654.));
     click(&mut rt, "nav/Preferences");
     click(&mut rt, "prefs-tab/Lighting");
     let [_, y, _, h] = rt.presented("page-body").unwrap().0;
     let [_, top, _, height] = rt.presented("section/Wireless").unwrap().0;
     assert!(top + height <= y + h + 1.);
-    for (field, position, expected) in [
-        (Field::LayerFade, 0.5, 1000),
-        (Field::AnimationSpeed, 0.999, 200),
-        (Field::LayerFade, 0.001, 0),
-    ] {
+    let field = Field::AnimationSpeed;
+    for (position, expected) in [(0.999, 200), (0.001, 25)] {
         let [x, y, w, h] = rt
             .presented(&format!("setting/{}", field.name()))
             .unwrap()
@@ -2800,8 +2801,6 @@ fn lighting_sliders_change_timing_and_zero_is_instant() {
         rt.state.reload();
         assert_eq!(field.get(&rt.state.ready().unwrap().settings), expected);
     }
-    let fade = &crate::model::settings::setting(Field::LayerFade).control;
-    assert_eq!(crate::model::settings::display(fade, 0), "Instant");
 }
 
 #[test]
@@ -2853,7 +2852,35 @@ fn overflowing_manager_keeps_the_scrollbar_outside_cards() {
 }
 
 #[test]
-fn static_lighting_has_no_animated_modes_or_timing_sliders() {
+fn caps_word_availability_is_independent_of_its_default() {
+    const WITHOUT: keyboards::Keyboard = {
+        let mut board = keyboards::DYGMA_DEFY;
+        board.features.caps_word = false;
+        board
+    };
+    for board in [&keyboards::DYGMA_DEFY, &WITHOUT] {
+        let mut state = State::new();
+        state.connect_virtual(board);
+        let mut rt = sized(state, (1360., 1800.));
+        let supported = board.features.caps_word;
+        assert!(!rt.state.ready().unwrap().settings.caps_word.enabled);
+        click(&mut rt, "picker-tab/Layers");
+        assert_eq!(
+            rt.find(&format!("pick/code/{}", kc::CAPS_WORD)).is_some(),
+            supported
+        );
+        click(&mut rt, "nav/Preferences");
+        assert_eq!(rt.find("section/CapsWord").is_some(), supported);
+        assert_eq!(rt.find("setting/caps_word.enabled").is_some(), supported);
+        if supported {
+            click(&mut rt, "setting/caps_word.enabled");
+            assert!(rt.state.ready().unwrap().settings.caps_word.enabled);
+        }
+    }
+}
+
+#[test]
+fn static_lighting_has_no_animated_modes_or_speed_slider() {
     const BOARD: keyboards::Keyboard = {
         let mut board = keyboards::DYGMA_DEFY;
         board.features.animations = false;
@@ -2870,9 +2897,10 @@ fn static_lighting_has_no_animated_modes_or_timing_sliders() {
             !matches!(mode, 1..=3)
         );
     }
-    for field in [Field::LayerFade, Field::AnimationSpeed] {
-        assert!(rt.find(&format!("setting/{}", field.name())).is_none());
-    }
+    assert!(
+        rt.find(&format!("setting/{}", Field::AnimationSpeed.name()))
+            .is_none()
+    );
     click(&mut rt, "led-mode/4");
     assert_eq!(rt.state.ready().unwrap().mode, 4);
     rt.state.set_mode(1);

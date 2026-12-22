@@ -315,27 +315,38 @@ impl State {
                 s.send(&Request::ScalarInfo { index }, move |s, response| {
                     let Some(kb) = &mut s.kb else { return };
                     if let Response::ScalarInfo { name, min, max } = response
-                        && let Some(field) = keyboard_settings::Field::from_name(name)
-                        && field.range() == (min, max)
                         && kb.fields.len() == usize::from(index)
-                        && !kb.fields.contains(&field)
                     {
-                        kb.fields.push(field);
-                    } else {
-                        s.connect_failed("Unknown keyboard settings. Use matching firmware and Configurator builds.".into());
+                        if config_client::retired_scalar(name, min, max) {
+                            kb.fields.push(None);
+                            return;
+                        }
+                        if let Some(field) = keyboard_settings::Field::from_name(name)
+                            && field.range() == (min, max)
+                            && !kb.fields.contains(&Some(field))
+                        {
+                            kb.fields.push(Some(field));
+                            return;
+                        }
                     }
+                    s.connect_failed(
+                        "Unknown keyboard settings. Use matching firmware and Configurator builds."
+                            .into(),
+                    );
                 });
                 s.send(&Request::ReadScalar { index }, move |s, response| {
                     let Some(kb) = &mut s.kb else { return };
                     if let Response::Scalar(value) = response
                         && let Some(field) = kb.fields.get(usize::from(index))
-                        && field.set(&mut kb.settings, value).is_ok()
+                        && field.is_none_or(|f| f.set(&mut kb.settings, value).is_ok())
                     {
                         return;
                     }
                     s.connect_failed("The keyboard reported an invalid setting.".into());
                 });
-                if !s.loading { return; }
+                if !s.loading {
+                    return;
+                }
             }
             s.send(&Request::ReadMode, |s, r| {
                 if let (Response::Mode(mode), Some(kb)) = (r, &mut s.kb) {

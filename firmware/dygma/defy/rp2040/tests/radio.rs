@@ -254,13 +254,9 @@ fn radio_animation_and_transport_deadlines_do_not_drive_matrix_scans() {
     receive(&mut radio, 21, &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 1, 0]);
     assert_eq!(radio.wake(16, true).in_ms, Some(184));
     receive(&mut radio, 21, &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 2, 1]);
-    for frame in 1..=13 {
-        let now = frame * 16;
-        assert_eq!(radio.wake(now, false).in_ms, Some(16));
-        radio.advance(now + 16, false, || panic!("fade scanned the matrix"));
-    }
-    assert_eq!(radio.wake(224, false).in_ms, None);
-    assert!(radio.wake(224, false).watch_columns);
+    assert_eq!(radio.repaint().unwrap().layer(), Some(2));
+    assert_eq!(radio.wake(16, false).in_ms, None);
+    assert!(radio.wake(16, false).watch_columns);
 }
 
 #[test]

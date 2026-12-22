@@ -42,15 +42,16 @@ pub struct Key {
 /// What the Configurator offers for a keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Features {
-    pub macros: bool,
-    pub multi: bool,
-    pub chords: bool,
-    pub mouse: bool,
-    pub lighting: bool,
     pub animations: bool,
     pub battery: bool,
-    pub wireless: bool,
+    pub caps_word: bool,
+    pub chords: bool,
+    pub lighting: bool,
+    pub macros: bool,
+    pub mouse: bool,
+    pub multi: bool,
     pub split: bool,
+    pub wireless: bool,
 }
 
 impl Features {

@@ -35,7 +35,7 @@ const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed55371
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
-const PRIOR_RADIO: &str = "cbc1ce4a90e6700e14e586c1cc2263cbed05537ce98071611c0fcbc8417575e3";
+const PRIOR_RADIO: &str = "6f9720f18979a2a54f0ef52e2d8c186a3fd1ac9a6b23df425644df75c39c8bb1";
 const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
 const INSTALLED_HID: &str = "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
 const TRIAL_SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";

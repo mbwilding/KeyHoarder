@@ -141,6 +141,11 @@ pub struct Scalar {
     pub value: u16,
 }
 
+/// Older devices still assign this slot a wire index. Skip it without shifting later writes.
+pub fn retired_scalar(name: &str, min: u16, max: u16) -> bool {
+    (name, min, max) == ("lighting.layer_fade_ms", 0, 2000)
+}
+
 pub const TABLES: [Table; 6] = [
     Table::Keys,
     Table::MultiActions,

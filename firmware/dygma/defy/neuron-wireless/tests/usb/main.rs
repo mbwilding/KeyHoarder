@@ -298,7 +298,7 @@ fn restore_private<'a>(
             "led.brightnessUG" => "lighting.wired.underglow_brightness",
             "led.brightness.wireless" => "lighting.wireless.key_brightness",
             "led.brightnessUG.wireless" => "lighting.wireless.underglow_brightness",
-            "led.fade" => "lighting.layer_fade_ms",
+            "led.fade" => continue,
             "idleleds.true_sleep" => "power.sleep_enabled",
             "idleleds.true_sleep_time" => "power.sleep_delay_s",
             "idleleds.time_limit" => "lighting.wired.idle_timeout_s",
@@ -331,11 +331,6 @@ fn restore_private<'a>(
             name => name,
         };
         assert!(seen.insert(name));
-        let data = if name == "lighting.layer_fade_ms" && data == "1" {
-            "200"
-        } else {
-            data
-        };
         assert!(data.split(' ').all(|token| token.parse::<u16>().is_ok()));
         backup.push((name, data));
     }
@@ -392,7 +387,7 @@ fn pointer_bindings_drag_repeat_and_release() {
         assert_eq!(io.recv(0x81), None);
         events.tick(5);
         poll();
-        assert_eq!(io.recv(0x81).unwrap(), [2, 1, 7, 0, 0, 0]);
+        assert_eq!(io.recv(0x81).unwrap(), [2, 1, 9, 0, 0, 0]);
         events.scan(&dygma_split_link::Matrix::default());
         poll();
         assert_eq!(io.recv(0x81).unwrap(), [2, 0, 0, 0, 0, 0]);

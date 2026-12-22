@@ -21,7 +21,7 @@ pub struct Keyboard {
     pub multi_actions: Vec<MultiAction>,
     pub macros: Vec<Macro>,
     pub chords: Vec<Chord>,
-    pub fields: Vec<Field>,
+    pub fields: Vec<Option<Field>>,
     pub settings: Settings,
     pub mode: u8,
     pub layer_names: Vec<String>,
@@ -70,7 +70,8 @@ impl Keyboard {
     }
 
     pub fn supports_setting(&self, field: Field) -> bool {
-        self.fields.contains(&field) && self.layout.is_none_or(|layout| field.supported(layout))
+        self.fields.contains(&Some(field))
+            && self.layout.is_none_or(|layout| field.supported(layout))
     }
 
     pub fn supports_effect(&self, mode: u8) -> bool {

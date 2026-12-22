@@ -100,7 +100,6 @@ impl Model {
         if edits.mode {
             #[cfg(settings_animations)]
             let timing = lighting::Timing {
-                fade_ms: self.settings.lighting.layer_fade_ms,
                 speed_percent: self.settings.lighting.animation_speed_percent,
             };
             #[cfg(not(settings_animations))]
@@ -165,9 +164,11 @@ impl Model {
             keyboard.idle.configure(wired, wireless, sleep);
         }
         if core::mem::take(&mut self.shift_dirty) {
-            keyboard
-                .shift
-                .configure(settings.auto_shift, settings.caps_word);
+            keyboard.shift.configure(
+                settings.auto_shift,
+                #[cfg(settings_caps_word)]
+                settings.caps_word,
+            );
         }
         self.apply_macro_map(keyboard, &mut *emit);
     }
@@ -243,7 +244,7 @@ impl Model {
             WiredKeys | WiredUnderglow | WirelessKeys | WirelessUnderglow => {
                 self.lighting.brightness = true
             }
-            LayerFade | AnimationSpeed => self.lighting.mode = true,
+            AnimationSpeed => self.lighting.mode = true,
             SleepEnabled | SleepDelay | WiredIdle | WirelessIdle => self.idle_dirty = true,
             BatterySaving | TransmitPower | ChannelHop => {}
         }

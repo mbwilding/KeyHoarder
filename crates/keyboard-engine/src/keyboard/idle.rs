@@ -1,9 +1,10 @@
 use super::{Output, ROWS};
 use crate::geometry::COLUMNS;
 
-pub const WIRED_SECONDS: u16 = 600;
+pub const WIRED_SECONDS: u16 = 0;
 pub const WIRELESS_SECONDS: u16 = 300;
-pub const SLEEP_SECONDS: u16 = 60;
+pub const SLEEP_ENABLED: bool = true;
+pub const SLEEP_SECONDS: u16 = 300;
 
 #[derive(PartialEq)]
 enum Lights {
@@ -28,7 +29,8 @@ impl Default for Idle {
     fn default() -> Self {
         Self {
             limits: [WIRELESS_SECONDS, WIRED_SECONDS].map(milliseconds),
-            sleep_after: None,
+            sleep_after: (keyboards::BOARD.features.battery && SLEEP_ENABLED)
+                .then(|| milliseconds(SLEEP_SECONDS)),
             last_input: 0,
             sleep_start: 0,
             wired: false,
@@ -167,9 +169,13 @@ mod tests {
     }
 
     #[test]
-    fn defaults_expire_strictly_after_the_limit_across_rollover() {
+    fn idle_timers_expire_strictly_after_the_limit_across_rollover() {
         for (wired, limit) in [(true, 600_000), (false, 300_000)] {
             let mut k = Keyboard::default();
+            if wired {
+                assert!(tick(&mut k, limit + 1, true).is_empty());
+                k.idle.configure(600, WIRELESS_SECONDS, None);
+            }
             let start = u32::MAX - 23;
             k.half_connected(start, |_| panic!());
             assert!(tick(&mut k, start.wrapping_add(limit), wired).is_empty());
@@ -334,7 +340,7 @@ mod tests {
 
     #[test]
     fn delayed_keys_wake_at_the_decision_and_keep_resolved_holds_active() {
-        for (code, limit) in [(0xc015, 235), (0xd367, 175), (53980, 235)] {
+        for (code, limit) in [(0xc015, 199), (0xd367, 175), (53980, 199)] {
             let mut k = blanked(&[code]);
             k.shift.configure(
                 crate::shift::AutoShift {
@@ -384,9 +390,9 @@ mod tests {
         assert!(scan(&mut k, 1).is_empty());
         assert!(cycle(&mut k, 1017, 1).is_empty());
         assert!(cycle(&mut k, 1020, 0).is_empty());
-        assert!(cycle(&mut k, 1164, 0).is_empty());
+        assert!(cycle(&mut k, 1270, 0).is_empty());
         assert!(matches!(
-            cycle(&mut k, 1165, 0).as_slice(),
+            cycle(&mut k, 1271, 0).as_slice(),
             [
                 LightingEnabled(true),
                 Output::Keyboard(_),

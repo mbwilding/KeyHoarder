@@ -2,13 +2,19 @@
 
 The Rust firmware stores settings in its own versioned record. The stock 2.6.0 pages stay untouched, so rolling back to stock still finds the last stock-format settings.
 
+## Factory defaults
+
+[Settings::DEFAULT](../crates/keyboard-settings/src/settings.rs) supplies the factory values for the Configurator and the firmware. It shares [tap and hold](../crates/keyboard-engine/src/gestures.rs), [mouse](../crates/keyboard-engine/src/pointer.rs), [shift](../crates/keyboard-engine/src/shift.rs), [idle](../crates/keyboard-engine/src/keyboard/idle.rs) and [brightness](../crates/keyboard-engine/src/lighting.rs) values with the engine. The manifests select the supported groups. Saved settings take precedence.
+
+Both keys and underglow start at 255 wired and 128 wireless. Wired lights stay on. Wireless lights time out after five minutes, followed by five minutes before sleep on supported boards. Battery saving starts on. Auto Shift and Caps Word start off.
+
 ## Record
 
 The [record encoder](../crates/keyboard-settings/src/model/record.rs) writes a 16 bit section identifier and a 16 bit length, followed by data padded to four bytes. Multi action entries come before keys so the decoder can resolve their aliases. The other sections contain macros, palette, colours, chords, lighting mode, settings, layout and layer names. The keyboard manifest controls which optional sections are saved.
 
 Section 12 stores [typed settings](../crates/keyboard-settings/src/settings.rs). Each tag uses six bits for a stable field ID. The top two bits mean false, true, one byte or two little endian bytes, respectively. A reader can skip an unknown field without losing its place. Keep IDs unique and never reuse them. HID indices are local to the board and do not appear in flash. Earlier positional sections 7 and 11 are ignored. Back up any custom values with the matching client before an update.
 
-The Defy uses 33 of 64 available IDs. Five flags fit entirely in their tags. Fourteen values use one additional byte and fourteen use two. That makes 75 bytes of data and one byte of padding, plus the four byte section header. If a future group needs more IDs, give it a new section. The [capabilities](../crates/keyboard-settings/src/support.rs) also determine which struct fields are compiled for a device. A desktop or web build can model all boards.
+The Defy writes 32 fields. ID 16 is retired. Five flags fit entirely in their tags. Fourteen values use one additional byte and thirteen use two. That makes 72 bytes of data plus the four byte section header. If a future group needs more IDs, give it a new section. The [capabilities](../crates/keyboard-settings/src/support.rs) also determine which struct fields are compiled for a device. A desktop or web build can model all boards.
 
 `Model::decode_record` starts from defaults, skips unknown sections and keeps the default for any value outside its range. A newer firmware can therefore add sections without a migration. Layer names are up to 12 bytes of UTF-8 for each of the ten custom layers. The largest record is `MAX_RECORD`, under 8 KiB.
 

@@ -985,7 +985,7 @@ impl State {
 
     pub fn set_setting(&mut self, field: keyboard_settings::Field, value: u16) {
         let Some(kb) = &mut self.kb else { return };
-        let Some(index) = kb.fields.iter().position(|&id| id == field) else {
+        let Some(index) = kb.fields.iter().position(|&id| id == Some(field)) else {
             return;
         };
         if field.get(&kb.settings) == value || field.set(&mut kb.settings, value).is_err() {

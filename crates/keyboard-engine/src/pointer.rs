@@ -11,13 +11,13 @@ pub struct Mouse {
 
 impl Mouse {
     pub const DEFAULT: Self = Self {
-        speed: 1,
-        repeat_ms: 1,
-        acceleration: 1,
-        acceleration_interval_ms: 64,
-        scroll_speed: 1,
-        scroll_repeat_ms: 50,
-        max_speed: 127,
+        speed: 44,
+        repeat_ms: 2,
+        acceleration: 54,
+        acceleration_interval_ms: 2,
+        scroll_speed: 6,
+        scroll_repeat_ms: 100,
+        max_speed: 157,
     };
 }
 impl Default for Mouse {
@@ -202,6 +202,12 @@ mod tests {
     #[test]
     fn strict_move_timer_accumulates_signed_subpixels_across_wrap() {
         let mut p = Pointer::default();
+        p.configure(Mouse {
+            speed: 1,
+            repeat_ms: 1,
+            acceleration_interval_ms: 64,
+            ..Mouse::DEFAULT
+        });
         let start = u32::MAX - 9;
         for t in 0..32 {
             assert_eq!(p.update(start.wrapping_add(t), [0x5004].into_iter()), None);
@@ -220,6 +226,7 @@ mod tests {
         p.configure(Mouse {
             speed: 24,
             repeat_ms: 0,
+            max_speed: 127,
             acceleration: 64,
             acceleration_interval_ms: 1,
             ..Mouse::DEFAULT

@@ -5,6 +5,7 @@ fn main() {
     let board = support::Support::for_board(&keyboards::BOARD);
     let all_boards = std::env::var("CARGO_CFG_TARGET_OS").unwrap() != "none";
     for (name, supported) in [
+        ("caps_word", board.caps_word),
         ("chords", board.chords),
         ("multi", board.multi),
         ("mouse", board.mouse),

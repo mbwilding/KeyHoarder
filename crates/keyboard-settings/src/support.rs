@@ -1,6 +1,7 @@
 use keyboards::Keyboard;
 
 pub struct Support {
+    pub caps_word: bool,
     pub chords: bool,
     pub multi: bool,
     pub mouse: bool,
@@ -18,6 +19,7 @@ impl Support {
         let f = board.features;
         let underglow = f.lighting && !board.strips.is_empty();
         Self {
+            caps_word: f.caps_word,
             chords: f.chords,
             multi: f.multi,
             mouse: f.mouse,

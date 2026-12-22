@@ -352,13 +352,16 @@ mod tests {
                 .tick_idle(now, true, |out| events.output(out));
         };
         idle(600_001);
+        assert!(!events.display.borrow().disabled());
+        events.keyboard.borrow_mut().idle.configure(600, 0, None);
+        idle(600_002);
         assert!(events.display.borrow().disabled());
         events.scan_rows([2, 0, 0, 0, 0], &mut || {});
         assert!(!events.display.borrow().disabled());
     }
 
     #[test]
-    fn effects_and_fade_follow_time_and_keys() {
+    fn animated_effects_follow_time_and_keys() {
         let mut anim = Animation::default();
         let mut state = Lighting::default();
         let mut frames = [[0; CHANNELS]; 2];
@@ -388,13 +391,21 @@ mod tests {
         assert_eq!(frames[1][channels(KEYS - 1)[0]], 0);
         render(&mut anim, &state, [0; ROWS], 1627, &mut frames);
         assert_eq!(frames[1][channels(KEYS - 2)[0]], 88);
-        state.mode = 0;
-        state.layer = 1;
-        state.timing.fade_ms = 200;
+    }
+
+    #[test]
+    fn layer_colours_change_at_full_brightness_on_the_first_frame() {
+        let mut anim = Animation::default();
+        let mut state = Lighting::default();
+        let mut frames = [[0; CHANNELS]; 2];
         state.palette[0] = 255;
-        render(&mut anim, &state, rows, 1700, &mut frames);
-        assert_eq!(frames[0][channels(0)[0]], 35);
-        render(&mut anim, &state, rows, 1900, &mut frames);
-        assert_eq!(frames[0][channels(0)[0]], 175);
+        state.palette[6] = 255;
+        state.colors.write(KEYS, &[1]).unwrap();
+        for (layer, colour) in [(0, [175, 0, 0]), (1, [0, 0, 175]), (0, [175, 0, 0])] {
+            state.layer = layer;
+            render(&mut anim, &state, [0; ROWS], 0, &mut frames);
+            assert_eq!(channels(0).map(|c| frames[0][c]), colour);
+            assert!(!anim.needs_frame());
+        }
     }
 }

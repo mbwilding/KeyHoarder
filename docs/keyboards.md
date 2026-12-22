@@ -24,14 +24,18 @@ rows = 5
 columns = 16
 
 [features]
-macros = true
-multi = true
-chords = true
-mouse = true
-lighting = true
 animations = true
-wireless = true
+battery = true
+caps_word = true
+chords = true
+lighting = true
+macros = true
+mouse = true
+multi = true
 split = true
+wireless = true
+
+# One entry per controller. `cargo xtask firmware dygma/defy` builds them.
 
 [[firmware]]
 board = "neuron-wireless"
@@ -49,7 +53,7 @@ keys = [
 * `vendor` and `model` must match the directory names and what the firmware reports in `Describe`. KeyHoarder uses them to find the drawing.
 * The brand comes from `vendor`. The default display name combines the brand and model in title case. A matching uppercase first word in the USB manufacturer preserves acronyms such as ZSA. Set `name` in `[keyboard]` only to override the full display name, as in `name = "Corne Mini Choc"`.
 * `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
-* `[features]` says which editors and picker tabs KeyHoarder offers. A feature left out is off. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
+* `[features]` says which editors and picker tabs KeyHoarder offers. List every feature alphabetically as `true` or `false`. The build checks the list. Set `caps_word = true` to include the key, engine and four settings. Caps Word starts off until enabled in Preferences. With `false`, the firmware omits the state and settings, and the Configurator hides the key and section. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
 * `[layout]` describes the physical keys. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
 
@@ -74,9 +78,9 @@ For asymmetric layouts, list both sides and use `flip = true` to reflect individ
 
 ### Lighting
 
-Set `lighting = true` under `[features]` to enable the lighting editor and firmware output. Omitting the flag or setting it to `false` disables both. Rebuild KeyHoarder and the relevant firmware after changing the flag. For the Defy this includes the scanner images.
+Set `lighting = true` under `[features]` to enable the lighting editor and firmware output. Setting it to `false` disables both. Rebuild KeyHoarder and the relevant firmware after changing the flag. For the Defy this includes the scanner images.
 
-Set `animations = true` alongside `lighting = true` for Rainbow Wave, Rainbow, Key trail, speed and layer fades. Without animations, layer colours, solid colours and Off remain available. The key to cycle effects skips disabled modes. Pairing and battery status indicators use the board's separate status display. The Defy and both ZSA boards enable animations. The virtual Corne Mini has battery and wireless support with lighting off.
+Set `animations = true` alongside `lighting = true` for Rainbow Wave, Rainbow, Key trail and the speed slider. Layer changes always take effect immediately. Without animations, layer colours, solid colours and Off remain available. The key to cycle effects skips disabled modes. Pairing and battery status indicators use the board's separate status display. The Defy and both ZSA boards enable animations. The virtual Corne Mini has battery and wireless support with lighting off.
 
 Under [settings](settings-store.md#record), separate brightness controls for underglow require strips. The wireless profile requires wireless lighting. Turning lighting off removes the palette, colour and mode sections and all lighting settings. You can retain the wiring and factory colours so the controller can shut down existing LED drivers. For an STM32 board without LEDs, keep `switch` on each key and omit `led`, `right_led`, `rgb`, `[leds]` and `[layers.colors]`.
 

@@ -26,11 +26,20 @@ pub struct CapsWord {
 
 impl CapsWord {
     pub const DEFAULT: Self = Self {
-        enabled: true,
+        enabled: false,
         idle_timeout_ms: 5000,
         continue_on_digits: true,
         continue_on_backspace: true,
     };
+
+    pub const fn state(self, active: bool) -> [u16; 4] {
+        [
+            self.enabled as u16,
+            active as u16,
+            self.idle_timeout_ms,
+            self.continue_on_digits as u16 | ((self.continue_on_backspace as u16) << 1),
+        ]
+    }
 }
 impl Default for CapsWord {
     fn default() -> Self {
@@ -66,8 +75,11 @@ pub struct Shift {
     holds: u16,
     bypassed: u16,
     degraded: u16,
+    #[cfg(has_caps_word)]
     caps_word: CapsWord,
+    #[cfg(has_caps_word)]
     active: bool,
+    #[cfg(has_caps_word)]
     activity: u32,
 }
 
@@ -83,32 +95,59 @@ impl Default for Shift {
             holds: 0,
             bypassed: 0,
             degraded: 0,
+            #[cfg(has_caps_word)]
             caps_word: CapsWord::DEFAULT,
+            #[cfg(has_caps_word)]
             active: false,
+            #[cfg(has_caps_word)]
             activity: 0,
         }
     }
 }
 
 impl Shift {
-    pub fn configure(&mut self, mut auto_shift: AutoShift, mut caps_word: CapsWord) {
+    pub fn configure(
+        &mut self,
+        mut auto_shift: AutoShift,
+        #[cfg(has_caps_word)] mut caps_word: CapsWord,
+    ) {
         auto_shift.hold_ms = auto_shift.hold_ms.clamp(50, 2000);
-        caps_word.idle_timeout_ms = caps_word.idle_timeout_ms.min(30000);
         self.auto_shift = auto_shift;
-        self.caps_word = caps_word;
-        self.active &= caps_word.enabled;
+        #[cfg(has_caps_word)]
+        {
+            caps_word.idle_timeout_ms = caps_word.idle_timeout_ms.min(30000);
+            self.caps_word = caps_word;
+            self.active &= caps_word.enabled;
+        }
     }
 
     pub(crate) fn reset(&mut self) {
         self.auto = Auto::Idle;
-        self.active = false;
+        #[cfg(has_caps_word)]
+        {
+            self.active = false;
+        }
         self.gesture_pending = false;
         self.tap = None;
     }
 
+    fn caps_active(&self) -> bool {
+        #[cfg(has_caps_word)]
+        {
+            self.active
+        }
+        #[cfg(not(has_caps_word))]
+        {
+            false
+        }
+    }
+
     pub(crate) fn pending(&self) -> bool {
+        #[cfg(has_caps_word)]
+        if self.active && self.caps_word.idle_timeout_ms != 0 {
+            return true;
+        }
         matches!(self.auto, Auto::Waiting { .. })
-            || (self.active && self.caps_word.idle_timeout_ms != 0)
     }
 
     pub(crate) fn set_gesture_pending(&mut self, pending: bool) {
@@ -117,8 +156,11 @@ impl Shift {
 
     pub(crate) fn transform(&mut self, mut code: u16, position: usize, now: u32) -> u16 {
         if code == CAPS_WORD {
-            self.active = self.caps_word.enabled && !self.active;
-            self.activity = now;
+            #[cfg(has_caps_word)]
+            {
+                self.active = self.caps_word.enabled && !self.active;
+                self.activity = now;
+            }
             return 0;
         }
         if let Auto::Waiting {
@@ -135,7 +177,7 @@ impl Shift {
         if (AUTO_FIRST..CAPS_WORD).contains(&code) {
             self.seen = self.seen.wrapping_add(1);
             code -= AUTO_FIRST;
-            if !self.auto_shift.enabled || self.active || !(4..=0x38).contains(&code) {
+            if !self.auto_shift.enabled || self.caps_active() || !(4..=0x38).contains(&code) {
                 self.degraded = self.degraded.wrapping_add(1);
             } else if self.gesture_pending {
                 self.bypassed = self.bypassed.wrapping_add(1);
@@ -151,6 +193,12 @@ impl Shift {
         self.caps_press(code, now)
     }
 
+    #[cfg(not(has_caps_word))]
+    pub(crate) fn macro_press(&mut self, code: u16, _: u32, _: u32) -> u16 {
+        code
+    }
+
+    #[cfg(has_caps_word)]
     pub(crate) fn macro_press(&mut self, code: u16, started: u32, now: u32) -> u16 {
         // Stock macros share a cycle timestamp. Keep newer physical activity.
         let time = if now.wrapping_sub(self.activity) < now.wrapping_sub(started) {
@@ -161,6 +209,12 @@ impl Shift {
         self.caps_press(code, time)
     }
 
+    #[cfg(not(has_caps_word))]
+    fn caps_press(&mut self, code: u16, _: u32) -> u16 {
+        code
+    }
+
+    #[cfg(has_caps_word)]
     fn caps_press(&mut self, mut code: u16, now: u32) -> u16 {
         if self.active && code & 0xc000 == 0 {
             match code as u8 {
@@ -200,8 +254,9 @@ impl Shift {
         }
     }
 
-    pub(crate) fn tick(&mut self, now: u32, playing: bool) -> Option<(usize, u16)> {
-        if !playing
+    pub(crate) fn tick(&mut self, now: u32, _playing: bool) -> Option<(usize, u16)> {
+        #[cfg(has_caps_word)]
+        if !_playing
             && self.active
             && self.caps_word.idle_timeout_ms != 0
             && now.wrapping_sub(self.activity) > self.caps_word.idle_timeout_ms.into()
@@ -240,20 +295,23 @@ impl Shift {
         ]
     }
 
+    #[cfg(has_caps_word)]
     pub fn caps_state(&self) -> [u16; 4] {
-        [
-            self.caps_word.enabled.into(),
-            self.active.into(),
-            self.caps_word.idle_timeout_ms,
-            u16::from(self.caps_word.continue_on_digits)
-                | (u16::from(self.caps_word.continue_on_backspace) << 1),
-        ]
+        self.caps_word.state(self.active)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caps_word_is_opt_in() {
+        let mut shift = Shift::default();
+        assert_eq!(shift.transform(CAPS_WORD, 0, 0), 0);
+        assert_eq!(shift.transform(4, 1, 1), 4);
+        assert_eq!(shift.caps_state(), [0, 0, 5000, 3]);
+    }
 
     fn enabled() -> Shift {
         let mut shift = Shift::default();

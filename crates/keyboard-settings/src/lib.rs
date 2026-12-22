@@ -91,6 +91,7 @@ pub struct Configuration {
     active: u32,
     chord_state: [u16; 6],
     auto_state: [u16; 8],
+    #[cfg(settings_caps_word)]
     caps_state: [u16; 4],
     trigger: Option<u8>,
     layer_edit: Option<LayerEdit>,
@@ -124,7 +125,8 @@ impl Configuration {
             active: 1,
             chord_state: [0, chords::DEFAULT_WINDOW_MS, 0, 0, 0, 100],
             auto_state: [0, 175, 0, 0, 0, 0, 0, 0],
-            caps_state: [1, 0, Settings::DEFAULT.caps_word.idle_timeout_ms, 3],
+            #[cfg(settings_caps_word)]
+            caps_state: Settings::DEFAULT.caps_word.state(false),
             trigger: None,
             layer_edit: None,
             #[cfg(feature = "spi-diagnostics")]
@@ -293,7 +295,9 @@ impl Configuration {
         match kind {
             0 => &self.chord_state,
             1 => &self.auto_state,
-            _ => &self.caps_state,
+            #[cfg(settings_caps_word)]
+            2 => &self.caps_state,
+            _ => &[],
         }
     }
 
@@ -389,7 +393,10 @@ impl Configuration {
     pub fn update_keyboard(&mut self, keyboard: &Keyboard) {
         self.chord_state = keyboard.chords.status();
         self.auto_state = keyboard.shift.auto_state();
-        self.caps_state = keyboard.shift.caps_state();
+        #[cfg(settings_caps_word)]
+        {
+            self.caps_state = keyboard.shift.caps_state();
+        }
         if self.layer_edit.is_none() {
             self.active = keyboard.active_layers();
         }

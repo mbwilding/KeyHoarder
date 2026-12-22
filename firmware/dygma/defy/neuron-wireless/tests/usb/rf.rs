@@ -49,8 +49,9 @@ fn gateway(pair: &mut Pair, side: Side, data: &[u8], expected: Option<u8>) {
                     command: expected.unwrap(),
                     more: false,
                     payload: match expected.unwrap() {
-                        20 => &[125, 125, 0, 1],
-                        42 | 51 => &[0],
+                        20 => &[128, 128, 0, 1],
+                        42 => &[1],
+                        51 => &[0],
                         52 => &[1, 0, 0, 0],
                         _ => &[],
                     }
@@ -77,7 +78,7 @@ fn gateway(pair: &mut Pair, side: Side, data: &[u8], expected: Option<u8>) {
 }
 
 fn connect(pair: &mut Pair, events: &Events) {
-    connect_with_mode(pair, events, 0);
+    connect_with_mode(pair, events, 1);
 }
 
 fn connect_with_mode(pair: &mut Pair, events: &Events, mode: u8) {
@@ -684,7 +685,7 @@ fn blocked_brightness_edits_select_the_pair_at_each_write_and_reach_the_survivor
             let levels = if bits == 3 {
                 [[187, 255], [187, 48], [187, 48], [187, 48]]
             } else {
-                [[125, 125], [125, 125], [82, 125], [82, 29]]
+                [[128, 128], [128, 128], [82, 128], [82, 29]]
             };
             for side in SIDES {
                 for [keys, glow] in levels {

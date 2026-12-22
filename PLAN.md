@@ -12,7 +12,7 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 | --- | --- |
 | `crates/dygma-protocol` | Shared `no_std` packet formats, CRC, SPI link messages, RF framing and versioned payloads. No hardware dependencies. |
 | `crates/hid-reports` | Vendor neutral HID usages and report builders. |
-| `crates/keyboard-lighting` | Shared effects, animation timing, trails, fades and RGBW conversion for controllers and independent LED processors. |
+| `crates/keyboard-lighting` | Shared effects, animation timing, trails and RGBW conversion for controllers and independent LED processors. |
 | `crates/keyboard-engine` | Vendor neutral key processing, layers, roles, macros, chords, lighting state and delivery queues. Pass timestamps and events in, return actions for the board to perform. |
 | `crates/dygma-device` | Defy Neuron facts: USB identity, stock descriptors, memory map, CRC32, N2 request record and the stock Focus help used to identify stock firmware. |
 | `crates/dygma-split-link` | Defy split link: matrix halves, wired handshake, battery filters, lighting packets for the stock halves and RF delivery. |
@@ -34,6 +34,12 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 Add `firmware/neuron-wired` and a half firmware target only when those boards are being worked on. Share wire formats across endpoints. Share Neuron behaviour across controllers. Keep linker scripts, board pins and vendor interfaces local to the target.
 
 ## Progress
+
+**Immediate layer changes and factory settings, 22 December 2026.** Reverted `10cbd96` and `fc409f0` and removed the old brightness ramp, slider and stored field. The host skips the retired field on installed boards without shifting later writes. All four manifests list every feature alphabetically and include Caps Word, which [starts off](docs/settings-store.md#factory-defaults). A live Defy read matched the new defaults except for the requested wired 255 and wireless 128 brightness values and the retired field. The installed Defy still reports 2,000 ms. No new device writes.
+
+Passed 772 host tests, 139 Configurator tests, attached Defy load, 235 radio USB and rejoin tests, scanner replay, ten recovery tests, Clippy, formatting, web check and links. Built all three controllers with and without Caps Word. Excluding it saved 608 to 912 bytes of flash on Defy and Voyager, 312 on Moonlander and 20 to 24 bytes of RAM. The new scanner has 668 code bytes spare. The [Neuron trial](docs/neuron-flash.md#neuron-radio-trial) `0d611c4f` has 472 bytes spare. Verify physical output after an authorised update. Next, compare the ZSA layouts and actions with Oryx.
+
+**Earlier Defy update, 22 December 2026.** With three physical confirmations, installed [Neuron `5332c0bb`](docs/neuron-flash.md#neuron-radio-trial) over `09d7294b` and [scanner `19844701…2763`](docs/defy-halves.md#wired-lab-build) on the right then left. N2, pointer, RF, S140 and application CRC checks passed. Both halves matched all 221,184 bytes each. Both links returned, all three loader checks cancelled correctly and the attached Configurator loaded ten layers. All 2,260 settings bytes matched after each restart. Private archive `~/Documents/Dygma/defy-2026-12-22-fade-RxeH3O`.
 
 **Defy save flicker fixed, 22 December 2026.** The owner reproduced a flash on every save, then confirmed the LEDs stayed steady on [Neuron `09d7294b`](docs/neuron-flash.md#neuron-radio-trial). The install over `12efab1d` passed physical confirmation, N2, S140, CRC, restart and all three loader cancellations. Both scanners stayed on `014502d1…1a66`. The [new timing](docs/settings-store.md#boot-and-save) keeps 100 ms of erase time per page and allows scanner traffic between 1 ms intervals and write batches. The attached Configurator passed and all 2,260 bytes matched after restart and the 840 ms test save. Subsequent owner edits were left intact. Private archive `~/Documents/Dygma/defy-2026-12-22-save-iHjONd`.
 

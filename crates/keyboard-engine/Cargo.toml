@@ -9,6 +9,9 @@ loader-key = []
 host-model = []
 wireless = []
 
+[build-dependencies]
+keyboards.workspace = true
+
 [dependencies]
 keyboard-lighting.workspace = true
 hid-reports.workspace = true

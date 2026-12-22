@@ -119,7 +119,6 @@ pub const ORDER: &[Field] = &[
     Field::WirelessUnderglow,
     Field::WiredIdle,
     Field::WirelessIdle,
-    Field::LayerFade,
     Field::AnimationSpeed,
     Field::BatterySaving,
     Field::SleepEnabled,
@@ -265,12 +264,6 @@ pub const fn setting(field: Field) -> Setting {
             "Lights off when idle",
             "",
             scaled(0, 3600, 60, MINUTES, "min", Some("Never")),
-        ),
-        Field::LayerFade => (
-            Lighting,
-            "Fade between layers",
-            "Time for the new layer to reach full brightness.",
-            scaled(0, 2000, 50, 1.0, "ms", Some("Instant")),
         ),
         Field::AnimationSpeed => (
             Lighting,
@@ -418,6 +411,7 @@ mod tests {
         assert_eq!(display(&seconds, 2500), "2.5 s");
         let percent = setting(Field::WiredKeys).control;
         assert_eq!(display(&percent, 255), "100%");
+        assert_eq!(display(&percent, 128), "50.2%");
         assert_eq!(display(&setting(Field::TransmitPower).control, 2), "High");
         assert_eq!(display(&Control::Toggle, 1), "On");
         let step = setting(Field::AutoShiftHold).control;

@@ -143,7 +143,7 @@ impl Lights {
             let entry = (pairs[led / 2] >> (4 * (led % 2))) & 15;
             self.palette[usize::from(entry)]
         });
-        (colour, self.animation.level(level))
+        (colour, level)
     }
 
     fn mode(&mut self, payload: &[u8]) -> Result<(), Error> {
@@ -163,12 +163,7 @@ impl Lights {
         let step = u16::from_le_bytes([payload[4], payload[5]]);
         let mut timing = Timing::default();
         let effect = match (id, &payload[8..]) {
-            (0x244792f5, [layer, enabled]) if *layer < 10 => {
-                if *enabled != 0 && self.layer().is_some() {
-                    timing.fade_ms = if step == 0 { 200 } else { step.min(2000) };
-                }
-                Effect::Layer(*layer)
-            }
+            (0x244792f5, [layer, _]) if *layer < 10 => Effect::Layer(*layer),
             (0xe50aa21e | 0x863116bf, []) => Effect::Rainbow {
                 wave: id == 0xe50aa21e,
             },
@@ -330,7 +325,6 @@ mod tests {
         use keyboard_settings::Model;
 
         let mut model = Model::default();
-        model.set(keyboard_settings::Field::LayerFade, 600).unwrap();
         model
             .set(keyboard_settings::Field::AnimationSpeed, 150)
             .unwrap();
@@ -340,6 +334,12 @@ mod tests {
             brightness: [255; 2],
             ..Default::default()
         };
+        lights.palette[1] = [255, 0, 0, 0];
+        lights.palette[2] = [0, 0, 255, 0];
+        lights.keys[0][0] = 1;
+        lights.keys[1][0] = 2;
+        lights.glow[0][26] = 2;
+        lights.glow[1][26] = 1;
         let send = |display: &Display, lights: &mut Lights| {
             let mut buf = [0; dygma_protocol::MAX_PAYLOAD];
             let packet = display
@@ -350,19 +350,20 @@ mod tests {
         };
         model.apply_lighting(&mut display);
         send(&display, &mut lights);
+        assert_eq!(lights.rgbw(0), [255, 0, 0, 0]);
+        assert_eq!(lights.rgbw(87), [0, 0, 255, 0]);
         display.set_layer(1);
         send(&display, &mut lights);
-        lights.tick(300, Side::Left, [0; 5]);
-        assert_eq!(lights.animation.level(255), 153);
-        lights.tick(600, Side::Left, [0; 5]);
-        assert_eq!(lights.animation.level(255), 255);
+        assert_eq!(lights.key_buffer()[..4], [0, 0, 204, 0]);
+        assert_eq!(lights.strip_buffer(255)[52].to_be_bytes(), [0, 127, 0, 0]);
+        assert_eq!(lights.wake_in_ms(0), None);
         model.set_mode(1).unwrap();
         model.apply_lighting(&mut display);
         send(&display, &mut lights);
-        lights.tick(640, Side::Left, [0; 5]);
+        lights.tick(40, Side::Left, [0; 5]);
         assert_eq!(
             lights.animation.colour(0, 0, |_| unreachable!()),
-            [75, 180, 0, 0]
+            [246, 9, 0, 0]
         );
     }
 

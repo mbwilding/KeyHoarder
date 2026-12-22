@@ -842,17 +842,22 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
                     "One shot layer",
                     numbered(kc::ONESHOT_LAYER, layers.min(kc::ONESHOT_LAYERS)),
                 ))
-                .child(group(
-                    p,
-                    "Other",
-                    row().child(code_chip(
-                        p,
-                        "Caps Word",
-                        kc::name(kc::CAPS_WORD),
-                        kc::CAPS_WORD,
-                        code,
-                    )),
-                )),
+                .children(
+                    kb.supports_setting(keyboard_settings::Field::CapsWordEnabled)
+                        .then(|| {
+                            group(
+                                p,
+                                "Other",
+                                row().child(code_chip(
+                                    p,
+                                    "Caps Word",
+                                    kc::name(kc::CAPS_WORD),
+                                    kc::CAPS_WORD,
+                                    code,
+                                )),
+                            )
+                        }),
+                ),
         )
         .child(group(p, "One shot modifier", oneshot))
         // Where a key's own hold action is shown, that replaces these.

@@ -18,7 +18,6 @@ pub struct Manifest {
     pub usb: Usb,
     pub matrix: Matrix,
     /// What the Configurator offers for this keyboard.
-    #[serde(default)]
     pub features: Features,
     /// Firmware binaries built for this keyboard, one per controller.
     #[serde(default)]
@@ -128,19 +127,18 @@ impl Default for KeyColors {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields, default)]
+#[serde(deny_unknown_fields)]
 pub struct Features {
-    pub macros: bool,
-    pub multi: bool,
-    pub chords: bool,
-    pub mouse: bool,
-    pub lighting: bool,
     pub animations: bool,
     pub battery: bool,
-    /// Radio and Bluetooth settings.
-    pub wireless: bool,
-    /// Two halves with their own connection state.
+    pub caps_word: bool,
+    pub chords: bool,
+    pub lighting: bool,
+    pub macros: bool,
+    pub mouse: bool,
+    pub multi: bool,
     pub split: bool,
+    pub wireless: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -790,15 +788,24 @@ mod tests {
 
     fn small(keys: &str) -> String {
         format!(
-            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[layout]\nkeys = [{keys}]\n"
+            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[features]\nanimations = false\nbattery = false\ncaps_word = false\nchords = false\nlighting = false\nmacros = false\nmouse = false\nmulti = false\nsplit = false\nwireless = false\n[layout]\nkeys = [{keys}]\n"
         )
+    }
+
+    #[test]
+    fn feature_flags_are_explicit_booleans() {
+        let text = small("{ at = [0, 1], x = 0, y = 0, switch = [0, 1] }");
+        Manifest::parse(&text).unwrap();
+        for replacement in ["", "caps_word = 1\n", "caps_word = \"true\"\n"] {
+            assert!(Manifest::parse(&text.replace("caps_word = false\n", replacement)).is_err());
+        }
     }
 
     #[test]
     fn switches_can_be_wired_without_lighting() {
         let text = small("{ at = [0, 1], x = 0, y = 0, switch = [0, 1] }");
         assert_eq!(Manifest::parse(&text).unwrap().leds.count, 0);
-        let lit = format!("{text}[features]\nlighting = true\n");
+        let lit = text.replace("lighting = false", "lighting = true");
         assert!(matches!(Manifest::parse(&lit), Err(Error::Wiring(_))));
     }
 

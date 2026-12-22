@@ -1,6 +1,8 @@
 //! Typed keyboard settings. Numeric indices are local to a board's configuration protocol.
 
 use crate::{Rejected, support::Support};
+#[cfg(settings_lighting)]
+use keyboard_engine::lighting::DEFAULT_LEVELS;
 pub use keyboard_engine::{
     gestures::TapHold,
     pointer::Mouse,
@@ -25,8 +27,6 @@ pub struct LightingProfile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lighting {
     #[cfg(settings_animations)]
-    pub layer_fade_ms: u16,
-    #[cfg(settings_animations)]
     pub animation_speed_percent: u8,
     pub wired: LightingProfile,
     #[cfg(settings_wireless_lighting)]
@@ -50,6 +50,7 @@ pub struct Rf {
 pub struct Settings {
     #[cfg(settings_chords)]
     pub chords: Chords,
+    #[cfg(settings_caps_word)]
     pub caps_word: CapsWord,
     pub auto_shift: AutoShift,
     #[cfg(settings_multi)]
@@ -71,6 +72,7 @@ impl Settings {
             window_ms: keyboard_engine::chords::DEFAULT_WINDOW_MS,
             idle_ms: 100,
         },
+        #[cfg(settings_caps_word)]
         caps_word: CapsWord::DEFAULT,
         auto_shift: AutoShift::DEFAULT,
         #[cfg(settings_multi)]
@@ -78,28 +80,26 @@ impl Settings {
         #[cfg(settings_lighting)]
         lighting: Lighting {
             #[cfg(settings_animations)]
-            layer_fade_ms: 0,
-            #[cfg(settings_animations)]
             animation_speed_percent: 100,
             wired: LightingProfile {
-                key_brightness: 255,
+                key_brightness: DEFAULT_LEVELS[0][0],
                 #[cfg(settings_underglow)]
-                underglow_brightness: 255,
+                underglow_brightness: DEFAULT_LEVELS[0][1],
                 idle_timeout_s: keyboard_engine::keyboard::idle::WIRED_SECONDS,
             },
             #[cfg(settings_wireless_lighting)]
             wireless: LightingProfile {
-                key_brightness: 125,
+                key_brightness: DEFAULT_LEVELS[1][0],
                 #[cfg(settings_underglow)]
-                underglow_brightness: 125,
+                underglow_brightness: DEFAULT_LEVELS[1][1],
                 idle_timeout_s: keyboard_engine::keyboard::idle::WIRELESS_SECONDS,
             },
         },
         #[cfg(settings_battery)]
         power: Power {
-            sleep_enabled: false,
+            sleep_enabled: keyboard_engine::keyboard::idle::SLEEP_ENABLED,
             sleep_delay_s: keyboard_engine::keyboard::idle::SLEEP_SECONDS,
-            battery_saving_mode: 0,
+            battery_saving_mode: 1,
         },
         #[cfg(settings_mouse)]
         mouse: Mouse::DEFAULT,
@@ -216,10 +216,10 @@ impl Value for u16 {
 fields! {
     0 ChordWindow [settings_chords] => chords.window_ms, 5..=500;
     1 ChordIdle [settings_chords] => chords.idle_ms, 0..=1000;
-    2 CapsWordEnabled => caps_word.enabled, 0..=1;
-    3 CapsWordIdleTimeout => caps_word.idle_timeout_ms, 0..=30000;
-    4 ContinueOnDigits => caps_word.continue_on_digits, 0..=1;
-    32 ContinueOnBackspace => caps_word.continue_on_backspace, 0..=1;
+    2 CapsWordEnabled [settings_caps_word] => caps_word.enabled, 0..=1;
+    3 CapsWordIdleTimeout [settings_caps_word] => caps_word.idle_timeout_ms, 0..=30000;
+    4 ContinueOnDigits [settings_caps_word] => caps_word.continue_on_digits, 0..=1;
+    32 ContinueOnBackspace [settings_caps_word] => caps_word.continue_on_backspace, 0..=1;
     5 AutoShiftEnabled => auto_shift.enabled, 0..=1;
     6 AutoShiftHold => auto_shift.hold_ms, 50..=2000;
     7 HoldTime [settings_multi] => tap_hold.hold_ms, 0..=65535;
@@ -231,7 +231,6 @@ fields! {
     13 WiredUnderglow [settings_underglow] => lighting.wired.underglow_brightness, 0..=255;
     14 WirelessKeys [settings_wireless_lighting] => lighting.wireless.key_brightness, 0..=255;
     15 WirelessUnderglow [settings_wireless_underglow] => lighting.wireless.underglow_brightness, 0..=255;
-    16 LayerFade [settings_animations] => lighting.layer_fade_ms, 0..=2000;
     17 SleepEnabled [settings_battery] => power.sleep_enabled, 0..=1;
     18 SleepDelay [settings_battery] => power.sleep_delay_s, 0..=65535;
     19 WiredIdle [settings_lighting] => lighting.wired.idle_timeout_s, 0..=65535;
@@ -264,14 +263,16 @@ impl Field {
             | ScrollRepeat
             | MouseMaxSpeed => f.mouse,
             WiredKeys | WiredIdle => f.lighting,
-            LayerFade | AnimationSpeed => f.animations,
+            AnimationSpeed => f.animations,
             WiredUnderglow => f.underglow,
             WirelessKeys | WirelessIdle => f.wireless_lighting,
             WirelessUnderglow => f.wireless_underglow,
             SleepEnabled | SleepDelay | BatterySaving => f.battery,
             TransmitPower | ChannelHop => f.wireless,
-            CapsWordEnabled | CapsWordIdleTimeout | ContinueOnDigits | ContinueOnBackspace
-            | AutoShiftEnabled | AutoShiftHold => true,
+            CapsWordEnabled | CapsWordIdleTimeout | ContinueOnDigits | ContinueOnBackspace => {
+                f.caps_word
+            }
+            AutoShiftEnabled | AutoShiftHold => true,
         }
     }
 

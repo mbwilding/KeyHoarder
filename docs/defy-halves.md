@@ -17,16 +17,16 @@ firmware/dygma/defy/rp2040/layout/test.sh
 sha256sum target/half/defy-{wired,keys,strip,bright}-lab.bin
 ```
 
-The lighting timing build produced these files on 22 December. Compare each downloaded or rebuilt file before use.
+The build with immediate layer changes produced these files on 22 December. Compare each downloaded or rebuilt file before use.
 
 | File in `target/half` | Bytes | SHA256 |
 | --- | ---: | --- |
-| `defy-keys-lab.bin` | 15,104 | `ae62f3abba1b0c73ae8a67765cde2e76520cac26cbcdb7f766600da362ca5e05` |
-| `defy-wired-lab.bin` | 16,128 | `0de655df24a1e55448e2b58fa7c54748920751da2b74d31bd0783393d88a1b09` |
-| `defy-strip-lab.bin` | 16,128 | `bf4c49ca28ea5995d86496d6b70dc1a563e71dfb4171b2d00a3fe0c225853c2f` |
-| `defy-bright-lab.bin` | 16,128 | `014502d16bd74d70d3d39840aba620bd6037c6e3cc2ff9a4c8cc5bcbd2171a66` |
+| `defy-keys-lab.bin` | 14,848 | `c6acda4e720eddadf5b16735cb131d955773568016a8a27417d5710e01c7383a` |
+| `defy-wired-lab.bin` | 15,872 | `725be36e8d2e777b923d0f3c43acc0baf5f91ffd1e96e1a4d9eca664b79bc07e` |
+| `defy-strip-lab.bin` | 15,872 | `7b06cb746a60caad45116cc1b5d8e42bad450df29cabbe9c9137c6f8ad4959ef` |
+| `defy-bright-lab.bin` | 15,872 | `aa30b20369b21ced664fa61edeeb28fcf79bb93ba60d649f6649e7ffc7f22e9b` |
 
-The 16,384 byte write window includes a 4,096 byte seal page and 512 bytes before the code. The previous lit build used 11,756 of the remaining 11,776 bytes. The first timing build used 12,116. Inlining the SPI transfer and lighting command paths and keeping the reply handler separate reduced that to 11,624. Representing the five [Bluetooth slots](../firmware/dygma/defy/rp2040/src/status.rs) and the inactive state with an enum brought the code to 11,276 bytes, leaving 500 bytes spare. BSS is 416 bytes. The lit package needs 63 writes. The last 256 bytes of the four sector window stay erased and are checked on readback.
+The 16,384 byte write window includes a 4,096 byte seal page and 512 bytes before the code. The lit build uses 11,108 of the remaining 11,776 bytes, leaving 668 bytes spare. BSS is 416 bytes. The lit package needs 62 writes. The last 512 bytes of the four sector window stay erased and are checked on readback.
 
 The package digests cover the files as built. The loader also checks all four sectors after filling the remaining bytes with `0xff`.
 
@@ -111,7 +111,7 @@ The separate [installed image comparison](../crates/defy-half-loader/src/lib.rs)
 
 The [interruption tests](../crates/defy-half-loader/tests/recovery.rs) stop each of the 54 erases and 863 writes halfway through or after completion before acknowledgement. All 1,834 cases stopped without a jump. Restarting with the retained flash and a fresh simulated loader restored the exact package and left the final 256 bytes erased. This assumes the loader remains accessible with a damaged seal. Real power loss can leave other patterns of damage.
 
-The loader replay also checked each 256 byte stock read through the published read handler with the copy and I2C calls modelled. The Rust rehearsal rejects a mismatch in the seal, padding, program, vectors or erased tail before asking for validation. The current lit package needs four erase operations and 63 writes. Starting from stock on each side, the rehearsal interrupted each operation halfway and after completion before acknowledgement. All 268 interrupted installs and two successful installs rolled back to the exact stock bytes, with flash beyond the candidate erase span untouched during the install. Each reboot took its program version from retained flash.
+The loader replay also checked each 256 byte stock read through the published read handler with the copy and I2C calls modelled. The Rust rehearsal rejects a mismatch in the seal, padding, program, vectors or erased tail before asking for validation. The current lit package needs four erase operations and 62 writes. Starting from stock on each side, the rehearsal interrupted each operation halfway and after completion before acknowledgement. All 264 interrupted installs and two successful installs rolled back to the exact stock bytes, with flash beyond the candidate erase span untouched during the install. Each reboot took its program version from retained flash.
 
 The full 54 sector writer runs only against a model. Verify independent recovery, device identity, geometry, reset timing and rollback on a recoverable board before attempting a full erase. Keep the stock backup outside the build. The Neuron can stage the [limited scanner trial](#forced-scanner-recovery) in RAM.
 
@@ -160,7 +160,7 @@ The host and Neuron check the entire source before installing keys. They reject 
 
 The Neuron checks the 16 KiB staged image against the selected digest before reset. The host must separately confirm after reading the current bytes. The Neuron then completes programming and loader validation without further host input while power remains available. It checks each write CRC, verifies the body before writing the seal and requires successful loader validation. Both ends check the full result before reporting success. A missing reply after confirmation leaves the result unknown. Recheck the installed image before starting another trial.
 
-The [paired USB test](../firmware/dygma/defy/neuron-wireless/tests/capture/recovery.rs) interrupts each of the four erases and each write halfway through and after completion before acknowledgement. It covers 59 writes for keys only, 63 for lit builds and 64 for stock recovery. On 22 December all 3,716 interrupted installs and restores recovered, including updates from the installed brightness build on both halves. Each successful update checked the erased tail and the unchanged bytes outside the window. Crossed sessions rejected the greeting before either reset line moved.
+The [paired USB test](../firmware/dygma/defy/neuron-wireless/tests/capture/recovery.rs) interrupts each of the four erases and each write halfway through and after completion before acknowledgement. It covers 58 writes for keys only, 59 for the previous keys build, 62 for lit builds and 64 for stock recovery. On 22 December all 4,194 interrupted installs and restores recovered, including updates from the installed `19844701…2763` build on both halves. Each successful update checked the erased tail and the unchanged bytes outside the window. Crossed sessions rejected the greeting before either reset line moved.
 
 Run the ignored tests with `target/half/defy-keys-verified.bin`, the [first lab packages](neuron-flash.md#right-underglow-trial) at `target/half/defy-{keys,wired,strip}-first.bin`, `defy-strip-spi.bin` and `defy-bright-{levels,rejoin,retry}.bin` in the same directory. The retry input is the installed `17bccf53…8605` scanner. Recovery assumes the loader remains reachable and no other sectors change. There were no intentional power cuts on the owner's keyboard.
 
@@ -396,7 +396,7 @@ A Cortex M0 instance validates the sealed program and executes either the normal
 
 ## Wired prototype
 
-The [RP2040 library](../firmware/dygma/defy/rp2040/src/lib.rs) takes five sampled switch bytes and debounces each bit independently. The [switch timing](defy-power.md#switch-timing-across-both-halves) depends on the connection and any recent bounce. It exchanges SPI frames with the existing Neuron controller, sends changed rows and reads one pending packet per service. It stores ten layers of 35 key and 53 underglow indices, a 16 entry RGBW palette and independent brightness levels. The [shared renderer](../crates/keyboard-lighting/src/lib.rs) with the [Defy packet and LED mapping](../firmware/dygma/defy/rp2040/src/lights.rs) handles layers, layer fades from 0 to 2000 ms, Rainbow, Rainbow Wave, local Stalker trails and solid RGBW colours. The three animated effects share a speed setting from 25% to 200%. Rainbow offsets wrap at 255 colour steps. Animations use the half’s local clock with a 16 ms refresh interval. The halves can differ in phase following a restart. The sleep command blanks illumination and keeps switch wake enabled. A brightness update can restore it.
+The [RP2040 library](../firmware/dygma/defy/rp2040/src/lib.rs) takes five sampled switch bytes and debounces each bit independently. The [switch timing](defy-power.md#switch-timing-across-both-halves) depends on the connection and any recent bounce. It exchanges SPI frames with the existing Neuron controller, sends changed rows and reads one pending packet per service. It stores ten layers of 35 key and 53 underglow indices, a 16 entry RGBW palette and independent brightness levels. The [shared renderer](../crates/keyboard-lighting/src/lib.rs) with the [Defy packet and LED mapping](../firmware/dygma/defy/rp2040/src/lights.rs) handles layers, Rainbow, Rainbow Wave, local Stalker trails and solid RGBW colours. The three animated effects share a speed setting from 25% to 200%. Rainbow offsets wrap at 255 colour steps. Animations use the half’s local clock with a 16 ms refresh interval. The halves can differ in phase following a restart. The sleep command blanks illumination and keeps switch wake enabled. A brightness update can restore it.
 
 ### Energy saving and wake
 
@@ -408,7 +408,7 @@ The lab half skips animation updates at zero brightness. When saving is enabled,
 
 ### Firmware status displays
 
-On KeyHoarder halves, command 21 uses payload bytes 4 and 5 as a little endian timing value. For layer colours the enable byte still turns fading on or off. When enabled, a timing value of zero selects the original 200 ms fade. For Rainbow, Rainbow Wave and Stalker a zero value selects 100% speed. Other modes ignore these bytes. These custom timings require updated scanner firmware.
+On KeyHoarder halves command 21 uses payload bytes 4 and 5 for animation speed in little endian order. For Rainbow, Rainbow Wave and Stalker zero selects 100% speed. Layer mode ignores these bytes and applies the new colours immediately. The controller sends zero for the reserved flag and timing bytes in layer mode.
 
 The Defy and Voyager both offer layer colours, Rainbow Wave, Rainbow, Stalker, red, green, blue, white and off. The [Defy status displays](../firmware/dygma/defy/rp2040/src/status.rs) stay out of the Configurator picker and ordinary effect cycle. Existing low level mode numbers 9 and 10 remain available for compatibility. A local `Half::set_status` takes priority over the controller. Clearing it with `None` reveals the latest controller selection. Sleep and brightness limits apply throughout.
 

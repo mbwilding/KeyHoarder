@@ -102,12 +102,7 @@ fn mode_bytes(lighting: &Lighting, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize>
         0
     };
     let (id, brightness, delay, extra): (u32, u8, u8, &[u8]) = match lighting.mode {
-        0 => (
-            0x244792f5,
-            0,
-            0,
-            &[layer, u8::from(lighting.timing.fade_ms != 0)],
-        ),
+        0 => (0x244792f5, 0, 0, &[layer, 0]),
         1..=3 if !keyboard_engine::geometry::ANIMATIONS => return None,
         1 => (0xe50aa21e, 255, 40, &[]),
         2 => (0x863116bf, 255, 40, &[]),
@@ -121,7 +116,6 @@ fn mode_bytes(lighting: &Lighting, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize>
     };
     buf[..4].copy_from_slice(&id.to_le_bytes());
     let step = match lighting.mode {
-        0 if lighting.timing.fade_ms != 200 => lighting.timing.fade_ms,
         1..=3 if lighting.timing.speed_percent != 100 => u16::from(lighting.timing.speed_percent),
         _ => 0,
     };
@@ -232,15 +226,11 @@ mod tests {
     fn mode_headers_and_fields_match_effect_order() {
         let mut lights = Lighting {
             layer: 9,
-            timing: keyboard_engine::lighting::Timing {
-                fade_ms: 200,
-                ..Default::default()
-            },
             ..Lighting::default()
         };
         let mut buf = [0xff; MAX_PAYLOAD];
         let vectors: &[&[u8]] = &[
-            &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 9, 1],
+            &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 9, 0],
             &[0x1e, 0xa2, 0x0a, 0xe5, 0, 0, 255, 40],
             &[0xbf, 0x16, 0x31, 0x86, 0, 0, 255, 40],
             &[

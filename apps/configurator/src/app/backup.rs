@@ -41,7 +41,7 @@ impl State {
             }
             .map_err(|_| reject("tables"))?;
         }
-        for &field in &kb.fields {
+        for &field in kb.fields.iter().flatten() {
             model
                 .set(field, field.get(&kb.settings))
                 .map_err(|_| reject("settings"))?;
@@ -117,7 +117,7 @@ impl State {
                 self.write_table(table, data);
             }
         }
-        for field in fields {
+        for field in fields.into_iter().flatten() {
             self.set_setting(field, field.get(model.settings()));
         }
         if lighting && mode != model.mode() {

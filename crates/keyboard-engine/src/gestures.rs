@@ -51,11 +51,11 @@ pub struct TapHold {
 
 impl TapHold {
     pub const DEFAULT: Self = Self {
-        hold_ms: 236,
-        double_tap_ms: 144,
-        overlap_percent: 80,
-        minimum_hold_ms: 50,
-        typing_protection_ms: 75,
+        hold_ms: 200,
+        double_tap_ms: 250,
+        overlap_percent: 81,
+        minimum_hold_ms: 100,
+        typing_protection_ms: 100,
     };
 }
 impl Default for TapHold {
@@ -494,9 +494,9 @@ mod tests {
         b.up(0, 100);
         assert_eq!(b.take(), [tap(0, A)]);
 
-        b.down(0, 1000, TAP_HOLD).at(1235);
+        b.down(0, 1000, TAP_HOLD).at(1199);
         assert!(b.take().is_empty());
-        b.at(1236);
+        b.at(1200);
         assert_eq!(b.take(), [press(0, SHIFT)]);
         b.up(0, 1300);
         assert_eq!(b.take(), [release(0)]);
@@ -507,7 +507,7 @@ mod tests {
         let mut b = Bench::default();
         b.down(0, 0, TAP_HOLD).down(1, 60, PLAIN_B);
         assert!(b.take().is_empty(), "the later key waits for the decision");
-        b.up(1, 90);
+        b.up(1, 110);
         assert_eq!(b.take(), [press(0, SHIFT), press(1, B), release(1)]);
         b.up(0, 120);
         assert_eq!(b.take(), [release(0)]);
@@ -578,7 +578,7 @@ mod tests {
         assert_eq!(b.take(), [tap(0, A)]);
 
         // Hold.
-        b.down(0, 1000, FULL).at(1236).up(0, 1300);
+        b.down(0, 1000, FULL).at(1200).up(0, 1300);
         assert_eq!(b.take(), [press(0, SHIFT), release(0)]);
 
         // Tap then hold.
@@ -645,14 +645,13 @@ mod tests {
         let mut b = Bench::default();
         b.down(0, 0, TAP_HOLD)
             .down(2, 20, [C, CTRL, NONE, NONE, NONE]);
-        b.down(1, 40, PLAIN_B).up(1, 60);
+        b.down(1, 40, PLAIN_B).up(1, 110);
         assert_eq!(
             b.take(),
             [press(0, SHIFT)],
             "the second key is still deciding"
         );
-        // Its own nested press reaches the minimum hold 50 ms after its own press.
-        b.down(3, 65, PLAIN_B).up(3, 75);
+        b.down(3, 115, PLAIN_B).up(3, 125);
         assert_eq!(
             b.take(),
             [
@@ -663,7 +662,7 @@ mod tests {
                 release(3)
             ]
         );
-        b.up(2, 80).up(0, 90);
+        b.up(2, 130).up(0, 140);
         assert_eq!(b.take(), [release(2), release(0)]);
     }
 
@@ -686,7 +685,7 @@ mod tests {
         b.down(0, 0, TAP_HOLD).down(1, 60, PLAIN_B);
         // The hold switches layer before the waiting key is looked up.
         b.map[1] = [C, NONE, NONE, NONE, NONE];
-        b.up(1, 90);
+        b.up(1, 110);
         assert_eq!(b.take(), [press(0, SHIFT), press(1, C), release(1)]);
     }
 
@@ -703,18 +702,18 @@ mod tests {
         let mut b = Bench::default();
         b.down(0, 0, FIVE).up(0, 10).down(0, 20, FIVE).up(0, 30);
         assert!(b.take().is_empty(), "a third press may follow");
-        b.down(0, 40, FIVE).at(275);
+        b.down(0, 40, FIVE).at(239);
         assert!(b.take().is_empty());
-        b.at(276).up(0, 300);
+        b.at(240).up(0, 300);
         assert_eq!(b.take(), [press(0, 0xe0), release(0)]);
 
         b.down(0, 1000, FIVE)
             .up(0, 1010)
             .down(0, 1020, FIVE)
             .up(0, 1030);
-        b.at(1174);
+        b.at(1280);
         assert!(b.take().is_empty());
-        b.at(1175);
+        b.at(1281);
         assert_eq!(b.take(), [tap(0, C)]);
     }
 

@@ -110,7 +110,7 @@ The [IS31FL3731 data sheet](https://lumissil.com/assets/pdf/core/IS31FL3731_DS.p
 
 Each scan services one RGB driver after reading the keys. It writes at most 16 PWM bytes, skips unchanged blocks and retries a failed driver from shutdown after 100 ms. Reconnecting the right half forces a full repaint. The Voyager declares USB bus power. Suspend, idle, manual disable, Off and zero brightness shut down the drivers and clear the indicators.
 
-Layer mode reads 52 palette indices per layer and adds any white component to RGB with saturation. The layer fade ranges from 0 to 2,000 ms. Zero switches immediately. Animation speed ranges from 25 to 200 per cent. Rainbow wave, Rainbow and Stalker are local effects. Red, Green, Blue and White use the same brightness limit.
+Layer mode reads 52 palette indices per layer and adds any white component to RGB with saturation. Layers switch immediately. Animation speed ranges from 25 to 200 per cent. Rainbow wave, Rainbow and Stalker are local effects. Red, Green, Blue and White use the same brightness limit.
 
 On 20 December 2026 the build with shared lighting and the updated HID protocol occupied 81,144 bytes. Statics ended at `0x20005430`, leaving 11,216 bytes for the stack. The earlier stack depth estimate has not been repeated.
 

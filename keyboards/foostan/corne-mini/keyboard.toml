@@ -18,6 +18,7 @@ columns = 12
 [features]
 animations = false
 battery = true
+caps_word = true
 chords = true
 lighting = false
 macros = true

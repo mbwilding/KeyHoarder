@@ -363,7 +363,7 @@ Shorter filtering can admit longer glitches. With one sample per millisecond, th
 
 The first call to `Radio::advance` samples the matrix. Once the raw and debounced keys are clear, only a column interrupt requests another sample. Held and settling keys use a 1 ms timer. After handling frames and draining reports, `Radio::wake` tells the board whether to watch the columns and when it next needs a timer. Static lights have no frame deadline. A blocked transport waits for capacity, while the matrix and animations keep their own deadlines. Battery requests use the monitor's separate deadline when the transport is ready.
 
-In simulation, a 15 ms press across clock wrap took 19 samples from the first column event through the debounced release on each hand. Battery replies, rainbow frames and a layer fade took no extra matrix samples. This measures the radio adapter. The [wired lab](defy-halves.md#idle-and-wake) also services the Neuron over SPI.
+In simulation, a 15 ms press across clock wrap took 19 samples from the first column event through the debounced release on each hand. Battery replies, rainbow frames and a layer change took no extra matrix samples. This measures the radio adapter. The [wired lab](defy-halves.md#idle-and-wake) also services the Neuron over SPI.
 
 These are offline protocol tests. Board code still needs verified startup, interrupt routing, physical discovery, pairing storage, loss detection and transport selection. The radio adapter is separate from Bluetooth host support. No physical RF path is enabled in the lab image.
 

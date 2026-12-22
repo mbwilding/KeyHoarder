@@ -1,6 +1,7 @@
 //! DfuSe page programming for STM32F303 keyboards.
 
 use crate::{Driver, Target};
+use sha2::{Digest, Sha256};
 
 mod descriptors;
 #[cfg(not(target_arch = "wasm32"))]
@@ -79,28 +80,27 @@ pub fn validate(target: Target, image: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-pub struct Backup {
+pub struct Inspection {
     target: Target,
-    bytes: Vec<u8>,
+    pages: Vec<[u8; 32]>,
     update: bool,
 }
 
-impl Backup {
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-    pub fn target(&self) -> Target {
-        self.target
-    }
+impl Inspection {
     pub fn is_update(&self) -> bool {
         self.update
     }
-    pub fn check(target: Target, bytes: Vec<u8>) -> Result<Self, String> {
+
+    async fn read(bus: &mut impl Bus, target: Target) -> Result<Self, String> {
         let layout = Layout::for_target(target)?;
-        if bytes.len() != layout.size() {
-            return Err("Incomplete internal flash backup.".into());
-        }
-        let app = &bytes[..(SETTINGS - layout.start) as usize];
+        let mut app = Vec::with_capacity((SETTINGS - layout.start) as usize);
+        let pages = bus
+            .scan(layout, Step::Identify, |offset, page| {
+                if layout.start + (offset as u32) < SETTINGS {
+                    app.extend_from_slice(page);
+                }
+            })
+            .await?;
         let (vendor, product) = target.usb();
         let usb = [vendor.to_le_bytes(), product.to_le_bytes()].concat();
         let label: Vec<u8> = target
@@ -109,13 +109,13 @@ impl Backup {
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
             .collect();
-        let update = validate(target, app).is_ok();
-        if !update && !(contains(app, &usb) && contains(app, &label)) {
+        let update = validate(target, &app).is_ok();
+        if !update && !(contains(&app, &usb) && contains(&app, &label)) {
             return Err("The installed firmware does not identify the expected keyboard revision. Nothing was written.".into());
         }
         Ok(Self {
             target,
-            bytes,
+            pages,
             update,
         })
     }
@@ -123,7 +123,7 @@ impl Backup {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    Backup,
+    Identify,
     Compare,
     Erase,
     Write,
@@ -179,46 +179,58 @@ pub trait Bus {
         data[1..].copy_from_slice(&address.to_le_bytes());
         self.download(0, &data).await
     }
-    async fn snapshot(&mut self, layout: Layout, step: Step) -> Result<Vec<u8>, String> {
-        let mut bytes = Vec::with_capacity(layout.size());
+    async fn scan(
+        &mut self,
+        layout: Layout,
+        step: Step,
+        mut visit: impl FnMut(usize, &[u8]),
+    ) -> Result<Vec<[u8; 32]>, String> {
+        let mut pages = Vec::with_capacity(layout.size() / PAGE);
         self.idle().await?;
         self.command(ADDRESS, layout.start).await?;
         self.idle().await?;
-        while bytes.len() < layout.size() {
-            self.progress(step, bytes.len(), layout.size());
+        for offset in (0..layout.size()).step_by(PAGE) {
+            self.progress(step, offset, layout.size());
             let data = self
-                .read(UPLOAD, 2 + (bytes.len() / PAGE) as u16, PAGE as u16)
+                .read(UPLOAD, 2 + (offset / PAGE) as u16, PAGE as u16)
                 .await?;
             if data.len() != PAGE {
                 return Err("Incomplete DFU read.".into());
             }
-            bytes.extend(data);
+            visit(offset, &data);
+            pages.push(Sha256::digest(data).into());
         }
         self.idle().await?;
-        Ok(bytes)
+        Ok(pages)
     }
 }
 
-pub async fn program(bus: &mut impl Bus, backup: &Backup, image: &[u8]) -> Result<(), String> {
-    validate(backup.target, image)?;
-    let layout = Layout::for_target(backup.target)?;
-    let mut expected = bus.snapshot(layout, Step::Compare).await?;
-    if expected != backup.bytes {
-        return Err("Flash contents changed since the backup. Nothing was written.".into());
+pub async fn program(
+    bus: &mut impl Bus,
+    inspection: &Inspection,
+    image: &[u8],
+) -> Result<(), String> {
+    validate(inspection.target, image)?;
+    let layout = Layout::for_target(inspection.target)?;
+    let mut expected = bus.scan(layout, Step::Compare, |_, _| {}).await?;
+    if expected != inspection.pages {
+        return Err("Flash changed after the keyboard check. Nothing was written.".into());
     }
     let end = image.len().next_multiple_of(PAGE);
-    expected[..image.len()].copy_from_slice(image);
-    expected[image.len()..end].fill(0xff);
     for offset in (0..end).step_by(PAGE) {
         bus.progress(Step::Erase, offset, end);
         bus.command(ERASE, layout.start + offset as u32).await?;
     }
-    for offset in (0..end).step_by(PAGE) {
+    for (index, chunk) in image.chunks(PAGE).enumerate() {
+        let offset = index * PAGE;
         bus.progress(Step::Write, offset, end);
         bus.command(ADDRESS, layout.start + offset as u32).await?;
-        bus.download(2, &expected[offset..offset + PAGE]).await?;
+        let mut page = [0xff; PAGE];
+        page[..chunk.len()].copy_from_slice(chunk);
+        bus.download(2, &page).await?;
+        expected[index] = Sha256::digest(page).into();
     }
-    if bus.snapshot(layout, Step::Verify).await? != expected {
+    if bus.scan(layout, Step::Verify, |_, _| {}).await? != expected {
         return Err("Internal flash differs after writing. The keyboard is still in DFU.".into());
     }
     bus.progress(Step::Restart, end, end);

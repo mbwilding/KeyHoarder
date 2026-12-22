@@ -66,7 +66,7 @@ Before saving, KeyHoarder reads back the key assignments and multi-action entrie
 
 **Meh** holds Ctrl, Alt and Shift together. **Hyper** adds Super, Win or Cmd. Both include Shift, so the keycap shows the chord name once even when the stored base key is Left Shift. A shortcut with another key still shows it, for example **Hyper+A**.
 
-The desktop and web apps offer [Install firmware](../../docs/hosted-firmware.md#choose-firmware) in Keyboard Manager before connection. Choose the hosted build or select local files. The Defy Wireless installer verifies both scanners and the Neuron, then restores and saves the converted settings on the same chip. The STM32 Voyager and revision A Moonlander installers back up internal flash and verify the result before restart. Physical migration and recovery tests are outstanding.
+The desktop and web apps offer [Install firmware](../../docs/hosted-firmware.md#choose-firmware) in Keyboard Manager before connection. Choose the hosted build or select local files. The Defy Wireless installer verifies both scanners and the Neuron, then restores and saves the converted settings on the same chip. The STM32 Voyager and revision A Moonlander installers verify all exposed flash pages without saving a firmware backup. After restart, select **Connect** for your model to open the editor. The browser asks for keyboard access through WebHID separately from WebUSB flashing.
 
 **Settings → Backups** also accepts Bazecor JSON exports for Defy Wireless with a compatible custom keymap. Keep the original export for Bazecor. The [import limits](../../docs/hosted-firmware.md#checks-and-limits) include pairing data and desktop names.
 

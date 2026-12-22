@@ -160,19 +160,19 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
 fn steps(p: &Palette, driver: Driver, current: &Install) -> El {
     let labels: &[&str] = match driver {
         Driver::FocusN2 => &["Backup", "Halves", "Neuron", "Restore"],
-        Driver::Stm32Dfu => &["Connect", "Backup", "Install"],
+        Driver::Stm32Dfu => &["Check", "Install", "Connect"],
     };
     let active = match current {
         Install::Progress(
             dygma::Step::Key | dygma::Step::Writing(..) | dygma::Step::CheckingHalves,
         )
-        | Install::Download(..) => 1,
+        | Install::Confirm(_) => 1,
+        Install::Dfu(step, ..) if *step != dfu::Step::Identify => 1,
         Install::Progress(dygma::Step::Restart)
         | Install::Loader(_)
         | Install::Programming
-        | Install::Confirm(_) => 2,
-        Install::Reconnect(_) | Install::Reconnecting | Install::Restoring | Install::Done => 3,
-        Install::Dfu(step, ..) if *step != dfu::Step::Backup => 2,
+        | Install::Done(_) => 2,
+        Install::Reconnect(_) | Install::Reconnecting | Install::Restoring => 3,
         Install::Recovery(_) => return el().h(1.).w_full().fill(p.line),
         _ => 0,
     };
@@ -361,13 +361,13 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
                     .child(row().child(action(p, "Retry connection")));
             }
             content.child(title(p, target.keyboard.flash_instructions))
-                .child(surface::note(p, "Save your Oryx layout separately. The backup excludes external EEPROM."))
-                .child(row().child(action(p, "Connect and read flash")))
+                .child(surface::note(p, "Keep your Oryx layout if you plan to return to stock."))
+                .child(row().child(action(p, "Check keyboard")))
         }
         Install::Dfu(step, done, total) => {
             let label = match step {
-                Step::Backup => "Reading internal flash",
-                Step::Compare => "Checking the backup",
+                Step::Identify => "Identifying the keyboard",
+                Step::Compare => "Checking for changes",
                 Step::Erase => "Erasing application pages",
                 Step::Write => "Writing firmware",
                 Step::Verify => "Verifying firmware",
@@ -375,26 +375,36 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
             };
             progress(p, label, *done, *total)
         }
-        Install::Download(data, error) => {
-            if let Some(why) = error {
-                content = content.child(surface::alert(p, "Backup download failed", why));
-            }
-            content.child(title(p, if data.is_update() { "KeyHoarder detected" } else { "Stock firmware detected" }))
-                .child(surface::note(p, format!("Save a {} KiB recovery copy before continuing.", data.bytes().len() / 1024)))
-                .child(row().child(controls::button(p, "dfu-download", "Download backup", true, true)
-                        .on_press(State::download_dfu)))
-        }
         Install::Confirm(data) => content
             .child(title(p, if data.is_update() { "Your settings will be preserved." } else { "KeyHoarder will start with its default layout." }))
-            .child(caution(p, "Check that your backup downloaded. Keep USB connected while firmware is replaced."))
+            .child(caution(p, "Keep USB connected until the keyboard restarts."))
             .child(row().child(action(p, if data.is_update() { "Update KeyHoarder" } else { "Install KeyHoarder" }))),
         Install::Recovery(why) => content
             .child(surface::alert(p, "Installation stopped", why))
-            .child(surface::note(p, "Keep your backup. If the keyboard won’t restart, enter bootloader mode and flash your layout in Oryx.")),
-        Install::Done => content.child(title(p, "Firmware verified"))
-            .child(surface::note(p, "Reconnect in Keyboard Manager to check your layout."))
-            .child(row().child(controls::outline(p, "dfu-done", "Keyboard Manager", true,
-                |s| s.go(Page::Devices)))),
+            .child(surface::note(p, "If the keyboard won’t restart, enter bootloader mode and flash your layout in Oryx.")),
+        Install::Done(error) => {
+            content = content.child(title(p, "Firmware verified"));
+            if let Some(why) = error {
+                content = content.child(surface::alert(p, "Keyboard not connected", why));
+            }
+            let hint = if cfg!(target_arch = "wasm32") {
+                "Select the restarted keyboard in the browser to open your layout."
+            } else if crate::device::supported() {
+                "Connect the restarted keyboard to open your layout."
+            } else {
+                "Open keyhoarder.com in desktop Chrome or Edge to edit your layout."
+            };
+            let mut buttons = row().gap(10.).flex_wrap();
+            if crate::device::supported() {
+                buttons = buttons.child(controls::primary(
+                    p, "dfu-connect", &format!("Connect {}", target.keyboard.name),
+                    !s.flash.busy(), State::connect_installed,
+                ));
+            }
+            content.child(surface::note(p, hint))
+                .child(buttons.child(controls::outline(p, "dfu-done", "Keyboard Manager", !s.flash.busy(),
+                |s| s.go(Page::Devices))))
+        }
         _ => content,
     }
 }

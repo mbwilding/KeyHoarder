@@ -36,6 +36,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**ZSA connection, 23 December 2026.** Removed the ZSA firmware backup step. [DFU](docs/hosted-firmware.md#zsa-dfu) checks each page before and after programming, then offers the running keyboard for editing. Verified 168 targeted tests and eleven browser simulations including reconnection and failed verification. Next, check the HID prompt after real Voyager and Moonlander restarts.
+
 **Layer dropdown, 23 December 2026.** Moved rename, copy and clear into each [layer row](apps/configurator/README.md#workspace). Verified editing inactive layers during Follow events and scrolling to the last layer on narrow and short windows. Passed 148 Configurator tests. Physical typing during rename remains to be checked.
 
 **Neuron status light, 23 December 2026.** Added [steady green](docs/startup.md#clock-power-and-pin-configuration) with a read only NFC guard. Verified the compiled branch with four simulated UICR values and checked all four firmware packages. The hosted Neuron gained 24 bytes. Passed 252 tests and the updated standard comparison. Next, verify brightness and suspend current on a physical unit.

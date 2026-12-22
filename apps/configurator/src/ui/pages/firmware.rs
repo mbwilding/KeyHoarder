@@ -39,7 +39,7 @@ fn update(s: &State, p: &Palette) -> El {
         return col()
             .gap(12.)
             .child(note(if ready {
-                "The USB installer backs up your current firmware before updating."
+                "The USB update preserves your saved settings. Reconnect after the keyboard restarts."
             } else {
                 "Save or discard your changes before updating the firmware."
             }))

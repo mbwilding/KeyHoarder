@@ -107,9 +107,8 @@ pub(crate) enum Stage {
     Stopped(String),
     Recovery(String),
     Dfu(dfu::Step, usize, usize),
-    Download(Arc<dfu::Backup>, Option<String>),
-    Confirm(Arc<dfu::Backup>),
-    Done,
+    Confirm(Arc<dfu::Inspection>),
+    Done(Option<String>),
 }
 
 fn dfu_progress(handle: AppHandle<State>) -> impl FnMut(dfu::Step, usize, usize) {
@@ -339,50 +338,6 @@ impl State {
         });
     }
 
-    pub fn download_dfu(&mut self, tx: &mut Tx) {
-        let (Some(handle), Stage::Download(backup, _)) = (self.handle.clone(), &self.install.stage)
-        else {
-            return;
-        };
-        let backup = backup.clone();
-        let mut dialog = FileDialogOptions::new().filter("Internal flash", &["bin"]);
-        dialog.file_name = Some(format!(
-            "{}-before-{}.bin",
-            backup.target().firmware.artifact,
-            if backup.is_update() {
-                "update"
-            } else {
-                "keyhoarder"
-            }
-        ));
-        tx.pick_save_file(dialog, move |s: &mut State, file, _| match file {
-            Ok(Some(file)) if s.install.target == Some(backup.target()) && !s.flash.busy() => {
-                s.flash = Flash::Entering;
-                run(move || async move {
-                    let result = file.write(backup.bytes()).await;
-                    handle.update(move |s, _| {
-                        s.flash = Flash::Idle;
-                        if result.is_ok() {
-                            s.install.stage = Stage::Confirm(backup);
-                        } else {
-                            s.install.stage = Stage::Download(
-                                backup,
-                                Some("Check your download folder and try again.".into()),
-                            );
-                        }
-                    });
-                });
-            }
-            Err(_) => {
-                s.install.stage = Stage::Download(
-                    backup,
-                    Some("Could not open the file chooser. Try again.".into()),
-                )
-            }
-            _ => {}
-        });
-    }
-
     fn install_result(&mut self, state: Stage) {
         if matches!(
             state,
@@ -392,6 +347,40 @@ impl State {
         }
         self.flash = Flash::Idle;
         self.install.stage = state;
+    }
+
+    pub fn connect_installed(&mut self) {
+        let (Some(handle), Some(target), Stage::Done(_)) = (
+            self.handle.clone(),
+            self.install.target,
+            &self.install.stage,
+        ) else {
+            return;
+        };
+        if self.flash.busy() {
+            return;
+        }
+        self.flash = Flash::Restarting;
+        let request = self.install.request;
+        run(move || async move {
+            let result = transport::choose_installed(target.usb()).await;
+            handle.update(move |s, _| {
+                if s.install.request != request {
+                    return;
+                }
+                s.flash = Flash::Idle;
+                match result {
+                    Ok(found) => {
+                        if !s.manager.found.contains(&found) {
+                            s.manager.found.push(found.clone());
+                        }
+                        s.go(Page::Devices);
+                        s.open_found(&found, true);
+                    }
+                    Err(why) => s.install.stage = Stage::Done(Some(why)),
+                }
+            });
+        });
     }
 
     pub fn install_stock(&mut self) {
@@ -418,22 +407,24 @@ impl State {
         self.flash = Flash::Entering;
         match &self.install.stage {
             Stage::Start | Stage::Stopped(_) if target.profile.driver != Driver::FocusN2 => {
-                self.install.stage = Stage::Dfu(dfu::Step::Backup, 0, 0);
+                self.install.stage = Stage::Dfu(dfu::Step::Identify, 0, 0);
                 run(move || async move {
-                    let next = match usb::backup(target, dfu_progress(handle.clone())).await {
-                        Ok(data) => Stage::Download(Arc::new(data), None),
+                    let next = match usb::inspect(target, dfu_progress(handle.clone())).await {
+                        Ok(data) => Stage::Confirm(Arc::new(data)),
                         Err(why) => Stage::Stopped(why),
                     };
                     handle.update(move |s, _| s.install_result(next));
                 });
             }
-            Stage::Confirm(backup) => {
-                let backup = backup.clone();
+            Stage::Confirm(inspection) => {
+                let inspection = inspection.clone();
                 self.install.stage = Stage::Dfu(dfu::Step::Compare, 0, 0);
                 run(move || async move {
                     let next =
-                        match usb::install(&package, &backup, dfu_progress(handle.clone())).await {
-                            Ok(()) => Stage::Done,
+                        match usb::install(&package, &inspection, dfu_progress(handle.clone()))
+                            .await
+                        {
+                            Ok(()) => Stage::Done(None),
                             Err(why) => Stage::Recovery(why),
                         };
                     handle.update(move |s, _| s.install_result(next));

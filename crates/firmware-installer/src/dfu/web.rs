@@ -1,4 +1,4 @@
-use super::{Backup, Bus, Layout, Step, Target, descriptors, program};
+use super::{Bus, Inspection, Layout, Step, Target, descriptors, program};
 use crate::web::{deadline, sleep};
 use js_sys::{Array, Promise, Reflect};
 use wasm_bindgen::{JsCast, JsValue};
@@ -182,31 +182,30 @@ async fn open(target: Target, choose: bool) -> Result<UsbDevice, String> {
     Ok(device)
 }
 
-pub async fn backup(
+pub async fn inspect(
     target: Target,
     progress: impl FnMut(Step, usize, usize),
-) -> Result<Backup, String> {
-    let layout = Layout::for_target(target)?;
+) -> Result<Inspection, String> {
     let mut link = Link {
         device: open(target, true).await?,
         progress,
     };
-    let result = link.snapshot(layout, Step::Backup).await;
+    let result = Inspection::read(&mut link, target).await;
     let _ = JsFuture::from(link.device.close()).await;
-    Backup::check(target, result?)
+    result
 }
 
 pub async fn install(
     package: &crate::Package,
-    backup: &Backup,
+    inspection: &Inspection,
     progress: impl FnMut(Step, usize, usize),
 ) -> Result<(), String> {
-    let image = package.dfu(backup.target)?;
+    let image = package.dfu(inspection.target)?;
     let mut link = Link {
-        device: open(backup.target, false).await?,
+        device: open(inspection.target, false).await?,
         progress,
     };
-    let result = program(&mut link, backup, image).await;
+    let result = program(&mut link, inspection, image).await;
     let _ = JsFuture::from(link.device.close()).await;
     result
 }

@@ -89,22 +89,8 @@ fn protects_both_layouts_and_checks_the_entire_flash() {
         ] {
             image[pos..pos + part.len()].copy_from_slice(part.as_bytes());
         }
-        let mut original = vec![4; layout.size()];
-        assert!(Backup::check(target, original.clone()).is_err());
-        let label: Vec<u8> = target
-            .profile
-            .hardware
-            .encode_utf16()
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        original[32..32 + label.len()].copy_from_slice(&label);
-        assert!(Backup::check(target, original.clone()).is_err());
-        let (vid, pid) = target.usb();
-        original[12..16].copy_from_slice(&[vid.to_le_bytes(), pid.to_le_bytes()].concat());
-        let backup = Backup::check(target, original.clone()).unwrap();
-        assert!(!backup.is_update());
         let mut device = Device {
-            data: original.clone(),
+            data: vec![4; layout.size()],
             state: 2,
             start: layout.start,
             addr: 0,
@@ -112,23 +98,45 @@ fn protects_both_layouts_and_checks_the_entire_flash() {
             started: false,
             corrupt: false,
         };
-        assert!(block_on(program(&mut device, &backup, &vec![1; 0x1c001])).is_err());
-        device.data[0] ^= 1;
-        assert!(block_on(program(&mut device, &backup, &image)).is_err());
+        assert!(block_on(Inspection::read(&mut device, target)).is_err());
+        let label: Vec<u8> = target
+            .profile
+            .hardware
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        device.data[PAGE - 3..PAGE - 3 + label.len()].copy_from_slice(&label);
+        assert!(block_on(Inspection::read(&mut device, target)).is_err());
+        let (vid, pid) = target.usb();
+        device.data[12..16].copy_from_slice(&[vid.to_le_bytes(), pid.to_le_bytes()].concat());
+        let inspection = block_on(Inspection::read(&mut device, target)).unwrap();
+        assert!(!inspection.is_update());
+        let original = device.data.clone();
+        assert_eq!(inspection.pages.len(), layout.size() / PAGE);
+        assert!(block_on(program(&mut device, &inspection, &vec![1; 0x1c001])).is_err());
+        for offset in [0, layout.size() - 1] {
+            device.data[offset] ^= 1;
+            assert!(block_on(program(&mut device, &inspection, &image)).is_err());
+            device.data[offset] ^= 1;
+        }
         assert_eq!(device.erases, 0);
-        device.data = original.clone();
         device.corrupt = true;
-        assert!(block_on(program(&mut device, &backup, &image)).is_err());
+        assert!(block_on(program(&mut device, &inspection, &image)).is_err());
         assert!(!device.started);
         device.data = original.clone();
         device.corrupt = false;
         device.erases = 0;
-        block_on(program(&mut device, &backup, &image)).unwrap();
+        block_on(program(&mut device, &inspection, &image)).unwrap();
         assert!(device.started);
         assert_eq!(device.erases, 2);
         assert!(device.data[..image.len()] == image);
         assert!(device.data[image.len()..2 * PAGE].iter().all(|&b| b == 255));
         assert!(device.data[2 * PAGE..] == original[2 * PAGE..]);
-        assert!(Backup::check(target, device.data).unwrap().is_update());
+        device.state = 2;
+        assert!(
+            block_on(Inspection::read(&mut device, target))
+                .unwrap()
+                .is_update()
+        );
     }
 }

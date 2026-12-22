@@ -1,4 +1,4 @@
-use super::{Backup, Bus, Layout, Step, Target, descriptors, program};
+use super::{Bus, Inspection, Layout, Step, Target, descriptors, program};
 use nusb::transfer::{ControlIn, ControlOut, ControlType, Recipient};
 use nusb::{Interface, MaybeFuture};
 use std::time::Duration;
@@ -100,29 +100,29 @@ impl<F: FnMut(Step, usize, usize)> Bus for Link<F> {
     }
 }
 
-pub async fn backup(
+pub async fn inspect(
     target: Target,
     progress: impl FnMut(Step, usize, usize),
-) -> Result<Backup, String> {
+) -> Result<Inspection, String> {
     let layout = Layout::for_target(target)?;
     let mut link = Link {
         interface: open(layout)?,
         progress,
     };
-    Backup::check(target, link.snapshot(layout, Step::Backup).await?)
+    Inspection::read(&mut link, target).await
 }
 
 pub async fn install(
     package: &crate::Package,
-    backup: &Backup,
+    inspection: &Inspection,
     progress: impl FnMut(Step, usize, usize),
 ) -> Result<(), String> {
-    let image = package.dfu(backup.target)?;
+    let image = package.dfu(inspection.target)?;
     let mut link = Link {
-        interface: open(Layout::for_target(backup.target)?)?,
+        interface: open(Layout::for_target(inspection.target)?)?,
         progress,
     };
-    program(&mut link, backup, image).await
+    program(&mut link, inspection, image).await
 }
 
 #[test]

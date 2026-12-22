@@ -79,7 +79,7 @@ fn sleep(ms: i32) -> Promise {
 
 pub fn connect(handle: AppHandle<State>) {
     spawn_local(async move {
-        let result = choose().await;
+        let result = choose(None).await;
         handle.update(move |s, _| match result {
             Ok(found) => {
                 if !s.manager.found.contains(&found) {
@@ -92,9 +92,20 @@ pub fn connect(handle: AppHandle<State>) {
     });
 }
 
-async fn choose() -> Result<Found, String> {
+pub(crate) async fn choose_installed(usb: (u16, u16)) -> Result<Found, String> {
+    if !supported() {
+        return Err("Use desktop Chrome or Edge to connect with WebHID.".into());
+    }
+    choose(Some(usb)).await
+}
+
+async fn choose(usb: Option<(u16, u16)>) -> Result<Found, String> {
     let hid = navigator().ok_or("This browser has no navigator.")?.hid();
     let filter = HidDeviceFilter::new();
+    if let Some((vendor, product)) = usb {
+        filter.set_vendor_id(vendor.into());
+        filter.set_product_id(product);
+    }
     filter.set_usage_page(config_protocol::USAGE_PAGE);
     filter.set_usage(config_protocol::USAGE);
     let options = HidDeviceRequestOptions::new(&[filter]);
@@ -106,7 +117,11 @@ async fn choose() -> Result<Found, String> {
         .get(0)
         .dyn_into()
         .map_err(|_| "No keyboard was chosen.".to_string())?;
-    Ok(identify(&device))
+    let found = identify(&device);
+    if usb.is_some() && found.id != usb {
+        return Err("Choose the keyboard used for installation.".into());
+    }
+    Ok(found)
 }
 
 async fn granted() -> Result<Vec<HidDevice>, String> {
@@ -313,10 +328,7 @@ pub fn watch(handle: AppHandle<State>) {
 
 async fn restore_device(usb: (u16, u16), ask: bool) -> Result<Option<HidDevice>, String> {
     if ask {
-        let found = choose().await?;
-        if found.id != Some(usb) {
-            return Err("Choose the keyboard used for installation.".into());
-        }
+        let found = choose_installed(usb).await?;
         return Ok(GRANTED.with(|list| list.borrow().get(found.slot).cloned()));
     }
     for _ in 0..8 {

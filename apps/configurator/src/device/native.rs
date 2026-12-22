@@ -45,6 +45,26 @@ pub fn scan() -> Result<Vec<Found>, String> {
     Err("Desktop device access is only implemented on Linux so far. Use the browser build.".into())
 }
 
+pub(crate) async fn choose_installed(usb: (u16, u16)) -> Result<Found, String> {
+    wait_for_keyboard(usb, 8)
+}
+
+fn wait_for_keyboard(usb: (u16, u16), attempts: u8) -> Result<Found, String> {
+    for attempt in 0..attempts {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(400));
+        }
+        let mut matches = scan()?.into_iter().filter(|d| d.id == Some(usb));
+        if let Some(device) = matches.next() {
+            if matches.next().is_some() {
+                return Err("Connect only the keyboard you just installed.".into());
+            }
+            return Ok(device);
+        }
+    }
+    Err("Keyboard not found. Check the USB connection and try again.".into())
+}
+
 #[cfg(target_os = "linux")]
 pub fn open(path: &Path, post: Post) -> Result<(Worker, String), String> {
     use config_client::{Client, hidraw};
@@ -203,30 +223,20 @@ fn restore_device(
     retry: bool,
 ) -> Result<Found, String> {
     let usb = pending.target().ok_or("Unknown keyboard.")?.usb();
-    for _ in 0..if retry { 1 } else { 30 } {
-        let mut matching = scan()?.into_iter().filter(|f| f.id == Some(usb));
-        if let Some(found) = matching.next() {
-            if matching.next().is_some() {
-                return Err("Connect only the keyboard being restored.".into());
-            }
-            std::thread::sleep(Duration::from_millis(300));
-            let device =
-                config_client::hidraw::Hidraw::open(&found.path).map_err(|e| e.to_string())?;
-            let mut client = config_client::Client::new(device);
-            handle.update(|s, _| s.install.stage = crate::app::install::Stage::Restoring);
-            pollster::block_on(firmware_installer::restore::restore(
-                pending,
-                async |bytes, ms| {
-                    client
-                        .call_raw(&bytes, Duration::from_millis(ms.into()))
-                        .map_err(|e| e.to_string())
-                },
-            ))?;
-            return Ok(found);
-        }
-        std::thread::sleep(Duration::from_millis(400));
-    }
-    Err("Waiting for the installed keyboard. Check USB and retry.".into())
+    let found = wait_for_keyboard(usb, if retry { 1 } else { 30 })?;
+    std::thread::sleep(Duration::from_millis(300));
+    let device = config_client::hidraw::Hidraw::open(&found.path).map_err(|e| e.to_string())?;
+    let mut client = config_client::Client::new(device);
+    handle.update(|s, _| s.install.stage = crate::app::install::Stage::Restoring);
+    pollster::block_on(firmware_installer::restore::restore(
+        pending,
+        async |bytes, ms| {
+            client
+                .call_raw(&bytes, Duration::from_millis(ms.into()))
+                .map_err(|e| e.to_string())
+        },
+    ))?;
+    Ok(found)
 }
 
 #[cfg(not(target_os = "linux"))]

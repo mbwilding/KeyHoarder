@@ -2,11 +2,11 @@
 
 Choose **Keyboard Manager → Install firmware** before connecting a keyboard. The desktop and web apps list controllers that declare a first install profile. These installers are experimental. USB simulations have passed, but complete physical installs still need testing. Keep another input device handy and leave USB power connected throughout installation.
 
-| Keyboard | Supported hardware | Browser access | Backup |
+| Keyboard | Supported hardware | Browser access | Layout |
 | --- | --- | --- | --- |
 | [Dygma Defy](#defy-first-install-preview) | Wireless Neuron with both halves cabled | Web Serial and WebHID | Fresh Bazecor JSON, converted and restored automatically |
-| [ZSA Voyager](#zsa-dfu) | STM32 with Ignition | WebUSB | 248 KiB of internal flash above the loader |
-| [ZSA Moonlander Mark I](#zsa-dfu) | Revision A | WebUSB | 256 KiB of internal flash |
+| [ZSA Voyager](#zsa-dfu) | STM32 with Ignition | WebUSB and WebHID | Keep the Oryx layout separately |
+| [ZSA Moonlander Mark I](#zsa-dfu) | Revision A | WebUSB and WebHID | Keep the Oryx layout separately |
 
 Close other flashing tools and connect only the keyboard being installed. On the web, use HTTPS or localhost. After a USB identity change, the browser may ask you to select the device again. The desktop app uses USB directly. Stock Defy installation on desktop requires Linux for HID restore and permission to access both serial ports and the HID device. ZSA installation needs access to the DFU device.
 
@@ -53,11 +53,13 @@ Follow the [Defy Wireless recovery steps](../README.md#return-to-stock) in deskt
 
 The same installer works with stock firmware and existing KeyHoarder installations. If you are already editing a connected Voyager or Moonlander, save or discard your changes and select **Firmware Update → Continue to USB update**. The editor disconnects before you enter DFU mode.
 
-Save your Oryx layout separately. The flash backup excludes external EEPROM. The installer does not convert Oryx settings. Updates leave both KeyHoarder settings slots intact.
+Keep your Oryx layout separately. A first install starts with the KeyHoarder factory layout. An update preserves both KeyHoarder settings slots. Neither app saves a ZSA firmware backup.
 
-1. Select your model. Follow the reset instructions for that keyboard and select **Connect and read flash**.
-2. Select **Download backup**. Confirm that the file is saved before selecting **Install KeyHoarder** or **Update KeyHoarder**.
-3. The [DFU driver](../crates/firmware-installer/src/dfu.rs) reads the device again, compares it with the backup and replaces only the application pages. It compares every exposed byte, including untouched pages, before requesting a restart. Reconnect in Keyboard Manager and check your layout.
+1. Choose your model and firmware. Follow the reset instructions and select **Check keyboard**.
+2. Select **Install KeyHoarder** or **Update KeyHoarder**. Leave USB connected until verification finishes and the keyboard restarts.
+3. Select **Connect ZSA Voyager** or **Connect ZSA Moonlander**. In the browser, choose the running keyboard in the HID prompt. The browser grants flashing access to the USB loader separately from editing access to the keyboard. If you cancel, use the same button to retry. Desktop editing requires Linux.
+
+The [DFU driver](../crates/firmware-installer/src/dfu.rs) checks the installed model and retains only a SHA256 digest per page for comparison. It checks for changes before erasing, replaces only application pages and verifies all exposed pages before requesting a restart. The running USB IDs are `3297:1977` for Voyager and `3297:1969` for Moonlander.
 
 The browser checks the DFU interface and memory map before reading flash. If WebUSB omits the interface name, the installer reads the USB configuration and string descriptors directly. A missing, unreadable or mismatched map stops the operation. These checks are independent of the application currently installed.
 

@@ -234,6 +234,35 @@ fn manifest_previews_have_keycap_labels() {
 }
 
 #[test]
+fn verified_dfu_offers_connection_to_the_running_keyboard_even_after_cancellation() {
+    use crate::app::install::Stage;
+    for target in firmware_installer::targets()
+        .filter(|target| target.profile.driver == firmware_installer::Driver::Stm32Dfu)
+    {
+        let mut state = State::new();
+        state.go(Page::Firmware);
+        state.select_install(target, false);
+        state.install.stage = Stage::Done(None);
+        let mut rt = sized(state, (412., 700.));
+        assert_ne!(target.usb(), target.loader());
+        for attempt in 0..2 {
+            if attempt == 1 {
+                change(&mut rt, |s| {
+                    s.install.stage = Stage::Done(Some("No keyboard was chosen.".into()))
+                });
+            }
+            assert_eq!(rt.find("dfu-connect").is_some(), crate::device::supported());
+            assert!(rt.find("dfu-done").is_some());
+            assert!(rt.find("dfu-download").is_none());
+            assert!(!rt.state.flash.busy());
+        }
+        click_visible(&mut rt, "dfu-done");
+        assert_eq!(rt.state.page, Page::Devices);
+        assert!(rt.state.install.target.is_none());
+    }
+}
+
+#[test]
 fn editor_pages_need_a_keyboard() {
     let mut rt = runtime(State::new());
     assert_eq!(rt.state.page, Page::Devices);

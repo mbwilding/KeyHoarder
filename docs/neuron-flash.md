@@ -272,13 +272,9 @@ The historical limit uses `0x75000..0x77000` for settings. The lower simulation 
 
 ## Return to stock with Bazecor
 
-Use desktop Bazecor and the original N2 bootloader for the **Defy Wireless Neuron**. Both Configurator builds leave stock recovery to Bazecor. The custom Neuron uses HID and does not implement the Focus flasher. We [observed physical recovery](physical-recovery.md#observed-usb-cycle) on this controller. The full restore from custom halves has only been [rehearsed offline](defy-halves.md#restoring-stock-with-bazecor).
+Follow the [step by step recovery guide](../README.md#return-to-stock) for the **Defy Wireless Neuron**. The owner [confirmed the return to stock](physical-recovery.md#return-to-stock-with-desktop-bazecor) on 23 December 2026. Keep another input device available and back up your layout before recovery.
 
-1. Keep another input device available. Back up the current layout and keep any original Bazecor backup separately. Restoring stock can erase settings and Bazecor cannot import the Configurator record.
-2. Close the Configurator. Disconnect other Dygma keyboards, switch wireless off on both halves and unplug both halves from the Neuron.
-3. Follow [Dygma’s recovery instructions](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) for the internal Neuron button. This may require opening the Neuron. Confirm that desktop Bazecor detects the [Defy Wireless bootloader](https://github.com/Dygmalab/Bazecor/blob/v1.13.0/src/api/hardware-dygma-defy-wireless/index.ts#L81-L97) (`35ef:0013`).
-4. Restore the official controller firmware in Bazecor. This first pass skips the halves.
-5. After the stock Neuron reconnects, cable both halves to it and run the official update again. Follow the confirmation prompts and keep power connected. The stock controller can now reset each half and address its original loader over I2C. Check typing on both halves before restoring a Bazecor backup.
+The KeyHoarder Neuron uses HID. Desktop Bazecor can reach the original [N2 bootloader](https://github.com/Dygmalab/Bazecor/blob/v1.13.0/src/api/hardware-dygma-defy-wireless/index.ts#L81-L97) (`35ef:0013`) through physical recovery. The first flash restores the Neuron alone. **Restart Bazecor** and run **Firmware Update** again with both halves cabled. The restored stock application can now use Focus to address the scanner loaders over I2C.
 
 The original bootloaders and working cables are essential. The Neuron button only recovers the controller. See the [interrupted restore limitation](defy-halves.md#restoring-stock-with-bazecor) before considering any change to the halves.
 

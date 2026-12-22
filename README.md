@@ -12,11 +12,19 @@ Run these commands in Bash from the repository root on Linux. Use `nix develop` 
 
 | Keyboard | Update method |
 | --- | --- |
-| [ZSA Moonlander](#zsa-moonlander) | STM32 DFU on Mark I revision A only |
-| [ZSA Voyager](#zsa-voyager) | Physical reset button and `dfu-util` 0.11 for the STM32 model |
-| [Dygma Defy](#dygma-defy) | Wireless Neuron running this project's HID firmware, with both halves cabled |
+| [ZSA Moonlander](#zsa-moonlander) | STM32 DFU on Mark I revision A only. [Return to stock with Oryx](#return-to-stock-with-oryx). |
+| [ZSA Voyager](#zsa-voyager) | Physical reset button and `dfu-util` 0.11 for the STM32 model. [Return to stock with Oryx](#return-to-stock-with-oryx). |
+| [Dygma Defy](#dygma-defy) | Wireless Neuron with both halves cabled. [Return to stock with Bazecor](#return-to-stock). |
 
 Before flashing, save any edits and export a settings backup from **Settings** in [KeyHoarder](apps/configurator/README.md) using a version compatible with the installed firmware. Keep the backup outside the repository. Have another keyboard available and keep USB connected throughout the write and verification.
+
+## Return to stock with Oryx
+
+The owner restored both the **STM32 Voyager** and **Moonlander Mark I revision A** using [Oryx](https://configure.zsa.io/) on 23 December 2026.
+
+1. Keep a KeyHoarder backup if you want to return to this layout later. Close KeyHoarder and connect only the keyboard you want to restore.
+2. Open the matching layout in Oryx. Put the keyboard into bootloader mode using the reset button on the left half. On the Voyager, press the button on top once. On the Moonlander, press the recessed reset button.
+3. Flash the layout in Oryx. Select the bootloader when prompted and keep USB connected until the keyboard restarts. Check typing on both halves.
 
 ## ZSA Moonlander
 
@@ -84,7 +92,23 @@ The [Linux updater](docs/neuron-flash.md#coordinated-defy-update) uses one tap o
 
 The [individual recovery service](docs/neuron-flash.md#guarded-scanner-recovery) uses the opposite half’s outermost top key and a separate host request before writing. The [restart commands](docs/neuron-flash.md#restarting-over-hid) let you restart the Neuron or both scanners without unplugging USB.
 
-To [return to stock with Bazecor](docs/neuron-flash.md#return-to-stock-with-bazecor), use the Defy Wireless Neuron’s physical recovery button and desktop Bazecor. Bazecor restores the controller first and checks the cabled halves on a second update. Recovery of custom halves remains unverified on hardware.
+### Return to stock
+
+For the **Dygma Defy with a Wireless Neuron**, use desktop Bazecor twice. The recovery flash restores the Neuron. **Restart Bazecor and flash again** to restore the keyscanners in both halves.
+
+Recovery can erase your settings. Keep your original Bazecor JSON backup if you want to restore your layout. Bazecor cannot import a KeyHoarder backup.
+
+1. Close KeyHoarder and Bazecor. Unplug the Neuron from the computer, switch both halves off and disconnect them from the Neuron. Disconnect any other Dygma keyboards.
+2. Hold down the Neuron’s recovery button using either method.
+   * If the button lines up with the **small hole in the side of the case**, gently press it with a pin. Do not force it.
+   * Alternatively, **remove the cover** while the Neuron is unplugged and press the button aligned with the side opening. [Dygma’s guide](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) shows the button under **Bootloader mode for the standard neuron**.
+3. **Keep the button held while plugging the Neuron directly into the computer.** Release it once connected.
+4. Open desktop Bazecor, select the Neuron in bootloader mode and choose **Update Firmware**. Wait for recovery to finish. Leave both halves disconnected during this first flash.
+5. **Quit Bazecor completely.** Connect both halves to the Neuron with their short cables, then reopen Bazecor.
+6. Select the Defy, open **Firmware Update** and run the update again, even if the Neuron is already up to date. Follow the prompts and keep everything connected until it finishes.
+7. Test typing on both halves. To restore your old layout, open **Preferences → Backups → Load Backup** in Bazecor and select your original JSON file.
+
+This procedure [restored a physical Defy to stock](docs/physical-recovery.md#return-to-stock-with-desktop-bazecor). If a half still fails to start, see the [scanner recovery notes](docs/defy-halves.md#restoring-stock-with-bazecor).
 
 ### Check the build
 

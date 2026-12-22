@@ -65,74 +65,6 @@ fn side(p: &Palette, name: &str, side: &Side) -> El {
         .child(text(battery).font(theme::SMALL).color(p.soft))
 }
 
-fn entry(
-    p: &Palette,
-    key: &str,
-    board: Option<&keyboards::Keyboard>,
-    name: &str,
-    subtitle: &str,
-    button: &str,
-    run: impl Fn(&mut State) + 'static,
-) -> El {
-    let narrow = crate::ui::narrow();
-    let mut item = p
-        .frame(row(), p.line)
-        .key(key)
-        .role("button")
-        .label(format!("{button} {name}"))
-        .focusable(true)
-        .w_full()
-        .items_center()
-        .gap(if narrow { 10. } else { 24. })
-        .padding(if narrow { 14. } else { 20. })
-        .radius(12.)
-        .fill(p.card)
-        .hover_fill(p.surface_hover())
-        .on_press(run);
-    if !narrow && let Some(layout) = board {
-        item = item.child(
-            el().size(180., 88.)
-                .center()
-                .radius(8.)
-                .fill(p.well)
-                .child(keyboard::thumbnail(p, layout, [148., 72.], None)),
-        );
-    }
-    item.child(
-        col()
-            .grow(1.)
-            .shrink()
-            .gap(6.)
-            .child(
-                text(name)
-                    .font(if narrow { theme::HEADING } else { theme::TITLE })
-                    .color(p.text)
-                    .wrap(),
-            )
-            .child(text(subtitle).font(theme::BODY).color(p.muted).wrap()),
-    )
-    .child(if p.dark {
-        el().px(14.)
-            .h(36.)
-            .center()
-            .radius(theme::RADIUS)
-            .fill(p.accent.alpha(0.2))
-            .child(text(button).font(theme::STRONG).color(p.accent_soft))
-    } else {
-        row()
-            .items_center()
-            .gap(6.)
-            .child(text(button).font(theme::TOOL).color(p.accent_soft))
-            .child(
-                el().size(16., 16.).shape(
-                    rune::Shape::new()
-                        .stroke_svg("M6 3l5 5-5 5", 1.6, rune::LineCap::Round, p.accent_soft)
-                        .view_box(16., 16.),
-                ),
-            )
-    })
-}
-
 fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool) -> El {
     let kb = session.ready().unwrap();
     let id = session.id;
@@ -327,7 +259,7 @@ fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
             } else {
                 format!("{count} models")
             };
-            list = list.child(entry(
+            list = list.child(surface::keyboard_entry(
                 p,
                 &format!("brand/{}", first.vendor),
                 Some(first),
@@ -361,7 +293,7 @@ fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
             list = list.child(text(title).font(theme::STRONG).color(p.soft));
         }
         found = true;
-        list = list.child(entry(
+        list = list.child(surface::keyboard_entry(
             p,
             &format!("virtual/{}/{}", board.vendor, board.model),
             Some(board),
@@ -471,7 +403,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         let found = found.clone();
         let board = found.id.and_then(keyboards::find_usb);
         let title = found.name.clone();
-        list = list.child(entry(
+        list = list.child(surface::keyboard_entry(
             p,
             &format!("connect-found/{i}"),
             board,

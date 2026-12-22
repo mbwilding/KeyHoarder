@@ -2,7 +2,10 @@ use super::{
     Backup,
     focus::{self, Bridge, Step},
 };
-use crate::restore::{Pending, Phase};
+use crate::{
+    Package,
+    restore::{Pending, Phase},
+};
 
 use super::refused;
 use crate::web::{deadline, sleep};
@@ -11,8 +14,8 @@ use neuron_loader::{Image, Op, Stage, reply, script};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    ReadableStreamDefaultReader, SerialOptions, SerialPort, SerialPortFilter,
-    SerialPortRequestOptions, WritableStreamDefaultWriter,
+    FlowControlType, ParityType, ReadableStreamDefaultReader, SerialOptions, SerialOutputSignals,
+    SerialPort, SerialPortFilter, SerialPortRequestOptions, WritableStreamDefaultWriter,
 };
 
 pub fn supported() -> bool {
@@ -69,7 +72,14 @@ impl Link {
     }
 }
 
-async fn open((vendor, product): (u16, u16), reuse: bool) -> Result<Link, String> {
+#[derive(PartialEq)]
+enum Port {
+    Focus,
+    Loader,
+    KnownLoader,
+}
+
+async fn open((vendor, product): (u16, u16), mode: Port) -> Result<Link, String> {
     let serial = web_sys::window()
         .ok_or("No browser window.")?
         .navigator()
@@ -79,7 +89,7 @@ async fn open((vendor, product): (u16, u16), reuse: bool) -> Result<Link, String
         (info.get_usb_vendor_id(), info.get_usb_product_id()) == (Some(vendor), Some(product))
     };
     let mut selected = None;
-    if reuse {
+    if mode == Port::KnownLoader {
         let known: js_sys::Array = JsFuture::from(serial.get_ports())
             .await
             .map_or_else(|_| js_sys::Array::new(), JsCast::unchecked_into);
@@ -108,7 +118,7 @@ async fn open((vendor, product): (u16, u16), reuse: bool) -> Result<Link, String
     if !matches(&port) {
         return Err("Wrong USB device.".into());
     }
-    if !reuse {
+    if mode != Port::KnownLoader {
         let known: js_sys::Array = JsFuture::from(serial.get_ports())
             .await
             .map_err(|_| "Cannot check for other keyboard ports.")?
@@ -132,9 +142,28 @@ async fn open((vendor, product): (u16, u16), reuse: bool) -> Result<Link, String
             }
         }
     }
-    JsFuture::from(port.open(&SerialOptions::new(115_200)))
+    let options = SerialOptions::new(115_200);
+    if mode == Port::Focus {
+        options.set_buffer_size(focus::MAX_FRAME as u32);
+        options.set_data_bits(8);
+        options.set_flow_control(FlowControlType::None);
+        options.set_parity(ParityType::None);
+        options.set_stop_bits(1);
+    }
+    JsFuture::from(port.open(&options))
         .await
         .map_err(|_| "Could not open the port. Close other configurators.")?;
+    if mode == Port::Focus {
+        let signals = SerialOutputSignals::new();
+        signals.set_data_terminal_ready(true);
+        if JsFuture::from(port.set_signals_with_signals(&signals))
+            .await
+            .is_err()
+        {
+            let _ = JsFuture::from(port.close()).await;
+            return Err("Could not enable the stock serial connection.".into());
+        }
+    }
     let Ok(writer) = port.writable().get_writer() else {
         let _ = JsFuture::from(port.close()).await;
         return Err("The port cannot be written.".into());
@@ -192,7 +221,7 @@ pub async fn update(
     image: &Image,
     progress: impl FnMut(Stage, usize, usize),
 ) -> Result<(), String> {
-    let link = open(loader, true).await?;
+    let link = open(loader, Port::KnownLoader).await?;
     let result = program(&link, image, script(image), progress).await;
     link.close().await;
     result
@@ -249,12 +278,13 @@ pub enum Failure {
 }
 
 pub async fn scanners(
+    package: &Package,
     backup: &Backup,
     mut progress: impl FnMut(Step),
     mut checkpoint: impl FnMut(&Pending) -> Result<(), String>,
 ) -> Result<Option<String>, Failure> {
-    let (scanner, _, _) = super::package(backup.target).map_err(Failure::Stopped)?;
-    let link = open(backup.target.usb(), false)
+    let (_, scanner) = package.focus(backup.target).map_err(Failure::Stopped)?;
+    let link = open(backup.target.usb(), Port::Focus)
         .await
         .map_err(Failure::Stopped)?;
     let mut focus = Focus {
@@ -290,6 +320,7 @@ pub async fn scanners(
 }
 
 pub async fn controller(
+    package: &Package,
     pending: &mut Pending,
     progress: impl FnMut(Stage, usize, usize),
     checkpoint: impl Fn(&Pending) -> Result<(), String>,
@@ -298,14 +329,15 @@ pub async fn controller(
         .target()
         .filter(|_| pending.phase == Phase::Loader && pending.same_bundle())
         .ok_or_else(|| Failure::Recovery("The original firmware package is unavailable.".into()))?;
-    let (_, image, ops) = super::package(target).map_err(Failure::Recovery)?;
-    let link = open(target.loader(), false)
+    let (image, _) = package.focus(target).map_err(Failure::Recovery)?;
+    let ops = neuron_loader::stock_script(image).map_err(|e| Failure::Recovery(e.text().into()))?;
+    let link = open(target.loader(), Port::Loader)
         .await
         .map_err(Failure::RetryChooser)?;
     let result = async {
         pending.phase = Phase::Programming;
         checkpoint(pending)?;
-        program(&link, &image, ops, progress).await?;
+        program(&link, image, ops, progress).await?;
         pending.phase = Phase::Restore;
         checkpoint(pending)
     }

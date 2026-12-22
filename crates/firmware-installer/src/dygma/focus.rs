@@ -3,6 +3,7 @@ use super::Backup;
 use dygma_device::crc32;
 
 pub const BLOCK: usize = 256;
+pub const MAX_FRAME: usize = 16 * 1024;
 const START: u32 = 0x5000;
 const REQUIRED: &[&str] = &[
     "upgrade.start",
@@ -36,7 +37,7 @@ pub trait Bridge {
     async fn pause(&self);
 
     async fn query(&mut self, name: &str) -> Result<String, String> {
-        self.request(format!("{name}\n").as_bytes(), 4).await
+        self.request(format!("{name}\n").as_bytes(), 5).await
     }
 
     async fn expect(&mut self, name: &str, value: &str) -> Result<(), String> {
@@ -50,7 +51,7 @@ pub trait Bridge {
 }
 
 pub fn frame(bytes: &[u8], multiline: bool) -> Result<Option<&str>, String> {
-    if bytes.len() > 16 * 1024 {
+    if bytes.len() > MAX_FRAME {
         return Err("Oversized stock response.".into());
     }
     let Some(data) = bytes.strip_suffix(END) else {
@@ -190,6 +191,44 @@ fn chip_id(text: &str) -> Option<[u32; 2]> {
     (!matches!(id, [0, 0] | [u32::MAX, u32::MAX])).then_some(id)
 }
 
+async fn check_setting(link: &mut impl Bridge, name: &str, saved: &[u16]) -> Result<(), String> {
+    let parse = |raw: String| {
+        raw.split_ascii_whitespace()
+            .map(str::parse::<u16>)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| format!("Invalid USB reply for {name}. Reconnect and try again."))
+    };
+    let first = parse(link.query(name).await?)?;
+    if first == saved {
+        return Ok(());
+    }
+    let expected = saved.len();
+    let live = parse(link.query(name).await?)?;
+    if first.len() >= expected && live != first {
+        return Err(format!(
+            "Two USB reads of {name} disagreed. Close other keyboard apps, reconnect and try again."
+        ));
+    }
+    if live.len() != expected {
+        return Err(format!(
+            "Received {} of {expected} expected values for {name}. Check the USB connection and retry.",
+            live.len()
+        ));
+    }
+    let differences = live.iter().zip(saved).filter(|(a, b)| a != b).count();
+    if differences == 0 {
+        return Ok(());
+    }
+    let detail = if name == "keymap.custom" {
+        format!("Keymap mismatch at {differences} of {expected} positions.")
+    } else {
+        format!("The backup differs at {name}.")
+    };
+    Err(format!(
+        "{detail} Export a fresh backup, then close Bazecor."
+    ))
+}
+
 pub async fn prepare(
     link: &mut impl Bridge,
     backup: &Backup,
@@ -216,16 +255,7 @@ pub async fn prepare(
     let chip = chip_id(&link.query("hardware.chip_id").await?)
         .ok_or("Cannot identify the stock Neuron. Nothing was written.")?;
     for (name, saved) in &backup.checks {
-        let raw = link.query(name).await?;
-        if !raw
-            .split_ascii_whitespace()
-            .map(str::parse::<u16>)
-            .eq(saved.iter().copied().map(Ok))
-        {
-            return Err(format!(
-                "The backup differs at {name}. Export a fresh backup in Bazecor."
-            ));
-        }
+        check_setting(link, name, saved).await?;
     }
     link.remember(chip, backup)?;
     if !link.request(b"upgrade.start\n", 10).await?.is_empty() {

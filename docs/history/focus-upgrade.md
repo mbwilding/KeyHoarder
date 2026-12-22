@@ -2,7 +2,7 @@
 
 The [captured help](../../fixtures/defy-usb/focus-help.txt) lists twelve upgrade commands. The [tagged Makefile][make] builds `Upgrade.cpp` and `KeyScannerFlasher.cpp`. [mainDefy.cpp][main] registers the plugin. This audit uses the pinned plugin revision `c6af0e8`, Bazecor 1.13.0 and dygma-focus 0.5.1. All findings come from source inspection. No hardware operation was attempted.
 
-**Do not replay these commands on a keyboard.** The stock upgrade process can reset both halves, erase configuration or write firmware. [Physical recovery](../physical-recovery.md) remains unverified. The [guarded Rust reboot](../n2-reboot.md) has separate activation and confirmation checks.
+**Do not replay these commands on a keyboard.** The stock upgrade process can reset both halves, erase configuration or write firmware. Use the [documented Bazecor recovery sequence](../../README.md#return-to-stock) to return to stock. The [guarded Rust reboot](../n2-reboot.md) has separate activation and confirmation checks.
 
 ## Stock behaviour
 

@@ -1,4 +1,4 @@
-use super::{Backup, Bus, Layout, Step, Target, descriptors, program, validate};
+use super::{Backup, Bus, Layout, Step, Target, descriptors, program};
 use crate::web::{deadline, sleep};
 use js_sys::{Array, Promise, Reflect};
 use wasm_bindgen::{JsCast, JsValue};
@@ -186,7 +186,6 @@ pub async fn backup(
     target: Target,
     progress: impl FnMut(Step, usize, usize),
 ) -> Result<Backup, String> {
-    validate(target, target.image()?)?;
     let layout = Layout::for_target(target)?;
     let mut link = Link {
         device: open(target, true).await?,
@@ -198,10 +197,11 @@ pub async fn backup(
 }
 
 pub async fn install(
+    package: &crate::Package,
     backup: &Backup,
     progress: impl FnMut(Step, usize, usize),
 ) -> Result<(), String> {
-    let image = backup.target.image()?;
+    let image = package.dfu(backup.target)?;
     let mut link = Link {
         device: open(backup.target, false).await?,
         progress,

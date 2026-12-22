@@ -25,6 +25,7 @@ struct Mock {
     late: bool,
     legacy: bool,
     changed: bool,
+    keymaps: std::collections::VecDeque<&'static str>,
 }
 
 impl Bridge for Mock {
@@ -53,7 +54,7 @@ impl Bridge for Mock {
                 ));
             }
             "upgrade.keyscanner.getWriteSize" => "2048 true",
-            "keymap.custom" => "4 4 4",
+            "keymap.custom" => self.keymaps.pop_front().unwrap_or("4 4 4"),
             "upgrade.start" => "",
             "upgrade.isReady" if self.time.get() == 0 => "false",
             "upgrade.isReady" => "true",
@@ -239,4 +240,25 @@ fn same_bridge_accepts_another_manifest_and_stops_if_a_seal_changes() {
             "version" | "hardware.firmware" | "upgrade.keyscanner.getWriteSize"
         )));
     }
+}
+
+#[test]
+fn distinguishes_short_unstable_and_stale_keymaps() {
+    let compare = |responses: [&'static str; 2]| {
+        let mut link = Mock {
+            keymaps: responses.into(),
+            ..Default::default()
+        };
+        let result = embassy_futures::block_on(check_setting(&mut link, "keymap.custom", &[4; 3]));
+        assert_eq!(link.calls, ["keymap.custom"; 2]);
+        result
+    };
+    compare(["4 4", "4 4 4 "]).unwrap();
+    assert!(compare(["4", "4 4"]).unwrap_err().contains("2 of 3"));
+    assert!(
+        compare(["4 5 4", "4 4 4"])
+            .unwrap_err()
+            .contains("disagreed")
+    );
+    assert!(compare(["4 5 4", "4 5 4"]).unwrap_err().contains("1 of 3"));
 }

@@ -1,8 +1,8 @@
-use super::{Flash, Page, State, Tone};
+use super::{Flash, Page, State};
 use firmware_installer::{
-    Driver, Target, dfu,
+    Driver, Package, Target, dfu,
     dygma::{
-        self, Backup, Step,
+        Backup, Step,
         web::{self, Failure},
     },
     restore::{Pending, Phase},
@@ -44,13 +44,21 @@ fn clear() {
 pub(crate) struct Install {
     pub target: Option<Target>,
     pub stage: Stage,
+    package: Option<Arc<Package>>,
 }
 
 #[derive(Default)]
 pub(crate) enum Stage {
     #[default]
     Start,
-    Ready(Arc<Backup>),
+    Fetching {
+        resume: bool,
+    },
+    Unavailable {
+        resume: bool,
+        why: String,
+    },
+    Ready(Arc<Backup>, Option<String>),
     Progress(Step),
     Loader(Option<String>),
     Programming,
@@ -60,7 +68,7 @@ pub(crate) enum Stage {
     Stopped(String),
     Recovery(String),
     Dfu(dfu::Step, usize, usize),
-    Download(Arc<dfu::Backup>),
+    Download(Arc<dfu::Backup>, Option<String>),
     Confirm(Arc<dfu::Backup>),
     Done,
 }
@@ -96,11 +104,43 @@ impl State {
         }
         self.close();
         self.link = super::Link::Idle;
+        self.go(Page::Firmware);
+        self.select_install(target, false);
+    }
+
+    pub fn select_install(&mut self, target: Target, resume: bool) {
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        let id = self.id;
         self.install = Install {
             target: Some(target),
-            stage: Stage::Start,
+            stage: Stage::Fetching { resume },
+            package: None,
         };
-        self.go(Page::Firmware);
+        spawn_local(async move {
+            let result = Package::download(target).await;
+            handle.update(move |s, _| {
+                if s.id != id
+                    || s.page != Page::Firmware
+                    || s.install.target != Some(target)
+                    || !matches!(s.install.stage, Stage::Fetching { .. })
+                {
+                    return;
+                }
+                s.install.stage = match result {
+                    Err(why) => Stage::Unavailable { resume, why },
+                    Ok(package) => {
+                        s.install.package = Some(Arc::new(package));
+                        if resume {
+                            Stage::Loader(None)
+                        } else {
+                            Stage::Start
+                        }
+                    }
+                };
+            });
+        });
     }
 
     pub fn resume_install(&mut self) {
@@ -118,7 +158,12 @@ impl State {
                         .into(),
                 )
             }
-            Phase::Loader if pending.same_bundle() => Stage::Loader(None),
+            Phase::Loader if pending.same_bundle() => {
+                if let Some(target) = self.install.target {
+                    self.select_install(target, true);
+                }
+                return;
+            }
             Phase::Loader | Phase::Programming => {
                 clear();
                 Stage::Recovery("Controller installation was interrupted or the firmware package changed. Check the loader before recovery.".into())
@@ -144,11 +189,7 @@ impl State {
                     .read()
                     .await
                     .map_err(|_| "Could not read the backup.".to_string())
-                    .and_then(|raw| Backup::parse(target, &raw))
-                    .and_then(|backup| {
-                        dygma::package(target)?;
-                        Ok(backup)
-                    });
+                    .and_then(|raw| Backup::parse(target, &raw));
                 handle.update(move |s, _| {
                     if s.id == id
                         && s.page == Page::Firmware
@@ -156,7 +197,7 @@ impl State {
                         && !s.flash.busy()
                     {
                         s.install.stage = match result {
-                            Ok(b) => Stage::Ready(Arc::new(b)),
+                            Ok(b) => Stage::Ready(Arc::new(b), None),
                             Err(e) => Stage::Stopped(e),
                         };
                     }
@@ -168,7 +209,7 @@ impl State {
     }
 
     pub fn download_dfu(&mut self, tx: &mut Tx) {
-        let (Some(handle), Stage::Download(backup)) = (self.handle.clone(), &self.install.stage)
+        let (Some(handle), Stage::Download(backup, _)) = (self.handle.clone(), &self.install.stage)
         else {
             return;
         };
@@ -193,21 +234,29 @@ impl State {
                         if result.is_ok() {
                             s.install.stage = Stage::Confirm(backup);
                         } else {
-                            s.notify(
-                                Tone::Bad,
-                                "Backup download failed. No firmware was written.",
+                            s.install.stage = Stage::Download(
+                                backup,
+                                Some("Check your download folder and try again.".into()),
                             );
                         }
                     });
                 });
             }
-            Err(_) => s.notify(Tone::Bad, "Could not open the backup download."),
+            Err(_) => {
+                s.install.stage = Stage::Download(
+                    backup,
+                    Some("Could not open the file chooser. Try again.".into()),
+                )
+            }
             _ => {}
         });
     }
 
     fn install_result(&mut self, state: Stage) {
-        if matches!(state, Stage::Stopped(_) | Stage::Recovery(_)) {
+        if matches!(
+            state,
+            Stage::Stopped(_) | Stage::Ready(_, Some(_)) | Stage::Recovery(_)
+        ) {
             clear();
         }
         self.flash = Flash::Idle;
@@ -221,13 +270,27 @@ impl State {
         let (Some(handle), Some(target)) = (self.handle.clone(), self.install.target) else {
             return;
         };
+        if matches!(self.install.stage, Stage::Reconnect(_)) {
+            let Some(pending) =
+                read().filter(|p| p.target() == Some(target) && p.phase == Phase::Restore)
+            else {
+                return self.install_result(Stage::Recovery(STORAGE_ERROR.into()));
+            };
+            self.flash = Flash::Entering;
+            self.install.stage = Stage::Reconnecting;
+            crate::device::web::restore_settings(handle, pending, true);
+            return;
+        }
+        let Some(package) = self.install.package.clone() else {
+            return;
+        };
         self.flash = Flash::Entering;
         match &self.install.stage {
             Stage::Start | Stage::Stopped(_) if target.profile.driver != Driver::FocusN2 => {
                 self.install.stage = Stage::Dfu(dfu::Step::Backup, 0, 0);
                 spawn_local(async move {
                     let next = match dfu::web::backup(target, dfu_progress(handle.clone())).await {
-                        Ok(data) => Stage::Download(Arc::new(data)),
+                        Ok(data) => Stage::Download(Arc::new(data), None),
                         Err(why) => Stage::Stopped(why),
                     };
                     handle.update(move |s, _| s.install_result(next));
@@ -237,20 +300,23 @@ impl State {
                 let backup = backup.clone();
                 self.install.stage = Stage::Dfu(dfu::Step::Compare, 0, 0);
                 spawn_local(async move {
-                    let next = match dfu::web::install(&backup, dfu_progress(handle.clone())).await
-                    {
-                        Ok(()) => Stage::Done,
-                        Err(why) => Stage::Recovery(why),
-                    };
+                    let next =
+                        match dfu::web::install(&package, &backup, dfu_progress(handle.clone()))
+                            .await
+                        {
+                            Ok(()) => Stage::Done,
+                            Err(why) => Stage::Recovery(why),
+                        };
                     handle.update(move |s, _| s.install_result(next));
                 });
             }
-            Stage::Ready(backup) => {
+            Stage::Ready(backup, _) => {
                 let backup = backup.clone();
                 self.install.stage = Stage::Progress(Step::Checking);
                 spawn_local(async move {
                     let show = handle.clone();
                     let result = web::scanners(
+                        &package,
                         &backup,
                         move |step| {
                             show.update(move |s, _| s.install.stage = Stage::Progress(step))
@@ -260,32 +326,23 @@ impl State {
                     .await;
                     let next = match result {
                         Ok(note) => Stage::Loader(note),
+                        Err(Failure::Stopped(why)) => Stage::Ready(backup, Some(why)),
                         Err(why) => why.into(),
                     };
                     handle.update(move |s, _| s.install_result(next));
                 });
             }
-            Stage::Loader(_) | Stage::Reconnect(_) => {
-                let choosing = matches!(self.install.stage, Stage::Reconnect(_));
-                let phase = if choosing {
-                    Phase::Restore
-                } else {
-                    Phase::Loader
-                };
+            Stage::Loader(_) => {
                 let Some(mut pending) =
-                    read().filter(|p| p.target() == Some(target) && p.phase == phase)
+                    read().filter(|p| p.target() == Some(target) && p.phase == Phase::Loader)
                 else {
                     return self.install_result(Stage::Recovery(STORAGE_ERROR.into()));
                 };
-                if choosing {
-                    self.install.stage = Stage::Reconnecting;
-                    crate::device::web::restore_settings(handle, pending, true);
-                    return;
-                }
                 self.install.stage = Stage::Programming;
                 spawn_local(async move {
                     let show = handle.clone();
                     let result = web::controller(
+                        &package,
                         &mut pending,
                         move |stage, done, total| {
                             show.update(move |s, _| s.flash_progress(stage, done, total))

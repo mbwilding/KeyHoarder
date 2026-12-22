@@ -42,8 +42,11 @@ jobs:
           echo "KEYHOARDER_WEB_FIRMWARE=$GITHUB_WORKSPACE/target/web-firmware" >> "$GITHUB_ENV"
       - name: Verify the firmware packages and install drivers
         run: cargo test --locked -p firmware-installer -p neuron-loader
-      - name: Build KeyHoarder for the browser
-        run: cargo config-web build
+      - name: Build KeyHoarder and verify the published firmware
+        run: |
+          cargo config-web build
+          cd target/web/firmware
+          sha256sum --check ../../web-firmware/SHA256SUMS
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

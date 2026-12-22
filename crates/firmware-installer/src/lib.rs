@@ -8,7 +8,8 @@ pub mod restore;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-include!(concat!(env!("OUT_DIR"), "/images.rs"));
+mod package;
+pub use package::Package;
 
 pub use keyboards::InstallDriver as Driver;
 
@@ -37,37 +38,5 @@ impl Target {
     }
     pub fn usb(self) -> (u16, u16) {
         (self.keyboard.usb_vendor, self.keyboard.usb_product)
-    }
-    pub fn image(self) -> Result<&'static [u8], String> {
-        Self::part(self.firmware.artifact)
-    }
-    pub(crate) fn part(artifact: &str) -> Result<&'static [u8], String> {
-        let name = format!("{artifact}.bin");
-        IMAGES
-            .iter()
-            .find(|(id, _)| *id == name)
-            .map(|(_, bytes)| *bytes)
-            .ok_or_else(|| format!("Missing firmware image {name}."))
-    }
-}
-
-#[test]
-fn check_web_firmware() {
-    if option_env!("KEYHOARDER_WEB_FIRMWARE").is_none() {
-        return;
-    }
-    let count = keyboards::ALL
-        .iter()
-        .flat_map(|k| k.firmware)
-        .filter(|f| f.first_install.is_some())
-        .count();
-    assert_eq!(targets().count(), count);
-    for target in targets() {
-        match target.profile.driver {
-            Driver::FocusN2 => {
-                dygma::package(target).unwrap();
-            }
-            _ => dfu::validate(target, target.image().unwrap()).unwrap(),
-        }
     }
 }

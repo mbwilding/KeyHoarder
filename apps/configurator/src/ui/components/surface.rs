@@ -4,6 +4,110 @@ use crate::app::{State, Tone};
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
 
+pub fn keyboard_entry(
+    p: &Palette,
+    key: &str,
+    board: Option<&keyboards::Keyboard>,
+    name: &str,
+    subtitle: &str,
+    button: &str,
+    run: impl Fn(&mut State) + 'static,
+) -> El {
+    let narrow = crate::ui::narrow();
+    let mut item = p
+        .frame(row(), p.line)
+        .key(key)
+        .role("button")
+        .label(format!("{button} {name}"))
+        .focusable(true)
+        .w_full()
+        .items_center()
+        .gap(if narrow { 10. } else { 24. })
+        .padding(if narrow { 14. } else { 20. })
+        .radius(12.)
+        .fill(p.card)
+        .hover_fill(p.surface_hover())
+        .on_press(run);
+    if !narrow && let Some(layout) = board {
+        item = item.child(
+            el().size(180., 88.)
+                .center()
+                .radius(8.)
+                .fill(p.well)
+                .child(super::keyboard::thumbnail(p, layout, [148., 72.], None)),
+        );
+    }
+    item.child(
+        col()
+            .grow(1.)
+            .shrink()
+            .gap(6.)
+            .child(
+                text(name)
+                    .font(if narrow { theme::HEADING } else { theme::TITLE })
+                    .color(p.text)
+                    .wrap(),
+            )
+            .child(text(subtitle).font(theme::BODY).color(p.muted).wrap()),
+    )
+    .child(if p.dark {
+        el().px(14.)
+            .h(36.)
+            .center()
+            .radius(theme::RADIUS)
+            .fill(p.accent.alpha(0.2))
+            .child(text(button).font(theme::STRONG).color(p.accent_soft))
+    } else {
+        row()
+            .items_center()
+            .gap(6.)
+            .child(text(button).font(theme::TOOL).color(p.accent_soft))
+            .child(
+                el().size(16., 16.).shape(
+                    rune::Shape::new()
+                        .stroke_svg("M6 3l5 5-5 5", 1.6, rune::LineCap::Round, p.accent_soft)
+                        .view_box(16., 16.),
+                ),
+            )
+    })
+}
+
+pub fn alert(p: &Palette, title: &str, detail: &str) -> El {
+    let accent = p.bad;
+    row()
+        .w_full()
+        .gap(12.)
+        .padding(14.)
+        .radius(theme::CARD_RADIUS)
+        .fill(p.card.mix(accent, if p.dark { 0.04 } else { 0.08 }))
+        .border(1., p.card.mix(accent, 0.65))
+        .child(
+            el().size(22., 22.)
+                .center()
+                .radius(11.)
+                .border(2., accent)
+                .child(text("!").font(theme::HEADING).color(accent)),
+        )
+        .child(
+            col()
+                .grow(1.)
+                .shrink()
+                .min_w(0.)
+                .gap(5.)
+                .child(
+                    text(title)
+                        .font(theme::HEADING)
+                        .color(if p.dark {
+                            accent.mix(p.text, 0.18)
+                        } else {
+                            accent
+                        })
+                        .wrap(),
+                )
+                .child(text(detail).font(theme::BODY).color(p.text).wrap().w_full()),
+        )
+}
+
 pub fn card(p: &Palette, title: &str, body: El) -> El {
     let mut c = p
         .frame(col(), p.line)

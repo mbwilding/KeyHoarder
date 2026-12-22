@@ -2,6 +2,12 @@
 
 **The [fourth wired Rust trial](#fourth-wired-rust-trial) passed on 19 December 2026. The last verified build reported both settings pages blank. All 43 settings were restored to RAM.** The [second trial](#second-wired-rust-trial) captured SPI activity and the [second rollback](#second-stock-rollback) restored both side IDs and all settings after a power cycle. The [first Rust trial](#first-wired-rust-trial) reached USB but failed to register either half. [Physical recovery and rollback](#first-physical-stock-rollback) succeeded. Recovery from an interrupted upload remains untested.
 
+## Return to stock with desktop Bazecor
+
+On 23 December 2026 the owner reported a successful [return to stock](../README.md#return-to-stock) on a Dygma Defy with the Wireless Neuron. They described two ways to reach the same recovery button while connecting USB. A pin can reach it through the side opening on this enclosure, or the cover can be removed while the Neuron is unplugged to press the button directly.
+
+The owner ran the recovery flash in desktop Bazecor, restarted Bazecor and ran **Firmware Update** a second time. This confirms the recovery sequence on that keyboard. No individual scanner readbacks or pairing checks were recorded for this run.
+
 ## Observed USB cycle
 
 Bazecor 1.14.0 was closed before disconnection. Both private backup copies matched the original USB identity. The Linux watcher sampled cached sysfs data every 100 ms. No port was opened by the observer and no Focus, reset or upload command was sent.
@@ -93,7 +99,7 @@ Record entry and return separately, with elapsed times, USB product IDs, CDC bin
 
 ## Identifying the wireless enclosure
 
-Dygma [lists a black Neuron](https://dygma.com/products/dygma-defy) with the Defy. The [white case photo](https://support.dygma.com/hc/article_attachments/31140481480477) shows a small round opening below the seam along the long edge. The [board photo](https://support.dygma.com/hc/article_attachments/31140481483037) shows two adjacent buttons, with the one aligned to the opening circled. The standard procedure involves removing the board. The pin procedure in the same guide applies to the wired Y model. Never identify the button by color alone.
+Dygma [lists a black Neuron](https://dygma.com/products/dygma-defy) with the Defy. The [white case photo](https://support.dygma.com/hc/article_attachments/31140481480477) shows a small round opening below the seam along the long edge. The [board photo](https://support.dygma.com/hc/article_attachments/31140481483037) shows two adjacent buttons, with the one aligned to the opening circled. Dygma’s [standard Neuron procedure](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) shows the board removed. The owner also reported [access through the side opening](#return-to-stock-with-desktop-bazecor) on this Wireless Neuron. The wired Y model has a different enclosure. Use the opening to identify the button.
 
 ## Escape during a Bazecor update
 

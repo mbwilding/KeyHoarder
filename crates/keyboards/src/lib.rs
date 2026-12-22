@@ -203,6 +203,13 @@ impl Keyboard {
 
 include!(concat!(env!("OUT_DIR"), "/keyboards.rs"));
 
+pub fn install_artifacts() -> impl Iterator<Item = &'static str> {
+    ALL.iter()
+        .flat_map(|k| k.firmware)
+        .filter_map(|f| Some((f.artifact, f.first_install?.scanner_artifact)))
+        .flat_map(|(controller, scanner)| core::iter::once(controller).chain(scanner))
+}
+
 /// Layouts without a firmware target may use a USB identity shared by unrelated devices.
 pub fn find_usb(id: (u16, u16)) -> Option<&'static Keyboard> {
     ALL.iter()

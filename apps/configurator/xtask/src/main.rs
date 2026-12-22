@@ -71,9 +71,38 @@ fn build() -> Result<PathBuf> {
         fs::copy(entry.path(), out.join(entry.file_name()))?;
     }
     branding::write(&out)?;
+    if let Some(dir) = std::env::var_os("KEYHOARDER_WEB_FIRMWARE") {
+        publish_firmware(&root.join(dir), &out.join("firmware"))?;
+    }
     let size = fs::metadata(out.join("app_bg.wasm"))?.len();
     println!("Built {} ({} KiB wasm)", out.display(), size / 1024);
     Ok(out)
+}
+
+fn publish_firmware(source: &Path, out: &Path) -> Result<()> {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+
+    let expected = fs::read_to_string(source.join("SHA256SUMS"))?;
+    fs::create_dir(out)?;
+    let mut sums = String::new();
+    for artifact in keyboards::install_artifacts() {
+        let name = format!("{artifact}.bin");
+        let bytes = fs::read(source.join(&name))?;
+        let mut line = String::new();
+        for b in Sha256::digest(&bytes) {
+            write!(line, "{b:02x}")?;
+        }
+        write!(line, "  {name}")?;
+        if !expected.lines().any(|entry| entry == line) {
+            return Err(format!("Firmware changed during build. Check {name}.").into());
+        }
+        fs::write(out.join(name), bytes)?;
+        sums.push_str(&line);
+        sums.push('\n');
+    }
+    fs::write(out.join("SHA256SUMS"), sums)?;
+    Ok(())
 }
 
 fn mime(path: &Path) -> &'static str {

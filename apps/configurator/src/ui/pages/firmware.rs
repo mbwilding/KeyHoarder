@@ -40,11 +40,17 @@ fn update(s: &State, p: &Palette) -> El {
         return col()
             .gap(12.)
             .child(note(if ready {
-                "Disconnect from the editor to update over USB. You can back up the current firmware before installing."
+                "The USB installer backs up your current firmware before updating."
             } else {
                 "Save or discard your changes before updating the firmware."
             }))
-            .child(row().child(controls::primary(p, "firmware-dfu", "Continue to USB update", ready, State::open_dfu)));
+            .child(row().child(controls::primary(
+                p,
+                "firmware-dfu",
+                "Continue to USB update",
+                ready,
+                State::open_dfu,
+            )));
     }
     let instructions = s
         .ready()
@@ -53,7 +59,7 @@ fn update(s: &State, p: &Palette) -> El {
     if !s.supports_flash() && !s.flash.busy() {
         return match instructions {
             None => match &s.flash {
-                Flash::Failed(why) => note(why).key("flash-failed"),
+                Flash::Failed(why) => surface::alert(p, "Update failed", why).key("flash-failed"),
                 _ => note("Connect a supported keyboard to install firmware."),
             },
             Some(words) => col()
@@ -81,7 +87,7 @@ fn update(s: &State, p: &Palette) -> El {
     let mut card = col()
         .gap(12.0)
         .child(note(
-            "Choose the matching Neuron .bin linked at 0x2E000. Without key entry, the next update requires the internal button. Save your changes first.",
+            "Choose a Neuron .bin linked at 0x2E000. Builds without loader entry require the internal button for future updates.",
         ))
         .child(chosen)
         .child(
@@ -172,14 +178,7 @@ fn update(s: &State, p: &Palette) -> El {
                 .font(theme::STRONG)
                 .color(p.good),
         ),
-        Flash::Failed(why) => card.child(
-            text(why.clone())
-                .key("flash-failed")
-                .font(theme::STRONG)
-                .color(p.bad)
-                .wrap()
-                .w_full(),
-        ),
+        Flash::Failed(why) => card.child(surface::alert(p, "Update failed", why).key("flash-failed")),
     };
     card
 }

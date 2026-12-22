@@ -4,19 +4,21 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 fn main() {
     println!("cargo::rerun-if-env-changed=KEYHOARDER_WEB_FIRMWARE");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let mut list = String::from("static IMAGES: &[(&str, &[u8])] = &[");
+    let mut list = String::from("static IMAGES: &[Asset] = &[");
     let mut bundle = Sha256::new();
     if let Some(dir) = env::var_os("KEYHOARDER_WEB_FIRMWARE") {
         let dir = PathBuf::from(dir);
         let sums = dir.join("SHA256SUMS");
         println!("cargo::rerun-if-changed={}", sums.display());
         let sums = fs::read_to_string(sums).expect("run cargo xtask web-firmware first");
-        let mut add = |name: &str| {
-            let path = dir.join(name);
+        for artifact in keyboards::install_artifacts() {
+            let name = format!("{artifact}.bin");
+            let path = dir.join(&name);
             println!("cargo::rerun-if-changed={}", path.display());
             let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{} {e}", path.display()));
+            let sha256 = Sha256::digest(&bytes);
             let mut expected = String::new();
-            for b in Sha256::digest(&bytes) {
+            for b in sha256 {
                 write!(expected, "{b:02x}").unwrap();
             }
             write!(expected, "  {name}").unwrap();
@@ -25,26 +27,19 @@ fn main() {
                 "Wrong firmware digest for {name}"
             );
             bundle.update(expected.as_bytes());
-            fs::write(out.join(name), bytes).unwrap();
             writeln!(
                 list,
-                "({name:?}, include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}\"))),"
+                "Asset {{ name: {name:?}, size: {}, sha256: {:?} }},",
+                bytes.len(),
+                sha256.as_slice()
             )
             .unwrap();
-        };
-        for f in keyboards::ALL.iter().flat_map(|k| k.firmware) {
-            if let Some(install) = f.first_install {
-                add(&format!("{}.bin", f.artifact));
-                if let Some(scanner) = install.scanner_artifact {
-                    add(&format!("{scanner}.bin"));
-                }
-            }
         }
     }
     list.push_str("];");
     writeln!(
         list,
-        "const BUNDLE:[u8;32]={:?};",
+        "pub(crate) const BUNDLE: [u8;32] = {:?};",
         bundle.finalize().as_slice()
     )
     .unwrap();

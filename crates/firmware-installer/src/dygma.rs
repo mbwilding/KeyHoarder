@@ -7,24 +7,7 @@ pub mod native;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-use crate::{Driver, Target};
 use neuron_loader::{Image, Op, Stage, reply, script};
-
-pub fn package(target: Target) -> Result<(&'static [u8], Image, Vec<Op>), String> {
-    if target.profile.driver != Driver::FocusN2 {
-        return Err("Wrong controller type.".into());
-    }
-    let scanner = Target::part(
-        target
-            .profile
-            .scanner_artifact
-            .ok_or("Missing scanner profile.")?,
-    )?;
-    focus::validate(scanner)?;
-    let controller = Image::from_bin(target.image()?).map_err(|e| e.text())?;
-    let ops = neuron_loader::stock_script(&controller).map_err(|e| e.text())?;
-    Ok((scanner, controller, ops))
-}
 
 fn refused(stage: neuron_loader::Stage, why: &str) -> String {
     format!("{} ({why})", neuron_loader::failure(stage))

@@ -1,6 +1,6 @@
 # Bazecor 1.13.0 recovery from the Wireless Neuron bootloader
 
-**The source supports uploading the Neuron without flashing the halves. Pairing preservation remains unverified.** This is a static review of tag `v1.13.0`. No hardware trial was performed. The [recovery gates](recovery.md) still apply.
+**The source supports uploading the Neuron without flashing the halves. Pairing preservation remains unverified.** This is a static review of tag `v1.13.0`. For the procedure the owner confirmed on hardware, see [Return to stock](../README.md#return-to-stock). The [recovery gates](recovery.md) still apply.
 
 ## Where writes begin
 

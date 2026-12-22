@@ -6,6 +6,8 @@ publish = false
 description = "Builds KeyHoarder for the browser with wasm-bindgen and serves it on localhost."
 
 [dependencies]
+keyboards.workspace = true
+sha2.workspace = true
 wasm-bindgen-cli-support = "=0.2.130"
 png = "0.18"
 rune-svg = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962006d8b5b48de7760ea07157", features = ["text"] }

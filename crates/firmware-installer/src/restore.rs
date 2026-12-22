@@ -28,13 +28,13 @@ impl Pending {
         Ok(Self {
             phase: Phase::Scanners,
             artifact: target.firmware.artifact.into(),
-            bundle: crate::BUNDLE,
+            bundle: crate::package::BUNDLE,
             chip,
             settings: record(model).map_err(|e| e.to_string())?,
         })
     }
     pub fn same_bundle(&self) -> bool {
-        self.bundle == crate::BUNDLE
+        self.bundle == crate::package::BUNDLE
     }
     pub fn target(&self) -> Option<Target> {
         crate::targets()

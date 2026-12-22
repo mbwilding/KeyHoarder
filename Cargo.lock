@@ -241,8 +241,10 @@ dependencies = [
 name = "configurator-xtask"
 version = "0.1.0"
 dependencies = [
+ "keyboards",
  "png",
  "rune-svg",
+ "sha2",
  "wasm-bindgen-cli-support",
 ]
 

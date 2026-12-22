@@ -135,6 +135,18 @@ pub enum Op {
 /// Every exchange of an install, in order. Nothing is erased unless the loader, its address
 /// and the radio host all matched.
 pub fn script(image: &Image) -> Vec<Op> {
+    install(image, false)
+}
+
+/// First install requires the compatible S140 stack and preserves the reserved pages.
+pub fn stock_script(image: &Image) -> Result<Vec<Op>, Fault> {
+    if image.erase_end() > 0x53000 {
+        return Err(Fault::TooLarge);
+    }
+    Ok(install(image, true))
+}
+
+fn install(image: &Image, stock: bool) -> Vec<Op> {
     let ask = |text: String, expect, seconds, stage| Op::Ask {
         text,
         expect,
@@ -146,6 +158,14 @@ pub fn script(image: &Image) -> Vec<Op> {
         ops.push(ask(text.into(), expect, 2, Stage::Loader));
     }
     ops.push(ask(RADIO.into(), true, 2, Stage::Radio));
+    if stock {
+        ops.push(ask(
+            "C00001000,00025634,f49eac19#".into(),
+            true,
+            2,
+            Stage::Radio,
+        ));
+    }
     let length = image.erase_end() - APP;
     ops.push(ask(
         format!("E{APP:08x},{length:08x}#"),
@@ -186,8 +206,12 @@ pub fn reply(received: &[u8]) -> Option<Result<bool, ()>> {
 /// What a failed exchange means for the keyboard.
 pub fn failure(stage: Stage) -> &'static str {
     match stage {
-        Stage::Loader => "The loader is not the expected one. Nothing was erased.",
-        Stage::Radio => "The radio firmware is not the expected one. Nothing was erased.",
+        Stage::Loader => {
+            "The loader is not the expected one. The Neuron application was not erased."
+        }
+        Stage::Radio => {
+            "The radio firmware is not the expected one. The Neuron application was not erased."
+        }
         Stage::Erase => {
             "Erasing failed. The keyboard stays in its loader until an image is installed."
         }
@@ -208,6 +232,29 @@ mod tests {
         data[..4].copy_from_slice(&0x2002_0000u32.to_le_bytes());
         data[4..8].copy_from_slice(&0x0002_e101u32.to_le_bytes());
         data
+    }
+
+    #[test]
+    fn stock_install_checks_the_stack_before_erasing() {
+        let small = Image::from_bin(&image(PAGE + 8)).unwrap();
+        let ops = stock_script(&small).unwrap();
+        let update = script(&small);
+        assert_eq!(&ops[..5], &update[..5]);
+        assert_eq!(&ops[6..], &update[5..]);
+        assert!(
+            matches!(&ops[5], Op::Ask { text, expect: true, .. } if text == "C00001000,00025634,f49eac19#")
+        );
+        assert!(matches!(
+            ops[6],
+            Op::Ask {
+                stage: Stage::Erase,
+                ..
+            }
+        ));
+        assert_eq!(
+            stock_script(&Image::from_bin(&image(0x53000 - APP)).unwrap()),
+            Err(Fault::TooLarge)
+        );
     }
 
     #[test]

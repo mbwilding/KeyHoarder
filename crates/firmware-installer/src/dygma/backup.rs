@@ -1,0 +1,261 @@
+//! Bazecor exports. Commands on the wire always come from this list.
+use crate::{Driver, Target};
+use keyboard_settings::{Field, LAYER_NAMES_COUNT, MAX_RECORD, Model};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+struct Export {
+    backup: Vec<Entry>,
+    neuron: Neuron,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    command: String,
+    data: String,
+}
+
+#[derive(Deserialize)]
+struct Neuron {
+    device: Device,
+}
+
+#[derive(Deserialize)]
+struct Device {
+    usb: Usb,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Usb {
+    vendor_id: u16,
+    product_id: u16,
+}
+
+const FIELDS: &[(&str, Field)] = &[
+    ("idleleds.true_sleep", Field::SleepEnabled),
+    ("idleleds.true_sleep_time", Field::SleepDelay),
+    ("idleleds.time_limit", Field::WiredIdle),
+    ("idleleds.wireless", Field::WirelessIdle),
+    ("mouse.speed", Field::MouseSpeed),
+    ("mouse.speedDelay", Field::MouseRepeat),
+    ("mouse.accelSpeed", Field::MouseAcceleration),
+    ("mouse.accelDelay", Field::MouseAccelerationInterval),
+    ("mouse.wheelSpeed", Field::ScrollSpeed),
+    ("mouse.wheelDelay", Field::ScrollRepeat),
+    ("mouse.speedLimit", Field::MouseMaxSpeed),
+    ("wireless.battery.savingMode", Field::BatterySaving),
+    ("wireless.rf.power", Field::TransmitPower),
+    ("wireless.rf.channelHop", Field::ChannelHop),
+    ("led.brightness", Field::WiredKeys),
+    ("led.brightnessUG", Field::WiredUnderglow),
+    ("led.brightness.wireless", Field::WirelessKeys),
+    ("led.brightnessUG.wireless", Field::WirelessUnderglow),
+    ("qukeys.overlapThreshold", Field::Overlap),
+    ("qukeys.minimumHoldTime", Field::MinimumHold),
+    ("qukeys.minimumPriorInterval", Field::TypingProtection),
+    ("superkeys.holdstart", Field::HoldTime),
+    ("superkeys.timeout", Field::DoubleTapWindow),
+    ("combos.window", Field::ChordWindow),
+    ("combos.idleTime", Field::ChordIdle),
+    ("autoshift.timeout", Field::AutoShiftHold),
+    ("autoshift.enabled", Field::AutoShiftEnabled),
+    ("capsword.timeout", Field::CapsWordIdleTimeout),
+    ("capsword.enabled", Field::CapsWordEnabled),
+];
+
+const STOCK_ONLY: &[&str] = &[
+    "led.fade",
+    "qukeys.holdTimeout",
+    "superkeys.waitfor",
+    "superkeys.repeat",
+    "superkeys.overlap",
+];
+
+pub struct Backup {
+    pub target: Target,
+    pub model: Model,
+    pub(super) checks: Vec<(&'static str, Vec<u16>)>,
+}
+
+fn invalid() -> String {
+    "Choose a complete Bazecor JSON backup for this keyboard.".into()
+}
+
+impl Backup {
+    pub fn parse(target: Target, bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > 512 * 1024 {
+            return Err(invalid());
+        }
+        let file: Export = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+        let usb = file.neuron.device.usb;
+        let board = target.keyboard;
+        if target.profile.driver != Driver::FocusN2
+            || (usb.vendor_id, usb.product_id) != target.usb()
+        {
+            return Err(invalid());
+        }
+        let mut data = BTreeMap::new();
+        for entry in file.backup {
+            if data.insert(entry.command, entry.data).is_some() {
+                return Err(invalid());
+            }
+        }
+        data.remove("wireless.rf.syncPairing");
+        let mut checks = Vec::new();
+        let mut take = |name: &'static str, count: usize| -> Result<Vec<u16>, String> {
+            let raw = data.remove(name).ok_or_else(invalid)?;
+            let values = raw
+                .split_ascii_whitespace()
+                .map(str::parse::<u16>)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| invalid())?;
+            if values.len() != count {
+                return Err(invalid());
+            }
+            checks.push((name, values.clone()));
+            Ok(values)
+        };
+
+        let mut model = Model::default();
+        for &(name, field) in FIELDS {
+            model
+                .set(field, take(name, 1)?[0])
+                .map_err(|_| format!("Unsupported value for {name}."))?;
+        }
+        for name in STOCK_ONLY {
+            take(name, 1)?;
+        }
+        let mask = take("capsword.continuation", 1)?[0];
+        for (field, bit) in [
+            (Field::ContinueOnDigits, 1),
+            (Field::ContinueOnBackspace, 4),
+        ] {
+            model
+                .set(field, u16::from(mask & bit != 0))
+                .map_err(|_| invalid())?;
+        }
+        if take("keymap.onlyCustom", 1)?[0] != 1 {
+            return Err("This import requires a custom keymap saved in Bazecor.".into());
+        }
+        let layer = take("settings.defaultLayer", 1)?[0];
+        if usize::from(layer) >= LAYER_NAMES_COUNT && layer != 0x7e {
+            return Err(invalid());
+        }
+        model.set_default_layer(layer);
+        model
+            .set_multi_actions(0, &take("superkeys.map", model.multi_actions().len())?)
+            .map_err(|_| invalid())?;
+        model
+            .set_keys(
+                0,
+                &take("keymap.custom", board.positions() * LAYER_NAMES_COUNT)?,
+            )
+            .map_err(|_| invalid())?;
+        let chords = take("combos.map", model.chords().len())?;
+        if chords[0] > 32 {
+            return Err(invalid());
+        }
+        model.set_chords(&chords).map_err(|_| invalid())?;
+        let mut bytes = |name, len| {
+            take(name, len)?
+                .into_iter()
+                .map(u8::try_from)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| invalid())
+        };
+        model
+            .set_macros(0, &bytes("macros.map", model.macros().len())?)
+            .map_err(|_| invalid())?;
+        model
+            .set_palette(0, &bytes("palette", model.palette().len())?)
+            .map_err(|_| invalid())?;
+        model
+            .set_colors(
+                0,
+                &bytes("colormap.map", usize::from(board.leds) * LAYER_NAMES_COUNT)?,
+            )
+            .map_err(|_| invalid())?;
+        if !data.is_empty() {
+            return Err(invalid());
+        }
+        model.set_mode(0).map_err(|_| invalid())?;
+        while model.remap_step() {}
+        model
+            .encode_record(&mut [0; MAX_RECORD])
+            .map_err(|_| "The imported settings do not fit the keyboard.")?;
+        Ok(Self {
+            target,
+            model,
+            checks,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> serde_json::Value {
+        use serde_json::json;
+        let mut commands = Vec::new();
+        for &(name, field) in FIELDS {
+            commands.push(json!({"command":name, "data":field.range().0.to_string()}));
+        }
+        for name in STOCK_ONLY {
+            commands.push(json!({"command":name, "data":"0"}));
+        }
+        for (name, count, value) in [
+            ("superkeys.map", 774, 0),
+            ("keymap.custom", 800, 4),
+            ("keymap.onlyCustom", 1, 1),
+            ("settings.defaultLayer", 1, 2),
+            ("combos.map", 289, 0),
+            ("macros.map", 2048, 0),
+            ("palette", 64, 255),
+            ("colormap.map", 1780, 0),
+            ("capsword.continuation", 1, 5),
+        ] {
+            commands.push(json!({"command":name,"data":format!("{value} ").repeat(count)}));
+        }
+        json!({"neuron":{"device":{"usb":{"vendorId":0x35ef,"productId":18}}},"backup":commands})
+    }
+
+    #[test]
+    fn strict_import_and_safe_queries() {
+        use serde_json::json;
+        let target = crate::targets()
+            .find(|t| t.keyboard.model == "defy")
+            .unwrap();
+        let parse = |file: &serde_json::Value| Backup::parse(target, file.to_string().as_bytes());
+        let mut file = fixture();
+        file["backup"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"command":"wireless.rf.syncPairing","data":""}));
+        let b = parse(&file).unwrap();
+        assert_eq!(b.checks.len(), 43);
+        assert!(
+            b.checks
+                .iter()
+                .all(|(name, _)| !name.contains("syncPairing"))
+        );
+        assert_eq!(b.model.key(799), Some(4));
+        assert_eq!(b.model.default_layer(), 2);
+        assert_eq!(Field::ContinueOnBackspace.get(b.model.settings()), 1);
+        assert_eq!(Field::ContinueOnDigits.get(b.model.settings()), 1);
+        for command in ["upgrade.neuron", "combos.map", "version\nupgrade.start"] {
+            let extra = json!({"command":command,"data":"0"});
+            let mut f = file.clone();
+            f["backup"].as_array_mut().unwrap().push(extra);
+            assert!(parse(&f).is_err());
+        }
+        for value in ["", "a", "0 1", "65536", "2"] {
+            let mut f = file.clone();
+            f["backup"][0]["data"] = json!(value);
+            assert!(parse(&f).is_err());
+        }
+        file["neuron"]["device"]["usb"]["productId"] = json!(19);
+        assert!(parse(&file).is_err());
+    }
+}

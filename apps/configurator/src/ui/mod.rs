@@ -110,7 +110,18 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
         .child(right)
 }
 
+#[cfg(all(web_firmware, target_arch = "wasm32"))]
+fn installing(s: &State) -> bool {
+    s.page == Page::Firmware
+        && s.ready().is_none()
+        && (s.install.target.is_some() || s.flash == crate::app::Flash::Idle)
+}
+
 fn page(s: &State, p: &Palette, space: &Space) -> El {
+    #[cfg(all(web_firmware, target_arch = "wasm32"))]
+    if installing(s) {
+        return pages::firmware::first_install(s, p);
+    }
     if s.loading || matches!(s.link, Link::Connecting) {
         return surface::empty(p, "Reading the keyboard", "Loading settings…");
     }
@@ -132,6 +143,10 @@ fn dismiss(s: &mut State) {
 }
 
 fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
+    #[cfg(all(web_firmware, target_arch = "wasm32"))]
+    if installing(s) {
+        return None;
+    }
     let (max_w, max_h) = match s.page {
         Page::Layout => return None,
         Page::Devices if s.ready().is_none() => return None,

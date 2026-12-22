@@ -68,7 +68,7 @@ fn update(s: &State, p: &Palette) -> El {
     let mut card = col()
         .gap(12.0)
         .child(note(
-            "Choose a Defy wireless controller .bin linked at 0x2E000. Without key entry, the next update requires the internal button. Save your changes first.",
+            "Choose the matching Neuron .bin linked at 0x2E000. Without key entry, the next update requires the internal button. Save your changes first.",
         ))
         .child(chosen)
         .child(
@@ -124,7 +124,7 @@ fn update(s: &State, p: &Palette) -> El {
                 .w_full(),
         ),
         Flash::Entering => card.child(note("Waiting for the loader to appear.")),
-        Flash::Port => {
+        Flash::Port {..} => {
             let card = card.child(note(
                 "The keyboard is in its loader. Choose its serial port to continue.",
             ));
@@ -200,3 +200,8 @@ pub fn view(s: &State, p: &Palette) -> El {
             .child(surface::card(p, "Update", update(s, p))),
     )
 }
+
+#[cfg(all(web_firmware, target_arch = "wasm32"))]
+mod install;
+#[cfg(all(web_firmware, target_arch = "wasm32"))]
+pub use install::first_install;

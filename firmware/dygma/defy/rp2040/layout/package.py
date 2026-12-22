@@ -25,3 +25,12 @@ def build(elf, metadata, current, strip):
     return (
         bytes(seal).ljust(PAGE, b"\0") + bytes(program) + bytes(-len(program) % BLOCK)
     )
+
+
+if __name__ == "__main__":
+    import sys
+    from pathlib import Path
+    from check import inspect
+
+    application = Path(sys.argv[1]).read_bytes()
+    Path(sys.argv[2]).write_bytes(build(application, inspect(application), 255, 255))

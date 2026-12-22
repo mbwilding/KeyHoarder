@@ -2,7 +2,7 @@
 
 [KeyHoarder](https://keyhoarder.com/) runs on desktop and in the browser. The app uses Rune with shared controls and a keycap mark.
 
-Settings use the [HID configuration protocol](../../docs/config-protocol.md). Serial access is reserved for the Neuron bootloader. Stock recovery uses [desktop Bazecor](../../docs/neuron-flash.md#return-to-stock-with-bazecor). Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** restores the last saved or loaded values in place. It sends only the changed parts and keeps the selected layer, key and tab. It cannot identify unsaved edits made before connection.
+Settings use the [HID configuration protocol](../../docs/config-protocol.md). The Dygma installer uses Web Serial for stock Focus and the Neuron loader. ZSA installation uses WebUSB. Stock recovery uses [desktop Bazecor](../../docs/neuron-flash.md#return-to-stock-with-bazecor). Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** restores the last saved or loaded values in place. It sends only the changed parts and keeps the selected layer, key and tab. It cannot identify unsaved edits made before connection.
 
 On the Defy, connect the Neuron to the computer by USB to configure it. The [Bluetooth typing trial](../../docs/connection.md#configurator-access) suspends USB until the trial ends. Its Bluetooth HID service does not expose the configuration collection. RF between the halves and a USB Neuron can use the same USB configuration path once the wireless scanner link works.
 
@@ -63,6 +63,10 @@ Click the result of a chord to edit it. Pick the main key and modifiers in any o
 Before saving, KeyHoarder reads back the key assignments and multi-action entries. A mismatch stops the save. Changes made while saving stay pending.
 
 **Meh** holds Ctrl, Alt and Shift together. **Hyper** adds Super, Win or Cmd. Both include Shift, so the keycap shows the chord name once even when the stored base key is Left Shift. A shortcut with another key still shows it, for example **Hyper+A**.
+
+The Pages build offers [Install from stock](../../docs/hosted-firmware.md) in Keyboard Manager before connection. The Defy Wireless installer verifies both scanners and the Neuron, then restores and saves the converted settings on the same chip. The STM32 Voyager and revision A Moonlander installers back up internal flash and verify the result before restart. Physical migration and recovery tests are outstanding.
+
+**Settings → Backups** also accepts Bazecor JSON exports for Defy Wireless with a compatible custom keymap. Keep the original export for Bazecor. The [import limits](../../docs/hosted-firmware.md#checks-and-limits) include pairing data and desktop names.
 
 **Settings → Backups** saves the current settings, including unsaved edits, in a TOML file such as `dygma-defy-2026-12-22-21-05-37.toml`. The suggested name uses the local date and time. The file contains the keyboard identity, named settings, layers, key codes and tables. Lighting data follows the keyboard manifest. Only the used portions of macro, chord and multi action tables need storing. KeyHoarder fills trailing defaults during reconstruction.
 

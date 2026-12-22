@@ -1,23 +1,61 @@
-# Hosted firmware proposal
+# Hosted firmware
 
-The [Pages workflow](../.github/workflows/pages.yml) currently builds the Configurator. The browser can open a local controller image and update a supported KeyHoarder Defy Neuron over WebHID and Web Serial. The [coordinated updater](neuron-flash.md#coordinated-defy-update) runs on Linux. Browser support for first installs and coordinated updates still needs implementation and hardware tests.
+Choose **Keyboard Manager → Install from stock** before connecting a keyboard. The [web build](#building-the-web-app) lists each controller that declares a first install profile. These browser installers have passed simulated USB tests. Physical migration and recovery testing is still outstanding. Keep another input device handy and leave USB power connected throughout installation.
 
-## Catalogue
+| Keyboard | Supported hardware | Browser access | Backup |
+| --- | --- | --- | --- |
+| [Dygma Defy](#defy-first-install-preview) | Wireless Neuron with both halves cabled | Web Serial and WebHID | Fresh Bazecor JSON, converted and restored automatically |
+| [ZSA Voyager](#zsa-dfu) | STM32 with Ignition | WebUSB | 248 KiB of internal flash above the loader |
+| [ZSA Moonlander Mark I](#zsa-dfu) | Revision A | WebUSB | 256 KiB of internal flash |
 
-Keep the build recipe, hardware revision, loader type and user instructions in each [keyboard manifest](keyboards.md). A model can have several components. A component can serve several targets, as with the Defy scanner image. An existing loader should need only manifest data for another compatible model. A different wire protocol needs a driver and tests. Keep erase limits, sequencing and identity checks in the driver.
+Use a desktop browser that supports the listed APIs over HTTPS or localhost. Close other flashing tools. Connect only the keyboard being installed. Browser permission prompts can require a new device selection after a USB identity change.
 
-Use a release job to build and test the selected firmware once. Have Pages copy the approved, versioned release files to `/firmware/<release>/<vendor>/<model>/` and generate `/firmware/index.json` from the manifests and actual artefacts. Include release and source revision, model, hardware revision, driver, initial install and update support, component, target, length and SHA256. Publish only complete sets. Keep the previous tested release for recovery. A new site deployment should not automatically offer an experimental build to every owner.
+## Defy first install preview
 
-Add **Install firmware** to Keyboard Manager before connection. Stock firmware and bootloaders may have no KeyHoarder interface. Let the owner select a model and revision, then check the actual USB descriptors and memory map before enabling a write. Use the same catalogue for the connected keyboard’s Firmware page. Download and verify the entire selected set before restarting. Save backups locally. Require a new confirmation after any interruption. Verify readback and settings before reporting success.
+**Experimental wired use only.** Switch both batteries off and cable both halves. Wireless operation and charging are unverified. Locate the [Neuron recovery button](neuron-flash.md#return-to-stock-with-bazecor) and keep desktop Bazecor available.
 
-## Drivers
+1. Export a fresh Bazecor JSON backup with a custom keymap. Keep the original file and close Bazecor. [Stock loader entry](neuron-flash.md#software-bootloader-entry) can erase settings.
+2. Select **Dygma Defy**, choose the backup, then select **Select keyboard and install**. Choose the stock serial port. Wait for the prompt before tapping the top left key on the left half once.
+3. After both scanners verify, select **Choose N2 loader** for the same Neuron. Web Serial cannot prove physical continuity across this restart. Stop if the expected loader does not appear or another keyboard is connected.
+4. The app looks for the restarted keyboard over WebHID. If prompted, select **Connect and restore** and grant access. The installer checks the chip ID, controller, protocol and settings layout before writing. It reads the imported values back, saves once, then checks every value and the save status again. Existing saved settings are only compared. Different saved settings stop automatic restore.
+5. Check typing, lighting and your layers after a power cycle. If you need a manual import, use **Settings → Backups** and select the original JSON. Review the result and select **Save changes**.
 
-| Hardware | First install and updates |
-| --- | --- |
-| Voyager STM32 | Use [WebUSB](https://developer.chrome.com/docs/capabilities/usb) for the DFU loader. Require `3297:0791`, the exact flash map and [application bounds](../README.md#zsa-voyager). Preserve the first 8 KiB and settings. Refuse the GD32 loader. |
-| Moonlander Mark I revision A | Share the DFU transport. The ROM loader `0483:df11` is generic. Check the full backup for the matching application identity and [revision A layout](../tools/flash-moonlander.py) before writing. Check every byte after writing. Refuse revision B and unknown boards. |
-| Defy Wireless Neuron with KeyHoarder | Use [WebHID](https://developer.chrome.com/docs/capabilities/hid) to back up and arm a single session. After one physical tap, use [Web Serial](https://developer.chrome.com/docs/capabilities/serial) for the right and left scanners, then the Neuron. Skip matching images. Stop on an unknown installed image or failed verification. The browser may need another device selection when USB changes identity. |
-| Stock Defy | Treat first install separately. The [stock entry path](neuron-flash.md#software-bootloader-entry) can erase settings. Keep this unavailable until the stock backup, migration, scanner transition and a tested return to stock are supported. Never offer the standard development Neuron build as a release. |
-| Corne Mini Choc | Offer left and right UF2 downloads from the same [ZMK build](https://github.com/mbwilding/zmk-config/blob/HEAD/build.yaml) with clear side labels. Check the nice!nano v2 and display variant. With the current ZMK layout, hold Enter and Delete, then press the inner home row key on the desired side. [Copy its UF2](https://zmk.dev/docs/user-setup) to the root of the mounted drive. Wait for it to restart and repeat on the other side. No browser USB write driver is needed. |
+The browser keeps the converted settings record, chip ID, target, build fingerprint and progress in this tab’s session storage. It never uploads the export or puts it in local storage. Successful restore and explicit cancellation clear the temporary copy. Refreshing at a chooser can resume that step. An interrupted firmware write requires recovery. An updated package cannot silently replace the controller image between stages. If session storage is unavailable, the install stops before upgrade activation.
 
-Check the browser’s available APIs and provide the tested external install instructions when unavailable. Include [ZSA’s platform setup](https://www.zsa.io/flash) where relevant. Test wrong revisions, stale or absent files, multiple matching loaders, rejected permissions, replugging, failed verification and recovery in simulation before any new live install.
+### Checks and limits
+
+The [Focus driver](../crates/firmware-installer/src/dygma/focus.rs) uses the model name reported by `hardware.version`, the advertised upgrade commands and the actual replies. The stock release string and previous application checksum do not determine eligibility. The [2.6.0 evidence](defy-2.6.0.md) is the reference for the tested export format. Other releases must provide compatible commands, complete data and the same loader layout. The original Raise and Raise 2 have no matching KeyHoarder firmware profiles here.
+
+The [importer](../crates/firmware-installer/src/dygma/backup.rs) handles all ten layers, Superkeys, chords, macros, palette, colours and supported settings. It starts in layer colour mode. Pairing data, desktop labels, layer fade, the separate Qukeys hold timeout and the Superkeys wait, repeat and overlap options do not transfer. Some wireless actions remain inactive. The driver compares all 43 supported backup commands numerically and never requests RF pairing information. It never sends arbitrary commands from the file.
+
+Both scanner programs must validate before the first write. The driver checks the hardware, flash address and advertised block limit, records each original seal and checks it again before writing. It writes 256 byte blocks from offset `0x5000`, verifies the new seal and requests validation. The right half finishes before the left starts. This bridge supports block CRCs and program validation without a full flash readback.
+
+The [N2 script](../crates/neuron-loader/src/lib.rs) checks the loader, MBR pointer, RF host, S140 stack and erase boundary before erasing the controller application. This is after scanner installation and possible settings erasure. The application CRC must pass before start. A controller refusal leaves the updated scanners in place. Stop on a write failure and use [desktop recovery](neuron-flash.md#return-to-stock-with-bazecor). Bazecor can [skip a damaged half](defy-halves.md#restoring-stock-with-bazecor) if only its seal survived. The Neuron button alone cannot repair a scanner.
+
+For a keyboard already running KeyHoarder, the existing Firmware Update page accepts a local Neuron image. The [coordinated Linux updater](neuron-flash.md#coordinated-defy-update) checks all three components.
+
+## ZSA DFU
+
+Save your Oryx layout separately. The flash backup excludes external EEPROM. The installer uses the KeyHoarder layout and does not convert Oryx settings.
+
+1. Select your model. Follow the reset instructions for that keyboard and select **Connect and read flash**.
+2. Select **Download backup**. Confirm that the file is saved before selecting **Install KeyHoarder**.
+3. The [DFU driver](../crates/firmware-installer/src/dfu.rs) reads the device again, compares it with the backup and replaces only the application pages. It compares every exposed byte, including untouched pages, before requesting a restart. Reconnect in Keyboard Manager and check your layout.
+
+Voyager requires `3297:0791` and 124 pages of 2 KiB starting at `0x08002000`. This leaves the first 8 KiB intact. The GD32 loader is unsupported. Moonlander requires `0483:df11` and 128 pages of 2 KiB starting at `0x08000000`. This is a generic STM32 loader, so the installed image must also identify the expected keyboard revision. Both builds leave settings at `0x0801C000` and above untouched. For the desktop procedures see [Voyager](../README.md#zsa-voyager) and [Moonlander](../README.md#zsa-moonlander).
+
+## Building the web app
+
+The [Pages workflow](../.github/workflows/pages.yml) builds the current revision before compiling WebAssembly. Install Python 3, Rust with `rust-src` and the targets `wasm32-unknown-unknown`, `thumbv7em-none-eabihf` and `thumbv6m-none-eabi`. Run these commands from the repository root.
+
+```sh
+cargo fetch --locked
+cargo xtask web-firmware
+export KEYHOARDER_WEB_FIRMWARE="$PWD/target/web-firmware"
+cargo test --locked -p firmware-installer -p neuron-loader
+cargo config-web build
+```
+
+Use `cargo config-web serve` with the same environment for localhost. Without the environment variable the development app omits first install. The [firmware task](../tools/xtask/src/firmware.rs) reads the [manifests](keyboards.md#manifest), builds the selected STM32 images, uses the Neuron clock and settings build, and seals the shared RP2040 scanner image. The [installer build](../crates/firmware-installer/build.rs) verifies each required binary against the generated SHA256 list and embeds it in WebAssembly. Missing or altered images fail the build. The checksums identify the outputs of this build. They do not attest to a hardware test or independent approval.
+
+The Corne Mini has no native firmware target. Its [ZMK build](https://github.com/mbwilding/zmk-config/blob/HEAD/build.yaml) produces separate UF2 files for the two nice!nano v2 controllers. Check the display variant, enter the bootloader on each side and [copy the matching UF2](https://zmk.dev/docs/user-setup) to the mounted drive.

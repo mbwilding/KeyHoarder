@@ -28,7 +28,10 @@ pub enum Flash {
     /// The keyboard is restarting into its loader.
     Entering,
     /// The browser needs the owner to choose the loader's serial port.
-    Port,
+    Port {
+        usb: (u16, u16),
+        loader: (u16, u16),
+    },
     Running {
         stage: Stage,
         done: usize,
@@ -101,13 +104,18 @@ impl State {
         }
     }
 
-    /// Whether the connected keyboard is one this loader script was written for.
-    pub fn supports_flash(&self) -> bool {
-        self.ready().is_some_and(|kb| {
-            let device = &kb.device;
-            (device.vendor.as_str(), device.model.as_str()) == ("dygma", "defy")
-                && (device.board == "neuron-wireless" || self.simulated())
+    pub fn focus_target(&self) -> Option<firmware_installer::Target> {
+        let kb = self.ready()?;
+        firmware_installer::targets().find(|t| {
+            t.profile.driver == firmware_installer::Driver::FocusN2
+                && (t.keyboard.vendor, t.keyboard.model)
+                    == (kb.device.vendor.as_str(), kb.device.model.as_str())
+                && (self.simulated() || t.firmware.board == kb.device.board)
         })
+    }
+
+    pub fn supports_flash(&self) -> bool {
+        self.focus_target().is_some()
     }
 
     pub fn can_flash(&self) -> bool {
@@ -170,6 +178,9 @@ impl State {
         };
         let simulated = matches!(self.port, Port::Sim(_));
         self.flash = Flash::Entering;
+        let Some(target) = self.focus_target() else {
+            return self.fail_flash("The keyboard no longer matches the loader.");
+        };
         self.close();
         self.link = super::Link::Idle;
         self.page = super::Page::Firmware;
@@ -179,21 +190,24 @@ impl State {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(handle) = self.handle.clone() {
-            loader::native::install(firmware.image, handle);
+            loader::native::install(firmware.image, handle, target);
         }
         #[cfg(target_arch = "wasm32")]
         {
-            self.flash = Flash::Port;
+            self.flash = Flash::Port {
+                usb: target.usb(),
+                loader: target.loader(),
+            };
         }
     }
 
-    /// Opens the browser's serial port chooser for the loader and installs through it.
     #[cfg(target_arch = "wasm32")]
     pub fn choose_loader_port(&mut self) {
-        if let (Flash::Port, Some(firmware), Some(handle)) =
+        if let (Flash::Port { usb, loader }, Some(firmware), Some(handle)) =
             (&self.flash, self.firmware.clone(), self.handle.clone())
         {
-            loader::web::install(firmware.image, handle);
+            loader::web::install(firmware.image, handle, *usb, *loader);
+            self.flash = Flash::Entering;
         }
     }
 

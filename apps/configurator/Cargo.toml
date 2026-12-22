@@ -19,16 +19,21 @@ hot = ["rune/hot"]
 chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
+serde_json.workspace = true
+firmware-installer = { path = "../../crates/firmware-installer" }
 hid-reports.workspace = true
 keycap-geometry.workspace = true
 keyboard-lighting = { path = "../../crates/keyboard-lighting" }
 dygma-device = { path = "../../crates/dygma-device" }
-config-client = { path = "../../crates/config-client" }
+config-client = { workspace = true, features = ["model"] }
 keyboard-settings = { path = "../../crates/keyboard-settings" }
 keyboards.workspace = true
 config-protocol = { path = "../../crates/config-protocol" }
 neuron-loader = { path = "../../crates/neuron-loader" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962006d8b5b48de7760ea07157", default-features = false, features = ["extra-widgets"] }
+
+[dev-dependencies]
+embassy-futures.workspace = true
 
 [build-dependencies]
 keyboards.workspace = true
@@ -40,7 +45,6 @@ rune-svg = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-serialport = { version = "4.10.1", default-features = false }
 rune = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962006d8b5b48de7760ea07157", features = ["native-file-dialog"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -59,16 +63,6 @@ web-sys = { version = "0.3", features = [
   "HidDeviceRequestOptions",
   "HidInputReportEvent",
   "Navigator",
-  "ReadableStream",
-  "ReadableStreamDefaultReader",
-  "Serial",
-  "SerialOptions",
-  "SerialPort",
-  "SerialPortFilter",
-  "SerialPortInfo",
-  "SerialPortRequestOptions",
   "Window",
   "Storage",
-  "WritableStream",
-  "WritableStreamDefaultWriter",
 ] }

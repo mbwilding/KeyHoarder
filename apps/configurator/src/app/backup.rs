@@ -4,21 +4,13 @@ mod file;
 
 use super::{State, Tone};
 use crate::model::words;
+use config_client::model::{WRITE_ORDER as TABLES, table_data};
 use config_protocol::{MAX_CHUNK, Request, Response, Table};
 use keyboard_settings::{MAX_RECORD, Model};
 use rune::{FileDialogOptions, FileHandle, Tx};
 
-const TABLES: [Table; 6] = [
-    Table::MultiActions,
-    Table::Keys,
-    Table::Chords,
-    Table::Macros,
-    Table::Palette,
-    Table::Colors,
-];
-
-fn options(title: &str) -> FileDialogOptions {
-    let mut options = FileDialogOptions::new().filter("Keyboard backup", &["toml"]);
+fn options(title: &str, extensions: &[&str]) -> FileDialogOptions {
+    let mut options = FileDialogOptions::new().filter("Keyboard backup", extensions);
     options.title = title.into();
     options
 }
@@ -93,21 +85,12 @@ impl State {
         let names = kb.layer_names.clone();
         let positions = kb.keys.len();
         let sizes = kb.device.tables;
-        let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
-        let keys: Vec<u16> = (0..positions).map(|i| model.key(i).unwrap_or(0)).collect();
         self.discarding = discard;
         for table in TABLES {
             if !lighting && matches!(table, Table::Palette | Table::Colors) {
                 continue;
             }
-            let mut data = match table {
-                Table::MultiActions => bytes(model.multi_actions()),
-                Table::Keys => bytes(&keys),
-                Table::Chords => bytes(model.chords()),
-                Table::Macros => model.macros().to_vec(),
-                Table::Palette => model.palette().to_vec(),
-                Table::Colors => model.colors().unpack().to_vec(),
-            };
+            let mut data = table_data(model, table, positions);
             data.truncate(sizes[table as usize].into());
             if discard {
                 for (index, chunk) in data.chunks(MAX_CHUNK).enumerate() {
@@ -212,11 +195,20 @@ impl State {
         }
     }
 
-    fn read(&mut self, result: std::io::Result<Vec<u8>>) {
+    pub(super) fn read(&mut self, result: std::io::Result<Vec<u8>>) {
         match result {
             Ok(bytes) => {
                 let Some(kb) = self.ready() else { return };
-                match file::decode(kb, &bytes) {
+                let decoded = if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
+                    let Some(target) = self.focus_target() else {
+                        return self
+                            .notify(Tone::Bad, "This keyboard does not support Bazecor imports.");
+                    };
+                    firmware_installer::dygma::Backup::parse(target, &bytes).map(|b| b.model)
+                } else {
+                    file::decode(kb, &bytes)
+                };
+                match decoded {
                     Ok(model) => self.apply_backup(&model, false),
                     Err(why) => self.notify(Tone::Bad, why),
                 }
@@ -266,7 +258,7 @@ impl State {
             Ok(record) => record,
             Err(why) => return self.notify(Tone::Bad, why),
         };
-        let mut dialog = options("Save a settings backup");
+        let mut dialog = options("Save a settings backup", &["toml"]);
         dialog.file_name = Some(file::name(kb));
         tx.pick_save_file(dialog, move |s: &mut State, file, _| match file {
             Ok(Some(file)) => s.write_backup(file, record),
@@ -279,7 +271,14 @@ impl State {
     pub fn open_backup(&mut self, tx: &mut Tx) {
         let id = self.id;
         tx.pick_file(
-            options("Restore a settings backup"),
+            options(
+                "Restore a settings backup",
+                if self.supports_flash() {
+                    &["toml", "json"]
+                } else {
+                    &["toml"]
+                },
+            ),
             move |s: &mut State, file, _| match file {
                 _ if s.id != id => (),
                 Ok(Some(file)) => s.read_backup(file),

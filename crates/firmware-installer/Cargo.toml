@@ -1,0 +1,39 @@
+[package]
+name = "firmware-installer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+config-client = { workspace = true, features = ["model"] }
+config-protocol.workspace = true
+keyboard-settings.workspace = true
+keyboards.workspace = true
+neuron-loader.workspace = true
+defy-half-loader.workspace = true
+dygma-device.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[build-dependencies]
+keyboards.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+embassy-futures.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+serialport = { version = "4.10.1", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+  "Navigator", "Performance", "Window", "ReadableStream", "ReadableStreamDefaultReader",
+  "Serial", "SerialOptions", "SerialPort", "SerialPortFilter", "SerialPortInfo", "SerialPortRequestOptions",
+  "WritableStream", "WritableStreamDefaultWriter", "Usb", "UsbDevice", "UsbDeviceFilter",
+  "UsbDeviceRequestOptions", "UsbConfiguration", "UsbInterface", "UsbAlternateInterface",
+  "UsbControlTransferParameters", "UsbRequestType", "UsbRecipient", "UsbInTransferResult",
+  "UsbOutTransferResult", "UsbTransferStatus"
+] }

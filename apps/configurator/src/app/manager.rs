@@ -117,6 +117,10 @@ impl State {
     }
 
     pub fn discovery_changed(&mut self, found: Vec<Found>, auto_connect: bool) {
+        #[cfg(all(web_firmware, target_arch = "wasm32"))]
+        if self.page == Page::Firmware && self.ready().is_none() {
+            return;
+        }
         if self.flash.busy() {
             return;
         }

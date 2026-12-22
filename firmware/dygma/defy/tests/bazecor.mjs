@@ -172,8 +172,10 @@ async function halves(target, images, expectedWrites, force = false) {
 }
 
 await neuron();
-for (const build of ['wired', 'keys']) {
-    const candidate = readFileSync(`target/half/defy-${build}-lab.bin`);
+const candidates = process.argv.slice(2);
+if (!candidates.length) candidates.push('target/half/defy-wired-lab.bin', 'target/half/defy-keys-lab.bin');
+for (const path of candidates) {
+    const candidate = readFileSync(path);
     assert.ok(valid(candidate) && valid(stock));
     assert.notEqual(candidate.readUInt32LE(20), stock.readUInt32LE(20));
     const installed = await halves(candidate, [stock, stock], [true, true]);

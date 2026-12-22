@@ -35,6 +35,12 @@ artifact = "zsa-moonlander"
 target = "thumbv7em-none-eabihf"
 features = ["device", "rom-dfu", "expander-a7-high"]
 
+[firmware.first_install]
+driver = "stm32-dfu"
+hardware = "Moonlander Mark I"
+loader_usb = [0x0483, 0xdf11]
+description = "Revision A with STM32 DFU. Revision B is unsupported."
+
 [shapes]
 rocket = [[0.0, 0.54], [0.93, 0.0], [1.11, 0.0], [2.04, 0.54], [2.04, 1.27], [0.0, 1.27]]
 

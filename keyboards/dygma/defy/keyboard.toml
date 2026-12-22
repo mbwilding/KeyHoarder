@@ -40,6 +40,12 @@ package = "dygma-neuron-wireless"
 target = "thumbv7em-none-eabihf"
 features = ["device"]
 
+[firmware.first_install]
+driver = "focus-n2"
+hardware = "Defy-wireless"
+loader_usb = [0x35ef, 0x0013]
+description = "Wireless Neuron and both halves. Wired use only."
+
 # Keycap outlines for keys that are not rectangles. Points are in key units from the top
 # left of the key's own box, before its rotation. A key names one with `shape` and mirrors
 # it left to right with `flip`.

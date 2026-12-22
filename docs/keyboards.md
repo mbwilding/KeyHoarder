@@ -44,6 +44,12 @@ package = "dygma-neuron-wireless"
 target = "thumbv7em-none-eabihf"
 features = ["device"]
 
+[firmware.first_install]
+driver = "focus-n2"
+hardware = "Defy-wireless"
+loader_usb = [0x35ef, 0x0013]
+description = "Wireless Neuron and both halves. Wired use only."
+
 [layout]
 keys = [
   { at = [0, 0], x = 0.0, y = 0.6 },
@@ -57,6 +63,7 @@ keys = [
 * `[features]` says which editors and picker tabs KeyHoarder offers. List every feature alphabetically as `true` or `false`. The build checks the list. Set `caps_word = true` to include the key, engine and four settings. Caps Word starts off until enabled in Preferences. With `false`, the firmware omits the state and settings, and the Configurator hides the key and section. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
 * Set `audio = true` only for a controller with a supported speaker. The Moonlander revision A drives PA4 and PA5. Other boards omit the sound driver, music state and audio controls. Host media keys work independently.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
+* Optional `[firmware.first_install]` enables the [browser installer](hosted-firmware.md#building-the-web-app). Use `focus-n2` for the compatible Wireless Neuron and sealed scanner build or `stm32-dfu` for STM32F303 with exactly one of `ignition` and `rom-dfu`. Set `hardware` to the stock Focus model or stock USB product string, `loader_usb` to the loader vendor and product IDs, and `description` to the revision guidance for the picker. Every target needs its own compatible build. New loader protocols require a driver in [firmware-installer](../crates/firmware-installer/src/lib.rs).
 * `[layout]` describes the physical keys. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
 
 ### Mirrored layouts

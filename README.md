@@ -6,6 +6,8 @@ KeyHoarder combines keyboard firmware with a live configurator for desktop and b
 
 ## Build and flash keyboard firmware
 
+The Pages build includes an experimental [Install from stock](docs/hosted-firmware.md) section in Keyboard Manager. It supports the Wireless Neuron Defy with cabled halves, the STM32 Voyager and the revision A Moonlander. Browser migration and recovery still need hardware testing.
+
 Run these commands in Bash from the repository root on Linux. Use `nix develop` for the pinned Rust toolchain. With rustup, install stable Rust, then run `rustup component add rust-src` and `rustup target add thumbv7em-none-eabihf`. Controller builds [rebuild Rust’s core library](docs/neuron-flash.md#firmware-size-checks) to save flash. Run `cargo xtask keyboards` to list the boards.
 
 | Keyboard | Update method |
@@ -70,7 +72,7 @@ Run the following block after a successful build. It limits the image to the 104
 
 A raw binary can trigger a DFU suffix warning in 0.11. Check that the transfer succeeds and `cmp` reports no differences. If verification fails, stay in the loader, check the file and USB connection and repeat the block with a known good build. The reset button can re-enter the loader.
 
-The keyboard should return as **ZSA Voyager** (`3297:1977`). Check the saved layout in KeyHoarder or run the [attached keyboard test](#verify-the-install). The [Voyager firmware](docs/voyager.md#firmware-crate) drives the LEDs. Flashing still requires an external tool.
+The keyboard should return as **ZSA Voyager** (`3297:1977`). Check the saved layout in KeyHoarder or run the [attached keyboard test](#verify-the-install). The [Voyager firmware](docs/voyager.md#firmware-crate) drives the LEDs. The [browser installer](docs/hosted-firmware.md#zsa-dfu) uses the same application bounds.
 
 ## Dygma Defy
 
@@ -78,7 +80,7 @@ This guide covers the **Wireless Neuron** controller. The wired Neuron and the t
 
 The [right scanner trial](docs/neuron-flash.md#revised-right-trial) demonstrated cabled typing and a forced return to stock through the Neuron. The [key LED trial](docs/neuron-flash.md#key-led-trial) also demonstrated layer colours. These builds require both halves cabled and battery switches off. The [underglow trial on both halves](docs/neuron-flash.md#both-strips-on-hardware) limits each strip channel to 4 of 255. Radio remains disabled.
 
-The [Linux updater](docs/neuron-flash.md#coordinated-defy-update) uses one tap of the top left key on a supported KeyHoarder build. It verifies the right scanner, then the left, then the Neuron. Matching firmware skips the write. The browser currently accepts a local Neuron image. See the [hosted firmware proposal](docs/hosted-firmware.md) for first installs, multi-part updates and Corne downloads.
+The [Linux updater](docs/neuron-flash.md#coordinated-defy-update) uses one tap of the top left key on a supported KeyHoarder build. It verifies the right scanner, then the left, then the Neuron. Matching firmware skips the write. The browser currently accepts a local Neuron image. The [first install preview](docs/hosted-firmware.md#defy-first-install-preview) checks Focus capabilities, updates both scanners and the Neuron, then restores and verifies the supported settings from a Bazecor backup.
 
 The [individual recovery service](docs/neuron-flash.md#guarded-scanner-recovery) uses the opposite half’s outermost top key and a separate host request before writing. The [restart commands](docs/neuron-flash.md#restarting-over-hid) let you restart the Neuron or both scanners without unplugging USB.
 

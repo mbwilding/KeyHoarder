@@ -79,17 +79,36 @@ pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
     Ok(model)
 }
 
+pub const WRITE_ORDER: [Table; 6] = [
+    Table::MultiActions,
+    Table::Keys,
+    Table::Chords,
+    Table::Macros,
+    Table::Palette,
+    Table::Colors,
+];
+
+pub fn table_data(model: &Model, table: Table, positions: usize) -> Vec<u8> {
+    let bytes = |w: &[u16]| w.iter().flat_map(|v| v.to_le_bytes()).collect();
+    match table {
+        Table::MultiActions => bytes(model.multi_actions()),
+        Table::Keys => (0..positions)
+            .flat_map(|i| model.key(i).unwrap_or(0).to_le_bytes())
+            .collect(),
+        Table::Chords => bytes(model.chords()),
+        Table::Macros => model.macros().to_vec(),
+        Table::Palette => model.palette().to_vec(),
+        Table::Colors => model.colors().unpack().to_vec(),
+    }
+}
+
 pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Result<()> {
     let device = client.describe()?;
     let scalars = check(client, &device)?;
-    let keys: Vec<u16> = (0..800).map(|i| model.key(i).unwrap_or(0)).collect();
-    let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
-    client.write_table(Table::MultiActions, &bytes(model.multi_actions()))?;
-    client.write_table(Table::Keys, &bytes(&keys))?;
-    client.write_table(Table::Chords, &bytes(model.chords()))?;
-    client.write_table(Table::Macros, model.macros())?;
-    client.write_table(Table::Palette, model.palette())?;
-    client.write_table(Table::Colors, &model.colors().unpack())?;
+    let len = device.tables[Table::Keys as usize] as usize / 2;
+    for table in WRITE_ORDER {
+        client.write_table(table, &table_data(model, table, len))?;
+    }
     for (index, (wire, _)) in scalars.into_iter().enumerate() {
         client.write_scalar(wire, model.scalar(index).ok_or(Error::Unexpected)?)?;
     }

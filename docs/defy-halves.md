@@ -83,6 +83,14 @@ Run the [offline Bazecor test](../firmware/dygma/defy/tests/bazecor.mjs) after t
 node --experimental-vm-modules firmware/dygma/defy/tests/bazecor.mjs
 ```
 
+To check the exact scanner package built by [Pages](hosted-firmware.md#building-the-web-app), pass it as an argument.
+
+```sh
+node --experimental-vm-modules firmware/dygma/defy/tests/bazecor.mjs target/web-firmware/dygma-neuron-wireless-scanner.bin
+```
+
+On 23 December the simulated Bazecor update installed `aa30b203` in 62 blocks per half. A normal update then restored all 863 stock blocks on each half and both programs validated. This assumes the stock Neuron reached the scanner loaders. In four ARM replays of the same build the left scanner set row zero bit zero on press and cleared it on release. The [stock upgrade handler](https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L389-L427) checks row zero and column zero. Physical confirmation with the stock Neuron and these scanners is still unverified.
+
 The test runs the pinned TypeScript Neuron and half flashers with simulated ports, delays, CRC32 and logging. It supplies the images directly. It checks contiguous addresses, the Neuron application payload digest, both half seals, every write and the final flash contents. This exercises the flashing routines only. It does not run the Electron interface, real USB, the stock bridge or physical flash.
 
 | Starting state | Observed result |

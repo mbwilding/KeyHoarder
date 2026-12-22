@@ -467,7 +467,12 @@ impl Trial {
     }
 
     fn build_neuron(&self, target: &Path, args: &[&str]) -> Result<()> {
+        self.build_neuron_for(target, args, "dygma/defy")
+    }
+
+    fn build_neuron_for(&self, target: &Path, args: &[&str], keyboard: &str) -> Result<()> {
         let status = crate::firmware::controller_command(&self.root)
+            .env("KEYBOARD", keyboard)
             .args([
                 "--offline",
                 "--target",
@@ -893,6 +898,10 @@ impl Trial {
 
     /// The patched Embassy build, formerly `tools/trial/bounded/build.sh`.
     fn bounded_build(&self, rc: bool) -> Result<()> {
+        self.bounded_controller(rc, "dygma/defy")
+    }
+
+    fn bounded_controller(&self, rc: bool, keyboard: &str) -> Result<()> {
         let root = &self.root;
         let work = self.p("clock-build");
         if work.exists() {
@@ -1046,7 +1055,7 @@ impl Trial {
                 r#"profile.release.package.keyboard-engine.opt-level="z""#,
             ]);
         }
-        self.build_neuron(&work.join("target"), &args)?;
+        self.build_neuron_for(&work.join("target"), &args, keyboard)?;
         let elf = work
             .join("target")
             .join(TARGET)
@@ -1086,6 +1095,23 @@ impl Trial {
         fs::write(self.p("bounded.rs"), symbols)?;
         Ok(())
     }
+}
+
+pub fn web_controller(root: &Path, keyboard: &str) -> Result<Vec<u8>> {
+    let trial = Trial {
+        root: root.to_owned(),
+        out: fresh(root, "web-controller")?,
+        o: Options {
+            rc_trial: true,
+            n2_reboot: true,
+            first_save: true,
+            settings_diagnostics: true,
+            half: Some(HalfDiagnostic::RadioTrial),
+            ..Default::default()
+        },
+    };
+    trial.bounded_controller(false, keyboard)?;
+    Ok(fs::read(trial.p("bounded.bin"))?)
 }
 
 fn fresh(root: &Path, name: &str) -> Result<PathBuf> {

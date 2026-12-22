@@ -143,6 +143,22 @@ pub struct Features {
     pub wireless: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InstallDriver {
+    FocusN2,
+    Stm32Dfu,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FirstInstall {
+    pub driver: InstallDriver,
+    pub loader_usb: [u16; 2],
+    pub description: String,
+    pub hardware: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Firmware {
@@ -151,6 +167,7 @@ pub struct Firmware {
     /// Cargo package of the controller under `firmware/`.
     pub package: String,
     pub artifact: Option<String>,
+    pub first_install: Option<FirstInstall>,
     pub target: String,
     #[serde(default)]
     pub features: Vec<String>,
@@ -233,6 +250,7 @@ pub enum Error {
     Duplicate([u8; 2]),
     Wiring([u8; 2]),
     Artifact(String),
+    Installer(String),
     Mirror,
     Shape([u8; 2]),
     UnknownShape([u8; 2]),
@@ -262,6 +280,7 @@ impl fmt::Display for Error {
                 f,
                 "key {at:?} needs a unique switch and, for RGB wiring, unique channels and a consecutive LED index"
             ),
+            Self::Installer(board) => write!(f, "invalid first install profile for {board}"),
             Self::Artifact(name) => write!(f, "invalid firmware artifact {name:?}"),
             Self::Duplicate(at) => write!(f, "key {at:?} appears twice"),
             Self::Shape(at) => write!(f, "key {at:?} has an invalid position or size"),
@@ -444,13 +463,39 @@ impl Manifest {
             return Err(Error::Empty);
         }
         for firmware in &self.firmware {
-            if let Some(name) = &firmware.artifact
-                && (name.is_empty()
-                    || !name
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+            let name = firmware.artifact.as_ref().unwrap_or(&firmware.package);
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
             {
                 return Err(Error::Artifact(name.clone()));
+            }
+            if let Some(install) = &firmware.first_install {
+                let compatible = match install.driver {
+                    InstallDriver::FocusN2 => {
+                        firmware.package == "dygma-neuron-wireless"
+                            && self.features.split
+                            && self.features.wireless
+                    }
+                    InstallDriver::Stm32Dfu => {
+                        firmware.board == "stm32f303"
+                            && firmware
+                                .features
+                                .iter()
+                                .filter(|f| matches!(f.as_str(), "ignition" | "rom-dfu"))
+                                .count()
+                                == 1
+                    }
+                };
+                if !compatible
+                    || install.hardware.trim().is_empty()
+                    || install.description.trim().is_empty()
+                    || install.loader_usb.contains(&0)
+                    || install.loader_usb == [self.usb.vendor_id, self.usb.product_id]
+                {
+                    return Err(Error::Installer(firmware.board.clone()));
+                }
             }
         }
         for (name, points) in &self.shapes {
@@ -998,6 +1043,18 @@ mod tests {
         assert_eq!(m.firmware[0].package, "dygma-neuron-wireless");
         let (w, h) = m.extent();
         assert!(w > 15.0 && w < 18.0 && h > 6.0 && h < 8.5, "{w} {h}");
+    }
+
+    #[test]
+    fn first_install_needs_the_correct_controller_and_distinct_loader() {
+        for bad in [
+            DEFY.replace("focus-n2", "unknown"),
+            DEFY.replace("focus-n2", "stm32-dfu"),
+            DEFY.replace("0x0013", "0x0012"),
+            DEFY.replace("Defy-wireless", ""),
+        ] {
+            assert!(Manifest::parse(&bad).is_err());
+        }
     }
 
     #[test]

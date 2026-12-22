@@ -41,6 +41,12 @@ artifact = "zsa-voyager"
 target = "thumbv7em-none-eabihf"
 features = ["device", "ignition"]
 
+[firmware.first_install]
+driver = "stm32-dfu"
+hardware = "Voyager"
+loader_usb = [0x3297, 0x0791]
+description = "STM32 controller with Ignition. GD32 is unsupported."
+
 [layout]
 mirror = true
 keys = [

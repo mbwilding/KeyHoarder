@@ -22,6 +22,7 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 | `crates/settings-store` | Two slot, power cut safe storage for the settings record over any `NorFlash`. |
 | `crates/config-protocol` | Vendor HID configuration protocol: framing, postcard messages, requests, responses and events. |
 | `crates/config-client` | Host side of the configuration protocol, a Linux hidraw transport and whole model backup and restore. |
+| `crates/firmware-installer` | Manifest selected browser installation, Focus and N2, STM32 DFU, Bazecor conversion and verified settings restore. |
 | `crates/usb-composite` | USB keyboard runtime: `Events`, the keyboard and configuration HID interfaces, the report queue, HID tracking and the RF pair replay. Boards supply a `Platform` for loader entry, saved settings and diagnostics. |
 | `keyboards/<vendor>/<model>/keyboard.toml` | One manifest per keyboard. |
 | `crates/keyboards` | Compile the catalogue into the registry and selected wiring. |
@@ -34,6 +35,10 @@ The first useful milestone is typing over USB through the wireless Neuron with b
 Add `firmware/neuron-wired` and a half firmware target only when those boards are being worked on. Share wire formats across endpoints. Share Neuron behaviour across controllers. Keep linker scripts, board pins and vendor interfaces local to the target.
 
 ## Progress
+
+**Defy stock recovery, 23 December 2026.** Leave stock restoration to desktop Bazecor. The [offline replay](docs/defy-halves.md#restoring-stock-with-bazecor) now accepts the Pages scanner. Both simulated halves returned to stock and validated. A separate loader model recovered all 266 cases. Four ARM replays delivered the top left press and release. No physical flash. Next, verify the key prompt and both halves with a restored stock Neuron on a spare board.
+
+**Hosted installation, 23 December 2026.** [Pages](.github/workflows/pages.yml) builds and verifies the controller and scanner packages before compiling the browser. [Install from stock](docs/hosted-firmware.md) uses manifest profiles for Focus with N2 and STM32 DFU. Added automatic Bazecor restore with a tab scoped record, chip checks and save verification, plus internal flash backups and full comparison for Voyager STM32 and Moonlander revision A. A clean local Pages build reproduced the images and WebAssembly. Passed 788 default tests, 193 focused tests, private import, 22 browser simulations, Clippy, formatting and links. A damaged image stopped the build. No live flash or publication. Next, verify physical USB transitions, saved settings after power cycling and interrupted install recovery on spare keyboards.
 
 **Web startup, 23 December 2026.** The [loading screen](apps/configurator/assets/web/index.html) preloads WebAssembly and shows just a spinner on the selected theme's gradient. Verified one download per load in Chrome. Reproduced the spinner covering an older app and fixed the stacking order. Next, check a slow load on a physical phone.
 

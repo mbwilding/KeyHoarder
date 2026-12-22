@@ -68,12 +68,27 @@ impl Features {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallDriver {
+    FocusN2,
+    Stm32Dfu,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FirstInstall {
+    pub driver: InstallDriver,
+    pub loader_usb: [u16; 2],
+    pub description: &'static str,
+    pub hardware: &'static str,
+}
+
 /// A firmware binary built for one controller of a keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Firmware {
     pub board: &'static str,
     pub package: &'static str,
     pub artifact: &'static str,
+    pub first_install: Option<FirstInstall>,
     pub target: &'static str,
     pub features: &'static [&'static str],
 }

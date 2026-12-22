@@ -105,8 +105,12 @@ fn main() {
                 m.firmware
                     .iter()
                     .map(|f| format!(
-                        "Firmware {{ board: {:?}, package: {:?}, artifact: {:?}, target: {:?}, features: &{:?} }}",
-                        f.board, f.package, f.artifact.as_ref().unwrap_or(&f.package), f.target, f.features
+                        "Firmware {{ board: {:?}, package: {:?}, artifact: {:?}, target: {:?}, features: &{:?}, first_install: {} }}",
+                        f.board, f.package, f.artifact.as_ref().unwrap_or(&f.package), f.target, f.features,
+                        f.first_install.as_ref().map_or_else(|| "None".to_owned(), |i| format!(
+                            "Some(FirstInstall {{ driver: InstallDriver::{:?}, hardware: {:?}, loader_usb: {:?}, description: {:?} }})",
+                            i.driver, i.hardware,i.loader_usb,i.description
+                        ))
                     ))
                     .collect::<Vec<_>>()
                     .join(", "),

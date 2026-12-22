@@ -214,7 +214,9 @@ dependencies = [
  "config-client",
  "config-protocol",
  "dygma-device",
+ "embassy-futures",
  "embed-resource",
+ "firmware-installer",
  "hid-reports",
  "js-sys",
  "keyboard-lighting",
@@ -228,7 +230,7 @@ dependencies = [
  "rune-svg",
  "rustix",
  "serde",
- "serialport",
+ "serde_json",
  "toml 0.9.12+spec-1.1.0",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -1040,6 +1042,28 @@ name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
+
+[[package]]
+name = "firmware-installer"
+version = "0.1.0"
+dependencies = [
+ "config-client",
+ "config-protocol",
+ "defy-half-loader",
+ "dygma-device",
+ "embassy-futures",
+ "js-sys",
+ "keyboard-settings",
+ "keyboards",
+ "neuron-loader",
+ "serde",
+ "serde_json",
+ "serialport",
+ "sha2",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
 
 [[package]]
 name = "fixed"

@@ -162,14 +162,13 @@ pub fn connect_known(handle: AppHandle<State>, id: usize, slot: usize) {
     });
 }
 
-pub async fn reopen(handle: AppHandle<State>) -> bool {
+pub async fn reopen(handle: AppHandle<State>, usb: (u16, u16)) -> bool {
     let Ok(known) = granted().await else {
         return false;
     };
-    let board = &keyboards::DYGMA_DEFY;
-    let device = known.into_iter().find(|device| {
-        (device.vendor_id(), device.product_id()) == (board.usb_vendor, board.usb_product)
-    });
+    let device = known
+        .into_iter()
+        .find(|device| (device.vendor_id(), device.product_id()) == usb);
     let Some(device) = device else { return false };
     let found = identify(&device);
     let id = crate::app::manager::next_id();
@@ -310,4 +309,79 @@ pub fn watch(handle: AppHandle<State>) {
         .hid()
         .set_ondisconnect(Some(closure.as_ref().unchecked_ref()));
     DISCONNECT.with(|d| *d.borrow_mut() = Some(closure));
+}
+
+#[cfg(web_firmware)]
+async fn restore_device(usb: (u16, u16), ask: bool) -> Result<Option<HidDevice>, String> {
+    if ask {
+        let found = choose().await?;
+        if found.id != Some(usb) {
+            return Err("Choose the keyboard used for installation.".into());
+        }
+        return Ok(GRANTED.with(|list| list.borrow().get(found.slot).cloned()));
+    }
+    for _ in 0..8 {
+        let _ = JsFuture::from(sleep(400)).await;
+        let mut matching = granted()
+            .await?
+            .into_iter()
+            .filter(|d| (d.vendor_id(), d.product_id()) == usb);
+        if let Some(device) = matching.next() {
+            return Ok(matching.next().is_none().then_some(device));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(web_firmware)]
+pub(crate) fn restore_settings(
+    handle: AppHandle<State>,
+    pending: firmware_installer::restore::Pending,
+    ask: bool,
+) {
+    use crate::app::{Flash, Tone, install::Stage};
+    spawn_local(async move {
+        let id = crate::app::manager::next_id();
+        let result: Result<_, String> = async {
+            let usb = pending.target().ok_or("Unknown keyboard.")?.usb();
+            let Some(device) = restore_device(usb, ask).await? else {
+                return Ok(None);
+            };
+            if device.opened() {
+                return Err("This keyboard is in use. Disconnect it and try again.".into());
+            }
+            let found = identify(&device);
+            let name = attach(handle.clone(), id, device).await?;
+            let link = CONNECTIONS
+                .with(|all| all.borrow().get(&id).cloned())
+                .ok_or("Keyboard disconnected.")?;
+            handle.update(|s, _| s.install.stage = Stage::Restoring);
+            firmware_installer::restore::restore(&pending, async |bytes, timeout| {
+                call(&link, &bytes, timeout).await
+            })
+            .await?;
+            Ok(Some((name, found)))
+        }
+        .await;
+        handle.update(move |s, _| {
+            s.flash = Flash::Idle;
+            match result {
+                Ok(Some((name, found))) => {
+                    s.cancel_install();
+                    s.page = crate::app::Page::Devices;
+                    if !s.manager.found.contains(&found) {
+                        s.manager.found.push(found.clone());
+                    }
+                    s.id = id;
+                    s.device = Some(found);
+                    s.opened(Port::Web, name);
+                    s.notify(Tone::Good, "Settings restored, saved and verified.");
+                }
+                other => {
+                    close(id);
+                    s.install.stage = Stage::Reconnect(other.err());
+                }
+            }
+        });
+    });
 }

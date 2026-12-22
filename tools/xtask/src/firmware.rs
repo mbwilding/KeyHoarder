@@ -116,6 +116,67 @@ pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
     Ok(())
 }
 
+pub fn web(root: &Path) -> Result<()> {
+    use crate::{harness::sha256, image::application_image, trial::web_controller};
+    let target = root.join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
+    let out = target.join("web-firmware");
+    fs::create_dir_all(&out)?;
+    let mut sums = String::new();
+    for (keyboard, firmware) in selected(None)? {
+        let Some(install) = firmware.first_install else {
+            continue;
+        };
+        let id = format!("{}/{}", keyboard.vendor, keyboard.model);
+        let artifact = firmware.artifact;
+        let controller = match install.driver {
+            keyboards::InstallDriver::Stm32Dfu => {
+                build(root, Some(&format!("{id}/{}", firmware.board)), &[])?;
+                application_image(&fs::read(
+                    target.join(firmware.target).join("release").join(artifact),
+                )?)?
+            }
+            keyboards::InstallDriver::FocusN2 => {
+                let status = controller_command(root)
+                    .env("KEYBOARD", &id)
+                    .env("RUSTFLAGS", "-Zemit-stack-sizes")
+                    .args([
+                        "-p",
+                        "defy-half",
+                        "--features",
+                        "layout",
+                        "--bin",
+                        "half-layout",
+                        "--target",
+                        "thumbv6m-none-eabi",
+                    ])
+                    .status()?;
+                if !status.success() {
+                    return Err("Scanner build failed".into());
+                }
+                let scanner = format!("{artifact}-scanner.bin");
+                let status = Command::new("python3")
+                    .arg(root.join("firmware/dygma/defy/rp2040/layout/package.py"))
+                    .arg(target.join("thumbv6m-none-eabi/release/half-layout"))
+                    .arg(out.join(&scanner))
+                    .status()?;
+                if !status.success() {
+                    return Err("Scanner packaging failed".into());
+                }
+                sums.push_str(&format!(
+                    "{}  {scanner}\n",
+                    sha256(&fs::read(out.join(&scanner))?)
+                ));
+                web_controller(root, &id)?
+            }
+        };
+        fs::write(out.join(format!("{artifact}.bin")), &controller)?;
+        sums.push_str(&format!("{}  {artifact}.bin\n", sha256(&controller)));
+    }
+    print!("{sums}");
+    fs::write(out.join("SHA256SUMS"), sums)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

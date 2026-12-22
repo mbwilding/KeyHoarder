@@ -234,7 +234,7 @@ fn battery(p: &Palette, kb: &Keyboard) -> El {
     surface::card(p, "Battery level", status)
 }
 
-fn backups(p: &Palette) -> El {
+fn backups(s: &State, p: &Palette) -> El {
     let save = controls::button(p, "backup-save", "Save a backup", true, true)
         .on_press(State::save_backup);
     let restore = controls::button(p, "backup-restore", "Restore a backup", true, false)
@@ -251,7 +251,11 @@ fn backups(p: &Palette) -> El {
     };
     col().gap(14.)
         .child(card("Save a backup", "Export the layout, macros, colours and settings to a TOML file. This includes unsaved edits.", save))
-        .child(card("Restore a backup", "Choose a TOML backup for this model. Restoring replaces your current edits immediately. Select Save changes to keep them after a restart.", restore))
+        .child(card("Restore a backup", if s.supports_flash() {
+            "Choose a KeyHoarder TOML or a Bazecor JSON backup for this keyboard. Restoring replaces live edits. Review the layout, then select Save changes to keep it."
+        } else {
+            "Choose a TOML backup for this model. Restoring replaces your current edits immediately. Select Save changes to keep them after a restart."
+        }, restore))
 }
 
 pub fn view(s: &State, p: &Palette, height: f32) -> El {
@@ -417,7 +421,7 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
         }
         PrefsTab::Radio => sections(p, kb, &[Section::Radio])
             .child(surface::note(p, "The firmware stores transmit power and channel hopping for future RF support. These settings currently have no effect on the radio or Bluetooth.")),
-        PrefsTab::Backups => backups(p),
+        PrefsTab::Backups => backups(s,p),
     };
     let card = content.key(format!("prefs/{selected:?}")).w_full();
     col().grow(1.0).min_h(0.0).gap(16.0).child(if narrow {

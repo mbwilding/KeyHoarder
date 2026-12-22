@@ -29,6 +29,18 @@ bind_interrupts!(struct Irqs {
     CLOCK_POWER => power::InterruptHandler;
 });
 
+fn light_status_led() {
+    const GREEN: usize = 10;
+    if pac::UICR.nfcpins().read().protect() != pac::uicr::vals::Protect::Disabled {
+        return;
+    }
+    pac::P0.outclr().write(|w| w.set_pin(GREEN, true));
+    pac::P0.pin_cnf(GREEN).write(|w| {
+        w.set_dir(pac::gpio::vals::Dir::Output);
+        w.set_input(pac::gpio::vals::Input::Disconnect);
+    });
+}
+
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
     let mut config = Config::default();
@@ -36,6 +48,7 @@ async fn main(_spawner: Spawner) {
     config.hfclk_source = HfclkSource::ExternalXtal;
     config.time_interrupt_priority = Priority::P6;
     let p = embassy_nrf::init(config);
+    light_status_led();
     #[cfg(feature = "radio-trial")]
     let report = match radio_trial::take() {
         Some(radio_trial::Mail::Run(mode)) => radio_trial::run(mode, p).await,

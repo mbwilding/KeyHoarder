@@ -36,6 +36,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Neuron status light, 23 December 2026.** Added [steady green](docs/startup.md#clock-power-and-pin-configuration) with a read only NFC guard. Verified the compiled branch with four simulated UICR values and checked all four firmware packages. The hosted Neuron gained 24 bytes. Passed 252 tests and the updated standard comparison. Next, verify brightness and suspend current on a physical unit.
+
 **Firmware sources, 23 December 2026.** Added local image selection and hosted downloads to the [desktop and browser installer](docs/hosted-firmware.md). Checked all four published images, the Voyager loader descriptors, local file validation, eight simulated browser flows and 165 focused tests. Native stock Defy serial access was busy. Next, test the desktop install and restore with the owner.
 
 **On demand firmware, 23 December 2026.** Pages now publishes verified images under [the firmware directory](docs/hosted-firmware.md#building-the-web-app). The local WebAssembly shrank from 25,806,998 to 25,534,994 bytes. Model selection fetches one STM32 file or both Defy files. The installer shows the current step and separate errors with retry actions. The owner confirmed stock recovery in Oryx on Voyager and Moonlander. Both Defy exports matched all 43 settings in direct reads. The original browser rejection remains unexplained. Passed 163 targeted tests, private import and restore, browser simulations, Clippy, formatting and links. No device writes. Next, add desktop downloads and custom file selection and verify browser preflight on a real Defy.

@@ -11,9 +11,10 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 
 ## Neuron status LED
 
-- [ ] Stock 2.6.0 lights the Neuron green LED in normal operation and the Rust port leaves it off, reported after the [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial).
+- [x] Restore the steady green Neuron light missing in the [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial).
 - [x] Identify the pins from the pinned image. PWM1 at `0x40021000` is the only PWM instance the released application references, at literals `0x3CF60` (interrupt handler) and `0x40C38`. The function at `0x40C04` stores the two pin arguments, three unused channels marked `0xFF`, the 125 kHz clock and the PWM1 base, matching `Status_leds::Status_leds(green, red)` in libraries `10edd2a`. Its only call, at `0x44412`, passes green `10` and red `9`. This is the `COMPILE_FOR_NEURON_2_HARDWARE_V1_1` mapping in tagged `src/common.h`, which also places the side resets on `P0.28` and `P0.29`. The Rust firmware already reads both reset inputs there and both halves registered in every wired trial. The driver inverts the duty cycle, so the LED is active low. Source evidence and a static binary trace only. The caller of `static_green` and its brightness were not traced because the Kaleidoscope submodule is not checked out at `9b1fc45`.
-- [ ] Before driving `P0.10`, confirm that UICR NFCPINS on this unit selects GPIO. The tagged Makefile defines `CONFIG_NFCT_PINS_AS_GPIOS`, so stock startup programs that bit, and the [Embassy UICR handling](docs/startup.md#clock-power-and-pin-configuration) can only clear bits. No UICR word has been read from the device. Drive green through a low output or PWM, keep red off and match stock brightness, sleep and wireless behaviour.
+- [x] Check NFCPINS before [driving green](docs/startup.md#clock-power-and-pin-configuration). Four emulated cases checked the output and the NFC guard.
+- [ ] Verify brightness and current on hardware during normal operation, suspend and wireless use.
 
 ## Asynchronous firmware
 
